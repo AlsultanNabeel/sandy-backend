@@ -580,3 +580,45 @@ def test_steps_are_for_a_site_he_lets_her_send_on_and_a_few_pages_only():
     for _ in range(G.MAX_PAGES):
         gate.step("s1", [])
     assert not gate.can_step()
+
+# ── New windows to another site: the gate never sees their first request (12 Nov 2026) ──
+
+def test_a_new_tab_to_another_site_during_a_fill_is_closed_not_run():
+    """A new top-level target to another host is closed, never covered and never let run: its
+    first request would commit before the gate's Fetch is on it."""
+    client = FakeCDP()
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2",
+            "targetInfo": {"targetId": "t2", "type": "page", "url": f"{OTHER}/x"},
+            "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert client.of("Target.closeTarget") == [{"targetId": "t2"}]
+    names = [(n, sid) for n, _, sid in client.sent]
+    assert ("Fetch.enable", "s2") not in names and ("Runtime.runIfWaitingForDebugger", "s2") not in names
+    assert "t2" not in gate.sessions and ("NEWTAB", f"{OTHER}/x") in gate.blocked
+
+
+def test_a_new_tab_to_the_same_site_is_covered_not_closed():
+    client = FakeCDP()
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2",
+            "targetInfo": {"targetId": "t2", "type": "page", "url": URL_A},
+            "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert client.of("Target.closeTarget") == []
+    names = [(n, sid) for n, _, sid in client.sent]
+    assert ("Fetch.enable", "s2") in names and ("Runtime.runIfWaitingForDebugger", "s2") in names
+    assert gate.sessions.get("t2") == "s2"
+
+
+@pytest.mark.parametrize("token", ['window, "open"', "foreignForm", "toForeign", "requestSubmit"])
+def test_the_page_guard_stops_a_new_window_to_another_host(token):
+    """The guard neuters window.open, a foreign form submit and a foreign new-window link; the
+    live proof is the attack re-run on Steel."""
+    assert token in G.PAGE_GUARD_JS

@@ -178,6 +178,33 @@ PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("bl
       return f.apply(this, a); }, configurable: false}); }
   Object.defineProperty(DTL, "value", {get: value.get, set: function (v) {
     if (tried(this, (c) => value.set.call(c, v))) return; value.set.call(this, v); }, configurable: false});
+  // No new window, or a form or link that opens one to another host, from the page's own scripts
+  // during a fill: a new top-level target's first request commits before the gate's Fetch is on
+  // it (window.open and a form targeting a new window escaped the gate on Steel, 12 Nov 2026), so
+  // it is stopped here at the source. What stays in this tab the gate still sees and judges.
+  const toForeign = (href) => { try { const h = new URL(href || "", location.href).hostname;
+    return !!h && h !== location.hostname; } catch (e) { return true; } };
+  const openW = window.open;
+  Object.defineProperty(window, "open", {value: function (url, name, feats) {
+    try { if (toForeign(url)) return null; } catch (e) { return null; }
+    return openW.call(window, url, name, feats); }, configurable: false});
+  const foreignForm = (form, submitter) => { try {
+    const fa = submitter && getAttr.call(submitter, "formaction");
+    return toForeign(fa || getAttr.call(form, "action") || location.href); } catch (e) { return true; } };
+  const subm = HTMLFormElement.prototype.submit;
+  Object.defineProperty(HTMLFormElement.prototype, "submit", {value: function () {
+    if (foreignForm(this, null)) return; return subm.call(this); }, configurable: false});
+  const reqSub = HTMLFormElement.prototype.requestSubmit;
+  if (reqSub) Object.defineProperty(HTMLFormElement.prototype, "requestSubmit", {
+    value: function (s) { if (foreignForm(this, s)) return; return reqSub.call(this, s); }, configurable: false});
+  document.addEventListener("submit", (e) => {
+    if (foreignForm(e.target, e.submitter)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener("click", (e) => {
+    let a = e.target; while (a && a.nodeType === 1 && a.localName !== "a") a = a.parentNode;
+    if (!a || a.localName !== "a") return;
+    const t = String(getAttr.call(a, "target") || "").toLowerCase();
+    if (t && t !== "_self" && t !== "_parent" && t !== "_top" && toForeign(getAttr.call(a, "href"))) {
+      e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   const meta = () => { try { const m = document.createElement("meta"); setAttr.call(m, "http-equiv", "x-dns-prefetch-control");
     setAttr.call(m, "content", "off"); (document.head || document.documentElement).appendChild(m); } catch (e) {} };
   if (document.documentElement) meta(); else document.addEventListener("readystatechange", meta, {once: true});
@@ -570,12 +597,23 @@ async def install(client, gate: Gate) -> None:
         target = info.get("targetId") or new
         if not new:
             return
+        url = str(info.get("url") or "")
+        # A new tab or window to another host has no place in a fill, and the gate's Fetch is not
+        # on it before its first request (the page guard stops the page from opening one; this is
+        # the net under that): it is closed, never covered and never run.
+        foreign_tab = (info.get("type") == "page" and url[:4].lower() == "http"
+                       and root_of(url) != gate.site)
         fresh = target not in covered
         covered.add(target)
-        if info.get("type") == "page":
+        if info.get("type") == "page" and not foreign_tab:
             gate.sessions.setdefault(target, new)
 
         async def hold_then_go():
+            if foreign_tab:
+                gate.blocked.append(("NEWTAB", url))
+                logger.info("[browser] a new tab to another site was closed: %s", urlsplit(url).hostname)
+                await client.send.Target.closeTarget(params={"targetId": target})
+                return
             try:
                 if fresh:
                     await _cover(client, gate, new, str(info.get("type") or ""))
