@@ -91,12 +91,14 @@ _NO_NETWORK = ("data:", "blob:", "about:")
 _PATTERNS = [{"urlPattern": "*", "requestStage": "Request"}]
 _SOCKETS = {"urls": ["ws://*", "wss://*"],
             "urlPatterns": [{"urlPattern": "ws://*:*/*", "block": True}, {"urlPattern": "wss://*:*/*", "block": True}]}
-# Run in every page, frame and worker before its own scripts: no websocket, no peer connection
-# (each a way out the network gate never sees: tried on Steel, 2 Nov 2026, a blocked websocket
-# still opened), and in a page no hint to open a name or a connection to another host
+# Run in every page, frame and worker before its own scripts: no websocket, no peer connection,
+# no EventSource (each a way out the network gate never sees, or does too late: tried on Steel, 2
+# Nov 2026 a blocked websocket still opened, and 12 Nov 2026 an EventSource leaked a value on its
+# first request before the gate stopped its reconnect), and in a page no hint to open a name or a
+# connection to another host
 # (dns-prefetch, preconnect: they reach the network with no request the gate is asked about).
 PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("blocked", "SecurityError"); };
-  for (const name of ["WebSocket", "WebTransport", "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel"]) {
+  for (const name of ["WebSocket", "WebTransport", "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "EventSource"]) {
     try { Object.defineProperty(globalThis, name, {value: no, writable: false, configurable: false}); } catch (e) {} }
   if (typeof Element === "undefined" || typeof document === "undefined") return;
   const HINT = /(^|\s)(dns-prefetch|preconnect)(\s|$)/i;
