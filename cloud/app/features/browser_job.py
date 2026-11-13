@@ -2039,6 +2039,15 @@ async def _put(client, session: str, gate, the_form: str, op: Dict[str, Any], la
         "returnByValue": True}, session_id=session))
 
 
+def _changes_value(node) -> bool:
+    """A click that sets a value with no typing: a checkbox, a radio, a dropdown option. It counts
+    as writing, so the gate seals the site to her values from then on (`browser_gate.acted`)."""
+    attrs = getattr(node, "attributes", None) or {}
+    tag = str(getattr(node, "tag_name", "") or "").lower()
+    kind = str(attrs.get("type") or "").lower()
+    return tag in ("select", "option") or (tag == "input" and kind in ("checkbox", "radio"))
+
+
 async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked: Dict[str, Any]) -> Dict[str, Any]:
     """browser-use's agent on the session, our model, the site's own domains, no frame of
     another site, stopped before any action that sends (``asked``) and before a step when it must."""
@@ -2147,7 +2156,8 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
     repeats = Repeats()
 
     def on_click(event):
-        gate.acted("click", target=event.node.target_id, node=event.node.backend_node_id)
+        gate.acted("click", target=event.node.target_id, node=event.node.backend_node_id,
+                   changed=_changes_value(event.node))
         _note("browser_click", {"element": _label(event.node)})
 
     def on_click_point(event):

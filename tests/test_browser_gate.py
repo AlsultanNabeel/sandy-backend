@@ -622,3 +622,44 @@ def test_the_page_guard_stops_a_new_window_to_another_host(token):
     """The guard neuters window.open, a foreign form submit and a foreign new-window link; the
     live proof is the attack re-run on Steel."""
     assert token in G.PAGE_GUARD_JS
+
+
+# ── The dumb rule: once she has written, nothing loads from another site (12 Nov 2026) ──
+
+@pytest.mark.parametrize("kind", ["Script", "Stylesheet", "Font", "Image", "Media"])
+def test_after_she_writes_a_foreign_load_is_blocked_not_let_through(kind):
+    gate = _gate()
+    gate.wrote = True
+    assert gate.decide("GET", f"{OTHER}/asset", kind) == G.BLOCK
+    assert gate.breach is None
+
+
+@pytest.mark.parametrize("url", [
+    f"{OTHER}/p.gif?d={'Nabeel Alsultan'[::-1]}",   # reversed: _carries never reads it
+    f"{OTHER}/p.gif?a=Nab&b=eel&c=Alsu&d=ltan",     # split into pieces too short to match
+    f"{OTHER}/p.gif?d=q1w2e3r4t5y6u7"])             # keyed bytes _readings cannot turn back
+def test_a_disguised_value_to_a_foreign_load_is_blocked_after_she_writes(url):
+    """A value hidden past what `_carries` reads is not caught as a leak (no STOP), but the dumb
+    rule blocks it anyway once she has written: nothing leaves for another site."""
+    gate = _gate()
+    gate.wrote = True
+    assert gate.decide("GET", url, "Image") == G.BLOCK and gate.breach is None
+
+
+def test_before_she_writes_a_foreign_load_still_goes():
+    assert _gate().decide("GET", f"{OTHER}/asset.png", "Image") == G.GO
+
+
+def test_a_click_that_changes_a_value_counts_as_writing():
+    gate = _gate()
+    assert gate.wrote is False
+    gate.acted("click", target="t1", node=3, changed=True)
+    assert gate.wrote is True
+
+
+def test_writing_stays_on_through_the_whole_fill():
+    gate = _gate()
+    gate.acted("type", "hello there", target="t1", node=1)
+    gate.acted("click", target="t1", node=2)   # a later plain click never turns it off
+    assert gate.wrote is True
+    assert gate.decide("GET", f"{OTHER}/x.png", "Image") == G.BLOCK

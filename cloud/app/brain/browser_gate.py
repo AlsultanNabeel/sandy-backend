@@ -339,15 +339,25 @@ class Gate:
         self.steps = 0
         self.pages: List[List[Dict[str, Any]]] = []
 
-    def acted(self, kind: str, text: str = "", *, target: str = "", node: Optional[int] = None) -> None:
+    def acted(self, kind: str, text: str = "", *, target: str = "", node: Optional[int] = None,
+              changed: bool = False) -> None:
         """What the model just did on the page: «click», «enter», «keys», «type» or «select» (with
-        what it typed or chose), on the element ``node`` of the tab ``target`` when it is known."""
+        what it typed or chose), on the element ``node`` of the tab ``target`` when it is known.
+        ``changed`` is a click that changed a value (a checkbox, a radio): it counts as writing,
+        so from then on the site is sealed to any value of hers the same as a typed one would."""
         self.last, self.acted_at = kind, time.monotonic()
         if node is not None:
             self.action = {"kind": kind, "target": str(target or ""), "node": node}
-        if kind in ("type", "select") and not self.browsing:
+        if self.browsing:
+            return
+        writes = kind in ("type", "select")
+        if writes:
             self.end_step()
+        if writes or changed:
+            # Once something is written on the page it stays written for the whole fill, through
+            # every page after it: a value of hers is now on the page to leak.
             self.wrote = True
+        if writes:
             self.watch(text)
 
     def watch(self, text: str) -> None:
@@ -514,7 +524,11 @@ class Gate:
                 return GO
             self.blocked.append((method, url))
             return BLOCK
-        if method == "GET" and resource_type in LOADS:
+        # A page loads from another site (a script, a style, a font, an image, media) only until
+        # she has written something: after that, any request to another site is blocked, whatever
+        # it carries and however it carries it (split, reversed, keyed: a value hidden past what
+        # `_carries` reads still never leaves). What loaded before she wrote is already gone.
+        if not self.wrote and method == "GET" and resource_type in LOADS:
             return GO
         self.blocked.append((method, url))
         if resource_type in CALLS and host_of(url) and host_of(url) not in self._backends:
