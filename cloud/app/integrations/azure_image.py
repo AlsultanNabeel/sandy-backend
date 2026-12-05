@@ -45,7 +45,7 @@ def _cached_client(endpoint: str, api_key: str, api_version: str):
         return None
 
 
-def _decode_image_response(response) -> Optional[bytes]:
+def _decode_image_response(response, timeout: float) -> Optional[bytes]:
     try:
         item = response.data[0]
     except (AttributeError, IndexError):
@@ -60,14 +60,15 @@ def _decode_image_response(response) -> Optional[bytes]:
     url = getattr(item, "url", None)
     if url:
         try:
-            r = requests.get(url, timeout=30)
+            r = requests.get(url, timeout=timeout)
             return r.content if r.status_code == 200 else None
         except requests.RequestException:
             return None
     return None
 
 
-def generate_image_with_azure_dalle(prompt: str, *, size: str = "1024x1024") -> Optional[bytes]:
+def generate_image_with_azure_dalle(prompt: str, *, size: str = "1024x1024",
+                                   timeout: float = _IMAGE_TIMEOUT_S) -> Optional[bytes]:
     if not prompt:
         return None
     deployment = os.getenv("AZURE_OPENAI_IMAGE_DEPLOYMENT", "").strip()
@@ -83,14 +84,16 @@ def generate_image_with_azure_dalle(prompt: str, *, size: str = "1024x1024") -> 
             prompt=prompt,
             size=size,
             n=1,
+            timeout=timeout,
         )
     except Exception as e:
         logger.warning("[azure_image] DALL-E generate failed: %s", e)
         return None
-    return _decode_image_response(resp)
+    return _decode_image_response(resp, timeout)
 
 
-def edit_image_with_azure_gptimg(image_bytes: bytes, prompt: str, *, size: str = "1024x1024") -> Optional[bytes]:
+def edit_image_with_azure_gptimg(image_bytes: bytes, prompt: str, *, size: str = "1024x1024",
+                                 timeout: float = _IMAGE_TIMEOUT_S) -> Optional[bytes]:
     if not image_bytes or not prompt:
         return None
     deployment = (
@@ -112,8 +115,9 @@ def edit_image_with_azure_gptimg(image_bytes: bytes, prompt: str, *, size: str =
             prompt=prompt,
             size=size,
             n=1,
+            timeout=timeout,
         )
     except Exception as e:
         logger.warning("[azure_image] gpt-image-1 edit failed: %s", e)
         return None
-    return _decode_image_response(resp)
+    return _decode_image_response(resp, timeout)

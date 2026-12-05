@@ -27,6 +27,11 @@ _MAX_IMAGE_PROMPT_CHARS = 2000
 
 # A retried send whose first run is still going waits this long on the stream route.
 _DUPLICATE_WAIT_S = 120
+# Heroku's router drops a request that has sent nothing for 30 s (H12) while the work goes on
+# and bills: a route answering in one piece keeps its work under this.
+_ROUTE_BUDGET_S = 25
+
+
 def _still_processing() -> dict:
     return {"error": "still_processing", "message": lang.say("still_answering")}
 
@@ -168,13 +173,19 @@ def create_app(*, mongo_db=None):
     from app.api.metering import meter_or_error as _meter_or_error
 
     def _media_gate(claims):
-        """Meter one image-model call against the tier quota; a ``(body, status)`` refusal, or None."""
+        """Whether one more image-model call fits the tier quota (nothing is charged: the route
+        charges once the image came back); a ``(body, status)`` refusal, or None."""
+        from app.api.metering import over_limit
+
         if claims.get("role") not in ("owner", "user"):
             return {"error": "forbidden"}, 403
-        over = _meter_or_error(claims.get("role", "user"), claims.get("user_id") or "")
+        over = over_limit(claims.get("role", "user"), claims.get("user_id") or "")
         if over:
             return _limit_response(over), 429
         return None
+
+    def _charge_media(claims) -> None:
+        _meter_or_error(claims.get("role", "user"), claims.get("user_id") or "")
 
     def _decode_image(image_b64: str):
         """Client base64 → bytes, or None (→ 400)."""
@@ -429,8 +440,9 @@ def create_app(*, mongo_db=None):
 
         try:
             from app.features.vision import generate_image_with_azure
-            img_bytes = generate_image_with_azure(prompt)
+            img_bytes = generate_image_with_azure(prompt, budget_s=_ROUTE_BUDGET_S)
             if img_bytes:
+                _charge_media(claims)
                 b64 = base64.b64encode(img_bytes).decode()
                 return jsonify({"url": f"data:image/png;base64,{b64}"}), 200
             return jsonify({"error": "image_failed", "message": lang.say("image_failed")}), 500
@@ -462,8 +474,9 @@ def create_app(*, mongo_db=None):
 
         try:
             from app.features.vision import edit_image_with_azure
-            img_bytes = edit_image_with_azure(source, prompt)
+            img_bytes = edit_image_with_azure(source, prompt, budget_s=_ROUTE_BUDGET_S)
             if img_bytes:
+                _charge_media(claims)
                 b64 = base64.b64encode(img_bytes).decode()
                 return jsonify({"url": f"data:image/png;base64,{b64}"}), 200
             return jsonify({"error": "image_edit_failed", "message": lang.say("image_edit_failed")}), 500

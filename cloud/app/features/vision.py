@@ -2,6 +2,7 @@
 
 import base64
 import logging
+import time
 from typing import Optional
 
 from app.brain.persona import build_effective_persona
@@ -47,44 +48,70 @@ def analyze_image_with_azure(image_bytes: bytes, prompt: str, *,
         return None
 
 
-def generate_image_with_azure(prompt: str, *, size: str = "1024x1024") -> Optional[bytes]:
-    """Generate an image. Azure FLUX.2-pro first, Azure DALL-E only as fallback."""
+# Under a budget, a fallback with less time than this left is not started: it would only fail.
+_MIN_FALLBACK_S = 5.0
+
+
+def _left(deadline: Optional[float]) -> Optional[float]:
+    """Seconds left before ``deadline`` (None: no budget, each provider waits its own time)."""
+    return None if deadline is None else deadline - time.monotonic()
+
+
+def _waits(budget_s: Optional[float]) -> dict:
+    return {} if budget_s is None else {"timeout": budget_s}
+
+
+def generate_image_with_azure(prompt: str, *, size: str = "1024x1024",
+                              budget_s: Optional[float] = None) -> Optional[bytes]:
+    """Generate an image. Azure FLUX.2-pro first, Azure DALL-E only as fallback. ``budget_s``
+    bounds both together (a route under Heroku's 30 s), else each waits its own time."""
     if not prompt:
         return None
 
     from app.integrations.azure_flux import FluxTimedOut, generate_image_azure
+    deadline = None if budget_s is None else time.monotonic() + budget_s
     try:
-        img = generate_image_azure(prompt, size=size)
+        img = generate_image_azure(prompt, size=size, **_waits(budget_s))
     except FluxTimedOut:
         return None   # still drawing there: a second provider would pay twice, too late
     if img is not None:
         return img
 
+    left = _left(deadline)
+    if left is not None and left < _MIN_FALLBACK_S:
+        logger.warning("[Image] Azure FLUX generation failed, no time left for a fallback")
+        return None
     logger.warning("[Image] Azure FLUX generation failed, falling back to Azure DALL-E")
     from app.integrations.azure_image import generate_image_with_azure_dalle
-    img = generate_image_with_azure_dalle(prompt, size=size)
+    img = generate_image_with_azure_dalle(prompt, size=size, **_waits(left))
     if img is None:
         logger.warning("[Image] all image generation methods failed")
     return img
 
 
-def edit_image_with_azure(image_bytes: bytes, prompt: str, *,
-                          size: str = "1024x1024") -> Optional[bytes]:
-    """Edit an image. Azure FLUX.2-pro (image-to-image), Azure DALL-E fallback."""
+def edit_image_with_azure(image_bytes: bytes, prompt: str, *, size: str = "1024x1024",
+                          budget_s: Optional[float] = None) -> Optional[bytes]:
+    """Edit an image. Azure FLUX.2-pro (image-to-image), Azure DALL-E fallback; ``budget_s`` as
+    for `generate_image_with_azure`."""
     if not image_bytes or not prompt:
         return None
 
     from app.integrations.azure_flux import FluxTimedOut, edit_image_azure
+    deadline = None if budget_s is None else time.monotonic() + budget_s
     try:
-        edited = edit_image_azure(prompt, image_bytes, size=size)
+        edited = edit_image_azure(prompt, image_bytes, size=size, **_waits(budget_s))
     except FluxTimedOut:
         return None   # still working there: a second provider would pay twice, too late
     if edited is not None:
         return edited
 
+    left = _left(deadline)
+    if left is not None and left < _MIN_FALLBACK_S:
+        logger.warning("[Image Edit] Azure FLUX edit failed, no time left for a fallback")
+        return None
     logger.warning("[Image Edit] Azure FLUX edit failed, falling back to Azure DALL-E")
     from app.integrations.azure_image import edit_image_with_azure_gptimg
-    edited = edit_image_with_azure_gptimg(image_bytes, prompt, size=size)
+    edited = edit_image_with_azure_gptimg(image_bytes, prompt, size=size, **_waits(left))
     if edited is None:
         logger.warning("[Image Edit] all image edit methods failed")
     return edited

@@ -89,3 +89,47 @@ def test_over_the_quota_no_analysis_runs(client, monkeypatch):
     monkeypatch.setattr(vision, "analyze_image_with_azure", lambda *a, **k: ran.append(1) or "x")
     r = c.post("/api/analyze-image", json={"image": _IMAGE}, headers=_bearer())
     assert r.status_code == 429 and not ran
+
+
+@pytest.mark.parametrize("path, body, fn", [
+    ("/api/image", {"prompt": "قطة"}, "generate_image_with_azure"),
+    ("/api/image/edit", {"prompt": "خلّيها ليل", "image": _IMAGE}, "edit_image_with_azure"),
+])
+def test_a_failed_image_costs_nothing_and_a_drawn_one_is_charged_once(client, monkeypatch, path, body, fn):
+    from app.features import vision
+
+    c, charged = client
+    monkeypatch.setattr(vision, fn, lambda *a, **k: None)
+    r = c.post(path, json=body, headers=_bearer())
+    assert r.status_code == 500 and not charged
+    monkeypatch.setattr(vision, fn, lambda *a, **k: b"png")
+    r = c.post(path, json=body, headers=_bearer())
+    assert r.status_code == 200 and r.get_json()["url"].startswith("data:image/png;base64,")
+    assert len(charged) == 1
+
+
+@pytest.mark.parametrize("path, body, fn", [
+    ("/api/image", {"prompt": "قطة"}, "generate_image_with_azure"),
+    ("/api/image/edit", {"prompt": "خلّيها ليل", "image": _IMAGE}, "edit_image_with_azure"),
+])
+def test_an_image_route_fits_under_herokus_thirty_seconds(client, monkeypatch, path, body, fn):
+    """Heroku's router drops a request that sends nothing for 30 s: the providers get a budget
+    under it, never their own 60 s each."""
+    from app.features import vision
+
+    c, _ = client
+    budgets = []
+    monkeypatch.setattr(vision, fn, lambda *a, **k: budgets.append(k.get("budget_s")) or b"png")
+    c.post(path, json=body, headers=_bearer())
+    assert budgets and budgets[0] is not None and budgets[0] <= 25
+
+
+def test_over_the_quota_no_image_is_drawn(client, monkeypatch):
+    from app.features import usage_store, vision
+
+    c, charged = client
+    ran = []
+    monkeypatch.setattr(usage_store, "over_limit", lambda *a, **k: "daily_quota_exceeded")
+    monkeypatch.setattr(vision, "generate_image_with_azure", lambda *a, **k: ran.append(1) or b"x")
+    r = c.post("/api/image", json={"prompt": "قطة"}, headers=_bearer())
+    assert r.status_code == 429 and not ran and not charged
