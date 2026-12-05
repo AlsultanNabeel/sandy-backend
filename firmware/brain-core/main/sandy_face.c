@@ -894,11 +894,18 @@ void face_set_session_active(bool active) {
 }
 
 void face_set_banner(const char *text) {
-    // Called from Wi-Fi/websocket handlers: must not block or overrun.
+    // Called from Wi-Fi/websocket handlers: a bounded wait. The LVGL task reads the text in
+    // banner_timer_cb under s_mutex, so it is copied under it too, never half old, half new.
     if (text == NULL) text = "";
+    const bool locked = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
+    if (s_mutex && !locked) {
+        ESP_LOGW(TAG, "banner not updated: the display is busy");
+        return;
+    }
     strncpy(s_banner_text, text, sizeof(s_banner_text) - 1);
     s_banner_text[sizeof(s_banner_text) - 1] = '\0';
     s_banner_dirty = true;
+    if (locked) xSemaphoreGive(s_mutex);
 }
 
 void face_set_focus(int phase, int remaining_sec, int total_sec) {
