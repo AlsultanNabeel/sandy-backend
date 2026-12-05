@@ -1873,6 +1873,14 @@ static void proc_task(void *arg) {
     }
 }
 
+// Empties the uplink buffer from the reading side, under s_ws_mutex like ws_tx_task's reads:
+// xStreamBufferReset is not safe while proc_task may be writing (mic_send), a read is.
+static void tx_stream_drain(void) {
+    if (!s_tx_stream) return;
+    uint8_t tmp[256];
+    while (xStreamBufferReceive(s_tx_stream, tmp, sizeof(tmp), 0) > 0) {}
+}
+
 // Fresh WS client per session (stop()+start() failed to reconnect); s_ws_mutex
 // keeps mic_send() off a client being torn down.
 static bool ws_open(void) {
@@ -1892,6 +1900,8 @@ static bool ws_open(void) {
         .task_core_id = 0,
     };
     xSemaphoreTake(s_ws_mutex, portMAX_DELAY);
+    // A write that raced the last close leaves a few ms behind: not this call's.
+    tx_stream_drain();
     s_client = esp_websocket_client_init(&cfg);
     if (s_client) {
         esp_websocket_register_events(s_client, WEBSOCKET_EVENT_ANY, on_ws_event, NULL);
@@ -1924,7 +1934,7 @@ static void ws_close(void) {
     // Clear again after teardown: a late auth_ok can land during stop().
     s_authed = false;
     // Drop audio queued from the call that just ended.
-    if (s_tx_stream) xStreamBufferReset(s_tx_stream);
+    tx_stream_drain();
     if (s_tx_drop_bytes) {
         ESP_LOGW(TAG, "uplink dropped %u bytes this session (link too slow)",
                  (unsigned)s_tx_drop_bytes);
