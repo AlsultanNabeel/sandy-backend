@@ -83,7 +83,7 @@ def test_revoked_key_is_reported_so_the_board_re_enrols(db):
     ok, reply = _auth(_hello("8421", own, kv=2))
     assert not ok and reply["msg"] == "key_unknown"
     ok, reply = _auth(_hello("8421", SHARED))
-    assert ok and "device_key" not in reply, "a key handed out with nobody pairing"
+    assert not ok and reply["msg"] == "rekey_needed", "a key handed out with nobody pairing"
     from app.features.device_keys import open_enrolment
     open_enrolment("8421")          # paired again
     ok, reply = _auth(_hello("8421", SHARED))
@@ -102,7 +102,7 @@ def test_no_key_outside_the_pairing_window(db):
         {"_id": "8421"},
         {"$set": {"enrol_until": datetime.now(timezone.utc) - timedelta(minutes=1)}})
     ok, reply = _auth(_hello("8421", SHARED))
-    assert ok and "device_key" not in reply, "shared key can still claim a board's key"
+    assert not ok and reply["msg"] == "rekey_needed", "shared key can still claim a board's key"
 
 
 def test_pairing_opens_the_window_but_never_reissues_a_confirmed_key(db):

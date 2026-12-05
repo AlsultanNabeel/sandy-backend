@@ -44,6 +44,8 @@ def db(monkeypatch):
     appdb.configure(d)
     monkeypatch.setattr(sess, "_HMAC_KEY", SHARED)
     d["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "owner-1"})
+    from app.features.device_keys import open_enrolment
+    open_enrolment("8421")          # just paired: the shared key is still its way in
     yield d
     appdb.reset()
 
