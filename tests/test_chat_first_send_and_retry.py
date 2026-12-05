@@ -236,3 +236,32 @@ def test_a_turn_that_fails_after_its_tools_ran_is_not_run_again(real_turn, monke
     c.post("/api/agent/stream", json=body, headers=_h("u1")).get_data()
     c.post("/api/agent", json=body, headers=_h("u1"))
     assert _coffees(db) == 1, "the app's resend logged the coffee again"
+
+
+def test_a_slow_turn_answers_before_herokus_thirty_seconds_and_lands_for_the_retry(env, monkeypatch):
+    """Heroku drops a request silent for 30 s while the turn goes on: the plain route says it is
+    still answering in time, and the turn it already paid for still finishes for the retry."""
+    import threading
+
+    from app.api import server
+    from app.brain import loop
+
+    c, _, _ = env
+    release = threading.Event()
+
+    def slow_turn(message, **kw):
+        release.wait(5)
+        return {"final_response": "خلصت"}
+    monkeypatch.setattr(loop, "run_turn", slow_turn)
+    monkeypatch.setattr(server, "_ROUTE_BUDGET_S", 0.2)
+    body = {"message": "بحث طويل", "client_msg_id": uuid.uuid4().hex}
+    r = c.post("/api/agent", json=body, headers=_h("u1"))
+    assert r.status_code == 504 and r.get_json()["error"] == "still_processing"
+    assert r.get_json()["message"]
+    release.set()
+    for _ in range(50):
+        again = c.post("/api/agent", json=body, headers=_h("u1"))
+        if again.status_code == 200:
+            break
+        threading.Event().wait(0.05)
+    assert again.status_code == 200 and again.get_json()["reply"] == "خلصت"

@@ -1,6 +1,7 @@
 """Flask app factory: health, chat/agent (plain + SSE), image routes, and every API module."""
 
 import base64
+import contextvars
 import json
 import logging
 import os
@@ -299,16 +300,30 @@ def create_app(*, mongo_db=None):
                 release_turn(mongo_db, user_id, cmid, cid)
             return jsonify(_limit_response(_over)), 429
 
-        try:
-            result = _run_authenticated_agent(claims, body)
-        except Exception:
-            logger.exception("[web_agent] user pipeline failed")
-            if cmid:
-                finish_turn(mongo_db, user_id, cmid, error=True, cid=cid)
+        outcome: dict = {}
+        finished = threading.Event()
+
+        def _worker():
+            try:
+                outcome["result"] = _run_authenticated_agent(claims, body)
+            except Exception:
+                logger.exception("[web_agent] user pipeline failed")
+            try:
+                if cmid:
+                    finish_turn(mongo_db, user_id, cmid, outcome.get("result"),
+                                error="result" not in outcome, cid=cid)
+            finally:
+                finished.set()
+
+        # A turn with tools can outlast Heroku's 30 s (H12, the turn going on unseen): past
+        # `_ROUTE_BUDGET_S` the caller is told it is still answering, and the turn it paid for
+        # finishes in its thread, its reply in the ledger for a retry and in the conversation.
+        threading.Thread(target=contextvars.copy_context().run, args=(_worker,), daemon=True).start()
+        if not finished.wait(_ROUTE_BUDGET_S):
+            return jsonify(_still_processing()), 504
+        if "result" not in outcome:
             return jsonify({"error": "internal_error"}), 500
-        if cmid:
-            finish_turn(mongo_db, user_id, cmid, result, cid=cid)
-        return jsonify(result), 200
+        return jsonify(outcome["result"]), 200
 
     @app.route("/api/agent/stream", methods=["POST"])
     @require_auth
