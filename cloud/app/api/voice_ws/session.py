@@ -296,6 +296,11 @@ def _authenticate(ws, remote: str) -> bool:
                 logger.warning("[voice_ws] HMAC invalid from %s", remote)
                 ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
                 return False
+            if _hello_seen_before(device_id, ts, token):
+                # The same signed hello again inside its window: a recording, not the board.
+                logger.warning("[voice_ws] hello from %s replayed (remote=%s)", device_id, remote)
+                ws.send(json.dumps({"type": "error", "msg": "replay"}))
+                return False
             if kv == KEY_VERSION and record["state"] == "issued":
                 confirm_key(device_id)
 
@@ -365,6 +370,38 @@ def _authenticate(ws, remote: str) -> bool:
         return False
 
     ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
+    return False
+
+
+# Each signed hello is let in once, across workers: kept past its ±30 s window, then the
+# database drops it by itself.
+_HELLOS = "sandy_voice_hellos"
+_HELLO_KEPT_S = 2 * _ANTI_REPLAY_MS // 1000 + 60
+_hello_index_on: Any = None   # the database its TTL index was made on
+
+
+def _hello_seen_before(device_id: str, ts: int, token: str) -> bool:
+    """Record this hello; True when it was already used. Raises on a database failure
+    (the handshake answers that as our fault)."""
+    global _hello_index_on
+    from datetime import datetime, timezone
+
+    from pymongo.errors import DuplicateKeyError
+
+    from app.db import get_db
+
+    db = get_db()
+    if db is None:
+        return False
+    coll = db[_HELLOS]
+    if _hello_index_on is not db:
+        coll.create_index("at", expireAfterSeconds=_HELLO_KEPT_S)
+        _hello_index_on = db
+    seen = hashlib.sha256(f"{device_id}|{ts}|{token}".encode()).hexdigest()
+    try:
+        coll.insert_one({"_id": seen, "at": datetime.now(timezone.utc)})
+    except DuplicateKeyError:
+        return True
     return False
 
 
