@@ -104,7 +104,7 @@ def register_voice_ws(app) -> None:
 
     @sock.route("/voice")
     def voice_stream(ws):
-        remote = getattr(ws, "environ", {}).get("REMOTE_ADDR", "?")
+        remote = _client_addr(ws)
         logger.info("[voice_ws] device connected from %s", remote)
         try:
             if not _authenticate(ws, remote):
@@ -118,7 +118,7 @@ def register_voice_ws(app) -> None:
     @sock.route("/voice/enroll")
     def voice_enroll(ws):
         """تسجيل بصمة المالك من نفس مايك الاختبار (يحلّ اختلاف القناة عن تيليجرام)."""
-        remote = getattr(ws, "environ", {}).get("REMOTE_ADDR", "?")
+        remote = _client_addr(ws)
         logger.info("[voice_ws] enroll connected from %s", remote)
         try:
             if not _authenticate(ws, remote):
@@ -128,6 +128,14 @@ def register_voice_ws(app) -> None:
             logger.warning("[voice_ws] enroll error (%s): %s", remote, exc)
         finally:
             logger.info("[voice_ws] enroll disconnected from %s", remote)
+
+
+def _client_addr(ws) -> str:
+    """Who connected: behind Heroku's router REMOTE_ADDR is the router, and the router
+    appends the address it saw to X-Forwarded-For, so its last entry is the caller's."""
+    environ = getattr(ws, "environ", None) or {}
+    forwarded = str(environ.get("HTTP_X_FORWARDED_FOR") or "").split(",")[-1].strip()
+    return forwarded or str(environ.get("REMOTE_ADDR") or "?")
 
 
 def _enroll_session(ws, remote: str) -> None:
