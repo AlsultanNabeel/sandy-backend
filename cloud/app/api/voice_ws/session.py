@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import hmac as _hmac
 import json
-import os
 import re
 import time
 import uuid
@@ -16,7 +15,6 @@ from typing import Any, Dict, List, Optional
 from app.api.voice_ws._config import (
     logger,
     _HMAC_KEY,
-    _LEGACY_SECRET,
     forget_live_model,
     live_model_candidates,
     pinned_live_model,
@@ -210,11 +208,6 @@ def _authenticate(ws, remote: str) -> bool:
     if raw is None:
         return False
 
-    # Legacy plain-text secret (dev / echo tests). Constant-time compare.
-    if _LEGACY_SECRET and isinstance(raw, str) and _hmac.compare_digest(raw, _LEGACY_SECRET):
-        ws.send("AUTH_OK")
-        return True
-
     # Browser/app handshake via JWT: {"type":"hello","token":"<jwt>"}; guests are refused.
     if isinstance(raw, str) and raw.lstrip().startswith("{"):
         try:
@@ -349,12 +342,9 @@ def _authenticate(ws, remote: str) -> bool:
             ws.send(json.dumps({"type": "error", "msg": "server_error"}))
             return False
 
-    # No auth configured: stay closed unless an explicit dev flag opts in.
-    if not _HMAC_KEY and not _LEGACY_SECRET:
-        if os.environ.get("SANDY_WS_ALLOW_OPEN") == "1":
-            logger.warning("[voice_ws] no auth configured, open access (dev) from %s", remote)
-            return True
-        logger.error("[voice_ws] no auth configured and SANDY_WS_ALLOW_OPEN != 1, refusing %s", remote)
+    # No device key configured: a board's hello is refused, never let in open.
+    if not _HMAC_KEY:
+        logger.error("[voice_ws] SANDY_WS_HMAC_KEY is not set, refusing %s", remote)
         ws.send(json.dumps({"type": "error", "msg": "auth_not_configured"}))
         return False
 
