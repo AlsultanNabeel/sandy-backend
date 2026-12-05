@@ -17,7 +17,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.config import OPENAI_MODEL
 from app.features import trace_store
@@ -152,6 +152,28 @@ def _openai_direct(messages, tools, *, max_tokens: int = MAX_TOKENS,
     return resp
 
 
+def _parsed(resp: Any, on_text: Optional[Callable[[str], None]]) -> Optional[Reply]:
+    if resp is None:
+        return None
+    return _from_stream(resp, on_text) if on_text is not None else _from_message(resp.choices[0].message)
+
+
+def _first(calls, where: str = "") -> Tuple[Any, Optional[BaseException]]:
+    """The first answer of ``calls`` ((name, call) in order, None for one that has none) and
+    the first failure, each failure logged."""
+    failure: Optional[BaseException] = None
+    for name, call in calls:
+        try:
+            out = call()
+        except Exception as exc:  # noqa: BLE001 — provider boundary; the next one below
+            logger.warning("[brain] %s failed%s: %s", name, where, exc)
+            failure = failure or exc
+            continue
+        if out is not None:
+            return out, failure
+    return None, failure
+
+
 class _OutOfTime(Exception):
     """The deadline passed before this provider was asked."""
 
@@ -188,21 +210,14 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
         logger.warning("[brain] primary model failed, trying the fallback deployment: %s", exc)
     # The larger Azure deployment streams as the primary did; OpenAI direct answers whole.
     streamed = on_text is not None
-    for name, call in (("fallback deployment",
-                        lambda: _azure_fallback(messages, tools, streamed, **_within(deadline, {}))),
-                       ("OpenAI direct",
-                        lambda: _openai_direct(messages, tools, **_within(deadline, {})))):
-        try:
-            resp = call()
-            if resp is None:
-                continue
-            if streamed and name == "fallback deployment":
-                return _from_stream(resp, on_text)
-            return _from_message(resp.choices[0].message)
-        except Exception as exc:  # noqa: BLE001 — provider boundary; the next one below
-            logger.warning("[brain] %s failed: %s", name, exc)
-    logger.error("[brain] every model failed")
-    return None
+    reply, _failure = _first((
+        ("fallback deployment", lambda: _parsed(
+            _azure_fallback(messages, tools, streamed, **_within(deadline, {})), on_text)),
+        ("OpenAI direct", lambda: _parsed(
+            _openai_direct(messages, tools, **_within(deadline, {})), None))))
+    if reply is None:
+        logger.error("[brain] every model failed")
+    return reply
 
 
 def answer(messages: List[Dict[str, Any]], *, max_tokens: int, temperature: float,
@@ -215,19 +230,12 @@ def answer(messages: List[Dict[str, Any]], *, max_tokens: int, temperature: floa
     from app.integrations import openai_client
 
     opts = {"max_tokens": max_tokens, "temperature": temperature, "response_format": response_format}
-    try:
-        return openai_client.chat_fn()(messages=messages, tools=tools, model_hint=model_hint, **opts)
-    except Exception as exc:  # noqa: BLE001 — provider boundary; fall back below
-        if not openai_client.azure_is_primary():
-            raise
-        first = exc
-        logger.warning("[brain] primary model failed outside a turn, trying the fallback: %s", exc)
-    for name, call in (("fallback deployment", lambda: _azure_fallback(messages, tools, False, **opts)),
-                       ("OpenAI direct", lambda: _openai_direct(messages, tools, **opts))):
-        try:
-            resp = call()
-            if resp is not None:
-                return resp
-        except Exception as exc:  # noqa: BLE001 — provider boundary; the next one below
-            logger.warning("[brain] %s failed outside a turn: %s", name, exc)
-    raise first
+    calls = [("primary model", lambda: openai_client.chat_fn()(
+        messages=messages, tools=tools, model_hint=model_hint, **opts))]
+    if openai_client.azure_is_primary():
+        calls += [("fallback deployment", lambda: _azure_fallback(messages, tools, False, **opts)),
+                  ("OpenAI direct", lambda: _openai_direct(messages, tools, **opts))]
+    out, failure = _first(calls, " outside a turn")
+    if out is None:
+        raise failure
+    return out
