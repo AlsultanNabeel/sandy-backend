@@ -85,6 +85,9 @@ from app.api.voice_ws.tools import (
 _REPLY_DRAIN_S = 20
 # After `end_call`: her goodbye still playing on the board, waited for at most this long.
 _GOODBYE_MAX_S = 8.0
+# Opening a Live connection, and any one send to it, may take at most this long.
+_DIAL_TIMEOUT_S = 15.0
+_SEND_TIMEOUT_S = 10.0
 # Her audio out: 24 kHz, 16-bit mono.
 _OUT_BYTES_PER_S = 2 * 24000
 
@@ -522,6 +525,29 @@ class _DeviceReader:
 # How long a refusal (a close frame arriving later) gets before a candidate counts as good.
 _PROBE_SETTLE_S = 0.6
 
+# Not the model's answer but the account's or the network's: the next candidate would fail
+# the same way, after another wait. The walk stops, and the caller is told which.
+_QUOTA_RE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|quota", re.IGNORECASE)
+_KEY_RE = re.compile(r"\b40[13]\b|PERMISSION_DENIED|UNAUTHENTICATED|API key not valid|"
+                     r"API_KEY_INVALID", re.IGNORECASE)
+# The frame each of those ends the call with: our key refused is our fault (`server_error`).
+_REFUSAL_FRAME = {"quota": "live_quota", "key": "server_error", "timeout": "live_timeout"}
+
+
+def _live_refusal(exc: Optional[BaseException]) -> str:
+    """`quota`, `key` or `timeout` when Gemini's refusal is not about the model, else ''."""
+    if exc is None:
+        return ""
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    code = getattr(exc, "code", None)
+    text = str(exc)
+    if code == 429 or _QUOTA_RE.search(text):
+        return "quota"
+    if code in (401, 403) or _KEY_RE.search(text):
+        return "key"
+    return ""
+
 
 def _discover_live_models(client) -> tuple[str, ...]:
     """Ask the API which models do bidirectional audio right now (fallback when the static list is stale)."""
@@ -572,7 +598,10 @@ async def _open_live_session(client, config):
             if asked:
                 break
             asked = True
-            queue = [n for n in _discover_live_models(client) if n not in tried]
+            # A blocking HTTP call: off the loop that relays the device's audio.
+            found = await asyncio.get_running_loop().run_in_executor(
+                None, _discover_live_models, client)
+            queue = [n for n in found if n not in tried]
             if not queue:
                 break
         candidate = queue.pop(0)
@@ -581,21 +610,27 @@ async def _open_live_session(client, config):
         tried.add(candidate)
         probe = client.aio.live.connect(model=candidate, config=config)
         try:
-            session = await probe.__aenter__()
-            await session.send_realtime_input(audio=silence)
+            # A dial that hangs (Google or the network) is bounded, not waited on for ever.
+            session = await asyncio.wait_for(probe.__aenter__(), _DIAL_TIMEOUT_S)
+            await asyncio.wait_for(session.send_realtime_input(audio=silence), _SEND_TIMEOUT_S)
             if candidate != trusted:
                 # A model a real session already proved skips the wait (unpinned if it fails).
                 await asyncio.sleep(_PROBE_SETTLE_S)
-                await session.send_realtime_input(audio=silence)
+                await asyncio.wait_for(session.send_realtime_input(audio=silence),
+                                       _SEND_TIMEOUT_S)
         except Exception as exc:  # noqa: BLE001 — any refusal means "try the next"
             last_error = exc
-            logger.warning("[voice_ws] live model %s refused: %s", candidate, exc)
-                # A refused candidate may hold an open socket; close it (without
-                # passing the exception, which would raise a bogus RuntimeError).
+            refusal = _live_refusal(exc)
+            logger.warning("[voice_ws] live model %s refused%s: %r", candidate,
+                           f" ({refusal})" if refusal else "", exc)
+            # A refused candidate may hold an open socket; close it (without
+            # passing the exception, which would raise a bogus RuntimeError).
             try:
                 await probe.__aexit__(None, None, None)
             except Exception:  # noqa: BLE001 — already failing; nothing to add
                 logger.debug("[voice_ws] probe close failed", exc_info=True)
+            if refusal:
+                break
             continue
         return probe, session, candidate, None
     return None, None, "", last_error
@@ -735,8 +770,11 @@ async def _live_session(ws, remote: str) -> None:
             _ms_dial = (time.monotonic() - _t_dial) * 1000
 
             if not model_name:
-                _send_json(ws, {"type": "error", "msg": "live_model_unavailable"})
-                logger.error("[voice_ws] no live model accepted audio; last: %s", last_error)
+                refusal = _live_refusal(last_error)
+                _send_json(ws, {"type": "error",
+                                "msg": _REFUSAL_FRAME.get(refusal, "live_model_unavailable")})
+                logger.error("[voice_ws] no live session (%s); last: %r",
+                             refusal or "no model accepted audio", last_error)
                 return
 
             remember_live_model(model_name)
