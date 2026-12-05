@@ -25,8 +25,12 @@ class _WS:
         self.sent.append(json.loads(data) if data.startswith("{") else data)
 
 
+_last_ts = [0]
+
+
 def _hello(device_id, key, kv=None):
-    ts = int(time.time() * 1000)
+    # A fresh ts each time: the same hello twice is a replay now.
+    ts = _last_ts[0] = max(int(time.time() * 1000), _last_ts[0] + 1)
     msg = {"type": "hello", "device_id": device_id, "ts": ts,
            "hmac": hmac.new(key, f"{device_id}{ts}".encode(), hashlib.sha256).hexdigest()}
     if kv:

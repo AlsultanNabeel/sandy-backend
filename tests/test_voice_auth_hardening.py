@@ -27,8 +27,13 @@ class _WS:
         self.sent.append(json.loads(data) if data.startswith("{") else data)
 
 
+_last_ts = [0]
+
+
 def _hello(device_id, key, kv=None, ts=None):
-    ts = int(time.time() * 1000) if ts is None else ts
+    if ts is None:
+        # A fresh ts each time: the same hello twice is a replay.
+        ts = _last_ts[0] = max(int(time.time() * 1000), _last_ts[0] + 1)
     msg = {"type": "hello", "device_id": device_id, "ts": ts,
            "hmac": hmac.new(key, f"{device_id}{ts}".encode(), hashlib.sha256).hexdigest()}
     if kv:
@@ -118,3 +123,21 @@ def test_only_the_board_s_own_account_can_re_key_it(paired):
 def test_an_unpaired_board_still_gets_in_on_the_shared_key(db):
     ok, reply = _auth(_hello("5555", SHARED))
     assert ok and reply == {"type": "auth_ok"}
+
+
+def test_the_same_signed_hello_is_let_in_once(db):
+    """Another worker shares the database, not this process: the record is in Mongo."""
+    hello = _hello("5555", SHARED)
+    ok, _ = _auth(hello)
+    assert ok
+    ok, reply = _auth(hello)
+    assert not ok and reply["msg"] == "replay", "a recorded hello opened a second call"
+    ok, _ = _auth(_hello("5555", SHARED, ts=hello["ts"] + 1))
+    assert ok, "a fresh hello from the same board was refused"
+    idx = db[sess._HELLOS].index_information()
+    assert any(v.get("expireAfterSeconds") for v in idx.values()), "kept for ever"
+
+
+def test_a_stale_hello_is_still_a_clock_refusal(db):
+    ok, reply = _auth(_hello("5555", SHARED, ts=int(time.time() * 1000) - 60_000))
+    assert not ok and reply["msg"] == "replay"
