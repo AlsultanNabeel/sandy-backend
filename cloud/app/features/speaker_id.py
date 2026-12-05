@@ -104,7 +104,8 @@ def _get_extractor():
         return _extractor
     # A load in progress (a download can take minutes) is not waited on: the caller
     # hears «cannot check right now» instead of a stalled call.
-    if not _extractor_lock.acquire(blocking=False):
+    lock = _extractor_lock   # released as acquired, whatever the global names by then
+    if not lock.acquire(blocking=False):
         return None
     try:
         if _extractor is not None or time.monotonic() < _extractor_retry_at:
@@ -128,7 +129,7 @@ def _get_extractor():
         _extractor_backoff_s = min(_extractor_backoff_s * 2, _EXTRACTOR_RETRY_MAX_S)
         return None
     finally:
-        _extractor_lock.release()
+        lock.release()
 
 
 def can_verify() -> bool:
