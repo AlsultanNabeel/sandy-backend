@@ -26,6 +26,21 @@ def _fresh_circuit_breakers(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_fallback_model(monkeypatch):
+    """A stubbed primary that fails falls back to the larger deployment and OpenAI direct; with
+    the keys a local `.env` loads, that would be a real, paid call. Neither is configured
+    unless a test sets it (and stubs it) itself."""
+    from app import config
+    from app.integrations import openai_client
+
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(config, "AZURE_OPENAI_CHAT_FALLBACK_DEPLOYMENT", "")
+    monkeypatch.setattr(openai_client, "_direct_client", None)
+    monkeypatch.setattr(openai_client, "_fallback_fn", None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _fresh_account_generations(monkeypatch):
     """Every test reads accounts from its own database.
 
