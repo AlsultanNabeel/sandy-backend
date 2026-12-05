@@ -15,7 +15,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cloud"))
 
-from app.api.voice_ws.tools import _build_system_instruction, _dispatch_tool  # noqa: E402
+from app.api.voice_ws.tools import (  # noqa: E402
+    _build_cached_instruction, _dispatch_tool, with_recent_turns,
+)
 
 
 class _Recorder:
@@ -58,7 +60,8 @@ def test_an_exception_is_reported_as_failure_not_silence():
 def _instruction() -> str:
     """The prompt, without needing a database.
 
-    `_build_system_instruction` also loads memory and the persona, which want
+    Built the way a call builds it (`_build_cached_instruction` + `with_recent_turns`),
+    which also loads memory and the persona, which want
     Mongo. Those are not what these tests are about, and letting them fail here
     would report a database problem for a wording bug — the exact kind of
     misdirection this whole file exists because of.
@@ -67,7 +70,7 @@ def _instruction() -> str:
          patch("app.brain.persona.build_effective_persona",
                return_value="persona"), \
          patch("app.db.get_db", return_value=None):
-        return _build_system_instruction()
+        return with_recent_turns(_build_cached_instruction(""), "")
 
 
 def test_she_is_told_the_first_acknowledgement_is_not_a_confirmation():
