@@ -7,7 +7,6 @@ import os
 logger = logging.getLogger(__name__)
 
 _HMAC_KEY: bytes = os.environ.get("SANDY_WS_HMAC_KEY", "").encode()
-_LEGACY_SECRET: str = os.environ.get("ROBOT_WS_SECRET", "")
 # Live model candidates, tried in order; the first that connects is pinned (and
 # persisted) so later sessions skip dead names. SANDY_LIVE_MODEL goes first but
 # never excludes the rest: Google renames these faster than a deploy cycle, and
