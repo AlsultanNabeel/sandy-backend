@@ -860,40 +860,53 @@ static portMUX_TYPE s_ref_mux = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_ref_written;      // reference samples ever written (under s_ref_mux)
 static int64_t s_ref_written_us;   // when the amp took the last of them (under s_ref_mux)
 
-// Down to 16 kHz (2 of every 3 samples), into the ring. Leftovers wait for the next chunk.
+// Down to 16 kHz for the ring: up 2 (zero-stuffed to 48 kHz), a 40-tap low-pass at 7 kHz,
+// down 3, done as two 20-tap phases at 24 kHz. Her voice between 8 and 12 kHz used to fold
+// into the band the echo cancelling works in (the mics hear nothing there), as noise it can
+// never match. Coefficients: Kaiser (beta 6) windowed sinc, Q15, each phase summing to 1.
+#define REF_LPF_PHASE  20
+// Its delay, in 16 kHz samples ((40 - 1) / 2 at 48 kHz): ref_measure takes it into the pairing.
+#define REF_LPF_DELAY_16K  6
+static const int16_t REF_LPF[2][REF_LPF_PHASE] = {
+    { -13, -21, 166, -67, -574, 727, 1016, -2877, -357, 13419,
+      18417, 5996, -3325, -755, 1421, -165, -427, 161, 60, -34 },
+    { -34, 60, 161, -427, -165, 1421, -755, -3325, 5996, 18417,
+      13419, -357, -2877, 1016, 727, -574, -67, 166, -21, -13 },
+};
+#define REF_PIECE  (SPK_CHUNK_BYTES / (int)sizeof(int16_t))
+
 static void ref_push(const int16_t *sp, int ns) {
-    static int16_t carry[2];
-    static int     carried;
-    static int16_t ref[SPK_CHUNK_BYTES / 3 + 2];
-    int i = 0, k = 0;
-    if (carried) {
-        int16_t g[3];
-        int have = carried;
-        for (int c = 0; c < carried; c++) g[c] = carry[c];
-        while (have < 3 && i < ns) g[have++] = sp[i++];
-        if (have == 3) {
-            ref[k++] = g[0];
-            ref[k++] = (int16_t)(((int32_t)g[1] + g[2]) >> 1);
-            carried = 0;
-        } else {
-            for (int c = 0; c < have; c++) carry[c] = g[c];
-            carried = have;
+    // The last REF_LPF_PHASE - 1 samples of the chunk before, then this one.
+    static int16_t x[REF_LPF_PHASE - 1 + REF_PIECE];
+    static int next;   // 48 kHz place of the next output, from this chunk's first sample
+    static int16_t ref[REF_PIECE * 2 / 3 + 2];
+    while (ns > 0) {
+        const int take = ns < REF_PIECE ? ns : REF_PIECE;
+        memcpy(x + REF_LPF_PHASE - 1, sp, (size_t)take * sizeof(int16_t));
+        int k = 0;
+        for (; (next >> 1) < take; next += 3) {
+            const int16_t *c = REF_LPF[next & 1];
+            const int16_t *in = x + REF_LPF_PHASE - 1 + (next >> 1);
+            int32_t acc = 1 << 14;
+            for (int j = 0; j < REF_LPF_PHASE; j++) acc += (int32_t)c[j] * in[-j];
+            acc >>= 15;
+            ref[k++] = (int16_t)(acc > 32767 ? 32767 : acc < -32768 ? -32768 : acc);
         }
+        next -= 2 * take;
+        memmove(x, x + take, (REF_LPF_PHASE - 1) * sizeof(int16_t));
+        sp += take;
+        ns -= take;
+
+        const int64_t at = esp_timer_get_time();
+        taskENTER_CRITICAL(&s_ref_mux);
+        const int64_t w = s_ref_written;
+        taskEXIT_CRITICAL(&s_ref_mux);
+        for (int j = 0; j < k; j++) s_ref_ring[(w + j) & REF_RING_MASK] = ref[j];
+        taskENTER_CRITICAL(&s_ref_mux);
+        s_ref_written = w + k;
+        s_ref_written_us = at;
+        taskEXIT_CRITICAL(&s_ref_mux);
     }
-    for (; i + 2 < ns; i += 3) {
-        ref[k++] = sp[i];
-        ref[k++] = (int16_t)(((int32_t)sp[i + 1] + sp[i + 2]) >> 1);
-    }
-    for (; i < ns && carried < 2; i++) carry[carried++] = sp[i];
-    const int64_t at = esp_timer_get_time();
-    taskENTER_CRITICAL(&s_ref_mux);
-    const int64_t w = s_ref_written;
-    taskEXIT_CRITICAL(&s_ref_mux);
-    for (int j = 0; j < k; j++) s_ref_ring[(w + j) & REF_RING_MASK] = ref[j];
-    taskENTER_CRITICAL(&s_ref_mux);
-    s_ref_written = w + k;
-    s_ref_written_us = at;
-    taskEXIT_CRITICAL(&s_ref_mux);
 }
 
 // Hands one chunk to the amp and records what it took as the reference. Returns the bytes
@@ -1104,7 +1117,8 @@ static void ref_measure(int64_t mic_heard) {
     const int64_t w = s_ref_written, w_us = s_ref_written_us;
     taskEXIT_CRITICAL(&s_ref_mux);
     if (!w_us) return;
-    const int64_t playing = w - SPK_DMA_QUEUED_16K +
+    // The ring place of the sample on the amp now; the low-pass put each one a few places on.
+    const int64_t playing = w - SPK_DMA_QUEUED_16K + REF_LPF_DELAY_16K +
                             (esp_timer_get_time() - w_us) * VOICE_IN_RATE / 1000000;
     seen[at] = playing - mic_heard;
     at = (at + 1) % REF_READINGS;
