@@ -88,6 +88,9 @@ _GOODBYE_MAX_S = 8.0
 # Her audio out: 24 kHz, 16-bit mono.
 _OUT_BYTES_PER_S = 2 * 24000
 
+# The largest message a caller may send: a board's frame is 4 KB, a hello far less.
+_WS_MAX_MESSAGE_BYTES = 64 * 1024
+
 # Enough for a generous enrolment (16 kHz · 16-bit · mono = 32 KB/s → ~2 min).
 _ENROLL_MAX_BYTES = 4 * 1024 * 1024
 
@@ -100,6 +103,10 @@ def register_voice_ws(app) -> None:
         logger.warning("[voice_ws] flask-sock not installed — /voice disabled")
         return
 
+    # A message bigger than this closes the socket (1009) before it is read into memory.
+    options = dict(app.config.get("SOCK_SERVER_OPTIONS") or {})
+    options.setdefault("max_message_size", _WS_MAX_MESSAGE_BYTES)
+    app.config["SOCK_SERVER_OPTIONS"] = options
     sock = Sock(app)
 
     @sock.route("/voice")
@@ -411,10 +418,13 @@ class _DeviceReader:
     """Drain the device socket from the moment the session starts.
 
     Opening Live takes seconds; unread frames would block the robot's writes and it
-    would hang up. The buffer is bounded and drops the oldest frame when full.
+    would hang up. The buffer is bounded in bytes (frames are 40 ms from the app and
+    128 ms from the board, so a frame count meant nothing) and drops the oldest frames
+    when full.
     """
 
-    _FRAME_MS = 20  # the robot sends ~20ms of PCM per frame
+    # Eight seconds of 16 kHz 16-bit mono.
+    _MAX_BYTES = 8 * 16000 * 2
 
     # Each blocking read waits at most this long, so a stopped reader exits
     # promptly: a parked executor thread stalls asyncio.run() shutdown and holds
@@ -424,9 +434,11 @@ class _DeviceReader:
     # Returned on close, so a real close isn't confused with a quiet poll.
     _CLOSED = object()
 
-    def __init__(self, ws, buffer_ms: int = 8000):
+    def __init__(self, ws, max_bytes: int = _MAX_BYTES):
         self._ws = ws
-        self._q: asyncio.Queue = asyncio.Queue(maxsize=buffer_ms // self._FRAME_MS)
+        self._q: asyncio.Queue = asyncio.Queue()
+        self._max_bytes = max_bytes
+        self._bytes = 0
         self._task: Optional[asyncio.Task] = None
         self._stop = False
         # True once the device's socket is gone ("robot hung up" vs "Gemini did").
@@ -467,20 +479,14 @@ class _DeviceReader:
                 continue
             if not isinstance(chunk, (bytes, bytearray)):
                 continue
-            if self._q.full():
-                try:
-                    self._q.get_nowait()
-                    self.dropped += 1
-                except asyncio.QueueEmpty:
-                    pass
-            self._q.put_nowait(bytes(chunk))
+            data = bytes(chunk)
+            while self._bytes + len(data) > self._max_bytes and not self._q.empty():
+                self._bytes -= len(self._q.get_nowait() or b"")
+                self.dropped += 1
+            self._q.put_nowait(data)
+            self._bytes += len(data)
         self.finished = True
         # Wake whoever is waiting so the bridge ends instead of hanging.
-        if self._q.full():
-            try:
-                self._q.get_nowait()
-            except asyncio.QueueEmpty:
-                pass
         self._q.put_nowait(None)
 
     def pending(self) -> int:
@@ -498,6 +504,7 @@ class _DeviceReader:
             chunk = await self._q.get()
             if chunk is None:
                 return
+            self._bytes -= len(chunk)
             chunk = carry + chunk
             cut = len(chunk) - len(chunk) % 2
             chunk, carry = chunk[:cut], chunk[cut:]
