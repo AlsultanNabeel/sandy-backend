@@ -91,3 +91,24 @@ def test_outside_a_turn_without_azure_the_same_provider_is_not_asked_twice(monke
         background.call("title", [], priority=background.BACKGROUND)
     assert asked == ["primary"]
 
+
+def test_a_deadline_bounds_every_provider_and_none_starts_past_it(monkeypatch):
+    import time
+
+    from app.brain import model
+    from app.integrations import openai_client
+
+    waits = []
+
+    def down(*a, **k):
+        waits.append(k.get("timeout"))
+        raise RuntimeError("down")
+    monkeypatch.setattr(openai_client, "azure_is_primary", lambda: True)
+    monkeypatch.setattr(model, "_primary", down)
+    monkeypatch.setattr(model, "_azure_fallback", down)
+    monkeypatch.setattr(model, "_openai_direct", down)
+    assert model.complete([], [], deadline=time.monotonic() + 10) is None
+    assert len(waits) == 3 and all(w is not None and w <= 10 for w in waits)
+    waits.clear()
+    assert model.complete([], [], deadline=time.monotonic() - 1) is None
+    assert waits == []

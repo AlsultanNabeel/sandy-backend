@@ -15,6 +15,9 @@ load_dotenv(BASE_DIR / ".env", override=False)
 # Runtime
 APP_ENV = os.getenv("APP_ENV", "prod").lower()
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+# Heroku's router drops a request that has sent nothing for 30 s (H12) while the work goes on
+# and bills: a route answering in one piece keeps its work under this.
+ROUTE_BUDGET_S = 25
 # Which environment this is, stamped on what we open at an outside service we share with the
 # others (a Steel session), so one never closes another's: the Heroku app, else this machine.
 ENV_MARK = APP_ENV + "@" + (os.getenv("HEROKU_APP_ID") or os.getenv("HEROKU_APP_NAME")

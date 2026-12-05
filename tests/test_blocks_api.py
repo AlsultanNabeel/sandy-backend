@@ -1,6 +1,7 @@
 """/api/entries, /api/items, /api/schedules, /api/kinds, /api/summary (rebuild phase 3)."""
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -385,8 +386,10 @@ def test_summary_uses_the_brain_summarize_rows_and_one_model_call(c, monkeypatch
     from app.brain import model
     seen = []
 
-    def fake(messages, tools, on_text=None):
+    def fake(messages, tools, on_text=None, deadline=None):
         seen.append((messages, tools))
+        # Under Heroku's 30 s: the route answers in one piece.
+        assert deadline is not None and deadline - time.monotonic() <= 25
         return text_reply("صرفت على القهوة اليوم.")
 
     monkeypatch.setattr(model, "complete", fake)

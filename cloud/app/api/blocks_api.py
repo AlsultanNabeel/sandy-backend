@@ -20,6 +20,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
@@ -32,6 +33,7 @@ from app.api.metering import meter_claims
 from app.blocks import _base, changes, entries, habits, items, schedules, tasks
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, KindError, get_kind
 from app.brain import summary
+from app.config import ROUTE_BUDGET_S
 from app.brain.categorize import categorize_later
 from app.brain import when as W
 from app.features import users_store
@@ -590,7 +592,9 @@ def register_blocks_api(app, mongo_db=None):
         refusal = meter_claims(claims)
         if refusal:
             return jsonify(refusal[0]), refusal[1]
-        result = summary.summarize_text(str(current_user_id() or ""), period, focus)
+        # Answered in one piece: the model's chain is kept under Heroku's 30 s (H12).
+        result = summary.summarize_text(str(current_user_id() or ""), period, focus,
+                                        deadline=time.monotonic() + ROUTE_BUDGET_S)
         if not result["ok"]:
             raise _Invalid("summary_failed", 503)
         return jsonify({"ok": True, "text": result["text"], "count": result["count"]}), 200

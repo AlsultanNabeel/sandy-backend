@@ -119,9 +119,9 @@ def _from_stream(stream: Any, on_text: Callable[[str], None]) -> Reply:
     return Reply(text=text.strip(), tool_calls=calls)
 
 
-def _primary(messages, tools, stream: bool):
+def _primary(messages, tools, stream: bool, **opts):
     return chat_fn()(messages=messages, tools=tools, stream=stream,
-                     max_tokens=MAX_TOKENS, temperature=TEMPERATURE)
+                     **{"max_tokens": MAX_TOKENS, "temperature": TEMPERATURE, **opts})
 
 
 def _azure_fallback(messages, tools, stream: bool, **opts):
@@ -152,15 +152,32 @@ def _openai_direct(messages, tools, *, max_tokens: int = MAX_TOKENS,
     return resp
 
 
+class _OutOfTime(Exception):
+    """The deadline passed before this provider was asked."""
+
+
+def _within(deadline: Optional[float], opts: Dict[str, Any]) -> Dict[str, Any]:
+    """``opts`` with the time left before ``deadline`` as the call's timeout (none: as given)."""
+    if deadline is None:
+        return opts
+    left = deadline - time.monotonic()
+    if left < 1:
+        raise _OutOfTime()
+    return {**opts, "timeout": min(left, opts.get("timeout") or DEFAULT_CHAT_TIMEOUT_S)}
+
+
 def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
-             on_text: Optional[Callable[[str], None]] = None) -> Optional[Reply]:
-    """One model step, or None when every provider failed."""
+             on_text: Optional[Callable[[str], None]] = None, *,
+             deadline: Optional[float] = None) -> Optional[Reply]:
+    """One model step, or None when every provider failed. ``deadline`` (`time.monotonic`)
+    bounds the whole chain: each provider waits only what is left, none starts past it."""
     # What only the Responses API reads (`_items`) is never sent here.
     messages = [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages]
     try:
         if on_text is not None:
-            return _from_stream(_primary(messages, tools, stream=True), on_text)
-        resp = _primary(messages, tools, stream=False)
+            return _from_stream(_primary(messages, tools, stream=True, **_within(deadline, {})),
+                                on_text)
+        resp = _primary(messages, tools, stream=False, **_within(deadline, {}))
         return _from_message(resp.choices[0].message)
     except Exception as exc:  # noqa: BLE001 — provider boundary; fall back below
         from app.integrations import openai_client
@@ -171,8 +188,10 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
         logger.warning("[brain] primary model failed, trying the fallback deployment: %s", exc)
     # The larger Azure deployment streams as the primary did; OpenAI direct answers whole.
     streamed = on_text is not None
-    for name, call in (("fallback deployment", lambda: _azure_fallback(messages, tools, streamed)),
-                       ("OpenAI direct", lambda: _openai_direct(messages, tools))):
+    for name, call in (("fallback deployment",
+                        lambda: _azure_fallback(messages, tools, streamed, **_within(deadline, {}))),
+                       ("OpenAI direct",
+                        lambda: _openai_direct(messages, tools, **_within(deadline, {})))):
         try:
             resp = call()
             if resp is None:
