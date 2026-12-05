@@ -92,7 +92,7 @@ static lv_obj_t *s_focus_status;   // "FOCUS" / "BREAK"
 
 // Status banner: written from any task, drawn by the LVGL task.
 static lv_obj_t *s_banner;
-static char      s_banner_text[24];
+static char      s_banner_text[32];   // the longest, "UPDATING - DO NOT UNPLUG", is 24
 static bool      s_banner_dirty;
 static volatile int     s_focus_phase = 0;       // 0 off, 1 focus, 2 break
 static volatile int     s_focus_remaining = 0;   // seconds, as last told by the cloud
