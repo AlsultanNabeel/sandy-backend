@@ -120,7 +120,8 @@ def test_a_session_is_opened_with_steels_own_time_limit(monkeypatch):
     monkeypatch.setattr(steel_client, "_post", lambda path, body: sent.append((path, body)) or {
         "id": "abc", "debugUrl": "https://api.steel.dev/v1/sessions/abc/player"})
     assert steel_client.create_session() == {"id": "abc", "debug_url": "https://api.steel.dev/v1/sessions/abc/player"}
-    assert sent == [("/sessions", {"timeout": steel_client.SESSION_MS})]
+    assert sent == [("/sessions", {"timeout": steel_client.SESSION_MS,
+                                   "metadata": {steel_client.MARK_KEY: steel_client.config.ENV_MARK}})]
     assert steel_client.connect_url("abc") == "wss://connect.steel.dev?apiKey=k&sessionId=abc"
 
 

@@ -8,7 +8,9 @@ Steel keeps that screenshot at a public link, so a page that needs a sign-in nev
 address our code drives it by (`connect_url`, the key inside it, never logged) and the live view
 Steel draws it in (`debug_url`, which has no protection of its own: it reaches only the job's
 owner, `api/browser_api`). `release` closes it and bills its time on the trace (`steel_hour`);
-`closed` asks whether it is; `live_sessions` lists the ones still open on our account.
+`closed` asks whether it is; `live_sessions` lists the ones still open on our account. Every
+session carries this environment's mark (`MARK_KEY` in Steel's metadata, `config.ENV_MARK`), as
+the account is shared: a laptop's boot closes only the laptop's sessions, never production's.
 
 `STEEL_API_KEY` names the account; without it nothing is sent and `configured` is false.
 Each call is one `pricing.FEES["steel_tool"]` on the current trace. A failure raises
@@ -31,6 +33,8 @@ API = "https://api.steel.dev/v1"
 TIMEOUT_S = 30
 # A session is closed by Steel itself after this long, whatever happens to us.
 SESSION_MS = 15 * 60 * 1000
+# The metadata key a session's environment is stamped under.
+MARK_KEY = "sandy_env"
 
 
 class SteelError(RuntimeError):
@@ -64,7 +68,7 @@ def connect_url(session_id: str) -> str:
 
 def create_session() -> Dict[str, str]:
     """A browser of his own: ``{id, debug_url}``; Steel closes it after `SESSION_MS`."""
-    data = _post("/sessions", {"timeout": SESSION_MS})
+    data = _post("/sessions", {"timeout": SESSION_MS, "metadata": {MARK_KEY: config.ENV_MARK}})
     if not data.get("id"):
         raise SteelError("Steel gave no session")
     return {"id": str(data["id"]), "debug_url": str(data.get("debugUrl") or "")}
@@ -86,8 +90,8 @@ def release(session_id: str, seconds: float = 0, timeout: float = TIMEOUT_S) -> 
 
 
 def live_sessions() -> List[Dict[str, str]]:
-    """The sessions still open on our account: ``[{id, created_at}]``; SteelError when Steel
-    cannot be asked."""
+    """The sessions still open on our account: ``[{id, created_at, mark}]``, ``mark`` the
+    environment that opened it ("" when it carries none); SteelError when Steel cannot be asked."""
     if not configured():
         return []
     try:
@@ -99,7 +103,8 @@ def live_sessions() -> List[Dict[str, str]]:
     if data is None:
         raise SteelError(f"Steel answered {resp.status_code}")
     rows = data.get("sessions") if isinstance(data, dict) else data
-    return [{"id": str(s["id"]), "created_at": str(s.get("createdAt") or "")}
+    return [{"id": str(s["id"]), "created_at": str(s.get("createdAt") or ""),
+             "mark": str((s.get("metadata") if isinstance(s.get("metadata"), dict) else {}).get(MARK_KEY) or "")}
             for s in rows or [] if isinstance(s, dict) and s.get("id")]
 
 

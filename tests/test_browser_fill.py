@@ -1232,6 +1232,10 @@ def _old(seconds=600):
     return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
 
 
+def _ours(sid, seconds=600):
+    return {"id": sid, "created_at": _old(seconds), "mark": steel_client.config.ENV_MARK}
+
+
 def _held_row(brain_db, steel_id, holder, beat_s=1):  # noqa: F811
     now = datetime.now(timezone.utc)
     brain_db[browser_job.COLLECTION].insert_one({
@@ -1246,10 +1250,9 @@ def test_on_boot_a_session_no_live_process_holds_is_closed_at_once(world, brain_
     dead_master = {**me, "master": me["master"] + "-before", "pid": 9}
     other_dyno = {**me, "dyno": "web.2", "pid": 9}
     _steel_sessions(monkeypatch, [
-        {"id": "orphan", "created_at": _old()},              # ours at Steel, nowhere in our rows
-        {"id": "young", "created_at": _old(5)},              # a signed-in read just begun somewhere
-        {"id": "dead", "created_at": _old()}, {"id": "sib", "created_at": _old()},
-        {"id": "far", "created_at": _old()}, {"id": "far-stale", "created_at": _old()}])
+        _ours("orphan"),                                     # ours at Steel, nowhere in our rows
+        _ours("young", 5),                                   # a signed-in read just begun somewhere
+        _ours("dead"), _ours("sib"), _ours("far"), _ours("far-stale")])
     _held_row(brain_db, "dead", dead_master)
     _held_row(brain_db, "sib", sibling)
     _held_row(brain_db, "far", other_dyno)
@@ -1258,6 +1261,19 @@ def test_on_boot_a_session_no_live_process_holds_is_closed_at_once(world, brain_
     assert sorted(world.released) == ["dead", "far-stale", "orphan"]
     dead = brain_db[browser_job.COLLECTION].find_one({"_id": "job-dead"})
     assert dead["closed_at"] and dead["status"] == browser_job.FAILED and dead["reason"] == "restart"
+
+
+def test_on_boot_a_session_another_environment_opened_is_never_closed(world, brain_db, monkeypatch):  # noqa: F811
+    """A laptop booting on the same Steel account must not close production's fills, which have
+    no row in the laptop's database; a session whose mark cannot be read is left to Steel too."""
+    dead_master = {**browser_job.HOLDER, "master": browser_job.HOLDER["master"] + "-before", "pid": 9}
+    _steel_sessions(monkeypatch, [
+        {"id": "prod", "created_at": _old(), "mark": "prod@heroku"},
+        {"id": "unmarked", "created_at": _old(), "mark": ""},
+        {"id": "prod-row", "created_at": _old(), "mark": "prod@heroku"}])
+    _held_row(brain_db, "prod-row", dead_master)
+    assert browser_job.close_orphans() == 0
+    assert world.released == []
 
 
 def test_a_fill_this_process_runs_is_held_under_it(world):
@@ -1270,8 +1286,11 @@ def test_steel_lists_the_live_sessions_and_a_close_has_a_short_timeout(monkeypat
     got = []
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     monkeypatch.setattr(steel_client.requests, "get", lambda url, **kw: got.append((url, kw)) or NS(
-        ok=True, status_code=200, json=lambda: {"sessions": [{"id": "a", "createdAt": "2026-11-04T10:00:00Z"}]}))
-    assert steel_client.live_sessions() == [{"id": "a", "created_at": "2026-11-04T10:00:00Z"}]
+        ok=True, status_code=200, json=lambda: {"sessions": [
+            {"id": "a", "createdAt": "2026-11-04T10:00:00Z", "metadata": {steel_client.MARK_KEY: "dev@mac"}},
+            {"id": "b", "createdAt": "2026-11-04T10:00:00Z", "metadata": None}]}))
+    assert steel_client.live_sessions() == [{"id": "a", "created_at": "2026-11-04T10:00:00Z", "mark": "dev@mac"},
+                                            {"id": "b", "created_at": "2026-11-04T10:00:00Z", "mark": ""}]
     assert "status=live" in got[0][0] or got[0][1].get("params") == {"status": "live"}
     monkeypatch.setattr(steel_client.requests, "post", lambda url, **kw: got.append((url, kw)) or NS(
         status_code=200, json=lambda: {}))
