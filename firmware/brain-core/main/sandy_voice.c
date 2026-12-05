@@ -111,15 +111,17 @@ static volatile uint32_t s_spk_drop_bytes;   // received but didn't fit the buff
 static uint32_t s_spk_play_bytes;            // actually written to the amp
 static int s_spk_gaps;                       // playback restarts within 2s
 
-// Barge-in: flush dumps the buffer; squelch drops incoming stale audio for a
-// fixed time (end_turn usually arrives long before she finishes speaking).
+// Barge-in: flush dumps the buffer; squelch drops incoming audio until the server answers
+// the barge-in with "interrupted" (or the stopped turn's end_turn): everything before that
+// frame on the socket is the reply she was stopped in, everything after it is new.
 static volatile bool s_spk_flush;
 // Her face for this reply, and the one to hold once it has played (MOOD_COUNT: none).
 static volatile sandy_mood_t s_talk_mood = MOOD_HAPPY;
 static volatile sandy_mood_t s_after_mood = MOOD_COUNT;
 static volatile int64_t s_after_until_ms;   // 0: not holding an after-reply face
 static volatile int64_t s_squelch_until_ms;
-#define SPK_SQUELCH_MS  1500
+// Safety cap only: a server that never answers the barge-in does not mute her for good.
+#define SPK_SQUELCH_MAX_MS  5000
 
 // Carry an odd byte across WS fragments so the buffer holds only whole samples
 // (a shifted stream plays as static).
@@ -1437,7 +1439,7 @@ static void preroll_flush(void) {
 // Someone talks over her: silence her here at once (no round trip), and tell the server.
 static void barge_in(const char *why) {
     ESP_LOGI(TAG, "barge-in: %s", why);
-    s_squelch_until_ms = now_ms() + SPK_SQUELCH_MS;  // stale tail only
+    s_squelch_until_ms = now_ms() + SPK_SQUELCH_MAX_MS;  // until "interrupted" or end_turn
     s_rx_has_carry = false;
     s_spk_flush = true;
     // End the half-duplex tail now, but keep it a time: zero sent the no-reply check back to
