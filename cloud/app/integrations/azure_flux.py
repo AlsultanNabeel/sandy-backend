@@ -38,7 +38,8 @@ def _parse_size(size: str):
         return 1024, 1024
 
 
-def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = None) -> Optional[bytes]:
+def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = None,
+                  timeout: float = _TIMEOUT_S) -> Optional[bytes]:
     config = _azure_config()
     if not config["api_key"]:
         logger.error("[azure_flux] Missing AZURE_OPENAI_API_KEY")
@@ -57,7 +58,7 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
 
     try:
         t0 = time.perf_counter()
-        resp = requests.post(url, headers=headers, json=payload, timeout=_TIMEOUT_S)
+        resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
         elapsed_ms = (time.perf_counter() - t0) * 1000
 
         if resp.status_code != 200:
@@ -74,7 +75,7 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
         return image_bytes
 
     except requests.Timeout as exc:
-        logger.error(f"[azure_flux] timed out after {_TIMEOUT_S:.0f}s")
+        logger.error(f"[azure_flux] timed out after {timeout:.0f}s")
         raise FluxTimedOut(what) from exc
     except requests.RequestException as exc:
         logger.error(f"[azure_flux] Request failed: {exc}")
@@ -84,11 +85,13 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
         return None
 
 
-def generate_image_azure(prompt: str, *, size: str = "1024x1024") -> Optional[bytes]:
+def generate_image_azure(prompt: str, *, size: str = "1024x1024",
+                         timeout: float = _TIMEOUT_S) -> Optional[bytes]:
     """Text-to-image; image bytes or None. Raises FluxTimedOut."""
-    return _flux_request(prompt, size, "Generated")
+    return _flux_request(prompt, size, "Generated", timeout=timeout)
 
 
-def edit_image_azure(prompt: str, original_image: bytes, *, size: str = "1024x1024") -> Optional[bytes]:
+def edit_image_azure(prompt: str, original_image: bytes, *, size: str = "1024x1024",
+                     timeout: float = _TIMEOUT_S) -> Optional[bytes]:
     """Image-to-image; edited bytes or None. Raises FluxTimedOut."""
-    return _flux_request(prompt, size, "Edited image:", image=original_image)
+    return _flux_request(prompt, size, "Edited image:", image=original_image, timeout=timeout)

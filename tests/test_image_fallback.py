@@ -1,5 +1,7 @@
 """FLUX that timed out is still drawing (and billing): falling back to DALL-E then pays
 twice and takes two minutes, past the worker's limit. A real failure still falls back."""
+from types import SimpleNamespace
+
 import pytest
 import requests
 
@@ -47,3 +49,33 @@ def test_a_flux_failure_still_falls_back(providers):
     flux_does(_refused)
     assert vision.generate_image_with_azure("قطة") == b"dalle"
     assert calls["dalle"] == 1
+
+
+def test_under_a_budget_flux_waits_no_longer_and_the_fallback_gets_what_is_left(monkeypatch):
+    from app.features import vision
+    from app.integrations import azure_flux, azure_image
+
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "k")
+    waits = {}
+
+    def _flux(url, **kw):
+        waits["flux"] = kw["timeout"]
+        raise requests.ConnectionError("refused")
+    monkeypatch.setattr(azure_flux.requests, "post", _flux)
+    monkeypatch.setattr(azure_image, "generate_image_with_azure_dalle",
+                        lambda prompt, **kw: waits.setdefault("dalle", kw["timeout"]) and b"dalle")
+    assert vision.generate_image_with_azure("قطة", budget_s=20) == b"dalle"
+    assert waits["flux"] == 20 and 0 < waits["dalle"] <= 20
+
+
+def test_with_too_little_time_left_there_is_no_fallback(monkeypatch):
+    from app.features import vision
+    from app.integrations import azure_flux, azure_image
+
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "k")
+    clock = iter([0.0, 19.0])
+    monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(azure_flux.requests, "post", _refused)
+    monkeypatch.setattr(azure_image, "edit_image_with_azure_gptimg",
+                        lambda *a, **k: pytest.fail("a fallback with no time left"))
+    assert vision.edit_image_with_azure(b"img", "خلّيها ليل", budget_s=20) is None
