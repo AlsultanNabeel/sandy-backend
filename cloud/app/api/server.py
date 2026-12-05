@@ -13,6 +13,7 @@ from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 
 from app.brain import lang
+from app.config import ROUTE_BUDGET_S
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +29,8 @@ _MAX_IMAGE_PROMPT_CHARS = 2000
 
 # A retried send whose first run is still going waits this long on the stream route.
 _DUPLICATE_WAIT_S = 120
-# Heroku's router drops a request that has sent nothing for 30 s (H12) while the work goes on
-# and bills: a route answering in one piece keeps its work under this.
-_ROUTE_BUDGET_S = 25
+# Under Heroku's 30 s for a route answering in one piece (`config.ROUTE_BUDGET_S`).
+_ROUTE_BUDGET_S = ROUTE_BUDGET_S
 
 
 def _still_processing() -> dict:

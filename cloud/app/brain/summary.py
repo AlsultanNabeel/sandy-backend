@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Dict, Optional
 
 from app.brain.persona import build_effective_persona
 from app.brain import model, tools_blocks
@@ -15,8 +15,9 @@ from app.brain import lang
 logger = logging.getLogger(__name__)
 
 def summarize_text(user_id: str, period: str, focus: str = "", *,
-                   complete: Optional[Callable] = None) -> Dict[str, Any]:
-    """{"ok", "text", "count"}; ``ok`` False with ``error`` when the period is bad or the model failed."""
+                   deadline: Optional[float] = None) -> Dict[str, Any]:
+    """{"ok", "text", "count"}; ``ok`` False with ``error`` when the period is bad or the model
+    failed. ``deadline`` (`time.monotonic`) bounds the model's chain, as `model.complete` says."""
     result = tools_blocks.summarize({"period": period, "focus": focus},
                                     TurnCtx(user_id=user_id, source="app"))
     if not result.get("ok"):
@@ -27,8 +28,9 @@ def summarize_text(user_id: str, period: str, focus: str = "", *,
                                      address_instruction(), result["instruction"]) if p)
     rows = json.dumps({k: result[k] for k in ("period", "from", "to", "rows")},
                       ensure_ascii=False, default=str)
-    reply = (complete or model.complete)(
-        [{"role": "system", "content": system}, {"role": "user", "content": rows}], [])
+    reply = model.complete(
+        [{"role": "system", "content": system}, {"role": "user", "content": rows}], [],
+        deadline=deadline)
     if reply is None or not reply.text:
         logger.warning("[brain] summary: no text from the model")
         return {"ok": False, "error": "model_failed"}
