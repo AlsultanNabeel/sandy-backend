@@ -1,0 +1,414 @@
+"""The relay from Gemini to the device: tools beside it, barge-in, pacing, GoAway, and the
+bridge's answer when Gemini's side breaks (resume, unpin, or tell the device why).
+
+Real `_live_to_device` / `_live_session`, fake socket and fake Gemini. No network.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+
+pytest.importorskip("google.genai")
+
+from app.api.voice_ws import session as sess  # noqa: E402
+from app.api.voice_ws.speaker import _RecentAudio  # noqa: E402
+
+PCM = "audio/pcm;rate=24000"
+
+
+def _msg(**kw):
+    base = dict(server_content=None, tool_call=None, go_away=None,
+                session_resumption_update=None, usage_metadata=None,
+                tool_call_cancellation=None)
+    base.update(kw)
+    return NS(**base)
+
+
+def _content(**kw):
+    sc = dict(model_turn=None, input_transcription=None, output_transcription=None,
+              interrupted=False, turn_complete=False)
+    sc.update(kw)
+    return _msg(server_content=NS(**sc))
+
+
+def _audio(data: bytes, mime=PCM):
+    return _content(model_turn=NS(parts=[NS(inline_data=NS(data=data, mime_type=mime),
+                                            text=None)]))
+
+
+def _calls(*pairs):
+    return _msg(tool_call=NS(function_calls=[NS(id=i, name=n, args={}) for i, n in pairs]))
+
+
+class _Closed(Exception):
+    """A clean close from Gemini (what genai raises for 1000)."""
+    code = 1000
+
+
+class _ApiError(Exception):
+    def __init__(self, code, text):
+        super().__init__(f"{code} None. {text}")
+        self.code = code
+
+
+class _Gemini:
+    """Plays `script` (messages, callables, or awaitables) once; then a clean close."""
+
+    def __init__(self, script):
+        self.script = script
+        self.answers = []
+        self.log = []
+        self.answered = asyncio.Event()
+
+    async def send_tool_response(self, function_responses):
+        self.log.append("answered")
+        self.answers.extend(function_responses)
+        self.answered.set()
+
+    async def send_client_content(self, **kw):
+        return None
+
+    async def send_realtime_input(self, **kw):
+        return None
+
+    async def receive(self):
+        script, self.script = self.script, []
+        if not script:
+            raise _Closed("1000 None.")
+        for step in script:
+            if callable(step):
+                out = step(self)
+                if asyncio.iscoroutine(out):
+                    await out
+                continue
+            if isinstance(step, BaseException):
+                raise step
+            yield step
+
+
+class _Ws:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, data):
+        self.sent.append(data)
+
+    def audio(self):
+        return [d for d in self.sent if isinstance(d, (bytes, bytearray))]
+
+    def frames(self):
+        return [json.loads(d) for d in self.sent if isinstance(d, str)]
+
+
+def _relay(gemini, state=None, reader=None):
+    ws = _Ws()
+    state = {} if state is None else state
+    asyncio.run(sess._live_to_device(ws, gemini, _RecentAudio(), state, reader=reader))
+    return ws, state
+
+
+@pytest.fixture
+def tools(monkeypatch):
+    """`hang` never answers in time; `quick` answers after 0.3 s."""
+    def dispatch(name, *a):
+        time.sleep(2 if name == "hang" else 0.3)
+        return {"ok": True, "reply": f"{name} done"}
+    monkeypatch.setattr(sess, "_dispatch_tool", dispatch)
+    monkeypatch.setattr(sess, "TOOL_TIMEOUT_S", 0.5)
+
+
+# ── Tools ──
+
+def test_a_hanging_tool_is_answered_as_timed_out_and_the_relay_keeps_reading(tools):
+    def pulled(g):
+        g.log.append("read on")
+    gemini = _Gemini([_calls(("1", "hang"), ("2", "quick"), ("3", "quick")),
+                      _content(output_transcription=NS(text="لحظة")), pulled,
+                      lambda g: g.answered.wait(), _content(turn_complete=True)])
+    started = time.monotonic()
+    _relay(gemini)
+    took = time.monotonic() - started
+    assert gemini.log[0] == "read on", "the relay waited on the tools before reading on"
+    answers = {a.id: a.response["output"] for a in gemini.answers}
+    assert answers["1"] == sess._TOOL_TIMED_OUT
+    assert answers["2"] == answers["3"] == "quick done"
+    assert took < 1.5, f"the calls ran one after another ({took:.1f}s)"
+
+
+def test_a_cancelled_call_s_answer_is_never_sent(tools):
+    gemini = _Gemini([_calls(("7", "quick")),
+                      _msg(tool_call_cancellation=NS(ids=["7"])),
+                      lambda g: asyncio.sleep(0.6), _content(turn_complete=True)])
+    _relay(gemini)
+    assert gemini.answers == [], "Gemini was answered for a call it took back"
+
+
+# ── Gemini's side breaking ──
+
+def test_a_receive_failure_is_handed_to_the_bridge():
+    err = _ApiError(1011, "Internal error encountered.")
+    _, state = _relay(_Gemini([err]))
+    assert state["failure"] is err
+
+
+def test_a_clean_close_is_no_failure():
+    _, state = _relay(_Gemini([_content(turn_complete=True)]))
+    assert "failure" not in state
+
+
+# ── Barge-in ──
+
+class _Reader:
+    on_barge = None
+
+
+def test_barge_in_cuts_her_reply_at_once_and_it_never_resumes():
+    reader = _Reader()
+    a, b, c = b"\x01\x00" * 100, b"\x02\x00" * 100, b"\x03\x00" * 100
+    gemini = _Gemini([_audio(a), lambda g: reader.on_barge(), lambda g: asyncio.sleep(0.05),
+                      _audio(b),                                  # the old reply goes on
+                      _content(interrupted=True),                 # Gemini cut it too
+                      _audio(c), _content(turn_complete=True)])   # her answer to him
+    ws, _ = _relay(gemini, reader=reader)
+    assert ws.audio() == [a, c], "stale audio reached the robot after its barge_in"
+    kinds = [f["type"] for f in ws.frames()]
+    assert kinds.count("interrupted") == 1
+    assert ws.sent.index(a) < ws.sent.index(json.dumps({"type": "interrupted"})) < ws.sent.index(c)
+    assert reader.on_barge is None, "the hook outlived its relay"
+
+
+def test_barge_in_opens_his_turn_on_the_next_frame():
+    """No voiced bar of ours: the robot is sure, and Gemini must stop at once."""
+    from app.api.voice_ws.session import _device_to_live
+
+    class _Session:
+        def __init__(self):
+            self.order = []
+
+        async def send_realtime_input(self, **kw):
+            self.order.append("start" if "activity_start" in kw else
+                              "end" if "activity_end" in kw else "audio")
+
+    class _Frames:
+        dropped = 0
+
+        def __init__(self):
+            self.barged_at = None
+
+        def pending(self):
+            return 0
+
+        async def frames(self):
+            for _ in range(8):                      # the room, quiet
+                yield b"\x05\x00" * 640
+            self.barged_at = time.monotonic()
+            yield b"\x05\x00" * 640                 # one quiet frame: still his turn
+
+    session = _Session()
+    asyncio.run(_device_to_live(_Frames(), session, _RecentAudio(), verify=False,
+                                live_state={"replying": True}))
+    assert session.order[:2] == ["start", "audio"], session.order
+
+
+# ── Pacing and type ──
+
+def test_her_audio_never_runs_far_ahead_of_the_robot(monkeypatch):
+    monkeypatch.setattr(sess, "_OUT_AHEAD_MAX_S", 0.2)
+    chunk = b"\x00\x00" * 4800                       # 0.2 s at 24 kHz
+    started = time.monotonic()
+    ws, _ = _relay(_Gemini([_audio(chunk) for _ in range(6)] + [_content(turn_complete=True)]))
+    took = time.monotonic() - started
+    assert len(ws.audio()) == 6
+    assert took >= 0.8, f"1.2 s of audio went out in {took:.2f}s"
+
+
+def test_audio_that_is_not_24_khz_pcm_is_skipped():
+    good, bad = b"\x01\x00" * 10, b"\x02\x00" * 10
+    ws, _ = _relay(_Gemini([_audio(bad, "audio/wav"), _audio(bad, "audio/pcm;rate=16000"),
+                            _audio(good), _audio(good, "audio/pcm"),
+                            _content(turn_complete=True)]))
+    assert ws.audio() == [good, good]
+
+
+# ── GoAway ──
+
+def test_a_goaway_mid_reply_lets_the_turn_finish():
+    a, b = b"\x01\x00" * 10, b"\x02\x00" * 10
+    after = []
+    gemini = _Gemini([_audio(a), _msg(go_away=NS(time_left="5s")), _audio(b),
+                      _content(turn_complete=True), lambda g: after.append(1),
+                      _audio(b"\x09\x00")])
+    ws, state = _relay(gemini)
+    assert ws.audio() == [a, b], "the reply was cut at the GoAway"
+    assert any(f["type"] == "end_turn" for f in ws.frames())
+    assert state["goaway"] and not after, "kept reading past the turn it waited for"
+
+
+def test_a_goaway_with_nothing_under_way_reconnects_at_once():
+    ws, state = _relay(_Gemini([_msg(go_away=NS(time_left="30s")), _audio(b"\x01\x00")]))
+    assert state["goaway"] and not ws.audio()
+
+
+def test_a_turn_that_outlasts_the_goaway_is_left():
+    gemini = _Gemini([_audio(b"\x01\x00"), _msg(go_away=NS(time_left="1.3s")),
+                      lambda g: asyncio.sleep(30)])
+    started = time.monotonic()
+    _relay(gemini)
+    assert time.monotonic() - started < 2
+
+
+# ── The bridge: resume, refuse, keep the handle ──
+
+class _Socket:
+    environ: dict = {}
+
+    def __init__(self, reads=None):
+        self.sent = []
+        self.reads = 0
+        self.limit = reads
+
+    def receive(self, timeout=None):
+        self.reads += 1
+        if self.limit is not None and self.reads > self.limit:
+            raise ConnectionError("closed")
+        time.sleep(0.04)
+        return b"\x00\x00" * 640
+
+    def send(self, data):
+        self.sent.append(data)
+
+    def errors(self):
+        return [json.loads(d).get("msg") for d in self.sent
+                if isinstance(d, str) and '"error"' in d]
+
+
+class _Manager:
+    async def __aexit__(self, *a):
+        return None
+
+
+def _handle(h):
+    return _msg(session_resumption_update=NS(resumable=True, new_handle=h))
+
+
+@pytest.fixture
+def bridge(monkeypatch):
+    monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
+    for name, fake in (("_build_cached_instruction", lambda who, channel=None: "x"),
+                       ("resolve_speaker_label", lambda who: ""),
+                       ("load_recent_turns", lambda who: []),
+                       ("speaker_gate", lambda who, channel: False),
+                       ("session_context_for", lambda *a: ""),
+                       ("remember_live_model", lambda name: None),
+                       ("voice_seconds_left", lambda who: 3600.0),
+                       ("add_voice_seconds", lambda who, s: None)):
+        monkeypatch.setattr(sess, name, fake)
+    monkeypatch.setattr(sess, "_CALL_IDLE_S", 0.8)
+    monkeypatch.setattr(sess, "_RESUME_BACKOFF_S", 0.01)
+    monkeypatch.setattr(sess, "_resume_cache", sess._ResumeCache(60))
+    forgotten = []
+    monkeypatch.setattr(sess, "forget_live_model", forgotten.append)
+    sess.set_voice_identity("u1")
+
+    def run(sessions, ws=None, device=""):
+        handles = []
+
+        async def _open(client, config):
+            handles.append(config.session_resumption.handle)
+            return _Manager(), sessions.pop(0), "fake-live", None
+        monkeypatch.setattr(sess, "_open_live_session", _open)
+        ws = ws or _Socket()
+
+        async def main():
+            sess._device_var.set(device)
+            await asyncio.wait_for(sess._live_session(ws, "test"), 10)
+        asyncio.run(main())
+        return ws, handles, forgotten
+    yield run
+    sess.set_voice_identity("")
+
+
+def _blocks():
+    return _Gemini([lambda g: asyncio.sleep(3600)])
+
+
+def test_a_drop_with_a_resumable_session_is_resumed(bridge):
+    ws, handles, _ = bridge([_Gemini([_handle("h1"), _ApiError(1011, "Internal error")]),
+                             _blocks()])
+    assert handles == [None, "h1"]
+    assert ws.errors() == ["call_idle"], "the drop ended the call"
+
+
+def test_a_drop_with_no_handle_tells_the_device(bridge):
+    ws, handles, _ = bridge([_Gemini([_ApiError(1011, "Internal error")])])
+    assert handles == [None] and ws.errors() == ["live_error"]
+
+
+def test_quota_mid_call_is_its_own_error_and_not_retried(bridge):
+    ws, handles, _ = bridge([_Gemini([_handle("h1"), _ApiError(1011, "RESOURCE_EXHAUSTED")])])
+    assert handles == [None] and ws.errors() == ["live_quota"]
+
+
+def test_a_model_refusing_audio_mid_call_is_unpinned(bridge):
+    ws, _, forgotten = bridge([_Gemini([_ApiError(1007, "CONTENT_TYPE_AUDIO is not supported")])])
+    assert forgotten == ["fake-live"] and ws.errors() == ["live_error"]
+
+
+def test_resume_gives_up_after_its_retries(bridge):
+    sessions = [_Gemini([_handle("h1"), _ApiError(1011, "x")]) for _ in range(5)]
+    ws, handles, _ = bridge(sessions)
+    assert len(handles) == 1 + sess._RESUME_RETRIES and ws.errors() == ["live_error"]
+
+
+def test_a_board_back_within_its_grace_takes_up_the_session_it_left(bridge):
+    gone = _Socket(reads=4)
+    _, first, _ = bridge([_Gemini([_handle("h9"), lambda g: asyncio.sleep(3600)])],
+                         ws=gone, device="8421")
+    assert first == [None]
+    ws, again, _ = bridge([_blocks()], device="8421")
+    assert again == ["h9"], "the reconnect opened a fresh Gemini session"
+    _, other, _ = bridge([_blocks()], device="7777")
+    assert other == [None], "another board was handed this one's session"
+
+
+def test_a_stale_kept_handle_falls_back_to_a_fresh_session(bridge, monkeypatch):
+    sess._resume_cache.put("u1:8421", "old")
+    handles = []
+
+    async def _open(client, config):
+        handles.append(config.session_resumption.handle)
+        if config.session_resumption.handle:
+            return None, None, "", RuntimeError("1008 session not found")
+        return _Manager(), _blocks(), "fake-live", None
+
+    monkeypatch.setattr(sess, "_open_live_session", _open)
+
+    async def main():
+        sess._device_var.set("8421")
+        await asyncio.wait_for(sess._live_session(_Socket(), "test"), 10)
+    asyncio.run(main())
+    assert handles == ["old", None]
+
+
+def test_barge_in_before_any_reply_cuts_nothing():
+    """He spoke while she was quiet: his turn opens, and her answer to it must play."""
+    reader = _Reader()
+    a = b"\x01\x00" * 100
+    ws, _ = _relay(_Gemini([lambda g: reader.on_barge(), _audio(a),
+                            _content(turn_complete=True)]), reader=reader)
+    assert ws.audio() == [a]
+
+
+def test_a_tool_that_raises_is_answered_as_failed(monkeypatch):
+    def boom(*a):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(sess, "_dispatch_tool", boom)
+    gemini = _Gemini([_calls(("1", "list_add")), lambda g: g.answered.wait(),
+                      _content(turn_complete=True)])
+    _relay(gemini)
+    assert [a.id for a in gemini.answers] == ["1"]
+    assert "list_add" in gemini.answers[0].response["output"]

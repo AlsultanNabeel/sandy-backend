@@ -7,11 +7,13 @@ import hashlib
 import hmac as _hmac
 import json
 import re
+import threading
 import time
 import uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, List, Optional
+from contextvars import ContextVar
+from typing import Any, Callable, Dict, List, Optional
 from app.api.voice_ws._config import (
     logger,
     _HMAC_KEY,
@@ -26,6 +28,7 @@ from app.api.voice_ws._config import (
     _APP_TURNS_BY_GEMINI,
     _CALL_IDLE_S,
     _CALL_MAX_S,
+    TOOL_TIMEOUT_S,
     _VAD_SILENCE_MS,
     _BACKLOG_FRAMES,
     _BARGE_MIN_MS,
@@ -81,15 +84,23 @@ from app.api.voice_ws.tools import (
 )
 
 
-# How long a reply may keep streaming after the robot stops sending audio.
-_REPLY_DRAIN_S = 20
 # After `end_call`: her goodbye still playing on the board, waited for at most this long.
 _GOODBYE_MAX_S = 8.0
 # Opening a Live connection, and any one send to it, may take at most this long.
 _DIAL_TIMEOUT_S = 15.0
 _SEND_TIMEOUT_S = 10.0
+# Gemini dropping a resumable call: resumed this many times, waiting 0.5, 1, 2 s.
+_RESUME_RETRIES = 3
+_RESUME_BACKOFF_S = 0.5
+# A board's call handle kept this long after it dropped (its grace is 15 s).
+_RESUME_KEPT_S = 60.0
 # Her audio out: 24 kHz, 16-bit mono.
 _OUT_BYTES_PER_S = 2 * 24000
+# How far ahead of the robot's playback her audio may run (its buffer holds about 21 s).
+_OUT_AHEAD_MAX_S = 10.0
+# What she is told when a tool gives no answer in time: it may still happen, so no claim.
+_TOOL_TIMED_OUT = ("The tool gave no answer in time. Whether it happened is unknown: do not "
+                   "say it was done; tell him it is taking too long.")
 
 # The largest message a caller may send: a board's frame is 4 KB, a hello far less.
 _WS_MAX_MESSAGE_BYTES = 64 * 1024
@@ -212,11 +223,16 @@ def _enroll_session(ws, remote: str) -> None:
 
 # Auth
 
+# The board this connection authenticated as ("" for the app): its call is kept by it.
+_device_var: ContextVar[str] = ContextVar("voice_device", default="")
+
+
 def _authenticate(ws, remote: str) -> bool:
     # This server thread served other connections before: whoever it spoke for
     # then must not carry over to a board nobody has paired yet.
     set_voice_identity("")
     set_voice_channel("")
+    _device_var.set("")
     try:
         raw = ws.receive(timeout=5)
     except Exception:
@@ -331,6 +347,7 @@ def _authenticate(ws, remote: str) -> bool:
             else:
                 logger.warning("[voice_ws] device %s is not paired to anyone", device_id)
             set_voice_channel(_ROBOT_CHANNEL)
+            _device_var.set(device_id)
 
             # هون بيتسلّم اللوح بيانات الوسيط الخاصة فيه: المصافحة موثّقة بمفتاح غير
             # مفتاح الوسيط المشترك. بلا سطر بالجدول بيضلّ ع بياناته الحالية. بس للوح
@@ -417,6 +434,48 @@ def _hello_seen_before(device_id: str, ts: int, token: str) -> bool:
 
 # Gemini Live session
 
+class _ResumeCache:
+    """Each caller's last Gemini session handle, kept a minute after its device dropped, so a
+    board back within its grace takes the call up where it was. This process only: a
+    reconnect served by the other worker opens a fresh session."""
+
+    def __init__(self, kept_s: float):
+        self._kept_s = kept_s
+        self._lock = threading.Lock()
+        self._handles: Dict[str, tuple] = {}
+
+    def put(self, key: str, handle: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            self._handles = {k: v for k, v in self._handles.items() if v[1] > now}
+            self._handles[key] = (handle, now + self._kept_s)
+
+    def take(self, key: str) -> Optional[str]:
+        with self._lock:
+            handle, until = self._handles.pop(key, (None, 0.0))
+        return handle if until > time.monotonic() else None
+
+
+_resume_cache = _ResumeCache(_RESUME_KEPT_S)
+
+
+class _BoundedSession:
+    """A Live session whose every send is bounded: a stalled Gemini socket ends the bridge
+    with a TimeoutError instead of holding it for ever."""
+
+    def __init__(self, session):
+        self._session = session
+
+    def __getattr__(self, name):
+        attr = getattr(self._session, name)
+        if not (name.startswith("send") and callable(attr)):
+            return attr
+
+        async def bounded(*args, **kwargs):
+            return await asyncio.wait_for(attr(*args, **kwargs), _SEND_TIMEOUT_S)
+        return bounded
+
+
 class _DeviceReader:
     """Drain the device socket from the moment the session starts.
 
@@ -450,8 +509,10 @@ class _DeviceReader:
         # and outbound audio shouldn't queue behind parked readers.
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-rx")
         self.dropped = 0
-        # When the robot last said someone talked over her (its own voice detector).
+        # When the robot last said someone talked over her (its own voice detector), and
+        # who is told at once (the relay, which stops her reply there).
         self.barged_at: Optional[float] = None
+        self.on_barge: Optional[Callable[[], None]] = None
 
     def start(self) -> "_DeviceReader":
         self._task = asyncio.create_task(self._run())
@@ -479,6 +540,8 @@ class _DeviceReader:
                 if "barge_in" in chunk:
                     # The robot heard someone talk over her and already silenced her.
                     self.barged_at = time.monotonic()
+                    if self.on_barge is not None:
+                        self.on_barge()
                 continue
             if not isinstance(chunk, (bytes, bytearray)):
                 continue
@@ -751,8 +814,13 @@ async def _live_session(ws, remote: str) -> None:
             config_kwargs["realtime_input_config"] = types.RealtimeInputConfig(
                 automatic_activity_detection=types.AutomaticActivityDetection(disabled=True),
             )
-        # The session outlives the connection: on GoAway we reconnect with the resumption handle.
-        resume_handle: Optional[str] = None
+        # The session outlives the connection: on GoAway or a drop we reconnect with the
+        # resumption handle; a board back within its grace takes up the one it left.
+        call_key = f"{_who}:{_device_var.get() or _channel}"
+        resume_handle: Optional[str] = _resume_cache.take(call_key)
+        from_cache = resume_handle is not None
+        retries = 0
+        bridge_started = time.monotonic()
         # One clock for the whole call, reconnects included (`_call_watchdog`).
         live_state["call_started"] = time.monotonic()
         live_state["call_deadline"] = live_state["call_started"] + min(_CALL_MAX_S, _left)
@@ -769,23 +837,34 @@ async def _live_session(ws, remote: str) -> None:
             cm, session, model_name, last_error = await _open_live_session(client, config)
             _ms_dial = (time.monotonic() - _t_dial) * 1000
 
+            refusal = _live_refusal(last_error)
+            if not model_name and from_cache and not refusal:
+                # The handle the board left is stale: a fresh session instead.
+                logger.info("[voice_ws] the kept session could not be resumed — opening a new one")
+                resume_handle, from_cache = None, False
+                continue
             if not model_name:
-                refusal = _live_refusal(last_error)
                 _send_json(ws, {"type": "error",
                                 "msg": _REFUSAL_FRAME.get(refusal, "live_model_unavailable")})
                 logger.error("[voice_ws] no live session (%s); last: %r",
                              refusal or "no model accepted audio", last_error)
                 return
 
+            from_cache = False
             remember_live_model(model_name)
             live_state["model"] = model_name
+            session = _BoundedSession(session)
+            failure: Optional[BaseException] = None
+            if time.monotonic() - bridge_started > _RESUME_KEPT_S:
+                retries = 0          # a while since the last drop: the next one gets all its tries
+            bridge_started = time.monotonic()
             try:
                 # وين راح وقت فتح المكالمة (المايك شغّال طول الوقت؛ مئات المللي = الكاش انكسر).
                 logger.info(
                     "[voice_ws] session open: seed=%.0fms dial=%.0fms total=%.0fms "
-                    "(model=%s gate=%s cached=%s) %s",
+                    "(model=%s gate=%s cached=%s resumed=%s) %s",
                     _ms_seed, _ms_dial, _ms_seed + _ms_dial, model_name, gate_on,
-                    "yes" if _ms_seed < 400 else "no", remote,
+                    "yes" if _ms_seed < 400 else "no", "yes" if resume_handle else "no", remote,
                 )
 
                 if reader.dropped:
@@ -802,35 +881,18 @@ async def _live_session(ws, remote: str) -> None:
                     _device_to_live(reader, session, recent, verify=gate_on,
                                     live_state=live_state))
                 t_out = asyncio.create_task(
-                    _live_to_device(ws, session, recent, live_state, gate_on))
+                    _live_to_device(ws, session, recent, live_state, gate_on, reader=reader))
                 t_end = asyncio.create_task(_call_watchdog(live_state))
 
+                # Whichever ends first ends this bridge: the device gone (nothing to send a
+                # reply to), Gemini's side over, or the call over.
                 done, pending = await asyncio.wait(
                     [t_in, t_out, t_end],
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if t_end in done:
-                    # Over: tell the device why, and nothing below waits for a reply.
+                    # Over: tell the device why.
                     _send_json(ws, {"type": "error", "msg": live_state["ended"]})
-                elif t_end in pending:
-                    pending.discard(t_end)
-                    t_end.cancel()
-
-                # When the robot stops sending (the normal end of a question), let
-                # the reply finish, up to a bounded wait. When Gemini's side ends,
-                # there's nothing left to wait for.
-                if t_in in done and t_out in pending:
-                    try:
-                        await asyncio.wait_for(t_out, timeout=_REPLY_DRAIN_S)
-                        logger.info("[voice_ws] device stopped sending; reply finished")
-                    except asyncio.TimeoutError:
-                        logger.warning(
-                            "[voice_ws] reply still running %ds after the device went "
-                            "quiet — cutting it", _REPLY_DRAIN_S)
-                    except Exception:  # noqa: BLE001
-                        logger.debug("reply drain ended with an error", exc_info=True)
-                    done = {t_in, t_out}
-                    pending = set()
 
                 for t in pending:
                     t.cancel()
@@ -847,26 +909,43 @@ async def _live_session(ws, remote: str) -> None:
                     if t.cancelled():
                         logger.info("[voice_ws] %s cancelled", side)
                     elif t.exception():
-                        exc = t.exception()
-                        logger.error("[voice_ws] %s failed: %r", side, exc,
-                                     exc_info=exc)
-                        # A refusal that got past the probe: unpin so the next call re-walks.
-                        if "CONTENT_TYPE_AUDIO" in str(exc) or "1007" in str(exc):
-                            forget_live_model(model_name)
+                        failure = t.exception()
+                        logger.error("[voice_ws] %s failed: %r", side, failure,
+                                     exc_info=failure)
                     else:
                         logger.info("[voice_ws] %s ended cleanly, closing session", side)
+                # Gemini's receive failing is told here by the relay, never swallowed.
+                failure = live_state.pop("failure", None) or failure
             finally:
                 # What `async with` would have done.
                 await cm.__aexit__(None, None, None)
 
-            # Reconnect only if Gemini asked, the device is still there, and we have a handle.
             resume_handle = live_state.get("resume") or resume_handle
-            if live_state.get("ended") or not (live_state.get("goaway") and resume_handle
-                    and reader is not None and not reader.finished):
+            device_here = reader is not None and not reader.finished
+            if live_state.get("ended") or not device_here:
+                if not device_here and not live_state.get("ended") and resume_handle:
+                    # The board dropped: kept a moment, it reconnects within its grace.
+                    _resume_cache.put(call_key, resume_handle)
                 break
-            live_state["goaway"] = False
-            logger.info("[voice_ws] reconnecting to the same session after "
-                        "GoAway")
+            if live_state.get("goaway") and resume_handle:
+                live_state["goaway"] = False
+                logger.info("[voice_ws] reconnecting to the same session after GoAway")
+                continue
+            if failure is None:
+                break
+            kind = _live_refusal(failure)
+            if "CONTENT_TYPE_AUDIO" in str(failure) or "1007" in str(failure):
+                # A refusal that got past the probe: unpin so the next call re-walks.
+                forget_live_model(model_name)
+            elif kind in ("", "timeout") and resume_handle and retries < _RESUME_RETRIES:
+                # Dropped (1011, a reset) with the session resumable: back to it.
+                retries += 1
+                await asyncio.sleep(_RESUME_BACKOFF_S * 2 ** (retries - 1))
+                logger.warning("[voice_ws] Gemini dropped the call (%r) — resuming, try %d of %d",
+                               failure, retries, _RESUME_RETRIES)
+                continue
+            _send_json(ws, {"type": "error", "msg": _REFUSAL_FRAME.get(kind, "live_error")})
+            break
 
     except Exception as exc:
         logger.error("[voice_ws] Live session error (%s): %s", remote, exc)
@@ -1092,6 +1171,8 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
     held_levels: List[float] = []
     turn_levels: List[float] = []
     far_dropped = 0
+    # The last barge_in from the robot already acted on.
+    barge_taken = getattr(reader, "barged_at", None) or 0.0
     backlog = reader.pending()
     draining = backlog > _BACKLOG_FRAMES
     if draining:
@@ -1228,6 +1309,13 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
             # Nothing is speech until the room is known (the board's preroll is the room).
             is_speech = (len(window) >= _VAD_FLOOR_MIN_FRAMES
                          and rms >= threshold)
+            # The robot's {"type":"barge_in"} since the last frame: it heard him over her and
+            # is sure, so his turn opens on this frame, with no bar of ours to clear first.
+            barge_at = getattr(reader, "barged_at", None) or 0.0
+            forced = not speaking and barge_at > barge_taken
+            if forced:
+                barge_taken = barge_at
+                is_speech = True
             loudest = max(loudest, rms)
             # عدّ الصمت بس لحد أول فتح للبوابة.
             if is_speech or frames:
@@ -1253,7 +1341,8 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                     # The dropped frame's time leaves with it.
                     held_ms -= len(held.pop(0)) / 2 / 16000 * 1000
                 held_voiced_ms = min(held_voiced_ms, held_ms)
-                if held_voiced_ms < (_barge_bar_ms(state) if answering else _ONSET_VOICED_MS):
+                if not forced and held_voiced_ms < (_barge_bar_ms(state) if answering
+                                                    else _ONSET_VOICED_MS):
                     continue
                 if not barged and noise.far(state, noise.level(held_levels)):
                     # Far below his own level: distant talk or the TV. No turn, nothing to
@@ -1338,10 +1427,13 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
 
 async def _live_to_device(ws, session, recent: "_RecentAudio",
                           live_state: Optional[Dict[str, Any]] = None,
-                          gate_on: bool = False) -> None:
+                          gate_on: bool = False,
+                          reader: Optional["_DeviceReader"] = None) -> None:
     """Relay Gemini Live responses to the device and handle tool calls.
 
-    `live_state` carries back the latest resumption handle and whether the server said it's hanging up.
+    `live_state` carries back the latest resumption handle, whether the server said it's
+    hanging up, and (`failure`) why Gemini's side broke. Tool calls run beside the relay,
+    so a slow one never stops it reading. `reader`'s barge_in cuts the reply at once.
     """
     if live_state is None:
         live_state = {}
@@ -1353,8 +1445,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     # One thread for everything written to the device: strict FIFO, never starved.
     tx = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-tx")
 
-    # الأدوات بمجمعها (اتنين: ممكن أداتين بنفس الدور) عشان ما تأخّر الصوت.
-    tools_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="voice-tool")
+    # الأدوات بمجمعها (ممكن كذا أداة بنفس الدور، بالتوازي) عشان ما تأخّر الصوت.
+    tools_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-tool")
 
     # ── Keeping the socket alive ─────────────────────────────────────────────
     # Heroku's router closes a connection with <~50 bytes in 55 s (H15); healthy
@@ -1433,6 +1525,53 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     # A suspect turn's reply (`noise.suspect`), held until its transcript is known.
     _held_out: List[bytes] = []
     _hold: Dict[str, Any] = {"since": None}
+    # The board's playback clock (`_paced_send`): when its buffer last started, and how many
+    # seconds of her audio went since.
+    _pace: Dict[str, Any] = {"t0": None, "sent": 0.0}
+    # The robot heard someone over her: the rest of this reply is dropped, never resumed.
+    _drop = {"on": False}
+    # A GoAway mid-reply: the turn is finished first, until this moment at the latest.
+    _goaway: Dict[str, Any] = {"by": None}
+    # Tool rounds running beside the relay, the call ids still out, and those Gemini took back.
+    _tool_rounds: set = set()
+    _inflight: set = set()
+    _cancelled: set = set()
+    _bad_mime: set = set()
+
+    async def _paced_send(data: bytes) -> None:
+        """Her audio to the device at most `_OUT_AHEAD_MAX_S` ahead of its playback: Gemini
+        makes it faster than real time, and the robot's buffer holds only about 21 s."""
+        if _drop["on"]:
+            return
+        now = time.monotonic()
+        if _pace["t0"] is None or _pace["sent"] < now - _pace["t0"]:
+            # Its buffer ran dry since: playback starts again with this chunk.
+            _pace["t0"], _pace["sent"] = now, 0.0
+        ahead = _pace["sent"] - (now - _pace["t0"])
+        if ahead > _OUT_AHEAD_MAX_S:
+            await asyncio.sleep(ahead - _OUT_AHEAD_MAX_S)
+            if _drop["on"]:
+                return
+        _pace["sent"] += len(data) / _OUT_BYTES_PER_S
+        await send_bytes(data)
+
+    def _on_barge() -> None:
+        """The robot's {"type":"barge_in"}: it already silenced her. Nothing more of this reply
+        goes out, and the device drops what it holds. With none of a reply out yet there is
+        nothing to cut: his turn opening stops Gemini (`_device_to_live`)."""
+        if not (_turn_audio["n"] or _held_out):
+            return
+        _drop["on"] = True
+        _held_out.clear()
+        _hold["since"] = None
+        _pace["t0"] = None
+        live_state["turn_suspect"] = False
+        _face["mood"] = ""
+        task = asyncio.ensure_future(send_msg({"type": "interrupted"}))
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+
+    if reader is not None:
+        reader.on_barge = _on_barge
 
     def _holding() -> bool:
         return bool(live_state.get("turn_suspect"))
@@ -1441,8 +1580,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         """Not an invention after all: send what was held, and stop holding."""
         live_state["turn_suspect"] = False
         _hold["since"] = None
-        for data in _held_out:
-            await send_bytes(data)
+        for data in list(_held_out):
+            await _paced_send(data)
         if _held_out:
             live_state["her_voice_at"] = time.monotonic()
         _held_out.clear()
@@ -1469,12 +1608,27 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             if handle:
                 live_state["resume"] = handle
 
-        # The warning that the connection is ending.
+        # The warning that the connection is ending: a reply under way is finished first,
+        # while the time Gemini gives allows; then the bridge reconnects.
         away = getattr(response, "go_away", None)
         if away is not None:
             live_state["goaway"] = True
-            logger.info("[voice_ws] GoAway from Gemini (%s left) — will reconnect",
-                        getattr(away, "time_left", "?"))
+            left = _seconds_in(getattr(away, "time_left", None))
+            mid_reply = bool(_turn_audio["n"] or _tool_rounds or live_state.get("replying"))
+            logger.info("[voice_ws] GoAway from Gemini (%s left) — %s",
+                        getattr(away, "time_left", "?"),
+                        "finishing the turn, then reconnecting" if mid_reply and left > 1
+                        else "reconnecting")
+            if not (mid_reply and left > 1):
+                return True
+            _goaway["by"] = time.monotonic() + left - 1.0
+
+        cancel = getattr(response, "tool_call_cancellation", None)
+        if cancel is not None:
+            # He talked over her: those calls' answers are no longer wanted.
+            ids = {i for i in (getattr(cancel, "ids", None) or []) if i in _inflight}
+            _cancelled.update(ids)
+            logger.info("[voice_ws] Gemini cancelled %d tool call(s)", len(ids))
 
         trace_store.note_live_usage(_trace["t"], live_state.get("model", ""),
                                     getattr(response, "usage_metadata", None))
@@ -1511,12 +1665,25 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             _held_out.clear()
             _hold["since"] = None
             _face["mood"] = ""
-            await send_msg({"type": "interrupted"})
+            _pace["t0"] = None
+            # The reply the robot cut is over on Gemini's side too: the next one plays.
+            barged, _drop["on"] = _drop["on"], False
+            if not barged:
+                await send_msg({"type": "interrupted"})
 
         # Audio plus text response: relay the audio, capture the text.
         if response.server_content and response.server_content.model_turn:
             for part in response.server_content.model_turn.parts:
                 if part.inline_data and part.inline_data.data:
+                    mime = str(getattr(part.inline_data, "mime_type", "") or "")
+                    if mime and not _is_her_audio(mime):
+                        # The device plays 24 kHz PCM and nothing else: anything else is noise.
+                        if mime not in _bad_mime:
+                            _bad_mime.add(mime)
+                            logger.warning("[voice_ws] audio of type %s from Gemini skipped", mime)
+                        continue
+                    if _drop["on"]:
+                        continue
                     if not _seen["audio_out"]:
                         logger.info("[voice_ws] first reply audio → device")
                     _seen["audio_out"] += len(part.inline_data.data)
@@ -1542,7 +1709,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                             _hold["since"] = time.monotonic()
                         await _maybe_let_go()
                     else:
-                        await send_bytes(part.inline_data.data)
+                        await _paced_send(part.inline_data.data)
                     _audio["at"] = time.monotonic()
                     _audio["chunks"] += 1
                     _audio["wait"] += _wait
@@ -1554,6 +1721,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # Turn complete: persist the turn for cross-platform memory only.
         if response.server_content and response.server_content.turn_complete:
             live_state["replying"] = False
+            _drop["on"] = False
+            _pace["t0"] = None
             # Concatenated, not space-joined: fragments aren't words and carry
             # their own spaces (this text is stored as memory).
             user_text = "".join(_user_buf).strip()
@@ -1636,65 +1805,112 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 live_state["ended"] = "user_ended"
                 logger.info("[voice_ws] call ended: user_ended (she said goodbye)")
                 return True
+            if _goaway["by"] is not None:
+                # The turn a GoAway waited for is done: reconnect now.
+                return True
 
-        # Tool calls: dispatch them and return the result to Live.
+        # Tool calls run as their own task: the relay keeps reading (a cancellation, his
+        # barge-in, her next words) while they work.
         if response.tool_call:
-            # «لحظة، عم دوّر» وقت الأداة: التطبيق بيعرض جملة، والروبوت بيمدّد مهلة السكون
-            # عليها. بتتكرّر لحد ما ترجع الأدوات، وإلا أداة أبطأ من تمن ثواني (بحث، صورة)
-            # بتسكّر جلسة الروبوت قبل الرد، والأداة بتنحسب وما حدا بيسمع نتيجتها.
+            calls = list(response.tool_call.function_calls or [])
+            _inflight.update(fc.id for fc in calls)
+            task = asyncio.ensure_future(_tool_round(calls))
+            _tool_rounds.add(task)
+            task.add_done_callback(_round_done)
+        return False
+
+    def _round_done(task: asyncio.Task) -> None:
+        _tool_rounds.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            # Gemini's socket closed under the answer: the bridge sees that on its own.
+            logger.warning("[voice_ws] tool answer not delivered: %r", task.exception())
+
+    def _failed(fc: Any) -> Any:
+        with lang.using(_spoken_in("".join(_user_buf))):
+            return _tool_answer(fc, lang.say("voice_tool_failed", name=fc.name))
+
+    async def _one_tool(fc: Any) -> Any:
+        """One call's answer to Gemini: run under `TOOL_TIMEOUT_S`, gated when sensitive."""
+        if fc.name == END_CALL:
+            # The session's own: the call closes after the reply this starts.
+            live_state["end_after_reply"] = True
+            live_state["end_asked_at"] = time.monotonic()
+            return _tool_answer(fc, _in_turn_language("voice_end_call"))
+        # V4.4–V4.5: أمر حسّاس + البوابة مفعّلة → تأكّد إنه صوت المالك أولاً.
+        if gate_on and _is_sensitive_call(fc.name, dict(fc.args or {})):
+            verified = await loop.run_in_executor(
+                None, _verify_owner, recent.snapshot(), get_voice_identity()
+            )
+            if verified is None:
+                return _tool_answer(fc, _in_turn_language("voice_gate_not_ready"))
+            if not verified:
+                return _tool_answer(fc, _in_turn_language("voice_gate_refused"))
+        # Bulk changes (more than five rows) hold for `confirm` inside the brain.
+        # The identity travels with the tool call.
+        try:
+            result = await asyncio.wait_for(loop.run_in_executor(
+                tools_pool, _dispatch_tool, fc.name,
+                dict(fc.args or {}), get_voice_identity(), _turn_id["id"], _trace["t"],
+                _spoken_in("".join(_user_buf)),
+                "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", _browsed
+            ), TOOL_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            logger.warning("[voice_ws] tool %s gave no answer in %.0fs — told her so",
+                           fc.name, TOOL_TIMEOUT_S)
+            return _tool_answer(fc, _TOOL_TIMED_OUT)
+        if result.get("ok"):
+            _turn_worked.append(fc.name)
+        return _tool_answer(fc, result.get("reply", ""))
+
+    async def _tool_round(calls: List[Any]) -> None:
+        """The calls of one tool_call, side by side; each answer under its own call's id,
+        except those Gemini cancelled meanwhile."""
+        # «لحظة، عم دوّر» وقت الأداة: التطبيق بيعرض جملة، والروبوت بيمدّد مهلة السكون
+        # عليها. بتتكرّر لحد ما ترجع الأدوات، وإلا أداة أبطأ من تمن ثواني (بحث، صورة)
+        # بتسكّر جلسة الروبوت قبل الرد، والأداة بتنحسب وما حدا بيسمع نتيجتها.
+        keep_working = None
+        try:
             await send_msg({"type": "working"})
             keep_working = asyncio.ensure_future(_keep_saying_working(send_msg))
-            try:
-                fn_responses: List[types.FunctionResponse] = []
-                for fc in response.tool_call.function_calls:
-                    if fc.name == END_CALL:
-                        # The session's own: the call closes after the reply this starts.
-                        live_state["end_after_reply"] = True
-                        live_state["end_asked_at"] = time.monotonic()
-                        fn_responses.append(_tool_answer(fc, _in_turn_language("voice_end_call")))
-                        continue
-                    # V4.4–V4.5: أمر حسّاس + البوابة مفعّلة → تأكّد إنه صوت المالك أولاً.
-                    if gate_on and _is_sensitive_call(fc.name, dict(fc.args or {})):
-                        verified = await loop.run_in_executor(
-                            None, _verify_owner, recent.snapshot(), get_voice_identity()
-                        )
-                        if verified is None:
-                            fn_responses.append(
-                                _tool_answer(fc, _in_turn_language("voice_gate_not_ready")))
-                            continue
-                        if not verified:
-                            fn_responses.append(
-                                _tool_answer(fc, _in_turn_language("voice_gate_refused")))
-                            continue
-                    # Bulk changes (more than five rows) hold for `confirm` inside the brain.
-                    # The identity travels with the tool call.
-                    result = await loop.run_in_executor(
-                        tools_pool, _dispatch_tool, fc.name,
-                        dict(fc.args or {}), get_voice_identity(), _turn_id["id"], _trace["t"],
-                        _spoken_in("".join(_user_buf)),
-                        "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", _browsed
-                    )
-                    if result.get("ok"):
-                        _turn_worked.append(fc.name)
-                    fn_responses.append(_tool_answer(fc, result.get("reply", "")))
-                await session.send_tool_response(function_responses=fn_responses)
-            finally:
+            answers = await asyncio.gather(*(_one_tool(fc) for fc in calls),
+                                           return_exceptions=True)
+        finally:
+            if keep_working is not None:
                 keep_working.cancel()
-
-        # Server is going away: stop relaying.
-        if response.go_away:
-            logger.info("[voice_ws] Live go_away received, closing session")
-            return True
-        return False
+            _inflight.difference_update(fc.id for fc in calls)
+        for fc, answer in zip(calls, answers):
+            if isinstance(answer, BaseException):
+                logger.error("[voice_ws] tool %s failed: %r", fc.name, answer)
+        wanted = [_failed(fc) if isinstance(a, BaseException) else a
+                  for fc, a in zip(calls, answers) if fc.id not in _cancelled]
+        _cancelled.difference_update(fc.id for fc in calls)
+        if wanted:
+            await session.send_tool_response(function_responses=wanted)
 
     # receive() yields one turn then ends, so loop across turns; try/finally so
     # a cancelled task still returns its threads.
+    async def _next(stream) -> Any:
+        """The next response; once a GoAway is waiting on a turn, no later than it allows."""
+        by = _goaway["by"]
+        if by is None:
+            return await stream.__anext__()
+        return await asyncio.wait_for(stream.__anext__(), max(0.0, by - time.monotonic()))
+
     ka = asyncio.create_task(_keepalive())
     try:
         while True:
             try:
                 stop = False
-                async for response in session.receive():
+                stream = session.receive().__aiter__()
+                while True:
+                    try:
+                        response = await _next(stream)
+                    except StopAsyncIteration:
+                        break
+                    except asyncio.TimeoutError:
+                        logger.info("[voice_ws] the turn outlasted the GoAway — reconnecting")
+                        stop = True
+                        break
                     if await _handle(response):
                         stop = True
                         break
@@ -1705,6 +1921,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     "[voice_ws] Live receive loop ended: %s "
                     "(heard user=%s, any response=%s, reply audio=%d bytes)",
                     exc, _seen["user_text"], _seen["any"], _seen["audio_out"])
+                if getattr(exc, "code", None) != 1000:
+                    # Not a clean close: the bridge decides (resume, unpin, tell the device).
+                    live_state["failure"] = exc
                 if _audio["chunks"]:
                     # 24 kHz 16-bit: if `audio` < `wait`, the listener hears a bad line.
                     logger.info(
@@ -1718,11 +1937,31 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         if _heard or _trace["t"].model_calls or _trace["t"].tools:
             _finish_trace(" ".join(_heard), "")
         ka.cancel()
+        for task in list(_tool_rounds):
+            task.cancel()
+        if reader is not None:
+            reader.on_barge = None
         tx.shutdown(wait=False)
         tools_pool.shutdown(wait=False)
 
 
 # Helpers
+
+def _seconds_in(duration: Any) -> float:
+    """Gemini's `time_left` ("12s", "1.5s", a timedelta or a number) in seconds; 0 if unknown."""
+    if duration is None:
+        return 0.0
+    if hasattr(duration, "total_seconds"):
+        return float(duration.total_seconds())
+    match = re.match(r"\s*([\d.]+)", str(duration))
+    return float(match.group(1)) if match else 0.0
+
+
+def _is_her_audio(mime: str) -> bool:
+    """16-bit PCM at 24 kHz (or with no rate named): what the device plays."""
+    m = mime.lower().replace(" ", "")
+    return m.startswith("audio/pcm") and ("rate=" not in m or "rate=24000" in m)
+
 
 def _send_json(ws, payload: Dict[str, Any]) -> None:
     try:
