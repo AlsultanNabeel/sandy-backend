@@ -1,4 +1,5 @@
 #include "sandy_ota.h"
+#include "sandy_clock.h"
 #include "sandy_wifi.h"
 #include "sandy_status.h"
 #include "config.h"
@@ -329,6 +330,7 @@ static esp_http_client_handle_t http_open(const char *url) {
         .crt_bundle_attach = esp_crt_bundle_attach,   // the server's real certificate
         .timeout_ms        = 15000,
         .buffer_size       = 2048,
+        .event_handler     = clock_http_event,   // its Date sets a clock SNTP could not
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (c && esp_http_client_open(c, 0) != ESP_OK) {

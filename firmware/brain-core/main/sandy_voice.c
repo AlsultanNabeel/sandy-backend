@@ -1877,6 +1877,22 @@ static void net_tick(void) {
     }
 }
 
+// SNTP gets this long before the server's own answer is asked for the time.
+#define CLOCK_SNTP_WAIT_MS    15000
+// And then once in this long while the clock stays unset (each ask is one TLS handshake).
+#define CLOCK_SERVER_RETRY_MS 60000
+
+// The server's HTTPS answer sets the clock through its Date header (clock_http_event) on a
+// network that shuts UDP 123, where SNTP never answers. Blocks up to the probe's deadline.
+static void clock_from_server(void) {
+    static int64_t asked_at;
+    if (asked_at && now_ms() - asked_at < CLOCK_SERVER_RETRY_MS) return;
+    asked_at = now_ms();
+    health_unwatch();
+    reach_probe();
+    health_watch();
+}
+
 // From the session manager: resync after a refusal, and say so when it stays unset.
 static void clock_tick(void) {
     static bool resyncing;
@@ -1885,6 +1901,11 @@ static void clock_tick(void) {
         clock_resync();
     }
     if (!clock_refused()) resyncing = false;
+    if (!clock_ok() && !s_session_active && wifi_sandy_is_connected() &&
+        (clock_refused() ||
+         (clock_started_ms() && now_ms() - clock_started_ms() > CLOCK_SNTP_WAIT_MS))) {
+        clock_from_server();
+    }
     if (clock_ok()) {
         status_set(SANDY_PART_CLOCK, SANDY_ST_OK);
     } else if (clock_started_ms() && now_ms() - clock_started_ms() > CLOCK_UNSET_SHOW_MS) {
