@@ -4,7 +4,8 @@
 //      hmac = HMAC-SHA256(key, device_id + str(ts)); key = own key ("kv":2) or shared SANDY_WS_HMAC_KEY.
 //   2. Wait for {"type":"auth_ok"}.
 //   3. Up: PCM 16-bit LE 16 kHz mono. Down: PCM 16-bit LE 24 kHz mono.
-//      Control frames: {"type":"end_turn"} / {"type":"error",...}.
+//      Control frames, read by "type": auth_ok, mood, end_turn, interrupted, working, ping,
+//      and {"type":"error","msg":"<code>"} (on_server_error lists the codes).
 //      Up control: {"type":"barge_in"} the moment someone talks over her (she is already silent here).
 // Both mics and the speaker reference go through the esp-sr audio front end (echo cancelling,
 // the two mics separated into one voice, voice detection, the wake word); only speech goes up.
@@ -262,7 +263,12 @@ static int64_t now_ms(void) {
 // the clock is set (sandy_clock.c, started by app_main once there is a network).
 #define CLOCK_UNSET_SHOW_MS  60000   // after this long unset, she says so
 static volatile bool s_not_paired;   // the server opens no call: no account paired this board
-static volatile bool s_server_failed; // the server failed on its side: end the call, no back-off
+// The server ended or refused this call for a reason of its own (its fault, the day's minutes,
+// another call, its time limit): hang up now, with no back-off; the next wake word asks again.
+static volatile bool s_server_ended;
+// What she does once that call is down: a tone and a face (MELODY_NONE / MOOD_COUNT: nothing).
+static volatile sandy_melody_t s_end_melody = MELODY_NONE;
+static volatile sandy_mood_t s_end_mood = MOOD_COUNT;
 static volatile bool s_server_closed; // the server closed the socket cleanly: the call is over
 // The server repeats {"type":"working"} while a tool runs (a search, a picture): each one keeps
 // the call open, up to VOICE_WORKING_MAX_MS from the first, so a slow tool's answer is heard.
@@ -489,15 +495,6 @@ fail:
 }
 #undef I2S_TRY
 
-// Substring check over the whole control message (not NUL-terminated).
-static bool text_has(const char *data, int len, const char *needle) {
-    const int n = (int)strlen(needle);
-    for (int i = 0; i + n <= len; i++) {
-        if (!memcmp(data + i, needle, n)) return true;
-    }
-    return false;
-}
-
 // A control message, assembled from its pieces before it is read: the server may split
 // it into frames (continuations) or the client into events. PSRAM, from voice_task.
 #define RX_TEXT_MAX 2048
@@ -507,7 +504,7 @@ static bool  s_rx_text_over;     // longer than RX_TEXT_MAX: dropped whole
 static uint8_t s_rx_op;          // 0x1 text or 0x2 audio: what a continuation continues
 
 // قيمة نصّية من إطار تحكّم، بالإيد بلا محلّل JSON.
-// بتقرا الإطار كله (بعكس `text_has`): مفتاح الوسيط بيجي بآخر المصافحة.
+// بتقرا الإطار كله: مفتاح الوسيط بيجي بآخر المصافحة.
 static bool json_str_field(const char *data, int len, const char *key,
                            char *out, size_t cap) {
     if (!data || len <= 0 || cap == 0) return false;
@@ -552,9 +549,91 @@ static bool frame_mood(const char *msg, int len, sandy_mood_t *out) {
 #endif
 }
 
-// One whole control message from the server.
+// The server ends the call for a reason of its own: say it with a status, and once the call is
+// down, a tone and a face (the session manager plays them after session_end's idle face).
+static void server_ended(sandy_part_t part, sandy_status_t st, sandy_melody_t melody,
+                         sandy_mood_t mood) {
+    if (st != SANDY_ST_OK) status_set(part, st);
+    s_end_melody = melody;
+    s_end_mood = mood;
+    s_server_ended = true;
+}
+
+// Refused for a fault only the owner can fix: no new call until VOICE_AUTH_BACKOFF_MS passes,
+// and a wake word meanwhile shows this status again instead of reconnecting.
+static volatile sandy_part_t   s_refused_part = SANDY_PART_LINK;
+static volatile sandy_status_t s_refused_status = SANDY_ST_AUTH_FAILED;
+static void server_refused(sandy_part_t part, sandy_status_t st) {
+    s_refused_part = part;
+    s_refused_status = st;
+    status_set(part, st);
+    s_end_melody = MELODY_ERROR;
+    s_end_mood = MOOD_CONFUSED;
+    s_auth_refused_at = now_ms();
+    s_auth_refused = true;
+}
+
+// {"type":"error","msg":"<code>"}: each code the server sends, and what she does about it.
+static void on_server_error(const char *code) {
+    if (!strcmp(code, "key_unknown")) {
+        // Key revoked or unknown: re-enrol with the shared key next session.
+        devkey_store(NULL);
+    } else if (!strcmp(code, "not_paired")) {
+        // No account owns this board yet: the call ends here and she answers locally.
+        s_end_melody = MELODY_ERROR;
+        s_end_mood = MOOD_CONFUSED;
+        s_not_paired = true;
+        status_set(SANDY_PART_IDENTITY, SANDY_ST_NOT_PAIRED);
+        ESP_LOGW(TAG, "server opens no call: this board is not paired — pair it in the app");
+    } else if (!strcmp(code, "replay")) {
+        // Our time is off, not our key: resync and try again, no ten-minute lockout.
+        clock_refuse();
+        status_set(SANDY_PART_CLOCK, SANDY_ST_NO_CLOCK);
+        ESP_LOGE(TAG, "server says our clock is off — resyncing before the next session");
+    } else if (!strcmp(code, "auth_fail") || !strcmp(code, "auth_not_configured") ||
+               !strcmp(code, "bad_handshake")) {
+        // Config problem (the key): show it instead of reconnecting forever.
+        server_refused(SANDY_PART_LINK, SANDY_ST_AUTH_FAILED);
+        ESP_LOGE(TAG, "server refused this device (%s) — check the key "
+                      "(no new session for %d min)", code, VOICE_AUTH_BACKOFF_MS / 60000);
+    } else if (!strcmp(code, "rekey_needed")) {
+        // The server wants this board's key issued again: only the owner, from the app, can.
+        server_refused(SANDY_PART_IDENTITY, SANDY_ST_REKEY);
+        ESP_LOGE(TAG, "server wants this robot re-secured from the app "
+                      "(no new session for %d min)", VOICE_AUTH_BACKOFF_MS / 60000);
+    } else if (!strcmp(code, "call_minutes_exceeded")) {
+        server_ended(SANDY_PART_LINK, SANDY_ST_NO_MINUTES, MELODY_SAD, MOOD_DISAPPOINTED);
+        ESP_LOGW(TAG, "the day's call minutes are spent");
+    } else if (!strcmp(code, "call_busy")) {
+        server_ended(SANDY_PART_LINK, SANDY_ST_CALL_BUSY, MELODY_NO, MOOD_WORRIED);
+        ESP_LOGW(TAG, "another call is already open on this account");
+    } else if (!strcmp(code, "server_error") || !strcmp(code, "live_error") ||
+               !strcmp(code, "live_model_unavailable") || !strcmp(code, "live_quota") ||
+               !strcmp(code, "server_busy")) {
+        // The server's side (a database read, the speech model, its capacity): not ours, so no
+        // lockout and the key is kept; the call ends now, not after fifteen seconds of nobody.
+        server_ended(SANDY_PART_LINK, SANDY_ST_SERVER_BUSY, MELODY_ERROR, MOOD_WORRIED);
+        ESP_LOGW(TAG, "the server could not hold the call (%s) — the next wake word tries again",
+                 code);
+    } else if (!strcmp(code, "call_time_limit")) {
+        server_ended(SANDY_PART_LINK, SANDY_ST_OK, MELODY_BYE, MOOD_SLEEPY);
+        ESP_LOGI(TAG, "the call reached the server's time limit");
+    } else if (!strcmp(code, "call_idle")) {
+        server_ended(SANDY_PART_LINK, SANDY_ST_OK, MELODY_NONE, MOOD_COUNT);
+        ESP_LOGI(TAG, "the server ended the quiet call");
+    } else {
+        ESP_LOGW(TAG, "server error frame: %s", code[0] ? code : "(no code)");
+    }
+}
+
+// One whole control message from the server, read by its "type".
 static void on_ws_text(const char *msg, int len) {
-    if (text_has(msg, len, "auth_ok")) {
+    char type[24];
+    if (!json_str_field(msg, len, "type", type, sizeof(type))) {
+        ESP_LOGW(TAG, "control message with no type (%d bytes) ignored", len);
+        return;
+    }
+    if (!strcmp(type, "auth_ok")) {
         reach_mark();   // the server answered through this network
         s_authed = true;
         s_call_authed = true;
@@ -586,7 +665,7 @@ static void on_ws_text(const char *msg, int len) {
                 devkey_store(dk);
             }
         }
-    } else if (text_has(msg, len, "interrupted")) {
+    } else if (!strcmp(type, "interrupted")) {
         // Server confirmed barge-in: drop stale audio.
         s_spk_flush = true;
         s_squelch_until_ms = 0;
@@ -594,7 +673,7 @@ static void on_ws_text(const char *msg, int len) {
         s_talk_mood = MOOD_HAPPY;   // the reply that set it is gone
         s_after_mood = MOOD_COUNT;
         ESP_LOGI(TAG, "interrupted by user (server)");
-    } else if (text_has(msg, len, "end_turn")) {
+    } else if (!strcmp(type, "end_turn")) {
         s_squelch_until_ms = 0;   // stale turn fully drained server-side
         // It usually comes long before her audio ends, so the face waits for playback to
         // finish; when nothing is left to play, it shows now.
@@ -608,50 +687,26 @@ static void on_ws_text(const char *msg, int len) {
             }
         }
         ESP_LOGD(TAG, "end of Sandy's turn");
-    } else if (text_has(msg, len, "\"mood\"")) {
-        // What she is saying now: talk with that face (end_turn, also carrying a mood, is above).
+    } else if (!strcmp(type, "mood")) {
+        // What she is saying now: talk with that face (end_turn carries its own, above).
         sandy_mood_t mood = MOOD_HAPPY;
         if (frame_mood(msg, len, &mood)) {
             s_talk_mood = mood;
             if (s_playing) VOICE_FACE(mood);
         }
-    } else if (text_has(msg, len, "key_unknown")) {
-        // Key revoked or unknown: re-enrol with the shared key next session.
-        devkey_store(NULL);
-    } else if (text_has(msg, len, "not_paired")) {
-        // No account owns this board yet: the call ends here and she answers locally.
-        s_not_paired = true;
-        status_set(SANDY_PART_IDENTITY, SANDY_ST_NOT_PAIRED);
-        ESP_LOGW(TAG, "server opens no call: this board is not paired — pair it in the app");
-    } else if (text_has(msg, len, "replay")) {
-        // Our time is off, not our key: resync and try again, no ten-minute lockout.
-        clock_refuse();
-        status_set(SANDY_PART_CLOCK, SANDY_ST_NO_CLOCK);
-        ESP_LOGE(TAG, "server says our clock is off — resyncing before the next session");
-    } else if (text_has(msg, len, "\"working\"")) {
+    } else if (!strcmp(type, "working")) {
 #if ENABLE_WAKEWORD
         // Always-on build: no idle close to hold off.
         const int64_t t = now_ms();
         if (!s_working_since) s_working_since = t;
         if (t - s_working_since < VOICE_WORKING_MAX_MS) s_session_voice_ms = t;
 #endif
-    } else if (text_has(msg, len, "server_error")) {
-        // The server's fault (a database read, its storage key): not ours, so no lockout and
-        // the key is kept; the call ends now instead of fifteen seconds of listening to nobody.
-        s_server_failed = true;
-        status_set(SANDY_PART_LINK, SANDY_ST_NO_SERVER);
-        ESP_LOGW(TAG, "the server failed on its side — the next wake word tries again");
-    } else if (text_has(msg, len, "auth_fail") ||
-               text_has(msg, len, "auth_not_configured") ||
-               text_has(msg, len, "bad_handshake")) {
-        // Config problem (the key): show it instead of reconnecting forever.
-        status_set(SANDY_PART_LINK, SANDY_ST_AUTH_FAILED);
-        s_auth_refused = true;
-        s_auth_refused_at = now_ms();
-        ESP_LOGE(TAG, "server refused this device — check the key "
-                      "(no new session for %d min)", VOICE_AUTH_BACKOFF_MS / 60000);
-    } else if (text_has(msg, len, "error")) {
-        ESP_LOGW(TAG, "server error frame");
+    } else if (!strcmp(type, "error")) {
+        char code[40];
+        if (!json_str_field(msg, len, "msg", code, sizeof(code))) code[0] = '\0';
+        on_server_error(code);
+    } else if (strcmp(type, "ping") != 0) {   // ping: the server's keepalive, nothing to do
+        ESP_LOGD(TAG, "control message of type %s ignored", type);
     }
 }
 
@@ -1860,6 +1915,16 @@ static void session_end(void) {
     VOICE_FACE(MOOD_IDLE);
     VOICE_LED(LED_STATE_IDLE);
 }
+
+// After session_end: the tone and face the server's reason asked for (server_ended), once.
+static void end_cue(void) {
+#if ENABLE_BUZZER
+    if (s_end_melody != MELODY_NONE) buzzer_play(s_end_melody);
+#endif
+    if (s_end_mood < MOOD_COUNT) VOICE_FACE(s_end_mood);
+    s_end_melody = MELODY_NONE;
+    s_end_mood = MOOD_COUNT;
+}
 #endif
 
 // From the session manager: the Wi-Fi status after a few seconds without it.
@@ -2037,20 +2102,16 @@ static void voice_task(void *arg) {
                 s_wake_req = true;
             }
         }
-        if (s_session_active && (s_auth_refused || clock_refused() || s_not_paired || s_server_failed)) {
-            // Refused: end now (a clock refusal resyncs; see clock_tick).
-            ESP_LOGW(TAG, "closing the session the server refused");
+        if (s_session_active && (s_auth_refused || clock_refused() || s_not_paired || s_server_ended)) {
+            // Refused or ended by the server: end now (a clock refusal resyncs; see clock_tick).
+            ESP_LOGW(TAG, "closing the session the server refused or ended");
+            session_heap_report();
             session_end();
-            s_server_failed = false;   // nothing to back off from: the next wake word asks again
-            if (s_not_paired) {
-                // Not a fault to back off from: the next wake word asks again, so a
-                // pairing in the app takes effect at once.
-                s_not_paired = false;
-#if ENABLE_BUZZER
-                buzzer_play(MELODY_ERROR);
-#endif
-                VOICE_FACE(MOOD_CONFUSED);
-            }
+            // Not faults to back off from: the next wake word asks again, so a pairing in the
+            // app takes effect at once.
+            s_server_ended = false;
+            s_not_paired = false;
+            end_cue();
         } else if (s_session_active && s_server_closed) {
             s_server_closed = false;
             session_heap_report();
@@ -2092,8 +2153,11 @@ static void voice_task(void *arg) {
                 s_wake_req = false;
                 ESP_LOGW(TAG, "wake ignored: the server refused this device %d s ago",
                          (int)((now_ms() - s_auth_refused_at) / 1000));
-                status_set(SANDY_PART_LINK, SANDY_ST_AUTH_FAILED);
-                VOICE_FACE(MOOD_IDLE);
+                status_set(s_refused_part, s_refused_status);
+#if ENABLE_BUZZER
+                buzzer_play(MELODY_ERROR);
+#endif
+                VOICE_FACE(MOOD_CONFUSED);
                 VOICE_LED(LED_STATE_IDLE);
             } else if (s_wake_req) {
                 s_wake_req = false;
@@ -2102,6 +2166,9 @@ static void voice_task(void *arg) {
                 // after it opened, and her voice was gone until the power was cut.
                 s_auth_refused = false;
                 s_server_closed = false;   // a close of the call before belongs to it
+                s_server_ended = false;
+                s_end_melody = MELODY_NONE;
+                s_end_mood = MOOD_COUNT;
                 s_working_since = 0;
                 s_call_authed = false;
                 // One TLS session at a time (sandy_net_busy.h): wait out a short manifest fetch,
