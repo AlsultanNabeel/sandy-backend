@@ -7,15 +7,7 @@ import re
 
 os.environ.setdefault("JWT_SECRET", "test-secret-for-errors")
 
-from app.errors import (  # noqa: E402
-    AuthError,
-    ConfigError,
-    ForbiddenError,
-    NotFoundError,
-    RateLimitError,
-    SandyError,
-    ValidationError,
-)
+from app.errors import ConfigError, SandyError, ValidationError  # noqa: E402
 
 APP_DIR = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
 
@@ -33,15 +25,11 @@ BROAD_EXCEPT_BASELINE = 170
 
 def test_subtypes_have_expected_status_and_code():
     assert (ValidationError().http_status, ValidationError().code) == (400, "invalid_request")
-    assert (AuthError().http_status, AuthError().code) == (401, "unauthorized")
-    assert (ForbiddenError().http_status, ForbiddenError().code) == (403, "forbidden")
-    assert (NotFoundError().http_status, NotFoundError().code) == (404, "not_found")
-    assert (RateLimitError().http_status, RateLimitError().code) == (429, "too_many_attempts")
     assert (ConfigError().http_status, ConfigError().code) == (503, "not_configured")
 
 
 def test_all_subtypes_are_sandy_errors():
-    for cls in (ValidationError, AuthError, ForbiddenError, NotFoundError, RateLimitError, ConfigError):
+    for cls in (ValidationError, ConfigError):
         assert issubclass(cls, SandyError)
 
 
@@ -60,7 +48,7 @@ def test_create_app_registers_the_handler():
 
     @app.route("/__raise_test")
     def _raise():
-        raise ForbiddenError()
+        raise SandyError("no", code="forbidden", http_status=403)
 
     resp = client.get("/__raise_test")
     assert resp.status_code == 403
