@@ -4,12 +4,18 @@ These don't need sherpa-onnx or the model — they cover PCM→float conversion,
 cosine/normalize, the voiceprint encode/decode round-trip, and graceful
 degradation when the engine isn't available.
 """
-import importlib
 from array import array
 
 import numpy as np
 
 import app.features.speaker_id as sid
+
+
+def _fresh_crypto(monkeypatch):
+    """The voiceprint key read again on next use (monkeypatch puts the old state back). Not a
+    module reload: a reload swapped the extractor's lock under a thread holding the old one."""
+    monkeypatch.setattr(sid, "_fernet", None)
+    monkeypatch.setattr(sid, "_fernet_init", False)
 
 
 def test_pcm_to_float_roundtrip():
@@ -56,7 +62,7 @@ def test_a_voiceprint_is_never_stored_without_the_key(monkeypatch):
     instead of answering «تمام! صرت أعرف صوتك ✅» over a row that is not there.
     """
     monkeypatch.delenv("SANDY_BIO_KEY", raising=False)
-    importlib.reload(sid)
+    _fresh_crypto(monkeypatch)
     raw = np.array([0.1, -0.2, 0.3], dtype="float32").tobytes()
     assert sid._encode_profile(raw) is None
 
@@ -68,7 +74,6 @@ def test_a_voiceprint_is_never_stored_without_the_key(monkeypatch):
     monkeypatch.setattr(sid, "get_db", lambda: {}, raising=False)
     ok, n, message = sid.enroll_speaker(7, [b"x" * 32])
     assert ok is False and n == 0 and message
-    importlib.reload(sid)
 
 
 def test_a_legacy_plaintext_voiceprint_is_still_readable(monkeypatch):
@@ -76,7 +81,7 @@ def test_a_legacy_plaintext_voiceprint_is_still_readable(monkeypatch):
     locking those owners out of their own robot is not a security improvement —
     `get_profile_vector` re-encrypts them on the next read instead."""
     monkeypatch.delenv("SANDY_BIO_KEY", raising=False)
-    importlib.reload(sid)
+    _fresh_crypto(monkeypatch)
     import base64
     raw = np.array([0.1, -0.2, 0.3], dtype="float32").tobytes()
     legacy = base64.b64encode(raw).decode("ascii")
@@ -87,12 +92,11 @@ def test_profile_encode_decode_roundtrip_with_key(monkeypatch):
     from cryptography.fernet import Fernet
 
     monkeypatch.setenv("SANDY_BIO_KEY", Fernet.generate_key().decode())
-    importlib.reload(sid)
+    _fresh_crypto(monkeypatch)
     raw = np.array([0.42, -0.99, 0.01], dtype="float32").tobytes()
     encoded = sid._encode_profile(raw)
     assert encoded.startswith("enc:")
     assert sid._decode_profile(encoded) == raw
-    importlib.reload(sid)  # reset module crypto state for other tests
 
 
 def test_graceful_when_engine_unavailable(monkeypatch):
