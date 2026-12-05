@@ -5,6 +5,7 @@ from typing import Any, Optional, Tuple
 
 import certifi
 from pymongo import MongoClient
+from pymongo.errors import ServerSelectionTimeoutError
 
 from app.config import APP_ENV
 
@@ -24,18 +25,32 @@ _NO_DB_NAME = (
 )
 
 
+SERVER_SELECTION_MS = 5000
+# The boot's first ping is tried this many times: a cold cluster can take longer than one wait.
+_BOOT_PINGS = 3
+
+
 def _connect_mongo(uri: str) -> Any:
     base_kwargs = {
-        "serverSelectionTimeoutMS": 20000,
+        # Every request waits this long for a server when the cluster is unreachable: short,
+        # so a request fails in time instead of holding its thread past Heroku's 30 s.
+        "serverSelectionTimeoutMS": SERVER_SELECTION_MS,
         "connectTimeoutMS": 20000,
         "socketTimeoutMS": 20000,
         "retryWrites": True,
-        # Per worker: 8 gunicorn threads + 8 soul pool + 10 executor + MQTT + scheduler.
+        # Per worker: 8 gunicorn threads + 10 shared executor + the fills' pool + MQTT
+        # ingest + the schedulers + each SSE turn's own thread.
         "maxPoolSize": 50,
         "minPoolSize": 1,
         "appname": "sandy-heroku-agent",
     }
     client = MongoClient(uri, tls=True, tlsCAFile=certifi.where(), **base_kwargs)
+    for attempt in range(1, _BOOT_PINGS):
+        try:
+            client.admin.command("ping")
+            return client
+        except ServerSelectionTimeoutError:
+            logger.warning("[MongoDB] no server yet (try %d of %d)", attempt, _BOOT_PINGS)
     client.admin.command("ping")
     return client
 
