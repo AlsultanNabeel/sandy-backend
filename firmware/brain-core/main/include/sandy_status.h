@@ -28,6 +28,10 @@ typedef enum {
     SANDY_ST_NOT_SET_UP,    // no identity (pairing code, servers): nothing can connect
     SANDY_ST_NOT_PAIRED,    // set up, but no account has paired it: no call until the app does
     SANDY_ST_POWER_LOW,     // brownouts in a row: the supply cannot carry her
+    SANDY_ST_NO_MINUTES,    // the server ended the call: the account's call minutes for today are spent
+    SANDY_ST_SERVER_BUSY,   // the server answered but could not hold a call (its fault, model, quota, load)
+    SANDY_ST_CALL_BUSY,     // the server refused: another call is already open on the account
+    SANDY_ST_REKEY,         // the server wants this board re-secured from the app (no call until then)
     SANDY_ST_COUNT
 } sandy_status_t;
 

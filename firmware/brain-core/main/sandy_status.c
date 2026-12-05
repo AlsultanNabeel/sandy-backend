@@ -137,6 +137,29 @@ static const status_face_t TABLE[SANDY_ST_COUNT] = {
         "الكهربا عندي ضعيفة وعم بطفى لحالي. جرّب شاحن أقوى، خمس فولت وأمبيرين.",
         6, "power_low",
     },
+    // Not a fault of hers: the account's minutes for today are used up.
+    [SANDY_ST_NO_MINUTES] = {
+        MOOD_DISAPPOINTED, LED_STATE_OFF, "NO MINUTES LEFT",
+        "خلصت دقايق الحكي لليوم. بترجع بكرا، أو رقّي اشتراكك.",
+        5, "no_minutes",
+    },
+    // The server answered, so the internet is fine: it is the server's side that failed.
+    [SANDY_ST_SERVER_BUSY] = {
+        MOOD_WORRIED, LED_STATE_OFF, "SERVER BUSY",
+        "الخادم مش قادر يفتح مكالمة هلّق. جرّب كمان شوي.",
+        4, "server_busy",
+    },
+    [SANDY_ST_CALL_BUSY] = {
+        MOOD_WORRIED, LED_STATE_OFF, "IN ANOTHER CALL",
+        "في مكالمة تانية مفتوحة عالحساب. خلّصها وارجع احكيني.",
+        3, "call_busy",
+    },
+    // Only the owner can fix it, from the app: she does not keep dialling meanwhile.
+    [SANDY_ST_REKEY] = {
+        MOOD_CONFUSED, LED_STATE_OFF, "RE-SECURE IN APP",
+        "لازم تعيد تأمين الروبوت من التطبيق، وبعدين احكي معي.",
+        6, "rekey_needed",
+    },
 };
 
 static const char *const PART_NAME[SANDY_PART_COUNT] = {
