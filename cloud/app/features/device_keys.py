@@ -3,8 +3,11 @@
 After pairing, a shared-key hello is answered with a fresh per-board key
 (``issued``); the board's first hello signed with it (``"kv": 2``) marks it
 ``confirmed`` and the shared key is refused for that board from then on. Keys
-are only handed out within ENROL_WINDOW_MIN of pairing. Stored encrypted when
-SANDY_LTM_KEY is set; keyed by device id (read before any tenant exists).
+are only handed out within ENROL_WINDOW_MIN of pairing, and a paired board is let
+in on the shared key only inside that window (``enrolment_open``): one that never
+took its key is told ``rekey_needed`` until its owner opens the window again
+(``reopen_enrolment``). Stored encrypted when SANDY_LTM_KEY is set; keyed by
+device id (read before any tenant exists).
 """
 
 from __future__ import annotations
@@ -94,6 +97,37 @@ def open_enrolment(device_id: str, minutes: int = ENROL_WINDOW_MIN) -> None:
                     {"$set": {"enrol_until": until}}, upsert=False)
     if coll.find_one({"_id": device_id}) is None:
         coll.insert_one({"_id": device_id, "enrol_until": until})
+
+
+def enrolment_open(device_id: str) -> bool:
+    """True while the board's pairing window is open (the only time the shared key is
+    enough for a paired board)."""
+    coll = _coll()
+    device_id = (device_id or "").strip()
+    if coll is None or not device_id:
+        return False
+    return coll.find_one({"_id": device_id,
+                          "enrol_until": {"$gt": datetime.now(timezone.utc)}}) is not None
+
+
+def reopen_enrolment(user_id: str, node_id: str, minutes: int = ENROL_WINDOW_MIN) -> bool:
+    """The owner re-keys his board: whatever key it held is dropped and a fresh window
+    opens, so its next shared-key hello collects a new key. Only for a board the
+    caller's account has paired; False otherwise (or with no database).
+
+    A board that still has its confirmed key is answered ``key_unknown`` on its next
+    hello, drops it and enrols again inside this window."""
+    db = get_db()
+    user_id = (user_id or "").strip()
+    node_id = (node_id or "").strip()
+    if db is None or not user_id or not node_id:
+        return False
+    if db["sandy_nodes"].find_one({"node_id": node_id, "user_id": user_id}) is None:
+        return False
+    revoke_key(node_id)
+    open_enrolment(node_id, minutes)
+    logger.info("[device_keys] %s re-key window opened by its owner", node_id)
+    return True
 
 
 def confirm_key(device_id: str) -> None:

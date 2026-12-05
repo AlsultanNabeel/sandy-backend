@@ -71,3 +71,50 @@ def test_the_logged_address_is_the_caller_not_heroku_s_router():
     assert sess._client_addr(ws) == "203.0.113.9", "a client-written first entry was trusted"
     assert sess._client_addr(_WS("", {"REMOTE_ADDR": "10.1.2.3"})) == "10.1.2.3"
     assert sess._client_addr(_WS("")) == "?"
+
+
+@pytest.fixture
+def paired(db):
+    db["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "owner-1"})
+    return db
+
+
+def test_a_paired_board_that_never_took_its_key_is_told_to_re_key(paired, monkeypatch):
+    """Paired before keys existed (no window ever), or its window closed unconfirmed: the
+    shared key alone must not keep speaking for it, nor collect its broker login."""
+    from app.features import broker_creds
+    monkeypatch.setattr(broker_creds, "creds_for_device",
+                        lambda _d: {"user": "u", "pass": "p"})
+    ok, reply = _auth(_hello("8421", SHARED))
+    assert not ok and reply == {"type": "error", "msg": "rekey_needed"}
+
+
+def test_the_owner_re_keys_his_board_and_it_enrols_again(paired):
+    from app.features.device_keys import get_key, reopen_enrolment
+    assert reopen_enrolment("owner-1", "8421")
+    ok, reply = _auth(_hello("8421", SHARED))
+    assert ok and reply.get("device_key")
+    own = bytes.fromhex(reply["device_key"])
+    ok, _ = _auth(_hello("8421", own, kv=2))
+    assert ok and get_key("8421")["state"] == "confirmed"
+
+    # Its settings store was erased: the confirmed key is gone on the board. Re-keyed again.
+    assert reopen_enrolment("owner-1", "8421")
+    ok, reply = _auth(_hello("8421", own, kv=2))
+    assert not ok and reply["msg"] == "key_unknown"
+    ok, reply = _auth(_hello("8421", SHARED))
+    assert ok and reply.get("device_key") and bytes.fromhex(reply["device_key"]) != own
+
+
+def test_only_the_board_s_own_account_can_re_key_it(paired):
+    from app.features.device_keys import reopen_enrolment
+    assert not reopen_enrolment("someone-else", "8421")
+    assert not reopen_enrolment("owner-1", "9999")
+    assert not reopen_enrolment("", "8421")
+    ok, reply = _auth(_hello("8421", SHARED))
+    assert not ok and reply["msg"] == "rekey_needed"
+
+
+def test_an_unpaired_board_still_gets_in_on_the_shared_key(db):
+    ok, reply = _auth(_hello("5555", SHARED))
+    assert ok and reply == {"type": "auth_ok"}

@@ -261,7 +261,7 @@ def _authenticate(ws, remote: str) -> bool:
             # A board with its own key says so (`kv` 2) and is checked against it
             # alone; the shared key is refused once its own key is confirmed.
             from app.features.device_keys import (
-                KEY_VERSION, KeyUnreadable, confirm_key, get_key, issue_key,
+                KEY_VERSION, KeyUnreadable, confirm_key, enrolment_open, get_key, issue_key,
             )
             try:
                 record = get_key(device_id)
@@ -303,6 +303,14 @@ def _authenticate(ws, remote: str) -> bool:
             from app.features.node_store import get_node_any_tenant
             node = get_node_any_tenant(device_id) or {}
             owner = str(node.get("user_id") or "")
+            if kv != KEY_VERSION and owner and not enrolment_open(device_id):
+                # A paired board on the shared key past its window never took its own key:
+                # the shared key would speak for it for ever. Its owner re-keys it.
+                logger.warning("[voice_ws] %s is paired but still on the shared key and "
+                               "its window is closed — re-key needed (remote=%s)",
+                               device_id, remote)
+                ws.send(json.dumps({"type": "error", "msg": "rekey_needed"}))
+                return False
             if owner:
                 set_voice_identity(owner)
             else:
