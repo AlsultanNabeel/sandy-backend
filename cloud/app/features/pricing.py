@@ -65,11 +65,6 @@ def _listed(model: str) -> Optional[str]:
     return max(starts, key=len) if starts else None
 
 
-def price_of(model: str) -> Optional[Dict[str, float]]:
-    listed = _listed(model)
-    return PRICES[listed] if listed else None
-
-
 def cost(model: str, *, tokens_in: int, tokens_out: int, tokens_cached: int = 0) -> float:
     listed = _listed(model)
     if listed is None:
