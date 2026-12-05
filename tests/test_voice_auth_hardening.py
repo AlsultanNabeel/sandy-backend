@@ -63,3 +63,11 @@ def test_no_device_key_means_closed_even_with_the_old_open_flag(db, monkeypatch)
     monkeypatch.setenv("SANDY_WS_ALLOW_OPEN", "1")
     ok, reply = _auth(_hello("7001", SHARED))
     assert not ok and reply["msg"] == "auth_not_configured"
+
+
+def test_the_logged_address_is_the_caller_not_heroku_s_router():
+    ws = _WS("", {"REMOTE_ADDR": "10.1.2.3",
+                  "HTTP_X_FORWARDED_FOR": "6.6.6.6, 203.0.113.9"})
+    assert sess._client_addr(ws) == "203.0.113.9", "a client-written first entry was trusted"
+    assert sess._client_addr(_WS("", {"REMOTE_ADDR": "10.1.2.3"})) == "10.1.2.3"
+    assert sess._client_addr(_WS("")) == "?"
