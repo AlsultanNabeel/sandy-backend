@@ -3,7 +3,8 @@
 The Azure chat deployment through `openai_client.chat_fn` (breaker + param
 quirks), then the larger Azure deployment (`openai_client.fallback_fn`, its own breaker)
 when it fails or answers its rate limit, then OpenAI direct with ``OPENAI_MODEL``, then
-give up.
+give up. `complete` is a turn's step; `answer` is every other call (`background.call`: a
+title, the STM summary, a category, an image's answer, a time read), through the same chain.
 
 `/api/agent/stream` sets the stream hooks on the thread that runs the turn; the
 loop streams the reply's text through them, cumulative.
@@ -123,25 +124,29 @@ def _primary(messages, tools, stream: bool):
                      max_tokens=MAX_TOKENS, temperature=TEMPERATURE)
 
 
-def _azure_fallback(messages, tools, stream: bool):
+def _azure_fallback(messages, tools, stream: bool, **opts):
     """The larger Azure deployment's answer, or None when there is none."""
     fn = fallback_fn()
     if fn is None:
         return None
-    return fn(messages=messages, tools=tools, stream=stream, max_tokens=MAX_TOKENS,
-              temperature=TEMPERATURE)
+    return fn(messages=messages, tools=tools, stream=stream,
+              **{"max_tokens": MAX_TOKENS, "temperature": TEMPERATURE, **opts})
 
 
-def _openai_direct(messages, tools):
+def _openai_direct(messages, tools, *, max_tokens: int = MAX_TOKENS,
+                   temperature: float = TEMPERATURE, response_format=None,
+                   timeout: Optional[float] = None):
     client = openai_direct_client()
     if client is None:
         return None
     # The API refuses an empty tools list; a summary call sends none.
     extra = {"tools": tools} if tools else {}
+    if response_format is not None:
+        extra["response_format"] = response_format
     t0 = time.perf_counter()
     resp = client.chat.completions.create(
-        model=OPENAI_MODEL, messages=messages, **extra,
-        max_tokens=MAX_TOKENS, temperature=TEMPERATURE, timeout=DEFAULT_CHAT_TIMEOUT_S)
+        model=OPENAI_MODEL, messages=messages, **extra, max_tokens=max_tokens,
+        temperature=temperature, timeout=timeout or DEFAULT_CHAT_TIMEOUT_S)
     trace_store.note_usage("openai", OPENAI_MODEL, getattr(resp, "usage", None),
                            ms=(time.perf_counter() - t0) * 1000)
     return resp
@@ -179,3 +184,31 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
             logger.warning("[brain] %s failed: %s", name, exc)
     logger.error("[brain] every model failed")
     return None
+
+
+def answer(messages: List[Dict[str, Any]], *, max_tokens: int, temperature: float,
+           response_format: Optional[Dict[str, Any]] = None,
+           tools: Optional[List[Dict[str, Any]]] = None,
+           model_hint: Optional[str] = None) -> Any:
+    """One whole answer as chat completions gives it, for a call outside a reply's loop
+    (`background.call`): the primary (``model_hint`` a deployment of its own), then the same
+    providers `complete` falls back to. Raises the primary's failure when none answered."""
+    from app.integrations import openai_client
+
+    opts = {"max_tokens": max_tokens, "temperature": temperature, "response_format": response_format}
+    try:
+        return openai_client.chat_fn()(messages=messages, tools=tools, model_hint=model_hint, **opts)
+    except Exception as exc:  # noqa: BLE001 — provider boundary; fall back below
+        if not openai_client.azure_is_primary():
+            raise
+        first = exc
+        logger.warning("[brain] primary model failed outside a turn, trying the fallback: %s", exc)
+    for name, call in (("fallback deployment", lambda: _azure_fallback(messages, tools, False, **opts)),
+                       ("OpenAI direct", lambda: _openai_direct(messages, tools, **opts))):
+        try:
+            resp = call()
+            if resp is not None:
+                return resp
+        except Exception as exc:  # noqa: BLE001 — provider boundary; the next one below
+            logger.warning("[brain] %s failed outside a turn: %s", name, exc)
+    raise first

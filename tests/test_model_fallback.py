@@ -1,6 +1,8 @@
 """The fallback is a different provider: with no Azure configured the primary already is
 OpenAI direct, and calling it again is the same failure twice, billed twice."""
 
+import pytest
+
 
 def _primary_fails(monkeypatch):
     from app.brain import model
@@ -30,3 +32,62 @@ def test_with_azure_primary_openai_direct_is_still_the_fallback(monkeypatch):
     monkeypatch.setattr(openai_client, "azure_is_primary", lambda: True)
     model.complete([{"role": "user", "content": "مرحبا"}], [])
     assert direct == [1]
+
+
+# Every call outside a turn's loop (a title, the STM summary, a category, an image's answer, a
+# time read, `background.call`) used to ask the primary alone: one failure, no title, no tags.
+def _background_chain(monkeypatch, *, fallback=None, direct=None):
+    from types import SimpleNamespace as NS
+
+    from app.brain import model
+    from app.integrations import openai_client
+
+    asked = []
+
+    def down(**kw):
+        asked.append("primary")
+        raise RuntimeError("429 exceeded token rate limit")
+    monkeypatch.setattr(openai_client, "chat_fn", lambda: down)
+    monkeypatch.setattr(openai_client, "azure_is_primary", lambda: True)
+
+    def step(name, text):
+        def call(*a, **k):
+            asked.append(name)
+            if text is None:
+                raise RuntimeError(f"{name} down")
+            return NS(choices=[NS(message=NS(content=text))])
+        return call
+    monkeypatch.setattr(model, "_azure_fallback", step("fallback", fallback))
+    monkeypatch.setattr(model, "_openai_direct", step("direct", direct))
+    return asked
+
+
+def test_a_call_outside_a_turn_falls_back_as_the_chat_does(monkeypatch):
+    from app.brain import background
+
+    asked = _background_chain(monkeypatch, fallback="عنوان")
+    out = background.call("title", [{"role": "user", "content": "x"}], priority=background.BACKGROUND)
+    assert out.choices[0].message.content == "عنوان" and asked == ["primary", "fallback"]
+
+
+def test_then_openai_direct_and_the_primarys_failure_when_none_answered(monkeypatch):
+    from app.brain import background
+
+    asked = _background_chain(monkeypatch, direct="ok")
+    out = background.call("categorize", [], priority=background.BACKGROUND)
+    assert out.choices[0].message.content == "ok" and asked == ["primary", "fallback", "direct"]
+    _background_chain(monkeypatch)
+    with pytest.raises(RuntimeError, match="429"):
+        background.call("categorize", [], priority=background.BACKGROUND)
+
+
+def test_outside_a_turn_without_azure_the_same_provider_is_not_asked_twice(monkeypatch):
+    from app.brain import background
+    from app.integrations import openai_client
+
+    asked = _background_chain(monkeypatch, direct="ok")
+    monkeypatch.setattr(openai_client, "azure_is_primary", lambda: False)
+    with pytest.raises(RuntimeError):
+        background.call("title", [], priority=background.BACKGROUND)
+    assert asked == ["primary"]
+

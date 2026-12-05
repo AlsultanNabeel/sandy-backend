@@ -2,7 +2,8 @@
 chat's title, the daily nudge, photo tags, an expense's category, a time read from words,
 an image's answer, a web summary, and a task's steps.
 
-It is the one place such a call is made, so a limit or a cost cap is a line here when one is
+Each goes through the chat's own fallback chain (`model.answer`): a failed primary is asked
+of the larger deployment, then OpenAI direct. It is the one place such a call is made, so a limit or a cost cap is a line here when one is
 needed (none is today). Each kind of work (``what``) may run on a deployment of its own
 (`SANDY_BACKGROUND_MODELS`, a JSON object of what → Azure deployment); unset, it is the
 chat's own (`AZURE_OPENAI_CHAT_DEPLOYMENT`, `sandy-chat`). Inside a turn the call is counted
@@ -66,7 +67,7 @@ def call(what: str, messages: List[Dict[str, Any]], *, priority: str,
     client does (`ConfigError` with no model, `OpenAIError`); the caller says what then.
     With ``as_batch`` it is submitted as a batch job instead (ValueError unless `batching`
     allows its priority) and the job's id comes back; `collect` reads the answer."""
-    from app.integrations.openai_client import chat_fn
+    from app.brain import model
 
     if priority not in PRIORITIES:
         raise ValueError(f"priority must be one of {PRIORITIES}, got {priority!r}")
@@ -78,9 +79,9 @@ def call(what: str, messages: List[Dict[str, Any]], *, priority: str,
 
     def ask():
         with trace_store.doing(what):
-            return chat_fn()(messages=messages, max_tokens=max_tokens, temperature=temperature,
-                             response_format=response_format, tools=tools,
-                             model_hint=model_for(what))
+            return model.answer(messages, max_tokens=max_tokens, temperature=temperature,
+                                response_format=response_format, tools=tools,
+                                model_hint=model_for(what))
 
     if trace_store.current() is not None or not user_id:
         return ask()
