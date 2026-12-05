@@ -6,7 +6,6 @@ credentials; the entrypoints call `init_runtime()` then `bootstrap()`.
 """
 
 import logging
-import os
 import re
 
 logger = logging.getLogger(__name__)
@@ -130,24 +129,6 @@ def init_runtime() -> None:
     logger.debug("[Bootstrap] runtime initialized")
 
 
-def write_google_credentials() -> None:
-    """Write GOOGLE_CREDENTIALS_JSON to a key file (Heroku can't store files) for GOOGLE_APPLICATION_CREDENTIALS."""
-    creds_json = os.environ.get("GOOGLE_CREDENTIALS_JSON", "").strip()
-    if not creds_json:
-        return
-    key_path = "sandy-gcloud-key.json"
-    try:
-        # 0600: it's a service-account private key.
-        fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(creds_json)
-        os.chmod(key_path, 0o600)   # an existing file keeps its old mode otherwise
-        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = os.path.abspath(key_path)
-        logger.debug("[Bootstrap] Google credentials written to %s", key_path)
-    except OSError as exc:
-        logger.warning("[Bootstrap] Failed to write Google credentials: %s", exc)
-
-
 def _attachments_expiry(mongo_db) -> None:
     from app.features.attachments import ensure_expiry
 
@@ -233,8 +214,6 @@ def bootstrap(app_env: str = "prod", app=None) -> None:
         for msg in fatal:
             logger.error("[Bootstrap] config error: %s", msg)
         raise RuntimeError("Sandy cannot start: " + "; ".join(fatal))
-
-    write_google_credentials()
 
     # First, so the first failure is reported. No-op without SENTRY_DSN.
     try:
