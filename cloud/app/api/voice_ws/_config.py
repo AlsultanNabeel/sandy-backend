@@ -180,3 +180,5 @@ _CALL_MAX_S = float(os.getenv("SANDY_CALL_MAX_MIN", "20")) * 60
 _APP_PREFIX_MS = 300
 # A tool call may run this long before she is told it gave no answer (the call goes on).
 TOOL_TIMEOUT_S = float(os.getenv("SANDY_VOICE_TOOL_TIMEOUT_S", "25"))
+# Voice calls one worker serves at once (each holds a gunicorn thread): more are refused.
+MAX_CALLS_PER_PROCESS = max(1, int(os.getenv("SANDY_VOICE_MAX_CALLS", "6")))

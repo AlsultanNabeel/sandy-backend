@@ -1,0 +1,94 @@
+"""Who may hold a voice call right now: one per account, across workers, and a few per process.
+
+One call per account, kept in Mongo so both gunicorn workers see it. A day's minutes are
+read once when a call opens, so two calls at once would each be handed the whole of what
+is left; with one at a time they cannot be. The same device calling again (a board back
+within its grace, the app reconnecting) replaces its old call, whose heartbeat then finds
+the claim gone and ends it; another device of the account is refused while the call is
+live. The claim is a lease renewed by the call's heartbeat, so a worker that died holding
+one frees it within `LEASE_S`.
+"""
+from __future__ import annotations
+
+import threading
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from pymongo.errors import DuplicateKeyError, PyMongoError
+
+from app.api.voice_ws._config import MAX_CALLS_PER_PROCESS, logger
+from app.db import get_db
+
+_COLL = "sandy_voice_calls"
+LEASE_S = 30.0
+HEARTBEAT_S = 10.0
+
+_index_on: Any = None   # the database its TTL index was made on
+
+
+def _coll():
+    global _index_on
+    db = get_db()
+    if db is None:
+        return None
+    coll = db[_COLL]
+    if _index_on is not db:
+        # Belt and braces: the claim query ignores an expired lease anyway.
+        coll.create_index("until", expireAfterSeconds=0)
+        _index_on = db
+    return coll
+
+
+def claim(account: str, device: str) -> Optional[str]:
+    """The call's token, or None when another device of the account holds a live call.
+
+    With no database (or a failing one) the call goes ahead unclaimed: the lock guards
+    minutes, it is not worth a refused call."""
+    token = uuid.uuid4().hex
+    try:
+        coll = _coll()
+        if coll is None or not account:
+            return token
+        now = datetime.now(timezone.utc)
+        coll.find_one_and_update(
+            {"_id": account, "$or": [{"until": {"$lt": now}}, {"device": device}]},
+            {"$set": {"token": token, "device": device,
+                      "until": now + timedelta(seconds=LEASE_S)}},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        return None
+    except PyMongoError as exc:
+        logger.warning("[voice_ws] call claim skipped (database): %s", exc)
+    return token
+
+
+def still_ours(account: str, token: str) -> bool:
+    """Renew the lease; False once another call of the same device took it over."""
+    try:
+        coll = _coll()
+        if coll is None or not account:
+            return True
+        found = coll.update_one(
+            {"_id": account, "token": token},
+            {"$set": {"until": datetime.now(timezone.utc) + timedelta(seconds=LEASE_S)}})
+        return found.matched_count == 1
+    except PyMongoError as exc:
+        logger.warning("[voice_ws] call lease not renewed (database): %s", exc)
+        return True
+
+
+def release(account: str, token: str) -> None:
+    """The call is over: its claim goes (never a newer call's)."""
+    try:
+        coll = _coll()
+        if coll is not None and account:
+            coll.delete_one({"_id": account, "token": token})
+    except PyMongoError as exc:
+        logger.warning("[voice_ws] call claim not released (it expires): %s", exc)
+
+
+# Calls (and enrolments) this process serves at once: each holds one of gunicorn's threads
+# for its whole length, and the rest of the API needs some.
+slots = threading.BoundedSemaphore(MAX_CALLS_PER_PROCESS)

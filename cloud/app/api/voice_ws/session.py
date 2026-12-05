@@ -50,7 +50,7 @@ from app.api.voice_ws._config import (
     _VAD_STUCK_MS,
     _VAD_MIN_UTTER_MS,
 )
-from app.api.voice_ws import face, noise
+from app.api.voice_ws import calls, face, noise
 from app.api.voice_ws.speaker import (
     _RecentAudio,
     _is_sensitive_call,
@@ -122,33 +122,45 @@ def register_voice_ws(app) -> None:
     options.setdefault("max_message_size", _WS_MAX_MESSAGE_BYTES)
     app.config["SOCK_SERVER_OPTIONS"] = options
     sock = Sock(app)
+    sock.route("/voice")(_voice_stream)
+    sock.route("/voice/enroll")(_voice_enroll)
 
-    @sock.route("/voice")
-    def voice_stream(ws):
-        remote = _client_addr(ws)
-        logger.info("[voice_ws] device connected from %s", remote)
-        try:
-            if not _authenticate(ws, remote):
-                return
-            asyncio.run(_live_session(ws, remote))
-        except Exception as exc:
-            logger.warning("[voice_ws] session error (%s): %s", remote, exc)
-        finally:
-            logger.info("[voice_ws] device disconnected from %s", remote)
 
-    @sock.route("/voice/enroll")
-    def voice_enroll(ws):
-        """تسجيل بصمة المالك من نفس مايك الاختبار (يحلّ اختلاف القناة عن تيليجرام)."""
-        remote = _client_addr(ws)
-        logger.info("[voice_ws] enroll connected from %s", remote)
-        try:
-            if not _authenticate(ws, remote):
-                return
-            _enroll_session(ws, remote)
-        except Exception as exc:
-            logger.warning("[voice_ws] enroll error (%s): %s", remote, exc)
-        finally:
-            logger.info("[voice_ws] enroll disconnected from %s", remote)
+def _voice_stream(ws) -> None:
+    remote = _client_addr(ws)
+    logger.info("[voice_ws] device connected from %s", remote)
+    if not calls.slots.acquire(blocking=False):
+        # Every call this worker may hold is taken: the thread goes back at once.
+        logger.warning("[voice_ws] %s refused: this worker is at its call limit", remote)
+        _send_json(ws, {"type": "error", "msg": "server_busy"})
+        return
+    try:
+        if not _authenticate(ws, remote):
+            return
+        asyncio.run(_live_session(ws, remote))
+    except Exception as exc:
+        logger.warning("[voice_ws] session error (%s): %s", remote, exc)
+    finally:
+        calls.slots.release()
+        logger.info("[voice_ws] device disconnected from %s", remote)
+
+
+def _voice_enroll(ws) -> None:
+    """تسجيل بصمة المالك من نفس مايك الاختبار (يحلّ اختلاف القناة عن تيليجرام)."""
+    remote = _client_addr(ws)
+    logger.info("[voice_ws] enroll connected from %s", remote)
+    if not calls.slots.acquire(blocking=False):
+        _send_json(ws, {"type": "error", "msg": "server_busy"})
+        return
+    try:
+        if not _authenticate(ws, remote):
+            return
+        _enroll_session(ws, remote)
+    except Exception as exc:
+        logger.warning("[voice_ws] enroll error (%s): %s", remote, exc)
+    finally:
+        calls.slots.release()
+        logger.info("[voice_ws] enroll disconnected from %s", remote)
 
 
 def _client_addr(ws) -> str:
@@ -723,6 +735,17 @@ async def _live_session(ws, remote: str) -> None:
         _send_json(ws, {"type": "error", "msg": "not_paired"})
         return
 
+    # One call per account at a time (`calls`): the same device replaces its old call,
+    # another device of the account waits for this one to end.
+    _account, _device = get_voice_identity(), _device_var.get() or "app"
+    _loop = asyncio.get_running_loop()
+    _token = await _loop.run_in_executor(None, calls.claim, _account, _device)
+    if _token is None:
+        logger.info("[voice_ws] %s refused: the account is already in a call (remote=%s)",
+                    _device, remote)
+        _send_json(ws, {"type": "error", "msg": "call_busy"})
+        return
+
     # Start listening BEFORE the slow setup (see _DeviceReader). Everything below
     # is inside one try/finally so the reader's thread is never leaked; bound to
     # None first and constructed inside the try.
@@ -730,6 +753,7 @@ async def _live_session(ws, remote: str) -> None:
     _held = ""
     # The call's own state, shared by both bridges and kept across GoAway reconnects.
     live_state: Dict[str, Any] = {"resume": None, "goaway": False}
+    lease = asyncio.create_task(_keep_call_claim(_account, _token, live_state))
     try:
         reader = _DeviceReader(ws).start()
 
@@ -742,7 +766,6 @@ async def _live_session(ws, remote: str) -> None:
         _held = _who
         # الاسم والتعليمات وآخر المحادثات بيتقرّوا بالتوازي بالمجمّع (قراءات حاجبة)،
         # والاسم بينحطّ بسياق الحلقة قبل أول جملة.
-        _loop = asyncio.get_event_loop()
         _t_seed = time.monotonic()
         # The speaker gate too: a voiceprint lookup, read once here and handed down,
         # never again on the loop that relays audio.
@@ -951,8 +974,10 @@ async def _live_session(ws, remote: str) -> None:
         logger.error("[voice_ws] Live session error (%s): %s", remote, exc)
         _send_json(ws, {"type": "error", "msg": "live_error"})
     finally:
+        lease.cancel()
         if reader is not None:
             reader.stop()
+        await _loop.run_in_executor(None, calls.release, _account, _token)
         # The call's length counts against the day, also when it ended in an error.
         if _held and live_state.get("call_started"):
             from app.utils.thread_pool import submit_background
@@ -964,6 +989,18 @@ async def _live_session(ws, remote: str) -> None:
             prompt_prewarm.release(_held)
 
 
+async def _keep_call_claim(account: str, token: str, state: Dict[str, Any]) -> None:
+    """Renew the call's claim while it lasts; once the same device opened a newer call,
+    this one ends (`call_replaced`)."""
+    loop = asyncio.get_running_loop()
+    while True:
+        await asyncio.sleep(calls.HEARTBEAT_S)
+        if not await loop.run_in_executor(None, calls.still_ours, account, token):
+            logger.info("[voice_ws] a newer call of the same device took over — ending this one")
+            state.setdefault("ended", "call_replaced")
+            return
+
+
 async def _call_watchdog(state: Dict[str, Any]) -> None:
     """Return once the call is over, with the reason in `state["ended"]`:
     `user_ended` when `end_call` ran and her goodbye never finished,
@@ -973,6 +1010,9 @@ async def _call_watchdog(state: Dict[str, Any]) -> None:
     bridge; the deadline and the last turns live in `state`, so a GoAway
     reconnect neither resets nor extends them."""
     while True:
+        if state.get("ended"):
+            # Ended from outside the bridge (`_keep_call_claim`).
+            return
         now = time.monotonic()
         asked = state.get("end_asked_at")
         if asked is not None and now - float(asked) >= 2 * _GOODBYE_MAX_S:
