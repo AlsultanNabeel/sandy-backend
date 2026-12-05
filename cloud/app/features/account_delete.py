@@ -144,13 +144,6 @@ NOT_ERASED: Dict[str, str] = {
 }
 
 
-def erased_collections() -> List[str]:
-    """Every collection an account deletion clears, however it is keyed."""
-    return (_BY_USER + _BY_ID + _BY_ID_PREFIX
-            + [_STM, "web_chat_history", "sandy_users", "sandy_cache_stamps",
-               f"{_PHOTO_BUCKET}.files", f"{_PHOTO_BUCKET}.chunks"])
-
-
 def _id_forms(user_id: str) -> List[Any]:
     """Every type this id appears in; legacy docs store the owner's id as an int."""
     forms: List[Any] = [user_id]

@@ -12,6 +12,14 @@ import pathlib
 
 from app.features import account_delete as ad
 
+
+def erased_collections():
+    """Every collection an account deletion clears, however it is keyed (`_erase`, the STM
+    and web history, the account row, its cache stamps, its photos' bytes)."""
+    return (ad._BY_USER + ad._BY_ID + ad._BY_ID_PREFIX
+            + [ad._STM, "web_chat_history", "sandy_users", "sandy_cache_stamps",
+               f"{ad._PHOTO_BUCKET}.files", f"{ad._PHOTO_BUCKET}.chunks"])
+
 APP = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
 
 
@@ -94,7 +102,7 @@ def test_the_reader_sees_the_stores():
 
 def test_every_collection_is_erased_or_excused():
     found = collections_in_code()
-    erased = ad.erased_collections()
+    erased = erased_collections()
     unclassified = {n: sorted(w) for n, w in found.items()
                     if n not in erased and n not in ad.NOT_ERASED}
     assert not unclassified, (
