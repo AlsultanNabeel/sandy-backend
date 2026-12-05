@@ -24,8 +24,13 @@ def test_cost_per_million_tokens():
         del pricing.PRICES["test-model"]
 
 
+def _a_million_each(model):
+    return pricing.cost(model, tokens_in=1_000_000, tokens_out=1_000_000)
+
+
 def test_a_dated_deployment_name_finds_its_model():
-    assert pricing.price_of("gpt-4.1-2025-04-14") == pricing.PRICES["gpt-4.1"]
+    p = pricing.PRICES["gpt-4.1"]
+    assert _a_million_each("gpt-4.1-2025-04-14") == p["in"] + p["out"] > 0
 
 
 def test_an_unknown_model_costs_nothing_and_never_raises():
@@ -34,7 +39,8 @@ def test_an_unknown_model_costs_nothing_and_never_raises():
 
 def test_gpt_6_luna_is_priced_and_marked_unconfirmed():
     # The name Azure answers with is dated; the price came from outside and waits on the bill.
-    assert pricing.price_of("gpt-6-luna-2026-09-22") == {"in": 0.10, "cached": 0.01, "out": 0.50}
+    assert pricing.PRICES["gpt-6-luna"] == {"in": 0.10, "cached": 0.01, "out": 0.50}
+    assert _a_million_each("gpt-6-luna-2026-09-22") == 0.10 + 0.50
     assert "gpt-6-luna" in pricing.UNCONFIRMED
 
 
