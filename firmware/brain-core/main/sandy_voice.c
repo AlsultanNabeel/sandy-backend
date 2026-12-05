@@ -422,6 +422,16 @@ static int build_hello(char *out, size_t out_len) {
     return (len > 0 && len < (int)out_len) ? len : -1;
 }
 
+// Mic DMA buffers the reader was too late for (the driver overwrote them): each one is 10 ms
+// heard by nobody, and a slip in the echo reference's pairing until ref_measure moves it.
+static volatile uint32_t s_mic_overruns;
+
+static bool IRAM_ATTR on_mic_overrun(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx) {
+    (void)h; (void)e; (void)ctx;
+    s_mic_overruns++;
+    return false;   // woke no task
+}
+
 // Checked, not asserted: a mis-wired mic must disable voice, not abort the board.
 #define I2S_TRY(what, call)                                                    \
     do {                                                                       \
@@ -439,7 +449,10 @@ static esp_err_t i2s_start(void) {
     // Mono mode read the empty slot.
     i2s_chan_config_t rx_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     // 10 ms buffers, ten to a read: a read returns as its last sample is heard, which is
-    // what the echo reference is timed against (ref_measure). 80 ms of slack.
+    // what the echo reference is timed against (ref_measure: a reading wobbles by one buffer,
+    // so its 240-sample bar needs them at 160). Eight of them: 80 ms of slack.
+    rx_cfg.dma_frame_num = VOICE_IN_RATE / 100;
+    rx_cfg.dma_desc_num = 8;
     I2S_TRY("mic channel", i2s_new_channel(&rx_cfg, NULL, &s_rx_chan));
     i2s_std_config_t rx_std = {
         .clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(VOICE_IN_RATE),
@@ -455,6 +468,8 @@ static esp_err_t i2s_start(void) {
         },
     };
     I2S_TRY("mic std mode", i2s_channel_init_std_mode(s_rx_chan, &rx_std));
+    const i2s_event_callbacks_t rx_cbs = { .on_recv_q_ovf = on_mic_overrun };
+    I2S_TRY("mic overrun count", i2s_channel_register_event_callback(s_rx_chan, &rx_cbs, NULL));
     I2S_TRY("mic enable", i2s_channel_enable(s_rx_chan));
 
     // Speaker: MAX98357 on I2S_NUM_1, TX, 16-bit 24 kHz.
@@ -1870,9 +1885,10 @@ static void proc_task(void *arg) {
         if (t - last_diag > 1500) {
             last_diag = t;
             ESP_LOGI(TAG, "diag mic=%d vad=%d near=%d bar=%d session=%d authed=%d talking=%d "
-                     "afe_free=%.2f int=%u psram=%u",
+                     "afe_free=%.2f mic_ovf=%u int=%u psram=%u",
                      avg, (int)vad, (int)speech, near_level, (int)s_session_active,
                      (int)s_authed, (int)sandy_talking, res->ringbuff_free_pct,
+                     (unsigned)s_mic_overruns,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         }
