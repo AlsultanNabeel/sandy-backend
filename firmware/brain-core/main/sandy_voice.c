@@ -115,6 +115,9 @@ static int s_spk_gaps;                       // playback restarts within 2s
 // the barge-in with "interrupted" (or the stopped turn's end_turn): everything before that
 // frame on the socket is the reply she was stopped in, everything after it is new.
 static volatile bool s_spk_flush;
+// Her reply is still coming: set by its first audio, cleared by end_turn or "interrupted".
+// While it is open an empty buffer is a gap on the network, not the end of what she says.
+static volatile bool s_turn_open;
 // Her face for this reply, and the one to hold once it has played (MOOD_COUNT: none).
 static volatile sandy_mood_t s_talk_mood = MOOD_HAPPY;
 static volatile sandy_mood_t s_after_mood = MOOD_COUNT;
@@ -669,6 +672,7 @@ static void on_ws_text(const char *msg, int len) {
         }
     } else if (!strcmp(type, "interrupted")) {
         // Server confirmed barge-in: drop stale audio.
+        s_turn_open = false;
         s_spk_flush = true;
         s_squelch_until_ms = 0;
         s_rx_has_carry = false;
@@ -677,6 +681,7 @@ static void on_ws_text(const char *msg, int len) {
         ESP_LOGI(TAG, "interrupted by user (server)");
     } else if (!strcmp(type, "end_turn")) {
         s_squelch_until_ms = 0;   // stale turn fully drained server-side
+        s_turn_open = false;
         // It usually comes long before her audio ends, so the face waits for playback to
         // finish; when nothing is left to play, it shows now.
         sandy_mood_t mood = MOOD_HAPPY;
@@ -756,6 +761,7 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
             if (ev->data_len > 0 && now_ms() >= s_squelch_until_ms &&
                 xSemaphoreTake(s_spk_wr_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
                 s_last_rx_audio_ms = now_ms();
+                s_turn_open = true;
                 s_working_since = 0;   // her answer is here: the tool is done
                 const uint8_t *p = (const uint8_t *)ev->data_ptr;
                 size_t len = (size_t)ev->data_len;
@@ -900,12 +906,40 @@ static size_t spk_write(int16_t *buf, size_t n, int *spk_fails) {
     return written;
 }
 
+// A reply's audio stopping this long is its end (shorter gaps keep the cushion)...
+#define SPK_DRY_END_MS       300
+// ...unless the server has not said end_turn yet: then it is a gap on the network, and she
+// waits this long for the rest, still talking, before taking it as the end.
+#define SPK_TURN_GAP_MAX_MS  3000
+
+// spk_task, once a reply has played out: her after face for a moment, else listening.
+static void spk_reply_done(void) {
+    s_playing = false;
+    s_out_level = 0;
+    if (s_session_active) {
+        if (s_after_mood < MOOD_COUNT) {
+            VOICE_FACE(s_after_mood);
+            s_after_until_ms = now_ms() + AFTER_FACE_MS;
+        } else {
+            VOICE_FACE(MOOD_FOCUSED);
+        }
+        VOICE_LED(LED_STATE_LISTENING);
+    }
+    s_after_mood = MOOD_COUNT;
+    s_talk_mood = MOOD_HAPPY;
+    // Per-reply health: rx≈played, dropped=0, gaps=0 is clean.
+    ESP_LOGI(TAG, "playback report: rx=%u played=%u dropped=%u gaps=%d",
+             (unsigned)s_spk_rx_bytes, (unsigned)s_spk_play_bytes,
+             (unsigned)s_spk_drop_bytes, s_spk_gaps);
+}
+
 // Drain server audio into the speaker; silence when there's nothing to play, so the amp's
 // clock and the echo reference never stop.
 static void spk_task(void *arg) {
     static int16_t silence[SPK_CHUNK_BYTES / sizeof(int16_t)];
     uint8_t buf[SPK_CHUNK_BYTES];
-    bool playing = false;
+    bool playing = false;     // the amp is taking her audio now
+    bool paused = false;      // ran dry with her turn still open: still talking, re-cushioning
     int64_t first_seen = 0;   // when data first appeared while idle
     int64_t last_stop = 0;    // when playback last went idle
     int64_t dry_since = 0;    // playing, but nothing arrived since then
@@ -918,6 +952,7 @@ static void spk_task(void *arg) {
             s_spk_flush = false;
             while (xStreamBufferReceive(s_spk_stream, buf, sizeof(buf), 0) > 0) {}
             playing = false;
+            paused = false;
             s_playing = false;
             first_seen = 0;
             last_stop = now_ms();
@@ -930,11 +965,19 @@ static void spk_task(void *arg) {
             size_t avail = xStreamBufferBytesAvailable(s_spk_stream);
             if (avail == 0) {
                 first_seen = 0;
-                s_playing = false;
-                // The after-reply face has been held long enough: back to listening.
-                if (s_after_until_ms && now_ms() >= s_after_until_ms) {
-                    s_after_until_ms = 0;
-                    if (s_session_active) VOICE_FACE(MOOD_FOCUSED);
+                if (paused) {
+                    // The rest of the reply is late: wait while the turn is open, up to the cap.
+                    if (!s_turn_open || now_ms() - dry_since >= SPK_TURN_GAP_MAX_MS) {
+                        paused = false;
+                        spk_reply_done();
+                    }
+                } else {
+                    s_playing = false;
+                    // The after-reply face has been held long enough: back to listening.
+                    if (s_after_until_ms && now_ms() >= s_after_until_ms) {
+                        s_after_until_ms = 0;
+                        if (s_session_active) VOICE_FACE(MOOD_FOCUSED);
+                    }
                 }
             } else if (first_seen == 0) {
                 first_seen = now_ms();
@@ -944,9 +987,12 @@ static void spk_task(void *arg) {
                 playing = true;
                 s_playing = true;
                 dry_since = 0;
-                s_after_until_ms = 0;
-                VOICE_FACE(s_talk_mood);    // talking face
-                VOICE_LED(LED_STATE_TALKING);
+                if (!paused) {
+                    s_after_until_ms = 0;
+                    VOICE_FACE(s_talk_mood);    // talking face
+                    VOICE_LED(LED_STATE_TALKING);
+                }
+                paused = false;
                 // Restart right after a stop = audible mid-reply gap.
                 if (last_stop && (now_ms() - last_stop) < 2000) {
                     s_spk_gaps++;
@@ -1000,34 +1046,21 @@ static void spk_task(void *arg) {
             s_played_ms += (int32_t)(took / (VOICE_OUT_RATE * 2 / 1000));
             continue;
         }
-        // 300 ms dry: the reply has ended (shorter gaps keep the cushion), meanwhile silence.
+        // Dry: meanwhile silence, and after SPK_DRY_END_MS the amp stops taking her audio.
         if (!dry_since) dry_since = now_ms();
-        if (now_ms() - dry_since < 300) {
-            s_out_level = 0;
+        s_out_level = 0;
+        if (now_ms() - dry_since < SPK_DRY_END_MS) {
             spk_write(silence, sizeof(silence), &spk_fails);
             continue;
         }
         playing = false;
-        s_playing = false;
-        s_out_level = 0;
         first_seen = 0;
         last_stop = now_ms();
-        // Done talking: the reply's after face for a moment, else listening, while open.
-        if (s_session_active) {
-            if (s_after_mood < MOOD_COUNT) {
-                VOICE_FACE(s_after_mood);
-                s_after_until_ms = now_ms() + AFTER_FACE_MS;
-            } else {
-                VOICE_FACE(MOOD_FOCUSED);
-            }
-            VOICE_LED(LED_STATE_LISTENING);
+        if (s_turn_open) {
+            paused = true;    // a gap: the cushion fills again before she goes on
+            continue;
         }
-        s_after_mood = MOOD_COUNT;
-        s_talk_mood = MOOD_HAPPY;
-        // Per-reply health: rx≈played, dropped=0, gaps=0 is clean.
-        ESP_LOGI(TAG, "playback report: rx=%u played=%u dropped=%u gaps=%d",
-                 (unsigned)s_spk_rx_bytes, (unsigned)s_spk_play_bytes,
-                 (unsigned)s_spk_drop_bytes, s_spk_gaps);
+        spk_reply_done();
     }
 }
 
@@ -1441,6 +1474,7 @@ static void barge_in(const char *why) {
     ESP_LOGI(TAG, "barge-in: %s", why);
     s_squelch_until_ms = now_ms() + SPK_SQUELCH_MAX_MS;  // until "interrupted" or end_turn
     s_rx_has_carry = false;
+    s_turn_open = false;
     s_spk_flush = true;
     // End the half-duplex tail now, but keep it a time: zero sent the no-reply check back to
     // the call's opening, so stopping her after ninety seconds hung the call up.
@@ -1877,6 +1911,7 @@ static void ws_close(void) {
     }
     s_tx_protected = 0;
     s_preroll_due = false;
+    s_turn_open = false;   // no end_turn will come for a reply cut off with the call
     // Clear again after teardown: a late auth_ok can land during stop().
     s_authed = false;
     // Drop audio queued from the call that just ended.
