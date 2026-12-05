@@ -121,44 +121,72 @@ def test_audio_still_arrives_and_in_order():
     assert asyncio.run(main()) == frames
 
 
-def test_the_reply_is_allowed_to_finish_after_the_device_goes_quiet():
-    """The mid-sentence cut, reproduced at the level it happened.
+def test_a_device_that_hung_up_mid_reply_ends_the_bridge_at_once(monkeypatch):
+    """The device gone is the only way its side ends (the reader runs till the socket
+    closes), so nothing is left to send the rest of her reply to. The bridge used to wait
+    twenty seconds on it, writing into a dead socket and holding a gunicorn thread."""
+    pytest.importorskip("google.genai")
+    from types import SimpleNamespace as NS
 
-    The bridge waited on both directions with FIRST_COMPLETED and cancelled the
-    loser. But the device going quiet is the *normal* end of a question, and
-    Gemini is usually still speaking when it happens — so the reply was thrown
-    away and the log said "device→live ended cleanly, closing session".
+    from app.api.voice_ws import session as sess
 
-    This is the shape the fix has to have: input finishing gives output a
-    bounded chance to finish too.
-    """
-    from app.api.voice_ws.session import _REPLY_DRAIN_S
+    class _HangsUp:
+        environ: dict = {}
 
-    assert _REPLY_DRAIN_S >= 5, "too short to cover a real answer"
+        def __init__(self):
+            self.reads = 0
 
-    delivered: list[str] = []
+        def receive(self, timeout=None):
+            self.reads += 1
+            if self.reads > 3:
+                raise ConnectionError("closed")
+            time.sleep(0.05)
+            return b"\x00\x00" * 640
 
-    async def device_side():          # the question ends
-        await asyncio.sleep(0.05)
+        def send(self, data):
+            return None
 
-    async def gemini_side():          # the answer is still streaming
-        await asyncio.sleep(0.25)
-        delivered.append("...and that is why.")
+    class _Talks:
+        """Gemini mid-answer: audio keeps coming for a minute."""
+        async def send_realtime_input(self, **kw):
+            return None
 
-    async def bridge():
-        t_in = asyncio.create_task(device_side())
-        t_out = asyncio.create_task(gemini_side())
-        done, pending = await asyncio.wait(
-            [t_in, t_out], return_when=asyncio.FIRST_COMPLETED)
-        if t_in in done and t_out in pending:
-            await asyncio.wait_for(t_out, timeout=_REPLY_DRAIN_S)
-        for t in pending:
-            t.cancel()
+        async def receive(self):
+            for _ in range(600):
+                await asyncio.sleep(0.1)
+                part = NS(inline_data=NS(data=b"\x00\x00" * 2400, mime_type="audio/pcm;rate=24000"),
+                          text=None)
+                yield NS(server_content=NS(model_turn=NS(parts=[part]), input_transcription=None,
+                                           output_transcription=None, interrupted=False,
+                                           turn_complete=False),
+                         tool_call=None, go_away=None, session_resumption_update=None,
+                         usage_metadata=None)
 
-    asyncio.run(bridge())
-    assert delivered == ["...and that is why."], (
-        "the answer was cut off when the device stopped sending — this is the "
-        "'she starts a sentence and disappears' report")
+    class _Manager:
+        async def __aexit__(self, *a):
+            return None
+
+    async def _open(client, config):
+        return _Manager(), _Talks(), "fake-live", None
+
+    monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
+    for name, fake in (("_build_cached_instruction", lambda who, channel=None: "x"),
+                       ("resolve_speaker_label", lambda who: ""),
+                       ("load_recent_turns", lambda who: []),
+                       ("speaker_gate", lambda who, channel: False),
+                       ("session_context_for", lambda *a: ""),
+                       ("remember_live_model", lambda name: None),
+                       ("voice_seconds_left", lambda who: 3600.0),
+                       ("add_voice_seconds", lambda who, s: None),
+                       ("_open_live_session", _open)):
+        monkeypatch.setattr(sess, name, fake)
+    sess.set_voice_identity("u1")
+    try:
+        started = time.monotonic()
+        asyncio.run(asyncio.wait_for(sess._live_session(_HangsUp(), "test"), 10))
+        assert time.monotonic() - started < 3, "waited on a reply nobody can hear"
+    finally:
+        sess.set_voice_identity("")
 
 
 def test_a_quiet_session_is_kept_alive():

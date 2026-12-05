@@ -178,3 +178,5 @@ _APP_SILENCE_MS = 900
 _CALL_IDLE_S = float(os.getenv("SANDY_CALL_IDLE_S", "90"))
 _CALL_MAX_S = float(os.getenv("SANDY_CALL_MAX_MIN", "20")) * 60
 _APP_PREFIX_MS = 300
+# A tool call may run this long before she is told it gave no answer (the call goes on).
+TOOL_TIMEOUT_S = float(os.getenv("SANDY_VOICE_TOOL_TIMEOUT_S", "25"))
