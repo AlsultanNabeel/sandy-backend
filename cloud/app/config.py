@@ -1,6 +1,7 @@
 """Central config: env vars are read here (C6); load_dotenv runs at import."""
 
 import os
+import socket
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -14,6 +15,10 @@ load_dotenv(BASE_DIR / ".env", override=False)
 # Runtime
 APP_ENV = os.getenv("APP_ENV", "prod").lower()
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+# Which environment this is, stamped on what we open at an outside service we share with the
+# others (a Steel session), so one never closes another's: the Heroku app, else this machine.
+ENV_MARK = APP_ENV + "@" + (os.getenv("HEROKU_APP_ID") or os.getenv("HEROKU_APP_NAME")
+                            or ("heroku" if os.getenv("DYNO") else socket.gethostname()))
 
 # Operator addresses (comma-separated). Unset means nobody (never "everybody").
 SANDY_OWNER_EMAILS: str = os.getenv("SANDY_OWNER_EMAILS", "")

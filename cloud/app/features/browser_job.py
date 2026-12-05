@@ -526,9 +526,11 @@ def _held_elsewhere(row: Dict[str, Any], now: datetime) -> bool:
 
 
 def close_orphans() -> int:
-    """As a worker boots: every session open at Steel on our account that no live process of ours
-    holds is closed at once, not left for the sweep (a process that ended without closing it).
-    How many were closed."""
+    """As a worker boots: every session this environment opened (its mark, `steel_client.MARK_KEY`)
+    that no live process of ours holds is closed at once, not left for the sweep (a process that
+    ended without closing it). Another environment's session, or one whose mark cannot be read,
+    is never touched: the Steel account is shared, and Steel closes it itself after
+    `SESSION_MS`. How many were closed."""
     from app.features import trace_store
     from app.integrations import steel_client
     db = get_db()
@@ -541,6 +543,8 @@ def close_orphans() -> int:
         return 0
     now, done = _now(), 0
     for s in live:
+        if s.get("mark") != config.ENV_MARK:
+            continue
         try:
             row = db[COLLECTION].find_one({"steel_id": s["id"], "closed_at": None})
         except PyMongoError:
