@@ -298,8 +298,8 @@ def _watchdog(host: str, port: int, user: str, password: str) -> None:
             try:
                 c.loop_stop()
                 c.disconnect()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:  # noqa: BLE001 — a dead client's teardown; it is replaced below
+                logger.debug("[mqtt_ingest] the old listener did not stop cleanly", exc_info=True)
 
             _client = _new_client(host, port, user, password)
             now = time.time()
