@@ -1,17 +1,11 @@
-"""Circuit breaker: CLOSED → OPEN (failing) → HALF_OPEN (probing) → CLOSED."""
+"""Circuit breaker: CLOSED → OPEN (failing) → HALF_OPEN (one probe at a time) → CLOSED."""
 
 import logging
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FuturesTimeoutError
 from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
-
-# Separate from the shared background pool so a hung provider can't starve it.
-# Threads start lazily, so creating it at import costs nothing.
-_timeout_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="cb-timeout")
 
 
 class CircuitOpenError(Exception):
@@ -48,15 +42,14 @@ class CircuitBreaker:
         name: str,
         failure_threshold: int = 5,
         recovery_timeout: float = 60.0,
-        timeout: Optional[float] = None,
     ) -> None:
         self.name = name
         self.failure_threshold = failure_threshold
         self.recovery_timeout = recovery_timeout
-        # A call slower than this counts as a failure. None = no limit.
-        self.timeout = timeout
 
         self._state = self._CLOSED
+        # HALF_OPEN lets one call through to probe; the rest fail fast until it is answered.
+        self._probing = False
         self._failure_count = 0
         self._last_failure_time: Optional[float] = None
         self._lock = threading.Lock()
@@ -73,23 +66,29 @@ class CircuitBreaker:
                 elapsed = time.monotonic() - (self._last_failure_time or 0)
                 if elapsed >= self.recovery_timeout:
                     self._state = self._HALF_OPEN
+                    self._probing = True
                     logger.info(
                         f"[CB:{self.name}] → HALF_OPEN (probing after {elapsed:.0f}s)"
                     )
                     return True
                 return False
-            return True  # HALF_OPEN: allow a probe
+            if self._probing:
+                return False  # HALF_OPEN: a probe is already out
+            self._probing = True
+            return True
 
     def _on_success(self) -> None:
         with self._lock:
             if self._state != self._CLOSED:
                 logger.info(f"[CB:{self.name}] → CLOSED (recovered)")
             self._state = self._CLOSED
+            self._probing = False
             self._failure_count = 0
             self._last_failure_time = None
 
     def _on_failure(self, exc: Exception) -> None:
         with self._lock:
+            self._probing = False
             self._failure_count += 1
             self._last_failure_time = time.monotonic()
             if (
@@ -102,18 +101,9 @@ class CircuitBreaker:
                     f"[CB:{self.name}] → OPEN after {self._failure_count} failures: {exc_summary}"
                 )
 
-    def _invoke(self, fn: Callable[..., Any], args: Any, kwargs: Any) -> Any:
-        if self.timeout is None:
-            return fn(*args, **kwargs)
-        future = _timeout_pool.submit(fn, *args, **kwargs)
-        try:
-            return future.result(timeout=self.timeout)
-        except FuturesTimeoutError as exc:
-            # The thread keeps running, but the caller gets control back.
-            future.cancel()
-            raise TimeoutError(
-                f"Circuit '{self.name}' call exceeded {self.timeout:.1f}s"
-            ) from exc
+    def _drop_probe(self) -> None:
+        with self._lock:
+            self._probing = False
 
     def call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         if not self._should_attempt():
@@ -121,14 +111,18 @@ class CircuitBreaker:
                 f"Circuit '{self.name}' is OPEN — service unavailable"
             )
         try:
-            result = self._invoke(fn, args, kwargs)
+            result = fn(*args, **kwargs)
             self._on_success()
             return result
         except CircuitOpenError:
+            self._drop_probe()  # another breaker inside said no: nothing was learned of this one
             raise
         except Exception as exc:
             if counts_as_outage(exc):
                 self._on_failure(exc)
             else:
                 self._on_success()  # it answered: the service is up
+            raise
+        except BaseException:
+            self._drop_probe()  # not an answer either way: the next caller may probe
             raise
