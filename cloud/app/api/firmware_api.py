@@ -4,21 +4,61 @@
   GET  /api/firmware/image/<version>          the signed image, streamed
   POST /api/firmware/publish | /api/firmware/rollout   Bearer SANDY_FIRMWARE_TOKEN
 
-The GETs are public: robots have no account, and boards verify the signature. A
+The GETs are public: robots have no account, and boards verify the signature. A publish is
+checked here too, against the same public key the boards carry (`fw_pubkey.pem`): a release
+no board would accept is refused before it is stored and offered. A
 ``board`` other than ``brain`` is a retired camera or room board asking: 400, nothing
 offered.
 """
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import hmac
 import logging
+from pathlib import Path
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from flask import Response, jsonify, request
 
 from app.features import firmware_store
 
 logger = logging.getLogger(__name__)
+
+# The key compiled into the robot's firmware (`sandy_ota.c` verifies with it).
+PUBKEY_PATH = Path(__file__).resolve().parents[3] / "firmware" / "brain-core" / "main" / "fw_pubkey.pem"
+
+
+@functools.lru_cache(maxsize=1)
+def _public_key():
+    """The boards' public key, or None when it cannot be read (every publish is then refused)."""
+    try:
+        key = serialization.load_pem_public_key(PUBKEY_PATH.read_bytes())
+    except (OSError, ValueError) as exc:
+        logger.error("[firmware] the public key at %s cannot be read: %s", PUBKEY_PATH, exc)
+        return None
+    return key if isinstance(key, ec.EllipticCurvePublicKey) else None
+
+
+def signature_ok(version: str, image: bytes, signature_hex: str) -> bool:
+    """Whether ``signature_hex`` signs ``sandy-fw|<version>|<size>|<sha256>`` (ECDSA P-256,
+    DER, as `scripts/publish_firmware.py` signs it and the boards check it)."""
+    key = _public_key()
+    try:
+        signature = bytes.fromhex(signature_hex or "")
+    except ValueError:
+        return False
+    if key is None or not signature:
+        return False
+    message = f"sandy-fw|{version}|{len(image)}|{hashlib.sha256(image).hexdigest()}".encode()
+    try:
+        key.verify(signature, message, ec.ECDSA(hashes.SHA256()))
+        return True
+    except InvalidSignature:
+        return False
 
 
 def _publisher_ok() -> bool:
@@ -69,9 +109,14 @@ def register_firmware_api(app):
             return jsonify({"error": "bad_rollout"}), 400
         if not firmware_store.is_brain(form.get("board")):
             return jsonify({"error": "bad_board"}), 400
+        version, signature = (form.get("version") or "").strip(), form.get("signature") or ""
+        if not signature_ok(version, image, signature):
+            logger.warning("[firmware] a publish of %s with a signature the boards would refuse",
+                           version[:32])
+            return jsonify({"error": "bad_signature"}), 400
         canary = [c for c in (form.get("canary") or "").split(",") if c.strip()]
         r = firmware_store.publish(
-            form.get("version") or "", image, form.get("signature") or "",
+            version, image, signature,
             rollout=rollout, canary=canary, notes=form.get("notes") or "")
         return jsonify(r), (200 if r.get("ok") else 400)
 

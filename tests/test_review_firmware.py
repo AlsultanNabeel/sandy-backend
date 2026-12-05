@@ -44,13 +44,30 @@ def test_bucket_is_stable():
     assert 0 <= fs.bucket("x") < 100
 
 
-def test_publish_endpoint_needs_the_token(db, monkeypatch):
+@pytest.fixture
+def signer(monkeypatch):
+    """A throwaway key pair standing in for the boards' (`fw_pubkey.pem`): sign(version, image)."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from app.api import firmware_api
+
+    private = ec.generate_private_key(ec.SECP256R1())
+    monkeypatch.setattr(firmware_api, "_public_key", lambda: private.public_key())
+
+    def sign(version, image):
+        message = f"sandy-fw|{version}|{len(image)}|{hashlib.sha256(image).hexdigest()}".encode()
+        return private.sign(message, ec.ECDSA(hashes.SHA256())).hex()
+    return sign
+
+
+def test_publish_endpoint_needs_the_token(db, monkeypatch, signer):
     from app import config
     from app.api.server import create_app
     monkeypatch.setenv("JWT_SECRET", "x" * 32)
     monkeypatch.setattr(config, "SANDY_FIRMWARE_TOKEN", "t0k", raising=False)
     c = create_app(mongo_db=db).test_client()
-    data = {"version": "1.0.0", "signature": "ab",
+    data = {"version": "1.0.0", "signature": signer("1.0.0", b"img"),
             "image": (io.BytesIO(b"img"), "fw.bin")}
     assert c.post("/api/firmware/publish", data=data,
                   content_type="multipart/form-data").status_code == 401
@@ -64,6 +81,40 @@ def test_publish_endpoint_needs_the_token(db, monkeypatch):
     m = c.get("/api/firmware/manifest?device_id=a&v=0.9").get_json()
     assert m["url"] == "/api/firmware/image/1.0.0"
     assert c.get(m["url"]).data == b"img"
+
+
+@pytest.mark.parametrize("signed", [
+    lambda sign: "",                                   # none
+    lambda sign: "zz",                                 # not hex
+    lambda sign: "ab" * 70,                            # hex, not a signature
+    lambda sign: sign("2.0.0", b"another image"),      # a real one, of another image
+    lambda sign: sign("2.0.1", b"img"),                # a real one, of another version
+])
+def test_a_release_no_board_would_accept_is_refused_before_it_is_stored(db, monkeypatch, signer, signed):
+    """The token alone published anything: a release signed wrong was stored and offered, and
+    every robot in the rollout downloaded it only to throw it away."""
+    from app import config
+    from app.api.server import create_app
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    monkeypatch.setattr(config, "SANDY_FIRMWARE_TOKEN", "t0k", raising=False)
+    c = create_app(mongo_db=db).test_client()
+    data = {"version": "2.0.0", "signature": signed(signer), "rollout": "100",
+            "image": (io.BytesIO(b"img"), "fw.bin")}
+    r = c.post("/api/firmware/publish", data=data, content_type="multipart/form-data",
+               headers={"Authorization": "Bearer t0k"})
+    assert r.status_code == 400 and r.get_json()["error"] == "bad_signature"
+    assert fs.latest_release() is None
+
+
+def test_the_boards_public_key_ships_with_the_server():
+    """The check reads the key the firmware is built with, from the repo the dyno runs."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from app.api import firmware_api
+    firmware_api._public_key.cache_clear()
+    key = firmware_api._public_key()
+    assert isinstance(key, ec.EllipticCurvePublicKey) and key.curve.name == "secp256r1"
+    assert not firmware_api.signature_ok("1.0.0", b"img", "ab" * 70)
 
 
 def _retired_release(db, board, version, data):
