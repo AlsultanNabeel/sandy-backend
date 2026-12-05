@@ -30,6 +30,8 @@ SANDY_OWNER_EMAILS: str = os.getenv("SANDY_OWNER_EMAILS", "")
 SANDY_OWNER_ACCOUNTS: str = os.getenv("SANDY_OWNER_ACCOUNTS", "")
 
 JWT_SECRET = os.getenv("JWT_SECRET", "").strip()
+# The shortest signing key prod starts with (HS256 wants at least its own 256 bits).
+JWT_SECRET_MIN_BYTES = 32
 
 # ── Error reporting (optional; empty DSN = off) ───────────────────────────────
 SENTRY_DSN = os.getenv("SENTRY_DSN", "").strip()
@@ -154,8 +156,12 @@ def validate_config() -> tuple[list[str], list[str]]:
                 "start: moods, messages to future self and device keys would be stored "
                 "as plain text. Set it on Heroku (the key the data was sealed with)."
             )
-        if not JWT_SECRET:
-            warnings.append("JWT_SECRET is empty in prod (tokens are insecure).")
+        if len(JWT_SECRET.encode("utf-8")) < JWT_SECRET_MIN_BYTES:
+            what = "empty" if not JWT_SECRET else f"shorter than {JWT_SECRET_MIN_BYTES} bytes"
+            fatal.append(
+                f"JWT_SECRET is {what} in prod. Refusing to start: an empty one refuses every "
+                "sign-in and signed request, a short one can be guessed and any token forged. "
+                f"Set a random one of at least {JWT_SECRET_MIN_BYTES} bytes on Heroku.")
         # Not fatal (chat/voice/robot still work), but sign-in will be refused.
         if not GOOGLE_OAUTH_CLIENT_ID:
             warnings.append(

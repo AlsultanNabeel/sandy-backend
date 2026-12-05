@@ -89,3 +89,33 @@ def test_bootstrap_stops_on_it(key, monkeypatch):
     monkeypatch.setattr(config, "APP_ENV", "prod")
     with pytest.raises(RuntimeError, match="SANDY_LTM_KEY"):
         bootstrap.bootstrap()
+
+
+# The signing key: empty in prod was a warning that said tokens were "insecure", while every
+# sign-in and signed request in fact failed; a short one is guessable.
+
+def _jwt_fatal(monkeypatch, env, secret):
+    from app import config
+
+    monkeypatch.setattr(config, "APP_ENV", env)
+    monkeypatch.setattr(config, "JWT_SECRET", secret)
+    fatal, _warnings = config.validate_config()
+    return [m for m in fatal if "JWT_SECRET" in m]
+
+
+@pytest.mark.parametrize("secret", ["", "short", "x" * 31])
+def test_prod_without_a_long_signing_key_refuses_to_start(monkeypatch, secret):
+    assert _jwt_fatal(monkeypatch, "prod", secret)
+
+
+def test_prod_with_a_long_signing_key_starts(monkeypatch):
+    assert _jwt_fatal(monkeypatch, "prod", "x" * 32) == []
+
+
+def test_the_signing_key_is_counted_in_bytes(monkeypatch):
+    assert _jwt_fatal(monkeypatch, "prod", "ك" * 16) == []          # 32 bytes in UTF-8
+    assert _jwt_fatal(monkeypatch, "prod", "ك" * 15)
+
+
+def test_development_runs_with_a_short_signing_key(monkeypatch):
+    assert _jwt_fatal(monkeypatch, "dev", "") == []
