@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Load .env before importing the app — some modules read env at import time.
+# Load .env before importing the app (some modules read env at import time); the
+# platform's own config vars always win over a stray file.
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 from app.bootstrap import bootstrap, configure_logging, init_runtime  # noqa: E402  (env must load before app imports)
 from app.api.server import create_app  # noqa: E402
