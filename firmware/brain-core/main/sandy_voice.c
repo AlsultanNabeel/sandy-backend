@@ -1692,6 +1692,9 @@ static void proc_task(void *arg) {
     int level_at = 0;
     int caller_level = 0;              // how loud the caller is (wake word, then their speech)
     int near_level = VOICE_NEAR_MIN;   // VOICE_NEAR_PCT of it
+#if ENABLE_WAKEWORD
+    bool was_talking = false;          // she was talking on the last chunk
+#endif
 
     health_watch();
     for (;;) {
@@ -1811,6 +1814,12 @@ static void proc_task(void *arg) {
                 s_preroll_due = false;
                 preroll_flush();
             }
+            // She stopped with speech held that never became a barge-in: it was said over
+            // her, so it must not go up as the start of the next thing said.
+            if (s_authed && was_talking && !sandy_talking && !barged && s_preroll) {
+                xStreamBufferReset(s_preroll);
+            }
+            was_talking = sandy_talking;
             if (!s_authed) {
                 // Connecting or reconnecting: capture, flush once authed.
                 if (s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
