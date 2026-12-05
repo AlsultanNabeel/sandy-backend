@@ -1,4 +1,5 @@
 #include "sandy_reach.h"
+#include "sandy_clock.h"
 #include "sandy_identity.h"
 #include "sandy_net_busy.h"
 #include "sandy_wifi.h"
@@ -49,6 +50,7 @@ reach_t reach_probe(void) {
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms        = REACH_TIMEOUT_MS,
         .buffer_size       = 1024,
+        .event_handler     = clock_http_event,   // its Date sets a clock SNTP could not
     };
     reach_t r = REACH_FAIL;
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
