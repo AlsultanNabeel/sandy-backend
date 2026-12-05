@@ -32,34 +32,6 @@ class ValidationError(SandyError):
     code = "invalid_request"
 
 
-class AuthError(SandyError):
-    """Missing or invalid credentials for an authenticated action."""
-
-    http_status = 401
-    code = "unauthorized"
-
-
-class ForbiddenError(SandyError):
-    """Authenticated but not allowed (e.g. a guest hitting a mutating route)."""
-
-    http_status = 403
-    code = "forbidden"
-
-
-class NotFoundError(SandyError):
-    """The addressed resource does not exist for this tenant."""
-
-    http_status = 404
-    code = "not_found"
-
-
-class RateLimitError(SandyError):
-    """Too many attempts inside the window."""
-
-    http_status = 429
-    code = "too_many_attempts"
-
-
 class ConfigError(SandyError):
     """Required config is missing (503: retry once configured)."""
 
