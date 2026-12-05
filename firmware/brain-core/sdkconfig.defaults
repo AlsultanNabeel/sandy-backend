@@ -55,6 +55,9 @@ CONFIG_ADC_ONESHOT_CTRL_FUNC_IN_IRAM=y
 
 # Stack sizes
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+# The default event loop's task (sys_evt) runs the Wi-Fi handlers, which call status_set and
+# its long Arabic ESP_LOGW: 2304 bytes ran close to the end. Watched in sandy_health.c.
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
 # Stack smashing caught by the compiler (canaries on functions with arrays), on top of
 # FreeRTOS's end-of-stack canary. Needs a fresh sdkconfig.
 CONFIG_COMPILER_STACK_CHECK_MODE_NORM=y
