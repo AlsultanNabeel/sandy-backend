@@ -2,6 +2,7 @@
 
   GET/POST /api/devices · PATCH/DELETE /api/devices/<name>
   POST /api/devices/<name>/control {action,value?} · /image {image_base64} · /ir-learn {button,code}
+  POST /api/devices/<node_id>/rekey   the owner opens his robot's key window again
   GET /api/nodes · POST /api/nodes/pair {code,label?} · POST /api/nodes/pair/confirm {code,presence,label?}
   PATCH/DELETE /api/nodes/<node_id> · POST /api/nodes/<node_id>/wifi {ssid,password}
   POST /api/nodes/<node_id>/ir/learn · GET /api/nodes/<node_id>/ir/last
@@ -133,6 +134,23 @@ def register_devices_api(app, mongo_db=None):
         if sent:
             set_state(name, payload)
         return jsonify({"ok": True, "sent": sent, "payload": payload}), 200
+
+    @app.route("/api/devices/<node_id>/rekey", methods=["POST"])
+    @require_tenant
+    def api_node_rekey(claims, node_id):
+        """The owner re-keys his robot: its key is dropped and the enrolment window opens again
+        (`device_keys.reopen_enrolment`). Rate limited like pairing: the window lets the
+        shared key in. Another account's robot is not found."""
+        from app.api.auth_handlers import check_rate_limit
+        from app.features import device_keys
+
+        who = str(claims.get("user_id") or "")
+        allowed, _ = check_rate_limit(who or request.remote_addr or "unknown", scope="node_rekey")
+        if not allowed:
+            return _bad("too_many_attempts", code=429)
+        if not device_keys.reopen_enrolment(who, node_id):
+            return _bad("not_found", code=404)
+        return jsonify({"ok": True, "window_min": device_keys.ENROL_WINDOW_MIN}), 200
 
     @app.route("/api/nodes/<node_id>/wifi", methods=["POST"])
     @require_tenant
