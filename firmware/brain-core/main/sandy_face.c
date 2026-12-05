@@ -97,17 +97,17 @@ static bool      s_banner_dirty;
 static volatile int     s_focus_phase = 0;       // 0 off, 1 focus, 2 break
 static volatile int     s_focus_remaining = 0;   // seconds, as last told by the cloud
 static volatile int     s_focus_total = 0;       // seconds in the current phase
-static volatile int64_t s_focus_set_ms = 0;      // when we received the above (local ms)
+static _Atomic int64_t s_focus_set_ms = 0;       // when we received the above (local ms)
 
 static int16_t  s_eye_target_h = EYE_H;
 static int16_t  s_eye_l_x0, s_eye_r_x0;   // resting eye positions
 static int64_t  s_look_until_ms;          // hold gaze toward a sound until this time
-static volatile int64_t s_last_active_ms; // last interaction, for the sleep timer
+static _Atomic int64_t s_last_active_ms;  // last interaction, for the sleep timer
 
 // ── Stuck-face watchdog (see face_set_session_active) ──
 // Transient expressions (curious, focused, talking-happy) only make sense during
 // a conversation; other moods may stay.
-static volatile int64_t s_mood_set_ms;    // when the current expression started
+static _Atomic int64_t s_mood_set_ms;     // when the current expression started
 static volatile bool    s_session_live;   // a voice session is genuinely open
 static volatile bool    s_mood_from_app;  // owner's choice; the watchdog leaves it
 // Every LVGL touch checks this: a failed display init left the objects NULL.

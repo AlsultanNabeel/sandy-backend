@@ -42,7 +42,7 @@ static rmt_encoder_handle_t s_copy;
 static rmt_symbol_word_t s_rx_buf[IR_MAX_SYMBOLS];
 static QueueHandle_t     s_rx_q;
 static volatile bool     s_learning;
-static volatile int64_t  s_learn_until_ms;
+static _Atomic int64_t   s_learn_until_ms;
 
 // ─── Receive ───
 

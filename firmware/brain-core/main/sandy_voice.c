@@ -101,7 +101,9 @@ static StreamBufferHandle_t s_spk_stream;   // server audio waiting to play
 static StreamBufferHandle_t s_tx_stream;    // mic audio waiting to go up
 static volatile uint32_t s_tx_drop_bytes;   // uplink too far behind
 static volatile bool s_authed;
-static volatile int64_t s_last_rx_audio_ms;  // last time we got Sandy's audio
+// Timestamps shared across tasks and cores are _Atomic: a plain 64-bit read on this 32-bit
+// core is two loads, and one torn by the other core's write is off by about 50 days.
+static _Atomic int64_t s_last_rx_audio_ms;  // last time we got Sandy's audio
 static volatile bool s_playing;              // true only while actively playing audio
 static volatile int  s_out_level;            // 0..100, what the amp plays now (lip sync)
 
@@ -121,8 +123,8 @@ static volatile bool s_turn_open;
 // Her face for this reply, and the one to hold once it has played (MOOD_COUNT: none).
 static volatile sandy_mood_t s_talk_mood = MOOD_HAPPY;
 static volatile sandy_mood_t s_after_mood = MOOD_COUNT;
-static volatile int64_t s_after_until_ms;   // 0: not holding an after-reply face
-static volatile int64_t s_squelch_until_ms;
+static _Atomic int64_t s_after_until_ms;   // 0: not holding an after-reply face
+static _Atomic int64_t s_squelch_until_ms;
 // Safety cap only: a server that never answers the barge-in does not mute her for good.
 #define SPK_SQUELCH_MAX_MS  5000
 
@@ -146,12 +148,12 @@ static volatile int s_ear_l, s_ear_r;
 #endif
 
 // When the WS dropped mid-session (0 = up). Outside the wake-word guard: always written.
-static volatile int64_t s_link_lost_ms;
+static _Atomic int64_t s_link_lost_ms;
 
 // Server refused this device (key or clock). Holds wake words off until the back-off
 // passes, instead of retrying every five seconds; the next call clears it.
 static volatile bool    s_auth_refused;
-static volatile int64_t s_auth_refused_at;
+static _Atomic int64_t s_auth_refused_at;
 #define VOICE_AUTH_BACKOFF_MS  (10 * 60 * 1000)
 
 // Preroll bytes the uplink must not trim as stale (the question said with the wake word).
@@ -167,7 +169,7 @@ static SemaphoreHandle_t s_spk_wr_lock;
 // The WS (paid link) is up only between a wake word and the following silence.
 static volatile bool s_session_active;       // WS up + mic streaming
 static volatile bool s_wake_req;             // wake heard; manager should open
-static volatile int64_t s_session_voice_ms;  // last user/Sandy activity while open
+static _Atomic int64_t s_session_voice_ms;  // last user/Sandy activity while open
 static int64_t s_session_open_ms;            // when this session opened
 #if ENABLE_COMMANDS
 // mic_task alone touches s_mn; the session manager only requests.
@@ -264,6 +266,10 @@ static int64_t now_ms(void) {
     return esp_timer_get_time() / 1000;
 }
 
+static int64_t max_ms(int64_t a, int64_t b) {
+    return a > b ? a : b;
+}
+
 // The hello must fall inside the server's 30 s replay window, so no session opens until
 // the clock is set (sandy_clock.c, started by app_main once there is a network).
 #define CLOCK_UNSET_SHOW_MS  60000   // after this long unset, she says so
@@ -277,7 +283,7 @@ static volatile sandy_mood_t s_end_mood = MOOD_COUNT;
 static volatile bool s_server_closed; // the server closed the socket cleanly: the call is over
 // The server repeats {"type":"working"} while a tool runs (a search, a picture): each one keeps
 // the call open, up to VOICE_WORKING_MAX_MS from the first, so a slow tool's answer is heard.
-static volatile int64_t s_working_since;   // 0: no tool running
+static _Atomic int64_t s_working_since;   // 0: no tool running
 // This call got an auth_ok: a drop after it is the link, before it the server was never reached.
 static volatile bool s_call_authed;
 // ── This board's own voice key ──
@@ -1302,7 +1308,7 @@ static void mic_send(const void *pcm, size_t bytes) {
 // reads. So the two sends are not watched; instead the time a send began is kept, and the
 // session manager hangs up and calls again when one has hung past TX_STUCK_MS.
 #define TX_STUCK_MS  20000
-static volatile int64_t s_tx_send_since;   // 0: no send in progress
+static _Atomic int64_t s_tx_send_since;   // 0: no send in progress
 
 static void tx_send_begin(void) {
     s_tx_send_since = now_ms();
@@ -1454,7 +1460,7 @@ static void session_heap_report(void) {
 // server see the quiet that ends the turn.
 #define TX_HANGOVER_MS      900
 
-static int64_t s_tx_open_until;
+static _Atomic int64_t s_tx_open_until;   // proc_task reads, the session manager clears
 
 // Send audio captured while connecting before the live frame.
 static void preroll_flush(void) {
@@ -2313,9 +2319,7 @@ static void voice_task(void *arg) {
             session_heap_report();
             session_end();
         } else if (!s_playing &&
-                   now_ms() - (s_last_rx_audio_ms > s_session_open_ms ? s_last_rx_audio_ms
-                                                                      : s_session_open_ms)
-                       > VOICE_NO_REPLY_MS) {
+                   now_ms() - max_ms(s_last_rx_audio_ms, s_session_open_ms) > VOICE_NO_REPLY_MS) {
             // Speech keeps a session open, but not talk she never answers.
             ESP_LOGW(TAG, "%d s of talk with no reply from her, closing", VOICE_NO_REPLY_MS / 1000);
             session_heap_report();
