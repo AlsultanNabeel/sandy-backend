@@ -604,8 +604,8 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
             outcome = _ran(_drive(row, user_id))
         except browser_gate.GateError:
             outcome = {"status": FAILED, "reason": "gate"}
-        except asyncio.TimeoutError:
-            outcome = {"status": FAILED, "reason": "slow"}
+        # A browser call past `browser_cdp.CALL_S` (asyncio.TimeoutError, an OSError) is a fault,
+        # never the fill's own time, which `_drive` tells itself.
         except (SteelError, OSError, RuntimeError, ValueError, KeyError) as exc:
             logger.warning("[browser] a fill failed: %s", type(exc).__name__)
             outcome = {"status": FAILED, "reason": "broke"}
@@ -741,9 +741,10 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                         outcome = await _first(AGENT(row, gate, client, tab, user_id, asked), stopped,
                                                left - (time.monotonic() - began))
                 except asyncio.TimeoutError:
-                    # Past `RUN_S`: nothing it held is asked.
+                    # Past `RUN_S`, or a browser call past its own `CALL_S` within it (a fault,
+                    # never told as the fill's time): nothing it held is asked.
                     asked.clear()
-                    outcome = {"status": FAILED, "reason": "slow"}
+                    outcome = {"status": FAILED, "reason": "slow" if time.monotonic() - began >= left else "broke"}
                 finally:
                     left -= time.monotonic() - began
                     watch.cancel()

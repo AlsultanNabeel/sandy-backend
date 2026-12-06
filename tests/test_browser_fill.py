@@ -1735,3 +1735,21 @@ def test_his_open_fills_name_the_conversation_they_were_asked_from(world, monkey
     _fill("en", thread=C9)
     with active_user_profile_context(A):
         assert [j["thread"] for j in browser_job.open_jobs()] == [C9]
+
+
+@pytest.mark.parametrize("where", ["agent", "page"])
+def test_a_browser_call_that_times_out_is_never_told_as_the_fills_time(world, monkeypatch, where):
+    # On Steel, 6 Dec 2026, a read of a busy page timed out after twenty seconds, 40 s into the
+    # fill, and he was told it took more than three minutes.
+    _level("submit")
+
+    async def agent(row, gate, client, tab, user_id, asked):
+        raise asyncio.TimeoutError
+    monkeypatch.setattr(browser_job, "AGENT", agent)
+    if where == "page":
+        async def goto(*args, **kwargs):
+            raise asyncio.TimeoutError
+        monkeypatch.setattr(browser_cdp, "goto", goto)
+    out = _fill("en")
+    assert out["ok"] is False and "something went wrong" in out["reply"] and "minutes" not in out["reply"]
+    assert _job(_last_job())["reason"] == "broke" and world.released == ["st1"]
