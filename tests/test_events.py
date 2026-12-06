@@ -125,7 +125,9 @@ def test_every_write_of_his_data_goes_through_the_one_function():
               if str(p.relative_to(root)) not in bookkeeping
               and not str(p.relative_to(root)).startswith("blocks/")
               and blocks.search(p.read_text(encoding="utf-8")) and writes.search(p.read_text(encoding="utf-8"))]
-    assert not [o for o in others if o not in ("utils/tenant_version.py",)], others
+    # The night's routine scan reads his items and entries' events; its one write is its own
+    # mark on his account row (`routines._claim`).
+    assert not [o for o in others if o not in ("utils/tenant_version.py", "features/routines.py")], others
 
 
 def test_the_log_is_read_whole_in_pages_with_no_cap(brain_db):  # noqa: F811

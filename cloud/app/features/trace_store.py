@@ -319,6 +319,8 @@ def tools_between(user_id: str, since: datetime) -> List[Dict[str, Any]]:
     if get_db() is None or not user_id:
         return []
     out: List[Dict[str, Any]] = []
+    # بلا سقف: a routine is every time he asked in the window (since is at most five weeks back,
+    # his own rows, three fields); a cap would drop the oldest repeats and miss a weekly one.
     rows = _collection(user_id).find({"at": {"$gte": since}, "source": {"$in": ["chat", "voice"]}},
                                      {"at": 1, "tools": 1, "request": 1}).sort("at", 1)
     for row in rows:
