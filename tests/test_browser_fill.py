@@ -1460,6 +1460,34 @@ def test_a_fill_past_its_time_is_closed_and_says_plainly_it_did_not_finish(world
     assert job["status"] == browser_job.FAILED and job["reason"] == "slow" and world.released == ["st1"]
 
 
+def test_a_fill_past_its_time_ends_though_the_agent_leaves_work_that_will_not_stop(world, monkeypatch):
+    # browser-use's event bus, cut mid-step, swallows its cancel and polls on (bubus 1.5.6,
+    # `_get_next_event`): on Steel, 6 Dec 2026, the fill stayed «running» five minutes past `RUN_S`.
+    _level("submit")
+    monkeypatch.setattr(browser_job, "RUN_S", 0.5)
+    monkeypatch.setattr(browser_job, "STOP_S", 0.5)
+    monkeypatch.setattr(browser_job, "WAIT_S", 4)
+    until = time.monotonic() + 8
+
+    async def stubborn():
+        while time.monotonic() < until:
+            try:
+                await asyncio.sleep(0.05)
+            except asyncio.CancelledError:
+                pass
+
+    async def agent(row, gate, client, tab, user_id, asked):
+        asyncio.ensure_future(stubborn())
+        await asyncio.sleep(5)
+        return {"status": browser_job.DONE}
+    monkeypatch.setattr(browser_job, "AGENT", agent)
+    began = time.monotonic()
+    out = _fill("en")
+    assert out["ok"] is False and "I didn't finish the form" in out["reply"] and time.monotonic() - began < 4
+    job = _job(_last_job())
+    assert job["status"] == browser_job.FAILED and job["reason"] == "slow" and world.released == ["st1"]
+
+
 def _last_job():
     with active_user_profile_context(A):
         return browser_job._coll().find_one(sort=[("created_at", -1)])["_id"]
