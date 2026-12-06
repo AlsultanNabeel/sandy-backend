@@ -15,8 +15,9 @@ existing tool and its arguments, never a new one). A row is `sandy_suggestions` 
   expire_at  for new, offered and expired only (TTL, thirty days); dropped and accepted stay
 
 Refused twice, or «never» once, is dropped for good: the row stays and the unique index keeps the
-routine from being made again. Every channel offers through `offer`, and the daily cap is held
-here, by small rows of the same collection (`slot:<uid>:<day>:<n>`, a unique `_id` each).
+routine from being made again. Every channel that asks offers through `offer`, and the daily cap is
+held here, by small rows of the same collection (`slot:<uid>:<day>:<n>`, a unique `_id` each); the
+weekly email, which asks nothing, lists through `ready_unasked` and `listed_in`.
 """
 
 from __future__ import annotations
@@ -258,6 +259,29 @@ def ready(limit: int = 3, now: Optional[datetime] = None) -> List[Dict[str, Any]
                 out.append(row)
     out.sort(key=lambda r: max([_aware(t) for t in r.get("seen") or []] or [now]), reverse=True)
     return out[:limit]
+
+
+def ready_unasked(limit: int, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    """What a summary that asks no question may list (the weekly email: he answers in the app):
+    `ready`, with the switch and «تنبيهات ساندي» on. Quiet hours, Focus and the day's cap are for a
+    question waiting on him, so they are not this one's. Nothing is marked until it reached him
+    (`listed_in`)."""
+    from app.features import notify_prefs
+    from app.utils.user_profiles import current_user_id
+    uid = str(current_user_id() or "")
+    if not offered_to(uid) or not notify_prefs.get(uid).get("proactive", True):
+        return []
+    return ready(limit, now)
+
+
+def listed_in(rows: List[Dict[str, Any]], channel: str, now: Optional[datetime] = None) -> None:
+    """These reached him on ``channel`` with no question waiting: marked offered there, so one he
+    leaves unanswered goes back after the hour like any other (`ready`), its third lapse expiring it."""
+    coll = _coll()
+    now = now or _now()
+    for row in rows if coll is not None else []:
+        coll.update_one({"_id": row["id"], "status": row["status"]}, {
+            "$set": {"status": OFFERED}, "$push": {"offers": {"at": now, "channel": channel}}})
 
 
 def _take_slot(now: datetime) -> bool:

@@ -259,6 +259,7 @@ _PROMPTS = {
     "features/research.py": {"_SUMMARY_SYSTEM"},
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},
     "features/vision.py": {"_VISION_CONTEXT"},
+    "features/weekly_summary.py": {"WEEK_PROMPT"},
     "utils/user_profiles.py": {"HAS_NO_NAME"},
 }
 

@@ -370,33 +370,41 @@ def _items_html(row: Dict[str, Any]) -> str:
                              if notes else "")
 
 
+def _card(inner: str) -> str:
+    side = "right" if lang.current() == lang.AR else "left"
+    return (f'<div style="background:#fff;border-radius:14px;padding:16px 18px;margin:0 0 12px;'
+            f'border-{side}:4px solid {_ACCENT}">{inner}</div>')
+
+
+def _page(cards: str, footer: str) -> str:
+    """The email's page in Sandy's colours, around its cards."""
+    rtl = lang.current() == lang.AR
+    return (f'<!doctype html><html lang="{lang.current()}" dir="{"rtl" if rtl else "ltr"}">'
+            f'<head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            f'</head><body style="margin:0;background:#EEF6FB;font-family:-apple-system,'
+            f'Segoe UI,Tahoma,sans-serif;text-align:{"right" if rtl else "left"}">'
+            f'<div style="max-width:560px;margin:0 auto;padding:24px 16px">'
+            f'<div style="font-size:22px;font-weight:700;color:{_ACCENT};margin-bottom:16px">'
+            f'{html.escape(lang.say("mail_brand"))}</div>{cards}'
+            f'<div style="font-size:12px;color:#777;margin-top:16px">'
+            f'{html.escape(footer)}</div></div></body></html>')
+
+
 def _html(rows: List[Dict[str, Any]], titled: bool) -> str:
     """The same email, simple and tidy in Sandy's colours: a card per result."""
-    rtl = lang.current() == lang.AR
-    side = "right" if rtl else "left"
     cards = []
     for r in rows:
         title = (f'<div style="font-size:13px;color:{_DEEP};font-weight:600;margin-bottom:6px">'
                  f'{_lines_html("«" + _one_line(r.get("title")) + "»")}</div>') if titled else ""
         state = (f'<div style="font-size:13px;color:#555;margin-top:6px">'
                  f'{_lines_html(lang.say("mail_now", state=r["state"]))}</div>') if r.get("state") else ""
-        cards.append(
-            f'<div style="background:#fff;border-radius:14px;padding:16px 18px;margin:0 0 12px;'
-            f'border-{side}:4px solid {_ACCENT}">{title}'
-            f'<div style="font-size:16px;line-height:1.6;color:#111">'
+        cards.append(_card(
+            f'{title}<div style="font-size:16px;line-height:1.6;color:#111">'
             f'{_items_html(r) if r.get("items") else _lines_html(_unmarked(str(r.get("body") or "").strip()))}</div>'
             f'<div style="font-size:12px;color:#888;margin-top:8px">'
             f'{_lines_html(lang.say("mail_at", time=_when(r.get("at"))))}</div>{state}'
-            f'{_buttons(r)}</div>')
-    return (f'<!doctype html><html lang="{lang.current()}" dir="{"rtl" if rtl else "ltr"}">'
-            f'<head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-            f'</head><body style="margin:0;background:#EEF6FB;font-family:-apple-system,'
-            f'Segoe UI,Tahoma,sans-serif;text-align:{side}">'
-            f'<div style="max-width:560px;margin:0 auto;padding:24px 16px">'
-            f'<div style="font-size:22px;font-weight:700;color:{_ACCENT};margin-bottom:16px">'
-            f'{html.escape(lang.say("mail_brand"))}</div>{"".join(cards)}'
-            f'<div style="font-size:12px;color:#777;margin-top:16px">'
-            f'{html.escape(lang.say("mail_footer"))}</div></div></body></html>')
+            f'{_buttons(r)}'))
+    return _page("".join(cards), lang.say("mail_footer"))
 
 
 def _compose(rows: List[Dict[str, Any]]) -> tuple:
@@ -484,3 +492,30 @@ def flush() -> None:
             _email(coll, address, uid, [r for t in due[n:] for r in held[t]])
             return
         _email(coll, address, uid, held[task_id])
+
+
+def weekly(user_id: str, text: str, offers: List[str]) -> bool:
+    """His weekly summary (`features/weekly_summary.py`) to his confirmed address, in the email's
+    own look: her words, then each suggestion in its own words with a link that opens the app's
+    Suggestions screen, where it is answered (never here). False with no address; an OSError when
+    it did not leave."""
+    address = _address(user_id) if ready() else ""
+    if not address:
+        return False
+    link = f"{_setting('SANDY_PUBLIC_URL').rstrip('/')}/api/notify/suggestions/open?lang={lang.current()}"
+    words = _unmarked(str(text or "").strip())
+    plain = [words]
+    cards = [_card(f'<div style="font-size:16px;line-height:1.6;color:#111">{_lines_html(words)}</div>')]
+    if offers:
+        plain += ["", lang.say("weekly_offers_head")]
+        plain += [f"• {o}\n  {lang.say('weekly_offer_open')}: {link}" for o in offers]
+        cards.append(_card(
+            f'<div style="font-size:13px;color:{_DEEP};font-weight:600;margin-bottom:6px">'
+            f'{_lines_html(lang.say("weekly_offers_head"))}</div>'
+            + "".join(f'<div style="font-size:15px;line-height:1.6;color:#111;margin-top:8px">'
+                      f'{_lines_html(o)}{_button(link, lang.say("weekly_offer_open"), False)}</div>'
+                      for o in offers)))
+    body = "\n".join(plain) + f"\n\n—\n{lang.say('weekly_footer')}"
+    _post(address, lang.say("weekly_subject"), _rtl(_isolated(_guillemets(body))),
+          _page("".join(cards), lang.say("weekly_footer")))
+    return True
