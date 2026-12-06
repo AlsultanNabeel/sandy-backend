@@ -1830,7 +1830,11 @@ so folders are organisation only.
   from the first boot, `attachments.ensure_expiry`), wait above the field with their progress, and go with the message as ids:
   the turn gives the model the photos as images and the documents as text, memory keeps
   «[صورة: name]». An image Sandy draws is saved the same way and comes back as `image` on
-  the reply; the history keeps `attachments` on each message.
+  the reply; the history keeps `attachments` on each message. A file she makes (a table's CSV,
+  `table_export`, since 6 Dec 2026, `source="export"`) comes back as `files` ([{id, kind, name,
+  mime, size}], from `ctx.artifacts["files"]` through `run_turn`); the app adds the picture and
+  the files to her line (`ChatReply.made`), and a document's chip opens the share sheet
+  (`AttachmentFileChip`: fetched, written to a temporary file, «الملف انتهت مدته» once it is gone).
   An attachment the server no longer has (404, past its thirty days) shows «الصورة انتهت مدتها»
   (`AttachmentImages.load` → `.expired`) instead of a loading placeholder.
   Loading (`DesignSystem/Loading.swift`): skeleton rows with a shine on first loads,

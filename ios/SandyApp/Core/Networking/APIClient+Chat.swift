@@ -31,11 +31,11 @@ private struct ConversationDetailResponse: Decodable {
     }
 }
 
-/// What a streamed reply came to: its words, a picture Sandy drew, what «تراجع» takes back, and
-/// the fill it named.
+/// What a streamed reply came to: its words, what Sandy made (a picture she drew, a file such as
+/// a table's CSV), what «تراجع» takes back, and the fill it named.
 struct ChatReply {
     let reply: String
-    let image: ChatAttachment?
+    let made: [ChatAttachment]
     let undo: ChatUndo?
     let liveJob: String?
 }
@@ -150,7 +150,7 @@ extension APIClient {
 
         var finalReply = ""
         var sawDone = false
-        var image: ChatAttachment?
+        var made: [ChatAttachment] = []
         var undo: ChatUndo?
         var liveJob: String?
         do {
@@ -168,7 +168,13 @@ extension APIClient {
                     finalReply = obj["reply"] as? String ?? finalReply
                     // A picture Sandy drew, kept on the server as an attachment.
                     if let drawn = obj["image"] as? [String: Any], let id = drawn["id"] as? String {
-                        image = ChatAttachment(id: id, kind: "image", name: drawn["name"] as? String ?? "")
+                        made.append(ChatAttachment(id: id, kind: "image", name: drawn["name"] as? String ?? ""))
+                    }
+                    // A file she made (a table's CSV), kept the same way: a chip that shares it.
+                    for file in obj["files"] as? [[String: Any]] ?? [] {
+                        if let id = file["id"] as? String {
+                            made.append(ChatAttachment(id: id, kind: "file", name: file["name"] as? String ?? ""))
+                        }
                     }
                     // The reply deleted or changed something: «تراجع» can take it back.
                     if let made = obj["undo"] as? [String: Any], let turn = made["turn"] as? String {
@@ -196,7 +202,7 @@ extension APIClient {
         if !sawDone {
             throw APIError(message: L10nErrors.s("replyCut"), kind: .connection)
         }
-        return ChatReply(reply: finalReply, image: image, undo: undo, liveJob: liveJob)
+        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob)
     }
 
     // MARK: - المرفقات

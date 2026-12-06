@@ -228,6 +228,9 @@ def create_app(*, mongo_db=None):
         if state.get("live"):
             # The fill it named: the app's «خليني أشوف» under the reply, never a link in its words.
             result["live"] = state["live"]
+        if state.get("files"):
+            # A file she made (a table's CSV): the app's chip under the reply, kept with it.
+            result["files"] = state["files"]
         img_bytes = made.get("image_bytes")
         if img_bytes:
             # Kept as an attachment: the chat shows it, and its history brings it back.

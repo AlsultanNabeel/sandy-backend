@@ -389,6 +389,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
         "routed_by": "fast_path" if outcome.get("fast") else "brain",
         "tools_used": outcome["tools"],
         "live": ctx.artifacts.get("live"),
+        # A file she made for him this turn (a table's CSV): the app shows it under the reply.
+        "files": ctx.artifacts.get("files") or [],
         "error": "brain turn failed" if outcome.get("error") else None,
         "execution_result": {"handled": True, "reply": text,
                              "image_bytes": ctx.artifacts.get("image_bytes"),

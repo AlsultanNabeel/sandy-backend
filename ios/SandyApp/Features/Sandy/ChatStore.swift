@@ -302,7 +302,7 @@ final class ChatStore: ObservableObject {
                         }
                     }
                     reply = result.reply
-                    drawn = result.image.map { [$0] } ?? []
+                    drawn = result.made
                     liveJob = result.liveJob
                     if let made = result.undo { ChatStep.offerUndo(made, api: api) }
                 } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty {
