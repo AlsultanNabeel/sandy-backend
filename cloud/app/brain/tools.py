@@ -240,7 +240,7 @@ def declarations(user_id: str = "") -> List[Dict[str, Any]]:
 
     Free-form ``data`` objects are dropped: Gemini refuses an object with no properties.
     """
-    extra = [_spoken_task(d) for d in T.TASK_SCHEMAS] if user_id and T.offered(user_id) else []
+    extra = [_spoken_task(d) for d in SK.task_field(T.TASK_SCHEMAS, user_id)] if user_id and T.offered(user_id) else []
     extra += _switched(user_id)
     out = []
     for d in [*_schemas(), *extra]:
@@ -251,7 +251,8 @@ def declarations(user_id: str = "") -> List[Dict[str, Any]]:
 
 def openai_tools(user_id: str = "") -> List[Dict[str, Any]]:
     """The chat's tools; the task tools and the browser's too for an account with their switch on."""
-    extra = [*(T.TASK_SCHEMAS if user_id and T.offered(user_id) else []), *_switched(user_id)]
+    extra = [*(SK.task_field(T.TASK_SCHEMAS, user_id) if user_id and T.offered(user_id) else []),
+             *_switched(user_id)]
     return [{"type": "function", "function": d} for d in [*_schemas(), *extra]]
 
 

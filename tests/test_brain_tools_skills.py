@@ -335,3 +335,93 @@ def test_a_turn_with_a_blocked_step_or_an_active_skill_is_no_trial(brain_db, on)
     _turn(ScriptedModel(tools_reply(_call("skill_open", name="عرض")), text_reply("x")), "اعمليلي عرض")
     with active_user_profile_context(A):
         assert S.get(active)["trial"] is None and S.get(blocked)["trial"] is None
+
+
+# ── a task done the way of a skill ──────────────────────────────────────────
+
+TASK = {"title": "ملخص الصبح", "instructions": "كل صبح جهّزيلي ملخص أخبار الذكاء الاصطناعي",
+        "every_minutes": 1440, "check_tool": "web_search", "check_args": {"query": "AI news"},
+        "tools": ["web_search"]}
+
+
+@pytest.fixture
+def both(monkeypatch):
+    monkeypatch.setenv("SANDY_FLAGS", '{"skills": ["userA"], "tasks": ["userA"]}')
+
+
+def _task_with(skill_name=NEWS["name"]):
+    from app.blocks import tasks
+    assert _run("task_create", confirmed=True, skill=skill_name, **TASK)["ok"]
+    with active_user_profile_context(A):
+        (row,) = tasks.running()
+    return row
+
+
+def _think(row):
+    from app.brain import task_runner
+    trace = trace_store.Trace("userA", "background")
+    with active_user_profile_context(A), trace_store.using(trace):
+        seen = task_runner._think_messages(row["payload"], {"added": [{"title": "x", "url": "u"}]}, {})
+    return seen[0]["content"], trace
+
+
+def test_learn_and_every_morning_wait_for_one_yes_and_the_skill_is_there_first(brain_db, both):  # noqa: F811
+    from app.blocks import tasks
+    model = ScriptedModel(tools_reply(_call("skill_write", cid="c1", **NEWS),
+                                      _call("task_create", skill=NEWS["name"], **TASK)), text_reply("x"))
+    state = _turn(model, "علّمي حالك كيف تجهّزيلي ملخص أخبار الذكاء الاصطناعي كل صبح")
+    assert [s["tool"] for s in state["pending_state"]["steps"]] == ["skill_write", "task_create"]
+    _turn(ScriptedModel(text_reply("تم")), "اه", state["pending_state"])
+    with active_user_profile_context(A):
+        (task,) = tasks.running()
+    assert _skills()[0]["status"] == S.ACTIVE and task["payload"]["skill_key"]
+    assert "AI news summary" not in _think(task)[0] and NEWS["steps"][1]["text"] in _think(task)[0]
+
+
+def test_a_task_with_a_skill_reads_its_active_version_and_gets_no_more_tools(brain_db, both, monkeypatch):  # noqa: F811
+    from app.brain import task_runner
+    sid = _saved({**NEWS, "steps": [*NEWS["steps"], {"text": "ضيفي الملخص لقائمتي", "tool": "list_add"}]})
+    row = _task_with()
+    with active_user_profile_context(A):
+        S.edit(sid, {"description": "النسخة التانية"}, by_yes=True)
+    system, trace = _think(row)
+    assert "version 2" in system and NEWS["steps"][1]["text"] in system
+    # A step that writes is no step of a task: taken out before the model reads it.
+    assert "ضيفي الملخص لقائمتي" not in system
+    assert [(k["id"], k["version"], k["via"], k["blocked"]) for k in trace.skills] == [(sid, 2, "task", 1)]
+    seen = []
+    monkeypatch.setattr("app.brain.task_runner.background.call",
+                        lambda *a, **k: seen.append(k.get("tools")) or (_ for _ in ()).throw(RuntimeError()))
+    with active_user_profile_context(A), pytest.raises(RuntimeError):
+        task_runner._think({"_id": row["id"]}, row["payload"], {}, {}, TurnCtx(user_id="userA"), "userA")
+    assert [s["function"]["name"] for s in seen[0]] == ["web_search"]
+
+
+def test_the_tasks_question_says_the_steps_it_will_not_do(brain_db, both):  # noqa: F811
+    _saved({**NEWS, "steps": [{"text": "ضيفي الملخص لقائمتي", "tool": "list_add"}]})
+    asked = _run("task_create", skill=NEWS["name"], **TASK)
+    assert asked["summary"].endswith(lang.PHRASES["task_skill_cannot"]["ar"].format(
+        steps="«ضيفي الملخص لقائمتي»", name=NEWS["name"]))
+
+
+@pytest.mark.parametrize("state", ["draft", "paused", "deleted"])
+def test_a_draft_paused_or_missing_skill_leaves_its_task_running_without_it(brain_db, both, state):  # noqa: F811
+    sid = _saved(activate=state != "draft")
+    row = _task_with()
+    with active_user_profile_context(A):
+        if state == "paused":
+            S.set_status(sid, S.PAUSED)
+        if state == "deleted":
+            S.remove(sid)
+    system, trace = _think(row)
+    assert NEWS["steps"][1]["text"] not in system and "skills notebook" not in system
+    assert trace.skills[0]["via"] == "task" and trace.error == "skill_missing"
+
+
+def test_without_the_skills_switch_a_task_has_no_skill_field_and_runs_without_one(brain_db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
+    [create] = [s for s in tools.openai_tools("userA") if s["function"]["name"] == "task_create"]
+    assert "skill" not in create["function"]["parameters"]["properties"]
+    _saved()
+    row = _task_with()
+    assert "skill_key" not in row["payload"] and "skills notebook" not in _think(row)[0]

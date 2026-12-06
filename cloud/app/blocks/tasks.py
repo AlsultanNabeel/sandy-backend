@@ -160,7 +160,7 @@ def set_every(task_id: str, every_minutes: int) -> bool:
 def edit(task_id: str, *, title: Optional[str] = None, instructions: Optional[str] = None,
          probe: Optional[Mapping[str, Any]] = None, every: Optional[int] = None,
          delivery: Optional[Mapping[str, Any]] = None, language: Optional[str] = None,
-         changes: Optional[str] = None) -> bool:
+         changes: Optional[str] = None, skill_key: Optional[str] = None) -> bool:
     """One change of a task, whatever asks for it (talk, a call, the Tasks screen): what is not
     given stays. New words or a new check forget what it saw, so the next run starts afresh.
     The caller has checked the values (`probe` reads, `delivery` is clean)."""
@@ -178,6 +178,8 @@ def edit(task_id: str, *, title: Optional[str] = None, instructions: Optional[st
         payload["delivery"] = dict(delivery)
     if language is not None:
         payload["lang"] = language
+    if skill_key is not None:
+        payload["skill_key"] = skill_key
     if changes is not None:
         if changes not in CHANGES:
             raise ValueError(f"changes is one of {CHANGES}")

@@ -491,6 +491,8 @@ PHRASES = {
     "skill_not_saved": {"ar": "ما قدرت أحفظها هلّق. بجرّب كمان مرة؟", "en": "I couldn't save it just now. Shall I try again?"},
     "skill_nothing": {"ar": "ما تغيّر شي بالمهارة. قلّي شو بدك أغيّر فيها.",
                       "en": "Nothing changed in the skill. Tell me what you'd like changed."},
+    "task_skill_cannot": {"ar": "، وخطوات {steps} من مهارة «{name}» ما رح تصير بالمهمة",
+                          "en": ", and the steps {steps} of the skill «{name}» won't happen in the task"},
     "skill_missing": {"ar": "ما لقيت هالمهارة.", "en": "I couldn't find that skill."},
     "skill_bad_auto": {"ar": "الإذن لازم يكون شغّال أو مطفي.", "en": "The permission has to be on or off."},
     # A tool as people call it, in a skill's question (`tools_skills.tool_said`).
