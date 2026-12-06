@@ -1363,7 +1363,8 @@ through `on_server_error`. A code that ends a call hangs up at once (`s_server_e
 word tries again. Statuses: `call_minutes_exceeded` → `NO_MINUTES`; `server_error`,
 `live_error`, `live_model_unavailable`, `server_busy`, `live_quota`, `live_timeout` →
 `SERVER_BUSY`; `call_busy` → `CALL_BUSY`; `rekey_needed` → `REKEY` («RE-SECURE IN APP»,
-a 10 min back-off like an auth refusal); `call_replaced` and `call_idle` end quietly.
+a 60 s back-off, so a wake word after he re-keys lands inside the 15 min enrolment
+window; an auth refusal keeps 10 min); `call_replaced` and `call_idle` end quietly.
 The heartbeat's faults can now carry `no_minutes`, `server_busy`, `call_busy`,
 `rekey_needed` (nothing in cloud or iOS reads fault names yet). After a barge-in her old
 reply stays muted until `interrupted` or `end_turn` (`SPK_SQUELCH_MAX_MS`, 5 s at most).
@@ -2148,7 +2149,7 @@ nobody re-reads becomes a way of believing things that stopped being true.
    gets its key (the real board is then refused — visible, not silent).
    Since 6 Dec 2026 the shared key no longer works for a paired board outside
    its window: it gets `rekey_needed` (no broker login, no key), the robot shows
-   `RE-SECURE IN APP` and backs off 10 min, and the owner re-keys it from the app
+   `RE-SECURE IN APP` and backs off 60 s, and the owner re-keys it from the app
    (`POST /api/devices/<node_id>/rekey`). Closing the window race fully still means
    writing each board's key at flash time.
 0b. **Firmware updates.** Since 19 Sep 2026 the brain pulls signed releases
