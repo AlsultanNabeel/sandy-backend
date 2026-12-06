@@ -247,7 +247,7 @@ _PROMPTS = {
     "api/voice_ws/session.py": {"_APP_CHANNEL", "_ROBOT_CHANNEL", "_UNHEARD_QUESTION"},
     "api/voice_ws/tools.py": {"_PAST_RECORD_NOTE", "_DEVICE_SCENE_RULES"},
     "brain/context.py": {"_RULES", "CHAT_CHANNEL", "SPOKEN_CHANNEL", "TOOL_WORDS_RULE",
-                         "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS"},
+                         "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS", "LEARNING_RULE"},
     "brain/loop.py": {"HELD_NOTE"},
     "brain/persona.py": {"_ANTI_INJECTION", "LANGUAGE_RULE", "NO_PROMISES_RULE"},
     "brain/stm.py": {"_SUMMARY_PROMPT"},
@@ -256,6 +256,7 @@ _PROMPTS = {
     # Not said at all: the words a page's send button may carry, matched in the page.
     "features/browser_job.py": {"_SENDS_JS"},
     "features/research.py": {"_SUMMARY_SYSTEM"},
+    "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},
     "features/vision.py": {"_VISION_CONTEXT"},
     "utils/user_profiles.py": {"HAS_NO_NAME"},
 }
@@ -274,6 +275,7 @@ _PROMPT_FUNCTIONS = {
     "brain/tools.py": {"_list_enum"},
     "brain/tools_blocks.py": {"budget_note"},
     "features/photo_album.py": {"generate_tags"},
+    "features/rules_store.py": {"rules_block"},
     "utils/time_awareness.py": {"ago_ar", "last_contact_line", "now_line",
                                 "time_awareness_block", "when_ar"},
     "utils/user_profiles.py": {"address_instruction"},

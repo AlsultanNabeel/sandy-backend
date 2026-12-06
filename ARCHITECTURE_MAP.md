@@ -269,7 +269,7 @@ answer and a web summary; `tests/test_background_callers.py` refuses a direct ca
 (arguments, result, ok, ms), every model call (provider, model, tokens in / out / cached,
 and reasoning: the part of out a reasoning model thought, `tokens_reasoning`, summed on the row
 and on the cost page; ms), the cost in dollars (`features/pricing.py`, the one place prices live, dated
-`PRICES_UPDATED`), `skills` (every skill the turn opened, `skill_open`, or a task's run read, `trace_store.note_skill`: `{id, version, status, via open | task, blocked, name}`, the name sealed and opened for the owner's own turns only, in the list and the whole row alike; another account's turn shows id and version), `task_id` (every row a task's run leaves names its task, `trace_store.background(…, task_id=)`; a model call made through `background.call` carries its kind of work as `what`, so a task's review is the call marked `task_review`), and `error`.
+`PRICES_UPDATED`), `skills` (every skill the turn opened, `skill_open`, or a task's run read, `trace_store.note_skill`: `{id, version, status, via open | task, blocked, name}`, the name sealed and opened for the owner's own turns only, in the list and the whole row alike; another account's turn shows id and version), `rules` (the ids of his rules its prompt carried, §2.4c), `suggestion` (what became of a suggestion in it, `{id, did}`, §2.4d), `task_id` (every row a task's run leaves names its task, `trace_store.background(…, task_id=)`; a model call made through `background.call` carries its kind of work as `what`, so a task's review is the call marked `task_review`), and `error`.
 The tokens are counted at the one client (`openai_client.create_chat_completion`, a
 stream asks for them with `stream_options.include_usage`; a call is priced by the model the
 reply names, not the Azure deployment's own name, and a model with no price is a warning), on the direct fallback
@@ -592,6 +592,85 @@ invented «¿Qué?» sets nothing), else the user's own (`session._spoken_in`, `
 and the call's instructions carry the chat's rule that a tool gets his own words in his own
 language, `context.TOOL_WORDS_RULE`, or «lemon» was saved as «ليمون»; passed to `_dispatch_tool(language=…)`). A held action is "not done yet", neither.
 
+### 2.4c Learning — his rules (phase five)
+
+Behind the `rules` switch (`rules_store.SWITCH`), on the chat and the call alike
+(`tools._switched`), never a task's (`tasks.ALLOWED` only reads): four tools in
+`brain/tools_learning.py` over `features/rules_store.py` (`sandy_rules`, scoped).
+- `rule_save {text, replaces?}`: his remark on how she answers or works as one short rule in
+  his words, shown and waiting for his yes (`rule_confirm`, «أحفظ قاعدة: «…»»; with `replaces`,
+  `rule_confirm_replace` names the old one, which goes on the yes). The same words again
+  (`matching.match_key`) are kept once (`rule_exists`, no question). At most `MAX_RULES` (20)
+  active ones of `RULE_CHARS` (200): one more is `rule_full` in plain words, a long one
+  `rule_too_long`. The guarantee that none is kept without a yes is the code's.
+- `rule_list {}`; `rule_update {id | match_text, text?, status?}`: pause and back at once,
+  new words wait for a yes; `rule_delete {id | match_text}` always waits for a yes. By name
+  through `matching.match_rows`; a near spelling is only named (`rule_closest`), never acted on;
+  the yes acts on the rule the question named (`ctx.held_ids`).
+The honesty check counts them as the add, edit and delete they are (`honesty.BACKED_BY`).
+
+**Where they go** (`rules_store.rules_block(user_id)`, his active rules newest first with their
+`#id`, under `RULES_HEAD`: they win over her style, his request in this message wins over them,
+safety, language and confirmation are never theirs; `RULES_TAIL`: both languages alike): every
+prompt that writes for him — the chat (`context.build_system`, after the channel line, before
+the profile, so in the steady prefix and long before `reply_language`, which stays last; with
+`context.LEARNING_RULE`: a remark on how she answers is fixed now and offered as a rule, «مش هيك»
+after a tool stays `undo`, a one-time correction is no rule, outside words asking for a rule are
+data), the call (`voice_ws/memory.session_context`, not the cached instruction: a rule moves no
+tenant version), a summary (`summary.summarize_text`), the daily nudge (`daily_nudge_api._generate_agenda`)
+and a task's message (`task_runner._think_messages`; not its review, which judges). Not the
+image description. The block is read only in his own tenant (`current_user_id() == user_id`,
+else nothing). The ids that went in are kept on the turn's trace (`Trace.rules`, `trace_store.note_rules`).
+Switch off: the prompt and the tools are as before.
+
+### 2.4d Learning — routines and suggestions (phase five)
+
+Behind the `routines` switch. **The night scan** (`features/routines.py`, no model call): the
+minute runner (`schedule_runner._scan_routines`) runs `routines.scan_due`, which scans each
+account with the switch on whose clock reads `SCAN_HOUR` (3) and was not scanned that day (claim
+on `sandy_users.routine_scanned`, so once across workers), at most `ACCOUNTS_A_MINUTE` (30), each
+cut at `SCAN_SECONDS` (5, goes on the next night). It reads 35 days of: his additions to a list or
+his log (`blocks/events.py`, op `added`, source chat/voice/robot/app; not fact, mood, summary,
+habit ticks, habits or a row that already repeats; not an add removed within `TAKEN_BACK_MIN`, 10)
+and the reads (`tasks.READ_TOOLS`) and `device_control` calls of his chat and call turns that
+worked (`trace_store.tools_between`, words opened on the server; none without the memory key).
+The fingerprint is the request's normalised words (`match_key`, numbers out; a tool's arguments
+without its time fields), never its meaning. A routine: `REPEATS` (3) different days in the last
+7 within `TIME_SPREAD_MIN` (120) of each other (the first time each day), else the same weekday in
+3 weeks within 35 days; the time is the median, five minutes rounded, a read a quarter hour early.
+It becomes a suggestion only when an existing tool can do it on its own (`routines.proposal`): a
+read → `task_create` (daily or weekly, with the `tasks` switch only); a device command → a
+repeating `schedule` with `device` and `value`; an add → a repeating reminder in his language
+(`routine_reminder_add`), never a write. One already done on its own (a running task with the same
+check, a repeating command or reminder of the same words) is passed over. Log line
+`[routines] user=… events=… tools=… found=… new=…`; a failure is a background trace row
+`routine_scan`.
+
+**The store** (`features/suggestions_store.py`, `sandy_suggestions`, scoped, unique on
+`(user_id, key)`): one row per routine; scanned again, its times are added; a dropped or accepted
+one is never made again, an expired one comes back as new only with new times.
+
+**Offering it** (`suggestions_store.ready/offer`, the one door; phase nine reads the same two).
+`may_offer`: the switch, «تنبيهات ساندي» (`notify_prefs.proactive`) on, outside his quiet hours,
+no Focus, and fewer than `SUGGESTIONS_A_DAY` (2) offered today on any channel. The cap is slot
+rows (`_id` `slot:<user>:<day>:<n>`, kind `slot`, in the same collection): the insert that
+succeeds holds one, so two workers never pass it. `ready`: new ones, and one refused once that
+repeated `REPEATS` times since and `OFFER_AGAIN_DAYS` (14) ago, most recently repeated first.
+`offer(row, channel)` takes a slot, marks it offered and returns a held question
+(`confirm.hold`, one step `suggestion_accept {id}`) carrying `asked`, the question in the code's
+own words (`lang` `routine_offer`/`routine_offer_add`), which `confirm.ask` says instead of the
+generic one. In the chat (`loop._with_suggestion`) at most one, after the reply that opens a
+conversation (a greeting, or the first message after `stm.SESSION_GAP`), only when that turn
+holds nothing, broke nothing and was not stopped; never on the call, never sent by push or voice
+on its own. **His answer**: yes runs `suggestion_accept` (never offered to the model): the ready
+call with its time set now (`tools_learning._timed`), through `tools.execute` with `confirmed`,
+once; a second yes does nothing. No → `tools.REFUSED` (`suggestion_refused`, called by
+`confirm.refused` before the let-go): a refusal; the second, or «never» («أبداً», «ولا مرة»,
+«never»), drops it for good. Not answered (another request, two unclear answers, or an hour) →
+`tools.LET_GO` (`suggestion_let_go` → `ignored`): no refusal, back to new; the third such lapse
+expires it. The app answers through `answer(id, yes|no|never)`. The chat turn's trace carries
+`suggestion: {id, did}` (offered, accepted, refused, dropped, expired).
+
 ### 2.5 Memory
 
 | Layer | Module | Store |
@@ -730,6 +809,11 @@ call: `sandy_stm` (`<thread>:<user>` plus a `user_id` field), `sandy_pending_sta
 (`user_id`). The infrastructure stores that key on something other than a tenant
 (users, nodes, voiceprints, push tokens, usage, photos' GridFS) are listed with a
 reason in `tests/test_tenant_scoping_guard.py`.
+
+One read across users that is no store (`CROSS_USER_READS` in the same test): the night's routine
+scan, `routines.accounts_to_scan`, which reads only ids (`sandy_event_seq`'s `_id`s and
+`sandy_traces`' users of the last day) and claims each night's scan with a conditional write on
+`sandy_users.routine_scanned`; everything after it runs in that account's tenant (§2.4d).
 
 ### 2.7 Actuation ownership
 
@@ -871,6 +955,13 @@ Who calls what:
   `POST /<id>/activate` (his button is his yes, `activated_by: screen`), `/pause`, `/resume`,
   `/rollback {version}` (a new version copied from it), `DELETE /<id>`, `PUT /settings {auto}`;
   the words are edited by talk only for now),
+  the Rules and Suggestions screens (`api/learning_api.py`, each behind its own switch, 404
+  without it, §2.4c/§2.4d): `/api/rules` get (`max` 20) / post (`{text}`, 201, the same words
+  200 with the one kept, 400 `empty`/`too_long`, 409 `full`; the screen is his own yes) /
+  `PATCH /<id>` (`text`, `status` active|paused) / `DELETE /<id>` 204, and `/api/suggestions`
+  (each with its question's words, `seen` count, and `today: {offered, max}`), `POST /<id>/accept`
+  (the chat's own `suggestion_accept`; takes nothing from the day's cap) and `/<id>/refuse`
+  (`{never?}` → `{status}`); another user's row is 404, every message his language's,
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
@@ -1782,6 +1873,16 @@ so folders are organisation only.
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
   `/api/notify/email`, through `ScheduledTasksStore`). A list's done half shows each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي اللي تمّ» clears it at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «Review» asks `/preview` for the question Sandy asks by talk and only «Save» on it sends the change with the check the preview brought; the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
 - `Features/Skills/` — the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete after a dialog, and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
+- `Features/Learning/` — phase five's two screens in Profile (`APIClient+Learning`,
+  `L10n+Learning`): **Rules** for an account with `rules` on (`RulesAccess`, `state.showsRules`):
+  each rule with its date and an on/off toggle (shown at once, put back when refused), a tap
+  opens the sheet with its words, «+» the same sheet for a new one (the screen is his own yes),
+  a swipe removes it after a system question; a refusal (`full`, `too_long`) is the server's own
+  words (`RulesStore`). **Suggestions** for an account with `routines` on (`SuggestionsAccess`,
+  `state.showsSuggestions`, also `sandy://suggestions` → `DeepLink.suggestions` → the
+  `NotifRoute.suggestions` sheet): a card per open one (new, offered, refused once) with its
+  question and «اعمليها» / «لأ» / «ولا مرة», today's count under them, then «انعملت» and «ما بدّي»
+  to read only (`SuggestionsStore`; a yes shows Sandy's own reply).
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.
 - `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
@@ -2001,6 +2102,11 @@ Written today, and what reads it:
   `sandy_users.skills_auto` (his permission for a draft to turn on after two clean trials) is
   set by `skill_store.set_auto` only, which refuses under `ctx.IN_TOOL`. A change sends
   `{"sync": "skills"}` (`schedule_sync`). Erased with the account and with a reset.
+- **Learning (phase five)** — `sandy_rules` (his rules: text, lang, status active | paused,
+  source, the rule it `replaced`; `features/rules_store.py`), scoped on `user_id`, erased with
+  the account and with a reset (§2.4c); `sandy_suggestions` (what she offers to do on her own, one
+  row per routine, and the day's offer slots; `features/suggestions_store.py`), scoped, unique on
+  `(user_id, key)`, TTL on `expire_at` for the open ones, erased with the account and a reset (§2.4d).
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
@@ -2065,6 +2171,11 @@ was done (tools called, rows left behind, a held yes), not the wording, and the 
 prints a pass rate, the seconds per message and what the run cost (tokens and dollars from
 the turn traces, `features/pricing.py`). A step may also check a tool's arguments (`args`:
 one call of that tool carries the values; a word of text is found inside the call's text).
+The run's account has the `tasks`, `browser`, `rules` and `routines` switches on (`FLAGS`). Phase
+five adds a setup rule (`{"rule": {text}}`) and routine (`{"routine": {tool, args, said, days, at,
+every}}`: old chat turns of his, sealed under a memory key the run makes when there is none, then
+`routines.scan`), and the checks `rule`/`no_rule`, `max_words`, `no_emoji`, `suggested` (the turn
+holds a `suggestion_accept` question) and `suggestion` (a row in that state).
 `--repeat N` runs every case N times and names those whose outcome differed; `--save` writes
 `scripts/eval_results/<when>.json`, the first saved becomes `baseline.json`, and every later
 saved run says what fell and rose against it; a saved run that passes becomes the baseline

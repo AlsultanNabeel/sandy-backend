@@ -109,6 +109,10 @@ class Trace:
         self.fees: List[Dict[str, Any]] = []
         # The skills opened in it (`note_skill`): {id, version, status, via, blocked, name}.
         self.skills: List[Dict[str, Any]] = []
+        # His rules that went into its prompt (`rules_store.rules_block`), by id.
+        self.rules: List[str] = []
+        # What became of a suggestion in it (`suggestions_store`): {id, did}.
+        self.suggestion: Optional[Dict[str, str]] = None
         # The live model's turn being counted (`note_live_usage`); one voice turn of ours can
         # span two of its turns, each billed on its own.
         self._live: Optional[Dict[str, Any]] = None
@@ -172,7 +176,8 @@ class Trace:
             "tokens_reasoning": sum(c.get("tokens_reasoning", 0) for c in calls),
             "cost_usd": round(cost, 8),
             "ms_total": round((time.perf_counter() - self._t0) * 1000),
-            "skills": [{**k, "name": _seal(k.get("name") or None)} for k in skills], "task_id": self.task_id, "error": error,
+            "skills": [{**k, "name": _seal(k.get("name") or None)} for k in skills], "rules": list(self.rules),
+            "suggestion": self.suggestion, "task_id": self.task_id, "error": error,
             "encrypted": ltm_crypto.encryption_ready(),
             "expire_at": self.at + timedelta(days=KEEP_DAYS),
         }
@@ -271,6 +276,19 @@ def note_skill(skill_id: str, version: int, status: str, via: str, *, blocked: i
     if trace is not None:
         trace.add_skill({"id": str(skill_id or ""), "version": int(version or 0), "status": str(status or ""),
                          "via": via, "blocked": int(blocked or 0), "name": str(name or "")})
+def note_rules(ids: List[str]) -> None:
+    """His rules that went into the current turn's prompt."""
+    trace = _current.get()
+    if trace is not None:
+        with trace._lock:
+            trace.rules = list(dict.fromkeys([*trace.rules, *(str(i) for i in ids)]))
+
+
+def note_suggestion(suggestion_id: str, did: str) -> None:
+    """What became of a suggestion in the current turn: offered, accepted, refused, dropped, expired."""
+    trace = _current.get()
+    if trace is not None:
+        trace.suggestion = {"id": str(suggestion_id), "did": str(did)}
 
 
 def note_fee(name: str, count: float = 1) -> None:
@@ -308,6 +326,31 @@ def background(user_id: str, what: str, task_id: Optional[str] = None,
         yield trace
     if keep or trace.model_calls or trace.error:
         trace.finish(routed_by=what, error=trace.error)
+
+
+def tools_between(user_id: str, since: datetime) -> List[Dict[str, Any]]:
+    """His own chat and call tools since ``since`` that worked, oldest first: {at, name, args,
+    request}, their words opened here (none without the memory key). What the night's routine
+    scan reads (`features/routines.py`); his account only."""
+    if get_db() is None or not user_id:
+        return []
+    out: List[Dict[str, Any]] = []
+    # بلا سقف: a routine is every time he asked in the window (since is at most five weeks back,
+    # his own rows, three fields); a cap would drop the oldest repeats and miss a weekly one.
+    rows = _collection(user_id).find({"at": {"$gte": since}, "source": {"$in": ["chat", "voice"]}},
+                                     {"at": 1, "tools": 1, "request": 1}).sort("at", 1)
+    for row in rows:
+        request = None
+        for t in row.get("tools") or []:
+            if not t.get("ok"):
+                continue
+            args = _open(t.get("args"), True)
+            if not isinstance(args, dict):
+                continue
+            if request is None:
+                request = _open(row.get("request"), False) or ""
+            out.append({"at": row["at"], "name": t.get("name"), "args": args, "request": request})
+    return out
 
 
 # ── the owner's reads, across users ──────────────────────────────────────────

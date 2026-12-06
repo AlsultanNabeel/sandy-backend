@@ -214,6 +214,8 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
         return None
     summary = pending.get("summary", "")
     used = [s.get("tool", "") for s in pending.get("steps") or []]
+    if said == "no":
+        confirm.refused(pending, message)
     if said in ("no", "drop"):
         confirm.let_go(pending)
     if said == "no":
@@ -328,8 +330,9 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     # or edited reply can take it all back.
     with blocks_base.journal() as effects, changes.recording(ctx.turn_id):
         try:
-            outcome = _settle(held, message, ctx, image_state, user_id, thread_id, history,
-                              complete, attachments, began)
+            outcome = _with_suggestion(_settle(held, message, ctx, image_state, user_id, thread_id,
+                                               history, complete, attachments, began),
+                                       ctx, message, history)
         except Exception:
             # Once something was written the turn has happened: it is answered, never raised,
             # or the app's resend of the same message would run its tools again.
@@ -468,6 +471,46 @@ def _settle(held, message, ctx, image_state, user_id, thread_id, history, comple
             confirm.let_go(held)
         waiting = again or confirm.following(held)
         outcome = _asked_first(waiting, "", outcome)
+    return outcome
+
+
+# A greeting opens a conversation, as a pause of `stm.SESSION_GAP` does.
+_GREETING = re.compile(r"^\W*(مرحبا|مرحبتين|هلا|اهلا|أهلا|صباح|مسا|السلام|hi\b|hello|hey\b|good (morning|afternoon|evening))",
+                       re.IGNORECASE)
+
+
+def _opens(message: str, history: List[Dict[str, Any]]) -> bool:
+    """Whether this message opens a conversation: a greeting, or the first after a pause."""
+    if _GREETING.search(message or ""):
+        return True
+    stamps = [str(m.get("timestamp") or "") for m in history or [] if m.get("timestamp")]
+    if not stamps:
+        return True
+    try:
+        last = datetime.fromisoformat(max(stamps))
+    except ValueError:
+        return False
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - last >= stm.SESSION_GAP
+
+
+def _with_suggestion(outcome: Dict[str, Any], ctx: TurnCtx, message: str,
+                     history: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """At most one suggestion (`suggestions_store`) after the reply that opens a conversation in
+    the chat, in the code's own words, when nothing else waits, nothing broke and it may be offered
+    now (the day's cap, quiet hours, Focus, «تنبيهات ساندي»). Never on the call."""
+    from app.features import suggestions_store
+    if ctx.source != "chat" or any(outcome.get(k) for k in ("pending", "error", "stopped", "quiet")):
+        return outcome
+    if not suggestions_store.offered_to(ctx.user_id) or not _opens(message, history) \
+            or not suggestions_store.may_offer(ctx.user_id):
+        return outcome
+    for row in suggestions_store.ready(1):
+        pending = suggestions_store.offer(row, "chat")
+        if pending:
+            return {**outcome, "text": _joined(outcome.get("text") or "", confirm.ask(pending)),
+                    "pending": pending}
     return outcome
 
 

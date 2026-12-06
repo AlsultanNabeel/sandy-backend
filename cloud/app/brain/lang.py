@@ -141,6 +141,15 @@ def day_and_time(dt) -> str:
     return f"{dt.day} {MONTHS[EN][dt.month - 1]}, {clock} {'AM' if dt.hour < 12 else 'PM'}"
 
 
+def clock(hour: int, minute: int) -> str:
+    """A time of day as people say it: «٨ الصبح», «٧:٤٥ المسا»; «8 AM», «7:45 PM»."""
+    shown = f"{hour % 12 or 12}" + (f":{minute:02d}" if minute else "")
+    if _current.get() == AR:
+        part = "الصبح" if hour < 12 else "الضهر" if hour < 15 else "المسا"
+        return f"{number(shown)} {part}"
+    return f"{shown} {'AM' if hour < 12 else 'PM'}"
+
+
 PHRASES = {
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.",
               "en": "Something went wrong, please try again."},
@@ -561,6 +570,67 @@ PHRASES = {
     "task_restarted": {"ar": "مهمة «{title}» كانت موقّفة أكتر من تسعين يوم، فبلّشت من جديد من هلّق: اللي صار قبل ما بقدر أقارنه.",
                        "en": "The task «{title}» was paused for more than ninety days, so it started afresh from now: I can't compare what happened before."},
     "task_missing": {"ar": "ما لقيت هالمهمة.", "en": "I couldn't find that task."},
+    # Phase five: his rules (`brain/tools_learning.py`, `features/rules_store.py`).
+    "rule_confirm": {"ar": "أحفظ قاعدة: «{rule}»", "en": "save a rule: «{rule}»"},
+    "rule_confirm_replace": {"ar": "أحفظ «{rule}» بدل «{old}»", "en": "save «{rule}» in place of «{old}»"},
+    "rule_confirm_edit": {"ar": "أغيّر القاعدة «{old}» لـ«{rule}»", "en": "change the rule «{old}» to «{rule}»"},
+    "rule_confirm_delete": {"ar": "أنسى القاعدة «{rule}»", "en": "forget the rule «{rule}»"},
+    "rule_saved": {"ar": "حفظتها: «{rule}». من هلّق بمشي عليها ✅", "en": "Saved: «{rule}». I'll go by it from now on ✅"},
+    "rule_exists": {"ar": "هاي القاعدة عندي من قبل: «{rule}»", "en": "I already keep that rule: «{rule}»"},
+    "rule_edited": {"ar": "صارت القاعدة: «{rule}» ✅", "en": "The rule is now: «{rule}» ✅"},
+    "rule_paused": {"ar": "وقّفت القاعدة «{rule}» ⏸", "en": "Paused the rule «{rule}» ⏸"},
+    "rule_resumed": {"ar": "رجّعت القاعدة «{rule}» ▶️", "en": "The rule «{rule}» is back ▶️"},
+    "rule_deleted": {"ar": "نسيت القاعدة «{rule}» ✅", "en": "Forgot the rule «{rule}» ✅"},
+    "rule_none": {"ar": "ما في قواعد محفوظة لسا.", "en": "I don't keep any rules yet."},
+    "rule_row": {"ar": "• {rule}", "en": "• {rule}"},
+    "rule_row_paused": {"ar": "• {rule} (موقّفة)", "en": "• {rule} (paused)"},
+    "rule_closest": {"ar": "ما لقيت هالقاعدة بالظبط؛ أقرب إشي «{rule}». قصدك هي؟",
+                     "en": "I couldn't find that rule exactly; the closest is «{rule}». Did you mean that?"},
+    "rule_full": {"ar": "عندي عشرين قاعدة محفوظة وهاد الحد. احذف وحدة من حسابي ← القواعد وبحفظ هاي.",
+                  "en": "I already keep 20 rules, the limit. Remove one under Profile › Rules and I'll save this one."},
+    "rule_too_long": {"ar": "القاعدة طويلة شوي. قلّي ياها بجملة أقصر؟",
+                      "en": "That rule is a bit long. Can you say it in one short sentence?"},
+    "rule_empty": {"ar": "القاعدة فاضية. شو بدك أحفظ؟", "en": "The rule is empty. What should I keep?"},
+    "rule_not_saved": {"ar": "ما قدرت أحفظ القاعدة هلّق. بجرّب كمان مرة؟",
+                       "en": "I couldn't save that rule just now. Shall I try again?"},
+    "rule_missing": {"ar": "ما لقيت هالقاعدة. بدك أقرألك القواعد اللي عندي؟",
+                     "en": "I couldn't find that rule. Want me to read you the ones I keep?"},
+    "rule_bad_status": {"ar": "القاعدة يا شغّالة يا موقّفة. اختار وحدة منهم.",
+                        "en": "A rule is either on or paused. Pick one of the two."},
+    # Phase five: what she offers to do on her own (`features/routines.py`, `suggestions_store`).
+    "routine_offer": {"ar": "لاحظت إنك {pattern} بتطلب «{said}». بدك {offer}؟",
+                      "en": "I've noticed you ask «{said}» {pattern}. Want me to {offer}?"},
+    "routine_offer_add": {"ar": "لاحظت إنك {pattern} بتضيف «{said}». بدك {offer}؟",
+                          "en": "I've noticed you add «{said}» {pattern}. Want me to {offer}?"},
+    "offer_task": {"ar": "أشيّك عليه لحالي {when} وأبلّغك إذا في جديد",
+                   "en": "check it myself {when} and tell you when there's something new"},
+    "offer_device": {"ar": "أعملها لحالي {when}", "en": "do it myself {when}"},
+    "offer_reminder": {"ar": "أذكّرك فيها {when}", "en": "remind you {when}"},
+    "pattern_daily": {"ar": "كل يوم حوالي {time}", "en": "every day around {time}"},
+    "pattern_weekly": {"ar": "كل {day} حوالي {time}", "en": "every {day} around {time}"},
+    "when_daily": {"ar": "كل يوم {time}", "en": "every day at {time}"},
+    "when_weekly": {"ar": "كل {day} {time}", "en": "every {day} at {time}"},
+    "routine_day_1": {"ar": "أحد", "en": "Sunday"},
+    "routine_day_2": {"ar": "اتنين", "en": "Monday"},
+    "routine_day_3": {"ar": "تلاتا", "en": "Tuesday"},
+    "routine_day_4": {"ar": "أربعا", "en": "Wednesday"},
+    "routine_day_5": {"ar": "خميس", "en": "Thursday"},
+    "routine_day_6": {"ar": "جمعة", "en": "Friday"},
+    "routine_day_7": {"ar": "سبت", "en": "Saturday"},
+    "routine_reminder_add": {"ar": "«{what}»؟ عادةً بتضيفها هالوقت", "en": "«{what}»? You usually add it around now"},
+    "routine_tool_web_search": {"ar": "تدوّر عن {args}", "en": "a search for {args}"},
+    "routine_tool_recall": {"ar": "شو عندك {args}", "en": "what you have {args}"},
+    "routine_tool_summarize": {"ar": "ملخص {args}", "en": "a summary {args}"},
+    "routine_tool_weather": {"ar": "الطقس {args}", "en": "the weather {args}"},
+    "routine_tool_device_state": {"ar": "حالة الأجهزة {args}", "en": "the devices' state {args}"},
+    "routine_tool_page_read": {"ar": "الصفحة {args}", "en": "the page {args}"},
+    "routine_tool_device_control": {"ar": "{args}", "en": "{args}"},
+    "suggestion_summary": {"ar": "{offer}", "en": "have me {offer}"},
+    "suggestion_done": {"ar": "هاي معمولة من قبل ✅", "en": "That's already set up ✅"},
+    "suggestion_gone": {"ar": "هالاقتراح ما عاد موجود، يمكن انعمل أو انشال.",
+                        "en": "That suggestion isn't there anymore; it may have been done or removed."},
+    "suggestion_failed": {"ar": "ما قدرت أجهّزها لحالي هلّق. بتقدر تطلبها مني عادي، أو بجرّب بكرا؟",
+                          "en": "I couldn't set it up on my own just now. You can ask me for it as usual, or I'll try tomorrow?"},
     "mail_bad_address": {"ar": "هالإيميل مش مزبوط، تأكّد منه.", "en": "That email doesn't look right; check it."},
     "mail_too_soon": {"ar": "لسا باعتة رابط قبل شوي. استنى خمس دقايق وجرّب.",
                       "en": "A link just went out. Wait five minutes and try again."},

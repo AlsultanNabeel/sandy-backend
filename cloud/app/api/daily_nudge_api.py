@@ -106,8 +106,9 @@ def _generate_agenda(uid: str, summary: Dict[str, Any]) -> str:
     heavy = summary["overdue"] > 0 or (summary["tasks"] + summary["overdue"]) >= 4
     late = bool(summary.get("late"))
     try:
+        from app.features.rules_store import rules_block
         system = (build_effective_persona(uid) + _AGENDA_INSTRUCTION + " " + lang.say("nudge_write_in")
-                  + "\n" + address_instruction())
+                  + "\n" + address_instruction() + "\n" + rules_block(uid))
         user = load_line + (" أبرز العناوين: " + "؛ ".join(titles) if titles else "")
         if late:
             user += (

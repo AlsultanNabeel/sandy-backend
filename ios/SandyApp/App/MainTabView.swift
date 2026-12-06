@@ -176,6 +176,8 @@ struct MainTabView: View {
         case .scheduledTasks:
             // Only an account the server shows the Tasks screen to.
             if state.showsTasks { notifs.pendingRoute = .scheduledTasks }
+        case .suggestions:
+            if state.showsSuggestions { notifs.pendingRoute = .suggestions }
         case .browserLogin(let page):
             if state.showsBrowser { browserSheet = .login(page) }
         case .browserLive(let job):
@@ -194,6 +196,7 @@ struct MainTabView: View {
         case .insights:   LogView()
         case .dailyNudge: EmptyView()
         case .scheduledTasks: ScheduledTasksView()
+        case .suggestions: SuggestionsView()
         }
     }
 }
