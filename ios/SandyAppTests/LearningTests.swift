@@ -88,6 +88,48 @@ final class LearningTests: XCTestCase {
         XCTAssertTrue(paths().contains("POST /api/suggestions/s1/refuse"))
     }
 
+    /// His weekly summary: read with the suggestions, set and turned off from the screen; a
+    /// refusal keeps what he had and says the server's words.
+    func testTheWeeklySummaryIsReadSetAndTurnedOff() async throws {
+        let api = TestClient.make()
+        let store = SuggestionsStore()
+        StubNetwork.install(json: """
+        {"suggestions": [], "today": {"offered": 0, "max": 2},
+         "weekly": {"on": true, "weekday": 6, "at": "18:00"}}
+        """)
+        await store.load(api: api)
+        XCTAssertEqual(store.weekly, WeeklySummary(on: true, weekday: 6, at: "18:00"))
+        StubNetwork.install(json: #"{"weekly": {"on": true, "weekday": 1, "at": "09:30"}}"#)
+        await store.setWeekly(WeeklySummary(on: true, weekday: 1, at: "09:30"), api: api)
+        XCTAssertEqual(store.weekly, WeeklySummary(on: true, weekday: 1, at: "09:30"))
+        let sent = try XCTUnwrap(StubNetwork.requests.last)
+        XCTAssertEqual("\(sent.httpMethod ?? "") \(sent.url?.path ?? "")", "PUT /api/suggestions/weekly")
+        let body = try JSONSerialization.jsonObject(with: StubNetwork.body(of: sent)) as? [String: Any]
+        XCTAssertEqual(body?["weekday"] as? Int, 1)
+        XCTAssertEqual(body?["at"] as? String, "09:30")
+        XCTAssertEqual(body?["on"] as? Bool, true)
+        StubNetwork.install(status: 400, json: #"{"error": "bad_time", "message": "Pick a time"}"#)
+        await store.setWeekly(WeeklySummary(on: true, weekday: 1, at: "x"), api: api)
+        XCTAssertEqual(store.weekly.at, "09:30")
+        XCTAssertEqual(store.notice, "Pick a time")
+        StubNetwork.install(json: #"{"weekly": {"on": false, "weekday": null, "at": null}}"#)
+        await store.setWeekly(WeeklySummary(on: false, weekday: nil, at: nil), api: api)
+        XCTAssertFalse(store.weekly.on)
+    }
+
+    /// A server without the weekly summary reads as off.
+    func testAPageWithoutTheWeeklySummaryReadsAsOff() async {
+        let store = SuggestionsStore()
+        StubNetwork.install(json: #"{"suggestions": [], "today": {"offered": 0, "max": 2}}"#)
+        await store.load(api: TestClient.make())
+        XCTAssertFalse(store.weekly.on)
+    }
+
+    /// The weekly summary's push opens the Suggestions screen, where its suggestions wait.
+    func testTheWeeklySummarysPushOpensTheSuggestions() {
+        XCTAssertEqual(NotificationManager.route(kind: "weekly_summary", identifier: "x"), .suggestions)
+    }
+
     /// `sandy://suggestions` opens the Suggestions screen.
     func testTheLinkOpensTheSuggestionsScreen() {
         let router = DeepLinkRouter.shared

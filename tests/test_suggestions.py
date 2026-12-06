@@ -207,6 +207,20 @@ def test_none_offered_with_sandys_nudges_off(db):
     assert _turn("مرحبا")["pending_state"] is None
 
 
+def test_none_in_the_chat_on_his_weekly_summarys_day(db):
+    """The summary carries them that day (`features/weekly_summary.py`)."""
+    from app.features import weekly_summary
+    from app.utils.time import USER_TZ
+    _make()
+    today = weekly_summary.weekday_of(datetime.now(USER_TZ))
+    with active_user_profile_context(A):
+        weekly_summary.set_to(today, "23:59")
+    assert _turn("مرحبا")["pending_state"] is None
+    with active_user_profile_context(A):
+        weekly_summary.set_to(today % 7 + 1, "23:59")
+    assert _turn("مرحبا")["pending_state"]["steps"][0]["tool"] == "suggestion_accept"
+
+
 def test_one_suggestion_a_turn_only_when_nothing_else_waits(db):
     from brain_fakes import call, tools_reply
 

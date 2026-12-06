@@ -279,6 +279,16 @@ def register_tasks_api(app):
                     f'<meta http-equiv="refresh" content="0;url={html.escape(target, quote=True)}">')
             return _page(lang.say("mail_open_page"), 200, link)
 
+    @app.route("/api/notify/suggestions/open", methods=["GET"])
+    def api_notify_suggestions_open():
+        """The weekly email's link to a suggestion: a page that opens the app's Suggestions screen,
+        where it is answered. It names no account and answers nothing."""
+        target = "sandy://suggestions"
+        with lang.using(lang.EN if request.args.get("lang") == lang.EN else lang.AR):
+            link = (f'<p><a href="{target}">{html.escape(lang.say("weekly_offer_open"))}</a></p>'
+                    f'<meta http-equiv="refresh" content="0;url={target}">')
+            return _page(lang.say("weekly_open_page"), 200, link)
+
     @app.route("/api/notify/task/stop", methods=["GET"])
     def api_notify_task_stop_page():
         """Opening it pauses nothing (a mail scanner opens links): a button."""

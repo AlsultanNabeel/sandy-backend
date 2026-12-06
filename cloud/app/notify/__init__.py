@@ -107,6 +107,15 @@ def unseen(limit: int = 20) -> List[Dict[str, Any]]:
             for r in rows]
 
 
+def between(start: datetime, end: datetime, limit: int = 20) -> List[Dict[str, Any]]:
+    """What his tasks found in [start, end), newest first, opened (the weekly summary reads it)."""
+    coll = _base.coll(RESULTS)
+    if coll is None:
+        return []
+    rows = coll.find({"at": {"$gte": start, "$lt": end}}).sort("at", -1).limit(limit)
+    return [opened(_base.out(r)) for r in rows]
+
+
 def mark_seen(ids: List[str]) -> None:
     coll = _base.coll(RESULTS)
     if coll is not None and ids:

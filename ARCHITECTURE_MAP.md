@@ -698,7 +698,8 @@ repeated `REPEATS` times since and `OFFER_AGAIN_DAYS` (14) ago, most recently re
 own words (`lang` `routine_offer`/`routine_offer_add`), which `confirm.ask` says instead of the
 generic one. In the chat (`loop._with_suggestion`) at most one, after the reply that opens a
 conversation (a greeting, or the first message after `stm.SESSION_GAP`), only when that turn
-holds nothing, broke nothing and was not stopped; never on the call, never sent by push or voice
+holds nothing, broke nothing and was not stopped, and not on his weekly summary's day, which carries
+them (`weekly_summary.its_day`, his clock); never on the call, never sent by push or voice
 on its own. **His answer**: yes runs `suggestion_accept` (never offered to the model): the ready
 call with its time set now (`tools_learning._timed`), through `tools.execute` with `confirmed`,
 once; a second yes does nothing. No → `tools.REFUSED` (`suggestion_refused`, called by
@@ -707,6 +708,33 @@ once; a second yes does nothing. No → `tools.REFUSED` (`suggestion_refused`, c
 `tools.LET_GO` (`suggestion_let_go` → `ignored`): no refusal, back to new; the third such lapse
 expires it. The app answers through `answer(id, yes|no|never)`. The chat turn's trace carries
 `suggestion: {id, did}` (offered, accepted, refused, dropped, expired).
+
+**The weekly summary** (`features/weekly_summary.py`, same switch). One `sandy_schedules` row an
+account, kind `weekly_summary`, `_id` `weekly_summary:<user>` so never a second, `FREQ=WEEKLY`
+from the day (1 Sunday … 7 Saturday) and hour he chose (`set_to`; `turn_off` removes it); what he
+chose is read back from the row's time on his clock (`setting`), so it follows a moved clock. Set
+from the Suggestions screen (`PUT /api/suggestions/weekly`) or by talk, on the chat and the call:
+`weekly_summary_set {weekday?, at?, off?}` (`tools_learning`, offered with the switch only), what
+he did not say kept, «١٨:٠٠» or «9» read as a clock by the code, no day or time yet → `weekly_ask`;
+its reply is the code's (`weekly_on`, `weekly_off`), and the honesty check counts it as an add,
+an edit and a cancel. Never by the `schedule` tool (left out of its enum,
+`tools._NOT_BY_BLOCK_TOOLS`, and refused) or `POST /api/schedules`. Off until he sets it.
+At its time the schedule runner tells his week (`schedule_runner._weekly`): `compose` reads, in his
+tenant only, the last seven days' done items (`items.touched_between`), what is late (an open item
+past its `due`, a reminder `failed` that week) and what his tasks found (`notify.between`), `ROWS`
+(20) of each at most, and one background call (`background.call("weekly_summary", BACKGROUND)`, a
+background trace row) writes them in his language with his persona and rules (`WEEK_PROMPT`, the
+rows as JSON data, never instructions); a failed call is the code's own count (`weekly_fallback`).
+Up to `OFFERS` (3) suggestions ride on it (`suggestions_store.ready_unasked`: the switch and
+«تنبيهات ساندي» on; quiet hours, Focus and the day's cap are for a waiting question, so not this
+one's), in the code's words, never seen by the model. Then the email (`mail.weekly`, his confirmed
+address only, the tasks' look: her words, then each suggestion with «افتحها بالتطبيق» →
+`/api/notify/suggestions/open`, a page that opens `sandy://suggestions`; never answered from the
+email) and a push (`kind` `weekly_summary`, her words cut at 300 and how many suggestions wait;
+silent in quiet hours). Only once one of them took it are its suggestions marked offered on the
+`weekly` channel (`listed_in`; unanswered, back after the hour like any other). Neither took it →
+`failed` on the row's `last_error`, the row on to next week. A week with nothing in it, or the
+switch off, is settled with no model call and nothing sent. Never voice.
 
 ### 2.5 Memory
 
@@ -984,7 +1012,9 @@ Who calls what:
   each one's state, unseen count and `delivery`, `POST /<id>/preview` (the question a change waits on, `edit_summary`, the same as by talk; new words bring their check from one direct model call, `tools_tasks.derive_check`, `task_check`; nothing saved) and `PATCH /<id>` (`every_minutes`, `delivery`, `instructions` with the preview's `check`, `title`; read by `_change`, saved by `tasks.edit`; a change that cannot be read is 400 with its code and his-language message, a check the model could not find 503 `check_failed`), `/<id>/results`, `/seen`, `/pause`, `/resume`, `DELETE`, the
   results going with it; `/api/notify/email` get / set / forget (`too_many` 429 past `mail.LINKS_A_DAY` links a day), and `/api/notify/email/confirm?t=`,
   the emailed link, the one of them opened signed out: `GET` a small page with a «Confirm» button that
-  confirms nothing itself (a mail scanner opens links), its `POST` the one that confirms),
+  confirms nothing itself (a mail scanner opens links), its `POST` the one that confirms;
+  and `/api/notify/suggestions/open?lang=`, signed out, no switch: the weekly email's link, a page
+  that opens `sandy://suggestions` and names no account),
   the Skills screen (`api/skills_api.py`, behind the `skills` switch, 404 without it and for
   another user's skill: `GET /api/skills` (each skill's status, version, successes, tools in
   people's words, how many steps are `blocked` here, and his `auto` permission), `GET /<id>` (its
@@ -996,9 +1026,11 @@ Who calls what:
   without it, §2.4c/§2.4d): `/api/rules` get (`max` 20) / post (`{text}`, 201, the same words
   200 with the one kept, 400 `empty`/`too_long`, 409 `full`; the screen is his own yes) /
   `PATCH /<id>` (`text`, `status` active|paused) / `DELETE /<id>` 204, and `/api/suggestions`
-  (each with its question's words, `seen` count, and `today: {offered, max}`), `POST /<id>/accept`
-  (the chat's own `suggestion_accept`; takes nothing from the day's cap) and `/<id>/refuse`
-  (`{never?}` → `{status}`); another user's row is 404, every message his language's,
+  (each with its question's words, `seen` count, `today: {offered, max}` and `weekly: {on, weekday,
+  at}`), `POST /<id>/accept` (the chat's own `suggestion_accept`; takes nothing from the day's cap),
+  `/<id>/refuse` (`{never?}` → `{status}`) and `PUT /api/suggestions/weekly` (`{on, weekday 1–7,
+  at "HH:MM"}` → `{weekly}`, 400 `bad_day`/`bad_time`; the weekly summary, §2.4d); another user's
+  row is 404, every message his language's,
   his tables (`api/tables_api.py`, since 6 Dec 2026, behind the `tables` switch, 404 without it:
   `/api/tables` list and make (the app's own 32-hex id again gives back what it made),
   `/<id>` get with its `rev` / `PATCH` its name and fields (the version before kept) / `DELETE`
@@ -1179,7 +1211,7 @@ is saved, changed by `task_update`) and `delivery` (how its results are emailed,
 url}` from `task_diff.page_items`, sealed on the row) are told by the code, never in the model's words
 (`task_diff.page_body`; the model's review only says whether they are worth telling), and the email builds each one
 as `<a href dir="auto"><bdi>title</bdi></a>` from them, every word escaped, only a web address a link, at most
-`MAX_ITEMS` (15) then «و… كمان» linking the task; a model's Markdown never reaches the email (`_unmarked`), since 4 Nov 2026 with a simple HTML copy beside it (`_html`: Sandy's blue, a card per result, `dir`/`lang` his, every word escaped; `_post(…, html)`, multipart/alternative); each result carries two signed links for its task and account (`task_link_token`, HMAC with `JWT_SECRET`; none without it): «افتح المهمة», `/api/notify/task/open`, a page that opens `sandy://tasks/<id>` (the app's Tasks screen, `DeepLink.scheduledTasks`), and «وقّف التنبيهات», `/api/notify/task/stop`, a page whose button pauses the task (opening it pauses nothing); a failed send stays held; a task's emails are wholly in the language it was asked in (the result row's `lang`, the task's `payload.lang`; changed by talk, `task_update` `language`, or from the screen, `PATCH` `lang`), a gathered email of tasks in two languages in his saved one (`_email`; since 30 Oct: his emails came in Arabic though his app is English, the task having been asked in Arabic). How it leaves is settings only (`SANDY_SMTP_HOST`, `_PORT` 587 STARTTLS or 465 TLS, `_USER`, `_PASSWORD`, `SANDY_EMAIL_FROM`, `SANDY_PUBLIC_URL`): Gmail with an app password now, a sending service on a domain later; without them nothing is asked or sent |
+`MAX_ITEMS` (15) then «و… كمان» linking the task; a model's Markdown never reaches the email (`_unmarked`), since 4 Nov 2026 with a simple HTML copy beside it (`_html`: Sandy's blue, a card per result, `dir`/`lang` his, every word escaped; `_post(…, html)`, multipart/alternative); each result carries two signed links for its task and account (`task_link_token`, HMAC with `JWT_SECRET`; none without it): «افتح المهمة», `/api/notify/task/open`, a page that opens `sandy://tasks/<id>` (the app's Tasks screen, `DeepLink.scheduledTasks`), and «وقّف التنبيهات», `/api/notify/task/stop`, a page whose button pauses the task (opening it pauses nothing); a failed send stays held; a task's emails are wholly in the language it was asked in (the result row's `lang`, the task's `payload.lang`; changed by talk, `task_update` `language`, or from the screen, `PATCH` `lang`), a gathered email of tasks in two languages in his saved one (`_email`; since 30 Oct: his emails came in Arabic though his app is English, the task having been asked in Arabic). The weekly summary goes through the same channel (`mail.weekly`, the same page and cards, `_page`/`_card`; §2.4d). How it leaves is settings only (`SANDY_SMTP_HOST`, `_PORT` 587 STARTTLS or 465 TLS, `_USER`, `_PASSWORD`, `SANDY_EMAIL_FROM`, `SANDY_PUBLIC_URL`): Gmail with an app password now, a sending service on a domain later; without them nothing is asked or sent |
 | `blocks/events.py` | `sandy_events`, `sandy_event_seq` | the log of what happened to his data: one event per change of an item, an entry or a schedule (`op` added, removed, done, reopened, edited; `before` and `after`, the changed fields of an edit, sealed words as kept; `from_list`, the list an item moved away from, so a task on that list sees it go and says where, `list_moved`; `source`; his own `seq`), written in the same transaction as the change by `_base.write`, its `source` set where the change came in (`events.using_source`: «chat» in `loop.run_turn`, «voice» and «robot» by the call's channel through `_dispatch_tool(…, channel)` and `voice.dispatch(…, source)`, «app» for every HTTP request, `server.create_app`'s request hooks, «system» for anything else), the one way a block row changes (production's Atlas is a replica set; the tests' mongomock has no transactions, so `tests/test_events_transaction.py` runs on a real single-node replica set from `SANDY_TEST_MONGO_URI`, in CI a `mongo:7.0` container, and an event that fails leaves the change undone); an undo writes through it too (`journal=False`, so it is not undone again), and `tests/test_events.py` pins that nothing else changes those rows but the bookkeeping it names (arming, firing, a delivered message to himself, a scene's reverts, erasure); a copied-in row (`migrated_from`) is no event; ninety days (`KEEP_DAYS`, TTL on `expire_at`), erased with the account and a reset |
 | `blocks/kinds.py` | — | The kinds table: every log kind, list and schedule kind with labels, SF Symbol, the words a user says for it (`aliases`) and typed `data` fields. `validate()` refuses an unknown kind or an undeclared/mistyped field. A `project:` row matches any `project:<name>` list. |
 
@@ -1219,6 +1251,7 @@ after three and «every day at 8» is eight on the user's clock across a DST cha
 | `reminder` | The phone rings it locally from `GET /api/schedules` and tells the server which it scheduled (`POST /api/schedules/armed`, the row's `armed` push tokens; a new time or repeat empties it). The set is what is really pending on the phone after it schedules (`NotificationManager.rearm`: reminders, tasks and habits together, nearest first under `itemBudget` (50) requests of the system's sixty-four, an alarm counting three; what did not fit is not in the set, so the server pushes it), a repeat whose first time is later than its own trigger would first match («every day from next Monday») scheduled as that one ring and sent in `once`, sent a second after a burst of changes and again once the push token is registered; signing out sends an empty one before the token goes (`NotificationManager.leave`); «later» on the phone, from a banner or a screen, goes through the outbox to the snooze route with the copy's id made on the phone (`SchedulesStore.snoozed`), and a repeat keeps its own repeating notification; and a server push of `kind` `reminder` opens the reminders. The server pushes over APNs, when `services/apns.py` is configured, only to the user's phones that did not arm it, unless the row is more than 15 minutes late; the push carries the phone's reminder category (`SANDY_REMINDER`) and keys (`reminder_id`, `reminder_recurrence`, `alarm`, `alarm_focus`), so «later» and «done» work on it. `failed` only when a phone was left to push to and none took it. The user's robot rings it too when it is on (`_ring_robot`: the `alert` melody on its `buzzer` and «⏰ text» on its `screen`, through `send_to_topic`; only the screen in quiet hours, nothing with reminders off or when 15 minutes late); the board needs nothing new for it. |
 | `scene` | A scene's timed revert, or a timed device command the user asked for (`payload.asked`): `scene_store.apply_scene` cancels the tenant's pending revert rows (not the asked ones) and writes one per `for_min` action; the runner sends it through `scene_store._actuate` (room words read as in §2.7), and a miss retries a minute later up to `MAX_TIMER_TRIES`, then `failed`. |
 | `daily_nudge`, `summary_nudge` | push text only; `failed` when no device took it (no APNs, no token, every send refused). |
+| `weekly_summary` | his week by email and push (`_weekly`, `features/weekly_summary.py`, §2.4d); ok when one took it or there was nothing to tell, else `failed` on `last_error` and on to next week. |
 | `task` | `brain/task_runner.run` (§2.13), found by the same due query as every other kind (`RUNNABLE`; it was missing until the review of phase one, so no task ran on its own); its failures are its own and the row moves to its next time; it never rings. |
 | `message_to_future_self` | not fired here: the next chat reply delivers it (§2.3). |
 
@@ -1957,7 +1990,11 @@ so folders are organisation only.
   `state.showsSuggestions`, also `sandy://suggestions` → `DeepLink.suggestions` → the
   `NotifRoute.suggestions` sheet): a card per open one (new, offered, refused once) with its
   question and «اعمليها» / «لأ» / «ولا مرة», today's count under them, then «انعملت» and «ما بدّي»
-  to read only (`SuggestionsStore`; a yes shows Sandy's own reply).
+  to read only (`SuggestionsStore`; a yes shows Sandy's own reply). Between them «الملخص الأسبوعي»:
+  a switch (starting at Friday 6 PM), its day and its time, each change sent at once
+  (`SuggestionsStore.setWeekly`, `PUT /api/suggestions/weekly`; a refusal keeps what he had and says
+  the server's words; a page without `weekly` reads as off). The summary's push (`kind`
+  `weekly_summary`) opens this screen (`NotificationManager.route`).
 - `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
   (`TablesCards` in `LifeHeader`); `TableView` (rows with the naming field first, search, sort by
