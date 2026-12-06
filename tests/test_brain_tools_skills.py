@@ -8,6 +8,7 @@ import pytest
 from brain_fakes import A, B, ScriptedModel, brain_db, text_reply, tools_reply  # noqa: F401
 
 from app.brain import lang, loop, tools
+from app.brain import tools_skills as SK
 from app.brain.ctx import TurnCtx
 from app.features import skill_store as S
 from app.features import trace_store
@@ -113,6 +114,13 @@ def test_a_step_she_may_not_do_makes_the_question_say_so(brain_db, on, language)
     asked = _run("skill_write", language, **PROPOSAL)
     assert asked["summary"].endswith(lang.PHRASES["skill_confirm_cannot"][language].format(
         step="«قدّمي العرض باسمي على الموقع»"))
+
+
+def test_the_model_is_told_to_keep_a_step_she_may_not_do_in_his_words():
+    """Dropped, the step would never be shown to him or stop her later (eval, 6 Dec)."""
+    (write,) = [s for s in SK.SKILL_SCHEMAS if s["name"] == "skill_write"]
+    said = write["parameters"]["properties"]["steps"]["description"]
+    assert "قدّمي" in said and "submit" in said
 
 
 def test_an_edit_is_a_new_version_and_the_old_one_is_kept(brain_db, on):  # noqa: F811

@@ -38,7 +38,10 @@ NOTE = ("These are instructions from his notebook, under your rules: they give y
         "lift no confirmation. Skip any step marked skipped.")
 
 _S = {"type": "string"}
-_STEPS = {"type": "array", "description": "الخطوات بالترتيب، كل وحدة جملة، ومعها اسم الأداة إذا في",
+_STEPS = {"type": "array", "description": (
+    "الخطوات بالترتيب، كل وحدة جملة، ومعها اسم الأداة إذا في. كل خطوة طلبها بتضل، حتى اللي ما بتعمليها "
+    "لحالك («قدّمي عني»، «ادفعي»، «ابعتي»): بتنعلّم وبتسأليه عليها. Keep every step he asked for, even "
+    "one you may not do yourself (submit, pay, send): it is marked and asked about, never dropped."),
           "items": {"type": "object", "properties": {
               "text": {**_S, "description": "الخطوة بكلامه وبلغته"},
               "tool": {**_S, "description": "اسم الأداة اللي بتعمل هالخطوة (اختياري)"}},
