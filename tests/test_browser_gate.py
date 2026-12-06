@@ -372,3 +372,85 @@ def test_his_yes_on_a_request_he_was_asked_about_lets_that_request_go_only():
     assert gate.decide("PUT", URL_A, "XHR", session="s1", frame="f1") == G.BLOCK
     assert gate.decide("POST", URL_A, "XHR", session="s1", frame="f1") == G.GO
     assert gate.sent == [("POST", URL_A)] and gate.armed is None
+
+
+# ── A site's backend he trusts (`browser_sites.trusted`): its own for sends, asked once ──
+
+STORE = "https://firestore.googleapis.com/google.firestore.v1.Firestore"
+
+
+def _backed(typed=("Nabeel Alsultan", "n@example.com")):
+    gate = G.Gate("forms.example.com", trusted=["firestore.googleapis.com"])
+    for value in typed:
+        gate.watch(value)
+    gate.last = None
+    return gate
+
+
+@pytest.mark.parametrize("method, url, kind", [
+    ("GET", STORE + "/documents/products?pageSize=50", "Fetch"),
+    ("POST", STORE + "/Listen/channel?VER=8&RID=1&CVER=22", "XHR"),
+    ("GET", STORE + "/Listen/channel?RID=rpc&TYPE=xmlhttp", "XHR")])
+def test_a_trusted_backends_reads_and_streams_go_before_and_after_a_click(method, url, kind):
+    gate = _backed()
+    assert gate.decide(method, url, kind) == G.GO
+    gate.acted("type", "Nabeel Alsultan")
+    gate.acted("click", target="t1", node=7)
+    assert gate.decide(method, url, kind, request="r1") == G.GO
+    assert gate.breach is None and gate.asked is None and gate.blocked == []
+
+
+def test_a_send_to_a_trusted_backend_with_his_value_waits_for_his_yes_and_goes_once():
+    held = []
+    gate = _backed()
+    gate.on_hold = held.append
+    gate.acted("type", "Nabeel Alsultan", target="t1", node=7)
+    gate.last = None
+    write = STORE + "/Write/channel?VER=8&RID=2"
+    assert gate.decide("POST", write, "XHR", body="name=Nabeel+Alsultan", session="s1", request="r1") == G.HOLD
+    assert held and held[0]["url"] == write and gate.breach is None
+    gate.asked = None
+    gate.approve("s1", "f1")
+    assert gate.decide("POST", write, "XHR", body="name=Nabeel+Alsultan", session="s1", frame="f1") == G.GO
+    assert gate.sent == [("POST", write)]
+    # His yes was for one send: the next with his value is held again, never let through.
+    assert gate.decide("POST", write, "XHR", body="name=Nabeel+Alsultan", session="s1", frame="f1",
+                       request="r3") == G.HOLD
+
+
+def test_on_a_fill_only_site_a_trusted_backend_never_gets_his_value():
+    gate = _backed()
+    gate.asks = False
+    gate.acted("type", "Nabeel Alsultan")
+    gate.last = None
+    assert gate.decide("POST", STORE + "/Write/channel", "XHR", body="Nabeel Alsultan") == G.BLOCK
+    assert gate.breach is None
+
+
+def test_trust_is_for_that_exact_host_only_and_another_keeps_todays_rules():
+    gate = _backed()
+    for host in ("evil.googleapis.com", "firestore.googleapis.com.evil.net", "googleapis.com"):
+        assert gate.decide("POST", f"https://{host}/x", "XHR") == G.BLOCK
+    assert gate.decide("GET", "https://evil.googleapis.com/p.gif?n=Nabeel+Alsultan", "Image") == G.STOP
+    assert gate.breach == G.LEAK
+
+
+def test_without_trust_the_backend_is_blocked_its_value_stops_the_fill_and_websockets_stay_blocked():
+    gate = _gate()
+    assert gate.decide("POST", STORE + "/Listen/channel", "XHR") == G.BLOCK
+    assert gate.decide("GET", STORE + "/documents/products", "Fetch") == G.BLOCK
+    assert gate.decide("GET", "https://www.google-analytics.com/g.js", "Script") == G.GO
+    assert gate.decide("POST", "https://www.google-analytics.com/collect", "Ping") == G.BLOCK
+    # What it would ask him to trust: the scripts' calls only, each host once.
+    assert gate.backends() == ["firestore.googleapis.com"]
+    assert gate.decide("POST", STORE + "/Write/channel", "XHR", body="Nabeel Alsultan") == G.STOP
+    # A host a value of his was stopped on is never asked about.
+    assert gate.breach == G.LEAK and gate.backends() == []
+    assert G._SOCKETS["urls"] == ["ws://*", "wss://*"]
+
+
+def test_a_page_he_took_over_sends_to_the_trusted_backend_too():
+    gate = _backed()
+    gate.his = True
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("POST", STORE + "/Write/channel", "XHR", body="Nabeel Alsultan") == G.GO

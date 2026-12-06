@@ -8,6 +8,7 @@
                                                   listed yet is added (his alone: `browser_sites.Hand`)
   POST   /api/browser/sites/<site>/session        {cookies, storage}: his sign-in, sealed: {site}
   DELETE /api/browser/sites/<site>/session        «طلّعها»: the sign-in forgotten: {site}
+  DELETE /api/browser/sites/<site>/trusted/<host> a host he let the site talk to, taken back: {site}
   GET    /api/browser/jobs                        {jobs: [{id, site, status, thread, created_at}]}: his open fills
   GET    /api/browser/jobs/<id>                   {id, site, status, open, thread, ask}: the question it waits on
   GET    /api/browser/jobs/<id>/live              {url}: «متصفح ساندي», to watch only
@@ -108,6 +109,13 @@ def register_browser_api(app) -> None:
     @_switched
     def browser_site_sign_out(site, claims):
         if not browser_sites.sign_out(site):
+            return jsonify({"error": "unavailable", "message": lang.say("stop_failed")}), 503
+        return jsonify({"site": browser_sites.shown(site)})
+
+    @app.route("/api/browser/sites/<site>/trusted/<host>", methods=["DELETE"])
+    @_switched
+    def browser_site_distrust(site, host, claims):
+        if not browser_sites.distrust(site, host):
             return jsonify({"error": "unavailable", "message": lang.say("stop_failed")}), 503
         return jsonify({"site": browser_sites.shown(site)})
 

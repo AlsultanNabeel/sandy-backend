@@ -346,8 +346,6 @@ def fill_status(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 def page_fill(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """A form filled on his behalf, sent only on his yes (`features/browser_job`)."""
-    from app.features import browser_job, browser_sites, web_page
-    from app.integrations.steel_client import SteelError
 
     if not offered(ctx.user_id):
         return refused("the browser is not on for this account")
@@ -355,23 +353,30 @@ def page_fill(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return _no(lang.say("browser_stopped"))
     if ctx.confirmed and ctx.held_ids:
         return _with_source(ctx, _send(ctx, ctx.held_ids[0]))
+    return _with_source(ctx, _outcome(ctx, _begin(ctx, args)))
+
+
+def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
+    """A fill of ``args`` begun, as it is after `WAIT_S`; a refusal's own answer (``refused``)."""
+    from app.features import browser_job, browser_sites, web_page
+    from app.integrations.steel_client import SteelError
     try:
         url = web_page.check_url(str(args.get("url") or ""), session=True)
     except web_page.PageError as exc:
-        return _no(lang.say(f"page_{exc.code}", **({"site": exc.site} if exc.code in _NAMES_SITE else {})))
+        return {"refused": _no(lang.say(f"page_{exc.code}", **({"site": exc.site} if exc.code in _NAMES_SITE else {})))}
     site = web_page.site_of(url)
     level = browser_sites.level(site)
     if level == browser_sites.READ:
-        return _level_refused(ctx, "fill_level_read", site)
+        return {"refused": _level_refused(ctx, "fill_level_read", site)}
     try:
         job = browser_job.start({**args, "url": url}, user_id=ctx.user_id, thread_id=ctx.thread_id,
                                 language=lang.current(), said=_his_words(ctx), name=_his_name(ctx.user_id))
     except browser_job.Busy as exc:
         said = {"daily_cap": "page_daily_cap", "unproven": "fill_failed"}.get(exc.code, f"fill_{exc.code}")
-        return _no(lang.say(said, site=site))
+        return {"refused": _no(lang.say(said, site=site))}
     except (SteelError, RuntimeError):
-        return _no(lang.say("page_unreachable", site=site))
-    return _with_source(ctx, _outcome(ctx, browser_job.wait(job, browser_job.WAIT_S) or {}))
+        return {"refused": _no(lang.say("page_unreachable", site=site))}
+    return browser_job.wait(job, browser_job.WAIT_S) or {}
 
 
 def _with_source(ctx: TurnCtx, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -384,6 +389,8 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
     from app.features import browser_job
     from app.brain.ctx import needs_confirmation
 
+    if "refused" in row:
+        return row["refused"]
     site, job = row.get("site", ""), row.get("id", "")
     status = row.get("status")
     if status == browser_job.RUNNING:
@@ -398,13 +405,38 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
         return needs_confirmation(lang.say("fill_summary", site=site, fields=row.get("summary") or ""), ids=[job])
     if status == browser_job.DONE:
         return {"ok": True, "reply": browser_job.told(row), "source": row.get("url", "")}
+    if row.get("reason") == browser_job.TRUST and row.get("hosts"):
+        # It ended on other hosts the site talks to: one yes keeps them for this site.
+        return needs_confirmation(browser_job.trust_question(row), ids=[browser_job.TRUST_ID + job])
     return _no(browser_job.told(row))
+
+
+def _trusted_again(ctx: TurnCtx, job: str) -> Dict[str, Any]:
+    """His yes to a fill that ended on other hosts: they are kept for that site, and the same
+    fill begins again, in the background (what it asks next is left on his chat)."""
+    from app.features import browser_job, browser_sites
+
+    row = browser_job.get(job)
+    if not row or row.get("reason") != browser_job.TRUST or not row.get("hosts"):
+        return _no(lang.say("fill_gone"))
+    hosts = lang.say("sep").join(row["hosts"])
+    if not browser_sites.trust(row["site"], row["hosts"]):
+        return _no(lang.say("stop_failed"))
+    again = _begin(ctx, row.get("args") or {})
+    if "refused" in again:
+        return again["refused"]
+    browser_job.detach(again["id"])
+    _watched(ctx, again["id"])
+    return {"ok": True, "job": again["id"], "verbatim": True, "reply": "\n".join([
+        lang.say("fill_trusted", site=row["site"], hosts=hosts), lang.say("fill_background", site=row["site"])])}
 
 
 def _send(ctx: TurnCtx, job: str) -> Dict[str, Any]:
     """His yes: the held send goes, if the site lets her send."""
     from app.features import browser_job, browser_sites
 
+    if job.startswith(browser_job.TRUST_ID):
+        return _trusted_again(ctx, job.removeprefix(browser_job.TRUST_ID))
     row = browser_job.get(job)
     if row and row.get("status") == browser_job.APPROVED:
         return _no(lang.say("fill_taken", site=row["site"]))
