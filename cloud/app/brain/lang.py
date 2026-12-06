@@ -741,6 +741,8 @@ PHRASES.update({
                        "en": "The name «{got}» won't do: it needs words, {n} characters at most."},
     "table_bad_query": {"ar": "ما فهمت «{got}» بالبحث. بعرف: {ops}.",
                         "en": "I didn't understand «{got}» in the search. I know: {ops}."},
+    "table_bad_request": {"ar": "ما فهمت هالطلب من التطبيق. جرّب كمان مرة.",
+                          "en": "I couldn't read that request from the app. Try again."},
     "table_not_a_number_field": {"ar": "«{field}» مش رقم، فما بقدر أجمعه أو أزيد عليه.",
                                  "en": "«{field}» isn't a number, so I can't add to it or sum it."},
     "table_limit_tables": {"ar": "وصلت لـ{n} جدول، وهاد الحد هلّق. بدك أحذف جدول ما بتستعمله؟",

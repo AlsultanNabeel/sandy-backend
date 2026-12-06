@@ -234,9 +234,20 @@ def derive_check(instructions: str, user_id: str) -> Optional[Dict[str, Any]]:
     except (ValueError, OSError, RuntimeError, AttributeError, IndexError):
         return None
     tool, args = (found.get("tool"), found.get("args")) if isinstance(found, dict) else (None, None)
-    if tool not in READ_TOOLS or not isinstance(args, dict) or _check_allowed(tool, user_id):
+    if tool not in READ_TOOLS or not isinstance(args, dict):
         return None
-    return {"tool": tool, "args": args}
+    return kept_check(tool, args, user_id)
+
+
+def kept_check(tool: str, args: Dict[str, Any], user_id: str) -> Optional[Dict[str, Any]]:
+    """A check from the Tasks screen as a task keeps it: a table's by its ids (as by talk,
+    `_table_check`), or None when its tool is not his to use or its table or a field is not his."""
+    if _check_allowed(tool, user_id):
+        return None
+    ctx = TurnCtx(user_id=user_id)
+    ctx.confirmed = True
+    checked = _table_check(tool, {"check_args": args}, ctx)
+    return None if "refused" in checked else {"tool": tool, "args": checked["args"]}
 
 
 def _check_allowed(tool: str, user_id: str) -> Optional[str]:
