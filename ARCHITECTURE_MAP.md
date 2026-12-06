@@ -1205,7 +1205,9 @@ A GoAway finishes the turn first. A drop with a resume handle reconnects (3 trie
 backoff); a board back within 60 s takes up its session (a per-process cache, so a
 reconnect landing on the other worker starts fresh). One call per account across both
 workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
-again replaces its call (`call_replaced`), another device gets `call_busy`. Each worker
+again replaces its call (`call_replaced`), another device gets `call_busy`; a call whose
+claim never landed or lapsed takes it back on its next heartbeat unless another call holds
+it by then. Each worker
 takes `SANDY_VOICE_MAX_CALLS` (6) calls, then `server_busy`, so calls never take every
 thread (16 per worker).
 

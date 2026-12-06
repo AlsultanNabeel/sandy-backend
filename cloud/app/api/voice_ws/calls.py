@@ -6,7 +6,8 @@ is left; with one at a time they cannot be. The same device calling again (a boa
 within its grace, the app reconnecting) replaces its old call, whose heartbeat then finds
 the claim gone and ends it; another device of the account is refused while the call is
 live. The claim is a lease renewed by the call's heartbeat, so a worker that died holding
-one frees it within `LEASE_S`.
+one frees it within `LEASE_S`; a call whose claim never landed or lapsed takes it back on
+its next heartbeat unless another call holds it by then.
 """
 from __future__ import annotations
 
@@ -64,16 +65,24 @@ def claim(account: str, device: str) -> Optional[str]:
     return token
 
 
-def still_ours(account: str, token: str) -> bool:
-    """Renew the lease; False once another call of the same device took it over."""
+def still_ours(account: str, token: str, device: str) -> bool:
+    """Renew the lease; False only once another call holds the account.
+
+    A claim that never landed (its write failed) or lapsed (renewals failed past the
+    lease and the TTL removed it) is taken back when nobody else holds a live one."""
     try:
         coll = _coll()
         if coll is None or not account:
             return True
-        found = coll.update_one(
-            {"_id": account, "token": token},
-            {"$set": {"until": datetime.now(timezone.utc) + timedelta(seconds=LEASE_S)}})
-        return found.matched_count == 1
+        now = datetime.now(timezone.utc)
+        coll.update_one(
+            {"_id": account, "$or": [{"until": {"$lt": now}}, {"token": token}]},
+            {"$set": {"token": token, "device": device,
+                      "until": now + timedelta(seconds=LEASE_S)}},
+            upsert=True)
+        return True
+    except DuplicateKeyError:
+        return False
     except PyMongoError as exc:
         logger.warning("[voice_ws] call lease not renewed (database): %s", exc)
         return True

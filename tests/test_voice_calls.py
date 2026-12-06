@@ -34,8 +34,8 @@ def test_the_same_device_calling_again_replaces_its_old_call(db):
     old = calls.claim("u1", "8421")
     new = calls.claim("u1", "8421")
     assert new and new != old
-    assert not calls.still_ours("u1", old), "the old call would never end"
-    assert calls.still_ours("u1", new)
+    assert not calls.still_ours("u1", old, "8421"), "the old call would never end"
+    assert calls.still_ours("u1", new, "8421")
     calls.release("u1", old)                      # the old call ending late
     assert calls.claim("u1", "app") is None, "the old call freed the new one's claim"
     calls.release("u1", new)
@@ -49,6 +49,24 @@ def test_a_worker_that_died_holding_a_call_frees_it_when_the_lease_runs_out(db):
     assert calls.claim("u1", "app")
     idx = db[calls._COLL].index_information()
     assert any("expireAfterSeconds" in v for v in idx.values())
+
+
+def test_a_call_whose_claim_never_landed_or_lapsed_takes_it_back(db):
+    # The claim write failed (a database blip) or renewals failed past the lease and the
+    # TTL removed the doc: nobody else holds the account, so the call keeps going.
+    tok = calls.claim("u1", "8421")
+    db[calls._COLL].delete_many({})
+    assert calls.still_ours("u1", tok, "8421"), "a lost claim ended the call as call_replaced"
+    doc = db[calls._COLL].find_one({"_id": "u1"})
+    assert doc["token"] == tok and doc["device"] == "8421"
+    assert calls.claim("u1", "app") is None, "the re-taken claim did not hold"
+
+
+def test_a_lapsed_claim_another_call_took_is_not_taken_back(db):
+    tok = calls.claim("u1", "8421")
+    db[calls._COLL].delete_many({})
+    assert calls.claim("u1", "app")
+    assert not calls.still_ours("u1", tok, "8421")
 
 
 def test_no_database_is_no_lock():

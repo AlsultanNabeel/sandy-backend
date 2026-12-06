@@ -764,7 +764,7 @@ async def _live_session(ws, remote: str) -> None:
     _held = ""
     # The call's own state, shared by both bridges and kept across GoAway reconnects.
     live_state: Dict[str, Any] = {"resume": None, "goaway": False}
-    lease = asyncio.create_task(_keep_call_claim(_account, _token, live_state))
+    lease = asyncio.create_task(_keep_call_claim(_account, _token, _device, live_state))
     try:
         reader = _DeviceReader(ws).start()
 
@@ -1004,13 +1004,14 @@ async def _live_session(ws, remote: str) -> None:
             prompt_prewarm.release(_held)
 
 
-async def _keep_call_claim(account: str, token: str, state: Dict[str, Any]) -> None:
+async def _keep_call_claim(account: str, token: str, device: str,
+                           state: Dict[str, Any]) -> None:
     """Renew the call's claim while it lasts; once the same device opened a newer call,
     this one ends (`call_replaced`)."""
     loop = asyncio.get_running_loop()
     while True:
         await asyncio.sleep(calls.HEARTBEAT_S)
-        if not await loop.run_in_executor(None, calls.still_ours, account, token):
+        if not await loop.run_in_executor(None, calls.still_ours, account, token, device):
             logger.info("[voice_ws] a newer call of the same device took over — ending this one")
             state.setdefault("ended", "call_replaced")
             return
