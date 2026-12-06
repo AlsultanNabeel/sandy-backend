@@ -27,12 +27,12 @@ SWITCH = "tasks"
 # What a task's check may run, and all its model may use: a task only reads and tells. Nothing
 # that writes, rings or switches a device («remind me two days before» is its own message,
 # through its channels, never a reminder). `page_read` only for an account with the browser on
-# (`tools_tasks._check_allowed`, `task_runner._probe`).
-READ_TOOLS = ("web_search", "recall", "summarize", "weather", "device_state", "page_read")
+# (`tools_tasks._check_allowed`, `task_runner._probe`); `table_query` only with the tables switch.
+READ_TOOLS = ("web_search", "recall", "summarize", "weather", "device_state", "page_read", "table_query")
 ALLOWED = READ_TOOLS
 # What reads his own data: his memory, his rows, his devices. Never offered in one step of a
 # task's thinking with a page read (`step_tools`), so what a page says can never carry it away.
-PRIVATE_READS = ("recall", "summarize", "device_state")
+PRIVATE_READS = ("recall", "summarize", "device_state", "table_query")
 
 
 def step_tools(spec: Mapping[str, Any]) -> List[str]:

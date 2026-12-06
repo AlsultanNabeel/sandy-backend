@@ -242,10 +242,26 @@ def derive_check(instructions: str, user_id: str) -> Optional[Dict[str, Any]]:
 def _check_allowed(tool: str, user_id: str) -> Optional[str]:
     """Why this account may not check with ``tool``; None when it may (a page read needs the
     browser's switch)."""
-    from app.brain import tools_browser
+    from app.brain import tools_browser, tools_tables
     if tool == "page_read" and not tools_browser.offered(user_id):
         return "page_read needs the browser, which is not on for this account: use web_search"
+    if tool == "table_query" and not tools_tables.offered(user_id):
+        return "table_query needs his tables, which are not on for this account: use recall"
     return None
+
+
+def _table_check(check: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """A check on a table as it is kept (`tools_tables.task_check`: its id, its fields' ids), or
+    {"refused": …} when the table is not his (nor waiting for the same yes)."""
+    if check != "table_query":
+        return {"args": dict(args.get("check_args") or {})}
+    from app.blocks.tables import TableError
+    from app.brain import tools_tables
+    try:
+        return {"args": tools_tables.task_check(args.get("check_args"), ctx)}
+    except TableError as exc:
+        return {"refused": refused(f"{exc.code}: a table to check must exist, or be made by "
+                                   "table_create in this same turn first", reply=exc.message())}
 
 
 def _minutes(value: Any) -> Optional[int]:
@@ -310,13 +326,16 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     except ValueError as exc:
         return refused(f"notify_how: {exc}; leave it out if he did not say how")
     changes = _changes(args)
+    checked = _table_check(check, args, ctx)
+    if "refused" in checked:
+        return checked["refused"]
     if not ctx.confirmed:
         acts = _asks_to_act(f"{instructions} {args.get('notify_when') or ''}")
         return needs_confirmation(lang.say("task_confirm_reads_only" if acts else "task_confirm",
                                            title=title, every=_every(every), how=_how(delivery),
                                            what=lang.say(f"task_changes_{changes}")))
     spec = {"instructions": instructions, "notify_when": without_way(str(args.get("notify_when") or "")),
-            "probe": {"tool": check, "args": dict(args.get("check_args") or {})},
+            "probe": {"tool": check, "args": checked["args"]},
             "tools": list(dict.fromkeys([check, *allowed])), "lang": lang.current(),
             "urgent": bool(args.get("urgent")), "delivery": delivery, "changes": changes}
     # It runs once now (`task_runner.start`), so its next run is a whole interval away.
@@ -390,10 +409,13 @@ def task_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             delivery = _delivery(args) if args.get("notify_how") else tasks.how(row)
         except ValueError as exc:
             return refused(f"notify_how: {exc}")
+        checked = _table_check(check, args, ctx)
+        if "refused" in checked:
+            return checked["refused"]
         if not ctx.confirmed:
             return needs_confirmation(edit_summary(row, title=title, instructions=instructions,
                                                    every=every, delivery=delivery))
-        probe = {"tool": check, "args": dict(args.get("check_args") or {})} if check else None
+        probe = {"tool": check, "args": checked["args"]} if check else None
         tasks.edit(row["id"], title=title, instructions=instructions, probe=probe)
         said.append(lang.say("task_edited", title=title, instructions=instructions))
     if args.get("pause"):
