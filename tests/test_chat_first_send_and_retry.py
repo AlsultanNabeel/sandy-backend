@@ -265,3 +265,41 @@ def test_a_slow_turn_answers_before_herokus_thirty_seconds_and_lands_for_the_ret
             break
         threading.Event().wait(0.05)
     assert again.status_code == 200 and again.get_json()["reply"] == "خلصت"
+
+
+def test_retries_without_an_id_cannot_pile_up_paid_turns(env, monkeypatch):
+    """Siri and the share sheet send no client_msg_id: after a 504 their retry is a new turn,
+    so a user's turns still running are capped and the next one is refused before it is paid."""
+    import threading
+
+    from app.api import server
+    from app.brain import loop
+    from app.features import usage_store
+
+    c, _, _ = env
+    release = threading.Event()
+    ran, charged = [], []
+
+    def slow_turn(message, **kw):
+        ran.append(message)
+        release.wait(5)
+        return {"final_response": "خلصت"}
+    monkeypatch.setattr(loop, "run_turn", slow_turn)
+    monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: charged.append(a))
+    monkeypatch.setattr(server, "_ROUTE_BUDGET_S", 0.2)
+    codes = [c.post("/api/agent", json={"message": "بحث طويل"}, headers=_h("u1")).status_code
+             for _ in range(server._MAX_AGENT_TURNS_PER_USER + 1)]
+    other = c.post("/api/agent", json={"message": "بحث"}, headers=_h("u2")).status_code
+    refused = c.post("/api/agent", json={"message": "بحث"}, headers=_h("u1"))
+    release.set()
+    assert codes == [504] * server._MAX_AGENT_TURNS_PER_USER + [429]
+    assert refused.get_json()["error"] == "busy" and refused.get_json()["message"]
+    assert other == 504, "another user was held back"
+    assert len(ran) == server._MAX_AGENT_TURNS_PER_USER + 1
+    assert len(charged) == len(ran), "a refused turn was charged"
+    for _ in range(50):
+        if c.post("/api/agent", json={"message": "هاي"}, headers=_h("u1")).status_code == 200:
+            break
+        threading.Event().wait(0.05)
+    else:
+        raise AssertionError("the cap outlived the turns")

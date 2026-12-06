@@ -954,7 +954,9 @@ it between FLUX and its fallback, take their unit before the provider runs (so p
 requests cannot all pass the limit) and give it back when nothing was billed; a FLUX that
 timed out still drawing (`FluxTimedOut`, raised through `vision`) keeps it; `/api/summary`
 bounds its model chain; `/api/agent` without streaming answers 504 `still_processing`
-past it and finishes the turn into the retry ledger. Mongo gives up on an unreachable
+past it and finishes the turn into the retry ledger; a user has at most two of those turns
+running per worker (Siri and the share sheet retry without a `client_msg_id`), the next is
+refused 429 `busy` before it is metered. Mongo gives up on an unreachable
 cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times.
 
 A missing key disables only its own feature — the app still boots.
