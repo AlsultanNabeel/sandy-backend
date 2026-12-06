@@ -322,6 +322,12 @@ What the model reads: `context.SKILLS_RULE` (open a matching skill first; «عل
 skills only, at most sixty, the most recently used first, name and short description for the
 first thirty, names alone after) first in `build_system`'s memory part, before the profile; on
 the call both go in `voice_ws/memory.session_context` (a skill changed moves no tenant version).
+A draft's trial (chat only): a turn that opened a draft and went clean (no error, every tool ok, no
+step blocked) puts it on trial (`tools_skills.after_turn`, in `loop._answer`); his next message in
+that conversation counts it (`before_turn`, at the start of `loop._run_turn`): a «no» or a
+correction («مش هيك», «wrong», `skill_store.CORRECTION`) fails it and zeroes its successes, else a
+success; two on one version turn it on (`activated_by: auto`) only when `skills_auto` is set, and
+the reply says so in the code's words (`skill_auto_activated`, a turn notice).
 
 | Tool | Does |
 |---|---|

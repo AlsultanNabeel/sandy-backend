@@ -287,3 +287,51 @@ def test_saying_a_skill_was_saved_needs_a_skill_tool_that_worked(brain_db, on, l
     with lang.using(language):
         assert honesty.correct(claim, [], []) == lang.PHRASES["nothing_done"][language]
         assert honesty.correct(claim, ["skill_write"], [("skill_write", {"ok": True})]) == claim
+
+
+# ── a draft's trial ─────────────────────────────────────────────────────────
+
+def _trial_turn(message, name=NEWS["name"]):
+    return _turn(ScriptedModel(tools_reply(_call("skill_open", name=name)), text_reply("هاد الملخص")),
+                 message)
+
+
+@pytest.mark.parametrize("language, words, correction", [
+    ("ar", "جهّزيلي الملخص", "لا مش هيك"), ("en", "Put my summary together", "no, that's not it")])
+def test_a_correction_after_a_trial_counts_it_failed(brain_db, on, language, words, correction):  # noqa: F811
+    sid = _saved(activate=False)
+    _trial_turn(words)
+    with active_user_profile_context(A):
+        assert S.get(sid)["trial"]["version"] == 1
+    _turn(ScriptedModel(text_reply("ok")), correction)
+    with active_user_profile_context(A):
+        assert S.get(sid)["successes"] == 0 and S.get(sid)["trial"] is None
+
+
+def test_two_clean_trials_activate_a_draft_only_when_he_allowed_it(brain_db, on):  # noqa: F811
+    brain_db["sandy_users"].insert_one({"_id": "userA"})
+    sid = _saved(activate=False)
+    for _ in range(2):
+        _trial_turn("جهّزيلي الملخص")
+        _turn(ScriptedModel(text_reply("تمام")), "شكراً")
+    with active_user_profile_context(A):
+        assert S.get(sid)["status"] == S.DRAFT and S.get(sid)["successes"] == 2
+        S.set_auto("userA", True)
+        S.set_status(sid, S.DRAFT)
+        brain_db["sandy_skills"].update_one({"_id": sid}, {"$set": {"successes": 0}})
+    _trial_turn("جهّزيلي الملخص")
+    _turn(ScriptedModel(text_reply("تمام")), "شكراً")
+    _trial_turn("جهّزيلي الملخص")
+    last = _turn(ScriptedModel(text_reply("تمام")), "شكراً")
+    with active_user_profile_context(A):
+        assert S.get(sid)["status"] == S.ACTIVE and S.get(sid)["activated_by"] == "auto"
+    assert lang.PHRASES["skill_auto_activated"]["ar"].format(name=NEWS["name"]) in last["final_response"]
+
+
+def test_a_turn_with_a_blocked_step_or_an_active_skill_is_no_trial(brain_db, on):  # noqa: F811
+    active = _saved()
+    blocked = _saved({**PROPOSAL, "name": "عرض"}, activate=False)
+    _trial_turn("جهّزيلي الملخص")
+    _turn(ScriptedModel(tools_reply(_call("skill_open", name="عرض")), text_reply("x")), "اعمليلي عرض")
+    with active_user_profile_context(A):
+        assert S.get(active)["trial"] is None and S.get(blocked)["trial"] is None
