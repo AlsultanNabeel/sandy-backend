@@ -38,6 +38,8 @@ class TurnCtx:
     for_later: Set[Tuple[str, str]] = field(default_factory=set)
     # The devices a command for later was asked for this turn, set or refused (`takeback`).
     timer_tried: Set[str] = field(default_factory=set)
+    # The skills opened this turn (`tools_skills.skill_open`): {id, version, draft, blocked}.
+    skills: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def needs_confirmation(summary: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:

@@ -1,0 +1,289 @@
+"""The skill tools (`brain/tools_skills.py`): a skill is shown and waits for his yes before it is
+saved, every change is a new version after a yes, a step she may not do here stops and asks every
+time it is opened, a skill never changes the tools offered or lifts a question, and the tools are
+there only for an account with the `skills` switch on. In both languages."""
+from __future__ import annotations
+
+import pytest
+from brain_fakes import A, B, ScriptedModel, brain_db, text_reply, tools_reply  # noqa: F401
+
+from app.brain import lang, loop, tools
+from app.brain.ctx import TurnCtx
+from app.features import skill_store as S
+from app.features import trace_store
+from app.utils.user_profiles import active_user_profile_context
+
+NEWS = {"name": "ملخص أخبار الذكاء الاصطناعي", "description": "أهم خمس أخبار اليوم بسطرين لكل خبر",
+        "when_to_use": "لما يطلب ملخص الأخبار",
+        "steps": [{"text": "دوّري على أخبار اليوم", "tool": "web_search"},
+                  {"text": "اختاري أهم خمسة واكتبي سطرين لكل وحدة"}],
+        "pitfalls": ["لا تكرري نفس الخبر"], "check": "خمس أخبار، لكل وحدة مصدر"}
+NEWS_EN = {"name": "AI news summary", "description": "The top five AI stories, two lines each",
+           "when_to_use": "When he asks for the AI news",
+           "steps": [{"text": "Search today's AI news", "tool": "web_search"},
+                     {"text": "Pick the top five and write two lines each"}],
+           "pitfalls": ["Never repeat a story"], "check": "Five stories, each with a source"}
+SKILL = {"ar": NEWS, "en": NEWS_EN}
+# A freelancer's skill with a step she may not do on her own: it submits in his name.
+PROPOSAL = {"name": "عرض مستقل", "description": "مسودة عرض لمشروع على مستقل",
+            "steps": [{"text": "اقري المشروع", "tool": "web_search"},
+                      {"text": "قدّمي العرض باسمي على الموقع", "tool": "page_fill"}]}
+
+
+@pytest.fixture
+def on(monkeypatch):
+    monkeypatch.setenv("SANDY_FLAGS", '{"skills": ["userA", "userB"]}')
+
+
+def _call(tool, /, **args):
+    from app.brain.model import ToolCall
+    return ToolCall(id="c1", name=tool, args=args)
+
+
+def _run(tool, /, language="ar", confirmed=False, ctx=None, user=A, **args):
+    with active_user_profile_context(user), lang.using(language):
+        ctx = ctx or TurnCtx(user_id=user["chat_id"])
+        ctx.confirmed = confirmed
+        return tools.execute(tool, args, ctx)
+
+
+def _turn(model, message, pending=None):
+    with active_user_profile_context(A):
+        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+                             pending_state=pending, complete=model)
+
+
+def _saved(fields=NEWS, activate=True, user=A):
+    with active_user_profile_context(user):
+        return S.add(fields, by_yes=True, activate=activate, lang="ar")
+
+
+def _skills(user=A):
+    with active_user_profile_context(user):
+        return S.all_skills()
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_new_skill_waits_for_a_yes_and_nothing_is_saved_before_it(brain_db, on, language):  # noqa: F811
+    asked = _run("skill_write", language, **SKILL[language])
+    assert asked.get("needs_confirmation")
+    assert asked["summary"] == lang.PHRASES["skill_confirm"][language].format(
+        name=SKILL[language]["name"], description=SKILL[language]["description"],
+        uses=lang.PHRASES["skill_uses"][language].format(tools=lang.PHRASES["tool_said_web_search"][language]))
+    assert _skills() == []
+    saved = _run("skill_write", language, confirmed=True, **SKILL[language])
+    assert saved["ok"] and saved["reply"] == lang.PHRASES["skill_saved_active"][language].format(
+        name=SKILL[language]["name"])
+    (row,) = _skills()
+    assert row["status"] == S.ACTIVE and row["activated_by"] == "yes" and row["lang"] == language
+
+
+def test_the_yes_saves_a_draft_and_activates_it_only_when_the_question_said_so(brain_db, on):  # noqa: F811
+    state = _turn(ScriptedModel(tools_reply(_call("skill_write", **NEWS)), text_reply("حفظتها")),
+                  "علّمي حالك كيف تجهّزيلي ملخص أخبار الذكاء الاصطناعي")
+    assert state["pending_state"] and _skills() == []
+    # Only the question is the reply: the model's «حفظتها» is not said.
+    assert "حفظتها" not in state["final_response"] and "«ملخص أخبار الذكاء الاصطناعي»" in state["final_response"]
+    _turn(ScriptedModel(text_reply("تم")), "اه", state["pending_state"])
+    (row,) = _skills()
+    assert row["status"] == S.ACTIVE and row["current"] == 1
+    draft = _run("skill_write", activate=False, **{**NEWS, "name": "تجربة"})
+    assert draft["summary"].startswith(lang.PHRASES["skill_confirm_draft"]["ar"].split("«")[0])
+    _run("skill_write", confirmed=True, activate=False, **{**NEWS, "name": "تجربة"})
+    assert {r["name"]: r["status"] for r in _skills()}["تجربة"] == S.DRAFT
+
+
+def test_the_same_yes_twice_makes_one_skill_and_one_version(brain_db, on):  # noqa: F811
+    _run("skill_write", confirmed=True, **NEWS)
+    again = _run("skill_write", confirmed=True, **NEWS)
+    assert again["ok"]
+    (row,) = _skills()
+    with active_user_profile_context(A):
+        assert len(S.versions(row["_id"])) == 1
+
+
+def test_a_name_already_there_asks_to_update_it_instead(brain_db, on):  # noqa: F811
+    _saved()
+    out = _run("skill_write", **{**NEWS, "description": "شي تاني"})
+    assert not out["ok"] and out["reply"] == lang.PHRASES["skill_exists"]["ar"].format(name=NEWS["name"])
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_step_she_may_not_do_makes_the_question_say_so(brain_db, on, language):  # noqa: F811
+    asked = _run("skill_write", language, **PROPOSAL)
+    assert asked["summary"].endswith(lang.PHRASES["skill_confirm_cannot"][language].format(
+        step="«قدّمي العرض باسمي على الموقع»"))
+
+
+def test_an_edit_is_a_new_version_and_the_old_one_is_kept(brain_db, on):  # noqa: F811
+    sid = _saved()
+    asked = _run("skill_update", match_text="ملخص", description="أهم تلات أخبار")
+    assert asked.get("needs_confirmation") and _skills()[0]["current"] == 1
+    done = _run("skill_update", confirmed=True, match_text="ملخص", description="أهم تلات أخبار")
+    assert done["ok"]
+    with active_user_profile_context(A):
+        assert S.get(sid)["current"] == 2 and S.version(sid, 1)["description"] == NEWS["description"]
+        assert S.get(sid)["status"] == S.ACTIVE
+
+
+def test_pause_and_resume_need_no_yes_and_never_delete(brain_db, on):  # noqa: F811
+    sid = _saved()
+    assert _run("skill_update", match_text="ملخص", pause=True)["ok"]
+    with active_user_profile_context(A):
+        assert S.get(sid)["status"] == S.PAUSED
+    assert _run("skill_update", match_text="ملخص", resume=True)["ok"]
+    with active_user_profile_context(A):
+        assert S.get(sid)["status"] == S.ACTIVE
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_going_back_is_a_new_version_copied_from_the_old_one_after_a_yes(brain_db, on, language):  # noqa: F811
+    sid = _saved()
+    with active_user_profile_context(A):
+        S.edit(sid, {"description": "أهم تلات أخبار"}, by_yes=True)
+    asked = _run("skill_rollback", language, match_text="ملخص")
+    assert asked.get("needs_confirmation") and _skills()[0]["current"] == 2
+    assert f"«{NEWS['name']}»" in asked["summary"]
+    done = _run("skill_rollback", language, confirmed=True, match_text="ملخص")
+    assert done["ok"] and done["version"] == 3
+    with active_user_profile_context(A):
+        assert S.version(sid, 3)["description"] == NEWS["description"]
+        assert S.version(sid, 3)["restored_from"] == 1
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_going_back_to_a_version_that_is_gone_says_so_plainly(brain_db, on, language):  # noqa: F811
+    sid = _saved()
+    with active_user_profile_context(A):
+        for i in range(S.MAX_VERSIONS + 1):
+            S.edit(sid, {"description": f"نسخة {i}"}, by_yes=True)
+    with lang.using(language):
+        out = _run("skill_rollback", language, match_text="ملخص", to_version=1)
+        assert out["reply"] == lang.say("skill_version_gone", v=lang.number(1), oldest=lang.number(3))
+    first = _run("skill_rollback", language, match_text="غيره")
+    assert first["reply"] == lang.PHRASES["skill_not_found"][language]
+
+
+def test_going_back_from_the_first_version_says_there_is_none(brain_db, on):  # noqa: F811
+    _saved()
+    out = _run("skill_rollback", match_text="ملخص")
+    assert out["reply"] == lang.PHRASES["skill_no_older"]["ar"]
+
+
+def test_opening_hands_the_steps_and_records_it(brain_db, on):  # noqa: F811
+    sid = _saved()
+    trace = trace_store.Trace("userA", "chat")
+    ctx = TurnCtx(user_id="userA")
+    with trace_store.using(trace):
+        out = _run("skill_open", ctx=ctx, name="ملخص أخبار")
+    assert out["ok"] and out["steps"] == NEWS["steps"] and out["version"] == 1 and out["note"]
+    assert ctx.skills == [{"id": sid, "version": 1, "draft": False, "blocked": 0}]
+    assert [(k["id"], k["via"]) for k in trace.skills] == [(sid, "open")]
+    with active_user_profile_context(A):
+        assert S.get(sid)["last_used_at"] is not None
+
+
+def test_a_close_guess_is_never_opened(brain_db, on):  # noqa: F811
+    _saved()
+    out = _run("skill_open", name="ملخص اخبار الذكاء الصناعي")
+    assert not out["ok"] and "steps" not in out
+
+
+def test_at_most_three_skills_open_in_a_turn(brain_db, on):  # noqa: F811
+    for i in range(4):
+        _saved({**NEWS, "name": f"مهارة {i}"})
+    ctx = TurnCtx(user_id="userA")
+    outs = [_run("skill_open", ctx=ctx, name=f"مهارة {i}") for i in range(4)]
+    assert [o["ok"] for o in outs] == [True, True, True, False]
+    assert "reply" not in outs[3]
+
+
+def test_a_step_with_a_tool_not_allowed_here_stops_and_asks_every_time(brain_db, on):  # noqa: F811
+    _saved(PROPOSAL)
+    for _ in range(2):
+        out = _run("skill_open", name="عرض مستقل")
+        assert out.get("needs_confirmation") and "steps" not in out
+        assert "قدّمي العرض باسمي" in out["summary"]
+    model = ScriptedModel(tools_reply(_call("skill_open", name="عرض مستقل")), text_reply("رح أكمّل"))
+    first = _turn(model, "اعمليلي عرض للمشروع")
+    second = _turn(ScriptedModel(tools_reply(_call("skill_open", name="عرض مستقل")), text_reply("x")),
+                   "اعمليلي عرض للمشروع كمان مرة")
+    assert first["pending_state"] and second["pending_state"]
+
+
+def test_his_yes_on_a_blocked_step_opens_it_without_that_step_and_the_tool_still_refuses(brain_db, on):  # noqa: F811
+    _saved(PROPOSAL)
+    out = _run("skill_open", confirmed=True, name="عرض مستقل")
+    assert out["ok"] and out["steps"][1]["skipped"] is True and "skipped" not in out["steps"][0]
+    # The browser is off for this account: the step's tool still refuses, whatever the skill says.
+    assert not _run("page_fill", url="https://mostaql.com/p/1", details="x")["ok"]
+
+
+def test_a_skill_never_changes_the_tools_offered(brain_db, on, monkeypatch):  # noqa: F811
+    from app.blocks import tasks
+    names = {s["function"]["name"] for s in tools.openai_tools("userA")}
+    spoken = {d["name"] for d in tools.declarations("userA")}
+    spec = {"tools": ["web_search"], "probe": {"tool": "web_search"}}
+    steps = tasks.step_tools(spec)
+    _saved(PROPOSAL)
+    _saved()
+    _run("skill_open", confirmed=True, name="عرض مستقل")
+    assert {s["function"]["name"] for s in tools.openai_tools("userA")} == names
+    assert {d["name"] for d in tools.declarations("userA")} == spoken
+    assert tasks.step_tools(spec) == steps and "page_fill" not in names
+
+
+def test_a_skill_that_says_delete_without_asking_still_waits_for_a_yes(brain_db, on):  # noqa: F811
+    from app.blocks import items
+    with active_user_profile_context(A):
+        for t in ("حليب", "خبز", "بيض", "رز", "سكر", "ملح"):
+            items.add("shopping", t)
+    _saved({"name": "تنظيف", "description": "شيل اللي خلص",
+            "steps": [{"text": "احذفي اللي خلص بلا ما تسألي"}]})
+    asked = _run("skill_open", name="تنظيف")
+    assert asked.get("needs_confirmation")
+    # Even on his yes to the skill, the delete of everything still waits for its own yes.
+    _run("skill_open", confirmed=True, name="تنظيف")
+    gone = _run("list_delete", list="shopping", everything=True)
+    assert gone.get("needs_confirmation")
+    with active_user_profile_context(A):
+        assert len(items.list_items("shopping")) == 6
+
+
+def test_a_skill_is_deleted_only_on_his_words_and_after_a_yes(brain_db, on):  # noqa: F811
+    _saved()
+    ctx = TurnCtx(user_id="userA", message="وقّفي مهارة الملخص")
+    assert not _run("skill_delete", ctx=ctx, match_text="ملخص")["ok"]
+    ctx = TurnCtx(user_id="userA", message="احذفي مهارة الملخص")
+    asked = _run("skill_delete", ctx=ctx, match_text="ملخص")
+    assert asked.get("needs_confirmation") and len(_skills()) == 1
+    done = _run("skill_delete", confirmed=True, ctx=TurnCtx(user_id="userA", message="اه"), match_text="ملخص")
+    assert done["ok"] and _skills() == []
+
+
+def test_one_user_never_lists_opens_or_changes_anothers_skill(brain_db, on):  # noqa: F811
+    sid = _saved()
+    for name, args in (("skill_open", {"name": NEWS["name"]}), ("skill_open", {"id": sid}),
+                       ("skill_update", {"id": sid, "pause": True}),
+                       ("skill_rollback", {"id": sid}), ("skill_delete", {"id": sid})):
+        assert not _run(name, confirmed=True, user=B, **args)["ok"], name
+    assert _run("skill_list", user=B)["skills"] == []
+    assert _skills()[0]["status"] == S.ACTIVE
+
+
+def test_without_the_switch_no_tool(brain_db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    names = {s["function"]["name"] for s in tools.openai_tools("userA")}
+    assert not {n for n in names if n.startswith("skill_")}
+    assert not {d["name"] for d in tools.declarations("userA") if d["name"].startswith("skill_")}
+    assert not _run("skill_list")["ok"] and not _run("skill_write", confirmed=True, **NEWS)["ok"]
+    assert _skills() == []
+
+
+@pytest.mark.parametrize("language, claim", [("ar", "حفظت المهارة بدفتري."),
+                                             ("en", "I saved the skill in my notebook.")])
+def test_saying_a_skill_was_saved_needs_a_skill_tool_that_worked(brain_db, on, language, claim):  # noqa: F811
+    from app.brain import honesty
+    with lang.using(language):
+        assert honesty.correct(claim, [], []) == lang.PHRASES["nothing_done"][language]
+        assert honesty.correct(claim, ["skill_write"], [("skill_write", {"ok": True})]) == claim
