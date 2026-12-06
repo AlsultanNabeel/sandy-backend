@@ -99,7 +99,9 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         messages.append(_assistant_msg(reply))
         early = _run_side_by_side(reply.tool_calls, ctx)
         all_answered = True
-        for call in reply.tool_calls:
+        # A table made in this step comes before what checks it (its alert), whatever the order
+        # the model wrote them in: the alert then waits for the same yes.
+        for call in sorted(reply.tool_calls, key=lambda c: c.name != "table_create"):
             if stopped():
                 return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
             used.append(call.name)

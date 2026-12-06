@@ -132,12 +132,10 @@ def test_an_alert_on_a_held_table_is_not_saved_when_the_table_fails(world):
     made = ToolCall(id="c1", name="table_create", args={"name": "المخزون", "fields": STOCK})
     alert = ToolCall(id="c2", name="task_create", args=TASK)
     with active_user_profile_context(A):
+        # Written alert first (as the model did on 7 Dec): the table still runs first.
         asked = loop.run_turn("تابعي المخزون", user_id="userA", chat_id="userA", source="web",
                               complete=ScriptedModel(tools_reply(alert, made), text_reply("؟")))
-        # The alert asked before its table was refused; the model makes the table first then.
-        assert [s["tool"] for s in asked["pending_state"]["steps"]] == ["table_create"]
-        asked = loop.run_turn("تابعي المخزون", user_id="userA", chat_id="userA", source="web",
-                              complete=ScriptedModel(tools_reply(made, alert), text_reply("؟")))
+        assert [s["tool"] for s in asked["pending_state"]["steps"]] == ["table_create", "task_create"]
         tables.create("المخزون", [{"name": "اسم"}])          # taken meanwhile: the table fails
         done = loop.run_turn("اه", user_id="userA", chat_id="userA", source="web",
                              pending_state=asked["pending_state"], complete=ScriptedModel(text_reply("")))

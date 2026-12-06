@@ -388,7 +388,8 @@ each condition by field id with his raw value (a relative date read again each r
 the key field as the one column, so a rename breaks nothing and a number moving inside the condition
 is no news; the result lists the rows under the condition by id (`task_diff` compares rows by id), so
 «tell me when something runs low» tells once when a row enters and once when it leaves. A table held
-for his yes in the same question lets its alert through (the table runs first, `confirm.run_held`; if
+for his yes in the same question lets its alert through (in a step, `loop` runs `table_create` before
+the other calls whatever their order, so the alert finds it held; on his yes the table runs first, `confirm.run_held`; if
 it fails the alert is not saved). A check whose table or field is gone fails (`task_runner._probe`)
 and stops after three. A list task never hears a table event (`tools_blocks.in_scope`).
 `tests/test_tables_tasks.py`.
