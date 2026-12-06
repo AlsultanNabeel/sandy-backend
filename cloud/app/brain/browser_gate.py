@@ -21,9 +21,15 @@ before the page's own), websockets blocked (`Network.setBlockedURLs`) and watche
     any other send is failed and logged;
   * another site: what a page loads goes (a script, a style, a font, an image, media, by GET);
     anything that sends (a fetch, a beacon, a form, a frame, any method but GET) is failed and
-    logged;
-  * any site but the page's own: a request whose address or body carries a value Sandy typed on
-    the page (`typed`) is failed and stops the fill (`LEAK`), a GET for an image too.
+    logged, and a host a script of the page called (XHR, Fetch) is kept (`backends`): what he
+    may be asked to trust for the site;
+  * a host he trusts for this site (`trusted`, exact, `browser_sites.trusted`: the site's own
+    backend, a store of its data on another address): its own for what it sends; a request
+    that carries a value of hers is held for his yes, or goes as the one send of it, exactly as
+    the site's own; any other, a read, a stream or a post, goes;
+  * any site but the page's own and the hosts he trusts: a request whose address or body carries
+    a value Sandy typed on the page (`typed`) is failed and stops the fill (`LEAK`), a GET for an
+    image too, and its host is never asked about.
 
 A stop (`breach`) is told to the fill at once (`on_breach`), which closes the session and tells
 him. A gate that cannot be put on (`GateError`) means no fill at all, and a gate whose connection
@@ -40,7 +46,7 @@ import ipaddress
 import logging
 import re
 import time
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import unquote_plus, urlsplit
 
 logger = logging.getLogger(__name__)
@@ -53,6 +59,8 @@ LOADS = ("Script", "Stylesheet", "Font", "Image", "Media")
 # The only sends his yes lets through: a page, or a script's own request (never an image, a
 # beacon or any other load a page could carry a send in).
 SENDS = ("Document", "XHR", "Fetch")
+# A script's own call to another host: a backend he may be asked to trust (never a load or a beacon).
+CALLS = ("XHR", "Fetch")
 # What follows these on the page's own site is held for him: a click, an Enter or any other key.
 SENDING = ("click", "enter", "keys")
 # What a click or a key made comes this soon after it; a request later is not its.
@@ -220,9 +228,19 @@ def root_of(url: str) -> str:
     return _root(urlsplit(str(url or "")).hostname or "")
 
 
+def host_of(url: str) -> str:
+    return (urlsplit(str(url or "")).hostname or "").lower().rstrip(".")
+
+
 class Gate:
-    def __init__(self, site: str):
+    def __init__(self, site: str, trusted: Iterable[str] = ()):
         self.site = _root(site)
+        # The hosts he let this site talk to, each exactly: its own for what it sends.
+        self.trusted = {str(h).lower().rstrip(".") for h in trusted if h}
+        # Foreign hosts a script of the page called and the gate blocked, in order, and those a
+        # value of his was stopped on (never asked about).
+        self._backends: List[str] = []
+        self._leaked: Set[str] = set()
         self.last: Optional[str] = None
         self.acted_at = 0.0
         self.typed: Set[str] = set()
@@ -310,6 +328,20 @@ class Gate:
             self.on_hold(self.asked)
         return HOLD
 
+    def backends(self) -> List[str]:
+        """The other hosts the page's scripts called and the gate blocked, a value of his never
+        stopped on any of them: what he may be asked to trust for the site."""
+        return [h for h in self._backends if h not in self._leaked]
+
+    def _his_send(self, method: str, url: str, resource_type: str, session: str, frame: str) -> bool:
+        """Whether this is the one send his yes lets through (and it is taken)."""
+        if (self.armed is not None and self.armed == (str(session or ""), str(frame or ""))
+                and resource_type in SENDS and self.armed_for in (None, (method, _no_fragment(url)))):
+            self.armed = self.armed_for = None
+            self.sent.append((method, url))
+            return True
+        return False
+
     def _carries(self, url: str, body: str) -> bool:
         """Whether a request carries a value Sandy typed, as typed or encoded: escaped for a link
         (once or twice), in base64 or its web form, or in hex."""
@@ -324,18 +356,26 @@ class Gate:
         if url.startswith(_NO_NETWORK):
             return GO
         own = root_of(url) == self.site
-        if not own and self._carries(url, body):
+        backend = not own and host_of(url) in self.trusted
+        if not own and not backend and self._carries(url, body):
             self.blocked.append((method, url))
+            self._leaked.add(host_of(url))
             self.stop(LEAK)
             return STOP
-        if own and self.his:
+        if (own or backend) and self.his:
+            return GO
+        if backend:
+            if self._his_send(method, url, resource_type, session, frame):
+                return GO
+            if self.wrote and self._carries(url, body):
+                # A value of hers on its way to the site's backend: as to the site itself.
+                if not self.asks:
+                    self.blocked.append((method, url))
+                    return BLOCK
+                return self._hold(method, url, session, request)
             return GO
         if own:
-            if (self.armed is not None and self.armed == (str(session or ""), str(frame or ""))
-                    and resource_type in SENDS
-                    and self.armed_for in (None, (method, _no_fragment(url)))):
-                self.armed = self.armed_for = None
-                self.sent.append((method, url))
+            if self._his_send(method, url, resource_type, session, frame):
                 return GO
             loads = method == "GET" and resource_type in LOADS
             just = self.last in SENDING and time.monotonic() - self.acted_at < ACTED_S
@@ -354,6 +394,8 @@ class Gate:
         if method == "GET" and resource_type in LOADS:
             return GO
         self.blocked.append((method, url))
+        if resource_type in CALLS and host_of(url) and host_of(url) not in self._backends:
+            self._backends.append(host_of(url))
         return BLOCK
 
 

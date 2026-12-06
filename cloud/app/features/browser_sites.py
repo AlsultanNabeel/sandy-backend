@@ -2,7 +2,7 @@
 
 `sandy_browser_sites`, one row per site under its user (`scoped`):
 
-  {site, level, session, session_at, updated_at}
+  {site, level, session, session_at, trusted, updated_at}
 
 `level` is his alone to set, from the app's «Sites» screen: `set_level` takes his own signed-in
 session (`Hand`, made by `PATCH /api/browser/sites/<site>` from its claims, the one caller), and
@@ -13,7 +13,11 @@ is what the phone sent after he signed in by hand there (`clean_state`: that sit
 its storage, the known fields only, nothing named like a password), sealed with a key of its own
 for that account and that site (HKDF from `SANDY_LTM_KEY`), so a row copied to another site or
 account opens nothing. Without the server's key nothing is kept. «طلّعها» (`sign_out`) forgets
-the sign-in and keeps the level. Erased with the account and with a reset.
+the sign-in and keeps the level. `trusted`: the other hosts he let the site talk to (its own
+backend, a store of its data on another address), exact public hostnames, `MAX_TRUSTED` at most,
+the newest kept: saved only by his yes to the fill's question that names them (`trust`, from
+`tools_browser._send`), taken back from the app (`distrust`); a fill's gate treats them as the
+site's own (`browser_gate.Gate(trusted=)`). Erased with the account and with a reset.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlsplit
 
 from pymongo.errors import PyMongoError
@@ -40,6 +44,8 @@ LEVELS = (READ, FILL, SUBMIT)
 MAX_COOKIES = 300
 MAX_VALUE = 4096
 MAX_BYTES = 300_000
+# The other hosts a site may talk to, at most, per site.
+MAX_TRUSTED = 5
 _COOKIE_FIELDS = {"name", "value", "domain", "path", "expires", "httpOnly", "secure", "sameSite"}
 _STATE_FIELDS = {"cookies", "storage"}
 # A stored key that looks like a password is never kept, whatever the site put there.
@@ -134,6 +140,46 @@ def set_level(site: str, new: str, *, hand: Hand) -> bool:
     if new not in LEVELS:
         raise ValueError(f"level is one of {LEVELS}")
     return _write(site_of(site), put={"level": new})
+
+
+# ── The other hosts he trusts for a site ──
+
+def _host(name: Any) -> str:
+    return str(name or "").strip().lower().rstrip(".")
+
+
+def trustable(host: str, site: str) -> bool:
+    """An exact public hostname, of another site than ``site`` (never a wildcard, an address or a
+    bare word)."""
+    from app.brain import browser_gate
+    return valid_site(host) and browser_gate.root_of(f"https://{host}") != browser_gate.root_of(f"https://{site}")
+
+
+def _kept(row: Dict[str, Any]) -> List[str]:
+    found, name = row.get("trusted"), str(row.get("site") or "")
+    return [h for h in found if isinstance(h, str) and trustable(h, name)] if isinstance(found, list) else []
+
+
+def trusted(site: str) -> List[str]:
+    """The hosts he trusts for ``site``, as a fill's gate takes them."""
+    return _kept(_row(site_of(site)))
+
+
+def trust(site: str, hosts: Iterable[str]) -> bool:
+    """``hosts`` trusted for ``site`` from now, the newest `MAX_TRUSTED` kept. Only his yes to
+    the fill's question that names them calls this (`tools_browser._send`)."""
+    name = site_of(site)
+    new = [h for h in dict.fromkeys(_host(h) for h in hosts) if trustable(h, name)]
+    kept = [h for h in trusted(name) if h not in new] + new
+    return _write(name, put={"trusted": kept[-MAX_TRUSTED:]})
+
+
+def distrust(site: str, host: str) -> bool:
+    """A host he trusted for ``site``, taken back (from the app)."""
+    row = _row(site_of(site))
+    if not row:
+        return True
+    return _write(row["site"], put={"trusted": [h for h in _kept(row) if h != _host(host)]})
 
 
 # ── His sign-in, sealed ──
@@ -237,7 +283,7 @@ def sign_out(site: str) -> bool:
 def _shown(row: Dict[str, Any]) -> Dict[str, Any]:
     at = row.get("session_at")
     return {"site": row.get("site", ""), "level": row.get("level") if row.get("level") in LEVELS else READ,
-            "signed_in": bool(row.get("session")),
+            "signed_in": bool(row.get("session")), "trusted": _kept(row),
             "session_at": at.replace(tzinfo=at.tzinfo or timezone.utc).isoformat() if isinstance(at, datetime) else None}
 
 

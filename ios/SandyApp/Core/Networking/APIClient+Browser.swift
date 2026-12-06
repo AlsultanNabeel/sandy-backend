@@ -9,6 +9,8 @@ struct BrowserSite: Decodable, Identifiable, Hashable {
     var level: String
     var signedIn: Bool
     let sessionAt: String?
+    /// The other addresses he let the site talk to (its own backend), each taken back here.
+    var trusted: [String]
 
     var id: String { site }
 
@@ -24,7 +26,7 @@ struct BrowserSite: Decodable, Identifiable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case site, level
+        case site, level, trusted
         case signedIn = "signed_in", sessionAt = "session_at"
     }
 }
@@ -103,6 +105,13 @@ extension APIClient {
     func signOutBrowserSite(site: String) async throws -> BrowserSite {
         let r: BrowserSiteResponse = try await fetch("/api/browser/sites/\(URLEscape.segment(site))/session",
                                                      method: "DELETE")
+        return r.site
+    }
+
+    /// An address he let the site talk to, taken back.
+    func distrustBrowserHost(site: String, host: String) async throws -> BrowserSite {
+        let r: BrowserSiteResponse = try await fetch(
+            "/api/browser/sites/\(URLEscape.segment(site))/trusted/\(URLEscape.segment(host))", method: "DELETE")
         return r.site
     }
 

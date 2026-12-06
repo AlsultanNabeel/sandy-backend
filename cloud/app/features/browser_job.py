@@ -3,7 +3,7 @@ without his yes (behind the `browser` switch).
 
 `sandy_browser_jobs`, one row per fill under its user, kept a day (TTL on `expire_at`):
 
-  {site, url, goal, args, status, steel_id, live, action, summary, why, reason, thread_id,
+  {site, url, goal, args, status, steel_id, live, action, summary, why, reason, hosts, thread_id,
    lang, detached, told, his, beat_at, closed_at, created_at, updated_at, expire_at}
 
 with `live` (Steel's view of the session, which has no protection of its own), `summary` and
@@ -20,7 +20,10 @@ Before each step it stops for the emergency stop, his taking over, or a field it
 (`brain/browser_guard`); the gate stops it at once (`on_breach`). Every action on the page is a
 tool on the run's trace (its own background row). The caller waits `WAIT_S` at most; a fill still
 running then is `detached`, and once it stops its question is left on his chat (`pending`) and
-its result goes out like a task's (`notify.deliver`).
+its result goes out like a task's (`notify.deliver`). A fill that could not get through its page
+while the page's scripts called other hosts the gate blocked ends asking him whether she may talk
+to them for this site (`TRUST`, `hosts`, `_trusting`); his yes keeps them (`browser_sites.trust`)
+and starts it again (`tools_browser._send`).
 """
 
 from __future__ import annotations
@@ -71,6 +74,11 @@ HANDED_S = 5 * 60
 BEAT_S = 5
 MAX_STEPS = 15
 LOAD_S = 20
+# A fill that ended so, while the page's scripts called other hosts the gate blocked, asks him
+# once whether she may talk to them for this site, at most `TRUST_ASKED` of them; the question
+# names its fill as `TRUST_ID` + its id, so no other question's yes can keep a host.
+TRUST, TRUST_ID, TRUST_ASKED = "trust", "trust:", 3
+TRUST_AFTER = ("slow", "step_slow", "steps", "unfinished", "needs")
 # The agent's actions a fill never needs: scripts of its own, files, other sites, searches.
 EXCLUDED = ("evaluate", "navigate", "search", "read_file", "replace_file", "write_file", "save_as_pdf",
             "upload_file", "close")
@@ -680,7 +688,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     outcome: Dict[str, Any] = {"status": FAILED, "reason": "broke"}
     try:
         client = await browser_cdp.connect(steel_client.connect_url(row["steel_id"]))
-        gate = browser_gate.Gate(row["site"])
+        gate = browser_gate.Gate(row["site"], trusted=browser_sites.trusted(row["site"]))
         stopped = asyncio.Event()
         asked: Dict[str, Any] = {}
         gate.on_breach = lambda why: stopped.set()
@@ -732,6 +740,10 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                     if outcome is None and not asked and not stopped.is_set():
                         outcome = await _first(AGENT(row, gate, client, tab, user_id, asked), stopped,
                                                left - (time.monotonic() - began))
+                except asyncio.TimeoutError:
+                    # Past `RUN_S`: nothing it held is asked.
+                    asked.clear()
+                    outcome = {"status": FAILED, "reason": "slow"}
                 finally:
                     left -= time.monotonic() - began
                     watch.cancel()
@@ -757,10 +769,10 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                 waiting = True
                 continue
             if outcome.get("status") != RUNNING:
-                return outcome
+                return _trusting(row, gate, outcome)
             # He gave the page back (`give_back`): she goes on from where it is.
             if left <= 0:
-                raise asyncio.TimeoutError
+                return _trusting(row, gate, {"status": FAILED, "reason": "slow"})
             _note("browser_given_back", {"site": row["site"]})
             asked.clear()
             stopped.clear()
@@ -771,6 +783,29 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
         beat.cancel()
         if client is not None:
             await browser_cdp.closing(client.stop(), STOP_S, "gate connection")
+
+
+def _trusting(row: Dict[str, Any], gate, outcome: Dict[str, Any]) -> Dict[str, Any]:
+    """A fill that could not get through its page (`TRUST_AFTER`) while the page's scripts called
+    other hosts the gate blocked: it ends asking him about them (`TRUST`, `hosts`). Never a fill a
+    gate stopped, and never a host a value of his was stopped on (`gate.backends`)."""
+    from app.features import browser_sites
+    if outcome.get("status") != FAILED or outcome.get("reason") not in TRUST_AFTER:
+        return outcome
+    hosts = [h for h in gate.backends() if browser_sites.trustable(h, row["site"])][:TRUST_ASKED]
+    if not hosts:
+        return outcome
+    _note("browser_trust_asked", {"site": row["site"], "hosts": hosts})
+    return {"status": FAILED, "reason": TRUST, "hosts": hosts}
+
+
+def trust_question(row: Dict[str, Any]) -> str:
+    """His question of a fill that ended on other hosts, in his language: what she asks first,
+    why said before it (`confirm.question`)."""
+    from app.brain import lang
+    hosts = lang.say("sep").join(row.get("hosts") or [])
+    return "\n".join([lang.say("fill_trust_ask", site=row.get("site", ""), hosts=hosts),
+                      lang.say("fill_trust_why", site=row.get("site", ""), hosts=hosts)])
 
 
 async def _progressing(job_id: str) -> None:
@@ -1629,6 +1664,11 @@ def _tell(row: Dict[str, Any]) -> None:
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, summary, ids=[row["id"]])
             pending.save(thread, uid, get_db(), held)
             body = confirm.ask(held)
+        elif row.get("reason") == TRUST and row.get("hosts"):
+            held = confirm.with_step(None, "page_fill", row.get("args") or {}, trust_question(row),
+                                     ids=[TRUST_ID + str(row["id"])])
+            pending.save(thread, uid, get_db(), held)
+            body = confirm.ask(held)
         else:
             body = told(row)
         if thread:
@@ -1683,6 +1723,8 @@ def told(row: Dict[str, Any]) -> str:
         if row.get("http"):
             return lang.say("fill_site_refused", site=site, code=lang.number(row["http"]))
         return lang.say("fill_site_refused_plain", site=site)
+    if reason == TRUST:
+        return lang.say("fill_trust_why", site=site, hosts=lang.say("sep").join(row.get("hosts") or []))
     if reason in ("restart", "lost"):
         return lang.say(f"fill_{reason}", site=site)
     if reason == "slow":

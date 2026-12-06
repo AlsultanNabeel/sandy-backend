@@ -660,6 +660,14 @@ PHRASES = {
     "fill_steps": {"ar": "وقّفت التعبئة على {site}: خلصت الخطوات المسموحة، وما انبعت شي.",
                    "en": "I stopped filling the form on {site}: it used all the steps it may take, and nothing "
                          "was sent."},
+    "fill_trust_ask": {"ar": "تسمحلي أتعامل مع {hosts} على {site} بس",
+                       "en": "let me work with {hosts} for {site} only"},
+    "fill_trust_why": {"ar": "ما قدرت أكمّل على {site}: الموقع بيحكي مع {hosts}، وأنا ما بتعامل مع عنوان تاني بدون "
+                             "إذنك. إذا وافقت، بعيد التعبئة من أولها.",
+                       "en": "I couldn't finish on {site}: the site talks to {hosts}, and I never deal with another "
+                             "address without your yes. If you say yes, I'll start the form again."},
+    "fill_trusted": {"ar": "تمام، صرت أتعامل مع {hosts} على {site} بس.",
+                     "en": "OK, I'll work with {hosts} for {site} only."},
     "fill_gone": {"ar": "هالنموذج ما عاد ناطر، الجلسة انتهت. اطلب مني أعبّيه كمان مرة.",
                   "en": "That form isn't waiting any more; its session ended. Ask me to fill it again."},
     # The sites screen (`features/browser_sites`).

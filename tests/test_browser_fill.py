@@ -994,7 +994,7 @@ def test_on_a_fill_only_site_the_held_request_never_goes(world, monkeypatch):
 def test_a_handed_page_stays_under_the_gate_and_once_his_his_sends_go(world, monkeypatch):
     from app.brain import browser_gate as G
     gates, real = [], G.Gate
-    monkeypatch.setattr(G, "Gate", lambda site: gates.append(real(site)) or gates[-1])
+    monkeypatch.setattr(G, "Gate", lambda site, **kw: gates.append(real(site, **kw)) or gates[-1])
     _level("fill")
     monkeypatch.setattr(browser_job, "HANDED_S", 30)
     out = _fill("en")

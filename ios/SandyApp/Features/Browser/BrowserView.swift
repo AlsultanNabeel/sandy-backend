@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The browser, from Profile: the emergency stop, «Sandy's browser» for each open fill, and
-/// the sites she may open, each with what she may do there and «طلّعها» for his sign-in;
+/// the sites she may open, each with what she may do there, «طلّعها» for his sign-in and the
+/// other addresses he let it talk to, each taken back with a tap;
 /// «أضف موقع» adds one by its name. Opened from a refusal in Sandy's reply
 /// (`sandy://browser/site?site=`) on that site: shown marked, or offered to add when not listed.
 /// What she may do is his alone to change, here.
@@ -192,6 +193,25 @@ private struct SiteRow: View {
                     Task { await store.signOut(site: site.site, api: state.api) }
                 }
                 .font(Theme.Typography.caption)
+            }
+            if !site.trusted.isEmpty {
+                Text(lang.s("browser.trusted"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                ForEach(site.trusted, id: \.self) { host in
+                    HStack {
+                        Text(verbatim: host).font(Theme.Typography.caption).lineLimit(1)
+                            .environment(\.layoutDirection, .leftToRight)
+                        Spacer(minLength: 0)
+                        Button(role: .destructive) {
+                            Task { await store.distrust(host: host, site: site.site, api: state.api) }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(String(format: lang.s("browser.distrust"), host))
+                    }
+                }
             }
         }
         .padding(.vertical, Theme.Spacing.xs)

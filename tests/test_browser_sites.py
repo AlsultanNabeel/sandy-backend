@@ -107,7 +107,8 @@ def test_signing_out_forgets_the_sign_in_and_keeps_the_level(on):
         assert [s["signed_in"] for s in S.sites()] == [True]
         assert S.sign_out("app.example.com")
         assert S.session("app.example.com") is None
-        assert S.sites() == [{"site": "app.example.com", "level": S.FILL, "signed_in": False, "session_at": None}]
+        assert S.sites() == [{"site": "app.example.com", "level": S.FILL, "signed_in": False, "trusted": [],
+                               "session_at": None}]
 
 
 def test_the_sites_are_erased_with_the_account_and_a_reset(on):
@@ -155,3 +156,43 @@ def test_a_blocked_site_takes_no_sign_in(client):
 def test_without_the_switch_the_routes_are_not_there(client, monkeypatch):
     monkeypatch.setenv("SANDY_FLAGS", "{}")
     assert client.get("/api/browser/sites", headers=_h()).status_code == 404
+
+
+# ── The hosts he trusts for a site: exact, a few, his alone ──
+
+def test_the_hosts_he_trusts_for_a_site_are_his_alone_exact_and_a_few(on):
+    with _as("A"):
+        assert S.trusted("shop.example.com") == []
+        assert S.trust("https://shop.example.com/", ["Firestore.GoogleAPIs.com.", "*.evil.net", "10.0.0.1",
+                                                      "localhost", "api.shop.example.com"])
+        # Exact public hostnames only: never a wildcard, an address, a bare word, or the site's own.
+        assert S.trusted("shop.example.com") == ["firestore.googleapis.com"]
+        assert S.shown("shop.example.com")["trusted"] == ["firestore.googleapis.com"]
+        assert S.level("shop.example.com") == S.READ
+        S.trust("shop.example.com", [f"h{n}.example.org" for n in range(7)])
+        kept = S.trusted("shop.example.com")
+        assert len(kept) == S.MAX_TRUSTED and kept[-1] == "h6.example.org"
+    with _as("B"):
+        assert S.trusted("shop.example.com") == [] and S.sites() == []
+
+
+def test_he_takes_back_a_host_he_trusted(on):
+    with _as("A"):
+        S.trust("shop.example.com", ["firestore.googleapis.com", "api.other.net"])
+        assert S.distrust("shop.example.com", "FIRESTORE.googleapis.com")
+        assert S.trusted("shop.example.com") == ["api.other.net"]
+    with _as("B"):
+        S.distrust("shop.example.com", "api.other.net")
+    with _as("A"):
+        assert S.trusted("shop.example.com") == ["api.other.net"]
+
+
+def test_the_sites_screen_shows_the_hosts_he_trusted_and_takes_one_back(client, on):
+    with _as("A"):
+        S.trust("shop.example.com", ["firestore.googleapis.com", "api.other.net"])
+    [row] = client.get("/api/browser/sites", headers=_h()).get_json()["sites"]
+    assert row["trusted"] == ["firestore.googleapis.com", "api.other.net"]
+    assert client.delete("/api/browser/sites/shop.example.com/trusted/api.other.net",
+                         headers=_h("userB")).get_json()["site"]["trusted"] == []
+    r = client.delete("/api/browser/sites/shop.example.com/trusted/api.other.net", headers=_h())
+    assert r.status_code == 200 and r.get_json()["site"]["trusted"] == ["firestore.googleapis.com"]
