@@ -888,8 +888,9 @@ claim's compare-and-set); a one-off keeps its moment. A row with `encrypted` in 
 **Every route that spends money on a provider is metered** through
 `api/metering.py` — the chat routes, image generation and analysis, web and
 place search, photo tagging, attachment uploads and `/api/summary`, one unit each against the
-caller's tier. Image analysis is checked first (`metering.over_limit`, nothing counted) and charged only
-once it worked; a failed one answers 502 `vision_failed`. A new paid route calls `meter_claims`.
+caller's tier. Image generation, editing and analysis take their unit before the model runs (so parallel
+requests cannot all pass the limit) and give it back on a failure (`metering.refund`); a FLUX
+image still drawing when the route gives up keeps it. A failed analysis answers 502 `vision_failed`. A new paid route calls `meter_claims`.
 
 **No route issues a guest token.** `make_token` still honours a `guest` role;
 chat and images refuse one with 403, `require_tenant` routes refuse it, and the

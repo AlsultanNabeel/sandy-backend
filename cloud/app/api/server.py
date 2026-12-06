@@ -566,24 +566,22 @@ def create_app(*, mongo_db=None):
         if img_bytes is None:
             return jsonify({"error": "invalid_image"}), 400
 
-        # Checked now, charged only once the analysis worked.
-        if claims.get("role") not in ("owner", "user"):
-            return jsonify({"error": "forbidden"}), 403
-        from app.api.metering import over_limit
-        over = over_limit(claims.get("role", "user"), claims.get("user_id") or "")
-        if over:
-            return jsonify(_limit_response(over)), 429
+        # The unit is taken before the model runs, as an image's is, and given back on a failure.
+        gate = _reserve_media(claims)
+        if gate:
+            return jsonify(gate[0]), gate[1]
 
         try:
             from app.features.vision import analyze_image_with_azure
             reply = analyze_image_with_azure(img_bytes, question,
                                              user_id=claims.get("user_id") or None)
             if not reply:
+                _refund_media(claims)
                 return jsonify({"error": "vision_failed",
                                 "message": lang.say("image_read_failed")}), 502
-            _meter_or_error(claims.get("role", "user"), claims.get("user_id") or "")
             return jsonify({"reply": reply}), 200
         except Exception:
+            _refund_media(claims)
             logger.exception("[web_analyze_image] image analysis failed")
             return jsonify({"error": "internal_error"}), 500
 
