@@ -129,7 +129,9 @@ def _number(raw: Any, field: Mapping[str, Any]) -> float:
     unit = str(field.get("unit") or "").strip()
     if found:
         rest = match_key(found[2])
-        if not rest or (unit and rest == match_key(unit)):
+        # His field's unit, or, with none set, one short word for a unit («10 كيلو», "3 bags").
+        if not rest or (rest == match_key(unit) if unit else (
+                len(rest) <= 12 and " " not in rest and not re.search(r"\d", rest))):
             return float(found[1])
     raise TableError("bad_number", field=field["name"], got=str(raw).strip())
 
@@ -754,8 +756,14 @@ def clean_query(table: Mapping[str, Any], spec: Optional[Mapping[str, Any]]) -> 
         if op not in OPS:
             raise TableError("bad_query", got=op, ops=", ".join(OPS))
         clean: Dict[str, Any] = {"field": f["id"], "op": op}
-        if cond.get("than_field") not in (None, ""):
-            other = field_of(table, cond.get("than_field"))
+        than = cond.get("than_field")
+        if than in (None, "") and f["type"] in ("number", "date", "rating") and isinstance(cond.get("value"), str):
+            # «الكمية أقل من الحد الأدنى» sent as a value: another of his fields is that field.
+            named_field = next((x for x in table.get("fields") or [] if x["id"] != f["id"] and (
+                match_key(x["name"]) == match_key(cond["value"]))), None)
+            than = named_field["id"] if named_field else None
+        if than not in (None, ""):
+            other = field_of(table, than)
             if op not in ("eq", "ne", "lt", "lte", "gt", "gte"):
                 raise TableError("bad_query", got=op, ops="eq, ne, lt, lte, gt, gte")
             clean["than_field"] = other["id"]
