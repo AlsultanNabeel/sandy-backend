@@ -70,11 +70,11 @@ _VERB = {"كنت", "كان", "كانت", "بعد", "فعليا", "اصلا", "ه
 BACKED_BY: Dict[str, Set[str]] = {
     "delete": {"list_delete", "log_delete", "undo", "confirm", "skill_delete", "rule_delete",
                "table_rows_delete", "table_change"},
-    "cancel": {"schedule_cancel", "undo", "confirm"},
+    "cancel": {"schedule_cancel", "undo", "confirm", "weekly_summary_set"},
     "edit": {"list_update", "log_update", "schedule_update", "list_add", "undo", "confirm",
-             "skill_update", "skill_rollback", "rule_update",
+             "skill_update", "skill_rollback", "rule_update", "weekly_summary_set",
              "table_rows_update", "table_change", "table_restore", "table_rows_add"},
-    "add": {"list_add", "remember", "schedule", "undo", "skill_write", "rule_save",
+    "add": {"list_add", "remember", "schedule", "undo", "skill_write", "rule_save", "weekly_summary_set",
             "table_rows_add", "table_create"},
     "switch": {"device_control", "scene_apply", "room_restore", "confirm"},
 }

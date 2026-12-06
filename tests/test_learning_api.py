@@ -52,7 +52,7 @@ def _suggestion(profile=A, key="k1"):
 RULE_ROUTES = [("GET", "/api/rules"), ("POST", "/api/rules"), ("PATCH", "/api/rules/x"),
                ("DELETE", "/api/rules/x")]
 SUGGESTION_ROUTES = [("GET", "/api/suggestions"), ("POST", "/api/suggestions/x/accept"),
-                     ("POST", "/api/suggestions/x/refuse")]
+                     ("POST", "/api/suggestions/x/refuse"), ("PUT", "/api/suggestions/weekly")]
 
 
 @pytest.mark.parametrize("method,path", RULE_ROUTES + SUGGESTION_ROUTES)
@@ -108,7 +108,11 @@ def test_route_errors_are_phrases_in_his_language(c, language):
              (c.delete("/api/rules/nope", headers=_h(language=language)), 404, "rule_missing"),
              (c.post("/api/suggestions/nope/accept", headers=_h(language=language)), 404, "suggestion_gone"),
              (c.post("/api/suggestions/nope/refuse", headers=_h(language=language), json={}), 404,
-              "suggestion_gone")]
+              "suggestion_gone"),
+             (c.put("/api/suggestions/weekly", headers=_h(language=language),
+                    json={"on": True, "weekday": 9, "at": "18:00"}), 400, "weekly_bad_day"),
+             (c.put("/api/suggestions/weekly", headers=_h(language=language),
+                    json={"on": True, "weekday": 6, "at": "6pm"}), 400, "weekly_bad_time")]
     rid = _rule()["id"]
     cases.append((c.patch(f"/api/rules/{rid}", headers=_h(language=language), json={"status": "x"}), 400,
                   "rule_bad_status"))
@@ -126,6 +130,24 @@ def test_suggestions_are_listed_with_todays_count(c):
     assert shown["at"] == "07:45" and shown["seen"] == 3
     with active_user_profile_context(A):
         assert shown["text"] == S.text(S.get(row["id"]))
+
+
+def test_the_weekly_summary_is_read_set_and_turned_off_from_the_screen(c):
+    assert c.get("/api/suggestions", headers=_h()).get_json()["weekly"] == {
+        "on": False, "weekday": None, "at": None}
+    out = c.put("/api/suggestions/weekly", headers=_h(), json={"on": True, "weekday": 6, "at": "18:00"})
+    assert out.status_code == 200 and out.get_json() == {"weekly": {"on": True, "weekday": 6, "at": "18:00"}}
+    assert c.get("/api/suggestions", headers=_h()).get_json()["weekly"]["at"] == "18:00"
+    assert c.get("/api/suggestions", headers=_h("userB")).get_json()["weekly"]["on"] is False
+    out = c.put("/api/suggestions/weekly", headers=_h(), json={"on": False})
+    assert out.get_json() == {"weekly": {"on": False, "weekday": None, "at": None}}
+
+
+def test_the_schedules_route_never_makes_a_weekly_summary(c):
+    out = c.post("/api/schedules", headers=_h(), json={
+        "kind": "weekly_summary", "text": "x", "fire_at": "2099-01-01T10:00:00Z", "recurrence": "weekly"})
+    assert out.status_code == 400
+    assert c.get("/api/suggestions", headers=_h()).get_json()["weekly"]["on"] is False
 
 
 def test_a_yes_from_the_screen_runs_it_once_and_takes_nothing_from_the_day(c):

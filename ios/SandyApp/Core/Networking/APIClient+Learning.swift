@@ -51,9 +51,20 @@ struct SuggestionsToday: Decodable, Equatable {
     let max: Int
 }
 
+/// His weekly summary: on, its day (1 Sunday … 7 Saturday) and its time ("HH:MM", his clock).
+struct WeeklySummary: Codable, Equatable {
+    var on: Bool
+    var weekday: Int?
+    var at: String?
+
+    static let off = WeeklySummary(on: false, weekday: nil, at: nil)
+}
+
 struct SuggestionsPage: Decodable {
     let suggestions: [Suggestion]
     let today: SuggestionsToday
+    /// Absent from a server without it: off.
+    let weekly: WeeklySummary?
 }
 
 /// His yes, done: Sandy's own reply about what was set up.
@@ -73,6 +84,7 @@ private struct RuleResponse: Decodable { let rule: LearnedRule }
 private struct RuleBody: Encodable { let text: String }
 private struct RefuseBody: Encodable { let never: Bool }
 private struct RefuseResponse: Decodable { let status: String? }
+private struct WeeklyResponse: Decodable { let weekly: WeeklySummary }
 
 extension APIClient {
     /// His rules, the newest first, and how many he may keep.
@@ -104,6 +116,12 @@ extension APIClient {
     /// His yes: the same as in the chat; what she set up, in her words.
     func acceptSuggestion(id: String) async throws -> SuggestionAccepted {
         try await fetch("/api/suggestions/\(URLEscape.segment(id))/accept", method: "POST")
+    }
+
+    /// His weekly summary set, moved or turned off; what the server kept.
+    func setWeeklySummary(_ weekly: WeeklySummary) async throws -> WeeklySummary {
+        let r: WeeklyResponse = try await fetch("/api/suggestions/weekly", method: "PUT", body: weekly)
+        return r.weekly
     }
 
     /// His no (`never`: never again); where it stands now.

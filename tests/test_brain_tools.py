@@ -41,9 +41,10 @@ def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
     tables_tools = {n for n in tools.HANDLERS if n.startswith("table_")}
     # A suggestion's yes is never the model's to call: only an offer's question or the app's button.
     never = {"suggestion_accept"}
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - never
+    weekly = {"weekly_summary_set"}
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - never
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - never
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - never
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - never
     assert not never & {d["name"] for d in tools.declarations("u1")}
@@ -52,9 +53,9 @@ def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
 def test_enums_come_from_the_kinds_table():
     by_name = {d["name"]: d for d in tools.declarations()}
     assert by_name["remember"]["parameters"]["properties"]["kind"]["enum"] == list(names(LOG))
-    # A task is the one kind left out: it has its own tool and waits for a yes.
+    # Left out: a task has its own tool and waits for a yes, the weekly summary its own setting.
     assert by_name["schedule"]["parameters"]["properties"]["kind"]["enum"] == [
-        n for n in names(SCHEDULE) if n != "task"]
+        n for n in names(SCHEDULE) if n not in ("task", "weekly_summary")]
     list_enum = by_name["list_add"]["parameters"]["properties"]["list"]["enum"]
     assert set(list_enum) == {n for n in names(LIST) if not n.endswith(":")} | {"project"}
 

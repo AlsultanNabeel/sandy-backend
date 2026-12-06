@@ -31,8 +31,9 @@ def _obj(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
     return {"type": "object", "properties": props, "required": required}
 
 
-# Kinds the model never writes through the block tools: a task has its own tool and a yes.
-_NOT_BY_BLOCK_TOOLS = ("task",)
+# Kinds the model never writes through the block tools: a task has its own tool and a yes, the
+# weekly summary its own setting.
+_NOT_BY_BLOCK_TOOLS = ("task", "weekly_summary")
 
 
 def _enum(block: str, desc: str) -> Dict[str, Any]:
@@ -207,6 +208,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "rule_delete": L.rule_delete,
     # Never offered to the model: only an offer's held question or the app's button runs it.
     "suggestion_accept": L.suggestion_accept,
+    "weekly_summary_set": L.weekly_summary_set,
     **TB.HANDLERS,
 }
 
@@ -241,10 +243,11 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
 
 def _switched(user_id: str) -> List[Dict[str, Any]]:
     """The tools of the switches on for this account: the browser's, the skills', the rules', his
-    tables'."""
+    weekly summary's, his tables'."""
     return ([*BW.SCHEMAS] if user_id and BW.offered(user_id) else []) + (
         [*SK.SKILL_SCHEMAS] if user_id and SK.offered(user_id) else []) + (
         [*L.SCHEMAS] if user_id and L.offered(user_id) else []) + (
+        [*L.WEEKLY_SCHEMAS] if user_id and L.weekly_offered(user_id) else []) + (
         [*TB.SCHEMAS] if user_id and TB.offered(user_id) else [])
 
 

@@ -7,10 +7,12 @@ like no such screen): `rules` for the rules, `routines` for the suggestions.
   PATCH  /api/rules/<id>               {text?, status?: active | paused}: {rule}
   DELETE /api/rules/<id>               204
   GET    /api/suggestions              {suggestions: [{id, text, cadence, weekday, at, status, seen}],
-                                        today: {offered, max}}
+                                        today: {offered, max}, weekly: {on, weekday, at}}
   POST   /api/suggestions/<id>/accept  {ok, id, made: {kind, id}, reply}: the same yes as in the chat
                                        (`tools_learning.suggestion_accept`); the day's cap untouched
   POST   /api/suggestions/<id>/refuse  {never?: bool}: {status}
+  PUT    /api/suggestions/weekly       {on, weekday?: 1 Sunday … 7 Saturday, at?: "HH:MM"}: {weekly};
+                                       400 bad_day | bad_time (`features/weekly_summary.py`)
 
 The screen is his own: a rule added there needs no other yes. Every route is the caller's own
 tenant; another user's rule or suggestion is 404. A refusal's message is `lang.say`, in his
@@ -27,7 +29,7 @@ from flask import jsonify, request
 
 from app.api.auth_handlers import require_tenant
 from app.brain import lang
-from app.features import rules_store as R, suggestions_store as S
+from app.features import rules_store as R, suggestions_store as S, weekly_summary as W
 
 _RULE_ERRORS = {"empty": 400, "too_long": 400, "full": 409, "not_saved": 503}
 
@@ -117,7 +119,19 @@ def register_learning_api(app):
     @_switched(S.SWITCH)
     def api_suggestions(claims):
         return jsonify({"suggestions": [_suggestion(r) for r in S.listed()],
-                        "today": {"offered": S.offered_today(), "max": S.SUGGESTIONS_A_DAY}}), 200
+                        "today": {"offered": S.offered_today(), "max": S.SUGGESTIONS_A_DAY},
+                        "weekly": W.setting()}), 200
+
+    @app.route("/api/suggestions/weekly", methods=["PUT"])
+    @_switched(S.SWITCH)
+    def api_weekly_summary(claims):
+        body = request.get_json(silent=True) or {}
+        if body.get("on") is not True:
+            return jsonify({"weekly": W.turn_off()}), 200
+        try:
+            return jsonify({"weekly": W.set_to(body.get("weekday"), body.get("at"))}), 200
+        except W.Refused as exc:
+            return _error(exc.code, f"weekly_{exc.code}", 400)
 
     @app.route("/api/suggestions/<suggestion_id>/accept", methods=["POST"])
     @_switched(S.SWITCH)
