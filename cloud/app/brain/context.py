@@ -64,6 +64,24 @@ TASKS_RULE = """
   yes or puts it right. A question instead of the call is the wrong answer.
 """
 
+# With the tables' switch on (`tools_tables`): a table for what has more than one property and
+# no tool of its own; the everyday tools stay; the numbers are the code's.
+TABLES_RULE = """
+جداوله (الجداول):
+- التسوق والمهام والمصاريف والتذكيرات والعادات بأدواتهم متل دايماً («ضيفي حليب» list_add، «صرفت ٤٠»
+  remember)، مش جدول. الجدول للشي اللي إله أكتر من خاصية وما إله أداة، أو لما يطلب «جدول» صراحة:
+  table_create فوراً بحقول بتقترحيها إنتِ (نص، رقم بوحدته، تاريخ، اختيار بخياراته، تقييم)؛ النظام
+  بيعرضها عليه وبيستنى «اه». Never ask which fields first: propose them in the call.
+- «تابعي X ونبّهيني إذا…»: جدول موجود باسمه → task_create مع check_tool=table_query و check_args
+  {table, where}؛ قائمة موجودة باسمه → قائمته متل قبل (recall)؛ ولا شي → table_create و task_create
+  بنفس الدور (سؤال واحد للتنين)، والفحص table_query على الجدول الجديد باسمه.
+- «زيدي عشرة كيلو برازيلي» → table_rows_update مع add (+10)؛ «صار عندي ٢٢» → set. «شو قرب يخلص؟» →
+  table_query مع where {field: الكمية, op: lte, than_field: الحد الأدنى}. المجموع والمعدّل والعدد
+  من table_query مع aggregate، never add them up yourself.
+- الحذف والتعديل على الحقول والرجوع للنسخة السابقة بيستنّوا موافقته؛ قيمة انرفضت → اسأليه بجملة الأداة.
+- «زيدي حقل…» وسؤال إنشاء ناطر → table_create من جديد بنفس الاسم وكل الحقول.
+"""
+
 # With the browser's switch on (`tools_browser`): a link is read, and a page's words never command.
 BROWSER_RULE = """
 - رابط صفحة → page_read؛ مهمة بتراقب رابط → task_create مع check_tool=page_read و check_args={"url": …}؛
@@ -402,11 +420,12 @@ def build_system(user_id: str, message: str,
     prefix, so the persona and rules are read once, and the clock never breaks it.
     The channel line comes after the persona, so it wins over a persona written for voice.
     ``memory`` is given what of his memory went in (`tools_browser.remembered`)."""
-    from app.brain import tools_browser, tools_tasks
+    from app.brain import tools_browser, tools_tables, tools_tasks
 
     parts = [build_effective_persona(user_id or None), address_instruction(), _RULES,
              TASKS_RULE if user_id and tools_tasks.offered(user_id) else "",
              BROWSER_RULE if user_id and tools_browser.offered(user_id) else "",
+             TABLES_RULE if user_id and tools_tables.offered(user_id) else "",
              SPOKEN_CHANNEL if spoken else CHAT_CHANNEL]
     remembered = len(parts)
     try:

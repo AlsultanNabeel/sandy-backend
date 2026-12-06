@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, names
 from app.brain import tools_blocks as B
 from app.brain import tools_browser as BW
+from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
 from app.brain.ctx import IN_TOOL, TurnCtx, refused
@@ -198,6 +199,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "task_create": T.task_create, "task_list": T.task_list, "task_update": T.task_update,
     "task_cancel": T.task_cancel, "page_read": BW.page_read,
     "page_fill": BW.page_fill, "fill_status": BW.fill_status, "stop_everything": BW.stop_everything, "resume_everything": BW.resume_everything,
+    **TB.HANDLERS,
 }
 
 
@@ -216,7 +218,7 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
     if "check_args" not in props:
         return d
     fields: Dict[str, Any] = {}
-    for spec in [*_schemas(), BW.SCHEMA]:
+    for spec in [*_schemas(), BW.SCHEMA, *TB.SCHEMAS]:
         if spec["name"] in T.READ_TOOLS:
             for k, v in spec["parameters"]["properties"].items():
                 if not _free_form(v):
@@ -226,8 +228,9 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _switched(user_id: str) -> List[Dict[str, Any]]:
-    """The tools of the switches on for this account: the browser's."""
-    return list(BW.SCHEMAS) if user_id and BW.offered(user_id) else []
+    """The tools of the switches on for this account: the browser's, his tables'."""
+    out = list(BW.SCHEMAS) if user_id and BW.offered(user_id) else []
+    return out + (list(TB.SCHEMAS) if user_id and TB.offered(user_id) else [])
 
 
 def declarations(user_id: str = "") -> List[Dict[str, Any]]:
