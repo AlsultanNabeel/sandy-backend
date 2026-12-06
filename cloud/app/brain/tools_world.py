@@ -242,11 +242,15 @@ def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def image(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """One image a turn: each is a paid call, and the reply carries only one."""
     from app.features.vision import generate_image_with_azure
+    from app.integrations.azure_flux import FluxTimedOut
 
     if ctx.artifacts.get("image_bytes"):
         return _no(lang.say("image_one_at_a_time"))
     prompt = str(args.get("prompt") or ctx.message or "").strip()
-    image_bytes = generate_image_with_azure(prompt) if prompt else None
+    try:
+        image_bytes = generate_image_with_azure(prompt) if prompt else None
+    except FluxTimedOut:
+        image_bytes = None
     if not image_bytes:
         return _no(lang.say("image_failed"))
     ctx.artifacts["image_bytes"] = image_bytes

@@ -1,5 +1,7 @@
 """The image routes spend money on a provider: nothing reaches it, and nothing is
-charged, for a request that was going to be refused anyway."""
+charged, for a request that was going to be refused anyway. An image takes its unit before
+the provider runs (so parallel requests cannot all pass the limit) and gets it back when
+nothing was billed; one FLUX is still drawing when the route gives up keeps it."""
 import base64
 
 import mongomock
@@ -15,6 +17,8 @@ def client(monkeypatch):
     charged = []
     monkeypatch.setattr(usage_store, "check_and_record",
                         lambda *a, **k: charged.append(a) or None)
+    # A refund takes its charge back, so `charged` is what the user paid.
+    monkeypatch.setattr(usage_store, "refund", lambda *a, **k: charged.pop())
     app = create_app(mongo_db=mongomock.MongoClient().db)
     return app.test_client(), charged
 
@@ -127,9 +131,47 @@ def test_an_image_route_fits_under_herokus_thirty_seconds(client, monkeypatch, p
 def test_over_the_quota_no_image_is_drawn(client, monkeypatch):
     from app.features import usage_store, vision
 
-    c, charged = client
+    c, _ = client
     ran = []
-    monkeypatch.setattr(usage_store, "over_limit", lambda *a, **k: "daily_quota_exceeded")
+    monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: "daily_quota_exceeded")
     monkeypatch.setattr(vision, "generate_image_with_azure", lambda *a, **k: ran.append(1) or b"x")
     r = c.post("/api/image", json={"prompt": "قطة"}, headers=_bearer())
-    assert r.status_code == 429 and not ran and not charged
+    assert r.status_code == 429 and not ran
+
+
+@pytest.mark.parametrize("path, body, fn", [
+    ("/api/image", {"prompt": "قطة"}, "generate_image_with_azure"),
+    ("/api/image/edit", {"prompt": "خلّيها ليل", "image": _IMAGE}, "edit_image_with_azure"),
+])
+def test_an_image_still_drawing_at_flux_keeps_its_charge(client, monkeypatch, path, body, fn):
+    from app.features import vision
+    from app.integrations.azure_flux import FluxTimedOut
+
+    c, charged = client
+
+    def _late(*a, **k):
+        raise FluxTimedOut("Generated")
+    monkeypatch.setattr(vision, fn, _late)
+    r = c.post(path, json=body, headers=_bearer())
+    assert r.status_code == 500
+    assert len(charged) == 1, "Azure bills an image it was still drawing"
+
+
+def test_parallel_images_cannot_all_pass_the_burst_limit(monkeypatch):
+    from app.api import metering
+    from app.api.server import create_app
+    from app.features import vision
+
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    monkeypatch.setattr(metering, "FREE_PER_MIN", 1)
+    c = create_app(mongo_db=mongomock.MongoClient().db).test_client()
+    inner = []
+
+    def _draw(*a, **k):
+        if not inner:   # a second request arriving while the first is still drawing
+            inner.append(c.post("/api/image", json={"prompt": "كلب"}, headers=_bearer()))
+        return b"png"
+    monkeypatch.setattr(vision, "generate_image_with_azure", _draw)
+    r = c.post("/api/image", json={"prompt": "قطة"}, headers=_bearer())
+    assert r.status_code == 200
+    assert inner[0].status_code == 429, "both passed a limit of one a minute"

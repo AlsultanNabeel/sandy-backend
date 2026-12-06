@@ -64,16 +64,15 @@ def _waits(budget_s: Optional[float]) -> dict:
 def generate_image_with_azure(prompt: str, *, size: str = "1024x1024",
                               budget_s: Optional[float] = None) -> Optional[bytes]:
     """Generate an image. Azure FLUX.2-pro first, Azure DALL-E only as fallback. ``budget_s``
-    bounds both together (a route under Heroku's 30 s), else each waits its own time."""
+    bounds both together (a route under Heroku's 30 s), else each waits its own time.
+    Raises `FluxTimedOut` when FLUX gave up still drawing: billed, and no fallback (a second
+    provider would pay twice, too late)."""
     if not prompt:
         return None
 
-    from app.integrations.azure_flux import FluxTimedOut, generate_image_azure
+    from app.integrations.azure_flux import generate_image_azure
     deadline = None if budget_s is None else time.monotonic() + budget_s
-    try:
-        img = generate_image_azure(prompt, size=size, **_waits(budget_s))
-    except FluxTimedOut:
-        return None   # still drawing there: a second provider would pay twice, too late
+    img = generate_image_azure(prompt, size=size, **_waits(budget_s))
     if img is not None:
         return img
 
@@ -91,17 +90,14 @@ def generate_image_with_azure(prompt: str, *, size: str = "1024x1024",
 
 def edit_image_with_azure(image_bytes: bytes, prompt: str, *, size: str = "1024x1024",
                           budget_s: Optional[float] = None) -> Optional[bytes]:
-    """Edit an image. Azure FLUX.2-pro (image-to-image), Azure DALL-E fallback; ``budget_s`` as
-    for `generate_image_with_azure`."""
+    """Edit an image. Azure FLUX.2-pro (image-to-image), Azure DALL-E fallback; ``budget_s`` and
+    `FluxTimedOut` as for `generate_image_with_azure`."""
     if not image_bytes or not prompt:
         return None
 
-    from app.integrations.azure_flux import FluxTimedOut, edit_image_azure
+    from app.integrations.azure_flux import edit_image_azure
     deadline = None if budget_s is None else time.monotonic() + budget_s
-    try:
-        edited = edit_image_azure(prompt, image_bytes, size=size, **_waits(budget_s))
-    except FluxTimedOut:
-        return None   # still working there: a second provider would pay twice, too late
+    edited = edit_image_azure(prompt, image_bytes, size=size, **_waits(budget_s))
     if edited is not None:
         return edited
 

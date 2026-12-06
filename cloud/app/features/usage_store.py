@@ -94,6 +94,21 @@ def over_limit(user_id: str, *, daily_limit: int, per_min_limit: int) -> Optiona
     return None
 
 
+def refund(user_id: str) -> None:
+    """Give back the unit `check_and_record` took for work that then cost nothing: the day's
+    count and this minute's (a refund in the next minute leaves the old window alone).
+    Fails quietly."""
+    if get_db() is None or not user_id:
+        return
+    now = _now()
+    try:
+        for coll, key in ((_RL, f"{user_id}:{int(now.timestamp() // 60)}"),
+                          (_DAILY, f"{user_id}:{now:%Y-%m-%d}")):
+            get_db()[coll].update_one({"_id": key, "count": {"$gt": 0}}, {"$inc": {"count": -1}})
+    except PyMongoError:
+        logger.debug("[UsageStore] refund skipped", exc_info=True)
+
+
 def within_minute_limit(user_id: str, what: str, per_min_limit: int) -> bool:
     """Count one `what` for this user this minute; False once past the limit. A window of
     its own, apart from the chat quota (fails open)."""

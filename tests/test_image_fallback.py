@@ -34,11 +34,15 @@ def _refused(*a, **k):
 
 def test_a_flux_timeout_does_not_fall_back(providers):
     from app.features import vision
+    from app.integrations import azure_flux
 
     calls, flux_does = providers
     flux_does(_timeout)
-    assert vision.generate_image_with_azure("قطة") is None
-    assert vision.edit_image_with_azure(b"img", "خلّيها ليل") is None
+    # It reaches the caller: the image is billed, so a route keeps the charge.
+    with pytest.raises(azure_flux.FluxTimedOut):
+        vision.generate_image_with_azure("قطة")
+    with pytest.raises(azure_flux.FluxTimedOut):
+        vision.edit_image_with_azure(b"img", "خلّيها ليل")
     assert calls["dalle"] == 0
 
 

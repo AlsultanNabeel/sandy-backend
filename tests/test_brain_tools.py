@@ -217,6 +217,16 @@ def test_a_failed_image_or_weather_is_a_refusal_not_a_success(tenant_a, monkeypa
     assert "image_bytes" not in ctx.artifacts
 
 
+def test_an_image_still_drawing_at_flux_is_a_plain_refusal(tenant_a, monkeypatch):
+    from app.integrations.azure_flux import FluxTimedOut
+
+    def _late(prompt):
+        raise FluxTimedOut("Generated")
+    monkeypatch.setattr("app.features.vision.generate_image_with_azure", _late)
+    out = tools.execute("image", {"prompt": "قطة"}, TurnCtx(user_id="userA", message="x"))
+    assert out["ok"] is False and not out.get("broke")
+
+
 def test_a_raising_tool_is_a_result_not_a_crash(tenant_a, monkeypatch):
     monkeypatch.setitem(tools.HANDLERS, "recall", lambda a, c: 1 / 0)
     out = _run("recall", query="x")

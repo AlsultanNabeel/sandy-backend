@@ -950,7 +950,9 @@ vision, the time parser) goes through the same fallback chain (`model.answer`).
 
 **Heroku's router gives a request 30 s to send its first byte.** Plain JSON routes keep
 their work under `config.ROUTE_BUDGET_S` (25 s): `/api/image` and `/api/image/edit` share
-it between FLUX and its fallback and charge only an image that came back; `/api/summary`
+it between FLUX and its fallback, take their unit before the provider runs (so parallel
+requests cannot all pass the limit) and give it back when nothing was billed; a FLUX that
+timed out still drawing (`FluxTimedOut`, raised through `vision`) keeps it; `/api/summary`
 bounds its model chain; `/api/agent` without streaming answers 504 `still_processing`
 past it and finishes the turn into the retry ledger. Mongo gives up on an unreachable
 cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times.

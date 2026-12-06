@@ -173,20 +173,20 @@ def create_app(*, mongo_db=None):
     from app.api.metering import limit_response as _limit_response
     from app.api.metering import meter_or_error as _meter_or_error
 
-    def _media_gate(claims):
-        """Whether one more image-model call fits the tier quota (nothing is charged: the route
-        charges once the image came back); a ``(body, status)`` refusal, or None."""
-        from app.api.metering import over_limit
-
+    def _reserve_media(claims):
+        """Take the unit for one image-model call before it runs, so parallel requests cannot
+        all pass the limit (`_refund_media` gives it back when nothing was billed); a
+        ``(body, status)`` refusal, or None."""
         if claims.get("role") not in ("owner", "user"):
             return {"error": "forbidden"}, 403
-        over = over_limit(claims.get("role", "user"), claims.get("user_id") or "")
+        over = _meter_or_error(claims.get("role", "user"), claims.get("user_id") or "")
         if over:
             return _limit_response(over), 429
         return None
 
-    def _charge_media(claims) -> None:
-        _meter_or_error(claims.get("role", "user"), claims.get("user_id") or "")
+    def _refund_media(claims) -> None:
+        from app.api.metering import refund
+        refund(claims.get("user_id") or "")
 
     def _decode_image(image_b64: str):
         """Client base64 → bytes, or None (→ 400)."""
@@ -448,22 +448,27 @@ def create_app(*, mongo_db=None):
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
             return jsonify({"error": "prompt_too_long"}), 413
 
-        gate = _media_gate(claims)
+        gate = _reserve_media(claims)
         if gate is not None:
             err_body, code = gate
             return jsonify(err_body), code
 
+        from app.integrations.azure_flux import FluxTimedOut
+        failed = {"error": "image_failed", "message": lang.say("image_failed")}
         try:
             from app.features.vision import generate_image_with_azure
             img_bytes = generate_image_with_azure(prompt, budget_s=_ROUTE_BUDGET_S)
-            if img_bytes:
-                _charge_media(claims)
-                b64 = base64.b64encode(img_bytes).decode()
-                return jsonify({"url": f"data:image/png;base64,{b64}"}), 200
-            return jsonify({"error": "image_failed", "message": lang.say("image_failed")}), 500
+        except FluxTimedOut:
+            return jsonify(failed), 500   # still drawing there, and billed: the unit stays
         except Exception:
+            _refund_media(claims)
             logger.exception("[web_image] image generation failed")
             return jsonify({"error": "internal_error"}), 500
+        if not img_bytes:
+            _refund_media(claims)
+            return jsonify(failed), 500
+        b64 = base64.b64encode(img_bytes).decode()
+        return jsonify({"url": f"data:image/png;base64,{b64}"}), 200
 
     @app.route("/api/image/edit", methods=["POST"])
     @require_auth
@@ -482,22 +487,27 @@ def create_app(*, mongo_db=None):
         if source is None:
             return jsonify({"error": "invalid_image"}), 400
 
-        gate = _media_gate(claims)
+        gate = _reserve_media(claims)
         if gate is not None:
             err_body, code = gate
             return jsonify(err_body), code
 
+        from app.integrations.azure_flux import FluxTimedOut
+        failed = {"error": "image_edit_failed", "message": lang.say("image_edit_failed")}
         try:
             from app.features.vision import edit_image_with_azure
             img_bytes = edit_image_with_azure(source, prompt, budget_s=_ROUTE_BUDGET_S)
-            if img_bytes:
-                _charge_media(claims)
-                b64 = base64.b64encode(img_bytes).decode()
-                return jsonify({"url": f"data:image/png;base64,{b64}"}), 200
-            return jsonify({"error": "image_edit_failed", "message": lang.say("image_edit_failed")}), 500
+        except FluxTimedOut:
+            return jsonify(failed), 500   # still drawing there, and billed: the unit stays
         except Exception:
+            _refund_media(claims)
             logger.exception("[web_image_edit] image edit failed")
             return jsonify({"error": "internal_error"}), 500
+        if not img_bytes:
+            _refund_media(claims)
+            return jsonify(failed), 500
+        b64 = base64.b64encode(img_bytes).decode()
+        return jsonify({"url": f"data:image/png;base64,{b64}"}), 200
 
     @app.route("/api/analyze-image", methods=["POST"])
     @require_auth
