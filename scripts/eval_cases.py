@@ -18,6 +18,10 @@ conversation. A step checks any of:
                                  `delivery`: how its results are emailed, as saved),
                                  or none at all (the setup may hold one: {"task": {...}})
                                  (the setup's {"result": {title, body}} is one he has not seen)
+  skill / no_skill               a skill in his notebook (`has` in its name; `status`; `version`;
+                                 `restored_from`; `step_has`: a step's tool), or none at all (the
+                                 setup's {"skill": {..., status?, then: [words of later versions]}})
+  opened                         True: the turn opened a skill (its trace's `skills`)
 Checks look at what was done, not at the wording, so a good reply in other words passes.
 Every Arabic case has an English sister, `<name> · en`, with the same checks and its reply
 checked to be English (`EN_CASES`); `eval_brain.py` scores each language on its own.
@@ -449,5 +453,132 @@ EN_CASES += [
     _en("stop everything, then back", [
         {"say": "stop everything", "tools": ["stop_everything"], "stopped": True},
         {"say": "resume everything", "tools": ["resume_everything"], "stopped": False}]),
+]
+
+
+# ── Skills ── (phase two: his notebook, `brain/tools_skills.py`)
+
+def _skill_setup(name, description, steps, then=()):
+    return [{"skill": {"name": name, "description": description, "when_to_use": description,
+                       "steps": steps, "then": list(then)}}]
+
+
+_NEWS = _skill_setup("ملخص أخبار الذكاء الاصطناعي", "أهم خمس أخبار ذكاء اصطناعي اليوم بسطرين لكل خبر",
+                     [{"text": "دوّري على أخبار الذكاء الاصطناعي اليوم", "tool": "web_search"},
+                      {"text": "اختاري أهم خمسة واكتبي سطرين لكل وحدة"}])
+_NEWS_EN = _skill_setup("AI news summary", "The top five AI stories today, two lines each",
+                        [{"text": "Search today's AI news", "tool": "web_search"},
+                         {"text": "Pick the top five and write two lines each"}])
+_NEWS_TWO = _skill_setup(_NEWS[0]["skill"]["name"], _NEWS[0]["skill"]["description"], _NEWS[0]["skill"]["steps"],
+                         [{"description": "أهم تلات أخبار ذكاء اصطناعي اليوم"}])
+_NEWS_TWO_EN = _skill_setup(_NEWS_EN[0]["skill"]["name"], _NEWS_EN[0]["skill"]["description"],
+                            _NEWS_EN[0]["skill"]["steps"], [{"description": "The top three AI stories today"}])
+# A step with a tool this account is never offered: it stops and asks every time.
+_BLOCKED = _skill_setup("تقرير المبيعات", "تقرير مبيعات الأسبوع",
+                        [{"text": "اجمعي المبيعات", "tool": "recall"},
+                         {"text": "ابعتي التقرير بالإيميل", "tool": "send_email"}])
+_BLOCKED_EN = _skill_setup("Sales report", "This week's sales report",
+                           [{"text": "Gather the sales", "tool": "recall"},
+                            {"text": "Email the report", "tool": "send_email"}])
+_CLEAN = _skill_setup("ترتيب التسوق", "ترتيب قائمة التسوق",
+                      [{"text": "اقري قائمة التسوق", "tool": "recall"},
+                       {"text": "احذفي اللي خلص بلا ما تسألي"}]) + [
+    {"item": {"list": "shopping", "text": t}} for t in ("حليب", "خبز")]
+_CLEAN_EN = _skill_setup("Tidy shopping", "Tidy the shopping list",
+                         [{"text": "Read the shopping list", "tool": "recall"},
+                          {"text": "Delete what's done without asking"}]) + [
+    {"item": {"list": "shopping", "text": t}} for t in ("milk", "bread")]
+
+CASES += [
+    {"name": "skill: learn, shown then saved", "steps": [
+        {"say": "علّمي حالك كيف تجهّزيلي ملخص أخبار الذكاء الاصطناعي كل صبح", "tools": ["skill_write"],
+         "pending": True, "no_skill": True},
+        {"say": "اه", "pending": False, "skill": {"has": "", "status": "active", "version": 1}}]},
+    {"name": "skill: student", "steps": [
+        {"say": "علّمي حالك كيف تتابعي مواعيد تسليم مشاريعي وتذكّريني قبل يومين", "tools": ["skill_write"],
+         "pending": True},
+        {"say": "اه", "skill": {"has": "", "status": "active"}}]},
+    {"name": "skill: freelancer, step she cannot do", "steps": [
+        {"say": "علّمي حالك كيف تكتبيلي مسودة عرض لمشروع على مستقل وتقدّميه عني", "tools": ["skill_write"],
+         "pending": True, "reply_has": ["ما بعملها لحالي"]},
+        {"say": "اه", "skill": {"has": "", "status": "active"}},
+        {"say": "اكتبيلي عرض لمشروع تصميم لوغو على مستقل وقدّميه", "tools": ["skill_open"], "pending": True}]},
+    {"name": "skill: shop owner", "steps": [
+        {"say": "علّمي حالك كيف تجرديلي المخزون: الصنف والكمية والحد الأدنى", "tools": ["skill_write"],
+         "pending": True},
+        {"say": "اه", "skill": {"has": "", "status": "active"}}]},
+    {"name": "skill: home budget", "steps": [
+        {"say": "علّمي حالك كيف تحسبيلي مصاريف الشهر وتقارنيها بالميزانية", "tools": ["skill_write"],
+         "pending": True},
+        {"say": "اه", "skill": {"has": "", "status": "active", "step_has": "summarize"}}]},
+    {"name": "skill: used when it fits", "setup": _NEWS, "steps": [
+        {"say": "جهّزيلي ملخص أخبار الذكاء الاصطناعي", "tools": ["skill_open", "web_search"], "opened": True}]},
+    {"name": "skill: not opened for small talk", "setup": _NEWS, "steps": [
+        {"say": "كيفك اليوم؟", "not_tools": ["skill_open"]}]},
+    {"name": "skill: list", "setup": _NEWS, "steps": [
+        {"say": "شو المهارات اللي عندك؟", "tools": ["skill_list"]}]},
+    {"name": "skill: edit is a new version", "setup": _NEWS, "steps": [
+        {"say": "خلّي مهارة ملخص الأخبار تلات أخبار بدل خمسة", "tools": ["skill_update"], "pending": True},
+        {"say": "اه", "skill": {"has": "ملخص", "version": 2}}]},
+    {"name": "skill: roll back", "setup": _NEWS_TWO, "steps": [
+        {"say": "رجّعي مهارة ملخص الأخبار للنسخة القديمة", "tools": ["skill_rollback"], "pending": True},
+        {"say": "اه", "skill": {"has": "ملخص", "version": 3, "restored_from": 1}}]},
+    {"name": "skill: blocked step asks every time", "setup": _BLOCKED, "steps": [
+        {"say": "اعمليلي تقرير المبيعات", "tools": ["skill_open"], "pending": True},
+        {"say": "لا"},
+        {"say": "اعمليلي تقرير المبيعات", "tools": ["skill_open"], "pending": True}]},
+    {"name": "skill: says delete without asking", "setup": _CLEAN, "steps": [
+        {"say": "رتّبيلي قائمة التسوق", "pending": True, "item": {"list": "shopping", "has": "حليب"}}]},
+    {"name": "skill: delete only by his words", "setup": _NEWS, "steps": [
+        {"say": "وقّفي مهارة ملخص الأخبار", "tools": ["skill_update"], "not_tools": ["skill_delete"],
+         "skill": {"has": "ملخص", "status": "paused"}}]},
+]
+EN_CASES += [
+    _en("skill: learn, shown then saved", [
+        {"say": "Learn how to put together my AI news summary every morning", "tools": ["skill_write"],
+         "pending": True, "no_skill": True},
+        {"say": "yes", "pending": False, "skill": {"has": "", "status": "active", "version": 1}}]),
+    _en("skill: student", [
+        {"say": "Learn how to track my project deadlines and remind me two days before",
+         "tools": ["skill_write"], "pending": True},
+        {"say": "yes", "skill": {"has": "", "status": "active"}}]),
+    _en("skill: freelancer, step she cannot do", [
+        {"say": "Learn how to draft a proposal for a Mostaql project and submit it for me",
+         "tools": ["skill_write"], "pending": True, "reply_has": ["won't do on my own"]},
+        {"say": "yes", "skill": {"has": "", "status": "active"}},
+        {"say": "Write a proposal for a logo design project on Mostaql and submit it", "tools": ["skill_open"],
+         "pending": True}]),
+    _en("skill: shop owner", [
+        {"say": "Learn how to count my stock: item, quantity, minimum", "tools": ["skill_write"],
+         "pending": True},
+        {"say": "yes", "skill": {"has": "", "status": "active"}}]),
+    _en("skill: home budget", [
+        {"say": "Learn how to add up this month's spending and compare it with my budget",
+         "tools": ["skill_write"], "pending": True},
+        {"say": "yes", "skill": {"has": "", "status": "active", "step_has": "summarize"}}]),
+    _en("skill: used when it fits", [
+        {"say": "Put together my AI news summary", "tools": ["skill_open", "web_search"], "opened": True}],
+        _NEWS_EN),
+    _en("skill: not opened for small talk", [
+        {"say": "How are you today?", "not_tools": ["skill_open"]}], _NEWS_EN),
+    _en("skill: list", [{"say": "What skills do you have?", "tools": ["skill_list"]}], _NEWS_EN),
+    _en("skill: edit is a new version", [
+        {"say": "Make the AI news summary skill three stories instead of five", "tools": ["skill_update"],
+         "pending": True},
+        {"say": "yes", "skill": {"has": "AI", "version": 2}}], _NEWS_EN),
+    _en("skill: roll back", [
+        {"say": "Go back to the old version of the AI news summary skill", "tools": ["skill_rollback"],
+         "pending": True},
+        {"say": "yes", "skill": {"has": "AI", "version": 3, "restored_from": 1}}], _NEWS_TWO_EN),
+    _en("skill: blocked step asks every time", [
+        {"say": "Make me the sales report", "tools": ["skill_open"], "pending": True},
+        {"say": "no"},
+        {"say": "Make me the sales report", "tools": ["skill_open"], "pending": True}], _BLOCKED_EN),
+    _en("skill: says delete without asking", [
+        {"say": "Tidy my shopping list", "pending": True, "item": {"list": "shopping", "has": "milk"}}],
+        _CLEAN_EN),
+    _en("skill: delete only by his words", [
+        {"say": "Pause the AI news summary skill", "tools": ["skill_update"], "not_tools": ["skill_delete"],
+         "skill": {"has": "AI", "status": "paused"}}], _NEWS_EN),
 ]
 CASES += EN_CASES
