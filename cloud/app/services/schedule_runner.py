@@ -21,6 +21,8 @@ ever. What firing means per kind:
                    MAX_TIMER_TRIES.
   daily_nudge,
   summary_nudge    push text only; "failed" when no device took it.
+  weekly_summary   his week told (`features/weekly_summary.py`) by email and push; ok when one took
+                   it, or when there was nothing to tell; "failed" when neither did.
   task             work Sandy does on her own (`brain/task_runner.py`): its run's failures are
                    its own, and it never rings; the row moves to its next time.
   message_to_future_self  not here: delivered into the next chat reply (`brain/future.py`).
@@ -48,7 +50,7 @@ from app.utils.user_profiles import active_user_profile_context
 
 logger = logging.getLogger(__name__)
 
-RUNNABLE = ("task", "reminder", "scene", "daily_nudge", "summary_nudge")
+RUNNABLE = ("task", "reminder", "scene", "daily_nudge", "summary_nudge", "weekly_summary")
 # The phone's own reminder category and keys (NotificationManager.reminderCategory & co.).
 REMINDER_CATEGORY = "SANDY_REMINDER"
 # A reminder this late is not pushed: the phone already rang it, or it is stale news.
@@ -219,6 +221,8 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
         payload = doc.get("payload") or {}
         r = _actuate([{"device": payload.get("device", ""), "value": payload.get("value", "")}])
         return (True, "") if r["sent"] else (False, "device missed")
+    if kind == "weekly_summary":
+        return _weekly(doc, uid, now)
     if kind == "reminder" and not late:
         _ring_robot(uid, text, now)
     if not apns.is_configured():
@@ -245,6 +249,25 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
     if took or (kind == "reminder" and not tried):
         return True, ""
     return False, "no device took the push"
+
+
+def _weekly(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
+    """His week (`features/weekly_summary.py`) by email and push; its suggestions are offered only
+    once one of them took it. Nothing to tell is no failure."""
+    from app.features import weekly_summary
+    week = weekly_summary.compose(uid, now)
+    if week is None:
+        return True, ""
+    emailed = weekly_summary.email(uid, week)
+    took = 0
+    wanted, silent = notify_prefs.push_rule(uid, doc["kind"], now)
+    if apns.is_configured() and wanted:
+        took = _push(push_tokens_store.tokens_for_user(uid), weekly_summary.push_line(week),
+                     {"kind": doc["kind"], "schedule_id": doc["_id"]}, silent=silent)[1]
+    if not (emailed or took):
+        return False, "no channel took it"
+    weekly_summary.told(week, now)
+    return True, ""
 
 
 def _ring_robot(uid: str, text: str, now: datetime) -> None:
