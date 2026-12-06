@@ -1,5 +1,6 @@
 """voice_ws session."""
 from __future__ import annotations
+from simple_websocket.errors import SimpleWebsocketError
 import logging
 
 import asyncio
@@ -150,7 +151,7 @@ def _refuse_busy(ws) -> None:
     connection is reset and the caller never sees why."""
     try:
         ws.receive(timeout=1)
-    except Exception:  # noqa: BLE001 — gone already; the refusal is all that is left
+    except (SimpleWebsocketError, OSError):  # gone already; the refusal is all that is left
         logger.debug("[voice_ws] no hello before the busy refusal", exc_info=True)
     _send_json(ws, {"type": "error", "msg": "server_busy"})
 
