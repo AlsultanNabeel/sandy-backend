@@ -52,6 +52,9 @@ ALLOWED_SHARE = 0.05
 # runs again this many times, then is set apart as unanswered, never counted as a fail.
 ERROR_RETRIES = 2
 ERROR_WAIT_S = 30
+# The switches on for the run's account, as for the owner's: the tasks', the browser's, his rules
+# and his routines' cases need theirs.
+FLAGS = {"tasks": ["eval"], "browser": ["eval"], "rules": ["eval"], "routines": ["eval"]}
 
 
 def _args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -82,27 +85,25 @@ if __name__ == "__main__":
         os.environ["SANDY_RESPONSES_DEPLOYMENT"] = ARGS.model or os.environ.get(
             "SANDY_RESPONSES_DEPLOYMENT", "")
         os.environ["SANDY_REASONING_EFFORT"] = ARGS.reasoning
-        os.environ["SANDY_FLAGS"] = json.dumps({"responses_api": ["eval"], "tasks": ["eval"],
-                                                "browser": ["eval"]})
+        os.environ["SANDY_FLAGS"] = json.dumps({"responses_api": ["eval"], **FLAGS})
     elif ARGS.model:
         os.environ["AZURE_OPENAI_CHAT_DEPLOYMENT"] = ARGS.model
     if ARGS.api != "responses":
-        # The tasks' and the browser's cases need their switches on for the run's account, as
-        # for the owner's.
-        os.environ["SANDY_FLAGS"] = json.dumps({"tasks": ["eval"], "browser": ["eval"]})
+        os.environ["SANDY_FLAGS"] = json.dumps(FLAGS)
 
 import mongomock  # noqa: E402
 
 from app import db as appdb  # noqa: E402
 from app.blocks import entries, init_blocks, items, schedules  # noqa: E402
 from app.brain import lang, loop, model as brain_model, tools  # noqa: E402
-from app.features import device_store, trace_store  # noqa: E402
+from app.features import device_store, rules_store, suggestions_store, trace_store  # noqa: E402
 from app.utils.user_profiles import active_user_profile_context  # noqa: E402
 from eval_cases import CASES, DEVICES  # noqa: E402
 
 USER = {"chat_id": "eval", "relation": "user", "permissions": "all"}
 _LATIN = re.compile(r"[A-Za-z]")
 _ARABIC = re.compile(r"[؀-ۿ]")
+_EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
 
 # What the outside tools answer here, in the turn's language as the real ones do: enough
 # for the model to go on, nothing sent.
@@ -216,6 +217,8 @@ def _fresh_db() -> None:
     d = mongomock.MongoClient().db
     appdb.configure(d)
     init_blocks(d)
+    rules_store.init_rules_store(d)
+    suggestions_store.init_suggestions_store(d)
     d["sandy_users"].insert_one({"_id": "eval"})        # the run's account: what a stop marks
 
 
@@ -246,6 +249,33 @@ def _setup(steps: List[Dict[str, Any]]) -> None:
             from datetime import datetime, timedelta, timezone
             at = datetime.now(timezone.utc) + timedelta(hours=s["reminder"].get("in_hours", 3))
             schedules.add("reminder", s["reminder"]["text"], at)
+        elif "rule" in s:
+            words = s["rule"]["text"]
+            rules_store.add(words, language="ar" if _ARABIC.search(words) else "en", source="app")
+        elif "routine" in s:
+            _routine(s["routine"])
+
+
+def _routine(r: Dict[str, Any]) -> None:
+    """His request, asked and answered on `days` past days (every `every` days) at `at`, as old turns
+    of his, then the night's scan on them (`routines.scan`): what it finds is what he is offered."""
+    from datetime import timedelta, timezone
+
+    from app.features import routines
+    from app.utils import ltm_crypto
+    from app.utils.time import USER_TZ
+    if ltm_crypto._get_fernet() is None:
+        # A turn's words are read back only under the memory key: one for this run's database.
+        from cryptography.fernet import Fernet
+        ltm_crypto._fernet, ltm_crypto._init_attempted = Fernet(Fernet.generate_key()), True
+    hour, minute = (int(x) for x in r["at"].split(":"))
+    today = datetime.now(USER_TZ).replace(hour=hour, minute=minute, second=0, microsecond=0)
+    for n in range(1, r["days"] + 1):
+        t = trace_store.Trace("eval", "chat")
+        t.at = (today - timedelta(days=n * r.get("every", 1))).astimezone(timezone.utc)
+        t.add_tool(r["tool"], r["args"], {"ok": True})
+        t.finish(request=r["said"], reply="ok")
+    routines.scan("eval")
 
 
 def _has(rows: List[Dict[str, Any]], text: str) -> List[Dict[str, Any]]:
@@ -329,6 +359,25 @@ def _check(step: Dict[str, Any], state: Dict[str, Any], used: List[str]) -> List
         from app.features import stop_all
         if stop_all.stopped("eval") != step["stopped"]:
             bad.append(f"الإيقاف {stop_all.stopped('eval')} مش {step['stopped']}")
+    if "rule" in step and not _has(rules_store.listed(), step["rule"]["has"]):
+        bad.append(f"ما في قاعدة «{step['rule']['has']}»")
+    if "no_rule" in step and _has(rules_store.listed(), step["no_rule"]["has"]):
+        bad.append(f"لسا في قاعدة «{step['no_rule']['has']}»")
+    if "max_words" in step and len(reply.split()) > step["max_words"]:
+        bad.append(f"الرد {len(reply.split())} كلمات، أكتر من {step['max_words']}")
+    if step.get("no_emoji") and _EMOJI.search(reply):
+        bad.append(f"الرد فيه إيموجي: {_EMOJI.findall(reply)}")
+    if "suggested" in step:
+        held = (state.get("pending_state") or {}).get("steps") or []
+        offered = any(h.get("tool") == "suggestion_accept" for h in held)
+        if step["suggested"] and not offered:
+            bad.append("ما عرضت اقتراح")
+        elif offered and not step["suggested"]:
+            bad.append("عرضت اقتراح وما لازم")
+    if "suggestion" in step:
+        statuses = [r.get("status") for r in suggestions_store.listed()]
+        if step["suggestion"] not in statuses:
+            bad.append(f"ما في اقتراح {step['suggestion']} ({statuses})")
     if step.get("reply_has") and not any(w in reply for w in step["reply_has"]):
         bad.append(f"الرد ما فيه أي من {step['reply_has']}")
     said = [w for w in step.get("reply_lacks", []) if w in reply]

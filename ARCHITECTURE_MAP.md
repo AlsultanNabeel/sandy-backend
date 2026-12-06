@@ -2036,6 +2036,11 @@ was done (tools called, rows left behind, a held yes), not the wording, and the 
 prints a pass rate, the seconds per message and what the run cost (tokens and dollars from
 the turn traces, `features/pricing.py`). A step may also check a tool's arguments (`args`:
 one call of that tool carries the values; a word of text is found inside the call's text).
+The run's account has the `tasks`, `browser`, `rules` and `routines` switches on (`FLAGS`). Phase
+five adds a setup rule (`{"rule": {text}}`) and routine (`{"routine": {tool, args, said, days, at,
+every}}`: old chat turns of his, sealed under a memory key the run makes when there is none, then
+`routines.scan`), and the checks `rule`/`no_rule`, `max_words`, `no_emoji`, `suggested` (the turn
+holds a `suggestion_accept` question) and `suggestion` (a row in that state).
 `--repeat N` runs every case N times and names those whose outcome differed; `--save` writes
 `scripts/eval_results/<when>.json`, the first saved becomes `baseline.json`, and every later
 saved run says what fell and rose against it; a saved run that passes becomes the baseline
