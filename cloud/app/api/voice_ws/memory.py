@@ -109,16 +109,20 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     """Fresh per-session context: the clock, time since the last message, his devices, the
     tasks' and the browser's rules with their switches on, and recent turns (never cached). The devices are here, not in the cached instruction: a
     device added or renamed moves no tenant version, and «شغّلي الضو» must land on its name."""
-    from app.brain import tools_browser, tools_tasks
-    from app.brain.context import BROWSER_RULE, TASKS_RULE, devices_line
+    from app.brain import tools_browser, tools_learning, tools_tasks
+    from app.brain.context import BROWSER_RULE, LEARNING_RULE, TASKS_RULE, devices_line
+    from app.features.rules_store import rules_block
     from app.utils.time_awareness import time_awareness_block
 
     history = _load_stm_history() if history is None else history
     devices = devices_line()
-    # Here, not in the cached instruction: turning the switch moves no tenant version.
+    # Here, not in the cached instruction: turning the switch moves no tenant version, nor does
+    # a rule he saves.
     who = get_voice_identity()
-    switched = ((TASKS_RULE, tools_tasks.offered), (BROWSER_RULE, tools_browser.offered))
-    rule = "\n".join(r.strip() for r, on in switched if who and on(who))
+    switched = ((TASKS_RULE, tools_tasks.offered), (BROWSER_RULE, tools_browser.offered),
+                (LEARNING_RULE, tools_learning.offered))
+    mine = rules_block(who) if who else ""
+    rule = "\n".join([*(r.strip() for r, on in switched if who and on(who)), *([mine] if mine else [])])
     return ("\n" + _channel_line() + "\n" + time_awareness_block(history)
             + "\n(هاد وقت بداية المكالمة.)" + (f"\n{devices}" if devices else "")
             + (f"\n{rule}" if rule else "") + _load_stm_context(history))

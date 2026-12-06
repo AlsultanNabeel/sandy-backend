@@ -23,8 +23,10 @@ def summarize_text(user_id: str, period: str, focus: str = "", *,
         return {"ok": False, "error": result.get("error", "bad_period")}
     if not result["rows"]:
         return {"ok": True, "text": lang.say("summary_empty"), "count": 0}
+    from app.features.rules_store import rules_block
     system = "\n\n".join(p for p in (build_effective_persona(user_id or None),
-                                     address_instruction(), result["instruction"]) if p)
+                                     address_instruction(), rules_block(user_id),
+                                     result["instruction"]) if p)
     rows = json.dumps({k: result[k] for k in ("period", "from", "to", "rows")},
                       ensure_ascii=False, default=str)
     reply = (complete or model.complete)(
