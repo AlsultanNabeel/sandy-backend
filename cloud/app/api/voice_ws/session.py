@@ -931,7 +931,11 @@ async def _live_session(ws, remote: str) -> None:
                     t.cancel()
                     try:
                         await t
-                    except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    except asyncio.CancelledError:
+                        # Ours, not only the bridge's: the call itself is being cancelled.
+                        if asyncio.current_task().cancelling():
+                            raise
+                    except Exception:  # noqa: BLE001
                         logging.getLogger(__name__).debug("ignoring non-critical error", exc_info=True)
                 # Name which side ended and why (otherwise only the other task's CancelledError shows).
                 for t in done:
