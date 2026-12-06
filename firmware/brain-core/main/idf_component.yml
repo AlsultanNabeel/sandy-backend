@@ -3,7 +3,6 @@
 dependencies:
   espressif/esp-sr: "~2.4.6"                  # WakeNet on-device wake word engine
   lvgl/lvgl: "~8.3.11"
-  espressif/esp_lcd_ili9341: "~2.0.2"
   espressif/esp_websocket_client: "~1.7.0"
   # esp-mqtt moved out of core IDF into the registry in IDF 6.0.
   espressif/mqtt: "~1.0.0"
