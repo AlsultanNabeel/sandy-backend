@@ -216,3 +216,56 @@ def suggestion_let_go(step: Dict[str, Any]) -> None:
     """An offer he did not answer: not a no (`suggestions_store.ignored`)."""
     from app.features import suggestions_store as S
     S.ignored(str((step.get("args") or {}).get("id") or ""))
+
+
+# ── his weekly summary by talk (`features/weekly_summary.py`), the `routines` switch ──
+
+WEEKLY_SCHEMAS: List[Dict[str, Any]] = [
+    {"name": "weekly_summary_set",
+     "description": ("ملخص أسبوعه بالإيميل والإشعار: شو خلص، وشو تأخر، وشو لقت مهامه. يومه ووقته "
+                     "(«لخّصيلي أسبوعي كل جمعة الساعة ٦ المسا»، «weekly summary on Sundays at 9»)، "
+                     "أو off لوقفه. اللي ما قاله بيضل متل ما هو."),
+     "parameters": {"type": "object", "properties": {
+         "weekday": {"type": "integer", "description": "اليوم: 1 الأحد … 7 السبت"},
+         "at": {**_S, "description": "الساعة HH:MM بتوقيته (٢٤ ساعة)"},
+         "off": {"type": "boolean", "description": "وقّفي الملخص"}}, "required": []}},
+]
+
+
+def weekly_offered(user_id: str) -> bool:
+    from app.features import suggestions_store as S
+    return S.offered_to(user_id)
+
+
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
+def _clock(value: Any) -> str:
+    """«١٨:٠٠», «9» or «9:30» as "HH:MM"; anything else as it came (the store refuses it)."""
+    text = str(value or "").strip().translate(_DIGITS)
+    hour, _, minute = text.partition(":")
+    if hour.isdigit() and (minute.isdigit() or not minute):
+        return f"{int(hour):02d}:{int(minute or 0):02d}"
+    return text
+
+
+def weekly_summary_set(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """His weekly summary's day and time, or off; what he did not say stays as it was."""
+    from app.features import weekly_summary as W
+    if not weekly_offered(ctx.user_id):
+        return refused("routines are not on for this account")
+    if args.get("off"):
+        W.turn_off()
+        return {"ok": True, "reply": lang.say("weekly_off")}
+    had = W.setting()
+    weekday = args.get("weekday") if args.get("weekday") not in (None, "") else had["weekday"]
+    at = _clock(args["at"]) if args.get("at") not in (None, "") else had["at"]
+    if weekday is None or at is None:
+        return refused("a day and a time are needed", reply=lang.say("weekly_ask"))
+    try:
+        now = W.set_to(int(weekday) if str(weekday).isdigit() else weekday, at)
+    except W.Refused as exc:
+        return refused(f"not set: {exc.code}", reply=lang.say(f"weekly_{exc.code}"))
+    hour, minute = (int(x) for x in now["at"].split(":"))
+    return {"ok": True, "reply": lang.say("weekly_on", day=lang.say(f"routine_day_{now['weekday']}"),
+                                          time=lang.clock(hour, minute))}
