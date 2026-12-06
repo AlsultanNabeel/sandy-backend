@@ -240,3 +240,15 @@ def test_deleting_revokes_every_token_before_anything_is_erased(monkeypatch):
     assert seen["gen_at_unpair"] == 1
     assert c.get("/api/account", headers=auth).status_code == 401
     appdb.reset()
+
+
+def test_his_rules_go_with_the_account_and_with_a_reset():
+    """Phase five: his rules (`features/rules_store.py`) are his words; another's stay."""
+    for erase in (account_delete.delete_account, account_delete.wipe_account_data):
+        d = _db()
+        d.sandy_rules.insert_many([{"_id": "r1", "user_id": "u1", "text": "بلا إيموجي"},
+                                   {"_id": "r2", "user_id": "u2", "text": "no emojis"}])
+        assert erase("u1")["ok"]
+        assert d.sandy_rules.find_one({"_id": "r1"}) is None
+        assert d.sandy_rules.find_one({"_id": "r2"}) is not None
+        appdb.reset()
