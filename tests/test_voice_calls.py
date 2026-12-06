@@ -154,6 +154,8 @@ def test_a_worker_at_its_limit_refuses_at_once(monkeypatch):
     calls.slots.acquire()
     ws = _Socket()
     sess._voice_stream(ws)
-    assert ws.errors() == ["server_busy"] and ws.reads == 0, "the hello was even read"
+    # The hello is taken off the socket first, or closing it resets the connection and
+    # the refusal never arrives; nothing more is read.
+    assert ws.errors() == ["server_busy"] and ws.reads == 1
     calls.slots.release()
     assert calls.slots.acquire(blocking=False), "the refusal took a slot"
