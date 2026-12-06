@@ -515,7 +515,9 @@ static void ota_check_task(void *arg) {
                 s_fail_retry_ms = 0;
             }
         } else {
-            ESP_LOGI(TAG, "update check skipped (in a call)");
+            ESP_LOGI(TAG, "update check skipped (in a call), retrying in %d min",
+                     (int)(OTA_RETRY_MS / 60000));
+            ota_retry_in(OTA_RETRY_MS);
         }
         net_release(NET_OWNER_OTA);
     } else {
