@@ -26,9 +26,15 @@ to another is treated as the most serious class, ahead of availability.
   without a proof of exploit.
 - **Device actuation** — `device_store.tenant_owns_topic`. A tenant can only
   drive hardware registered to their own account.
-- **The voice link** — HMAC handshake with a ±30 second replay window. With no
-  key configured the socket refuses connections rather than accepting them,
-  unless the dev flag `SANDY_WS_ALLOW_OPEN=1` is set.
+- **The voice link** — HMAC handshake with a ±30 second window, and each signed
+  hello is accepted once (kept in Mongo for its window, so every worker sees it).
+  With no key configured a board is refused (`auth_not_configured`); there is no
+  open mode. A paired board still on the shared factory key is let in only inside
+  its enrolment window, otherwise it gets `rekey_needed` and its owner re-keys it
+  from the app (`POST /api/devices/<node_id>/rekey`). Messages are capped at 64 KB.
+- **Firmware updates** — releases are ECDSA P-256 signed. The server checks the
+  signature on publish, the board checks it on download, and the dev build's LAN
+  `/update` takes only signed images. The plain `idf.py build` is the sale build.
 - **Secrets** — `.env`, `secrets.h` and service-account keys are gitignored, and
   CI fails the build if a `.env`, key file or service-account JSON is ever
   committed (`secrets.h` is covered by `.gitignore` only).
