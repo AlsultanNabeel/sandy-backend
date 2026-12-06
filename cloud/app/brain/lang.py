@@ -141,6 +141,15 @@ def day_and_time(dt) -> str:
     return f"{dt.day} {MONTHS[EN][dt.month - 1]}, {clock} {'AM' if dt.hour < 12 else 'PM'}"
 
 
+def clock(hour: int, minute: int) -> str:
+    """A time of day as people say it: «٨ الصبح», «٧:٤٥ المسا»; «8 AM», «7:45 PM»."""
+    shown = f"{hour % 12 or 12}" + (f":{minute:02d}" if minute else "")
+    if _current.get() == AR:
+        part = "الصبح" if hour < 12 else "الضهر" if hour < 15 else "المسا"
+        return f"{number(shown)} {part}"
+    return f"{shown} {'AM' if hour < 12 else 'PM'}"
+
+
 PHRASES = {
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.",
               "en": "Something went wrong, please try again."},
@@ -491,6 +500,40 @@ PHRASES = {
                        "en": "I couldn't save that rule just now. Shall I try again?"},
     "rule_missing": {"ar": "ما لقيت هالقاعدة. بدك أقرألك القواعد اللي عندي؟",
                      "en": "I couldn't find that rule. Want me to read you the ones I keep?"},
+    # Phase five: what she offers to do on her own (`features/routines.py`, `suggestions_store`).
+    "routine_offer": {"ar": "لاحظت إنك {pattern} بتطلب «{said}». بدك {offer}؟",
+                      "en": "I've noticed you ask «{said}» {pattern}. Want me to {offer}?"},
+    "routine_offer_add": {"ar": "لاحظت إنك {pattern} بتضيف «{said}». بدك {offer}؟",
+                          "en": "I've noticed you add «{said}» {pattern}. Want me to {offer}?"},
+    "offer_task": {"ar": "أشيّك عليه لحالي {when} وأبلّغك إذا في جديد",
+                   "en": "check it myself {when} and tell you when there's something new"},
+    "offer_device": {"ar": "أعملها لحالي {when}", "en": "do it myself {when}"},
+    "offer_reminder": {"ar": "أذكّرك فيها {when}", "en": "remind you {when}"},
+    "pattern_daily": {"ar": "كل يوم حوالي {time}", "en": "every day around {time}"},
+    "pattern_weekly": {"ar": "كل {day} حوالي {time}", "en": "every {day} around {time}"},
+    "when_daily": {"ar": "كل يوم {time}", "en": "every day at {time}"},
+    "when_weekly": {"ar": "كل {day} {time}", "en": "every {day} at {time}"},
+    "routine_day_1": {"ar": "أحد", "en": "Sunday"},
+    "routine_day_2": {"ar": "اتنين", "en": "Monday"},
+    "routine_day_3": {"ar": "تلاتا", "en": "Tuesday"},
+    "routine_day_4": {"ar": "أربعا", "en": "Wednesday"},
+    "routine_day_5": {"ar": "خميس", "en": "Thursday"},
+    "routine_day_6": {"ar": "جمعة", "en": "Friday"},
+    "routine_day_7": {"ar": "سبت", "en": "Saturday"},
+    "routine_reminder_add": {"ar": "«{what}»؟ عادةً بتضيفها هالوقت", "en": "«{what}»? You usually add it around now"},
+    "routine_tool_web_search": {"ar": "تدوّر عن {args}", "en": "a search for {args}"},
+    "routine_tool_recall": {"ar": "شو عندك {args}", "en": "what you have {args}"},
+    "routine_tool_summarize": {"ar": "ملخص {args}", "en": "a summary {args}"},
+    "routine_tool_weather": {"ar": "الطقس {args}", "en": "the weather {args}"},
+    "routine_tool_device_state": {"ar": "حالة الأجهزة {args}", "en": "the devices' state {args}"},
+    "routine_tool_page_read": {"ar": "الصفحة {args}", "en": "the page {args}"},
+    "routine_tool_device_control": {"ar": "{args}", "en": "{args}"},
+    "suggestion_summary": {"ar": "{offer}", "en": "have me {offer}"},
+    "suggestion_done": {"ar": "هاي معمولة من قبل ✅", "en": "That's already set up ✅"},
+    "suggestion_gone": {"ar": "هالاقتراح ما عاد موجود، يمكن انعمل أو انشال.",
+                        "en": "That suggestion isn't there anymore; it may have been done or removed."},
+    "suggestion_failed": {"ar": "ما قدرت أجهّزها لحالي هلّق. بتقدر تطلبها مني عادي، أو بجرّب بكرا؟",
+                          "en": "I couldn't set it up on my own just now. You can ask me for it as usual, or I'll try tomorrow?"},
     "mail_bad_address": {"ar": "هالإيميل مش مزبوط، تأكّد منه.", "en": "That email doesn't look right; check it."},
     "mail_too_soon": {"ar": "لسا باعتة رابط قبل شوي. استنى خمس دقايق وجرّب.",
                       "en": "A link just went out. Wait five minutes and try again."},

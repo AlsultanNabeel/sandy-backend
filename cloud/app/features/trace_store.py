@@ -303,6 +303,29 @@ def background(user_id: str, what: str, task_id: Optional[str] = None,
         trace.finish(routed_by=what, error=trace.error)
 
 
+def tools_between(user_id: str, since: datetime) -> List[Dict[str, Any]]:
+    """His own chat and call tools since ``since`` that worked, oldest first: {at, name, args,
+    request}, their words opened here (none without the memory key). What the night's routine
+    scan reads (`features/routines.py`); his account only."""
+    if get_db() is None or not user_id:
+        return []
+    out: List[Dict[str, Any]] = []
+    rows = _collection(user_id).find({"at": {"$gte": since}, "source": {"$in": ["chat", "voice"]}},
+                                     {"at": 1, "tools": 1, "request": 1}).sort("at", 1)
+    for row in rows:
+        request = None
+        for t in row.get("tools") or []:
+            if not t.get("ok"):
+                continue
+            args = _open(t.get("args"), True)
+            if not isinstance(args, dict):
+                continue
+            if request is None:
+                request = _open(row.get("request"), False) or ""
+            out.append({"at": row["at"], "name": t.get("name"), "args": args, "request": request})
+    return out
+
+
 # ── the owner's reads, across users ──────────────────────────────────────────
 
 def _raw():
