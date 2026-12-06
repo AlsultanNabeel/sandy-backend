@@ -203,16 +203,16 @@ def by_key(key: str) -> Optional[Dict[str, Any]]:
 
 
 def version(skill_id: str, n: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    """Version ``n`` of the skill (its current one with none), opened; None when it is gone."""
+    """Version ``n`` of the skill (its newest kept one with none), opened; None when it is gone.
+    The newest kept, not the `current` number: a writer takes its number before its words are
+    in, so another reading then would find nothing."""
     coll = _versions()
     if coll is None:
         return None
     if n is None:
-        skill = get(skill_id)
-        if not skill:
-            return None
-        n = int(skill.get("current") or 0)
-    row = coll.find_one({"_id": f"{skill_id}:{int(n)}"})
+        row = next(iter(coll.find({"skill_id": str(skill_id)}).sort("version", -1).limit(1)), None)
+    else:
+        row = coll.find_one({"_id": f"{skill_id}:{int(n)}"})
     return _opened(row) if row else None
 
 
