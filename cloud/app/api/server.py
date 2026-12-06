@@ -31,6 +31,34 @@ _MAX_IMAGE_PROMPT_CHARS = 2000
 _DUPLICATE_WAIT_S = 120
 # Under Heroku's 30 s for a route answering in one piece (`config.ROUTE_BUDGET_S`).
 _ROUTE_BUDGET_S = ROUTE_BUDGET_S
+# Plain /api/agent turns one user may have running in this worker. Past the route budget a
+# turn goes on in its thread; Siri and the share sheet send no client_msg_id, so their retry
+# is a new paid turn, and without a cap those piled up.
+_MAX_AGENT_TURNS_PER_USER = 2
+
+
+class _TurnsRunning:
+    """How many plain /api/agent turns each user has running in this process."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by_user: dict = {}
+
+    def take(self, user_id: str) -> bool:
+        with self._lock:
+            n = self._by_user.get(user_id, 0)
+            if n >= _MAX_AGENT_TURNS_PER_USER:
+                return False
+            self._by_user[user_id] = n + 1
+            return True
+
+    def give_back(self, user_id: str) -> None:
+        with self._lock:
+            n = self._by_user.get(user_id, 0) - 1
+            if n > 0:
+                self._by_user[user_id] = n
+            else:
+                self._by_user.pop(user_id, None)
 
 
 def _still_processing() -> dict:
@@ -265,6 +293,8 @@ def create_app(*, mongo_db=None):
         cmid = body.get("client_msg_id")
         return cmid if valid_client_id(cmid) else ""
 
+    _agent_turns = _TurnsRunning()
+
     @app.route("/api/agent", methods=["POST"])
     @require_auth
     def web_agent(claims):
@@ -294,8 +324,14 @@ def create_app(*, mongo_db=None):
             if turn == "processing":
                 return jsonify(_still_processing()), 409
 
+        if not _agent_turns.take(user_id):
+            # Turns of this user still going (past a 504): refused before it is paid for.
+            if cmid:
+                release_turn(mongo_db, user_id, cmid, cid)
+            return jsonify({"error": "busy", "message": lang.say("still_answering")}), 429
         _over = _meter_or_error(role, user_id)
         if _over:
+            _agent_turns.give_back(user_id)
             if cmid:
                 release_turn(mongo_db, user_id, cmid, cid)
             return jsonify(_limit_response(_over)), 429
@@ -313,6 +349,7 @@ def create_app(*, mongo_db=None):
                     finish_turn(mongo_db, user_id, cmid, outcome.get("result"),
                                 error="result" not in outcome, cid=cid)
             finally:
+                _agent_turns.give_back(user_id)
                 finished.set()
 
         # A turn with tools can outlast Heroku's 30 s (H12, the turn going on unseen): past
