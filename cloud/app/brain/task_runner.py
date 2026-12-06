@@ -283,13 +283,18 @@ def _think(doc: Dict[str, Any], spec: Dict[str, Any], diff: Dict[str, Any], befo
 
 
 def _think_messages(spec: Dict[str, Any], diff: Dict[str, Any], before: Dict[str, Any]) -> List[Dict[str, Any]]:
+    from app.brain import tools_skills
     from app.brain.tools_tasks import without_way
+    from app.utils.user_profiles import current_user_id
     language = "English" if spec.get("lang") == lang.EN else "Arabic"
+    # The skill it works by, its active version, read now (`tools_skills.method`).
+    way = tools_skills.method(spec, current_user_id() or "")
     return [
         {"role": "system", "content": _THINK.format(
             instructions=without_way(spec.get("instructions", "")),
             notify_when=without_way(spec.get("notify_when", "")),
-            last=before.get("last_result") or "nothing yet", language=language, now=_clock())},
+            last=before.get("last_result") or "nothing yet", language=language, now=_clock())
+         + ("\n" + way if way else "")},
         {"role": "user", "content": json.dumps({"changed": task_diff.shown(diff)},
                                                ensure_ascii=False, default=str)}]
 

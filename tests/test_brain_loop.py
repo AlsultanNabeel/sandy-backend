@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from brain_fakes import (A, ScriptedModel, brain_db, call, on_node, text_reply,  # noqa: F401
                          tools_reply)
 
@@ -110,6 +112,17 @@ def test_fast_path_steps_aside_while_a_confirmation_is_held(brain_db):  # noqa: 
     model = ScriptedModel(text_reply("تمام"))
     state = _turn(model, "لا", pending=held)
     assert state["final_response"] == lang.PHRASES["cancelled"]["ar"] and model.seen == []
+
+
+@pytest.mark.parametrize("language,joined", [("ar", "تحذف «x» وتحذف «y»"),
+                                              ("en", "delete «x» and delete «y»")])
+def test_two_held_actions_are_one_question_in_the_turns_language(brain_db, language, joined):  # noqa: F811
+    from app.brain import confirm
+    verb = "تحذف" if language == "ar" else "delete"
+    with lang.using(language):
+        held = confirm.hold([{"tool": "list_delete", "args": {"id": i}, "summary": f"{verb} «{i}»"}
+                             for i in ("x", "y")])
+    assert held["summary"] == joined
 
 
 def test_image_bytes_reach_the_reply(brain_db, monkeypatch):  # noqa: F811

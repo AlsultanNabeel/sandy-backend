@@ -512,4 +512,6 @@ extension Notification.Name {
     static let sandyBlocksChanged = Notification.Name("sandyBlocksChanged")
     /// A task changed away from the Tasks screen (the server's `{"sync": "tasks"}`).
     static let sandyTasksChanged = Notification.Name("sandyTasksChanged")
+    /// A skill changed away from the Skills screen (the server's `{"sync": "skills"}`).
+    static let sandySkillsChanged = Notification.Name("sandySkillsChanged")
 }

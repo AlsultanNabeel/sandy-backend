@@ -22,7 +22,7 @@ from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
 from app.brain import (confirm, context, future, honesty, lang, language_guard, model, responses,
-                       stm, stops, tools, tools_browser)
+                       stm, stops, tools, tools_browser, tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
 from app.features import trace_store
@@ -134,7 +134,8 @@ def _run_side_by_side(calls, ctx: TurnCtx) -> Dict[str, Dict[str, Any]]:
 
 
 def _only_tasks(held: Dict[str, Any]) -> bool:
-    return all(str(s.get("tool") or "").startswith("task_") for s in held.get("steps") or [])
+    """Only tasks or skills wait: their question, which shows what she understood, is the reply."""
+    return all(str(s.get("tool") or "").startswith(("task_", "skill_")) for s in held.get("steps") or [])
 
 
 def _hold(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
@@ -321,6 +322,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     _, history = stm.history(thread_id, user_id)
     # A message with no letters («2», «👍») answers in the language the conversation is in.
     lang.settle(lang.of(message, fallback=lang.of(_last_user_line(history))))
+    # A draft's trial in this conversation is counted by this message (`tools_skills`).
+    tools_skills.before_turn(ctx)
     # Everything the turn writes is journaled, a confirmed «yes» included, so a rewritten
     # or edited reply can take it all back.
     with blocks_base.journal() as effects, changes.recording(ctx.turn_id):
@@ -489,6 +492,7 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
                         {"role": "user", "content": _user_content(message, list(attachments))}]
             outcome = _run_loop(messages, ctx, complete,
                                 stopped=lambda: stops.requested(user_id, thread_id, since=began))
+            tools_skills.after_turn(ctx, outcome)
             if told and not outcome.get("error") and not outcome.get("stopped"):
                 notify.mark_seen([r["id"] for r in told])
         except Exception:  # noqa: BLE001 — the request boundary: answer, never 500
