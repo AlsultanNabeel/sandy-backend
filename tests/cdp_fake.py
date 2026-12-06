@@ -51,6 +51,7 @@ class FakeCDP:
         self.answers: Dict[str, Any] = {
             "Target.getTargets": {"targetInfos": [{"targetId": "t1", "type": "page"}]},
             "Target.attachToTarget": {"sessionId": "s1"},
+            "Target.getTargetInfo": {"targetInfo": {"targetId": "t1"}},
             **(answers or {})}
         self.sent: List[Tuple[str, Dict[str, Any], Optional[str]]] = []
         self.handlers: Dict[str, Callable] = {}

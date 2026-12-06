@@ -1194,7 +1194,12 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
         _note("browser_fast_skip", {"site": site, "why": "no_send"})
         return None
     label = form_map.button_label(markup, form["form"]) or "submit"
-    asked.update(kind="click", target="", node=node, session=tab, label=label, filled=await _filled_now(client, tab))
+    # The browser tells only the gate's own session of this tab of a request: his yes clicks and
+    # arms there, or the send it makes is held as another and nothing goes.
+    info = await within(client.send.Target.getTargetInfo(params={}, session_id=tab))
+    target = str((info.get("targetInfo") or {}).get("targetId") or "")
+    asked.update(kind="click", target=target, node=node, session=gate.sessions.get(target) or tab, label=label,
+                 filled=await _filled_now(client, tab))
     _note("browser_fast", {"site": site, "fields": len(fields), "ms": int((time.monotonic() - began) * 1000)})
     _note("browser_asked", {"site": site, "element": label})
     return {"status": DONE}
