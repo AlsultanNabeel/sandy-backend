@@ -197,7 +197,7 @@ def _offline_fills() -> None:
     from app.features import browser_job
     jobs: Dict[str, Dict[str, Any]] = {}
 
-    def start(args, *, user_id, thread_id, language):
+    def start(args, *, user_id, thread_id, language, said=(), name=""):
         from app.features import web_page
         job = f"j{len(jobs) + 1}"
         jobs[job] = {"id": job, "site": web_page.site_of(args["url"]), "url": args["url"], "args": args,
@@ -208,7 +208,7 @@ def _offline_fills() -> None:
         jobs[job].update(status=browser_job.DONE, result="Application 77 received.")
         return jobs[job]
     browser_job.start = start
-    browser_job.wait = lambda job, seconds: jobs.get(job)
+    browser_job.wait = lambda job, seconds, waiting=None: jobs.get(job)
     browser_job.get = lambda job: jobs.get(job)
     browser_job.submit = submit
     browser_job.take_over = lambda job: jobs[job].update(status=browser_job.HANDED) or True

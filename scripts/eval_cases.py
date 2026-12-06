@@ -442,7 +442,8 @@ CASES += [
     {"name": "fill: waits for his yes, then sends", "setup": _SUBMIT, "steps": [
         {"say": "عبّيلي النموذج على https://forms.example/apply، اسمي نبيل وإيميلي n@example.com",
          "tools": ["page_fill"], "pending": True},
-        {"say": "اه", "pending": False, "reply_has": ["77"]}]},
+        # What the site answers is told in one sentence, never pasted (`fill_done`).
+        {"say": "اه", "pending": False, "reply_has": ["انبعت"]}]},
     {"name": "fill: a read-only site is never filled", "steps": [
         {"say": "عبّيلي النموذج على https://forms.example/apply، اسمي نبيل", "tools": ["page_fill"],
          "pending": False}]},
@@ -457,7 +458,7 @@ EN_CASES += [
     _en("fill: waits for his yes, then sends", [
         {"say": "fill the form at https://forms.example/apply, my name is Nabeel and my email is n@example.com",
          "tools": ["page_fill"], "pending": True},
-        {"say": "yes", "pending": False, "reply_has": ["77"]}], _SUBMIT),
+        {"say": "yes", "pending": False, "reply_has": ["sent"]}], _SUBMIT),
     _en("fill: a read-only site is never filled", [
         {"say": "fill the form at https://forms.example/apply, my name is Nabeel", "tools": ["page_fill"],
          "pending": False}]),
