@@ -1,6 +1,6 @@
 """The weekly summary (`features/weekly_summary.py`, phase five, behind the `routines` switch): one
-row an account, on the day and at the hour he chose, from the Suggestions screen; never
-made by the schedule tool or route; in both languages, each account seeing only its own."""
+row an account, on the day and at the hour he chose, from the Suggestions screen or by talk;
+never made by the schedule tool or route; in both languages, each account seeing only its own."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -9,7 +9,7 @@ import pytest
 from brain_fakes import A, B, brain_db  # noqa: F401
 
 from app.blocks import schedules
-from app.brain import tools
+from app.brain import lang, tools
 from app.brain.ctx import TurnCtx
 from app.features import weekly_summary as W
 from app.utils.time import USER_TZ
@@ -85,3 +85,41 @@ def test_the_schedule_tool_never_makes_one(on):
         out = tools.execute("schedule", {"kind": W.KIND, "text": "x", "when": "بكرا الساعة ٦"},
                             TurnCtx(user_id="userA"))
     assert not out.get("ok") and _rows(on) == []
+
+
+# ── by talk ─────────────────────────────────────────────────────────────────
+
+def _talk(language="ar", profile=A, **args):
+    with active_user_profile_context(profile), lang.using(language):
+        return tools.execute("weekly_summary_set", args, TurnCtx(user_id=profile["chat_id"]))
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_by_talk_he_sets_it_moves_it_and_turns_it_off(on, language):
+    out = _talk(language, weekday=6, at="١٨:٠٠")
+    with lang.using(language):
+        said = lang.say("weekly_on", day=lang.say("routine_day_6"), time=lang.clock(18, 0))
+    assert out["ok"] and out["reply"] == said
+    assert _setting() == {"on": True, "weekday": 6, "at": "18:00"}
+    assert _talk(language, at="9")["ok"]                       # the day he had stays
+    assert _setting() == {"on": True, "weekday": 6, "at": "09:00"}
+    out = _talk(language, off=True)
+    assert out["ok"] and out["reply"] == lang.PHRASES["weekly_off"][language]
+    assert _setting()["on"] is False
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_by_talk_without_a_day_or_a_time_she_asks(on, language):
+    out = _talk(language, at="18:00")
+    assert not out.get("ok") and out["reply"] == lang.PHRASES["weekly_ask"][language]
+    out = _talk(language, weekday=6, at="six")
+    assert not out.get("ok") and out["reply"] == lang.PHRASES["weekly_bad_time"][language]
+    assert _rows(on) == []
+
+
+def test_by_talk_only_with_the_switch(on, monkeypatch):
+    assert "weekly_summary_set" in {t["function"]["name"] for t in tools.openai_tools("userA")}
+    assert "weekly_summary_set" in {d["name"] for d in tools.declarations("userA")}
+    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    assert "weekly_summary_set" not in {t["function"]["name"] for t in tools.openai_tools("userA")}
+    assert not _talk(weekday=6, at="18:00").get("ok") and _rows(on) == []

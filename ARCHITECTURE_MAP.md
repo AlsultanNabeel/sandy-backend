@@ -712,8 +712,12 @@ expires it. The app answers through `answer(id, yes|no|never)`. The chat turn's 
 account, kind `weekly_summary`, `_id` `weekly_summary:<user>` so never a second, `FREQ=WEEKLY`
 from the day (1 Sunday … 7 Saturday) and hour he chose (`set_to`; `turn_off` removes it); what he
 chose is read back from the row's time on his clock (`setting`), so it follows a moved clock. Set
-from the Suggestions screen (`PUT /api/suggestions/weekly`); never by the `schedule` tool (left out
-of its enum, `tools._NOT_BY_BLOCK_TOOLS`, and refused) or `POST /api/schedules`. Off until he sets it.
+from the Suggestions screen (`PUT /api/suggestions/weekly`) or by talk, on the chat and the call:
+`weekly_summary_set {weekday?, at?, off?}` (`tools_learning`, offered with the switch only), what
+he did not say kept, «١٨:٠٠» or «9» read as a clock by the code, no day or time yet → `weekly_ask`;
+its reply is the code's (`weekly_on`, `weekly_off`), and the honesty check counts it as an add,
+an edit and a cancel. Never by the `schedule` tool (left out of its enum,
+`tools._NOT_BY_BLOCK_TOOLS`, and refused) or `POST /api/schedules`. Off until he sets it.
 
 ### 2.5 Memory
 
