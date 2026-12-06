@@ -108,6 +108,7 @@ def init_runtime() -> None:
     from app.features.photo_album import init_photo_album
     from app.features.push_tokens_store import init_push_tokens_store
     from app.features.rules_store import init_rules_store
+    from app.features.suggestions_store import init_suggestions_store
     from app.features.scene_store import init_scene_store
     from app.features.speaker_id import init_speaker_store
     from app.features.trace_store import init_trace_store
@@ -124,7 +125,7 @@ def init_runtime() -> None:
     for init in (init_users_store, init_speaker_store, init_photo_album, init_focus_store,
                  init_scene_store, init_device_store, init_node_store, init_usage_store,
                  init_push_tokens_store, init_trace_store, init_browser_sites,
-                 init_browser_jobs, init_rules_store):
+                 init_browser_jobs, init_rules_store, init_suggestions_store):
         init(mongo_db)
     start_mqtt_ingest()
     _initialized = True
