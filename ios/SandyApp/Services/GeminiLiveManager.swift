@@ -194,7 +194,11 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     /// as a sentence; anything else is shown as sent.
     static func errorLine(_ code: String?) -> String {
         let lines = ["call_idle": "sandy.callIdle", "call_time_limit": "sandy.callTimeLimit",
-                     "call_minutes_exceeded": "sandy.callMinutesExceeded"]
+                     "call_minutes_exceeded": "sandy.callMinutesExceeded",
+                     "live_quota": "sandy.callUnavailable", "live_timeout": "sandy.callUnavailable",
+                     "live_model_unavailable": "sandy.callUnavailable", "live_error": "sandy.callUnavailable",
+                     "server_error": "sandy.callUnavailable", "call_busy": "sandy.callBusy",
+                     "call_replaced": "sandy.callReplaced", "server_busy": "sandy.serverBusy"]
         guard let code else { return L10nErrors.s("generic") }
         guard let key = lines[code] else { return code }
         return LanguageManager.shared.s(key)
