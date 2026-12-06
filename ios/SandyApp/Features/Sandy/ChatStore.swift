@@ -302,7 +302,7 @@ final class ChatStore: ObservableObject {
                         }
                     }
                     reply = result.reply
-                    drawn = result.image.map { [$0] } ?? []
+                    drawn = result.made
                     liveJob = result.liveJob
                     if let made = result.undo { ChatStep.offerUndo(made, api: api) }
                 } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty {
@@ -514,4 +514,6 @@ extension Notification.Name {
     static let sandyTasksChanged = Notification.Name("sandyTasksChanged")
     /// A skill changed away from the Skills screen (the server's `{"sync": "skills"}`).
     static let sandySkillsChanged = Notification.Name("sandySkillsChanged")
+    /// One of his tables changed away from this phone (the server's `{"sync": "tables"}`).
+    static let sandyTablesChanged = Notification.Name("sandyTablesChanged")
 }

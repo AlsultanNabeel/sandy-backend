@@ -1,0 +1,53 @@
+import XCTest
+@testable import SandyApp
+
+/// Phase three: his tables behind the `tables` switch: the list read, a table's rows a page at
+/// a time, every id in a path escaped, and a value shown in the app's digits.
+@MainActor
+final class TablesTests: XCTestCase {
+    override func tearDown() {
+        StubNetwork.uninstall()
+        super.tearDown()
+    }
+
+    private func paths() -> [String] {
+        StubNetwork.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }
+    }
+
+    func testTheCardsShowOnlyWithTheSwitch() {
+        XCTAssertTrue(TablesAccess.shows(on: ["tables"]))
+        XCTAssertFalse(TablesAccess.shows(on: ["tasks"]))
+    }
+
+    func testTheTablesAreRead() async throws {
+        let api = TestClient.make()
+        StubNetwork.install(json: """
+        {"tables": [{"id": "t1", "name": "المخزون", "key_field": "f1", "rows": 2, "rev": 3,
+          "version": 1, "updated_at": "2026-12-06T10:00:00+00:00",
+          "fields": [{"id": "f1", "name": "الصنف", "type": "text"},
+                     {"id": "f2", "name": "الكمية", "type": "number", "unit": "كيلو"}]}]}
+        """)
+        let rows = try await api.tables()
+        XCTAssertEqual(rows.map(\.name), ["المخزون"])
+        XCTAssertEqual(rows[0].keyField, "f1")
+        XCTAssertEqual(rows[0].fields[1].unit, "كيلو")
+        XCTAssertEqual(paths(), ["GET /api/tables"])
+    }
+
+    func testARowsPageCarriesItsCursor() async throws {
+        let api = TestClient.make()
+        StubNetwork.install(json: """
+        {"rows": [{"id": "r1", "text": "رز", "values": {"f1": "رز", "f2": 3}}], "count": 2, "next": "1"}
+        """)
+        let page = try await api.tableRows(id: "a/b", cursor: "1")
+        XCTAssertEqual(page.rows[0].values["f2"]?.number, 3)
+        XCTAssertEqual(page.next, "1")
+        XCTAssertEqual(StubNetwork.requests.first?.url?.absoluteString.contains("/api/tables/a%2Fb/rows"), true)
+    }
+
+    func testAValueIsShownAsTheCellShowsIt() {
+        XCTAssertEqual(TablesStore.plain(.string("رز")), "رز")
+        XCTAssertEqual(TablesStore.plain(.null), "")
+        XCTAssertFalse(TablesStore.plain(.number(12)).isEmpty)
+    }
+}

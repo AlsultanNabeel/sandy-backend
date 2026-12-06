@@ -46,6 +46,15 @@ def _blob(items) -> str:
     return repr(list(items or []))
 
 
+def _table_with_row(mark):
+    """A table and a row named ``mark``; with no tenant it is refused, and nothing is written."""
+    from app.blocks import tables
+    try:
+        tables.add_rows(tables.create(mark, [{"name": "name"}]), [[{"field": "name", "value": mark}]])
+    except tables.TableError as refused:
+        assert refused.code == "busy"
+
+
 # (name, init(db), create(marker) under active tenant, list() under active tenant)
 STORE_CASES = []
 
@@ -53,7 +62,7 @@ STORE_CASES = []
 def _register():
     from datetime import datetime, timezone
 
-    from app.blocks import entries, init_blocks, items, schedules
+    from app.blocks import entries, init_blocks, items, schedules, tables
     from app.features import scene_store
 
     far = datetime(2099, 1, 1, 10, tzinfo=timezone.utc)
@@ -68,6 +77,10 @@ def _register():
             ("schedules", lambda db: None,
              lambda m: schedules.add("reminder", m, far),
              lambda: schedules.list_schedules()),
+            # A table and its rows (phase three).
+            ("tables", lambda db: None,
+             _table_with_row,
+             lambda: [(t, tables.select(t, {})) for t in tables.all_tables()]),
             ("scene", scene_store.init_scene_store,
              lambda m: scene_store.add_scene(m),
              lambda: scene_store.list_scenes()),

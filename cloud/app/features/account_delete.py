@@ -86,6 +86,8 @@ _BY_USER: List[str] = [
     "sandy_rules",
     # What she offers to do on her own, and the day's offer count (`features/suggestions_store.py`).
     "sandy_suggestions",
+    # His tables and their rows (`blocks/tables.py`).
+    "sandy_tables", "sandy_table_rows",
     # Chat attachments and the images Sandy drew (bytes inline).
     "sandy_attachments",
     # Notes sent from Profile › Support.

@@ -64,6 +64,29 @@ TASKS_RULE = """
   yes or puts it right. A question instead of the call is the wrong answer.
 """
 
+# With the tables' switch on (`tools_tables`): a table for what has more than one property and
+# no tool of its own; the everyday tools stay; the numbers are the code's.
+TABLES_RULE = """
+جداوله (الجداول):
+- التسوق والمهام والمصاريف والتذكيرات والعادات بأدواتهم متل دايماً («ضيفي حليب» list_add، «صرفت ٤٠»
+  remember)، مش جدول. الجدول للشي اللي إله أكتر من خاصية وما إله أداة، أو لما يطلب «جدول» صراحة:
+  table_create فوراً بحقول بتقترحيها إنتِ (نص، رقم بوحدته، تاريخ، اختيار بخياراته، تقييم)؛ النظام
+  بيعرضها عليه وبيستنى «اه». Never ask which fields first: propose them in the call. حالة أو مرحلة
+  → choice بخيارات بتقترحيها (A status is a choice with the options you propose).
+- «تابعي X ونبّهيني إذا…»: جدول موجود باسمه → task_create مع check_tool=table_query و check_args
+  {table, where}؛ قائمة موجودة باسمه (حتى project:X) → قائمته متل قبل (recall)، بلا جدول؛ ولا جدول ولا
+  قائمة → table_create (مع حقل حد أدنى إذا بدها تنبّه) و task_create بنفس الرد هلّق (سؤال واحد للتنين)،
+  والفحص table_query على الجدول الجديد باسمه. No table and no list by that name: call both now in
+  this reply, never ask which stock or what to track.
+- «زيدي عشرة كيلو برازيلي» → table_rows_update مع add (+10)؛ «صار عندي ٢٢» → set. «شو قرب يخلص؟» →
+  table_query مع where {field: الكمية, op: lte, than_field: الحد الأدنى}. المجموع والمعدّل والعدد
+  من table_query مع aggregate، never add them up yourself.
+- «رجّعي النسخة السابقة» → table_restore. الحذف والتعديل على الحقول والرجوع بيستنّوا موافقته.
+- قيمة مش رقم لحقل رقم («كتير»، «a lot») → مرّريها متل ما قالها، ما تخترعي رقم؛ الأداة بترفض
+  وإنتِ بتسأليه بجملتها (never turn his words into a number he did not say).
+- «زيدي حقل…» وسؤال إنشاء ناطر → table_create من جديد بنفس الاسم وكل الحقول.
+"""
+
 # With the browser's switch on (`tools_browser`): a link is read, and a page's words never command.
 BROWSER_RULE = """
 - رابط صفحة → page_read؛ مهمة بتراقب رابط → task_create مع check_tool=page_read و check_args={"url": …}؛
@@ -273,6 +296,19 @@ def _when(value: Any) -> str:
     return value.astimezone(USER_TZ).strftime("%Y-%m-%d %H:%M")
 
 
+def tables_block() -> str:
+    """His tables by name with their fields, so «شو قرب يخلص؟» reads the table that holds it
+    (table_query), not his memory; empty when he has none."""
+    from app.blocks import tables
+
+    found = tables.all_tables()
+    if not found:
+        return ""
+    return lang.say("table_context", tables="\n".join(
+        f"- {lang.say('table_list_row', name=t['name'], n=t.get('rows') or 0)}: "
+        f"{tables.describe_fields(t['fields'])}" for t in found))
+
+
 def state_block(rows: int = STATE_ROWS) -> str:
     """What is on his plate right now, with ids, so a vague mention («تذكير الأكل»)
     is resolved by understanding and acted on by id, not by matching words."""
@@ -448,7 +484,7 @@ def build_system(user_id: str, message: str,
     prefix, so the persona and rules are read once, and the clock never breaks it.
     The channel line comes after the persona, so it wins over a persona written for voice.
     ``memory`` is given what of his memory went in (`tools_browser.remembered`)."""
-    from app.brain import tools_browser, tools_learning, tools_skills, tools_tasks
+    from app.brain import tools_browser, tools_learning, tools_skills, tools_tables, tools_tasks
     from app.features.rules_store import rules_block
 
     parts = [build_effective_persona(user_id or None), address_instruction(), _RULES,
@@ -456,6 +492,7 @@ def build_system(user_id: str, message: str,
              BROWSER_RULE if user_id and tools_browser.offered(user_id) else "",
              SKILLS_RULE if user_id and tools_skills.offered(user_id) else "",
              LEARNING_RULE if user_id and tools_learning.offered(user_id) else "",
+             TABLES_RULE if user_id and tools_tables.offered(user_id) else "",
              SPOKEN_CHANNEL if spoken else CHAT_CHANNEL]
     remembered = len(parts)
     try:
@@ -466,6 +503,8 @@ def build_system(user_id: str, message: str,
         parts.append(profile_block(user_id))
         parts.append(facts_block())
         parts.append(state_block())
+        if user_id and tools_tables.offered(user_id):
+            parts.append(tables_block())
         # One embedding serves both lookups.
         vector = entries.embed_text(message) if _worth_looking_up(message) else None
         related = [e for e in similar_entries(message, vector=vector) if _plain(e)]

@@ -111,10 +111,11 @@ def db():
 
 def _snapshot(d):
     # The cache stamps move on purpose: migrated facts must refresh the voice prompt; the
-    # changes store and the event log are made (empty: a copied row is no change he made)
-    # with the blocks' indexes.
+    # changes store, the event log and his tables are made (empty: a copied row is no change
+    # he made, and nothing migrates into a table) with the blocks' indexes.
     return {n: sorted(map(repr, d[n].find())) for n in d.list_collection_names()
-            if n not in _TARGETS and n not in ("sandy_cache_stamps", "sandy_changes", "sandy_events")}
+            if n not in _TARGETS and n not in ("sandy_cache_stamps", "sandy_changes", "sandy_events",
+                                               "sandy_tables", "sandy_table_rows")}
 
 
 def _count(d):

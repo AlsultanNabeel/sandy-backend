@@ -194,6 +194,8 @@ def create_app(*, mongo_db=None):
     register_settings_api(app)
     from app.api.tasks_api import register_tasks_api
     register_tasks_api(app)
+    from app.api.tables_api import register_tables_api
+    register_tables_api(app)
     from app.api.browser_api import register_browser_api
     register_browser_api(app)
     from app.api.skills_api import register_skills_api
@@ -270,6 +272,9 @@ def create_app(*, mongo_db=None):
         if state.get("live"):
             # The fill it named: the app's «خليني أشوف» under the reply, never a link in its words.
             result["live"] = state["live"]
+        if state.get("files"):
+            # A file she made (a table's CSV): the app's chip under the reply, kept with it.
+            result["files"] = state["files"]
         img_bytes = made.get("image_bytes")
         if img_bytes:
             # Kept as an attachment: the chat shows it, and its history brings it back.

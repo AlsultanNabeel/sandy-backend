@@ -1,4 +1,4 @@
-"""What the three block stores share: the scoped handle, filters, output shape."""
+"""What the block stores share: the scoped handle, filters, output shape."""
 
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ from app.utils.tenant_db import scoped
 ENTRIES = "sandy_entries"
 ITEMS = "sandy_items"
 SCHEDULES = "sandy_schedules"
+# His tables and their rows (`tables`), the fourth block.
+TABLES = "sandy_tables"
+TABLE_ROWS = "sandy_table_rows"
 
 MAX_LIMIT = 500
 
@@ -95,6 +98,10 @@ def write(op: str, name: str, doc_id: str, handle, apply: Callable[[Any], Any], 
         if op != "created":
             before = handle.find_one({"_id": doc_id}, {"embedding": 0, "user_id": 0}, session=session)
         out = apply(session)
+        if name in (TABLES, TABLE_ROWS):
+            # The table's rev and count of rows move in the same transaction.
+            from app.blocks import tables
+            tables.written(name, op, doc_id, before, created, session)
         after = created if op == "created" else (
             handle.find_one({"_id": doc_id}, {"embedding": 0, "user_id": 0}, session=session)
             if op == "updated" else None)
@@ -153,7 +160,7 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
     facts = False
     for e in reversed(effects or []):
         handle = coll(e.get("coll", ""), mongo_db)
-        if handle is None or e.get("coll") not in (ENTRIES, ITEMS, SCHEDULES):
+        if handle is None or e.get("coll") not in (ENTRIES, ITEMS, SCHEDULES, TABLES, TABLE_ROWS):
             continue
         before = e.get("before")
         if e.get("coll") == ENTRIES and not facts:

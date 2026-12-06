@@ -109,8 +109,9 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     """Fresh per-session context: the clock, time since the last message, his devices, the
     tasks', the browser's and the skills' rules with their switches on (and his skills), and recent turns (never cached). The devices are here, not in the cached instruction: a
     device added or renamed moves no tenant version, and «شغّلي الضو» must land on its name."""
-    from app.brain import tools_browser, tools_learning, tools_skills, tools_tasks
-    from app.brain.context import BROWSER_RULE, LEARNING_RULE, SKILLS_RULE, TASKS_RULE, devices_line, skills_block
+    from app.brain import tools_browser, tools_learning, tools_skills, tools_tables, tools_tasks
+    from app.brain.context import (BROWSER_RULE, LEARNING_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE,
+                                   devices_line, skills_block)
     from app.features.rules_store import rules_block
     from app.utils.time_awareness import time_awareness_block
 
@@ -120,7 +121,8 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     # a rule he saves.
     who = get_voice_identity()
     switched = ((TASKS_RULE, tools_tasks.offered), (BROWSER_RULE, tools_browser.offered),
-                (SKILLS_RULE, tools_skills.offered), (LEARNING_RULE, tools_learning.offered))
+                (SKILLS_RULE, tools_skills.offered), (LEARNING_RULE, tools_learning.offered),
+                (TABLES_RULE, tools_tables.offered))
     mine = rules_block(who) if who else ""
     # His skills too: a skill changed moves no tenant version either.
     rule = "\n".join([*(r.strip() for r, on in switched if who and on(who)),

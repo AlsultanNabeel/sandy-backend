@@ -295,3 +295,16 @@ def test_two_days_make_no_routine_and_weeks_make_a_weekly_one(account):
                            "days": 3, "every": 7, "at": "18:00"}}])
     [row] = suggestions_store.listed()
     assert row["cadence"] == "weekly" and row["proposal"]["args"]["every_minutes"] == 7 * 1440
+def test_a_tables_setup_and_its_checks(db):
+    from eval_cases import _STOCK
+    from app.blocks import init_blocks
+    from app.utils.user_profiles import active_user_profile_context
+    init_blocks(db)
+    with active_user_profile_context(E.USER):
+        E._setup([_STOCK])
+        assert E._table_checks({"table": {"name_has": "مخزون", "types": ["number", "number"], "rows": 4},
+                                "row": {"table": "المخزون", "has": "برازيلي", "values": {"الكمية": 12}}}) == []
+        bad = E._table_checks({"no_table": True, "table": {"types": ["date"]},
+                               "row": {"table": "المخزون", "has": "رز", "values": {"الكمية": 9}},
+                               "no_row": {"table": "المخزون", "has": "سكر"}})
+    assert len(bad) == 4
