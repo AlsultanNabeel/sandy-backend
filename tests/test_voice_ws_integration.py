@@ -165,10 +165,28 @@ def server(monkeypatch):
     open_enrolment("8421")
     open_enrolment("8422")
 
+    # Every call the server takes is counted, and the test waits for all of them to end
+    # before its fakes are undone: a call outliving them would reach the real Gemini.
+    active = [0]
+    real_stream = sess._voice_stream
+
+    def counted(ws):
+        active[0] += 1
+        try:
+            real_stream(ws)
+        finally:
+            active[0] -= 1
+    monkeypatch.setattr(sess, "_voice_stream", counted)
+
     srv = make_server("127.0.0.1", 0, create_app(mongo_db=db), threaded=True)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
-    yield NS(url=f"ws://127.0.0.1:{srv.server_port}/voice", gemini=gemini, db=db)
+    clients: list = []
+    yield NS(url=f"ws://127.0.0.1:{srv.server_port}/voice", gemini=gemini, db=db,
+             clients=clients)
+    for ws in clients:
+        _close(ws)
+    assert _wait(lambda: active[0] == 0, 15), "a call outlived its test"
     srv.shutdown()
     thread.join(5)
     appdb.reset()
@@ -186,6 +204,7 @@ def _hello(device_id, key=SHARED, ts=None):
 
 def _connect(server, hello):
     ws = simple_websocket.Client.connect(server.url)
+    server.clients.append(ws)
     ws.send(hello if isinstance(hello, (str, bytes)) else json.dumps(hello))
     return ws
 
@@ -237,16 +256,16 @@ def test_a_valid_hello_is_answered_auth_ok(server):
     _close(ws)
 
 
-@pytest.mark.parametrize("hello, code", [
-    (dict(_hello("8421"), hmac="00" * 32), "auth_fail"),
-    (None, "replay"),                      # a stale ts, made when the test runs
-    ({"type": "hello", "device_id": "8421", "ts": "soon", "hmac": "00"}, "bad_handshake"),
-    ("not json at all", "bad_handshake"),
+# Each hello is made when its test runs: one made at import is stale by then.
+@pytest.mark.parametrize("make, code", [
+    (lambda: dict(_hello("8421"), hmac="00" * 32), "auth_fail"),
+    (lambda: _hello("8421", ts=int(time.time() * 1000) - 120_000), "replay"),
+    (lambda: {"type": "hello", "device_id": "8421", "ts": "soon", "hmac": "00"},
+     "bad_handshake"),
+    (lambda: "not json at all", "bad_handshake"),
 ])
-def test_a_bad_hello_is_refused_with_its_code(server, hello, code):
-    if code == "replay":
-        hello = _hello("8421", ts=int(time.time() * 1000) - 120_000)
-    ws = _connect(server, hello)
+def test_a_bad_hello_is_refused_with_its_code(server, make, code):
+    ws = _connect(server, make())
     assert _next_json(ws) == {"type": "error", "msg": code}
     assert not server.gemini.connects
     _close(ws)
@@ -264,6 +283,7 @@ def test_the_same_hello_twice_is_a_replay(server):
 
 def test_a_message_over_the_cap_closes_the_socket(server):
     ws = simple_websocket.Client.connect(server.url)
+    server.clients.append(ws)
     ws.send(b"\x00" * (70 * 1024))
     read = []
     with pytest.raises(simple_websocket.ConnectionClosed):
