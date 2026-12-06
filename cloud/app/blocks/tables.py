@@ -63,7 +63,7 @@ class TableError(ValueError):
     KINDS = {"bad_number": "bad_type", "bad_date": "bad_type", "bad_choice": "guess",
              "bad_choice_none": "bad_type", "bad_rating": "bad_type", "bad_text": "bad_type",
              "required": "bad_type", "bad_field_type": "bad_type", "bad_name": "bad_type",
-             "bad_query": "bad_type", "not_a_number_field": "bad_type",
+             "bad_query": "bad_type", "bad_request": "bad_type", "not_a_number_field": "bad_type",
              "limit_tables": "limit", "limit_fields": "limit", "limit_rows": "limit",
              "limit_total": "limit", "limit_call": "limit", "limit_options": "limit",
              "exists": "exists", "field_exists": "exists", "missing": "not_found",

@@ -160,6 +160,8 @@ def create_app(*, mongo_db=None):
     register_settings_api(app)
     from app.api.tasks_api import register_tasks_api
     register_tasks_api(app)
+    from app.api.tables_api import register_tables_api
+    register_tables_api(app)
     from app.api.browser_api import register_browser_api
     register_browser_api(app)
 

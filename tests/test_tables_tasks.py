@@ -11,7 +11,7 @@ from brain_fakes import A, ScriptedModel, brain_db, text_reply, tools_reply  # n
 
 from app import notify
 from app.blocks import events, schedules, tables, tasks
-from app.brain import background, lang, loop, task_runner, tools
+from app.brain import background, lang, loop, task_runner, tools, tools_tasks
 from app.brain.ctx import TurnCtx
 from app.brain.model import ToolCall
 from app.brain.tools_blocks import in_scope, log_scope
@@ -181,3 +181,12 @@ def test_a_task_on_a_dropped_field_fails_and_stops_after_three(world):
     with active_user_profile_context(A):
         assert _task_doc()["status"] == "paused"
     assert world.sent and "المخزون" in world.sent[-1]
+
+
+def test_a_check_from_the_tasks_screen_is_kept_by_its_ids_too(world):
+    t = _stock()
+    with active_user_profile_context(A):
+        kept = tools_tasks.kept_check("table_query", {"table": "المخزون", "where": LOW}, "userA")
+        gone = tools_tasks.kept_check("table_query", {"table": "غيره"}, "userA")
+    assert kept["args"]["table"] == t["id"] and kept["args"]["where"][0]["field"] == "f2"
+    assert gone is None

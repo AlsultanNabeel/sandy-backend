@@ -857,6 +857,16 @@ Who calls what:
   results going with it; `/api/notify/email` get / set / forget (`too_many` 429 past `mail.LINKS_A_DAY` links a day), and `/api/notify/email/confirm?t=`,
   the emailed link, the one of them opened signed out: `GET` a small page with a «Confirm» button that
   confirms nothing itself (a mail scanner opens links), its `POST` the one that confirms),
+  his tables (`api/tables_api.py`, since 6 Dec 2026, behind the `tables` switch, 404 without it:
+  `/api/tables` list and make (the app's own 32-hex id again gives back what it made),
+  `/<id>` get with its `rev` / `PATCH` its name and fields (the version before kept) / `DELETE`
+  (soft, seven days), `/<id>/rows` a page at a time (`where`/`sort` as JSON, `limit`, an offset
+  `cursor`, `next`) and add (its id again gives back the row), `/<id>/rows/<rid>` `PATCH`
+  `{set, add}` / `DELETE`, `/<id>/query` (`table_query` itself), `/<id>/export?format=csv`,
+  `/<id>/versions`, `/<id>/restore` `{steps}`; a refused value is 400 `{error: its code, message:
+  its `table_<code>` sentence}`, missing 404, busy 503, a name taken 409; a check sent from the
+  Tasks screen goes through `tools_tasks.kept_check`, so a table's is kept by its ids and
+  another user's table is `bad_check`; `tests/test_tables_api.py`, `tests/test_tables_isolation.py`),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide

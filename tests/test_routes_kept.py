@@ -89,6 +89,15 @@ KEPT = {
     "/api/scheduled-tasks/<task_id>/resume": {"POST"},
     "/api/notify/email": {"GET", "POST", "DELETE"},
     "/api/notify/email/confirm": {"GET", "POST"},
+    # His tables (behind the `tables` switch).
+    "/api/tables": {"GET", "POST"},
+    "/api/tables/<table_id>": {"GET", "PATCH", "DELETE"},
+    "/api/tables/<table_id>/rows": {"GET", "POST"},
+    "/api/tables/<table_id>/rows/<row_id>": {"PATCH", "DELETE"},
+    "/api/tables/<table_id>/query": {"POST"},
+    "/api/tables/<table_id>/export": {"GET"},
+    "/api/tables/<table_id>/versions": {"GET"},
+    "/api/tables/<table_id>/restore": {"POST"},
     # The browser's screens: the sites, «Sandy's browser» and the emergency stop.
     "/api/stop": {"GET", "POST", "DELETE"},
     "/api/browser/sites": {"GET"},
