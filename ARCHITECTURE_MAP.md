@@ -1881,6 +1881,19 @@ Written today, and what reads it:
   `node_pair_challenges`, `node_sightings`.
 - **The browser** — `sandy_browser_sites` (his level and sealed sign-in per site) and
   `sandy_browser_jobs` (his fills, a day), both scoped and erased with the account (§2.4b).
+- **His skills notebook** — `sandy_skills` (one row a skill: name, `name_key` unique with
+  `user_id`, the short description, `status` draft | active | paused, `current` version,
+  `successes` and `trial` of a draft, `activated_by` yes | screen | auto, `last_used_at`) and
+  `sandy_skill_versions` (one row a version, `_id` `<skill>:<n>`, never changed once written: when
+  to use, steps `[{text, tool?}]`, pitfalls, check, sealed with `SANDY_LTM_KEY`; author, reason
+  new | edit | restore, `restored_from`), both scoped, through `features/skill_store.py` only.
+  A version's number is `$inc` on the skill's row, so two writers never share one; at most
+  thirty versions (the oldest go, never the current), a hundred skills, a name of 50 and a
+  description of 80, fifteen steps of 300. `add`, `edit`, `restore` and `activate` take
+  `by_yes=True` (a tool under `ctx.confirmed`, or the Skills screen's button), else they refuse.
+  `sandy_users.skills_auto` (his permission for a draft to turn on after two clean trials) is
+  set by `skill_store.set_auto` only, which refuses under `ctx.IN_TOOL`. A change sends
+  `{"sync": "skills"}` (`schedule_sync`). Erased with the account and with a reset.
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
@@ -1908,7 +1921,7 @@ what is left; the app shows `account.reset.partial` / `account.delete.partial`.
 «Reset my data» (`wipe_account_data`) runs the same erase but keeps the robot and its
 devices, the push tokens and the usage counters, and on the `sandy_users` row keeps the
 account (`USER_ROW_KEPT`: sign-in, subscription, token generation, zone, the confirmation links' daily count) while the person
-goes (`USER_ROW_FORGOTTEN`: onboarding back to new, persona, budget, city, notification
+goes (`USER_ROW_FORGOTTEN`: onboarding back to new, persona, budget, city, the skills permission, notification
 settings). Every field the code writes to that row is in one of the two;
 `tests/test_reset_keeps_the_account.py` fails on one that is not.
 

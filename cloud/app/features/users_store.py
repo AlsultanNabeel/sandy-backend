@@ -291,6 +291,25 @@ def set_city(user_id: str, city: str) -> bool:
     return True
 
 
+# A draft skill may turn on by itself after two clean trials (`features/skill_store.set_auto`,
+# which alone calls this, from his own session).
+SKILLS_AUTO_FIELD = "skills_auto"
+
+
+def skills_auto(user_id: str) -> bool:
+    coll = _coll()
+    if coll is None or not user_id:
+        return False
+    return bool((coll.find_one({"_id": user_id}, {SKILLS_AUTO_FIELD: 1}) or {}).get(SKILLS_AUTO_FIELD))
+
+
+def set_skills_auto(user_id: str, on: bool) -> bool:
+    coll = _coll()
+    if coll is None or not user_id:
+        return False
+    return coll.update_one({"_id": user_id}, {"$set": {SKILLS_AUTO_FIELD: bool(on)}}).matched_count == 1
+
+
 # Where a task's results are emailed (`notify/mail.py`): {address, confirmed, token, asked_at}.
 NOTIFY_EMAIL_FIELD = "notify_email"
 
