@@ -85,3 +85,23 @@ actual melodies rather than beep.
 
 If a note sounds thin, a 100 Ω resistor in series tames the current without
 changing the pitch. Not required.
+
+## Building and flashing
+
+A plain `idf.py build` is the **sale build**: no LAN upload, no LAN log, and the
+placeholder `secrets.example.h`. The owner's dev build is opt-in and lives in its own
+folder:
+
+```
+. ~/.espressif/tools/activate_idf_v6.0.1.sh
+cd firmware/brain-core
+idf.py -B build-dev -DSANDY_DEV=1 build
+python3 ../../scripts/publish_firmware.py --flash-lan <robot-ip>
+```
+
+The dev build's `POST /update` takes only an image signed with the release key (headers
+`X-Sandy-Version`, `X-Sandy-Signature`, the same signature the OTA pull checks), so
+`--flash-lan` asks for the signing key's password. A robot still on a firmware from
+before this takes the old unsigned `curl --data-binary @build-dev/sandy-brain-s3.bin
+http://<robot-ip>/update` once. Releases for every robot: `idf.py -B build-retail
+-DSANDY_RETAIL=1 build`, then `scripts/publish_firmware.py`.

@@ -304,8 +304,8 @@ static size_t unhex(const char *hex, unsigned char *out, size_t cap) {
     return n;
 }
 
-static bool signature_ok(const char *version, long size, const char *sha_hex,
-                         const char *sig_hex) {
+bool ota_release_signed(const char *version, long size, const char *sha_hex,
+                        const char *sig_hex) {
     char msg[160];
     int n = snprintf(msg, sizeof(msg), "sandy-fw|%s|%ld|%s", version, size, sha_hex);
     if (n <= 0 || n >= (int)sizeof(msg)) return false;
@@ -402,7 +402,7 @@ static ota_result_t ota_check_once(void) {
                  version, OTA_BAD_MAX_TRIES);
         return OTA_DONE;
     }
-    if (!signature_ok(version, size, sha, sig)) {
+    if (!ota_release_signed(version, size, sha, sig)) {
         ESP_LOGE(TAG, "update %s: BAD SIGNATURE — refused", version);
         return OTA_DONE;
     }
