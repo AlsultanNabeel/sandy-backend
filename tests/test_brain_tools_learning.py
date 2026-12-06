@@ -70,7 +70,8 @@ def test_a_rule_that_replaces_names_the_old_one_and_removes_it_on_yes(brain_db, 
     assert asked["summary"] == lang.PHRASES["rule_confirm_replace"]["ar"].format(
         rule="طوّلي بالشرح", old="ردود قصيرة")
     assert [r["text"] for r in _rules()] == ["ردود قصيرة"]
-    _run("rule_save", confirmed=True, text="طوّلي بالشرح", replaces=old)
+    # The id as the rules block shows it, «#…» (the real model's call, 6 Dec 2026).
+    _run("rule_save", confirmed=True, text="طوّلي بالشرح", replaces=f"#{old}")
     kept = _rules()
     assert [r["text"] for r in kept] == ["طوّلي بالشرح"] and kept[0]["replaced"] == old
     # Another's rule is no rule of his to replace.
