@@ -9,7 +9,7 @@ robot in the field can be updated without a cable.
 The PUBLIC key is compiled into the firmware (main/fw_pubkey.pem) and is what a
 robot checks every release against.
 
-    python3 scripts/firmware_keygen.py ~/Desktop/.sandy-signing/firmware-signing-key.pem
+    python3 scripts/firmware_keygen.py ~/.sandy-signing/firmware-signing-key.pem
 """
 
 import os
