@@ -49,6 +49,13 @@ def over_limit(role: str, user_id: str) -> Optional[str]:
     return usage_store.over_limit(user_id, daily_limit=daily, per_min_limit=per_min)
 
 
+def refund(user_id: str) -> None:
+    """Give back a unit `meter_or_error` took for a call that then billed nothing."""
+    from app.features import usage_store
+
+    usage_store.refund(user_id)
+
+
 def is_owner_account(user_id: str) -> bool:
     """The account itself is marked the project owner's in the settings (SANDY_OWNER_ACCOUNTS),
     however it signed in."""
