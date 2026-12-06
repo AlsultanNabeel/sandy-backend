@@ -109,6 +109,8 @@ KINDS: Tuple[Kind, ...] = (
     Kind("task", SCHEDULE, "مهمة", "Task", "sparkles", {
         "instructions": _S, "probe": _D, "notify_when": _S, "tools": _L, "lang": _S,
         "urgent": _B, "delivery": _D, "changes": _S, "skill_key": _S}),
+    # His week told once a week (`features/weekly_summary.py`); made only by its own setting.
+    Kind("weekly_summary", SCHEDULE, "الملخص الأسبوعي", "Weekly summary", "calendar"),
 )
 
 _BY_KEY: Dict[Tuple[str, str], Kind] = {(k.block, k.name): k for k in KINDS}

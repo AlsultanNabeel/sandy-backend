@@ -490,8 +490,9 @@ def register_blocks_api(app, mongo_db=None):
         if cid and schedules.get(cid):
             return _saved(cid, schedules.get, "payload")
         kind = str(body.get("kind") or "")
-        if kind == "task":
-            # Made only through its tool, after the user's yes (`blocks/tasks.py`).
+        if kind in ("task", "weekly_summary"):
+            # Made only through its tool, after the user's yes (`blocks/tasks.py`), or its own
+            # setting (`features/weekly_summary.py`).
             raise _Invalid("invalid_kind")
         text = _text(body.get("text"), required=True)
         payload = _data(SCHEDULE, kind, body.get("payload")) or {}

@@ -708,6 +708,13 @@ once; a second yes does nothing. No → `tools.REFUSED` (`suggestion_refused`, c
 expires it. The app answers through `answer(id, yes|no|never)`. The chat turn's trace carries
 `suggestion: {id, did}` (offered, accepted, refused, dropped, expired).
 
+**The weekly summary** (`features/weekly_summary.py`, same switch). One `sandy_schedules` row an
+account, kind `weekly_summary`, `_id` `weekly_summary:<user>` so never a second, `FREQ=WEEKLY`
+from the day (1 Sunday … 7 Saturday) and hour he chose (`set_to`; `turn_off` removes it); what he
+chose is read back from the row's time on his clock (`setting`), so it follows a moved clock. Set
+from the Suggestions screen (`PUT /api/suggestions/weekly`); never by the `schedule` tool (left out
+of its enum, `tools._NOT_BY_BLOCK_TOOLS`, and refused) or `POST /api/schedules`. Off until he sets it.
+
 ### 2.5 Memory
 
 | Layer | Module | Store |
@@ -996,9 +1003,11 @@ Who calls what:
   without it, §2.4c/§2.4d): `/api/rules` get (`max` 20) / post (`{text}`, 201, the same words
   200 with the one kept, 400 `empty`/`too_long`, 409 `full`; the screen is his own yes) /
   `PATCH /<id>` (`text`, `status` active|paused) / `DELETE /<id>` 204, and `/api/suggestions`
-  (each with its question's words, `seen` count, and `today: {offered, max}`), `POST /<id>/accept`
-  (the chat's own `suggestion_accept`; takes nothing from the day's cap) and `/<id>/refuse`
-  (`{never?}` → `{status}`); another user's row is 404, every message his language's,
+  (each with its question's words, `seen` count, `today: {offered, max}` and `weekly: {on, weekday,
+  at}`), `POST /<id>/accept` (the chat's own `suggestion_accept`; takes nothing from the day's cap),
+  `/<id>/refuse` (`{never?}` → `{status}`) and `PUT /api/suggestions/weekly` (`{on, weekday 1–7,
+  at "HH:MM"}` → `{weekly}`, 400 `bad_day`/`bad_time`; the weekly summary, §2.4d); another user's
+  row is 404, every message his language's,
   his tables (`api/tables_api.py`, since 6 Dec 2026, behind the `tables` switch, 404 without it:
   `/api/tables` list and make (the app's own 32-hex id again gives back what it made),
   `/<id>` get with its `rev` / `PATCH` its name and fields (the version before kept) / `DELETE`
