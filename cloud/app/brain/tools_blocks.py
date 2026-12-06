@@ -287,7 +287,10 @@ def log_scope(tool: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def in_scope(scope: Dict[str, Any], event: Dict[str, Any]) -> bool:
-    """Whether an event of the log (its words opened) is of what ``scope`` watches."""
+    """Whether an event of the log (its words opened) is of what ``scope`` watches. A table's
+    events never are: a row of «المخزون» is no item of a list (`blocks/tables.py`)."""
+    if event.get("table") or event.get("coll") in (_base.TABLES, _base.TABLE_ROWS):
+        return False
     if scope["list"] and scope["list"] not in (event.get("list"), event.get("from_list")):
         return False
     if scope["kind"] and event.get("kind") != scope["kind"]:

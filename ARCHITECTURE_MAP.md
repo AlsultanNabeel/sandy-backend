@@ -381,6 +381,17 @@ or more) is compared by its items, else by its words, both without the time that
 («منذ دقيقتين», «2 hours ago», `web_page.for_compare`), and a result from a page that gives orders
 carries the warning line, and every page read or fill names its source at the end of the reply
 (`sources_line`, by the code, unless the reply already names it; a watched page's result too).
+A task may check one of his tables (since 6 Dec 2026, `tasks.READ_TOOLS` and `PRIVATE_READS` have
+`table_query`; only with the `tables` switch on, `tools_tasks._check_allowed`, and a run with it off
+fails its check). Before it is saved `tools_tables.task_check` keeps the check by ids: the table id,
+each condition by field id with his raw value (a relative date read again each run), and by default
+the key field as the one column, so a rename breaks nothing and a number moving inside the condition
+is no news; the result lists the rows under the condition by id (`task_diff` compares rows by id), so
+«tell me when something runs low» tells once when a row enters and once when it leaves. A table held
+for his yes in the same question lets its alert through (the table runs first, `confirm.run_held`; if
+it fails the alert is not saved). A check whose table or field is gone fails (`task_runner._probe`)
+and stops after three. A list task never hears a table event (`tools_blocks.in_scope`).
+`tests/test_tables_tasks.py`.
 
 **Session two (2 Nov 2026).** *Sites* (`features/browser_sites.py`, `sandy_browser_sites`, scoped):
 per site his `level`, `read` by default, `fill` (never sends) or `submit` (sends on his yes), his alone to set
