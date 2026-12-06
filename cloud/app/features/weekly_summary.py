@@ -143,6 +143,9 @@ def _week(now: datetime) -> Dict[str, List[Dict[str, Any]]]:
 
 def _written(uid: str, week: Dict[str, List[Dict[str, Any]]]) -> str:
     """Her words for the week: one background call with his persona and rules, else the code's."""
+    from openai import OpenAIError
+
+    from app.errors import SandyError
     try:
         from app.brain import background
         from app.brain.persona import build_effective_persona
@@ -156,7 +159,8 @@ def _written(uid: str, week: Dict[str, List[Dict[str, Any]]]) -> str:
         text = result if isinstance(result, str) else result.choices[0].message.content
         if (text or "").strip():
             return text.strip()
-    except Exception as exc:  # noqa: BLE001 — the week is still told, in the code's words
+    except (OpenAIError, SandyError, OSError, RuntimeError, ValueError, AttributeError, IndexError) as exc:
+        # No model, a refusal or an answer of another shape: the week is still told, in the code's words.
         logger.warning("[weekly] the model's words failed for %s: %s", uid, exc)
     return lang.say("weekly_fallback", **{k: lang.number(len(v)) for k, v in week.items()})
 
