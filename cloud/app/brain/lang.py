@@ -629,6 +629,8 @@ PHRASES = {
     "suggestion_done": {"ar": "هاي معمولة من قبل ✅", "en": "That's already set up ✅"},
     "suggestion_gone": {"ar": "هالاقتراح ما عاد موجود، يمكن انعمل أو انشال.",
                         "en": "That suggestion isn't there anymore; it may have been done or removed."},
+    "weekly_bad_day": {"ar": "اختار يوم من الأسبوع للملخص.", "en": "Pick a day of the week for the summary."},
+    "weekly_bad_time": {"ar": "اختار ساعة للملخص، متل ٦:٠٠ المسا.", "en": "Pick a time for the summary, like 6:00 PM."},
     "suggestion_failed": {"ar": "ما قدرت أجهّزها لحالي هلّق. بتقدر تطلبها مني عادي، أو بجرّب بكرا؟",
                           "en": "I couldn't set it up on my own just now. You can ask me for it as usual, or I'll try tomorrow?"},
     "mail_bad_address": {"ar": "هالإيميل مش مزبوط، تأكّد منه.", "en": "That email doesn't look right; check it."},

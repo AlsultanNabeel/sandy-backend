@@ -31,8 +31,9 @@ def _obj(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
     return {"type": "object", "properties": props, "required": required}
 
 
-# Kinds the model never writes through the block tools: a task has its own tool and a yes.
-_NOT_BY_BLOCK_TOOLS = ("task",)
+# Kinds the model never writes through the block tools: a task has its own tool and a yes, the
+# weekly summary its own setting.
+_NOT_BY_BLOCK_TOOLS = ("task", "weekly_summary")
 
 
 def _enum(block: str, desc: str) -> Dict[str, Any]:
