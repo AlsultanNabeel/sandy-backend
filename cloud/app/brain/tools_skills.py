@@ -16,13 +16,18 @@ successes on one version turn it on by itself, only when he allowed it from the 
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Dict, List
+
+from pymongo.errors import PyMongoError
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.matching import match_key, match_rows
 from app.features import skill_store as S
+
+logger = logging.getLogger(__name__)
 
 # At most this many skills opened in one turn.
 SKILLS_PER_TURN = 3
@@ -371,3 +376,43 @@ def skill_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not S.remove(row["_id"]):
         return refused("not removed", reply=lang.say("skill_not_found"))
     return {"ok": True, "changed": 1, "reply": lang.say("skill_removed", name=row["name"])}
+
+
+# ── a draft's trial ────────────────────────────────────────────────────────
+
+def _corrects(message: str) -> bool:
+    """Whether his message says the last answer went wrong: a «no», or «مش هيك», «wrong»."""
+    from app.brain import confirm
+    if confirm.read(message)[0] == "no":
+        return True
+    said = f" {confirm._norm_answer(message)} "
+    return any(f" {confirm._norm_answer(w)} " in said for w in S.CORRECTION)
+
+
+def before_turn(ctx: TurnCtx) -> None:
+    """The next message after a draft's trial in this conversation counts it: a correction fails
+    it, anything else is a success; the second success turns it on when he allowed it, and the
+    reply says so in the code's words."""
+    if not ctx.thread_id or not offered(ctx.user_id):
+        return
+    corrected = _corrects(ctx.message)
+    try:
+        for row in S.trials_in(ctx.thread_id):
+            if S.settle_trial(row, corrected=corrected, user_id=ctx.user_id):
+                ctx.artifacts.setdefault("notices", []).append(
+                    lang.say("skill_auto_activated", name=row.get("name", "")))
+    except PyMongoError:  # a trial is never worth a failed turn
+        logger.warning("[skills] a trial could not be counted", exc_info=True)
+
+
+def after_turn(ctx: TurnCtx, outcome: Dict[str, Any]) -> None:
+    """A turn that opened a draft and went clean (no error, every tool ok, no step blocked) puts
+    that draft on trial until his next message."""
+    if not ctx.skills or outcome.get("error") or outcome.get("stopped"):
+        return
+    if not all(r.get("ok") for _, r in ctx.results):
+        return
+    for opened in ctx.skills:
+        if opened["draft"] and not opened["blocked"]:
+            S.start_trial(opened["id"], turn_id=ctx.turn_id, thread_id=ctx.thread_id,
+                          version_n=opened["version"])
