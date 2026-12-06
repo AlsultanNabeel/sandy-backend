@@ -877,6 +877,14 @@ async def _live_session(ws, remote: str) -> None:
                 logger.info("[voice_ws] the kept session could not be resumed — opening a new one")
                 resume_handle, from_cache = None, False
                 continue
+            if (not model_name and resume_handle and refusal in ("", "timeout")
+                    and retries < _RESUME_RETRIES and not reader.finished):
+                # A reconnect after a drop or a GoAway that did not open: one more try.
+                retries += 1
+                await asyncio.sleep(_RESUME_BACKOFF_S * 2 ** (retries - 1))
+                logger.warning("[voice_ws] the reconnect did not open (%r) — try %d of %d",
+                               last_error, retries, _RESUME_RETRIES)
+                continue
             if not model_name:
                 _send_json(ws, {"type": "error",
                                 "msg": _REFUSAL_FRAME.get(refusal, "live_model_unavailable")})
