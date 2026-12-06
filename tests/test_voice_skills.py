@@ -1,0 +1,79 @@
+"""Skills on the call: the same six tools with typed fields the live model can fill, the rule and
+his skills in the call's per-session context, a write saved only after his yes through `confirm`,
+a blocked step that asks every time, and a skill's delete that waits for his voice."""
+from __future__ import annotations
+
+import pytest
+from brain_fakes import A, brain_db  # noqa: F401
+
+from app.brain import lang, voice
+from app.brain.context import SKILLS_RULE
+from app.features import skill_store as S
+from app.features import trace_store
+from app.utils.user_profiles import active_user_profile_context
+
+SKILL_TOOLS = {"skill_list", "skill_open", "skill_write", "skill_update", "skill_rollback", "skill_delete"}
+NEWS = {"name": "ملخص الأخبار", "description": "أهم خمس أخبار",
+        "steps": [{"text": "دوّري على الأخبار", "tool": "web_search"}, {"text": "لخّصيهم"}]}
+
+
+@pytest.fixture
+def on(monkeypatch):
+    monkeypatch.setenv("SANDY_FLAGS", '{"skills": ["userA"]}')
+
+
+def _names(decls):
+    return {d["name"] for d in decls}
+
+
+def test_the_calls_declarations_carry_the_skill_tools_with_typed_fields(on):
+    assert SKILL_TOOLS <= _names(voice.declarations(user_id="userA"))
+    assert not SKILL_TOOLS & _names(voice.declarations(user_id="userB"))
+    [write] = [d for d in voice.declarations(user_id="userA") if d["name"] == "skill_write"]
+    steps = write["parameters"]["properties"]["steps"]
+    assert steps["type"] == "array" and set(steps["items"]["properties"]) == {"text", "tool"}
+
+    def free_form(schema):
+        return schema.get("type") == "object" and not schema.get("properties")
+    for d in voice.declarations(user_id="userA"):
+        if d["name"] in SKILL_TOOLS:
+            assert not any(free_form(v) for v in d["parameters"]["properties"].values()), d["name"]
+
+
+def test_the_calls_context_carries_the_rule_and_his_skills_only_with_the_switch(on, brain_db):  # noqa: F811
+    from app.api.voice_ws.memory import session_context_for
+    with active_user_profile_context(A):
+        S.add(NEWS, by_yes=True, activate=True, lang="ar")
+    mine = session_context_for("userA", "التطبيق", "", history=[])
+    assert SKILLS_RULE.strip() in mine and "- ملخص الأخبار: أهم خمس أخبار" in mine
+    assert SKILLS_RULE.strip() not in session_context_for("userB", "التطبيق", "", history=[])
+
+
+@pytest.mark.parametrize("language,yes", [("ar", "اه"), ("en", "yes")])
+def test_a_skill_is_saved_on_the_call_only_after_his_yes(on, brain_db, language, yes):  # noqa: F811
+    with active_user_profile_context(A), lang.using(language):
+        held = voice.dispatch("skill_write", NEWS, "userA")
+        assert held["handled"] and S.all_skills() == []
+        voice.dispatch("confirm", {"answer": yes}, "userA")
+        (row,) = S.all_skills()
+    assert row["status"] == S.ACTIVE
+
+
+def test_a_blocked_step_asks_on_every_open_in_a_call_and_the_trace_names_it(on, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        sid = S.add({**NEWS, "steps": [{"text": "قدّمي عني", "tool": "page_fill"}]}, by_yes=True,
+                    activate=True, lang="ar")
+        for _ in range(2):
+            out = voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
+            assert out.get("ok") is not True and "قدّمي عني" in out["reply"]
+            voice.dispatch("confirm", {"answer": "لا"}, "userA")
+        trace = trace_store.Trace("userA", "voice")
+        with trace_store.using(trace):
+            voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
+            voice.dispatch("confirm", {"answer": "اه"}, "userA")
+    assert [(k["id"], k["blocked"]) for k in trace.skills] == [(sid, 1)]
+
+
+def test_a_skills_delete_waits_for_his_voice():
+    from app.api.voice_ws.speaker import _is_sensitive_call
+    assert _is_sensitive_call("skill_delete")
