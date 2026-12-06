@@ -76,6 +76,8 @@ _BY_USER: List[str] = [
     "sandy_browser_sites",
     # His fills, a day each (`features/browser_job.py`).
     "sandy_browser_jobs",
+    # His skills notebook and every version of each skill (`features/skill_store.py`).
+    "sandy_skills", "sandy_skill_versions",
     # What was deleted or changed in the blocks, kept seven days for undo.
     "sandy_changes",
     # The log of what happened to his data, and his count in it (`blocks/events.py`).
@@ -108,6 +110,7 @@ USER_ROW_FORGOTTEN = frozenset({
     "persona", "budget", "city", "notifications",
     "notify_email",     # where a task's results are emailed (`notify/mail.py`)
     "stopped_at",       # the emergency stop (`features/stop_all.py`)
+    "skills_auto",      # a draft skill may turn on by itself (`features/skill_store.py`)
 })
 
 # Keyed by `_id` = the user's id, with no user field.

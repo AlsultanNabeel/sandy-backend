@@ -269,7 +269,7 @@ answer and a web summary; `tests/test_background_callers.py` refuses a direct ca
 (arguments, result, ok, ms), every model call (provider, model, tokens in / out / cached,
 and reasoning: the part of out a reasoning model thought, `tokens_reasoning`, summed on the row
 and on the cost page; ms), the cost in dollars (`features/pricing.py`, the one place prices live, dated
-`PRICES_UPDATED`), `skills` for the phase that fills it, `task_id` (every row a task's run leaves names its task, `trace_store.background(…, task_id=)`; a model call made through `background.call` carries its kind of work as `what`, so a task's review is the call marked `task_review`), and `error`.
+`PRICES_UPDATED`), `skills` (every skill the turn opened, `skill_open`, or a task's run read, `trace_store.note_skill`: `{id, version, status, via open | task, blocked, name}`, the name sealed and opened for the owner's own turns only, in the list and the whole row alike; another account's turn shows id and version), `task_id` (every row a task's run leaves names its task, `trace_store.background(…, task_id=)`; a model call made through `background.call` carries its kind of work as `what`, so a task's review is the call marked `task_review`), and `error`.
 The tokens are counted at the one client (`openai_client.create_chat_completion`, a
 stream asks for them with `stream_options.include_usage`; a call is priced by the model the
 reply names, not the Azure deployment's own name, and a model with no price is a warning), on the direct fallback
@@ -296,6 +296,46 @@ kind needs no tool change. A field the kind does not have («time» on a task) i
 (`tools_blocks._known_data`), never the row refused. A reminder «now» (`when` «now», «هلّق», or
 `in_minutes` 0) rings at the next minute (`when.is_now`); a time the tool cannot read goes back
 to the model saying what to pass, or to ask the user when (`_ASK_TIME`).
+
+**Skills** (phase two, `tools_skills.py`, six more tools for an account with the `skills` switch on,
+in the chat's `openai_tools` and the call's `declarations` alike through `tools._switched`; the steps'
+fields are typed, so Gemini keeps them). A skill is instructions only (§8, `skill_store`): it adds
+no tool, widens no list and lifts no question. `skill_list`; `skill_write` (always shows what she
+understood, name, description and the tools in people's words, `tool_said_<name>`, and waits for a
+yes; that one yes saves it and, unless he said «احفظيها مسودة» (`activate=false`), turns it on;
+a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version
+after a yes, a draft turned on after a yes, pause and resume at once); `skill_rollback` (a new
+version copied from the one before, or `to_version`, after a yes; one pruned away says the oldest
+kept); `skill_delete` (only on his own words, `_DELETE`, then a yes; «وقّفيها» is pause; on the call
+it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
+only named; at most `SKILLS_PER_TURN` three a turn; the words capped at six thousand characters)
+reads its steps against the tools offered here: a step whose tool is not offered or unknown, or
+whose words ask to pay, send or submit in his name, publish or delete whatever tool it names (`tools_skills.acts_for_him`, `tools_tasks._asks_to_act` and submit words),
+is blocked, and the open answers `needs_confirmation` (`skill_blocked`) without the steps, every
+time it is opened; his yes opens it with those steps marked `skipped`, and the tools themselves
+still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
+`ctx.skills`. A turn where only `task_` or `skill_` tools wait answers with our question alone
+(`loop._only_tasks`). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
+`skill_update`, `skill_rollback`, delete: `skill_delete`), and «حفظت» is an add claim.
+What the model reads: `context.SKILLS_RULE` (open a matching skill first; «علّمي حالك» is
+`skill_write`, …) next to the tasks' and browser's rules, and `context.skills_block` (his active
+skills only, at most sixty, the most recently used first, name and short description for the
+first thirty, names alone after) first in `build_system`'s memory part, before the profile; on
+the call both go in `voice_ws/memory.session_context` (a skill changed moves no tenant version).
+A draft's trial (chat only): a turn that opened a draft and went clean (no error, every tool ok, no
+step blocked) puts it on trial (`tools_skills.after_turn`, in `loop._answer`); his next message in
+that conversation counts it (`before_turn`, at the start of `loop._run_turn`): a «no» or a
+correction («مش هيك», «wrong», `skill_store.CORRECTION`) fails it and zeroes its successes, else a
+success; two on one version turn it on (`activated_by: auto`) only when `skills_auto` is set, and
+the reply says so in the code's words (`skill_auto_activated`, a turn notice).
+A task may work by a skill: with skills on, `task_create` and `task_update` carry `skill` (a name,
+`tools_skills.task_field`), kept as the payload's `skill_key` and read when it runs, not when saved,
+so «علّمي حالك… كل صبح» (skill_write and task_create in one question, one yes, in that order) works.
+`task_runner._think_messages` adds the skill's active version (`tools_skills.method`), its steps
+that `tasks.step_tools(spec)` does not allow taken out, and the trace notes it (via task, blocked);
+a draft, paused or deleted skill is left out, the task runs without it and its row says
+`skill_missing`. A skill never adds a tool to a task, and a task's question names the steps it
+will not do (`task_skill_cannot`).
 
 | Tool | Does |
 |---|---|
@@ -824,6 +864,13 @@ Who calls what:
   results going with it; `/api/notify/email` get / set / forget (`too_many` 429 past `mail.LINKS_A_DAY` links a day), and `/api/notify/email/confirm?t=`,
   the emailed link, the one of them opened signed out: `GET` a small page with a «Confirm» button that
   confirms nothing itself (a mail scanner opens links), its `POST` the one that confirms),
+  the Skills screen (`api/skills_api.py`, behind the `skills` switch, 404 without it and for
+  another user's skill: `GET /api/skills` (each skill's status, version, successes, tools in
+  people's words, how many steps are `blocked` here, and his `auto` permission), `GET /<id>` (its
+  words, each step's tool and `blocked`, and its versions), `GET /<id>/versions/<n>` (read only),
+  `POST /<id>/activate` (his button is his yes, `activated_by: screen`), `/pause`, `/resume`,
+  `/rollback {version}` (a new version copied from it), `DELETE /<id>`, `PUT /settings {auto}`;
+  the words are edited by talk only for now),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
@@ -1734,6 +1781,7 @@ so folders are organisation only.
   back when the server refused) and delete after a yes; and the email the results go to, with
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
   `/api/notify/email`, through `ScheduledTasksStore`). A list's done half shows each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي اللي تمّ» clears it at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «Review» asks `/preview` for the question Sandy asks by talk and only «Save» on it sends the change with the check the preview brought; the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
+- `Features/Skills/` — the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete after a dialog, and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.
 - `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
@@ -1940,6 +1988,19 @@ Written today, and what reads it:
   `node_pair_challenges`, `node_sightings`.
 - **The browser** — `sandy_browser_sites` (his level, sealed sign-in and trusted backend hosts per site) and
   `sandy_browser_jobs` (his fills, a day), both scoped and erased with the account (§2.4b).
+- **His skills notebook** — `sandy_skills` (one row a skill: name, `name_key` unique with
+  `user_id`, the short description, `status` draft | active | paused, `current` version,
+  `successes` and `trial` of a draft, `activated_by` yes | screen | auto, `last_used_at`) and
+  `sandy_skill_versions` (one row a version, `_id` `<skill>:<n>`, never changed once written: when
+  to use, steps `[{text, tool?}]`, pitfalls, check, sealed with `SANDY_LTM_KEY`; author, reason
+  new | edit | restore, `restored_from`), both scoped, through `features/skill_store.py` only.
+  A version's number is `$inc` on the skill's row, so two writers never share one; at most
+  thirty versions (the oldest go, never the current), a hundred skills, a name of 50 and a
+  description of 80, fifteen steps of 300. `add`, `edit`, `restore` and `activate` take
+  `by_yes=True` (a tool under `ctx.confirmed`, or the Skills screen's button), else they refuse.
+  `sandy_users.skills_auto` (his permission for a draft to turn on after two clean trials) is
+  set by `skill_store.set_auto` only, which refuses under `ctx.IN_TOOL`. A change sends
+  `{"sync": "skills"}` (`schedule_sync`). Erased with the account and with a reset.
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
@@ -1967,7 +2028,7 @@ what is left; the app shows `account.reset.partial` / `account.delete.partial`.
 «Reset my data» (`wipe_account_data`) runs the same erase but keeps the robot and its
 devices, the push tokens and the usage counters, and on the `sandy_users` row keeps the
 account (`USER_ROW_KEPT`: sign-in, subscription, token generation, zone, the confirmation links' daily count) while the person
-goes (`USER_ROW_FORGOTTEN`: onboarding back to new, persona, budget, city, notification
+goes (`USER_ROW_FORGOTTEN`: onboarding back to new, persona, budget, city, the skills permission, notification
 settings). Every field the code writes to that row is in one of the two;
 `tests/test_reset_keeps_the_account.py` fails on one that is not.
 

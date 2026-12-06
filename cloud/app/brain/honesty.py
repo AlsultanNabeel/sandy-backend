@@ -29,7 +29,7 @@ _CLAIMS: Dict[str, Tuple[str, ...]] = {
                "انمسح", "انمسحت"),
     "cancel": ("لغيت", "الغيت", "انلغي", "انلغت"),
     "edit": ("عدلت", "غيرت", "اتعدل", "اتعدلت"),
-    "add": ("ضفت", "اضفت", "انضاف", "انضافت", "سجلت", "حطيت"),
+    "add": ("ضفت", "اضفت", "انضاف", "انضافت", "سجلت", "حطيت", "حفظت", "انحفظت"),
     "done": ("تم",),
     "switch": ("طفيت", "اطفيت", "شغلت", "ولعت"),
 }
@@ -68,10 +68,11 @@ _VERB = {"كنت", "كان", "كانت", "بعد", "فعليا", "اصلا", "ه
 # The tools that back each claim when they worked. An undo puts a row back or takes it
 # away, so it backs any of them; on voice, `confirm` is the yes that ran a held bulk change.
 BACKED_BY: Dict[str, Set[str]] = {
-    "delete": {"list_delete", "log_delete", "undo", "confirm"},
+    "delete": {"list_delete", "log_delete", "undo", "confirm", "skill_delete"},
     "cancel": {"schedule_cancel", "undo", "confirm"},
-    "edit": {"list_update", "log_update", "schedule_update", "list_add", "undo", "confirm"},
-    "add": {"list_add", "remember", "schedule", "undo"},
+    "edit": {"list_update", "log_update", "schedule_update", "list_add", "undo", "confirm",
+             "skill_update", "skill_rollback"},
+    "add": {"list_add", "remember", "schedule", "undo", "skill_write"},
     "switch": {"device_control", "scene_apply", "room_restore", "confirm"},
 }
 _ANY = "done"

@@ -27,7 +27,7 @@ def hold(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
     """One pending for every held action of a turn: one question, one yes runs them all.
     Each step is {tool, args, summary}."""
     return P.create({"type": PENDING_TYPE, "action": "execute", "steps": steps,
-                     "summary": " و".join(s["summary"] for s in steps)})
+                     "summary": lang.say("confirm_and").join(s["summary"] for s in steps)})
 
 
 def with_step(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],

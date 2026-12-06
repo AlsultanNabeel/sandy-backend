@@ -107,6 +107,8 @@ class Trace:
         self.tools: List[Dict[str, Any]] = []
         # Calls to paid services that are not models (`pricing.FEES`): {what, usd}.
         self.fees: List[Dict[str, Any]] = []
+        # The skills opened in it (`note_skill`): {id, version, status, via, blocked, name}.
+        self.skills: List[Dict[str, Any]] = []
         # The live model's turn being counted (`note_live_usage`); one voice turn of ours can
         # span two of its turns, each billed on its own.
         self._live: Optional[Dict[str, Any]] = None
@@ -135,6 +137,10 @@ class Trace:
             self.tools.append({"name": name, "args": args, "result": result, "ok": ok,
                                "ms": round(float(ms or 0))})
 
+    def add_skill(self, skill: Dict[str, Any]) -> None:
+        with self._lock:
+            self.skills.append(dict(skill))
+
     def add_fee(self, what: str, usd: float) -> None:
         with self._lock:
             self.fees.append({"what": str(what), "usd": float(usd or 0)})
@@ -152,6 +158,7 @@ class Trace:
             calls = list(self.model_calls)
             used = list(self.tools)
             fees = list(self.fees)
+            skills = list(self.skills)
         cost = self.cost()
         return {
             "_id": self.id, "at": self.at, "source": self.source, "thread_id": self.thread_id,
@@ -165,7 +172,7 @@ class Trace:
             "tokens_reasoning": sum(c.get("tokens_reasoning", 0) for c in calls),
             "cost_usd": round(cost, 8),
             "ms_total": round((time.perf_counter() - self._t0) * 1000),
-            "skills": [], "task_id": self.task_id, "error": error,
+            "skills": [{**k, "name": _seal(k.get("name") or None)} for k in skills], "task_id": self.task_id, "error": error,
             "encrypted": ltm_crypto.encryption_ready(),
             "expire_at": self.at + timedelta(days=KEEP_DAYS),
         }
@@ -256,6 +263,16 @@ def note_tool(name: str, args: Any, result: Any, ms: float = 0) -> None:
         trace.add_tool(name, args, result, ms)
 
 
+def note_skill(skill_id: str, version: int, status: str, via: str, *, blocked: int = 0,
+               name: str = "") -> None:
+    """A skill opened in the current turn (`via` open) or read by a task's run (`via` task): its
+    id, version and status, how many of its steps were blocked there; its name sealed."""
+    trace = _current.get()
+    if trace is not None:
+        trace.add_skill({"id": str(skill_id or ""), "version": int(version or 0), "status": str(status or ""),
+                         "via": via, "blocked": int(blocked or 0), "name": str(name or "")})
+
+
 def note_fee(name: str, count: float = 1) -> None:
     """``count`` calls (or hours) of the paid service ``name`` (`pricing.FEES`) into the current trace."""
     trace = _current.get()
@@ -299,10 +316,22 @@ def _raw():
     return get_db()[COLLECTION]
 
 
-def _without_words(row: Dict[str, Any]) -> Dict[str, Any]:
+def _skills(row: Dict[str, Any], own: bool) -> List[Dict[str, Any]]:
+    """The skills of a turn: a name opened for the owner's own turns only, else id and version."""
+    out = []
+    for k in row.get("skills") or []:
+        shown = {f: v for f, v in k.items() if f != "name"}
+        if own:
+            shown["name"] = _open(k.get("name"), False)
+        out.append(shown)
+    return out
+
+
+def _without_words(row: Dict[str, Any], owner_id: str = "") -> Dict[str, Any]:
     out = {k: v for k, v in row.items() if k not in ("request", "reply", "expire_at")}
     out["tools"] = [{k: v for k, v in t.items() if k not in ("args", "result")}
                     for t in row.get("tools") or []]
+    out["skills"] = _skills(row, bool(owner_id) and row.get("user_id") == owner_id)
     return out
 
 
@@ -315,7 +344,7 @@ def list_traces(owner_id: str, *, limit: int = 50, user: Optional[str] = None,
     if source:
         query["source"] = str(source)
     rows = _raw().find(query).sort("at", -1).limit(max(1, min(int(limit), 200)))
-    return [_without_words(r) for r in rows]
+    return [_without_words(r, owner_id) for r in rows]
 
 
 def get_trace(owner_id: str, trace_id: str) -> Optional[Dict[str, Any]]:
@@ -330,6 +359,7 @@ def get_trace(owner_id: str, trace_id: str) -> Optional[Dict[str, Any]]:
     out["tools"] = [{**t, "args": _open(t.get("args"), True) if own else None,
                      "result": _open(t.get("result"), True) if own else None}
                     for t in row.get("tools") or []]
+    out["skills"] = _skills(row, own)
     return out
 
 

@@ -75,6 +75,32 @@ struct TraceTool: Decodable, Hashable {
     }
 }
 
+/// A skill the turn worked by: which version, its state then, how it was opened (chat | task)
+/// and how many of its steps were left out; its name only on the owner's own turns.
+struct TraceSkill: Decodable, Hashable {
+    let skillId: String
+    let version: Int
+    let status: String
+    let via: String
+    let blocked: Int
+    let name: String?
+
+    enum CodingKeys: String, CodingKey {
+        case version, status, via, blocked, name
+        case skillId = "skill_id"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        skillId = (try? c.decode(String.self, forKey: .skillId)) ?? ""
+        version = (try? c.decode(Int.self, forKey: .version)) ?? 0
+        status = (try? c.decode(String.self, forKey: .status)) ?? ""
+        via = (try? c.decode(String.self, forKey: .via)) ?? ""
+        blocked = (try? c.decode(Int.self, forKey: .blocked)) ?? 0
+        name = try? c.decodeIfPresent(String.self, forKey: .name)
+    }
+}
+
 /// One turn: the list's rows carry no words; one turn opened carries them when it is the
 /// owner's own.
 struct Trace: Decodable, Identifiable, Hashable {
@@ -84,6 +110,7 @@ struct Trace: Decodable, Identifiable, Hashable {
     let source: String
     let routedBy: String
     let tools: [TraceTool]
+    let skills: [TraceSkill]
     let modelCalls: [TraceModelCall]
     let tokensIn: Int
     let tokensOut: Int
@@ -95,7 +122,7 @@ struct Trace: Decodable, Identifiable, Hashable {
     let reply: String?
 
     enum CodingKeys: String, CodingKey {
-        case id = "_id", userId = "user_id", at, source, routedBy = "routed_by", tools
+        case id = "_id", userId = "user_id", at, source, routedBy = "routed_by", tools, skills
         case modelCalls = "model_calls", tokensIn = "tokens_in", tokensOut = "tokens_out"
         case costUsd = "cost_usd", msTotal = "ms_total", error, encrypted, request, reply
     }
@@ -108,6 +135,7 @@ struct Trace: Decodable, Identifiable, Hashable {
         source = (try? c.decode(String.self, forKey: .source)) ?? ""
         routedBy = (try? c.decode(String.self, forKey: .routedBy)) ?? ""
         tools = (try? c.decode([TraceTool].self, forKey: .tools)) ?? []
+        skills = (try? c.decode([TraceSkill].self, forKey: .skills)) ?? []
         modelCalls = (try? c.decode([TraceModelCall].self, forKey: .modelCalls)) ?? []
         tokensIn = (try? c.decode(Int.self, forKey: .tokensIn)) ?? 0
         tokensOut = (try? c.decode(Int.self, forKey: .tokensOut)) ?? 0

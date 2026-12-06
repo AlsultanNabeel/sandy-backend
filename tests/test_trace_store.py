@@ -166,3 +166,37 @@ def test_reasoning_tokens_are_their_own_column_in_the_row_and_the_costs(db, key)
     assert row["model_calls"][0]["tokens_reasoning"] == 200
     mine = next(u for u in trace_store.costs(days=1)["by_user"] if u["user_id"] == OWNER)
     assert mine["tokens_reasoning"] == 200
+
+
+# ── the skills a turn opened (phase two) ─────────────────────────────────────
+
+def _skilled(user, *names):
+    t = trace_store.Trace(user, "chat", thread_id="th1")
+    with trace_store.using(t):
+        for i, name in enumerate(names):
+            trace_store.note_skill(f"s{i}", 2, "active", "open", blocked=i, name=name)
+    return t.finish(request="جهّزيلي الملخص", reply="هاد الملخص", routed_by="brain")
+
+
+def test_the_trace_names_every_skill_opened_in_a_turn_its_name_sealed(db, key):
+    tid = _skilled("u1", "ملخص الأخبار", "جرد المخزون")
+    row = db[trace_store.COLLECTION].find_one({"_id": tid})
+    assert [(k["id"], k["version"], k["status"], k["via"], k["blocked"]) for k in row["skills"]] == [
+        ("s0", 2, "active", "open", 0), ("s1", 2, "active", "open", 1)]
+    assert all(k["name"].startswith("enc:") for k in row["skills"]) and "المخزون" not in str(row)
+    assert [k["name"] for k in trace_store.get_trace("u1", tid)["skills"]] == ["ملخص الأخبار", "جرد المخزون"]
+    assert [k["name"] for k in trace_store.list_traces("u1")[0]["skills"]] == ["ملخص الأخبار", "جرد المخزون"]
+
+
+def test_another_accounts_trace_shows_no_skill_name_to_the_owner(db, key):
+    tid = _skilled("u2", "ملخص الأخبار")
+    whole = trace_store.get_trace(OWNER, tid)
+    listed = trace_store.list_traces(OWNER)[0]
+    for shown in (whole["skills"], listed["skills"]):
+        assert shown == [{"id": "s0", "version": 2, "status": "active", "via": "open", "blocked": 0}]
+
+
+def test_without_the_key_a_skills_name_is_not_kept(db, no_key):
+    tid = _skilled("u1", "ملخص الأخبار")
+    row = db[trace_store.COLLECTION].find_one({"_id": tid})
+    assert row["skills"][0]["name"] is None and row["skills"][0]["id"] == "s0"

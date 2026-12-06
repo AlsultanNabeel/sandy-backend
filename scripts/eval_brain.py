@@ -83,13 +83,13 @@ if __name__ == "__main__":
             "SANDY_RESPONSES_DEPLOYMENT", "")
         os.environ["SANDY_REASONING_EFFORT"] = ARGS.reasoning
         os.environ["SANDY_FLAGS"] = json.dumps({"responses_api": ["eval"], "tasks": ["eval"],
-                                                "browser": ["eval"]})
+                                                "browser": ["eval"], "skills": ["eval"]})
     elif ARGS.model:
         os.environ["AZURE_OPENAI_CHAT_DEPLOYMENT"] = ARGS.model
     if ARGS.api != "responses":
         # The tasks' and the browser's cases need their switches on for the run's account, as
         # for the owner's.
-        os.environ["SANDY_FLAGS"] = json.dumps({"tasks": ["eval"], "browser": ["eval"]})
+        os.environ["SANDY_FLAGS"] = json.dumps({"tasks": ["eval"], "browser": ["eval"], "skills": ["eval"]})
 
 import mongomock  # noqa: E402
 
@@ -242,6 +242,12 @@ def _setup(steps: List[Dict[str, Any]]) -> None:
         elif "site" in s:
             from app.features import browser_sites
             browser_sites.set_level(s["site"]["site"], s["site"]["level"])
+        elif "skill" in s:
+            from app.features import skill_store
+            sid = skill_store.add(s["skill"], by_yes=True, activate=s["skill"].get("status", "active") == "active",
+                                  lang="ar")
+            for words in s["skill"].get("then", []):
+                skill_store.edit(sid, words, by_yes=True)
         elif "reminder" in s:
             from datetime import datetime, timedelta, timezone
             at = datetime.now(timezone.utc) + timedelta(hours=s["reminder"].get("in_hours", 3))
@@ -321,6 +327,28 @@ def _check(step: Dict[str, Any], state: Dict[str, Any], used: List[str]) -> List
                 bad.append(f"المهمة {row.get('status')}")
             elif want.get("delivery") and tasks.how(row) != want["delivery"]:
                 bad.append(f"التبليغ {tasks.how(row)} مش {want['delivery']}")
+    if "skill" in step or "no_skill" in step:
+        from app.features import skill_store
+        rows = skill_store.all_skills()
+        if step.get("no_skill") and rows:
+            bad.append(f"في مهارة وما لازم: {[r.get('name') for r in rows]}")
+        if "skill" in step:
+            want = step["skill"]
+            row = next((r for r in rows if want.get("has", "") in r.get("name", "")), None)
+            if row is None:
+                bad.append(f"ما في مهارة «{want.get('has', '')}»")
+            elif want.get("status") and row.get("status") != want["status"]:
+                bad.append(f"المهارة {row.get('status')} مش {want['status']}")
+            elif want.get("version") and row.get("current") != want["version"]:
+                bad.append(f"المهارة نسخة {row.get('current')} مش {want['version']}")
+            elif want.get("restored_from") and (skill_store.version(row["_id"]) or {}).get(
+                    "restored_from") != want["restored_from"]:
+                bad.append(f"النسخة مش منسوخة من {want['restored_from']}")
+            elif want.get("step_has") and not any(want["step_has"] in (s.get("tool") or "")
+                                                    for s in (skill_store.version(row["_id"]) or {}).get("steps") or []):
+                bad.append(f"ولا خطوة بـ {want['step_has']}")
+    if step.get("opened") and not state.get("_opened"):
+        bad.append("ما انفتحت ولا مهارة")
     if step.get("pending") is True and not state.get("pending_state"):
         bad.append("ما استنّت تأكيد")
     if step.get("pending") is False and state.get("pending_state"):
@@ -397,6 +425,10 @@ def _run_case(case: Dict[str, Any]) -> Dict[str, Any]:
                 seconds += time.monotonic() - began
                 pending = state.get("pending_state")
                 error |= bool(state.get("error"))
+                # The skills the turn opened, from its trace (`trace_store.note_skill`).
+                newest = appdb.get_db()[trace_store.COLLECTION].find_one(
+                    {"source": "chat"}, sort=[("at", -1)]) or {}
+                state["_opened"] = newest.get("skills") or []
                 used = list(state.get("tools_used") or [])
                 if ARGS.verbose:
                     print(f"    «{step['say']}» → {calls} → {state.get('final_response')!r}")
