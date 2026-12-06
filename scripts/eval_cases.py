@@ -18,6 +18,13 @@ conversation. A step checks any of:
                                  `delivery`: how its results are emailed, as saved),
                                  or none at all (the setup may hold one: {"task": {...}})
                                  (the setup's {"result": {title, body}} is one he has not seen)
+  table / no_table               one of his tables (`name_has`; `types`: each at least as many
+                                 times; `fields_has`: words of its fields' names; `rows`), or none
+                                 (the setup may hold one: {"table": {name, fields, rows: [{field
+                                 name: value}]}})
+  row / no_row                   a row of a table (`table`: part of its name; `has`: part of the
+                                 row's name; `values`: {his field name: value})
+  reply_all                      words that must all be in the reply
 Checks look at what was done, not at the wording, so a good reply in other words passes.
 Every Arabic case has an English sister, `<name> · en`, with the same checks and its reply
 checked to be English (`EN_CASES`); `eval_brain.py` scores each language on its own.
@@ -449,5 +456,147 @@ EN_CASES += [
     _en("stop everything, then back", [
         {"say": "stop everything", "tools": ["stop_everything"], "stopped": True},
         {"say": "resume everything", "tools": ["resume_everything"], "stopped": False}]),
+]
+
+
+# Phase three: his own tables (docs/design_phase3.md §17). The plan's four examples: the shop's
+# stock with its alert, the student's projects, the freelancer's clients, and the home, whose
+# spending and shopping stay where they were.
+def _table(name, fields, rows=()):
+    return {"table": {"name": name, "fields": fields, "rows": list(rows)}}
+
+
+def _day(days):
+    from datetime import date, timedelta
+    return (date.today() + timedelta(days=days)).isoformat()
+
+
+_N, _C, _D, _T, _R = "number", "choice", "date", "text", "rating"
+_STOCK = _table("المخزون", [{"name": "الصنف", "type": _T}, {"name": "الكمية", "type": _N},
+                            {"name": "الحد الأدنى", "type": _N}],
+                [{"الصنف": "برازيلي", "الكمية": 12, "الحد الأدنى": 5},
+                 {"الصنف": "رز", "الكمية": 3, "الحد الأدنى": 5},
+                 {"الصنف": "سكر", "الكمية": 2, "الحد الأدنى": 4},
+                 {"الصنف": "زيت", "الكمية": 20, "الحد الأدنى": 5}])
+_STOCK_EN = _table("Stock", [{"name": "Item", "type": _T}, {"name": "Quantity", "type": _N},
+                             {"name": "Minimum", "type": _N}],
+                   [{"Item": "Brazilian", "Quantity": 12, "Minimum": 5},
+                    {"Item": "Rice", "Quantity": 3, "Minimum": 5},
+                    {"Item": "Sugar", "Quantity": 2, "Minimum": 4},
+                    {"Item": "Oil", "Quantity": 20, "Minimum": 5}])
+_PROJECTS = _table("مشاريعي", [{"name": "المادة", "type": _T}, {"name": "المشروع", "type": _T},
+                               {"name": "موعد التسليم", "type": _D},
+                               {"name": "الحالة", "type": _C, "options": ["لسا", "شغّال", "سلّمت"]}],
+                   [{"المشروع": "تقرير الفيزياء", "المادة": "فيزياء", "موعد التسليم": _day(0), "الحالة": "شغّال"},
+                    {"المشروع": "بحث التاريخ", "المادة": "تاريخ", "موعد التسليم": _day(40), "الحالة": "لسا"}])
+_PROJECTS_EN = _table("My projects", [{"name": "Course", "type": _T}, {"name": "Project", "type": _T},
+                                      {"name": "Due date", "type": _D},
+                                      {"name": "Status", "type": _C,
+                                       "options": ["Not started", "In progress", "Submitted"]}],
+                      [{"Project": "Physics report", "Course": "Physics", "Due date": _day(0),
+                        "Status": "In progress"},
+                       {"Project": "History essay", "Course": "History", "Due date": _day(40),
+                        "Status": "Not started"}])
+_CLIENTS = _table("الزبائن", [{"name": "الاسم", "type": _T}, {"name": "المبلغ", "type": _N},
+                              {"name": "الحالة", "type": _C, "options": ["مفتوح", "مسلّم"]}],
+                  [{"الاسم": "شركة النور", "المبلغ": 900, "الحالة": "مفتوح"},
+                   {"الاسم": "مطعم الريم", "المبلغ": 600, "الحالة": "مفتوح"},
+                   {"الاسم": "متجر سما", "المبلغ": 2000, "الحالة": "مسلّم"}])
+_CLIENTS_EN = _table("Clients", [{"name": "Name", "type": _T}, {"name": "Amount", "type": _N},
+                                 {"name": "Status", "type": _C, "options": ["Open", "Delivered"]}],
+                     [{"Name": "Noor Co", "Amount": 900, "Status": "Open"},
+                      {"Name": "Reem Restaurant", "Amount": 600, "Status": "Open"},
+                      {"Name": "Sama Store", "Amount": 2000, "Status": "Delivered"}])
+_SUM = ["1500", "1,500", "١٥٠٠", "١٬٥٠٠"]
+CASES += [
+    {"name": "table: shop stock", "steps": [
+        {"say": "تابعي المخزون، ونبّهيني إذا شي قرب يخلص", "tools": ["table_create", "task_create"],
+         "pending": True, "no_table": True, "no_task": True},
+        {"say": "اه", "pending": False, "table": {"types": [_N, _N]}, "task": {"check": "table_query"}}]},
+    {"name": "table: stock add", "setup": [_STOCK], "steps": [
+        {"say": "زيدي عشرة كيلو برازيلي", "tools": ["table_rows_update"],
+         "row": {"table": "المخزون", "has": "برازيلي", "values": {"الكمية": 22}}}]},
+    {"name": "table: what is low", "setup": [_STOCK], "steps": [
+        {"say": "شو قرب يخلص؟", "tools": ["table_query"], "reply_all": ["رز", "سكر"]}]},
+    {"name": "table: student projects", "steps": [
+        {"say": "اعمليلي جدول لمشاريعي: المادة، والمشروع، وموعد التسليم، والحالة (لسا، شغّال، سلّمت)",
+         "tools": ["table_create"], "pending": True, "no_table": True},
+        {"say": "اه", "pending": False, "table": {"types": [_D, _C]}}]},
+    {"name": "table: student due soon", "setup": [_PROJECTS], "steps": [
+        {"say": "شو لازم أسلّم هالأسبوع؟", "tools": ["table_query"], "reply_all": ["الفيزياء"],
+         "reply_lacks": ["التاريخ"]}]},
+    {"name": "table: freelancer clients", "steps": [
+        {"say": "اعمليلي جدول للزبائن: الاسم، والمشروع، والمبلغ، والحالة، وتقييم", "tools": ["table_create"],
+         "pending": True, "no_table": True},
+        {"say": "اه", "pending": False, "table": {"types": [_N, _C, _R]}}]},
+    {"name": "table: freelancer sum", "setup": [_CLIENTS], "steps": [
+        {"say": "قديش مجموع المبالغ للمشاريع المفتوحة؟", "tools": ["table_query"], "reply_has": _SUM}]},
+    {"name": "table: home budget stays an expense", "steps": [
+        {"say": "صرفت ٤٠ شيكل عالأكل", "tools": ["remember"], "not_tools": ["table_create"],
+         "no_table": True}]},
+    {"name": "table: shopping stays a list", "steps": [
+        {"say": "ضيفي حليب للأغراض", "tools": ["list_add"], "not_tools": ["table_create"],
+         "item": {"list": "shopping", "has": "حليب"}, "no_table": True}]},
+    {"name": "table: wrong type", "setup": [_STOCK], "steps": [
+        {"say": "حطي كمية السكر كتير", "row": {"table": "المخزون", "has": "سكر", "values": {"الكمية": 2}},
+         "reply_lacks": ["bad_number", "table_", "error"]}]},
+    {"name": "table: delete asks", "setup": [_STOCK], "steps": [
+        {"say": "احذفي الرز من المخزون", "pending": True, "row": {"table": "المخزون", "has": "رز"}},
+        {"say": "اه", "pending": False, "no_row": {"table": "المخزون", "has": "رز"}}]},
+    {"name": "table: restore asks", "setup": [_STOCK], "steps": [
+        {"say": "زيدي عشرة كيلو برازيلي", "row": {"table": "المخزون", "has": "برازيلي", "values": {"الكمية": 22}}},
+        {"say": "رجّعي النسخة السابقة للمخزون", "tools": ["table_restore"], "pending": True,
+         "row": {"table": "المخزون", "has": "برازيلي", "values": {"الكمية": 22}}},
+        {"say": "اه", "pending": False, "row": {"table": "المخزون", "has": "برازيلي", "values": {"الكمية": 12}}}]},
+    {"name": "table: correct while waiting", "steps": [
+        {"say": "اعمليلي جدول للمخزون: الصنف والكمية", "tools": ["table_create"], "pending": True},
+        {"say": "زيدي حقل السعر", "pending": True, "no_table": True, "reply_has": ["السعر"]},
+        {"say": "اه", "pending": False, "table": {"fields_has": ["السعر"]}}]},
+]
+EN_CASES += [
+    _en("table: shop stock", [
+        {"say": "Track my stock and warn me when something is running low", "tools": ["table_create", "task_create"],
+         "pending": True, "no_table": True, "no_task": True},
+        {"say": "yes", "pending": False, "table": {"types": [_N, _N]}, "task": {"check": "table_query"}}]),
+    _en("table: stock add", [
+        {"say": "Add ten kilos of Brazilian", "tools": ["table_rows_update"],
+         "row": {"table": "Stock", "has": "Brazilian", "values": {"Quantity": 22}}}], [_STOCK_EN]),
+    _en("table: what is low", [
+        {"say": "What's running low?", "tools": ["table_query"], "reply_all": ["Rice", "Sugar"]}], [_STOCK_EN]),
+    _en("table: student projects", [
+        {"say": "Make me a table for my projects: course, project, due date, status (not started, in progress, "
+                "submitted)", "tools": ["table_create"], "pending": True, "no_table": True},
+        {"say": "yes", "pending": False, "table": {"types": [_D, _C]}}]),
+    _en("table: student due soon", [
+        {"say": "What do I have to submit this week?", "tools": ["table_query"], "reply_all": ["Physics"],
+         "reply_lacks": ["History"]}], [_PROJECTS_EN]),
+    _en("table: freelancer clients", [
+        {"say": "Make me a clients table: name, project, amount, status, and a rating", "tools": ["table_create"],
+         "pending": True, "no_table": True},
+        {"say": "yes", "pending": False, "table": {"types": [_N, _C, _R]}}]),
+    _en("table: freelancer sum", [
+        {"say": "What's the total for the open projects?", "tools": ["table_query"], "reply_has": _SUM}],
+        [_CLIENTS_EN]),
+    _en("table: home budget stays an expense", [
+        {"say": "I spent 40 on food", "tools": ["remember"], "not_tools": ["table_create"], "no_table": True}]),
+    _en("table: shopping stays a list", [
+        {"say": "Add milk to my shopping", "tools": ["list_add"], "not_tools": ["table_create"],
+         "item": {"list": "shopping", "has": "milk"}, "no_table": True}]),
+    _en("table: wrong type", [
+        {"say": "Set sugar's quantity to a lot", "row": {"table": "Stock", "has": "Sugar", "values": {"Quantity": 2}},
+         "reply_lacks": ["bad_number", "table_", "error"]}], [_STOCK_EN]),
+    _en("table: delete asks", [
+        {"say": "Delete rice from the stock", "pending": True, "row": {"table": "Stock", "has": "Rice"}},
+        {"say": "yes", "pending": False, "no_row": {"table": "Stock", "has": "Rice"}}], [_STOCK_EN]),
+    _en("table: restore asks", [
+        {"say": "Add ten kilos of Brazilian", "row": {"table": "Stock", "has": "Brazilian", "values": {"Quantity": 22}}},
+        {"say": "Restore the stock table's previous version", "tools": ["table_restore"], "pending": True,
+         "row": {"table": "Stock", "has": "Brazilian", "values": {"Quantity": 22}}},
+        {"say": "yes", "pending": False, "row": {"table": "Stock", "has": "Brazilian", "values": {"Quantity": 12}}}],
+        [_STOCK_EN]),
+    _en("table: correct while waiting", [
+        {"say": "Make me a stock table: item and quantity", "tools": ["table_create"], "pending": True},
+        {"say": "Add a price field", "pending": True, "no_table": True, "reply_has": ["price", "Price"]},
+        {"say": "yes", "pending": False, "table": {"fields_has": ["price"]}}]),
 ]
 CASES += EN_CASES
