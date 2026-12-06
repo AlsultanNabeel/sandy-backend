@@ -127,6 +127,12 @@ struct ProfileView: View {
                 if state.showsBrowser {
                     archiveRow(icon: "safari", titleKey: "browser.title") { BrowserView() }
                 }
+                if state.showsRules {
+                    archiveRow(icon: "text.badge.checkmark", titleKey: "learning.rulesTitle") { RulesView() }
+                }
+                if state.showsSuggestions {
+                    archiveRow(icon: "lightbulb", titleKey: "learning.suggestionsTitle") { SuggestionsView() }
+                }
                 // ربط الروبوت، وفكّه للبيع، وحذف الحساب.
                 //
                 // بأسفل الملف الشخصي مش مخبّى بإعدادات فرعية: أبل بتشترط إنّ
