@@ -1211,7 +1211,8 @@ workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board c
 again replaces its call (`call_replaced`), another device gets `call_busy`; a call whose
 claim never landed or lapsed takes it back on its next heartbeat unless another call holds
 it by then. Each worker
-takes `SANDY_VOICE_MAX_CALLS` (6) calls, then `server_busy`, so calls never take every
+takes `SANDY_VOICE_MAX_CALLS` (6) calls (a slot is taken after the handshake, so a socket
+still saying hello holds none), then `server_busy`, so calls never take every
 thread (16 per worker).
 
 `_authenticate` clears the session identity and channel before it reads anything:

@@ -167,13 +167,36 @@ def test_the_old_call_ends_when_its_device_calls_again(live, monkeypatch):
     assert not t.is_alive() and old.errors() == ["call_replaced"]
 
 
-def test_a_worker_at_its_limit_refuses_at_once(monkeypatch):
+@pytest.mark.parametrize("route, work", [("_voice_stream", "_live_session"),
+                                         ("_voice_enroll", "_enroll_session")])
+def test_a_worker_at_its_limit_refuses_after_the_handshake(monkeypatch, route, work):
     monkeypatch.setattr(calls, "slots", threading.BoundedSemaphore(1))
+    monkeypatch.setattr(sess, "_authenticate", lambda ws, remote: True)
+    ran = []
+    monkeypatch.setattr(sess, work, lambda *a: ran.append(1))
     calls.slots.acquire()
     ws = _Socket()
-    sess._voice_stream(ws)
-    # The hello is taken off the socket first, or closing it resets the connection and
-    # the refusal never arrives; nothing more is read.
-    assert ws.errors() == ["server_busy"] and ws.reads == 1
+    getattr(sess, route)(ws)
+    assert ws.errors() == ["server_busy"] and not ran
     calls.slots.release()
     assert calls.slots.acquire(blocking=False), "the refusal took a slot"
+
+
+@pytest.mark.parametrize("route, work", [("_voice_stream", "_live_session"),
+                                         ("_voice_enroll", "_enroll_session")])
+def test_a_socket_still_saying_hello_holds_no_call_slot(monkeypatch, route, work):
+    """A silent socket waits up to 5 s for its hello: holding a slot meant a few of them
+    filled the worker."""
+    monkeypatch.setattr(calls, "slots", threading.BoundedSemaphore(1))
+    free_during_hello = []
+
+    def _hello(ws, remote):
+        got = calls.slots.acquire(blocking=False)
+        free_during_hello.append(got)
+        if got:
+            calls.slots.release()
+        return False
+    monkeypatch.setattr(sess, "_authenticate", _hello)
+    getattr(sess, route)(_Socket())
+    assert free_during_hello == [True]
+    assert calls.slots.acquire(blocking=False), "a refused handshake kept its slot"
