@@ -236,3 +236,21 @@ def test_export_is_csv_with_a_bom_and_his_field_names(brain_db, on):  # noqa: F8
     assert data.startswith("﻿".encode()) and "الصنف,الكمية".encode() in data
     spoken = _run("table_export", ctx=TurnCtx(user_id="userA", source="voice"), table="المخزون")
     assert spoken["reply"] == lang.PHRASES["table_export_voice"]["ar"]
+
+
+def test_an_export_in_the_chat_comes_back_as_its_file(brain_db, on, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    from app.api.auth_handlers import make_token
+    from app.api.server import create_app
+    from app.features import usage_store
+    _stock(("برازيلي", 3, 5))
+    real = loop.run_turn
+    made = call("table_export", table="المخزون")
+    monkeypatch.setattr(loop, "run_turn", lambda message, **kw: real(
+        message, **kw, complete=ScriptedModel(tools_reply(made), text_reply("هاد الملف"))))
+    monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
+    client = create_app(mongo_db=brain_db).test_client()
+    headers = {"Authorization": f"Bearer {make_token('user', user_id='userA')}"}
+    out = client.post("/api/agent", json={"message": "صدّري المخزون"}, headers=headers).get_json()
+    assert [(f["kind"], f["name"], f["mime"]) for f in out["files"]] == [("file", "المخزون.csv", "text/csv")]
+    assert client.get(f"/api/attachments/{out['files'][0]['id']}/file", headers=headers).status_code == 200
