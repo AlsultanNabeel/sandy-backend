@@ -66,8 +66,13 @@ idf_component_register(
         esp-sr
 )
 
-# Retail build: `idf.py -B build-retail -DSANDY_RETAIL=1 build` closes the LAN
-# upload/log server (ENABLE_REMOTE). The publish script always builds this way.
-if(SANDY_RETAIL)
+# The sale build is the default: no LAN upload or log server (ENABLE_REMOTE), and the
+# placeholder secrets.example.h, never a robot's own secrets.h. The owner's dev build is
+# opt-in, in its own folder, and its LAN upload takes only signed images:
+#   idf.py -B build-dev -DSANDY_DEV=1 build
+# -DSANDY_RETAIL=1 (publish_firmware.py's build-retail) forces the sale build either way.
+if(SANDY_DEV AND NOT SANDY_RETAIL)
+    message(STATUS "Sandy brain: DEV build (signed LAN upload, LAN log, main/secrets.h)")
+else()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SANDY_RETAIL=1)
 endif()

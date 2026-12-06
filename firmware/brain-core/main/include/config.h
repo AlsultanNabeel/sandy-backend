@@ -19,8 +19,9 @@
 // `esp-aes: Failed to allocate memory` بنص المكالمة. رجّعها لـ 1 بترجع الميزة كاملة.
 #define ENABLE_COMMANDS 0   // local MultiNet "Sandy ..." command words (needs WAKEWORD)
 #define ENABLE_SPK_TEST 0   // triple-beep amp + speaker check
-// Dev only: unauthenticated image upload + log stream on the LAN.
-// نسخة البيع (-DSANDY_RETAIL=1، اللي بيبنيها ملف النشر) بتسكّره لحالها.
+// Dev only (`idf.py -B build-dev -DSANDY_DEV=1 build`): signed image upload + log stream on
+// the LAN. Every other build defines SANDY_RETAIL (main/CMakeLists.txt) and closes them.
+// نسخة البيع هي الافتراضية؛ نسخة التطوير بس بطلب صريح.
 #if defined(SANDY_RETAIL) && SANDY_RETAIL
 #define ENABLE_REMOTE   0
 #else

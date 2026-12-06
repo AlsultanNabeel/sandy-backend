@@ -1,4 +1,4 @@
-// Dev only (ENABLE_REMOTE): OTA upload over HTTP + serial log over TCP.
+// Dev only (ENABLE_REMOTE, `-DSANDY_DEV=1`): signed image upload over HTTP + serial log over TCP.
 
 #include "config.h"
 #if ENABLE_REMOTE
@@ -15,6 +15,8 @@
 #include "esp_http_server.h"
 #include "esp_ota_ops.h"
 #include "esp_heap_caps.h"
+#include "mbedtls/md.h"
+#include "sandy_ota.h"
 #include "sandy_wifi.h"
 #include "sandy_nvs.h"
 #include "sandy_echo_probe.h"
@@ -105,8 +107,8 @@ static esp_err_t root_get(httpd_req_t *req) {
              "<h3>Sandy brain-core &middot; ESP32-S3</h3>"
              "<p>board-id: " SANDY_BOARD_ID "</p>"
              "<p>firmware: " SANDY_FW_VERSION "</p>"
-             "<p>Flash: curl --data-binary @build/sandy-brain-s3.bin "
-             "http://DEVICE_IP/update</p>");
+             "<p>Flash (signed): python3 scripts/publish_firmware.py "
+             "--flash-lan DEVICE_IP</p>");
     httpd_resp_send(req, page, HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
 }
@@ -121,24 +123,40 @@ static esp_err_t update_post(httpd_req_t *req) {
     return e;
 }
 
+// Only an image the owner signed is taken, the same signature the OTA pull checks: headers
+// X-Sandy-Version and X-Sandy-Signature, over "sandy-fw|<version>|<length>|<sha256>"
+// (publish_firmware.py --flash-lan). Anyone on the LAN could flash this port before.
 static esp_err_t update_write(httpd_req_t *req) {
+    char version[24], sig[161];
+    if (httpd_req_get_hdr_value_str(req, "X-Sandy-Version", version, sizeof(version)) != ESP_OK ||
+        httpd_req_get_hdr_value_str(req, "X-Sandy-Signature", sig, sizeof(sig)) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "unsigned image refused");
+        return ESP_FAIL;
+    }
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
     if (!part) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no OTA partition");
         return ESP_FAIL;
     }
-    ESP_LOGI(TAG, "OTA -> %s (%d bytes)", part->label, req->content_len);
+    if (req->content_len == 0 || req->content_len > part->size) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "image size");
+        return ESP_FAIL;
+    }
+    ESP_LOGI(TAG, "OTA %s -> %s (%d bytes)", version, part->label, req->content_len);
 
     esp_ota_handle_t h;
-    if (esp_ota_begin(part, OTA_SIZE_UNKNOWN, &h) != ESP_OK) {
+    if (esp_ota_begin(part, req->content_len, &h) != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "ota_begin failed");
         return ESP_FAIL;
     }
 
     // PSRAM, only for the upload: not the stack (overflow) nor a static (internal RAM voice needs).
     char *buf = heap_caps_malloc(1460, MALLOC_CAP_SPIRAM);
-    if (!buf) {
-        esp_ota_abort(h);
+    mbedtls_md_context_t sh;
+    mbedtls_md_init(&sh);
+    if (!buf || mbedtls_md_setup(&sh, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0) != 0 ||
+        mbedtls_md_starts(&sh) != 0) {
+        free(buf); mbedtls_md_free(&sh); esp_ota_abort(h);
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no buffer");
         return ESP_FAIL;
     }
@@ -146,13 +164,13 @@ static esp_err_t update_write(httpd_req_t *req) {
     while (remaining > 0) {
         int r = httpd_req_recv(req, buf, MIN(remaining, 1460));
         if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
-        if (r <= 0) {
-            free(buf); esp_ota_abort(h);
+        if (r <= 0 || mbedtls_md_update(&sh, (const unsigned char *)buf, (size_t)r) != 0) {
+            free(buf); mbedtls_md_free(&sh); esp_ota_abort(h);
             httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "recv error");
             return ESP_FAIL;
         }
         if (esp_ota_write(h, buf, r) != ESP_OK) {
-            free(buf); esp_ota_abort(h);
+            free(buf); mbedtls_md_free(&sh); esp_ota_abort(h);
             httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "ota_write failed");
             return ESP_FAIL;
         }
@@ -160,6 +178,17 @@ static esp_err_t update_write(httpd_req_t *req) {
     }
     free(buf);
 
+    unsigned char digest[32];
+    char sha[65];
+    const bool hashed = mbedtls_md_finish(&sh, digest) == 0;
+    mbedtls_md_free(&sh);
+    for (int i = 0; i < 32; i++) snprintf(sha + 2 * i, 3, "%02x", digest[i]);
+    if (!hashed || !ota_release_signed(version, (long)req->content_len, sha, sig)) {
+        esp_ota_abort(h);
+        ESP_LOGE(TAG, "OTA %s refused: not signed with the release key", version);
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "bad signature");
+        return ESP_FAIL;
+    }
     if (esp_ota_end(h) != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "image invalid");
         return ESP_FAIL;
@@ -261,7 +290,7 @@ esp_err_t remote_init(void) {
     }
     // Own task so waiting for an address doesn't hold up boot. Small stack (internal RAM).
     xTaskCreate(http_task, "http_up", 2560, NULL, 4, NULL);
-    ESP_LOGI(TAG, "remote ready — OTA: http://<ip>/update   logs: nc <ip> %d", LOG_PORT);
+    ESP_LOGI(TAG, "remote ready — signed OTA: http://<ip>/update   logs: nc <ip> %d", LOG_PORT);
     return ESP_OK;
 }
 

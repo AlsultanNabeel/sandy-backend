@@ -16,6 +16,10 @@ https://…herokuapp.com) and SANDY_FIRMWARE_TOKEN in the environment (or in
 
 Widen a release later:
     python3 scripts/publish_firmware.py --rollout-only 0.9.2 --rollout 25
+
+Flash the owner's dev build over the LAN (its /update takes only signed images):
+    idf.py -B build-dev -DSANDY_DEV=1 build
+    python3 scripts/publish_firmware.py --flash-lan 192.168.1.100
 """
 
 import argparse
@@ -39,6 +43,9 @@ FW = REPO / "firmware" / "brain-core"
 # server off. Only this image is ever published — a dev image would hand every
 # sold robot an unauthenticated flash port.
 IMAGE = FW / "build-retail" / "sandy-brain-s3.bin"
+# The owner's dev build (-DSANDY_DEV=1): flashed over the LAN with --flash-lan, never published.
+DEV_IMAGE = FW / "build-dev" / "sandy-brain-s3.bin"
+BOARD_ID = "board-id: sandy-brain-s3"
 CONFIG_H = FW / "main" / "include" / "config.h"
 PUBLIC = FW / "main" / "fw_pubkey.pem"
 # Off the iCloud-synced Desktop, in a folder only the owner can read (the transfer steps).
@@ -136,7 +143,13 @@ def main() -> int:
     ap.add_argument("--rollout-only", metavar="VERSION")
     ap.add_argument("--check", action="store_true",
                     help="run every refusal on build-retail, then stop (no key, no upload)")
+    ap.add_argument("--flash-lan", metavar="ROBOT_IP",
+                    help="sign build-dev (or --image) and flash it to the robot on the LAN")
+    ap.add_argument("--image", help=f"the image for --flash-lan (default {DEV_IMAGE})")
     a = ap.parse_args()
+
+    if a.flash_lan:
+        return _flash_lan(a)
 
     if a.check:
         image = IMAGE.read_bytes()
@@ -182,7 +195,8 @@ def load_signing_key(path: pathlib.Path, ask=lambda: getpass.getpass("signing ke
         sys.exit("wrong password for the signing key")
 
 
-def _sign_and_upload(a, base: str, token: str, version: str, image: bytes) -> int:
+def _sign(a, version: str, image: bytes) -> tuple:
+    """The release signature over the image, checked against the robots' public key."""
     sha = hashlib.sha256(image).hexdigest()
     message = f"sandy-fw|{version}|{len(image)}|{sha}".encode()
 
@@ -195,6 +209,45 @@ def _sign_and_upload(a, base: str, token: str, version: str, image: bytes) -> in
         public.verify(signature, message, ec.ECDSA(hashes.SHA256()))
     except InvalidSignature:
         sys.exit("this key does not match main/fw_pubkey.pem — the robots would refuse it")
+    return sha, signature
+
+
+def _flash_lan(a) -> int:
+    """POST a signed image to the dev brain's /update, after checking it is the brain."""
+    path = pathlib.Path(a.image).expanduser() if a.image else DEV_IMAGE
+    if not path.exists():
+        sys.exit(f"no image at {path} — build it: idf.py -B build-dev -DSANDY_DEV=1 build")
+    if not (pathlib.Path(a.key).expanduser() if a.key else DEFAULT_KEY).exists():
+        sys.exit(f"no signing key at {a.key or DEFAULT_KEY} — pass --key")
+    image = path.read_bytes()
+    if image[:1] != b"\xe9":
+        sys.exit(f"{path}: not an ESP32 app image")
+    url = f"http://{a.flash_lan}"
+    try:
+        with urllib.request.urlopen(url + "/", timeout=10) as r:
+            page = r.read().decode("utf-8", "replace")
+    except OSError as e:
+        sys.exit(f"{url}: no answer ({e}) — is it a dev build on this network?")
+    if BOARD_ID not in page:
+        sys.exit(f"{url} is not a Sandy brain ({BOARD_ID!r} missing from its page)")
+    version = _version()
+    sha, signature = _sign(a, version, image)
+    req = urllib.request.Request(url + "/update", data=image, method="POST", headers={
+        "Content-Type": "application/octet-stream",
+        "X-Sandy-Version": version, "X-Sandy-Signature": signature.hex()})
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            print(r.read().decode("utf-8", "replace").strip())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"refused: HTTP {e.code} {e.read()[:200].decode('utf-8', 'replace')}")
+    except OSError as e:
+        sys.exit(f"upload failed: {e}")
+    print(f"brain {version}, {len(image)} bytes, sha256 {sha[:16]}… flashed to {a.flash_lan}")
+    return 0
+
+
+def _sign_and_upload(a, base: str, token: str, version: str, image: bytes) -> int:
+    sha, signature = _sign(a, version, image)
 
     boundary = uuid.uuid4().hex
     parts = []
