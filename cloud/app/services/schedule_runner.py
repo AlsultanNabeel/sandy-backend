@@ -340,7 +340,17 @@ def run_all_due(mongo_db) -> int:
         except Exception as exc:  # noqa: BLE001 — one tenant never stops the tick
             logger.warning("[schedules] user %s failed: %s", uid, exc)
     _flush_held(mongo_db)
+    _scan_routines(mongo_db)
     return total
+
+
+def _scan_routines(mongo_db) -> None:
+    """The night's routine scan of the accounts whose clock reads its hour (`features/routines`)."""
+    from app.features import routines
+    try:
+        routines.scan_due(mongo_db)
+    except PyMongoError as exc:  # the scan never stops the tick
+        logger.warning("[schedules] routine scan failed: %s", exc)
 
 
 def _flush_held(mongo_db) -> None:

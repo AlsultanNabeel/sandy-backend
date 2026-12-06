@@ -138,6 +138,7 @@ let L10nRegistry: [String: L10nTable] = [
     L10nTasks.ns:         L10nTasks.table,
     L10nSkills.ns:        L10nSkills.table,
     L10nBrowser.ns:       L10nBrowser.table,
+    L10nLearning.ns:      L10nLearning.table,
     L10nErrors.ns:        L10nErrors.table,
 ]
 

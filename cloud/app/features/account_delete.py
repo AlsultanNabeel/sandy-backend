@@ -82,6 +82,10 @@ _BY_USER: List[str] = [
     "sandy_changes",
     # The log of what happened to his data, and his count in it (`blocks/events.py`).
     "sandy_events", "sandy_event_seq",
+    # His rules, phase five (`features/rules_store.py`).
+    "sandy_rules",
+    # What she offers to do on her own, and the day's offer count (`features/suggestions_store.py`).
+    "sandy_suggestions",
     # Chat attachments and the images Sandy drew (bytes inline).
     "sandy_attachments",
     # Notes sent from Profile › Support.
@@ -111,6 +115,7 @@ USER_ROW_FORGOTTEN = frozenset({
     "notify_email",     # where a task's results are emailed (`notify/mail.py`)
     "stopped_at",       # the emergency stop (`features/stop_all.py`)
     "skills_auto",      # a draft skill may turn on by itself (`features/skill_store.py`)
+    "routine_scanned",  # the night his routines were last read (`features/routines.py`)
 })
 
 # Keyed by `_id` = the user's id, with no user field.

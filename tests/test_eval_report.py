@@ -235,3 +235,63 @@ def test_a_step_may_check_a_task(monkeypatch):
             assert E._check({"no_task": True}, {}, [])
     finally:
         appdb.reset()
+
+
+@pytest.fixture
+def account(monkeypatch):
+    """The run's own database, its account and switches, as `eval_brain._fresh_db` makes them."""
+    from app import db as appdb
+    from app.utils import ltm_crypto
+    from app.utils.user_profiles import active_user_profile_context
+    # A routine's setup sets a memory key when there is none: put back as it was after.
+    monkeypatch.setattr(ltm_crypto, "_fernet", ltm_crypto._fernet)
+    monkeypatch.setattr(ltm_crypto, "_init_attempted", ltm_crypto._init_attempted)
+    monkeypatch.setenv("SANDY_FLAGS", json.dumps(E.FLAGS))
+    E._fresh_db()
+    try:
+        with active_user_profile_context(E.USER):
+            yield appdb.get_db()
+    finally:
+        appdb.reset()
+
+
+def test_the_run_turns_on_the_rules_and_routines_for_its_account():
+    assert {"rules", "routines", "tasks"} <= set(E.FLAGS) and all(v == ["eval"] for v in E.FLAGS.values())
+
+
+def test_a_step_may_check_his_rules(account):
+    assert E._check({"rule": {"has": "قصيرة"}}, {}, []) == ["ما في قاعدة «قصيرة»"]
+    E._setup([{"rule": {"text": "ردودك قصيرة"}}])
+    assert E._check({"rule": {"has": "قصيرة"}}, {}, []) == []
+    assert E._check({"no_rule": {"has": "قصيرة"}}, {}, []) == ["لسا في قاعدة «قصيرة»"]
+
+
+def test_a_step_may_count_the_replys_words_and_its_emoji():
+    assert E._check({"max_words": 3}, {"final_response": "one two three"}, []) == []
+    assert E._check({"max_words": 2}, {"final_response": "one two three"}, []) == ["الرد 3 كلمات، أكتر من 2"]
+    assert E._check({"no_emoji": True}, {"final_response": "صباح النور"}, []) == []
+    assert E._check({"no_emoji": True}, {"final_response": "صباح النور ☀️"}, [])
+
+
+def test_a_routine_set_up_from_old_turns_is_offered(account):
+    E._setup([{"routine": {"tool": "weather", "args": {"city": "رام الله"}, "said": "شو الطقس برام الله؟",
+                           "days": 3, "at": "08:00"}}])
+    from app.features import suggestions_store
+    [row] = suggestions_store.listed()
+    assert row["proposal"]["tool"] == "task_create" and row["at"] == "07:45"
+    offered = {"pending_state": {"steps": [{"tool": "suggestion_accept", "args": {"id": row["id"]}}]}}
+    assert E._check({"suggested": True}, offered, []) == []
+    assert E._check({"suggested": False}, offered, []) == ["عرضت اقتراح وما لازم"]
+    assert E._check({"suggested": True}, {}, []) == ["ما عرضت اقتراح"]
+    assert E._check({"suggestion": "refused"}, {}, []) == ["ما في اقتراح refused (['new'])"]
+
+
+def test_two_days_make_no_routine_and_weeks_make_a_weekly_one(account):
+    from app.features import suggestions_store
+    E._setup([{"routine": {"tool": "weather", "args": {"city": "x"}, "said": "weather in x?", "days": 2,
+                           "at": "08:00"}}])
+    assert suggestions_store.listed() == []
+    E._setup([{"routine": {"tool": "summarize", "args": {"period": "week"}, "said": "how much this week?",
+                           "days": 3, "every": 7, "at": "18:00"}}])
+    [row] = suggestions_store.listed()
+    assert row["cadence"] == "weekly" and row["proposal"]["args"]["every_minutes"] == 7 * 1440

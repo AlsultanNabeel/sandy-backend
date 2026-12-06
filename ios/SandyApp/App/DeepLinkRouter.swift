@@ -2,7 +2,7 @@ import Combine
 import Foundation
 
 enum DeepLink: Equatable {
-    case call, chat, quickAdd, scheduledTasks
+    case call, chat, quickAdd, scheduledTasks, suggestions
     /// A page to sign in to by hand (`sandy://browser/login?url=…`).
     case browserLogin(URL)
     /// «Sandy's browser» for a fill (`sandy://browser/live?job=…`).
@@ -12,7 +12,7 @@ enum DeepLink: Equatable {
 }
 
 /// Routes sandy://call, call/end, chat, quickadd, focus/stop, tasks (a task's email:
-/// «افتح المهمة» opens the Tasks screen), browser/login?url=, browser/live?job= and
+/// «افتح المهمة» opens the Tasks screen), suggestions (the Suggestions screen), browser/login?url=, browser/live?job= and
 /// browser/site?site= (links in Sandy's replies).
 /// A link arriving before the main screen exists waits in `pending` for `MainTabView`, a
 /// minute at most and never across a sign-out: a «talk to Sandy» tapped signed out must not
@@ -64,6 +64,8 @@ final class DeepLinkRouter: ObservableObject {
             ask(.quickAdd)
         case "tasks":
             ask(.scheduledTasks)
+        case "suggestions":
+            ask(.suggestions)
         case "browser":
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let value = { (name: String) in query.first { $0.name == name }?.value }

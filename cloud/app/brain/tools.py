@@ -13,6 +13,7 @@ from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, names
 from app.brain import tools_blocks as B
 from app.brain import tools_browser as BW
 from app.brain import tools_skills as SK
+from app.brain import tools_learning as L
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
 from app.brain.ctx import IN_TOOL, TurnCtx, refused
@@ -201,11 +202,19 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "page_fill": BW.page_fill, "fill_status": BW.fill_status, "stop_everything": BW.stop_everything, "resume_everything": BW.resume_everything,
     "skill_list": SK.skill_list, "skill_open": SK.skill_open, "skill_write": SK.skill_write,
     "skill_update": SK.skill_update, "skill_rollback": SK.skill_rollback, "skill_delete": SK.skill_delete,
+    "rule_save": L.rule_save, "rule_list": L.rule_list, "rule_update": L.rule_update,
+    "rule_delete": L.rule_delete,
+    # Never offered to the model: only an offer's held question or the app's button runs it.
+    "suggestion_accept": L.suggestion_accept,
 }
 
 
 # What a held action keeps open, closed when its question is let go (`confirm.let_go`).
-LET_GO: Dict[str, Callable[[Dict[str, Any]], None]] = {"page_fill": BW.page_fill_let_go}
+LET_GO: Dict[str, Callable[[Dict[str, Any]], None]] = {"page_fill": BW.page_fill_let_go,
+                                                       "suggestion_accept": L.suggestion_let_go}
+# What a held action does with his «no» itself, apart from letting go (`confirm.refused`): an
+# offer counts it as a refusal, an unanswered one does not.
+REFUSED: Dict[str, Callable[[Dict[str, Any], str], None]] = {"suggestion_accept": L.suggestion_refused}
 
 
 def _free_form(schema: Dict[str, Any]) -> bool:
@@ -229,9 +238,10 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _switched(user_id: str) -> List[Dict[str, Any]]:
-    """The tools of the switches on for this account: the browser's and the skills'."""
+    """The tools of the switches on for this account: the browser's, the skills', the rules'."""
     return ([*BW.SCHEMAS] if user_id and BW.offered(user_id) else []) + (
-        [*SK.SKILL_SCHEMAS] if user_id and SK.offered(user_id) else [])
+        [*SK.SKILL_SCHEMAS] if user_id and SK.offered(user_id) else []) + (
+        [*L.SCHEMAS] if user_id and L.offered(user_id) else [])
 
 
 def declarations(user_id: str = "") -> List[Dict[str, Any]]:

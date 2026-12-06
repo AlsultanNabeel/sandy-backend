@@ -57,3 +57,16 @@ def test_allowlist_has_no_stale_entries():
     found = _files_with_raw_access()
     stale = set(ALLOWED_RAW) - found
     assert not stale, f"ALLOWED_RAW lists files that no longer use raw access: {sorted(stale)}"
+
+
+# Reads across users that are not a store: file -> the one function, and why only ids leave it.
+CROSS_USER_READS = {
+    "routines.py": ("accounts_to_scan", "the night's routine scan: the ids of accounts with a log "
+                    "or a turn yesterday, read raw from sandy_event_seq and sandy_traces; every read "
+                    "after it is in that account's tenant"),
+}
+
+
+def test_reads_across_users_are_named():
+    for name, (fn, _why) in CROSS_USER_READS.items():
+        assert f"def {fn}(" in (FEATURES_DIR / name).read_text(encoding="utf-8")

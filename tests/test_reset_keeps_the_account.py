@@ -102,6 +102,8 @@ def _full_account():
     from app.utils.user_profiles import active_user_profile_context
     with active_user_profile_context({"chat_id": uid, "relation": "user", "permissions": "all"}):
         skill_store.set_auto(uid, True)
+    from app.features import routines
+    routines._claim(d, uid, "2026-12-06")
     push_tokens_store.register_token(uid, "tok-1")
     usage_store.add_voice_seconds(uid, 30)
     d.sandy_usage_rl.insert_one({"_id": f"{uid}:1", "user_id": uid, "n": 1})
