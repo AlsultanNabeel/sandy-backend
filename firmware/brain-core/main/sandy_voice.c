@@ -634,13 +634,21 @@ static void on_server_error(const char *code) {
         server_ended(SANDY_PART_LINK, SANDY_ST_CALL_BUSY, MELODY_NO, MOOD_WORRIED);
         ESP_LOGW(TAG, "another call is already open on this account");
     } else if (!strcmp(code, "server_error") || !strcmp(code, "live_error") ||
-               !strcmp(code, "live_model_unavailable") || !strcmp(code, "live_quota") ||
-               !strcmp(code, "server_busy")) {
-        // The server's side (a database read, the speech model, its capacity): not ours, so no
-        // lockout and the key is kept; the call ends now, not after fifteen seconds of nobody.
+               !strcmp(code, "live_model_unavailable")) {
+        // The server's side (a database read, the speech model): not ours, so no lockout and
+        // the key is kept; the call ends now, not after fifteen seconds of nobody.
         server_ended(SANDY_PART_LINK, SANDY_ST_SERVER_BUSY, MELODY_ERROR, MOOD_WORRIED);
         ESP_LOGW(TAG, "the server could not hold the call (%s) — the next wake word tries again",
                  code);
+    } else if (!strcmp(code, "server_busy") || !strcmp(code, "live_quota") ||
+               !strcmp(code, "live_timeout")) {
+        // Busy, not broken: a short "later" tone. No redial: the next wake word asks again.
+        server_ended(SANDY_PART_LINK, SANDY_ST_SERVER_BUSY, MELODY_NO, MOOD_WORRIED);
+        ESP_LOGW(TAG, "the server is busy (%s) — try again later", code);
+    } else if (!strcmp(code, "call_replaced")) {
+        // Another session of this board took the call over: this one just goes, quietly.
+        server_ended(SANDY_PART_LINK, SANDY_ST_OK, MELODY_NONE, MOOD_COUNT);
+        ESP_LOGI(TAG, "a newer session of this board took the call over");
     } else if (!strcmp(code, "call_time_limit")) {
         server_ended(SANDY_PART_LINK, SANDY_ST_OK, MELODY_BYE, MOOD_SLEEPY);
         ESP_LOGI(TAG, "the call reached the server's time limit");
