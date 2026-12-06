@@ -551,6 +551,23 @@ invented «¿Qué?» sets nothing), else the user's own (`session._spoken_in`, `
 and the call's instructions carry the chat's rule that a tool gets his own words in his own
 language, `context.TOOL_WORDS_RULE`, or «lemon» was saved as «ليمون»; passed to `_dispatch_tool(language=…)`). A held action is "not done yet", neither.
 
+### 2.4c Learning — his rules (phase five)
+
+Behind the `rules` switch (`rules_store.SWITCH`), on the chat and the call alike
+(`tools._switched`), never a task's (`tasks.ALLOWED` only reads): four tools in
+`brain/tools_learning.py` over `features/rules_store.py` (`sandy_rules`, scoped).
+- `rule_save {text, replaces?}`: his remark on how she answers or works as one short rule in
+  his words, shown and waiting for his yes (`rule_confirm`, «أحفظ قاعدة: «…»»; with `replaces`,
+  `rule_confirm_replace` names the old one, which goes on the yes). The same words again
+  (`matching.match_key`) are kept once (`rule_exists`, no question). At most `MAX_RULES` (20)
+  active ones of `RULE_CHARS` (200): one more is `rule_full` in plain words, a long one
+  `rule_too_long`. The guarantee that none is kept without a yes is the code's.
+- `rule_list {}`; `rule_update {id | match_text, text?, status?}`: pause and back at once,
+  new words wait for a yes; `rule_delete {id | match_text}` always waits for a yes. By name
+  through `matching.match_rows`; a near spelling is only named (`rule_closest`), never acted on;
+  the yes acts on the rule the question named (`ctx.held_ids`).
+The honesty check counts them as the add, edit and delete they are (`honesty.BACKED_BY`).
+
 ### 2.5 Memory
 
 | Layer | Module | Store |
@@ -1881,6 +1898,9 @@ Written today, and what reads it:
   `node_pair_challenges`, `node_sightings`.
 - **The browser** — `sandy_browser_sites` (his level and sealed sign-in per site) and
   `sandy_browser_jobs` (his fills, a day), both scoped and erased with the account (§2.4b).
+- **Learning (phase five)** — `sandy_rules` (his rules: text, lang, status active | paused,
+  source, the rule it `replaced`; `features/rules_store.py`), scoped on `user_id`, erased with
+  the account and with a reset (§2.4c).
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
