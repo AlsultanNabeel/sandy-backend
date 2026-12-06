@@ -124,6 +124,9 @@ struct ProfileView: View {
                 if state.showsTasks {
                     archiveRow(icon: "checklist", titleKey: "tasks.title") { ScheduledTasksView() }
                 }
+                if state.showsSkills {
+                    archiveRow(icon: "book.pages", titleKey: "skills.title") { SkillsView() }
+                }
                 if state.showsBrowser {
                     archiveRow(icon: "safari", titleKey: "browser.title") { BrowserView() }
                 }

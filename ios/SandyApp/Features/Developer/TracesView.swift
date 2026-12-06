@@ -99,6 +99,18 @@ struct TraceDetailView: View {
                         }
                     }
                 }
+                if !t.skills.isEmpty {
+                    Section(lang.s("developer.skills")) {
+                        ForEach(Array(t.skills.enumerated()), id: \.offset) { _, skill in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(skill.name ?? skill.skillId).font(Theme.Typography.headline)
+                                Text(String(format: lang.s("developer.skillLine"), "\(skill.version)",
+                                            skill.status, skill.via, "\(skill.blocked)"))
+                                    .font(Theme.Typography.caption)
+                            }
+                        }
+                    }
+                }
                 if !t.modelCalls.isEmpty {
                     Section(lang.s("developer.modelCalls")) {
                         ForEach(Array(t.modelCalls.enumerated()), id: \.offset) { _, call in
