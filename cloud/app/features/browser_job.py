@@ -593,7 +593,7 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
     with trace_store.background(user_id, "browser_fill", keep=True):
         try:
             # Its session is closed in there, before the gate comes off it.
-            outcome = asyncio.run(_drive(row, user_id))
+            outcome = _ran(_drive(row, user_id))
         except browser_gate.GateError:
             outcome = {"status": FAILED, "reason": "gate"}
         except asyncio.TimeoutError:
@@ -608,6 +608,33 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
             # A question let go, or a page he took over that closed, is told where he asked,
             # whoever waited for it.
             _tell(final)
+
+
+def _ran(work):
+    """``work`` on a loop of its own, closed once it ends whatever is left on it: what is still
+    running is cancelled and given `STOP_S`, never waited on for good. browser-use's event bus,
+    cut mid-step by `RUN_S`, swallows its cancel and polls on (bubus `_get_next_event`), and
+    `asyncio.run` waited on it: on Steel, 6 Dec 2026, a fill stayed «running» past its time,
+    its end never told."""
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        return loop.run_until_complete(work)
+    finally:
+        try:
+            left = asyncio.all_tasks(loop)
+            for task in left:
+                task.cancel()
+            if left:
+                _, stuck = loop.run_until_complete(asyncio.wait(left, timeout=STOP_S))
+                if stuck:
+                    logger.warning("[browser] a fill's loop closed with %d tasks that would not stop", len(stuck))
+            loop.run_until_complete(asyncio.wait_for(loop.shutdown_asyncgens(), STOP_S))
+        except (asyncio.TimeoutError, RuntimeError):
+            logger.warning("[browser] a fill's loop did not close cleanly", exc_info=True)
+        finally:
+            asyncio.set_event_loop(None)
+            loop.close()
 
 
 def _ending(job_id: str, outcome: Dict[str, Any]) -> Dict[str, Any]:
