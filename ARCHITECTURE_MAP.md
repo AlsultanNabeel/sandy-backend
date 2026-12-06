@@ -863,6 +863,13 @@ Who calls what:
   results going with it; `/api/notify/email` get / set / forget (`too_many` 429 past `mail.LINKS_A_DAY` links a day), and `/api/notify/email/confirm?t=`,
   the emailed link, the one of them opened signed out: `GET` a small page with a «Confirm» button that
   confirms nothing itself (a mail scanner opens links), its `POST` the one that confirms),
+  the Skills screen (`api/skills_api.py`, behind the `skills` switch, 404 without it and for
+  another user's skill: `GET /api/skills` (each skill's status, version, successes, tools in
+  people's words, how many steps are `blocked` here, and his `auto` permission), `GET /<id>` (its
+  words, each step's tool and `blocked`, and its versions), `GET /<id>/versions/<n>` (read only),
+  `POST /<id>/activate` (his button is his yes, `activated_by: screen`), `/pause`, `/resume`,
+  `/rollback {version}` (a new version copied from it), `DELETE /<id>`, `PUT /settings {auto}`;
+  the words are edited by talk only for now),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
