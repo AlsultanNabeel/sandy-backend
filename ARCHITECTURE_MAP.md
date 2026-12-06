@@ -310,7 +310,7 @@ kept); `skill_delete` (only on his own words, `_DELETE`, then a yes; «وقّف�
 it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
 only named; at most `SKILLS_PER_TURN` three a turn; the words capped at six thousand characters)
 reads its steps against the tools offered here: a step whose tool is not offered or unknown, or
-whose words ask to pay, send in his name, publish or delete with no tool (`tools_tasks._asks_to_act`),
+whose words ask to pay, send or submit in his name, publish or delete whatever tool it names (`tools_skills.acts_for_him`, `tools_tasks._asks_to_act` and submit words),
 is blocked, and the open answers `needs_confirmation` (`skill_blocked`) without the steps, every
 time it is opened; his yes opens it with those steps marked `skipped`, and the tools themselves
 still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and

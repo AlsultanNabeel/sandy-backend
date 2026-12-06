@@ -4,8 +4,8 @@ A skill is instructions only (`features/skill_store.py`): it gives no tool and l
 Writing, changing, going back and deleting wait for his yes (`needs_confirmation`, replayed with
 `ctx.confirmed`), which is also the only way `skill_store` saves. Opening one reads its steps
 against the tools offered here (`tools.openai_tools`, the same names as the call's
-`declarations`): a step whose tool is not offered, or whose words ask to pay, send in his name,
-publish or delete with no tool to do it (`tools_tasks._asks_to_act`), is blocked, and the open
+`declarations`): a step whose tool is not offered, or whose words ask to pay, send or submit in his name,
+publish or delete whatever its tool (`acts_for_him`), is blocked, and the open
 stops and asks before the skill's words reach the model, every time. The tools are offered and
 answer only for an account with the `skills` switch on.
 
@@ -118,14 +118,28 @@ def allowed_here(user_id: str) -> List[str]:
     return [s["function"]["name"] for s in tools.openai_tools(user_id)]
 
 
+# Words that submit or apply in his name, on top of `tools_tasks._asks_to_act`'s: an Arabic one as
+# a word's start, an English one whole.
+_SUBMITS_AR = ("قدمي", "قدميه", "قدميلي")
+_SUBMITS_EN = ("submit", "submits", "apply")
+
+
+def acts_for_him(words: str) -> bool:
+    """Whether a step's words ask to pay, send or submit in his name, publish or delete."""
+    from app.brain.tools_tasks import _asks_to_act
+    tokens = match_key(words).split()
+    return _asks_to_act(words) or any(
+        t in _SUBMITS_EN or any(t.startswith(w) for w in _SUBMITS_AR) for t in tokens)
+
+
 def blocked(steps: List[Dict[str, Any]], allowed: List[str]) -> List[int]:
     """The steps a skill may not do here: a tool not among ``allowed`` (or no tool at all by that
-    name), or words that ask to pay, send in his name, publish or delete with no tool."""
-    from app.brain.tools_tasks import _asks_to_act
+    name), or words that ask to pay, send or submit in his name, publish or delete, whatever tool
+    they name: those always stop and ask him first."""
     out = []
     for i, step in enumerate(steps):
         tool = step.get("tool")
-        if (tool and tool not in allowed) or (not tool and _asks_to_act(step.get("text") or "")):
+        if (tool and tool not in allowed) or acts_for_him(step.get("text") or ""):
             out.append(i)
     return out
 

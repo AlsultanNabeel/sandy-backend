@@ -211,6 +211,15 @@ def test_a_step_with_a_tool_not_allowed_here_stops_and_asks_every_time(brain_db,
     assert first["pending_state"] and second["pending_state"]
 
 
+@pytest.mark.parametrize("words", ["قدّميه عني على مستقل", "submit it for me", "ادفعي الفاتورة",
+                                   "send an email in my name"])
+def test_words_that_act_in_his_name_block_a_step_whatever_tool_it_names(words):
+    from app.brain import tools_skills
+    allowed = ["web_search", "page_fill"]
+    assert tools_skills.blocked([{"text": words, "tool": "page_fill"}, {"text": words}], allowed) == [0, 1]
+    assert tools_skills.blocked([{"text": "اقري المشروع", "tool": "web_search"}], allowed) == []
+
+
 def test_his_yes_on_a_blocked_step_opens_it_without_that_step_and_the_tool_still_refuses(brain_db, on):  # noqa: F811
     _saved(PROPOSAL)
     out = _run("skill_open", confirmed=True, name="عرض مستقل")
