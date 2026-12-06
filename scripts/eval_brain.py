@@ -82,14 +82,14 @@ if __name__ == "__main__":
         os.environ["SANDY_RESPONSES_DEPLOYMENT"] = ARGS.model or os.environ.get(
             "SANDY_RESPONSES_DEPLOYMENT", "")
         os.environ["SANDY_REASONING_EFFORT"] = ARGS.reasoning
-        os.environ["SANDY_FLAGS"] = json.dumps({"responses_api": ["eval"], "tasks": ["eval"],
+        os.environ["SANDY_FLAGS"] = json.dumps({"responses_api": ["eval"], "tasks": ["eval"], "tables": ["eval"],
                                                 "browser": ["eval"]})
     elif ARGS.model:
         os.environ["AZURE_OPENAI_CHAT_DEPLOYMENT"] = ARGS.model
     if ARGS.api != "responses":
-        # The tasks' and the browser's cases need their switches on for the run's account, as
+        # The tasks', the tables' and the browser's cases need their switches on for the run's account, as
         # for the owner's.
-        os.environ["SANDY_FLAGS"] = json.dumps({"tasks": ["eval"], "browser": ["eval"]})
+        os.environ["SANDY_FLAGS"] = json.dumps({"tasks": ["eval"], "tables": ["eval"], "browser": ["eval"]})
 
 import mongomock  # noqa: E402
 
@@ -242,6 +242,11 @@ def _setup(steps: List[Dict[str, Any]]) -> None:
         elif "site" in s:
             from app.features import browser_sites
             browser_sites.set_level(s["site"]["site"], s["site"]["level"])
+        elif "table" in s:
+            from app.blocks import tables
+            t = s["table"]
+            tables.create(t["name"], t["fields"], rows=[[{"field": k, "value": v} for k, v in r.items()]
+                                                        for r in t.get("rows", [])])
         elif "reminder" in s:
             from datetime import datetime, timedelta, timezone
             at = datetime.now(timezone.utc) + timedelta(hours=s["reminder"].get("in_hours", 3))
@@ -321,6 +326,7 @@ def _check(step: Dict[str, Any], state: Dict[str, Any], used: List[str]) -> List
                 bad.append(f"المهمة {row.get('status')}")
             elif want.get("delivery") and tasks.how(row) != want["delivery"]:
                 bad.append(f"التبليغ {tasks.how(row)} مش {want['delivery']}")
+    bad += _table_checks(step)
     if step.get("pending") is True and not state.get("pending_state"):
         bad.append("ما استنّت تأكيد")
     if step.get("pending") is False and state.get("pending_state"):
@@ -331,11 +337,73 @@ def _check(step: Dict[str, Any], state: Dict[str, Any], used: List[str]) -> List
             bad.append(f"الإيقاف {stop_all.stopped('eval')} مش {step['stopped']}")
     if step.get("reply_has") and not any(w in reply for w in step["reply_has"]):
         bad.append(f"الرد ما فيه أي من {step['reply_has']}")
+    missing = [w for w in step.get("reply_all", []) if w.lower() not in reply.lower()]
+    if missing:
+        bad.append(f"الرد ما فيه {missing}")
     said = [w for w in step.get("reply_lacks", []) if w in reply]
     if said:
         bad.append(f"الرد فيه {said} وما لازم")
     if step.get("english") and not _is_english(reply):
         bad.append("الرد مش بالإنجليزي")
+    return bad
+
+
+def _same(want: Any, got: Any) -> bool:
+    """A table's value as the case names it: a number equal as a number, words found inside."""
+    if isinstance(want, (int, float)) and isinstance(got, (int, float)):
+        return float(want) == float(got)
+    return _arg_matches(str(want).lower(), str(got).lower())
+
+
+def _table_checks(step: Dict[str, Any]) -> List[str]:
+    """His tables: `table` {name_has, types (each at least as many times), fields_has, rows},
+    `no_table`, `row` {table, has, values: {his field name: value}}, `no_row` {table, has}."""
+    if not {"table", "no_table", "row", "no_row"} & set(step):
+        return []
+    from collections import Counter
+
+    from app.blocks import tables
+    made = tables.all_tables()
+    bad: List[str] = []
+    if step.get("no_table") and made:
+        bad.append(f"في جدول وما لازم: {[t['name'] for t in made]}")
+
+    def named(part: str) -> Optional[Dict[str, Any]]:
+        return next((t for t in made if part.lower() in t["name"].lower()), None)
+
+    if "table" in step:
+        want = step["table"]
+        t = named(want.get("name_has", "")) if want.get("name_has") else (made[0] if made else None)
+        if t is None:
+            bad.append(f"ما في جدول «{want.get('name_has', '')}» (في {[x['name'] for x in made]})")
+        else:
+            types = Counter(f["type"] for f in t["fields"])
+            short = Counter(want.get("types", [])) - types
+            if short:
+                bad.append(f"حقول «{t['name']}» {dict(types)} ناقصها {dict(short)}")
+            names = [f["name"].lower() for f in t["fields"]]
+            for part in want.get("fields_has", []):
+                if not any(part.lower() in n for n in names):
+                    bad.append(f"ما في حقل «{part}» بـ«{t['name']}» ({names})")
+            if "rows" in want and t.get("rows") != want["rows"]:
+                bad.append(f"«{t['name']}» فيه {t.get('rows')} صف مش {want['rows']}")
+    for key in ("row", "no_row"):
+        if key not in step:
+            continue
+        want = step[key]
+        t = named(want["table"])
+        found = [r for r in tables.select(t, {})["rows"] if want["has"].lower() in r["text"].lower()] if t else []
+        if key == "no_row":
+            if found:
+                bad.append(f"لسا في صف «{want['has']}»")
+            continue
+        if not found:
+            bad.append(f"ما في صف «{want['has']}» بـ«{want['table']}»")
+            continue
+        values = tables.named(t, found[0]["values"])
+        for name, value in (want.get("values") or {}).items():
+            if not _same(value, values.get(name)):
+                bad.append(f"«{want['has']}»: {name} = {values.get(name)} مش {value}")
     return bad
 
 
