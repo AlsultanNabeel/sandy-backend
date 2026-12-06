@@ -155,6 +155,8 @@ PHRASES = {
     "cancelled": {"ar": "تمام، ما عملت إشي.", "en": "OK, I didn't do anything."},
     "confirm_question": {"ar": "متأكد إنك بدك {summary}؟ (اه/لأ)",
                          "en": "Are you sure you want to {summary}? (yes/no)"},
+    # Two held actions in one question («… وتحذف …», «… and delete …»).
+    "confirm_and": {"ar": " و", "en": " and "},
     "dropped": {"ar": "اعتبرتك ما بدك {summary}، فما عملت إشي.",
                 "en": "I took it you don't want to {summary}, so I didn't do it."},
     "choice_question": {"ar": "لقيت أكتر من وحدة:\n{rows}\nأي وحدة؟ (رقمها، أو «كلهم»)",
