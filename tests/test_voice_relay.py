@@ -412,3 +412,28 @@ def test_a_tool_that_raises_is_answered_as_failed(monkeypatch):
     _relay(gemini)
     assert [a.id for a in gemini.answers] == ["1"]
     assert "list_add" in gemini.answers[0].response["output"]
+
+
+def test_cancelling_the_call_is_not_swallowed_by_its_bridge(bridge, monkeypatch):
+    """The call cancelled while its bridge waited on a side to wind down carried on as if
+    nothing happened: a server stopping, or a caller's timeout, could not end it."""
+    class _SlowToLeave(_Gemini):
+        async def receive(self):
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                await asyncio.sleep(0.6)        # winding down when the call is cancelled
+            yield None
+
+    async def _open(client, config):
+        return _Manager(), _SlowToLeave([]), "fake-live", None
+    monkeypatch.setattr(sess, "_open_live_session", _open)
+    monkeypatch.setattr(sess, "_CALL_IDLE_S", 30.0)
+
+    async def main():
+        task = asyncio.ensure_future(sess._live_session(_Socket(reads=3), "test"))
+        await asyncio.sleep(0.5)                # the device is gone; the bridge winds down
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 3)
+    asyncio.run(main())
