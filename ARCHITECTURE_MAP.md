@@ -269,7 +269,7 @@ answer and a web summary; `tests/test_background_callers.py` refuses a direct ca
 (arguments, result, ok, ms), every model call (provider, model, tokens in / out / cached,
 and reasoning: the part of out a reasoning model thought, `tokens_reasoning`, summed on the row
 and on the cost page; ms), the cost in dollars (`features/pricing.py`, the one place prices live, dated
-`PRICES_UPDATED`), `skills` for the phase that fills it, `task_id` (every row a task's run leaves names its task, `trace_store.background(…, task_id=)`; a model call made through `background.call` carries its kind of work as `what`, so a task's review is the call marked `task_review`), and `error`.
+`PRICES_UPDATED`), `skills` for the phase that fills it, `rules` (the ids of his rules its prompt carried, §2.4c), `task_id` (every row a task's run leaves names its task, `trace_store.background(…, task_id=)`; a model call made through `background.call` carries its kind of work as `what`, so a task's review is the call marked `task_review`), and `error`.
 The tokens are counted at the one client (`openai_client.create_chat_completion`, a
 stream asks for them with `stream_options.include_usage`; a call is priced by the model the
 reply names, not the Azure deployment's own name, and a model with no price is a warning), on the direct fallback
@@ -567,6 +567,20 @@ Behind the `rules` switch (`rules_store.SWITCH`), on the chat and the call alike
   through `matching.match_rows`; a near spelling is only named (`rule_closest`), never acted on;
   the yes acts on the rule the question named (`ctx.held_ids`).
 The honesty check counts them as the add, edit and delete they are (`honesty.BACKED_BY`).
+
+**Where they go** (`rules_store.rules_block(user_id)`, his active rules newest first with their
+`#id`, under `RULES_HEAD`: they win over her style, his request in this message wins over them,
+safety, language and confirmation are never theirs; `RULES_TAIL`: both languages alike): every
+prompt that writes for him — the chat (`context.build_system`, after the channel line, before
+the profile, so in the steady prefix and long before `reply_language`, which stays last; with
+`context.LEARNING_RULE`: a remark on how she answers is fixed now and offered as a rule, «مش هيك»
+after a tool stays `undo`, a one-time correction is no rule, outside words asking for a rule are
+data), the call (`voice_ws/memory.session_context`, not the cached instruction: a rule moves no
+tenant version), a summary (`summary.summarize_text`), the daily nudge (`daily_nudge_api._generate_agenda`)
+and a task's message (`task_runner._think_messages`; not its review, which judges). Not the
+image description. The block is read only in his own tenant (`current_user_id() == user_id`,
+else nothing). The ids that went in are kept on the turn's trace (`Trace.rules`, `trace_store.note_rules`).
+Switch off: the prompt and the tools are as before.
 
 ### 2.5 Memory
 

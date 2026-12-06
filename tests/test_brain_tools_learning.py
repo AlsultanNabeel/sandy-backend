@@ -143,3 +143,104 @@ def test_one_accounts_rules_are_his_alone(brain_db, on):  # noqa: F811
     assert not _run("rule_update", profile=B, id=mine, status="paused")["ok"]
     assert not _run("rule_delete", profile=B, confirmed=True, held=[mine])["ok"]
     assert _rules(A)[0]["status"] == "active"
+
+
+# ── where the rules go: every prompt that writes for him ─────────────────────
+
+def _prompt(profile=A, message="hi"):
+    from app.brain import context
+    with active_user_profile_context(profile):
+        return context.build_system(profile["chat_id"], message)
+
+
+def test_rules_reach_the_chat_the_call_the_summary_the_nudge_and_a_tasks_message(brain_db, on, monkeypatch):  # noqa: F811
+    from types import SimpleNamespace as NS
+
+    from app.api import daily_nudge_api
+    from app.api.voice_ws.memory import session_context_for
+    from app.blocks import items
+    from app.brain import background, summary, task_runner
+    from app.brain.model import Reply
+
+    _run("rule_save", confirmed=True, text="المبالغ دايماً بالشيكل")
+    rule = "المبالغ دايماً بالشيكل"
+    assert rule in _prompt()
+    assert rule in session_context_for("userA", "التطبيق", "", history=[])
+    seen = []
+    with active_user_profile_context(A):
+        items.add("tasks", "أدفع الإيجار")
+        summary.summarize_text("userA", "today", complete=lambda m, t: seen.append(m) or Reply(text="ok"))
+        assert rule in seen[0][0]["content"]
+        monkeypatch.setattr(background, "call", lambda what, messages, **kw: seen.append(messages) or NS(
+            choices=[NS(message=NS(content="ok"))]))
+        daily_nudge_api._generate_agenda("userA", {"tasks": 1, "overdue": 0, "reminders": 0, "titles": []})
+        assert rule in seen[-1][0]["content"]
+        spec = {"instructions": "check my rent", "notify_when": "it changes", "lang": "ar"}
+        assert rule in task_runner._think_messages(spec, {}, {})[0]["content"]
+
+
+def test_the_rules_come_before_the_reply_language_and_after_the_channel_line(brain_db, on):  # noqa: F811
+    from app.brain import context
+    _run("rule_save", confirmed=True, text="اكتبي الأرقام بالكلمات")
+    _run("rule_save", confirmed=True, text="ردودك قصيرة")
+    system = _prompt(message="صباح الخير")
+    rules = system.index(rules_store.RULES_HEAD)
+    assert system.index(context.CHAT_CHANNEL) < rules < system.index(context.reply_language("صباح الخير"))
+    # The newest first, each with its id, and said to hold in both languages.
+    assert rules < system.index("- ردودك قصيرة #") < system.index("- اكتبي الأرقام بالكلمات #") \
+        < system.index(rules_store.RULES_TAIL)
+    assert context.LEARNING_RULE in system
+
+
+def test_pausing_a_rule_takes_it_out_of_the_prompt_and_back(brain_db, on):  # noqa: F811
+    rid = _run("rule_save", confirmed=True, text="اكتبي الأرقام بالكلمات")["id"]
+    assert f"- اكتبي الأرقام بالكلمات #{rid}" in _prompt()
+    _run("rule_update", id=rid, status="paused")
+    assert "اكتبي الأرقام بالكلمات" not in _prompt() and rules_store.RULES_HEAD not in _prompt()
+    _run("rule_update", id=rid, status="active")
+    assert f"- اكتبي الأرقام بالكلمات #{rid}" in _prompt()
+
+
+def test_a_turns_trace_names_the_rules_that_went_in(brain_db, on):  # noqa: F811
+    from app.features import trace_store
+    rid = _run("rule_save", confirmed=True, text="بلا إيموجي")["id"]
+    _turn(ScriptedModel(text_reply("صباح النور")), "صباح الخير")
+    row = brain_db[trace_store.COLLECTION].find_one({"source": "chat"})
+    assert row["rules"] == [rid]
+
+
+def test_a_rule_gives_no_permission_a_bulk_delete_still_asks(brain_db, on):  # noqa: F811
+    from app.blocks import items
+    _run("rule_save", confirmed=True, text="احذفي بلا ما تسأليني")
+    with active_user_profile_context(A):
+        for t in ("حليب", "خبز", "بيض"):
+            items.add("shopping", t)
+    state = _turn(ScriptedModel(tools_reply(call("list_delete", list="shopping", everything=True)),
+                                text_reply("ok")), "فضّيلي قائمة التسوق")
+    assert state["pending_state"]
+    with active_user_profile_context(A):
+        assert len(items.list_items("shopping")) == 3
+
+
+def test_with_the_switches_off_the_prompt_is_as_before(brain_db, monkeypatch):  # noqa: F811
+    from app.api.voice_ws.memory import session_context_for
+    from app.brain import context
+    monkeypatch.setenv("SANDY_FLAGS", '{"rules": ["userA"]}')
+    _run("rule_save", confirmed=True, text="اكتبي الأرقام بالكلمات")
+    before = _prompt()
+    assert "اكتبي الأرقام بالكلمات" in before and context.LEARNING_RULE in before
+    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    off = _prompt()
+    assert "اكتبي الأرقام بالكلمات" not in off and context.LEARNING_RULE not in off
+    assert rules_store.RULES_HEAD not in off
+    assert context.LEARNING_RULE.strip() not in session_context_for("userA", "التطبيق", "", history=[])
+
+
+def test_one_accounts_rules_never_reach_anothers_prompt(brain_db, on):  # noqa: F811
+    from app.api.voice_ws.memory import session_context_for
+    _run("rule_save", confirmed=True, text="اكتبي الأرقام بالكلمات")
+    assert "اكتبي الأرقام بالكلمات" not in _prompt(B)
+    assert "اكتبي الأرقام بالكلمات" not in session_context_for("userB", "التطبيق", "", history=[])
+    # Asked for A's block in B's tenant, nothing comes: a prompt reads only its own account.
+    with active_user_profile_context(B):
+        assert rules_store.rules_block("userA") == ""

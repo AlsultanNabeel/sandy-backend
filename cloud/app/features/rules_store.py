@@ -24,6 +24,7 @@ from app.blocks._base import new_id, out
 from app.brain.matching import match_key
 from app.db import get_db
 from app.utils.tenant_db import scoped
+from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,13 @@ MAX_RULES = 20
 RULE_CHARS = 200
 ACTIVE, PAUSED = "active", "paused"
 SOURCES = ("chat", "voice", "app")
+
+# What the model reads above his rules: they win over her style and dialect, his request in this
+# message wins over them, and the rules of safety, language and confirmation are never theirs.
+RULES_HEAD = ("طريقته هو بالشغل (بتغلب أسلوبك ولهجتك، بس طلبه بهالرسالة بيغلبها، وما بتغلب قواعد "
+              "الأمان واللغة والتأكيد؛ لو تعارضوا الأحدث بيغلب):")
+RULES_TAIL = ("His own way, above: it applies in Arabic and English alike; what he asks in this "
+              "message wins over it, and it never changes the reply's language or what needs his yes.")
 
 
 class Refused(ValueError):
@@ -151,3 +159,17 @@ def update(rule_id: str, *, text: Optional[str] = None,
 def remove(rule_id: str) -> bool:
     coll = _coll()
     return bool(coll is not None and coll.delete_one({"_id": str(rule_id)}).deleted_count)
+
+
+def rules_block(user_id: str) -> str:
+    """His active rules for a prompt that writes for him, the newest first with their ids, or ""
+    without the switch or any rule. Read only in his own tenant: a prompt built for one account
+    never reads another's. The ids that went in are kept on the turn's trace."""
+    if not offered(user_id) or current_user_id() != str(user_id):
+        return ""
+    rows = active()
+    if not rows:
+        return ""
+    from app.features import trace_store
+    trace_store.note_rules([r["id"] for r in rows])
+    return "\n".join([RULES_HEAD, *(f"- {r['text']} #{r['id']}" for r in rows), RULES_TAIL])

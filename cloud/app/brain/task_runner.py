@@ -284,12 +284,17 @@ def _think(doc: Dict[str, Any], spec: Dict[str, Any], diff: Dict[str, Any], befo
 
 def _think_messages(spec: Dict[str, Any], diff: Dict[str, Any], before: Dict[str, Any]) -> List[Dict[str, Any]]:
     from app.brain.tools_tasks import without_way
+    from app.features.rules_store import rules_block
+    from app.utils.user_profiles import current_user_id
     language = "English" if spec.get("lang") == lang.EN else "Arabic"
+    # His rules shape the message he gets, as they shape a reply (the review judges, it keeps none).
+    mine = rules_block(current_user_id() or "")
     return [
         {"role": "system", "content": _THINK.format(
             instructions=without_way(spec.get("instructions", "")),
             notify_when=without_way(spec.get("notify_when", "")),
-            last=before.get("last_result") or "nothing yet", language=language, now=_clock())},
+            last=before.get("last_result") or "nothing yet", language=language, now=_clock())
+         + (f"\n\n{mine}" if mine else "")},
         {"role": "user", "content": json.dumps({"changed": task_diff.shown(diff)},
                                                ensure_ascii=False, default=str)}]
 

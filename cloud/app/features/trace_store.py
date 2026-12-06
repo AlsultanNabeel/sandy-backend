@@ -107,6 +107,8 @@ class Trace:
         self.tools: List[Dict[str, Any]] = []
         # Calls to paid services that are not models (`pricing.FEES`): {what, usd}.
         self.fees: List[Dict[str, Any]] = []
+        # His rules that went into its prompt (`rules_store.rules_block`), by id.
+        self.rules: List[str] = []
         # The live model's turn being counted (`note_live_usage`); one voice turn of ours can
         # span two of its turns, each billed on its own.
         self._live: Optional[Dict[str, Any]] = None
@@ -165,7 +167,7 @@ class Trace:
             "tokens_reasoning": sum(c.get("tokens_reasoning", 0) for c in calls),
             "cost_usd": round(cost, 8),
             "ms_total": round((time.perf_counter() - self._t0) * 1000),
-            "skills": [], "task_id": self.task_id, "error": error,
+            "skills": [], "rules": list(self.rules), "task_id": self.task_id, "error": error,
             "encrypted": ltm_crypto.encryption_ready(),
             "expire_at": self.at + timedelta(days=KEEP_DAYS),
         }
@@ -254,6 +256,14 @@ def note_tool(name: str, args: Any, result: Any, ms: float = 0) -> None:
     trace = _current.get()
     if trace is not None:
         trace.add_tool(name, args, result, ms)
+
+
+def note_rules(ids: List[str]) -> None:
+    """His rules that went into the current turn's prompt."""
+    trace = _current.get()
+    if trace is not None:
+        with trace._lock:
+            trace.rules = list(dict.fromkeys([*trace.rules, *(str(i) for i in ids)]))
 
 
 def note_fee(name: str, count: float = 1) -> None:
