@@ -160,3 +160,59 @@ def rule_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not R.remove(row["id"]):
         return refused("not removed", reply=lang.say("rule_missing"))
     return {"ok": True, "id": row["id"], "reply": lang.say("rule_deleted", rule=row["text"])}
+
+
+# ── a suggestion's yes (`features/suggestions_store.py`) ─────────────────────
+# Never offered to the model: only the held question of an offer, or the app's button, calls it.
+
+def _timed(row: Dict[str, Any]) -> Dict[str, Any]:
+    """The suggestion's ready call with its time set now: a task's first run, a repeat's start."""
+    from app.brain import when as W
+    from app.features import suggestions_store as S
+    tool, args = row["proposal"]["tool"], dict(row["proposal"]["args"])
+    at = S.next_time(row)
+    if tool == "task_create":
+        args["first_in_minutes"] = max(1, int((at - W.now_utc()).total_seconds() // 60))
+    else:
+        args.update(when=at.strftime("%Y-%m-%d %H:%M"), recurrence=row.get("cadence") or "daily")
+    return {"tool": tool, "args": args}
+
+
+def suggestion_accept(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """His yes to a suggestion: its ready call runs once, through `tools.execute` (traced, undone and
+    logged like any tool); a second yes does nothing new."""
+    from app.brain import tools
+    from app.features import suggestions_store as S
+    if not S.offered_to(ctx.user_id):
+        return refused("routines are not on for this account", reply=lang.say("suggestion_gone"))
+    row = S.get(str(args.get("id") or ""))
+    if row is None or row.get("status") in (S.DROPPED, S.EXPIRED):
+        return refused("no such suggestion", reply=lang.say("suggestion_gone"))
+    if row.get("status") == S.ACCEPTED:
+        return {"ok": True, "id": row["id"], "reply": lang.say("suggestion_done")}
+    call = _timed(row)
+    was, ctx.confirmed = ctx.confirmed, True
+    try:
+        made = tools.execute(call["tool"], call["args"], ctx)
+    finally:
+        ctx.confirmed = was
+    if not made.get("ok"):
+        return refused("its call did not work", reply=lang.say("suggestion_failed"))
+    S.accepted(row["id"], made.get("id"))
+    return {"ok": True, "id": row["id"], "made": {"kind": call["tool"], "id": made.get("id")},
+            "reply": made.get("reply") or lang.say("done")}
+
+
+def suggestion_refused(step: Dict[str, Any], message: str) -> None:
+    """His «no» to an offer: a refusal; «never» («ولا مرة», «أبداً», «never») drops it at once."""
+    from app.brain.matching import match_key
+    from app.features import suggestions_store as S
+    words = f" {match_key(message)} "
+    never = any(f" {w} " in words for w in ("ابدا", "ولا مره", "never", "ever again"))
+    S.refuse(str((step.get("args") or {}).get("id") or ""), never=never)
+
+
+def suggestion_let_go(step: Dict[str, Any]) -> None:
+    """An offer he did not answer: not a no (`suggestions_store.ignored`)."""
+    from app.features import suggestions_store as S
+    S.ignored(str((step.get("args") or {}).get("id") or ""))

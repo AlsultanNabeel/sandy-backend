@@ -35,9 +35,14 @@ def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
     # The task tools and the browser's are offered only behind their switches, and handled
     # like the rest.
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"]}')
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - {"page_read", "page_fill", "fill_status", "stop_everything", "resume_everything"}
-    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS)
+    rules = {"rule_save", "rule_list", "rule_update", "rule_delete"}
+    browser = {"page_read", "page_fill", "fill_status", "stop_everything", "resume_everything"}
+    # A suggestion's yes is never the model's to call: only an offer's question or the app's button.
+    never = {"suggestion_accept"}
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - rules - never
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "rules": ["u1"], "routines": ["u1"]}')
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - never
+    assert not never & {d["name"] for d in tools.declarations("u1")}
 
 
 def test_enums_come_from_the_kinds_table():
