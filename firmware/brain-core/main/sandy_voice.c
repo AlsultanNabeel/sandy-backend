@@ -682,6 +682,8 @@ static void on_ws_text(const char *msg, int len) {
                 if (mqtt_sandy_set_credentials(bu, bp))
                     ESP_LOGW(TAG, "got this board's own broker credential — trying it");
             }
+            // Copied where it is kept: no secret left on this task's stack (crash dumps).
+            mbedtls_platform_zeroize(bp, sizeof(bp));
         }
 #endif
         {
@@ -690,6 +692,7 @@ static void on_ws_text(const char *msg, int len) {
                 is_hex_key(dk) && strcmp(dk, s_dev_key) != 0) {
                 devkey_store(dk);
             }
+            mbedtls_platform_zeroize(dk, sizeof(dk));
         }
     } else if (!strcmp(type, "interrupted")) {
         // Server confirmed barge-in: drop stale audio.
