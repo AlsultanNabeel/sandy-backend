@@ -500,6 +500,8 @@ PHRASES = {
                        "en": "I couldn't save that rule just now. Shall I try again?"},
     "rule_missing": {"ar": "ما لقيت هالقاعدة. بدك أقرألك القواعد اللي عندي؟",
                      "en": "I couldn't find that rule. Want me to read you the ones I keep?"},
+    "rule_bad_status": {"ar": "القاعدة يا شغّالة يا موقّفة. اختار وحدة منهم.",
+                        "en": "A rule is either on or paused. Pick one of the two."},
     # Phase five: what she offers to do on her own (`features/routines.py`, `suggestions_store`).
     "routine_offer": {"ar": "لاحظت إنك {pattern} بتطلب «{said}». بدك {offer}؟",
                       "en": "I've noticed you ask «{said}» {pattern}. Want me to {offer}?"},
