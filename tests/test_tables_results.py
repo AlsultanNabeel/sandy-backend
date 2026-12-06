@@ -57,6 +57,8 @@ def test_twenty_cases_give_their_known_results(brain_db):  # noqa: F811
         # 9–14: every kind of search.
         assert _names(q(where=[{"field": "المبلغ", "op": "gt", "value": "200"}])) == ["رامي", "سارة"]
         assert _names(q(where=[{"field": "المبلغ", "op": "lte", "than_field": "الحد"}])) == ["رامي", "مَحمود"]
+        # Another field named as the value is that field, not a word to compare with.
+        assert _names(q(where=[{"field": "المبلغ", "op": "lte", "value": "الحد"}])) == ["رامي", "مَحمود"]
         assert _names(q(where=[{"field": "الموعد", "op": "between", "value": "today", "to": _day(2)}])) == [
             "سارة", "مَحمود"]
         assert _names(q(where=[{"field": "الاسم", "op": "contains", "value": "محمود"}])) == ["مَحمود"]

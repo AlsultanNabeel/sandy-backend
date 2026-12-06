@@ -30,6 +30,12 @@ def test_a_number_takes_arabic_digits_and_its_unit():
     assert clean_value(NUM, 7) == 7
     with pytest.raises(TableError):
         clean_value(NUM, "10 لتر")
+    # A field with no unit takes the number before his word for one («عشرة كيلو» said as «10 كيلو»).
+    bare = {**NUM, "unit": ""}
+    assert clean_value(bare, "10 كيلو") == 10 and clean_value(bare, "3 bags") == 3
+    for said in ("10 من 20", "كتير"):
+        with pytest.raises(TableError):
+            clean_value(bare, said)
 
 
 @pytest.mark.parametrize("language, said", [("ar", "«الكمية» لازم يكون رقم، ووصلني «كتير»"),
