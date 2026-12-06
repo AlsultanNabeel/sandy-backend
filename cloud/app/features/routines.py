@@ -68,7 +68,7 @@ def _check(deadline: float) -> None:
 
 def _key(*parts: Any) -> str:
     return hashlib.sha1(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str)
-                        .encode()).hexdigest()
+                        .encode(), usedforsecurity=False).hexdigest()
 
 
 def label_key(label: str) -> str:
@@ -270,6 +270,7 @@ def accounts_to_scan(mongo_db, now: Optional[datetime] = None) -> List[str]:
         return []
     now = now or datetime.now(timezone.utc)
     try:
+        # بلا سقف: one counter row per account, ids only; a cap would leave accounts unscanned.
         ids = {str(d["_id"]) for d in mongo_db[events.COUNTERS].find({}, {"_id": 1})}
         ids |= {str(u) for u in mongo_db[trace_store.COLLECTION].distinct(
             "user_id", {"at": {"$gte": now - timedelta(days=1)}}) if u}
