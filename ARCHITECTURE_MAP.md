@@ -297,6 +297,27 @@ kind needs no tool change. A field the kind does not have («time» on a task) i
 `in_minutes` 0) rings at the next minute (`when.is_now`); a time the tool cannot read goes back
 to the model saying what to pass, or to ask the user when (`_ASK_TIME`).
 
+**Skills** (phase two, `tools_skills.py`, six more tools for an account with the `skills` switch on,
+in the chat's `openai_tools` and the call's `declarations` alike through `tools._switched`; the steps'
+fields are typed, so Gemini keeps them). A skill is instructions only (§8, `skill_store`): it adds
+no tool, widens no list and lifts no question. `skill_list`; `skill_write` (always shows what she
+understood, name, description and the tools in people's words, `tool_said_<name>`, and waits for a
+yes; that one yes saves it and, unless he said «احفظيها مسودة» (`activate=false`), turns it on;
+a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version
+after a yes, a draft turned on after a yes, pause and resume at once); `skill_rollback` (a new
+version copied from the one before, or `to_version`, after a yes; one pruned away says the oldest
+kept); `skill_delete` (only on his own words, `_DELETE`, then a yes; «وقّفيها» is pause; on the call
+it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
+only named; at most `SKILLS_PER_TURN` three a turn; the words capped at six thousand characters)
+reads its steps against the tools offered here: a step whose tool is not offered or unknown, or
+whose words ask to pay, send in his name, publish or delete with no tool (`tools_tasks._asks_to_act`),
+is blocked, and the open answers `needs_confirmation` (`skill_blocked`) without the steps, every
+time it is opened; his yes opens it with those steps marked `skipped`, and the tools themselves
+still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
+`ctx.skills`. A turn where only `task_` or `skill_` tools wait answers with our question alone
+(`loop._only_tasks`). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
+`skill_update`, `skill_rollback`, delete: `skill_delete`), and «حفظت» is an add claim.
+
 | Tool | Does |
 |---|---|
 | `remember` | `entries.add(kind, text, data)`; `kind=mood` keeps a significant mood with the user's words sealed (`ltm_crypto`), once per turn |

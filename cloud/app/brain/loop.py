@@ -134,7 +134,8 @@ def _run_side_by_side(calls, ctx: TurnCtx) -> Dict[str, Dict[str, Any]]:
 
 
 def _only_tasks(held: Dict[str, Any]) -> bool:
-    return all(str(s.get("tool") or "").startswith("task_") for s in held.get("steps") or [])
+    """Only tasks or skills wait: their question, which shows what she understood, is the reply."""
+    return all(str(s.get("tool") or "").startswith(("task_", "skill_")) for s in held.get("steps") or [])
 
 
 def _hold(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
