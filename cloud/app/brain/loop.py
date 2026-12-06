@@ -510,12 +510,13 @@ def _with_suggestion(outcome: Dict[str, Any], ctx: TurnCtx, message: str,
                      history: List[Dict[str, Any]]) -> Dict[str, Any]:
     """At most one suggestion (`suggestions_store`) after the reply that opens a conversation in
     the chat, in the code's own words, when nothing else waits, nothing broke and it may be offered
-    now (the day's cap, quiet hours, Focus, «تنبيهات ساندي»). Never on the call."""
-    from app.features import suggestions_store
+    now (the day's cap, quiet hours, Focus, «تنبيهات ساندي»). Never on the call, nor on his weekly
+    summary's day, which carries them."""
+    from app.features import suggestions_store, weekly_summary
     if ctx.source != "chat" or any(outcome.get(k) for k in ("pending", "error", "stopped", "quiet")):
         return outcome
     if not suggestions_store.offered_to(ctx.user_id) or not _opens(message, history) \
-            or not suggestions_store.may_offer(ctx.user_id):
+            or not suggestions_store.may_offer(ctx.user_id) or weekly_summary.its_day():
         return outcome
     for row in suggestions_store.ready(1):
         pending = suggestions_store.offer(row, "chat")
