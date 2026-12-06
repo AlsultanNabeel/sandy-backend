@@ -162,3 +162,29 @@ def test_every_field_written_is_told_to_the_gate_first(fast, monkeypatch):
     fast.table = [{"field": "custname", "value": "Nabeel"}, {"field": "size", "value": "Large"}]
     _fill("en", "fill it: name Nabeel, size large")
     assert told[:2] == [("type", "Nabeel", 0), ("select", "Large", 1)]
+
+
+def test_his_yes_sends_on_the_gates_own_session_of_the_tab(fast, monkeypatch):
+    """The page is open on two sessions, the gate's and the tab's, and the browser tells only the
+    gate's of a request: his yes must click and arm there, or the send it makes is held as
+    another and nothing goes (6 Dec 2026, httpbin on Steel: «ما بعتت شي» on every yes)."""
+    connected = browser_cdp.connect
+
+    async def two_sessions(url):
+        client = await connected(url)
+        attached = iter(["gate-s", "tab-s"])
+        client.answers["Target.attachToTarget"] = lambda params, session: {"sessionId": next(attached, "tab-s")}
+        client.answers["Target.getTargetInfo"] = lambda params, session: {"targetInfo": {"targetId": "t1"}}
+        press = client.answers["Input.dispatchMouseEvent"]
+        # What a click makes is paused on the session that put Fetch on: the gate's.
+        client.answers["Input.dispatchMouseEvent"] = lambda params, session: press(params, "gate-s")
+        return client
+    monkeypatch.setattr(browser_cdp, "connect", two_sessions)
+    _level("submit")
+    fast.pages = [_page("httpbin.html")]
+    fast.table = [{"field": "custname", "value": "Nabeel"}]
+    asked = _fill("en", "fill the form: name Nabeel")
+    assert asked.get("needs_confirmation"), asked
+    done = _fill("en", "fill the form: name Nabeel", confirmed_job=asked["ids"][0])
+    assert done["ok"] and "✅" in done["reply"], done
+    assert _job(asked["ids"][0])["status"] == browser_job.DONE
