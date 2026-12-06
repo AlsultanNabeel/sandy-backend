@@ -132,7 +132,7 @@ def _voice_stream(ws) -> None:
     if not calls.slots.acquire(blocking=False):
         # Every call this worker may hold is taken: the thread goes back at once.
         logger.warning("[voice_ws] %s refused: this worker is at its call limit", remote)
-        _send_json(ws, {"type": "error", "msg": "server_busy"})
+        _refuse_busy(ws)
         return
     try:
         if not _authenticate(ws, remote):
@@ -145,12 +145,22 @@ def _voice_stream(ws) -> None:
         logger.info("[voice_ws] device disconnected from %s", remote)
 
 
+def _refuse_busy(ws) -> None:
+    """`server_busy`, after taking the hello off the socket: closed with it still unread, the
+    connection is reset and the caller never sees why."""
+    try:
+        ws.receive(timeout=1)
+    except Exception:  # noqa: BLE001 — gone already; the refusal is all that is left
+        logger.debug("[voice_ws] no hello before the busy refusal", exc_info=True)
+    _send_json(ws, {"type": "error", "msg": "server_busy"})
+
+
 def _voice_enroll(ws) -> None:
     """تسجيل بصمة المالك من نفس مايك الاختبار (يحلّ اختلاف القناة عن تيليجرام)."""
     remote = _client_addr(ws)
     logger.info("[voice_ws] enroll connected from %s", remote)
     if not calls.slots.acquire(blocking=False):
-        _send_json(ws, {"type": "error", "msg": "server_busy"})
+        _refuse_busy(ws)
         return
     try:
         if not _authenticate(ws, remote):
