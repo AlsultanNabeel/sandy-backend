@@ -1,9 +1,10 @@
 """Tells the user's phones their reminders or tasks changed, so a reminder made or moved
 anywhere but the phone (the robot, the app's call, Sandy in chat, an undo) is scheduled there,
-and a task changed anywhere, or a result it found, shows at once on the Tasks screen.
+and a task changed anywhere, or a result it found, shows at once on the Tasks screen, as a
+skill changed anywhere does on the Skills screen.
 
 A silent background push (`apns.send_background`, `{"sync": "schedules"}` or
-`{"sync": "tasks"}`); the phone reloads what it names. Changes of one kind within DEBOUNCE_S
+`{"sync": "tasks"}`, `{"sync": "skills"}`); the phone reloads what it names. Changes of one kind within DEBOUNCE_S
 of each other go as one push. Idle with no push keys, like every push.
 """
 
@@ -18,7 +19,7 @@ from app.utils.thread_pool import submit_background
 logger = logging.getLogger(__name__)
 
 # What the phone is told for each kind it shows: the reminders it rings, the Tasks screen.
-SYNC_BY_KIND = {"reminder": "schedules", "task": "tasks"}
+SYNC_BY_KIND = {"reminder": "schedules", "task": "tasks", "skill": "skills"}
 DEBOUNCE_S = 2.0
 
 _waiting: set = set()
