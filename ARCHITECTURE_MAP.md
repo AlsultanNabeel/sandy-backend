@@ -317,6 +317,11 @@ still refuse. It records the skill on the trace (`note_skill`, via open), its `l
 `ctx.skills`. A turn where only `task_` or `skill_` tools wait answers with our question alone
 (`loop._only_tasks`). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
 `skill_update`, `skill_rollback`, delete: `skill_delete`), and «حفظت» is an add claim.
+What the model reads: `context.SKILLS_RULE` (open a matching skill first; «علّمي حالك» is
+`skill_write`, …) next to the tasks' and browser's rules, and `context.skills_block` (his active
+skills only, at most sixty, the most recently used first, name and short description for the
+first thirty, names alone after) first in `build_system`'s memory part, before the profile; on
+the call both go in `voice_ws/memory.session_context` (a skill changed moves no tenant version).
 
 | Tool | Does |
 |---|---|
