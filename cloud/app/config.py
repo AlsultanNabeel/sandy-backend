@@ -165,6 +165,18 @@ def validate_config() -> tuple[list[str], list[str]]:
     return fatal, warnings
 
 
+# ── His tables (blocks/tables.py): the limits, per account ──────────────────
+TABLES_MAX = 30                # tables (one deleted and waiting its seven days is not counted)
+TABLE_FIELDS_MAX = 25          # fields in a table
+TABLE_ROWS_MAX = 5000          # rows in a table: a search reads the whole table
+TABLE_ROWS_TOTAL_MAX = 20000   # rows in all his tables
+TABLE_ROWS_PER_CALL = 50       # rows added in one call
+TABLE_VALUE_CHARS = 500        # a text value
+TABLE_OPTIONS_MAX = 30         # the options of a choice field
+TABLE_NAME_CHARS = 60          # a table's or a field's name
+TABLE_ROWS_SHOWN = 30          # rows handed to the model; the rest are counted
+
+
 # ── Which build is running (served on /health), resolved once at import ─────
 def _resolve_release() -> str:
     """Build stamp, then Heroku/git env, then git, else "unknown" (never invented)."""

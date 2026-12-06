@@ -1047,6 +1047,34 @@ their context so on their clock);
 `/api/daily-nudge` builds the day's nudge from the blocks (open tasks, overdue,
 pending reminders) and the last STM turn ("was up late").
 
+**His tables, the fourth block** (`blocks/tables.py`, phase three, 6 Dec 2026, behind the
+`tables` switch): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
+tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`,
+`next_field`, `version`, `history` (the last `SCHEMA_HISTORY` 20 versions of name and fields),
+`rev`, `rows`, `lang`, `deleted_at`/`expire_at`) and `sandy_table_rows` (`table`, `values`
+`{field id: value}`, `text`/`text_key`: the key field's value, written by the store). Five types
+(text, number, date, choice, rating); every value goes through `clean_value` (Arabic digits,
+the field's unit, dates read by the code alone, `when.parse_day`, a choice by exact or contained
+match and a near one only named, stars), refusals are `TableError(code, slots)`, said through
+`lang` `table_<code>` and carrying a `kind` (bad_type, limit, not_found, exists, guess, busy).
+A field's id (`f1`…) never moves and is never given again: a rename touches no row, a dropped
+field's values stay on the rows. Every write is `_base.write`, and `tables.written` runs inside
+its transaction (`_base.write` calls it for these two collections): the table's `rev` one up,
+its `rows` counted, a soft-deleted table's rows marked to expire with it (and back with it on
+an undo), and a silent push `{"sync": "tables"}` (`schedule_sync`). `_base.undo` takes both
+collections. Events of a row carry `table` (`events.add`), and the table's own bookkeeping
+(`rev`, `rows`, keys, `history`, `updated_at`) is in `events._INNER`. Reads are one function,
+`select` (the table read whole, `TABLE_ROWS_MAX` at most, filtered, sorted, cut or summed in
+Python, the same on mongomock and Atlas), its spec checked by `clean_query` (fields as their
+ids): what the tool, the routes, a task's check and phase four's pages all ask. `restore` steps
+back from the newest change in the log (`events`, 90 days; the table's making is no version),
+through the one write, one step further each time (`restored` pointer), until something new
+changes. `references(table, field)` names the tasks whose check reads it; `export_csv` is UTF-8
+with a BOM. Limits in `config.py` (`TABLES_MAX` 30, `TABLE_FIELDS_MAX` 25, `TABLE_ROWS_MAX`
+5000, `TABLE_ROWS_TOTAL_MAX` 20000, `TABLE_ROWS_PER_CALL` 50…), checked before any write; a
+table waiting its seven days is not counted. Values are not sealed, like a list's (owner,
+6 Dec 2026).
+
 ### 2.13 `app/brain/`, file by file
 
 | Module | Holds |

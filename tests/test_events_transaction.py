@@ -95,3 +95,24 @@ def test_clearing_the_done_ones_is_one_transaction(real, monkeypatch):
         items.hide_done("shopping")
     assert real["sandy_items"].count_documents({"hidden_at": {"$ne": None}}) == 0
     assert [e["op"] for e in events.since(0)] == ["added"] * 3
+
+
+def test_each_write_bumps_the_tables_rev_in_the_same_transaction(real, monkeypatch):
+    """A table's rows and its rev (phase three): an event that fails on the second of two rows
+    leaves neither row, and the rev and count as they were."""
+    from app.blocks import tables
+    t = tables.create("المخزون", [{"name": "الصنف"}])
+    rev = tables.get(t["id"])["rev"]
+    real_add, written = events.add, []
+
+    def second_fails(*a, **k):
+        written.append(1)
+        if len(written) == 2:
+            raise RuntimeError("the event could not be written")
+        return real_add(*a, **k)
+    monkeypatch.setattr(events, "add", second_fails)
+    with pytest.raises(RuntimeError):
+        tables.add_rows(t, [[{"field": "الصنف", "value": "أ"}], [{"field": "الصنف", "value": "ب"}]])
+    assert real["sandy_table_rows"].count_documents({}) == 0
+    after = tables.get(t["id"])
+    assert after["rev"] == rev and after["rows"] == 0
