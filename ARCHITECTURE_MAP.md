@@ -319,7 +319,9 @@ to the model saying what to pass, or to ask the user when (`_ASK_TIME`).
 
 **His tables' tools** (`tools_tables.py`, phase three, for an account with the `tables` switch
 on, through `tools._switched`, in the chat and the call alike, with `context.TABLES_RULE` in the
-prompt and in the call's per-session context): `table_create`, `table_list`, `table_change`
+prompt and in the call's per-session context; in the chat every turn also lists his tables with
+their fields, `context.tables_block`, so a question about one reads it with `table_query`, not
+`recall`): `table_create`, `table_list`, `table_change`
 (rename, fields added, renamed, dropped, options, key field, or `drop_table`), `table_rows_add`,
 `table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`: the model never adds),
 `table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's,

@@ -254,3 +254,13 @@ def test_an_export_in_the_chat_comes_back_as_its_file(brain_db, on, monkeypatch)
     out = client.post("/api/agent", json={"message": "صدّري المخزون"}, headers=headers).get_json()
     assert [(f["kind"], f["name"], f["mime"]) for f in out["files"]] == [("file", "المخزون.csv", "text/csv")]
     assert client.get(f"/api/attachments/{out['files'][0]['id']}/file", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_she_knows_his_tables_and_their_fields_every_turn(brain_db, on, monkeypatch, language):  # noqa: F811
+    _stock(("رز", 3, 5))
+    with active_user_profile_context(A), lang.using(language):
+        said = context.build_system("userA", "شو قرب يخلص؟")
+        assert "«المخزون»" in said and "الحد الأدنى" in said and context.tables_block() in said
+        monkeypatch.setenv("SANDY_FLAGS", "{}")
+        assert "«المخزون»" not in context.build_system("userA", "شو قرب يخلص؟")
