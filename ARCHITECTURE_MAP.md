@@ -1203,7 +1203,8 @@ asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout 
 the model «unknown, don't claim it»), and calls Gemini cancels are never answered. A
 board's `barge_in` sends `interrupted` and drops the rest of her reply at once. Her
 audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
-A GoAway finishes the turn first. A drop with a resume handle reconnects (3 tries,
+A GoAway finishes the turn first, and never while a tool round is out (up to its
+tool timeout), so the resumed session gets its answer. A drop with a resume handle reconnects (3 tries,
 backoff, a reconnect dial that fails counting as one); a board back within 60 s takes up its session (a per-process cache, so a
 reconnect landing on the other worker starts fresh). One call per account across both
 workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
