@@ -30,8 +30,10 @@ to another is treated as the most serious class, ahead of availability.
   hello is accepted once (kept in Mongo for its window, so every worker sees it).
   With no key configured a board is refused (`auth_not_configured`); there is no
   open mode. A paired board still on the shared factory key is let in only inside
-  its enrolment window, otherwise it gets `rekey_needed` and its owner re-keys it
-  from the app (`POST /api/devices/<node_id>/rekey`). Messages are capped at 64 KB.
+  its enrolment window, otherwise it gets `rekey_needed`. Its owner re-opens the
+  window by typing the board's pairing code again in the app (a board with no
+  confirmed key), or through `POST /api/devices/<node_id>/rekey`, which also drops a
+  confirmed key; the app has no button for that route yet. Messages are capped at 64 KB.
 - **Firmware updates** — releases are ECDSA P-256 signed. The server checks the
   signature on publish, the board checks it on download, and the dev build's LAN
   `/update` takes only signed images. The plain `idf.py build` is the sale build.

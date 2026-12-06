@@ -1193,9 +1193,12 @@ gets `auth_not_configured`; there is no open mode and no plain-text secret any m
 Each signed hello is let in once (`sandy_voice_hellos`, a TTL index, so both workers see
 it): the same hello again is `replay`. A paired board still on the shared factory key is
 let in only inside its enrolment window (`device_keys.enrolment_open`); otherwise it
-gets `rekey_needed`, before any broker login or key is sent, and its owner re-keys it
-(`POST /api/devices/<node_id>/rekey` → `device_keys.reopen_enrolment`, which revokes the
-old key and opens a fresh window; the board must say hello inside it). Socket messages
+gets `rekey_needed`, before any broker login or key is sent. Its owner re-opens the window
+by typing the board's pairing code again in the app (`pair_node`'s «already ours» branch →
+`open_enrolment`, a board with no confirmed key only), or through
+`POST /api/devices/<node_id>/rekey` → `device_keys.reopen_enrolment`, which also revokes a
+confirmed key; no app screen calls that route yet. Either way the board must say hello
+inside the window. Socket messages
 are capped at 64 KB, and the device buffer holds 8 s of audio by bytes. The log names
 the caller from the last `X-Forwarded-For` entry.
 
@@ -2150,8 +2153,8 @@ nobody re-reads becomes a way of believing things that stopped being true.
    gets its key (the real board is then refused — visible, not silent).
    Since 6 Dec 2026 the shared key no longer works for a paired board outside
    its window: it gets `rekey_needed` (no broker login, no key), the robot shows
-   `RE-SECURE IN APP` and backs off 60 s, and the owner re-keys it from the app
-   (`POST /api/devices/<node_id>/rekey`). Closing the window race fully still means
+   `RE-SECURE IN APP` and backs off 60 s, and the owner types its pairing code again in
+   the app (or calls `POST /api/devices/<node_id>/rekey`, which no app screen calls yet). Closing the window race fully still means
    writing each board's key at flash time.
 0b. **Firmware updates.** Since 19 Sep 2026 the brain pulls signed releases
    (`sandy_ota.c`, `features/firmware_store`, `api/firmware_api`): a manifest
