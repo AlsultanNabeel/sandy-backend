@@ -143,7 +143,8 @@ static const status_face_t TABLE[SANDY_ST_COUNT] = {
         "خلصت دقايق الحكي لليوم. بترجع بكرا، أو رقّي اشتراكك.",
         5, "no_minutes",
     },
-    // The server answered, so the internet is fine: it is the server's side that failed.
+    // The server answered, so the internet is fine: it is the server's side that failed or
+    // is full (its fault, the speech model, its quota or load, a model that timed out).
     [SANDY_ST_SERVER_BUSY] = {
         MOOD_WORRIED, LED_STATE_OFF, "SERVER BUSY",
         "الخادم مش قادر يفتح مكالمة هلّق. جرّب كمان شوي.",
