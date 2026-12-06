@@ -1204,7 +1204,7 @@ the model «unknown, don't claim it»), and calls Gemini cancels are never answe
 board's `barge_in` sends `interrupted` and drops the rest of her reply at once. Her
 audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
 A GoAway finishes the turn first. A drop with a resume handle reconnects (3 tries,
-backoff); a board back within 60 s takes up its session (a per-process cache, so a
+backoff, a reconnect dial that fails counting as one); a board back within 60 s takes up its session (a per-process cache, so a
 reconnect landing on the other worker starts fresh). One call per account across both
 workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
 again replaces its call (`call_replaced`), another device gets `call_busy`; a call whose

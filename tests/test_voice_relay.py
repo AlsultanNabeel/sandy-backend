@@ -319,7 +319,10 @@ def bridge(monkeypatch):
 
         async def _open(client, config):
             handles.append(config.session_resumption.handle)
-            return _Manager(), sessions.pop(0), "fake-live", None
+            nxt = sessions.pop(0)
+            if isinstance(nxt, BaseException):     # this dial fails
+                return None, None, "", nxt
+            return _Manager(), nxt, "fake-live", None
         monkeypatch.setattr(sess, "_open_live_session", _open)
         ws = ws or _Socket()
 
@@ -362,6 +365,20 @@ def test_resume_gives_up_after_its_retries(bridge):
     sessions = [_Gemini([_handle("h1"), _ApiError(1011, "x")]) for _ in range(5)]
     ws, handles, _ = bridge(sessions)
     assert len(handles) == 1 + sess._RESUME_RETRIES and ws.errors() == ["live_error"]
+
+
+def test_a_resume_dial_that_fails_is_retried_not_the_end_of_the_call(bridge):
+    ws, handles, _ = bridge([_Gemini([_handle("h1"), _ApiError(1011, "Internal error")]),
+                             ConnectionResetError("reset"), _blocks()])
+    assert handles == [None, "h1", "h1"]
+    assert ws.errors() == ["call_idle"], "one failed reconnect dial ended the call"
+
+
+def test_failed_resume_dials_count_against_the_retries(bridge):
+    sessions = [_Gemini([_handle("h1"), _ApiError(1011, "x")])] + [
+        ConnectionResetError("reset") for _ in range(5)]
+    ws, handles, _ = bridge(sessions)
+    assert len(handles) == 1 + sess._RESUME_RETRIES and ws.errors() == ["live_model_unavailable"]
 
 
 def test_a_board_back_within_its_grace_takes_up_the_session_it_left(bridge):
