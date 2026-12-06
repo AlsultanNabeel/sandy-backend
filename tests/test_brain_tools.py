@@ -32,11 +32,14 @@ def tenant_a(brain_db):  # noqa: F811
 def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
     specs = tools.openai_tools()
     assert len(specs) == 19
-    # The task tools and the browser's are offered only behind their switches, and handled
+    # The task tools, the skills notebook's and the browser's are offered only behind their switches, and handled
     # like the rest.
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"]}')
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - {"page_read", "page_fill", "fill_status", "stop_everything", "resume_everything"}
+    skills = {"skill_list", "skill_open", "skill_write", "skill_update", "skill_rollback", "skill_delete"}
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - {"page_read", "page_fill", "fill_status", "stop_everything", "resume_everything"} - skills
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS)
 
 
