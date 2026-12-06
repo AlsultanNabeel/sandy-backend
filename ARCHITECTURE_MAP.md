@@ -1750,6 +1750,18 @@ so folders are organisation only.
   back when the server refused) and delete after a yes; and the email the results go to, with
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
   `/api/notify/email`, through `ScheduledTasksStore`). A list's done half shows each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي اللي تمّ» clears it at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «Review» asks `/preview` for the question Sandy asks by talk and only «Save» on it sends the change with the check the preview brought; the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
+- `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
+  `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
+  (`TablesCards` in `LifeHeader`); `TableView` (rows with the naming field first, search, sort by
+  any field, a rating as stars, a choice as a badge, more pages as it scrolls), `TableRowSheet`
+  (an editor per type; a number read in either digits, a value the server refuses shown in his
+  language), `TableSchemaSheet` (make one; rename, add a field, remove one or the table, asked
+  first), the CSV through the share sheet, «النسخ السابقة» and a step back asked first.
+  `TablesStore` (`LoadableStore`) over `APIClient+Tables` (every id through `URLEscape`); row
+  writes go through the `Outbox` with the phone's own id, so a row added offline is sent when the
+  network comes back; it reloads after a chat turn (`sandyBlocksChanged`) and on the
+  `{"sync": "tables"}` push (`sandyTablesChanged`). Its store lives with the screen, so a
+  sign-out leaves nothing shared to clear. `SandyAppTests/TablesTests.swift`.
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.
 - `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
