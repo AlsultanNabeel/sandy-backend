@@ -201,11 +201,17 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "page_fill": BW.page_fill, "fill_status": BW.fill_status, "stop_everything": BW.stop_everything, "resume_everything": BW.resume_everything,
     "rule_save": L.rule_save, "rule_list": L.rule_list, "rule_update": L.rule_update,
     "rule_delete": L.rule_delete,
+    # Never offered to the model: only an offer's held question or the app's button runs it.
+    "suggestion_accept": L.suggestion_accept,
 }
 
 
 # What a held action keeps open, closed when its question is let go (`confirm.let_go`).
-LET_GO: Dict[str, Callable[[Dict[str, Any]], None]] = {"page_fill": BW.page_fill_let_go}
+LET_GO: Dict[str, Callable[[Dict[str, Any]], None]] = {"page_fill": BW.page_fill_let_go,
+                                                       "suggestion_accept": L.suggestion_let_go}
+# What a held action does with his «no» itself, apart from letting go (`confirm.refused`): an
+# offer counts it as a refusal, an unanswered one does not.
+REFUSED: Dict[str, Callable[[Dict[str, Any], str], None]] = {"suggestion_accept": L.suggestion_refused}
 
 
 def _free_form(schema: Dict[str, Any]) -> bool:

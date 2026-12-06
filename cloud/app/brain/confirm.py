@@ -76,6 +76,9 @@ def ask(pending: Dict[str, Any]) -> str:
     """The question ``pending`` asks (what waits behind it is asked later)."""
     if pending.get("action") == CHOOSE:
         return choice_question(pending["candidates"])
+    if pending.get("asked"):
+        # A question in its own words (a suggestion's offer), said as it is.
+        return str(pending["asked"])
     return question(pending["summary"])
 
 
@@ -225,6 +228,18 @@ def run_held(pending: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if any(r.get("broke") for r in results):
         out["broke"] = True
     return out
+
+
+def refused(held: Optional[Dict[str, Any]], message: str) -> None:
+    """His «no» to the held steps, for those that keep it (`tools.REFUSED`: an offer counts it)."""
+    for s in (held or {}).get("steps") or []:
+        keep = tools.REFUSED.get(s.get("tool", ""))
+        if keep is None:
+            continue
+        try:
+            keep(s, message)
+        except (RuntimeError, OSError, ValueError, KeyError):  # the answer stands whatever this does
+            logger.exception("[confirm] could not keep the no to %s", s.get("tool"))
 
 
 def let_go(held: Optional[Dict[str, Any]]) -> None:

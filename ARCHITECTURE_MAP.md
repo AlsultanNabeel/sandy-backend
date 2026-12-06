@@ -609,6 +609,27 @@ check, a repeating command or reminder of the same words) is passed over. Log li
 `(user_id, key)`): one row per routine; scanned again, its times are added; a dropped or accepted
 one is never made again, an expired one comes back as new only with new times.
 
+**Offering it** (`suggestions_store.ready/offer`, the one door; phase nine reads the same two).
+`may_offer`: the switch, «تنبيهات ساندي» (`notify_prefs.proactive`) on, outside his quiet hours,
+no Focus, and fewer than `SUGGESTIONS_A_DAY` (2) offered today on any channel. The cap is slot
+rows (`_id` `slot:<user>:<day>:<n>`, kind `slot`, in the same collection): the insert that
+succeeds holds one, so two workers never pass it. `ready`: new ones, and one refused once that
+repeated `REPEATS` times since and `OFFER_AGAIN_DAYS` (14) ago, most recently repeated first.
+`offer(row, channel)` takes a slot, marks it offered and returns a held question
+(`confirm.hold`, one step `suggestion_accept {id}`) carrying `asked`, the question in the code's
+own words (`lang` `routine_offer`/`routine_offer_add`), which `confirm.ask` says instead of the
+generic one. In the chat (`loop._with_suggestion`) at most one, after the reply that opens a
+conversation (a greeting, or the first message after `stm.SESSION_GAP`), only when that turn
+holds nothing, broke nothing and was not stopped; never on the call, never sent by push or voice
+on its own. **His answer**: yes runs `suggestion_accept` (never offered to the model): the ready
+call with its time set now (`tools_learning._timed`), through `tools.execute` with `confirmed`,
+once; a second yes does nothing. No → `tools.REFUSED` (`suggestion_refused`, called by
+`confirm.refused` before the let-go): a refusal; the second, or «never» («أبداً», «ولا مرة»,
+«never»), drops it for good. Not answered (another request, two unclear answers, or an hour) →
+`tools.LET_GO` (`suggestion_let_go` → `ignored`): no refusal, back to new; the third such lapse
+expires it. The app answers through `answer(id, yes|no|never)`. The chat turn's trace carries
+`suggestion: {id, did}` (offered, accepted, refused, dropped, expired).
+
 ### 2.5 Memory
 
 | Layer | Module | Store |

@@ -109,6 +109,8 @@ class Trace:
         self.fees: List[Dict[str, Any]] = []
         # His rules that went into its prompt (`rules_store.rules_block`), by id.
         self.rules: List[str] = []
+        # What became of a suggestion in it (`suggestions_store`): {id, did}.
+        self.suggestion: Optional[Dict[str, str]] = None
         # The live model's turn being counted (`note_live_usage`); one voice turn of ours can
         # span two of its turns, each billed on its own.
         self._live: Optional[Dict[str, Any]] = None
@@ -167,7 +169,7 @@ class Trace:
             "tokens_reasoning": sum(c.get("tokens_reasoning", 0) for c in calls),
             "cost_usd": round(cost, 8),
             "ms_total": round((time.perf_counter() - self._t0) * 1000),
-            "skills": [], "rules": list(self.rules), "task_id": self.task_id, "error": error,
+            "skills": [], "rules": list(self.rules), "suggestion": self.suggestion, "task_id": self.task_id, "error": error,
             "encrypted": ltm_crypto.encryption_ready(),
             "expire_at": self.at + timedelta(days=KEEP_DAYS),
         }
@@ -264,6 +266,13 @@ def note_rules(ids: List[str]) -> None:
     if trace is not None:
         with trace._lock:
             trace.rules = list(dict.fromkeys([*trace.rules, *(str(i) for i in ids)]))
+
+
+def note_suggestion(suggestion_id: str, did: str) -> None:
+    """What became of a suggestion in the current turn: offered, accepted, refused, dropped, expired."""
+    trace = _current.get()
+    if trace is not None:
+        trace.suggestion = {"id": str(suggestion_id), "did": str(did)}
 
 
 def note_fee(name: str, count: float = 1) -> None:
