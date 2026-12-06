@@ -40,15 +40,6 @@ def meter_or_error(role: str, user_id: str) -> Optional[str]:
     )
 
 
-def over_limit(role: str, user_id: str) -> Optional[str]:
-    """The error code if one more unit would be past the limit; nothing is recorded (the
-    caller charges with `meter_or_error` once the work succeeded)."""
-    from app.features import usage_store
-
-    daily, per_min = _limits(role, user_id)
-    return usage_store.over_limit(user_id, daily_limit=daily, per_min_limit=per_min)
-
-
 def refund(user_id: str) -> None:
     """Give back a unit `meter_or_error` took for a call that then billed nothing."""
     from app.features import usage_store
