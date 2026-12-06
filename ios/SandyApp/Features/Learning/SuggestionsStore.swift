@@ -13,6 +13,8 @@ enum SuggestionsAccess {
 final class SuggestionsStore: LoadableStore {
     @Published var suggestions: [Suggestion] = []
     @Published var today = SuggestionsToday(offered: 0, max: 2)
+    /// His weekly summary, by email and push, on the day and at the time he picks here.
+    @Published var weekly = WeeklySummary.off
     /// Sandy's own words about what his yes set up.
     @Published var done = ""
 
@@ -29,6 +31,7 @@ final class SuggestionsStore: LoadableStore {
             guard isCurrentLoad(gen) else { return }
             suggestions = page.suggestions
             today = page.today
+            weekly = page.weekly ?? .off
         } catch {
             if !error.isCancellation, isCurrentLoad(gen) { notify("learning.loadFailed") }
         }
@@ -52,6 +55,18 @@ final class SuggestionsStore: LoadableStore {
         clearNotice()
         do {
             if let status = try await api.refuseSuggestion(id: id, never: never) { set(status, id: id) }
+        } catch let error as APIError {
+            notice = error.message
+        } catch {
+            notify("learning.saveFailed")
+        }
+    }
+
+    /// What the server kept; a refusal keeps what he had and says its words.
+    func setWeekly(_ wanted: WeeklySummary, api: APIClient) async {
+        clearNotice()
+        do {
+            weekly = try await api.setWeeklySummary(wanted)
         } catch let error as APIError {
             notice = error.message
         } catch {
