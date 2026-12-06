@@ -1766,6 +1766,16 @@ so folders are organisation only.
   back when the server refused) and delete after a yes; and the email the results go to, with
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
   `/api/notify/email`, through `ScheduledTasksStore`). A list's done half shows each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي اللي تمّ» clears it at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «Review» asks `/preview` for the question Sandy asks by talk and only «Save» on it sends the change with the check the preview brought; the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
+- `Features/Learning/` — phase five's two screens in Profile (`APIClient+Learning`,
+  `L10n+Learning`): **Rules** for an account with `rules` on (`RulesAccess`, `state.showsRules`):
+  each rule with its date and an on/off toggle (shown at once, put back when refused), a tap
+  opens the sheet with its words, «+» the same sheet for a new one (the screen is his own yes),
+  a swipe removes it after a system question; a refusal (`full`, `too_long`) is the server's own
+  words (`RulesStore`). **Suggestions** for an account with `routines` on (`SuggestionsAccess`,
+  `state.showsSuggestions`, also `sandy://suggestions` → `DeepLink.suggestions` → the
+  `NotifRoute.suggestions` sheet): a card per open one (new, offered, refused once) with its
+  question and «اعمليها» / «لأ» / «ولا مرة», today's count under them, then «انعملت» and «ما بدّي»
+  to read only (`SuggestionsStore`; a yes shows Sandy's own reply).
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.
 - `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
