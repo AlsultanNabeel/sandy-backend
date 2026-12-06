@@ -409,6 +409,8 @@ def test_a_worker_at_its_call_limit_answers_server_busy(server, monkeypatch):
     monkeypatch.setattr(calls, "slots", threading.BoundedSemaphore(1))
     first = _call(server)
     second = _connect(server, _hello("8422"))
+    # The slot is taken after the handshake, so the refusal follows its auth_ok.
+    assert _next_json(second)["type"] == "auth_ok"
     assert _next_json(second) == {"type": "error", "msg": "server_busy"}
     _close(first)
     _close(second)

@@ -1,6 +1,5 @@
 """voice_ws session."""
 from __future__ import annotations
-from simple_websocket.errors import SimpleWebsocketError
 import logging
 
 import asyncio
@@ -130,47 +129,39 @@ def register_voice_ws(app) -> None:
 def _voice_stream(ws) -> None:
     remote = _client_addr(ws)
     logger.info("[voice_ws] device connected from %s", remote)
-    if not calls.slots.acquire(blocking=False):
-        # Every call this worker may hold is taken: the thread goes back at once.
-        logger.warning("[voice_ws] %s refused: this worker is at its call limit", remote)
-        _refuse_busy(ws)
-        return
     try:
-        if not _authenticate(ws, remote):
-            return
-        asyncio.run(_live_session(ws, remote))
+        if _authenticate(ws, remote):
+            _in_a_slot(ws, remote, lambda: asyncio.run(_live_session(ws, remote)))
     except Exception as exc:
         logger.warning("[voice_ws] session error (%s): %s", remote, exc)
     finally:
-        calls.slots.release()
         logger.info("[voice_ws] device disconnected from %s", remote)
 
 
-def _refuse_busy(ws) -> None:
-    """`server_busy`, after taking the hello off the socket: closed with it still unread, the
-    connection is reset and the caller never sees why."""
+def _in_a_slot(ws, remote: str, work) -> None:
+    """Run `work` in one of this worker's call slots, taken only after the handshake (a
+    socket still saying hello holds none), or refuse `server_busy` when all are taken."""
+    if not calls.slots.acquire(blocking=False):
+        # Every call this worker may hold is taken: the thread goes back at once.
+        logger.warning("[voice_ws] %s refused: this worker is at its call limit", remote)
+        _send_json(ws, {"type": "error", "msg": "server_busy"})
+        return
     try:
-        ws.receive(timeout=1)
-    except (SimpleWebsocketError, OSError):  # gone already; the refusal is all that is left
-        logger.debug("[voice_ws] no hello before the busy refusal", exc_info=True)
-    _send_json(ws, {"type": "error", "msg": "server_busy"})
+        work()
+    finally:
+        calls.slots.release()
 
 
 def _voice_enroll(ws) -> None:
     """تسجيل بصمة المالك من نفس مايك الاختبار (يحلّ اختلاف القناة عن تيليجرام)."""
     remote = _client_addr(ws)
     logger.info("[voice_ws] enroll connected from %s", remote)
-    if not calls.slots.acquire(blocking=False):
-        _refuse_busy(ws)
-        return
     try:
-        if not _authenticate(ws, remote):
-            return
-        _enroll_session(ws, remote)
+        if _authenticate(ws, remote):
+            _in_a_slot(ws, remote, lambda: _enroll_session(ws, remote))
     except Exception as exc:
         logger.warning("[voice_ws] enroll error (%s): %s", remote, exc)
     finally:
-        calls.slots.release()
         logger.info("[voice_ws] enroll disconnected from %s", remote)
 
 
