@@ -29,6 +29,16 @@ struct BrowserSite: Decodable, Identifiable, Hashable {
         case site, level, trusted
         case signedIn = "signed_in", sessionAt = "session_at"
     }
+
+    /// A server from before trusted hosts sends none: the list is empty, the site still reads.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        site = try c.decode(String.self, forKey: .site)
+        level = try c.decode(String.self, forKey: .level)
+        signedIn = try c.decode(Bool.self, forKey: .signedIn)
+        sessionAt = try c.decodeIfPresent(String.self, forKey: .sessionAt)
+        trusted = try c.decodeIfPresent([String].self, forKey: .trusted) ?? []
+    }
 }
 
 /// A fill still open: running, waiting for his yes, or his to finish.
