@@ -698,7 +698,8 @@ repeated `REPEATS` times since and `OFFER_AGAIN_DAYS` (14) ago, most recently re
 own words (`lang` `routine_offer`/`routine_offer_add`), which `confirm.ask` says instead of the
 generic one. In the chat (`loop._with_suggestion`) at most one, after the reply that opens a
 conversation (a greeting, or the first message after `stm.SESSION_GAP`), only when that turn
-holds nothing, broke nothing and was not stopped; never on the call, never sent by push or voice
+holds nothing, broke nothing and was not stopped, and not on his weekly summary's day, which carries
+them (`weekly_summary.its_day`, his clock); never on the call, never sent by push or voice
 on its own. **His answer**: yes runs `suggestion_accept` (never offered to the model): the ready
 call with its time set now (`tools_learning._timed`), through `tools.execute` with `confirmed`,
 once; a second yes does nothing. No → `tools.REFUSED` (`suggestion_refused`, called by

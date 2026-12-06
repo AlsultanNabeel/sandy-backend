@@ -12,7 +12,7 @@ no one) and what his tasks found, written by one background model call (`weekly_
 language, with his rules, from those rows only; and up to three suggestions
 (`suggestions_store.ready_unasked`), in the code's own words, each a link to the app's
 Suggestions screen, where they are answered. Never answered from the email. A week with nothing in
-it is not told, and no model is called.
+it is not told, and no model is called. On its day the chat offers no suggestion (`its_day`).
 """
 
 from __future__ import annotations
@@ -104,6 +104,13 @@ def set_to(weekday: Any, at: Any, now: Optional[datetime] = None) -> Dict[str, A
     else:
         schedules.add(KIND, "", fire_at, recurrence=RULE, doc_id=_id())
     return setting()
+
+
+def its_day(now: Optional[datetime] = None) -> bool:
+    """Today on his clock is his summary's day: the chat offers no suggestion, the summary has them."""
+    chosen = setting()
+    local = (now or datetime.now(timezone.utc)).astimezone(USER_TZ)
+    return chosen["on"] and chosen["weekday"] == weekday_of(local)
 
 
 def turn_off() -> Dict[str, Any]:
