@@ -512,4 +512,6 @@ extension Notification.Name {
     static let sandyBlocksChanged = Notification.Name("sandyBlocksChanged")
     /// A task changed away from the Tasks screen (the server's `{"sync": "tasks"}`).
     static let sandyTasksChanged = Notification.Name("sandyTasksChanged")
+    /// One of his tables changed away from this phone (the server's `{"sync": "tables"}`).
+    static let sandyTablesChanged = Notification.Name("sandyTablesChanged")
 }

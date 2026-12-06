@@ -194,6 +194,7 @@ final class AppState: ObservableObject {
     var showsDeveloper: Bool { DeveloperAccess.shows(on: serverFeatures.on, server: server) }
     var showsTasks: Bool { ScheduledTasksAccess.shows(on: serverFeatures.on) }
     var showsBrowser: Bool { BrowserAccess.shows(on: serverFeatures.on) }
+    var showsTables: Bool { TablesAccess.shows(on: serverFeatures.on) }
 
     enum SwitchOutcome { case done, unsent }
 
