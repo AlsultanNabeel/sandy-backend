@@ -35,12 +35,42 @@ def with_step(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
     """``held`` with one more action (the same call twice is held once); what waits behind
     it still does. ``ids`` are the rows the question names, which a yes acts on."""
     steps = list((held or {}).get("steps") or [])
-    if not any(s["tool"] == name and s["args"] == args for s in steps):
-        steps.append({"tool": name, "args": args, "summary": summary,
-                      **({"ids": ids} if ids else {})})
+    step = {"tool": name, "args": args, "summary": summary, **({"ids": ids} if ids else {})}
+    at = next((n for n, s in enumerate(steps) if _replaces(step, s)), None)
+    if at is not None:
+        # A new shape of the same table takes the waiting one's place: one question, the new one.
+        steps[at] = step
+    elif not any(s["tool"] == name and s["args"] == args for s in steps):
+        steps.append(step)
     out = hold(steps)
     if (held or {}).get("then"):
         out["then"] = held["then"]
+    return out
+
+
+# Held calls a later one of the same tool and table takes the place of: a table made, or changed,
+# is asked once, as he last put it («زيدي حقل السعر» while «أعمل جدول…؟» waits).
+_REPLACED = {"table_create": "name", "table_change": "table"}
+
+
+def _replaces(new: Dict[str, Any], old: Dict[str, Any]) -> bool:
+    key = _REPLACED.get(new["tool"])
+    return bool(key) and old.get("tool") == new["tool"] and bool(match_key(str(new["args"].get(key) or ""))) \
+        and match_key(str(old["args"].get(key) or "")) == match_key(str(new["args"].get(key) or "")) \
+        and old["args"] != new["args"]
+
+
+def merged(held: Optional[Dict[str, Any]], new: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """``held`` with a new turn's waiting calls put in, when one of them takes a held one's place
+    (a correction while the question waits); None when none does, and the two stay apart."""
+    if not held or not new or held.get("action") == CHOOSE or new.get("action") == CHOOSE:
+        return None
+    news = new.get("steps") or []
+    if not any(_replaces(n, o) for n in news for o in held.get("steps") or []):
+        return None
+    out: Optional[Dict[str, Any]] = {k: v for k, v in held.items() if k != "asked_again"}
+    for s in news:
+        out = with_step(out, s["tool"], s["args"], s["summary"], s.get("ids"))
     return out
 
 
@@ -218,7 +248,8 @@ def run_held(pending: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     ctx.confirmed = True
     results = []
     try:
-        for s in pending.get("steps") or []:
+        # What is made first, then what reads it: a table before the task that checks it.
+        for s in sorted(pending.get("steps") or [], key=lambda s: s.get("tool") != "table_create"):
             ctx.held_ids = s.get("ids")
             results.append(tools.execute(s["tool"], s.get("args") or {}, ctx))
     finally:

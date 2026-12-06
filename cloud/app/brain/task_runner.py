@@ -245,6 +245,9 @@ def _probe(spec: Dict[str, Any], ctx: TurnCtx) -> Any:
     result = tools.execute(tool, args, ctx)
     if result.get("broke"):
         raise RuntimeError(f"the check's tool {tool} broke")
+    if tool == "table_query" and not result.get("ok"):
+        # A table gone, a field dropped, the switch off: the check failed, it read nothing.
+        raise RuntimeError(f"the check could not read the table: {result.get('error')}")
     return result
 
 

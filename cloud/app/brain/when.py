@@ -223,6 +223,39 @@ def parse_when(text: str) -> Optional[datetime]:
     return _aware(datetime.fromisoformat(iso)).astimezone(timezone.utc)
 
 
+# A day said by itself, in his calendar: its offset from today.
+_DAYS = {"today": 0, "اليوم": 0, "النهارده": 0, "tomorrow": 1, "بكرا": 1, "بكره": 1, "غدا": 1,
+         "yesterday": -1, "امبارح": -1, "مبارح": -1, "امس": -1, "البارحه": -1}
+_IN_DAYS = re.compile(r"^(?:بعد|in)\s+(\d+|يومين|two)\s*(?:ايام|يوم|days?)?$")
+
+
+def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
+    """A day on his calendar from ISO or words («بكرا», «امبارح», «الجمعة الجاية», «بعد يومين»,
+    «next Friday»), past ones too, by the code alone: no model is called. None when unread."""
+    from app.brain.matching import match_key
+
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    today = (now or datetime.now(USER_TZ)).astimezone(USER_TZ).date()
+    if _is_iso(raw):
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return dt.astimezone(USER_TZ).date() if dt.tzinfo else dt.date()
+    key = match_key(raw)
+    days = {match_key(k): v for k, v in _DAYS.items()}
+    if key in days:
+        return today + timedelta(days=days[key])
+    found = _IN_DAYS.match(key)
+    if found:
+        n = 2 if found[1] in ("يومين", "two") else int(found[1])
+        return today + timedelta(days=n)
+    clock = _clock(raw)
+    if clock is not None:
+        return clock.astimezone(USER_TZ).date()
+    iso = parse_date_from_text(normalize_user_message(raw))
+    return datetime.fromisoformat(iso).date() if iso else None
+
+
 def parse_bound(text: str, *, end: bool = False) -> Optional[datetime]:
     """``since``/``until``: an ISO date or datetime; a bare date covers its whole day."""
     text = str(text or "").strip()

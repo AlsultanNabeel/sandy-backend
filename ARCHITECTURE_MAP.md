@@ -357,6 +357,31 @@ will not do (`task_skill_cannot`).
 | `image` | `vision.generate_image_with_azure` on the model's own prompt (FLUX, then Azure DALL-E); one a turn, a second is refused (so it never runs side by side) |
 | `undo` | «تراجعي»، «لا رجّعيه»، «غلطت رجّعيها» take back the last change (everything one reply, or one tool of a call, wrote), however much was said since; `match_text` one row by name («رجّعي الحليب»), `count` the last that many rows. A deleted row comes back as it was (same id, text, dates, reminder, place in its list), an edited or cancelled one gets its old values, an added one goes (and the reply says it was removed, «شلت «جبنة»», `undo_removed`, when all it took back were adds); devices are not undone. Read from `blocks.changes`, seven days back |
 
+**His tables' tools** (`tools_tables.py`, phase three, for an account with the `tables` switch
+on, through `tools._switched`, in the chat and the call alike, with `context.TABLES_RULE` in the
+prompt and in the call's per-session context; in the chat every turn also lists his tables with
+their fields, `context.tables_block`, so a question about one reads it with `table_query`, not
+`recall`): `table_create`, `table_list`, `table_change`
+(rename, fields added, renamed, dropped, options, key field, or `drop_table`), `table_rows_add`,
+`table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`: the model never adds),
+`table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's,
+thirty rows to the chat, all of them to a task's check: `ctx.whole`), `table_export` (CSV kept as an
+attachment, `source="export"`, handed to the reply as `files`; on the call, a line pointing to the
+app) and `table_restore`. Rows and conditions are named lists (`[{field, value}]`, `[{field, op,
+value?, to?, than_field?}]`), never a free-form object. What waits for a yes, in the code: a table
+made, a change of its fields or its deletion (naming the tasks that read a dropped field,
+`tables.references`), a step back, every delete of rows, an update of more than `BULK_ROWS`. The
+same call twice in a turn runs once (`ctx.artifacts["table_calls"]`). A refusal is
+`{error: code, refused: kind, reply}` in his language. `confirm.with_step` lets a later
+`table_create` of the same name, or `table_change` of the same table, take a waiting one's place,
+and `confirm.merged` does it across turns (`loop._settle`: «زيدي حقل السعر» while «أعمل جدول…؟»
+waits asks one question, the new one); `confirm.run_held` runs a held `table_create` before the
+rest of its steps; `loop._only_creations` (task and table steps) makes our question the reply.
+`honesty.BACKED_BY` counts the table tools, `table_rows_update` notes what it corrected
+(`takeback`) and `table_rows_delete` will not delete it, `table_query` runs side by side, and on the
+robot's call `table_rows_delete`, `table_change`, `table_restore` and an update by `where` wait for
+the owner's voice (`speaker._is_sensitive_call`).
+
 ### 2.4b The browser — `page_read` (phase seven, session one)
 
 Behind the `browser` switch: the tool, and `context.BROWSER_RULE` in the chat's prompt and the
@@ -398,6 +423,18 @@ or more) is compared by its items, else by its words, both without the time that
 («منذ دقيقتين», «2 hours ago», `web_page.for_compare`), and a result from a page that gives orders
 carries the warning line, and every page read or fill names its source at the end of the reply
 (`sources_line`, by the code, unless the reply already names it; a watched page's result too).
+A task may check one of his tables (since 6 Dec 2026, `tasks.READ_TOOLS` and `PRIVATE_READS` have
+`table_query`; only with the `tables` switch on, `tools_tasks._check_allowed`, and a run with it off
+fails its check). Before it is saved `tools_tables.task_check` keeps the check by ids: the table id,
+each condition by field id with his raw value (a relative date read again each run), and by default
+the key field as the one column, so a rename breaks nothing and a number moving inside the condition
+is no news; the result lists the rows under the condition by id (`task_diff` compares rows by id), so
+«tell me when something runs low» tells once when a row enters and once when it leaves. A table held
+for his yes in the same question lets its alert through (in a step, `loop` runs `table_create` before
+the other calls whatever their order, so the alert finds it held; on his yes the table runs first, `confirm.run_held`; if
+it fails the alert is not saved). A check whose table or field is gone fails (`task_runner._probe`)
+and stops after three. A list task never hears a table event (`tools_blocks.in_scope`).
+`tests/test_tables_tasks.py`.
 
 **Session two (2 Nov 2026).** *Sites* (`features/browser_sites.py`, `sandy_browser_sites`, scoped):
 per site his `level`, `read` by default, `fill` (never sends) or `submit` (sends on his yes), his alone to set
@@ -962,6 +999,16 @@ Who calls what:
   (each with its question's words, `seen` count, and `today: {offered, max}`), `POST /<id>/accept`
   (the chat's own `suggestion_accept`; takes nothing from the day's cap) and `/<id>/refuse`
   (`{never?}` → `{status}`); another user's row is 404, every message his language's,
+  his tables (`api/tables_api.py`, since 6 Dec 2026, behind the `tables` switch, 404 without it:
+  `/api/tables` list and make (the app's own 32-hex id again gives back what it made),
+  `/<id>` get with its `rev` / `PATCH` its name and fields (the version before kept) / `DELETE`
+  (soft, seven days), `/<id>/rows` a page at a time (`where`/`sort` as JSON, `limit`, an offset
+  `cursor`, `next`) and add (its id again gives back the row), `/<id>/rows/<rid>` `PATCH`
+  `{set, add}` / `DELETE`, `/<id>/query` (`table_query` itself), `/<id>/export?format=csv`,
+  `/<id>/versions`, `/<id>/restore` `{steps}`; a refused value is 400 `{error: its code, message:
+  its `table_<code>` sentence}`, missing 404, busy 503, a name taken 409; a check sent from the
+  Tasks screen goes through `tools_tasks.kept_check`, so a table's is kept by its ids and
+  another user's table is `bad_check`; `tests/test_tables_api.py`, `tests/test_tables_isolation.py`),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
@@ -1193,6 +1240,34 @@ eight o'clock hour, once per user and local day by a Mongo lock, quiet hours rea
 their context so on their clock);
 `/api/daily-nudge` builds the day's nudge from the blocks (open tasks, overdue,
 pending reminders) and the last STM turn ("was up late").
+
+**His tables, the fourth block** (`blocks/tables.py`, phase three, 6 Dec 2026, behind the
+`tables` switch): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
+tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`,
+`next_field`, `version`, `history` (the last `SCHEMA_HISTORY` 20 versions of name and fields),
+`rev`, `rows`, `lang`, `deleted_at`/`expire_at`) and `sandy_table_rows` (`table`, `values`
+`{field id: value}`, `text`/`text_key`: the key field's value, written by the store). Five types
+(text, number, date, choice, rating); every value goes through `clean_value` (Arabic digits,
+the field's unit, dates read by the code alone, `when.parse_day`, a choice by exact or contained
+match and a near one only named, stars), refusals are `TableError(code, slots)`, said through
+`lang` `table_<code>` and carrying a `kind` (bad_type, limit, not_found, exists, guess, busy).
+A field's id (`f1`…) never moves and is never given again: a rename touches no row, a dropped
+field's values stay on the rows. Every write is `_base.write`, and `tables.written` runs inside
+its transaction (`_base.write` calls it for these two collections): the table's `rev` one up,
+its `rows` counted, a soft-deleted table's rows marked to expire with it (and back with it on
+an undo), and a silent push `{"sync": "tables"}` (`schedule_sync`). `_base.undo` takes both
+collections. Events of a row carry `table` (`events.add`), and the table's own bookkeeping
+(`rev`, `rows`, keys, `history`, `updated_at`) is in `events._INNER`. Reads are one function,
+`select` (the table read whole, `TABLE_ROWS_MAX` at most, filtered, sorted, cut or summed in
+Python, the same on mongomock and Atlas), its spec checked by `clean_query` (fields as their
+ids): what the tool, the routes, a task's check and phase four's pages all ask. `restore` steps
+back from the newest change in the log (`events`, 90 days; the table's making is no version),
+through the one write, one step further each time (`restored` pointer), until something new
+changes. `references(table, field)` names the tasks whose check reads it; `export_csv` is UTF-8
+with a BOM. Limits in `config.py` (`TABLES_MAX` 30, `TABLE_FIELDS_MAX` 25, `TABLE_ROWS_MAX`
+5000, `TABLE_ROWS_TOTAL_MAX` 20000, `TABLE_ROWS_PER_CALL` 50…), checked before any write; a
+table waiting its seven days is not counted. Values are not sealed, like a list's (owner,
+6 Dec 2026).
 
 ### 2.13 `app/brain/`, file by file
 
@@ -1883,6 +1958,18 @@ so folders are organisation only.
   `NotifRoute.suggestions` sheet): a card per open one (new, offered, refused once) with its
   question and «اعمليها» / «لأ» / «ولا مرة», today's count under them, then «انعملت» and «ما بدّي»
   to read only (`SuggestionsStore`; a yes shows Sandy's own reply).
+- `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
+  `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
+  (`TablesCards` in `LifeHeader`); `TableView` (rows with the naming field first, search, sort by
+  any field, a rating as stars, a choice as a badge, more pages as it scrolls), `TableRowSheet`
+  (an editor per type; a number read in either digits, a value the server refuses shown in his
+  language), `TableSchemaSheet` (make one; rename, add a field, remove one or the table, asked
+  first), the CSV through the share sheet, «النسخ السابقة» and a step back asked first.
+  `TablesStore` (`LoadableStore`) over `APIClient+Tables` (every id through `URLEscape`); row
+  writes go through the `Outbox` with the phone's own id, so a row added offline is sent when the
+  network comes back; it reloads after a chat turn (`sandyBlocksChanged`) and on the
+  `{"sync": "tables"}` push (`sandyTablesChanged`). Its store lives with the screen, so a
+  sign-out leaves nothing shared to clear. `SandyAppTests/TablesTests.swift`.
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.
 - `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
@@ -1966,7 +2053,11 @@ so folders are organisation only.
   from the first boot, `attachments.ensure_expiry`), wait above the field with their progress, and go with the message as ids:
   the turn gives the model the photos as images and the documents as text, memory keeps
   «[صورة: name]». An image Sandy draws is saved the same way and comes back as `image` on
-  the reply; the history keeps `attachments` on each message.
+  the reply; the history keeps `attachments` on each message. A file she makes (a table's CSV,
+  `table_export`, since 6 Dec 2026, `source="export"`) comes back as `files` ([{id, kind, name,
+  mime, size}], from `ctx.artifacts["files"]` through `run_turn`); the app adds the picture and
+  the files to her line (`ChatReply.made`), and a document's chip opens the share sheet
+  (`AttachmentFileChip`: fetched, written to a temporary file, «الملف انتهت مدته» once it is gone).
   An attachment the server no longer has (404, past its thirty days) shows «الصورة انتهت مدتها»
   (`AttachmentImages.load` → `.expired`) instead of a loading placeholder.
   Loading (`DesignSystem/Loading.swift`): skeleton rows with a shine on first loads,

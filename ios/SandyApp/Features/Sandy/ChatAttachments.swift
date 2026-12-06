@@ -343,19 +343,73 @@ struct AttachmentPicture: View {
     }
 }
 
-/// A document in a bubble: its icon and name.
+/// A document in a bubble: its icon and name. A tap fetches it (his own, or one Sandy made,
+/// such as a table's CSV) and opens the share sheet to save or send it.
 struct AttachmentFileChip: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
     let attachment: ChatAttachment
+    @State private var file: SharedFile?
+    @State private var loading = false
+    @State private var notice: String?
 
     var body: some View {
-        Label(attachment.name, systemImage: "doc.text.fill")
+        Button {
+            Task { await open() }
+        } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Label(attachment.name, systemImage: "doc.text.fill").lineLimit(1)
+                if loading { ProgressView().controlSize(.small) }
+            }
             .font(Theme.Typography.callout)
             .foregroundColor(Theme.Colors.primaryText)
-            .lineLimit(1)
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.sm)
             .background(Capsule().fill(Theme.Colors.surface))
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+        .accessibilityHint(lang.s("chat.fileHint"))
+        .sheet(item: $file) { ShareSheet(items: [$0.url]) }
+        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button(lang.s("common.done"), role: .cancel) {}
+        }
     }
+
+    private func open() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let data = try await state.api.attachmentData(id: attachment.id)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(attachment.id, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let name = attachment.name.isEmpty ? "file" : attachment.name.replacingOccurrences(of: "/", with: "-")
+            let url = folder.appendingPathComponent(name)
+            try data.write(to: url, options: .atomic)
+            file = SharedFile(url: url)
+        } catch let error as APIError where error.code == "not_found" {
+            notice = lang.s("chat.fileExpired")
+        } catch {
+            notice = lang.s("chat.fileFailed")
+        }
+    }
+}
+
+/// A file written for the share sheet.
+struct SharedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The system share sheet for files already on the phone.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 /// Full screen: pinch to zoom, double-tap to fit, save to Photos, share.

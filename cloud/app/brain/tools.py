@@ -14,6 +14,7 @@ from app.brain import tools_blocks as B
 from app.brain import tools_browser as BW
 from app.brain import tools_skills as SK
 from app.brain import tools_learning as L
+from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
 from app.brain.ctx import IN_TOOL, TurnCtx, refused
@@ -206,6 +207,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "rule_delete": L.rule_delete,
     # Never offered to the model: only an offer's held question or the app's button runs it.
     "suggestion_accept": L.suggestion_accept,
+    **TB.HANDLERS,
 }
 
 
@@ -228,7 +230,7 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
     if "check_args" not in props:
         return d
     fields: Dict[str, Any] = {}
-    for spec in [*_schemas(), BW.SCHEMA]:
+    for spec in [*_schemas(), BW.SCHEMA, *TB.SCHEMAS]:
         if spec["name"] in T.READ_TOOLS:
             for k, v in spec["parameters"]["properties"].items():
                 if not _free_form(v):
@@ -238,10 +240,12 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _switched(user_id: str) -> List[Dict[str, Any]]:
-    """The tools of the switches on for this account: the browser's, the skills', the rules'."""
+    """The tools of the switches on for this account: the browser's, the skills', the rules', his
+    tables'."""
     return ([*BW.SCHEMAS] if user_id and BW.offered(user_id) else []) + (
         [*SK.SKILL_SCHEMAS] if user_id and SK.offered(user_id) else []) + (
-        [*L.SCHEMAS] if user_id and L.offered(user_id) else [])
+        [*L.SCHEMAS] if user_id and L.offered(user_id) else []) + (
+        [*TB.SCHEMAS] if user_id and TB.offered(user_id) else [])
 
 
 def declarations(user_id: str = "") -> List[Dict[str, Any]]:

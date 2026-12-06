@@ -127,7 +127,9 @@ def _change(row: Dict[str, Any], body: Dict[str, Any], uid: str, *, derive: bool
             if (not isinstance(check, dict) or check.get("tool") not in READ_TOOLS
                     or not isinstance(check.get("args", {}), dict)):
                 raise _Bad("bad_check")
-            out["probe"] = {"tool": check["tool"], "args": dict(check.get("args") or {})}
+            out["probe"] = tools_tasks.kept_check(check["tool"], dict(check.get("args") or {}), uid)
+            if out["probe"] is None:
+                raise _Bad("bad_check")
         elif derive:
             out["probe"] = tools_tasks.derive_check(words, uid)
             if out["probe"] is None:
