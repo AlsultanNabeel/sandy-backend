@@ -907,6 +907,13 @@ Who calls what:
   results going with it; `/api/notify/email` get / set / forget (`too_many` 429 past `mail.LINKS_A_DAY` links a day), and `/api/notify/email/confirm?t=`,
   the emailed link, the one of them opened signed out: `GET` a small page with a «Confirm» button that
   confirms nothing itself (a mail scanner opens links), its `POST` the one that confirms),
+  the Rules and Suggestions screens (`api/learning_api.py`, each behind its own switch, 404
+  without it, §2.4c/§2.4d): `/api/rules` get (`max` 20) / post (`{text}`, 201, the same words
+  200 with the one kept, 400 `empty`/`too_long`, 409 `full`; the screen is his own yes) /
+  `PATCH /<id>` (`text`, `status` active|paused) / `DELETE /<id>` 204, and `/api/suggestions`
+  (each with its question's words, `seen` count, and `today: {offered, max}`), `POST /<id>/accept`
+  (the chat's own `suggestion_accept`; takes nothing from the day's cap) and `/<id>/refuse`
+  (`{never?}` → `{status}`); another user's row is 404, every message his language's,
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
