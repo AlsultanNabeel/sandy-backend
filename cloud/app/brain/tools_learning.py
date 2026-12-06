@@ -70,7 +70,7 @@ def rule_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     found = R.same(text)
     if found:
         return {"ok": True, "id": found["id"], "reply": lang.say("rule_exists", rule=found["text"])}
-    replaces = str(args.get("replaces") or "").strip() or None
+    replaces = str(args.get("replaces") or "").strip().lstrip("#") or None
     old = R.get(replaces) if replaces else None
     if replaces and old is None:
         return refused("no rule of his has that id", reply=lang.say("rule_missing"))
