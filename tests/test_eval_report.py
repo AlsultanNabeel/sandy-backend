@@ -308,3 +308,9 @@ def test_a_tables_setup_and_its_checks(db):
                                "row": {"table": "المخزون", "has": "رز", "values": {"الكمية": 9}},
                                "no_row": {"table": "المخزون", "has": "سكر"}})
     assert len(bad) == 4
+
+
+def test_a_site_setup_sets_his_level(account):
+    from app.features import browser_sites
+    E._setup([{"site": {"site": "forms.example.com", "level": "submit"}}])
+    assert browser_sites.level("forms.example.com") == "submit"

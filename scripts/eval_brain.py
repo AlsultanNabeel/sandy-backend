@@ -245,7 +245,9 @@ def _setup(steps: List[Dict[str, Any]]) -> None:
             notify.deliver("eval-task", s["result"]["title"], s["result"]["body"], "ar")
         elif "site" in s:
             from app.features import browser_sites
-            browser_sites.set_level(s["site"]["site"], s["site"]["level"])
+            # His level, as his own signed-in session on the Sites screen sets it.
+            browser_sites.set_level(s["site"]["site"], s["site"]["level"],
+                                    hand=browser_sites.Hand({"role": "user", "user_id": USER["chat_id"]}))
         elif "skill" in s:
             from app.features import skill_store
             sid = skill_store.add(s["skill"], by_yes=True, activate=s["skill"].get("status", "active") == "active",
