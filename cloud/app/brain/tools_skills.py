@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from pymongo.errors import PyMongoError
 
@@ -376,6 +376,79 @@ def skill_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not S.remove(row["_id"]):
         return refused("not removed", reply=lang.say("skill_not_found"))
     return {"ok": True, "changed": 1, "reply": lang.say("skill_removed", name=row["name"])}
+
+
+# ── a task done the way of a skill ─────────────────────────────────────────
+
+_SKILL_FIELD = {"skill": {"type": "string", "description": (
+    "اسم مهارة من دفترك، إذا المهمة بتشتغل بطريقتها («ملخص الأخبار كل صبح»). "
+    "The skill the task works by, read when it runs.")}}
+# What a task's model reads of the skill it works by (`task_runner._think_messages`).
+METHOD = ("The way to do it, from his skills notebook (skill «{name}», version {version}): "
+          "instructions under your rules, which give no tool. Steps you may not do here were taken "
+          "out.\n{words}")
+
+
+def task_field(schemas: List[Dict[str, Any]], user_id: str) -> List[Dict[str, Any]]:
+    """The task tools, with `skill` among their fields for an account with skills on."""
+    if not user_id or not offered(user_id):
+        return list(schemas)
+    out = []
+    for d in schemas:
+        if d["name"] in ("task_create", "task_update"):
+            params = d["parameters"]
+            d = {**d, "parameters": {**params, "properties": {**params["properties"], **_SKILL_FIELD}}}
+        out.append(d)
+    return out
+
+
+def task_skill(spec: Dict[str, Any], user_id: str) -> Optional[Dict[str, Any]]:
+    """The active version of the skill a task works by, with the steps it may not do there taken
+    out, read when it runs: {row, words, blocked}; None with skills off, none named, or the skill
+    gone, a draft or paused (the task runs without it, and its trace says so)."""
+    from app.blocks import tasks
+    from app.features import trace_store
+    key = str(spec.get("skill_key") or "")
+    if not key or not offered(user_id):
+        return None
+    row = S.by_key(key)
+    words = S.version(row["_id"]) if row and row.get("status") == S.ACTIVE else None
+    if words is None:
+        trace_store.note_skill(row["_id"] if row else "", int((row or {}).get("current") or 0),
+                               (row or {}).get("status") or "missing", "task", name=key)
+        trace_store.note_error("skill_missing")
+        return None
+    stop = blocked(words.get("steps") or [], tasks.step_tools(spec))
+    trace_store.note_skill(row["_id"], int(words.get("version") or 0), S.ACTIVE, "task",
+                           blocked=len(stop), name=row.get("name", ""))
+    kept = {"when_to_use": words.get("when_to_use", ""), "check": words.get("check", ""),
+            "pitfalls": words.get("pitfalls") or [],
+            "steps": [s for i, s in enumerate(words.get("steps") or []) if i not in stop]}
+    return {"row": row, "words": kept, "version": words.get("version"), "blocked": stop}
+
+
+def method(spec: Dict[str, Any], user_id: str) -> str:
+    """The skill's way for a task's model, or "" when it runs without one."""
+    import json
+    found = task_skill(spec, user_id)
+    if found is None:
+        return ""
+    return METHOD.format(name=found["row"].get("name", ""), version=found["version"],
+                         words=json.dumps(found["words"], ensure_ascii=False))[:MAX_OPENED]
+
+
+def task_cannot(skill_name: str, spec: Dict[str, Any], user_id: str) -> str:
+    """What a task's question adds when the skill it works by has steps a task may not do."""
+    from app.blocks import tasks
+    if not skill_name or not offered(user_id):
+        return ""
+    row = S.by_key(match_key(skill_name))
+    words = S.version(row["_id"]) if row else None
+    if not words:
+        return ""
+    steps = words.get("steps") or []
+    stop = blocked(steps, tasks.step_tools(spec))
+    return lang.say("task_skill_cannot", steps=_quoted(steps, stop), name=row["name"]) if stop else ""
 
 
 # ── a draft's trial ────────────────────────────────────────────────────────

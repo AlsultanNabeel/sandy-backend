@@ -328,6 +328,14 @@ that conversation counts it (`before_turn`, at the start of `loop._run_turn`): a
 correction («مش هيك», «wrong», `skill_store.CORRECTION`) fails it and zeroes its successes, else a
 success; two on one version turn it on (`activated_by: auto`) only when `skills_auto` is set, and
 the reply says so in the code's words (`skill_auto_activated`, a turn notice).
+A task may work by a skill: with skills on, `task_create` and `task_update` carry `skill` (a name,
+`tools_skills.task_field`), kept as the payload's `skill_key` and read when it runs, not when saved,
+so «علّمي حالك… كل صبح» (skill_write and task_create in one question, one yes, in that order) works.
+`task_runner._think_messages` adds the skill's active version (`tools_skills.method`), its steps
+that `tasks.step_tools(spec)` does not allow taken out, and the trace notes it (via task, blocked);
+a draft, paused or deleted skill is left out, the task runs without it and its row says
+`skill_missing`. A skill never adds a tool to a task, and a task's question names the steps it
+will not do (`task_skill_cannot`).
 
 | Tool | Does |
 |---|---|

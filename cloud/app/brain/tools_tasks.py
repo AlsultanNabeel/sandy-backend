@@ -310,15 +310,22 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     except ValueError as exc:
         return refused(f"notify_how: {exc}; leave it out if he did not say how")
     changes = _changes(args)
+    skill = _skill(args, ctx.user_id)
     if not ctx.confirmed:
         acts = _asks_to_act(f"{instructions} {args.get('notify_when') or ''}")
+        from app.brain import tools_skills
         return needs_confirmation(lang.say("task_confirm_reads_only" if acts else "task_confirm",
                                            title=title, every=_every(every), how=_how(delivery),
-                                           what=lang.say(f"task_changes_{changes}")))
+                                           what=lang.say(f"task_changes_{changes}"))
+                                  + tools_skills.task_cannot(skill, {"tools": allowed, "probe": {"tool": check}},
+                                                             ctx.user_id))
     spec = {"instructions": instructions, "notify_when": without_way(str(args.get("notify_when") or "")),
             "probe": {"tool": check, "args": dict(args.get("check_args") or {})},
             "tools": list(dict.fromkeys([check, *allowed])), "lang": lang.current(),
             "urgent": bool(args.get("urgent")), "delivery": delivery, "changes": changes}
+    if skill:
+        # Read when it runs, not now: the skill and its yes may be in this same turn.
+        spec["skill_key"] = match_key(skill)
     # It runs once now (`task_runner.start`), so its next run is a whole interval away.
     first = _minutes(args.get("first_in_minutes"))
     tid = tasks.add(title, spec, every_minutes=every,
@@ -333,6 +340,13 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         reply = lang.say("task_started", title=title, every=_every(every),
                          state=task_diff.describe(found), how=_how(delivery))
     return {"ok": True, "id": tid, "reply": reply}
+
+
+def _skill(args: Dict[str, Any], user_id: str) -> str:
+    """The skill a task works by, by name, for an account with skills on; "" otherwise."""
+    from app.brain import tools_skills
+    named = str(args.get("skill") or "").strip()
+    return named if named and tools_skills.offered(user_id) else ""
 
 
 def _rows() -> List[Dict[str, Any]]:
@@ -374,7 +388,8 @@ def task_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if "row" not in found:
         return found
     row, said = found["row"], []
-    rewords = any(args.get(k) for k in ("instructions", "title", "check_tool"))
+    skill = _skill(args, ctx.user_id)
+    rewords = any(args.get(k) for k in ("instructions", "title", "check_tool")) or bool(skill)
     if rewords:
         # What it does changes: shown, and done only after his yes.
         check = str(args.get("check_tool") or "")
@@ -391,10 +406,13 @@ def task_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         except ValueError as exc:
             return refused(f"notify_how: {exc}")
         if not ctx.confirmed:
+            from app.brain import tools_skills
             return needs_confirmation(edit_summary(row, title=title, instructions=instructions,
-                                                   every=every, delivery=delivery))
+                                                   every=every, delivery=delivery)
+                                      + tools_skills.task_cannot(skill, payload, ctx.user_id))
         probe = {"tool": check, "args": dict(args.get("check_args") or {})} if check else None
-        tasks.edit(row["id"], title=title, instructions=instructions, probe=probe)
+        tasks.edit(row["id"], title=title, instructions=instructions, probe=probe,
+                   skill_key=match_key(skill) if skill else None)
         said.append(lang.say("task_edited", title=title, instructions=instructions))
     if args.get("pause"):
         tasks.pause(row["id"])
