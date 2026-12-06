@@ -91,7 +91,7 @@ staging `apns.is_configured()` is false whatever is set, and every Sentry event 
 `Procfile` runs one process:
 
 ```
-web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 8 --timeout 120
+web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 16 --timeout 120 --graceful-timeout 25
 ```
 
 Two workers × eight threads = sixteen concurrent requests. **There is no worker
@@ -119,9 +119,9 @@ package import in a test with no credentials. Do not add import-time side effect
 | Path | Role |
 |---|---|
 | `app/config.py` | The central env-var module. New code imports from here rather than calling `os.getenv` at a call site; older modules (`auth_handlers`, `ltm_crypto`, integrations/*, …) still read the environment directly. |
-| `app/bootstrap.py` | `init_runtime()` (Mongo on `app.db`, the stores' indexes, MQTT ingest), then `bootstrap()`: `validate_config` (fatal → `RuntimeError`: no database, no chat model, or in prod no valid `SANDY_LTM_KEY`, `ltm_crypto.encryption_ready`, since without it sensitive fields are written as plain text; dev and tests run without it), Google creds, Sentry, `ensure_indexes`, and — on the elected worker — the nudge scheduler and the blocks' indexes + the schedule runner. Idempotent. |
+| `app/bootstrap.py` | `init_runtime()` (Mongo on `app.db`, the stores' indexes, MQTT ingest), then `bootstrap()`: `validate_config` (fatal → `RuntimeError`: no database, no chat model, or in prod no valid `SANDY_LTM_KEY`, `ltm_crypto.encryption_ready`, since without it sensitive fields are written as plain text; dev and tests run without it; in prod also a `JWT_SECRET` empty or under 32 bytes), Sentry, `ensure_indexes`, and — on the elected worker — the nudge scheduler and the blocks' indexes + the schedule runner. Idempotent. |
 | `app/db.py` | The single Mongo handle. Every store reads through `get_db()`. |
-| `app/errors.py` | Typed error taxonomy. |
+| `app/errors.py` | Typed error taxonomy: `SandyError`, `ValidationError`, `ConfigError`. |
 | `app/brain/` | The agent: the loop, its tools, short-term memory, held confirmations, persona, the fast path (§2.3–§2.5). |
 | `app/blocks/` | The data layer — log / lists / schedules + the kinds table (§2.12). |
 | `app/api/` | HTTP routes and the `/voice` WebSocket (§2.9). |
@@ -457,7 +457,7 @@ without closing) is closed and billed on his account, never past `SESSION_MS`; a
 since at the interpreter's exit pools take no more work, and on 4 Nov 2026 the deploy's second SIGTERM failed there with «cannot schedule new futures after
 shutdown»; `CLOSE_S` 3 s each, `EXIT_S` 10 s for all, a session that did not close logged by its id), each fill failed «restart» and told in his chat while time is left (`_tell_as`, `fill_restart`, since 13 Nov 2026), and only then does what the
 signal did before. As a worker boots (`close_orphans`, from `bootstrap`, in the background) every session open at Steel on our account (`steel_client.live_sessions`)
-that no live process of ours holds is closed at once: one no row knows, past `ORPHAN_S` (60 s, a signed-in read's own before that), and one whose row's
+that carries this environment's mark (`metadata.sandy_env = config.ENV_MARK`, set at creation; since 6 Dec 2026, so a local boot never closes production's fills; an unmarked or foreign session is left to Steel's own timeout) and that no live process of ours holds is closed at once: one no row knows, past `ORPHAN_S` (60 s, a signed-in read's own before that), and one whose row's
 `holder` (`HOLDER`: dyno, its server's master by pid and start, pid; saved by `_run`) is this dyno's earlier server or a worker gone; another dyno's while it beats is left. His «no», a new request instead of an answer, or a second unclear one (taken in one write, as his
 yes is: when «اه» and «لأ» come at once only one of them is) closes the session at once (`confirm.let_go`, `tools.LET_GO`), in the chat and on the call. Every
 call to the browser has `browser_cdp.CALL_S` (20 s) at most, and every close of a connection `STOP_S` (5 s, `browser_cdp.closing`, since 4 Nov 2026: the
@@ -941,16 +941,19 @@ A breaker counts only outages (`circuit_breaker.counts_as_outage`: no connection
 a 5xx or a 429). A 4xx is the provider answering that one request was wrong (a content
 filter, a prompt too long) and counts as the service being up.
 
-**None of the breakers pass `timeout=`, and that is on purpose.** The class
-supports one and it looks like the missing half; it is not. `_invoke` enforces a
-deadline by submitting to a shared eight-worker pool and waiting on the future,
-so *queue* time counts against the call's own budget and the resulting timeout is
-scored as a failure. Switch it on across every client and load alone can open a
-breaker in front of a provider that is answering perfectly — and `future.cancel()`
-cannot stop a running job, so slow calls keep their slots exactly when the queue
-is longest. Per-request deadlines belong on the SDK call, where they cost no
-threads: `OPENAI_CHAT_TIMEOUT_S` and `embeddings.EMBED_TIMEOUT_S` are there for
-that reason.
+**The breaker has no `timeout=` option (removed 6 Dec 2026).** Deadlines belong on
+the SDK call, where they cost no threads: `OPENAI_CHAT_TIMEOUT_S`,
+`embeddings.EMBED_TIMEOUT_S`, and `model.complete(deadline=)` for a route's budget.
+Half-open lets one probe out at a time; every other caller is refused until it answers.
+Every model call (chat and `background.call`: titles, the STM summary, categories,
+vision, the time parser) goes through the same fallback chain (`model.answer`).
+
+**Heroku's router gives a request 30 s to send its first byte.** Plain JSON routes keep
+their work under `config.ROUTE_BUDGET_S` (25 s): `/api/image` and `/api/image/edit` share
+it between FLUX and its fallback and charge only an image that came back; `/api/summary`
+bounds its model chain; `/api/agent` without streaming answers 504 `still_processing`
+past it and finishes the turn into the retry ledger. Mongo gives up on an unreachable
+cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times.
 
 A missing key disables only its own feature — the app still boots.
 
@@ -1176,14 +1179,35 @@ that backoff is for the key refusals only.
 Control messages are assembled whole (`s_rx_text`, 2 KB PSRAM) across frames and events
 before they are read; a continuation (`0x0`) belongs to the frame type before it, so a split
 text message is never played as audio.
-A board that cannot reach a time server will sit there forever while the wake word
-keeps working — that failure looks exactly like a dead network.
+A board whose network blocks the time servers takes the time from the Date header of
+the server's own HTTPS answers instead (`clock_http_event`, since 6 Dec 2026).
 
-Three ways in, checked in this order: a legacy plain-text secret (dev/echo tests),
-a browser JWT (`{"type":"hello","token":…}`, any signed-in account; guests are
-refused), then the device HMAC. With no key configured at all it refuses unless
-`SANDY_WS_ALLOW_OPEN=1`, so a missing env var in production cannot leave the
-socket open.
+Two ways in: a browser/app JWT (`{"type":"hello","token":…}`, any signed-in account;
+guests are refused), then the device HMAC. With no `SANDY_WS_HMAC_KEY` a board's hello
+gets `auth_not_configured`; there is no open mode and no plain-text secret any more.
+Each signed hello is let in once (`sandy_voice_hellos`, a TTL index, so both workers see
+it): the same hello again is `replay`. A paired board still on the shared factory key is
+let in only inside its enrolment window (`device_keys.enrolment_open`); otherwise it
+gets `rekey_needed`, before any broker login or key is sent, and its owner re-keys it
+(`POST /api/devices/<node_id>/rekey` → `device_keys.reopen_enrolment`, which revokes the
+old key and opens a fresh window; the board must say hello inside it). Socket messages
+are capped at 64 KB, and the device buffer holds 8 s of audio by bytes. The log names
+the caller from the last `X-Forwarded-For` entry.
+
+Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each send at
+10 s; quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
+model listing runs off the audio loop. Tools run beside the relay, together when a turn
+asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout answers
+the model «unknown, don't claim it»), and calls Gemini cancels are never answered. A
+board's `barge_in` sends `interrupted` and drops the rest of her reply at once. Her
+audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
+A GoAway finishes the turn first. A drop with a resume handle reconnects (3 tries,
+backoff); a board back within 60 s takes up its session (a per-process cache, so a
+reconnect landing on the other worker starts fresh). One call per account across both
+workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
+again replaces its call (`call_replaced`), another device gets `call_busy`. Each worker
+takes `SANDY_VOICE_MAX_CALLS` (6) calls, then `server_busy`, so calls never take every
+thread (16 per worker).
 
 `_authenticate` clears the session identity and channel before it reads anything:
 the server thread is reused between connections and the identity is a context
@@ -1320,8 +1344,29 @@ can afford because nothing real-time waits on it. A backlog past half the buffer
 for more than 3 s raises `SANDY_ST_NET_SLOW` when RSSI is below −75 dBm, otherwise
 `SANDY_ST_LINK_STALL`. Anything queued past 32 KB (~1 s) is dropped oldest-first so
 she answers the present, and an uplink squelch sends only audio above a measured
-room floor. The buffer is reset on session close so the tail of
+room floor. The buffer is read empty under the socket lock on close and open (`tx_stream_drain`) so the tail of
 one call never opens the next.
+
+### 4.3b Server frames, barge-in and the end of a reply (6 Dec 2026)
+
+Control frames are read by `type` (`json_str_field`); `{"type":"error","msg":code}` goes
+through `on_server_error`. A code that ends a call hangs up at once (`s_server_ended`) and
+`end_cue` plays its tone and face after `session_end`; no code redials, the next wake
+word tries again. Statuses: `call_minutes_exceeded` → `NO_MINUTES`; `server_error`,
+`live_error`, `live_model_unavailable`, `server_busy`, `live_quota`, `live_timeout` →
+`SERVER_BUSY`; `call_busy` → `CALL_BUSY`; `rekey_needed` → `REKEY` («RE-SECURE IN APP»,
+a 10 min back-off like an auth refusal); `call_replaced` and `call_idle` end quietly.
+The heartbeat's faults can now carry `no_minutes`, `server_busy`, `call_busy`,
+`rekey_needed` (nothing in cloud or iOS reads fault names yet). After a barge-in her old
+reply stays muted until `interrupted` or `end_turn` (`SPK_SQUELCH_MAX_MS`, 5 s at most).
+While a reply is open (`s_turn_open`, first audio until `end_turn`/`interrupted`) a dry
+buffer is a network gap for up to `SPK_TURN_GAP_MAX_MS` (3 s), otherwise the reply ends
+after `SPK_DRY_END_MS` (300 ms). Speech held over her reply is dropped once she stops.
+The echo reference is cut 24→16 kHz through a 40-tap 7 kHz low-pass (its delay folded into
+`ref_measure`); mic DMA is 160 frames × 8, overruns counted (`mic_ovf` in the diag line).
+Shared timestamps are `_Atomic int64_t`; the banner is copied under the face mutex (32
+chars); `sys_evt` is a watched stack at 4096. On iOS `GeminiLiveManager.errorLine` gives
+each of these codes a sentence.
 
 ### 4.4 The frozen-face bug, for the record
 
@@ -1925,7 +1970,12 @@ cross-channel read from scanning every conversation on the server.
 
 ## 9. Tests and CI
 
-184 test files, pytest + mongomock, no hardware and no live credentials needed.
+218 test files, pytest + mongomock, no hardware and no live credentials needed.
+`tests/test_voice_ws_integration.py` is the one local integration set: it starts the real
+app on a local port and talks to `/voice` over a real WebSocket, with only Gemini faked
+(handshake, replay, oversized frames, relay order, barge-in, a hanging tool, a hanging
+dial, quota, disconnect cleanup, the call lease, the per-worker cap, repeated cycles).
+Everything else drives functions directly. Nothing in the suite reaches real Gemini or a board.
 `tests/test_device_system.py` carries the headline guarantee: the brain may only
 act on a **registered** device with a **validated** action, and refuses with the
 allowed list rather than guessing. `tests/test_routes_kept.py` pins every route a
@@ -2088,7 +2138,11 @@ nobody re-reads becomes a way of believing things that stopped being true.
    Un-pairing revokes it (`key_unknown`). What is left: inside
    the window, someone holding the shared key who connects as that board first
    gets its key (the real board is then refused — visible, not silent).
-   Closing it fully means writing each board's key at flash time.
+   Since 6 Dec 2026 the shared key no longer works for a paired board outside
+   its window: it gets `rekey_needed` (no broker login, no key), the robot shows
+   `RE-SECURE IN APP` and backs off 10 min, and the owner re-keys it from the app
+   (`POST /api/devices/<node_id>/rekey`). Closing the window race fully still means
+   writing each board's key at flash time.
 0b. **Firmware updates.** Since 19 Sep 2026 the brain pulls signed releases
    (`sandy_ota.c`, `features/firmware_store`, `api/firmware_api`): a manifest
    signed with the owner's ECDSA P-256 key (`scripts/firmware_keygen.py`;
@@ -2109,12 +2163,16 @@ nobody re-reads becomes a way of believing things that stopped being true.
    the download to the restart her face says `UPDATING - DO NOT UNPLUG` (status
    `UPDATING`, part `UPDATE`, above every fault). The MQTT `ota`
    command only triggers a check — it no longer takes a URL. Published images
-   are always the sale build (`idf.py -B build-retail -DSANDY_RETAIL=1`), which
-   compiles `ENABLE_REMOTE` (LAN upload + log on 3333) out; the publish script
+   are always the sale build, which since 6 Dec 2026 is also the plain `idf.py build`
+   (the dev build is opt-in, `idf.py -B build-dev -DSANDY_DEV=1`, and its LAN `/update`
+   takes only images carrying the release signature: `publish_firmware.py --flash-lan`).
+   The sale build compiles `ENABLE_REMOTE` (LAN upload + log on 3333) out; the publish script
    refuses an image that still contains it (`brain_image_refused`: the log task, the upload
    task or its page), one whose version string is not this source's (a stale build-retail
    would install and be offered again for ever), or one carrying a value from the real
-   `secrets.h`; `--check` runs the refusals without a key or an upload. Still open: secure boot and flash encryption are off.
+   `secrets.h`; `--check` runs the refusals without a key or an upload. The server also checks
+   the manifest signature against `fw_pubkey.pem` on publish, and a check skipped for a call
+   retries in five minutes. Still open: secure boot and flash encryption are off.
 1. **Sentry is wired but only as good as its DSN.** `integrations/error_tracking`
    starts at boot when `SENTRY_DSN` is set; `before_send` strips request
    bodies and query strings and, since 19 Sep 2026, log breadcrumbs down to their
@@ -2129,11 +2187,8 @@ nobody re-reads becomes a way of believing things that stopped being true.
    the unused `robot_expression` module. The board side (gestures, melodies,
    light effects) is intact; wiring it back means the brain's `list_update`
    (done) and the focus routes calling one small helper.
-3. **A POST is never retried, and the chat send is a POST.** `sendWithRetry`
-   guards on GET/HEAD because retrying a write could duplicate it, which is
-   right — but it means the one dropped packet that motivated the whole change
-   is still a red banner on the most-used call in the app. An idempotency key
-   on the send is what would close it.
+3. **A retried chat send: fixed.** The send carries `client_msg_id`, the server answers a
+   repeat from its ledger, and `ChatStore` resends under the same id.
 4. **A tool call costs two model calls in series** — the one that picks the tool
    and the one that writes the answer; plain conversation is one. The fast path
    answers a bare device command with none, and a turn of answer tools only
