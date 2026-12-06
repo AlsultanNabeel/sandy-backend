@@ -141,6 +141,10 @@ NOT_ERASED: Dict[str, str] = {
     "sandy_firmware": "firmware releases, the same for every board",
     "sandy_firmware_chunks": "firmware release bytes, the same for every board",
     "sandy_runtime": "process settings (the live voice model), no person in it",
+    "sandy_voice_hellos": "signed voice hellos seen, keyed by board, kept for their replay "
+                          "window then TTL; no person in it",
+    "sandy_voice_calls": "an account's live call lease, renewed by the call's heartbeat and "
+                         "gone by TTL within 30 s of the call ending",
 }
 
 
