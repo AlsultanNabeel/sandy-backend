@@ -151,10 +151,14 @@ static volatile int s_ear_l, s_ear_r;
 static _Atomic int64_t s_link_lost_ms;
 
 // Server refused this device (key or clock). Holds wake words off until the back-off
-// passes, instead of retrying every five seconds; the next call clears it.
+// passes, instead of retrying every five seconds; the next call clears it. A refused key
+// waits 10 min; `rekey_needed` only a minute, since the owner re-keying in the app opens a
+// 15 min window the next wake word must land in.
 static volatile bool    s_auth_refused;
 static _Atomic int64_t s_auth_refused_at;
+static volatile int32_t s_refused_backoff_ms;
 #define VOICE_AUTH_BACKOFF_MS  (10 * 60 * 1000)
+#define VOICE_REKEY_BACKOFF_MS (60 * 1000)
 
 // Preroll bytes the uplink must not trim as stale (the question said with the wake word).
 static volatile uint32_t s_tx_protected;
@@ -585,11 +589,12 @@ static void server_ended(sandy_part_t part, sandy_status_t st, sandy_melody_t me
     s_server_ended = true;
 }
 
-// Refused for a fault only the owner can fix: no new call until VOICE_AUTH_BACKOFF_MS passes,
-// and a wake word meanwhile shows this status again instead of reconnecting.
+// Refused for a fault only the owner can fix: no new call until `backoff_ms` passes, and a
+// wake word meanwhile shows this status again instead of reconnecting.
 static volatile sandy_part_t   s_refused_part = SANDY_PART_LINK;
 static volatile sandy_status_t s_refused_status = SANDY_ST_AUTH_FAILED;
-static void server_refused(sandy_part_t part, sandy_status_t st) {
+static void server_refused(sandy_part_t part, sandy_status_t st, int32_t backoff_ms) {
+    s_refused_backoff_ms = backoff_ms;
     s_refused_part = part;
     s_refused_status = st;
     status_set(part, st);
@@ -619,14 +624,14 @@ static void on_server_error(const char *code) {
     } else if (!strcmp(code, "auth_fail") || !strcmp(code, "auth_not_configured") ||
                !strcmp(code, "bad_handshake")) {
         // Config problem (the key): show it instead of reconnecting forever.
-        server_refused(SANDY_PART_LINK, SANDY_ST_AUTH_FAILED);
+        server_refused(SANDY_PART_LINK, SANDY_ST_AUTH_FAILED, VOICE_AUTH_BACKOFF_MS);
         ESP_LOGE(TAG, "server refused this device (%s) — check the key "
                       "(no new session for %d min)", code, VOICE_AUTH_BACKOFF_MS / 60000);
     } else if (!strcmp(code, "rekey_needed")) {
         // The server wants this board's key issued again: only the owner, from the app, can.
-        server_refused(SANDY_PART_IDENTITY, SANDY_ST_REKEY);
+        server_refused(SANDY_PART_IDENTITY, SANDY_ST_REKEY, VOICE_REKEY_BACKOFF_MS);
         ESP_LOGE(TAG, "server wants this robot re-secured from the app "
-                      "(no new session for %d min)", VOICE_AUTH_BACKOFF_MS / 60000);
+                      "(no new session for %d s)", VOICE_REKEY_BACKOFF_MS / 1000);
     } else if (!strcmp(code, "call_minutes_exceeded")) {
         server_ended(SANDY_PART_LINK, SANDY_ST_NO_MINUTES, MELODY_SAD, MOOD_DISAPPOINTED);
         ESP_LOGW(TAG, "the day's call minutes are spent");
@@ -2252,7 +2257,7 @@ static void voice_task(void *arg) {
             VOICE_LED(LED_STATE_IDLE);
         } else if (!s_session_active) {
             if (s_wake_req && s_auth_refused &&
-                now_ms() - s_auth_refused_at < VOICE_AUTH_BACKOFF_MS) {
+                now_ms() - s_auth_refused_at < s_refused_backoff_ms) {
                 s_wake_req = false;
                 ESP_LOGW(TAG, "wake ignored: the server refused this device %d s ago",
                          (int)((now_ms() - s_auth_refused_at) / 1000));

@@ -132,3 +132,17 @@ def test_a_picture_is_swapped_in_whole():
     assert "s_img_rx" in scr and "s_rx_bytes == IMG_BYTES" in scr
     assert "screen_show_qr(qr, msg)" in _src("sandy_provision.c")
     assert "CONFIG_LV_USE_QRCODE=y" in (FW / "sdkconfig.defaults").read_text()
+
+
+def test_a_robot_waiting_for_its_rekey_tries_again_inside_the_enrolment_window():
+    """The owner re-keys in the app and the server takes the shared key for 15 min: a robot
+    holding wake words off for 10 min after `rekey_needed` could miss most of that window."""
+    v = _src("sandy_voice.c")
+    m = re.search(r"#define VOICE_REKEY_BACKOFF_MS\s+\((\d+) \* 1000\)", v)
+    assert m and int(m.group(1)) <= 60
+    assert "#define VOICE_AUTH_BACKOFF_MS  (10 * 60 * 1000)" in v, "a refused key keeps its 10 min"
+    on_err = v[v.index("static void on_server_error("):v.index('"call_minutes_exceeded"')]
+    rekey = on_err[on_err.index('"rekey_needed"'):]
+    assert "server_refused(SANDY_PART_IDENTITY, SANDY_ST_REKEY, VOICE_REKEY_BACKOFF_MS)" in rekey
+    assert "SANDY_ST_AUTH_FAILED, VOICE_AUTH_BACKOFF_MS)" in on_err
+    assert "now_ms() - s_auth_refused_at < s_refused_backoff_ms" in v
