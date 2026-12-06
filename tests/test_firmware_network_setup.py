@@ -91,7 +91,7 @@ def test_a_switch_is_kept_only_once_sandys_server_answers_through_it():
 def test_the_broker_a_call_and_an_update_mark_the_server_as_reached():
     assert "reach_mark();" in _block(_src("sandy_mqtt.c"), "static void _status_task(")
     voice = _src("sandy_voice.c")
-    auth = voice[voice.index('if (text_has(msg, len, "auth_ok"))'):]
+    auth = voice[voice.index('if (!strcmp(type, "auth_ok"))'):]
     assert "reach_mark();" in auth[:auth.index("}")]
     assert "reach_mark();" in _block(_src("sandy_ota.c"), "static bool ota_server_answers(void) {")
 
