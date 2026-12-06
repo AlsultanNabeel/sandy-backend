@@ -146,7 +146,7 @@ python cloud/serve_api.py            # local dev server, port 8080
 Production runs under gunicorn:
 
 ```
-web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 8 --timeout 120 --log-file -
+web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 16 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
 Health check: `GET /health`.
