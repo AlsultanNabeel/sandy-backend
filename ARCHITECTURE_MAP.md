@@ -317,6 +317,29 @@ to the model saying what to pass, or to ask the user when (`_ASK_TIME`).
 | `image` | `vision.generate_image_with_azure` on the model's own prompt (FLUX, then Azure DALL-E); one a turn, a second is refused (so it never runs side by side) |
 | `undo` | «تراجعي»، «لا رجّعيه»، «غلطت رجّعيها» take back the last change (everything one reply, or one tool of a call, wrote), however much was said since; `match_text` one row by name («رجّعي الحليب»), `count` the last that many rows. A deleted row comes back as it was (same id, text, dates, reminder, place in its list), an edited or cancelled one gets its old values, an added one goes (and the reply says it was removed, «شلت «جبنة»», `undo_removed`, when all it took back were adds); devices are not undone. Read from `blocks.changes`, seven days back |
 
+**His tables' tools** (`tools_tables.py`, phase three, for an account with the `tables` switch
+on, through `tools._switched`, in the chat and the call alike, with `context.TABLES_RULE` in the
+prompt and in the call's per-session context): `table_create`, `table_list`, `table_change`
+(rename, fields added, renamed, dropped, options, key field, or `drop_table`), `table_rows_add`,
+`table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`: the model never adds),
+`table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's,
+thirty rows to the chat, all of them to a task's check: `ctx.whole`), `table_export` (CSV kept as an
+attachment, `source="export"`, handed to the reply as `files`; on the call, a line pointing to the
+app) and `table_restore`. Rows and conditions are named lists (`[{field, value}]`, `[{field, op,
+value?, to?, than_field?}]`), never a free-form object. What waits for a yes, in the code: a table
+made, a change of its fields or its deletion (naming the tasks that read a dropped field,
+`tables.references`), a step back, every delete of rows, an update of more than `BULK_ROWS`. The
+same call twice in a turn runs once (`ctx.artifacts["table_calls"]`). A refusal is
+`{error: code, refused: kind, reply}` in his language. `confirm.with_step` lets a later
+`table_create` of the same name, or `table_change` of the same table, take a waiting one's place,
+and `confirm.merged` does it across turns (`loop._settle`: «زيدي حقل السعر» while «أعمل جدول…؟»
+waits asks one question, the new one); `confirm.run_held` runs a held `table_create` before the
+rest of its steps; `loop._only_creations` (task and table steps) makes our question the reply.
+`honesty.BACKED_BY` counts the table tools, `table_rows_update` notes what it corrected
+(`takeback`) and `table_rows_delete` will not delete it, `table_query` runs side by side, and on the
+robot's call `table_rows_delete`, `table_change`, `table_restore` and an update by `where` wait for
+the owner's voice (`speaker._is_sensitive_call`).
+
 ### 2.4b The browser — `page_read` (phase seven, session one)
 
 Behind the `browser` switch: the tool, and `context.BROWSER_RULE` in the chat's prompt and the

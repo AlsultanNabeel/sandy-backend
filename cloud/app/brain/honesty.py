@@ -68,10 +68,11 @@ _VERB = {"كنت", "كان", "كانت", "بعد", "فعليا", "اصلا", "ه
 # The tools that back each claim when they worked. An undo puts a row back or takes it
 # away, so it backs any of them; on voice, `confirm` is the yes that ran a held bulk change.
 BACKED_BY: Dict[str, Set[str]] = {
-    "delete": {"list_delete", "log_delete", "undo", "confirm"},
+    "delete": {"list_delete", "log_delete", "undo", "confirm", "table_rows_delete", "table_change"},
     "cancel": {"schedule_cancel", "undo", "confirm"},
-    "edit": {"list_update", "log_update", "schedule_update", "list_add", "undo", "confirm"},
-    "add": {"list_add", "remember", "schedule", "undo"},
+    "edit": {"list_update", "log_update", "schedule_update", "list_add", "undo", "confirm",
+             "table_rows_update", "table_change", "table_restore", "table_rows_add"},
+    "add": {"list_add", "remember", "schedule", "undo", "table_rows_add", "table_create"},
     "switch": {"device_control", "scene_apply", "room_restore", "confirm"},
 }
 _ANY = "done"

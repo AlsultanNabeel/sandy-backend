@@ -36,7 +36,7 @@ MAX_STEPS = 6
 ANSWER_TOOLS = frozenset({"device_control", "scene_apply", "room_restore", "image"})
 # Slow tools that touch nothing another call reads: several in one step run side by side.
 # Not `image`: a turn draws one, and two at once could both find none drawn yet.
-SIDE_BY_SIDE = frozenset({"web_search", "weather", "recall", "summarize", "device_state"})
+SIDE_BY_SIDE = frozenset({"web_search", "weather", "recall", "summarize", "device_state", "table_query"})
 
 
 def _for_model(result: Dict[str, Any]) -> str:
@@ -92,7 +92,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 # results), then the question; its own words replace the tools' replies.
                 # A task that waits for its yes, with nothing else done: the model's words
                 # restate it, often as a second question, so the question alone is the reply.
-                if not ctx.worked and _only_tasks(held):
+                if not ctx.worked and _only_creations(held):
                     return _settled([], held, used)
                 return _settled([reply.text] if reply.text else replies, held, used)
             return {"text": reply.text or lang.say("gave_up"), "pending": None, "tools": used}
@@ -133,8 +133,9 @@ def _run_side_by_side(calls, ctx: TurnCtx) -> Dict[str, Dict[str, Any]]:
     return {cid: f.result() for cid, f in futures.items()}
 
 
-def _only_tasks(held: Dict[str, Any]) -> bool:
-    return all(str(s.get("tool") or "").startswith("task_") for s in held.get("steps") or [])
+def _only_creations(held: Dict[str, Any]) -> bool:
+    """Only what waits to be made or changed (a task, a table): its question is the reply."""
+    return all(str(s.get("tool") or "").startswith(("task_", "table_")) for s in held.get("steps") or [])
 
 
 def _hold(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
@@ -454,6 +455,12 @@ def _settle(held, message, ctx, image_state, user_id, thread_id, history, comple
         waiting = confirm.then(resolved["pending"], confirm.following(held))
         outcome = _asked_first(waiting, "", {**resolved, "text": _done(resolved),
                                              "pending": None})
+    elif held and confirm.merged(held, outcome.get("pending")) is not None:
+        # A correction while the question waits («زيدي حقل السعر»): its new shape takes the
+        # waiting one's place, and one question is asked, the new one.
+        joined = confirm.merged(held, outcome["pending"])
+        outcome = {**outcome, "pending": joined,
+                   "text": "\n".join(t for t in (_done(outcome), confirm.ask(joined)) if t)}
     elif held and confirm.asked_once(held) and not outcome.get("pending"):
         # A fill's question was said once and still waits: not asked again, not let go.
         outcome = {**outcome, "pending": held, "quiet": True}
