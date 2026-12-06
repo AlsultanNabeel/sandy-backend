@@ -261,6 +261,22 @@ def test_a_turn_that_outlasts_the_goaway_is_left():
     assert time.monotonic() - started < 2
 
 
+def test_a_goaway_never_drops_a_tool_answer_still_on_its_way(tools):
+    """Cancelling the round there meant the resumed session never got its FunctionResponse."""
+    gemini = _Gemini([_calls(("1", "quick")), _msg(go_away=NS(time_left="1s")),
+                      lambda g: g.answered.wait(), _content(turn_complete=True)])
+    _relay(gemini)
+    assert [a.response["output"] for a in gemini.answers] == ["quick done"]
+
+
+def test_a_goaway_turn_is_not_over_while_its_tools_run(tools):
+    gemini = _Gemini([_calls(("1", "quick")), _msg(go_away=NS(time_left="5s")),
+                      _content(turn_complete=True),        # her «لحظة» before the answer
+                      lambda g: g.answered.wait(), _content(turn_complete=True)])
+    _relay(gemini)
+    assert [a.response["output"] for a in gemini.answers] == ["quick done"]
+
+
 # ── The bridge: resume, refuse, keep the handle ──
 
 class _Socket:

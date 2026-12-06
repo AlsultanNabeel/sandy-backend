@@ -1594,8 +1594,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     _pace: Dict[str, Any] = {"t0": None, "sent": 0.0}
     # The robot heard someone over her: the rest of this reply is dropped, never resumed.
     _drop = {"on": False}
-    # A GoAway mid-reply: the turn is finished first, until this moment at the latest.
-    _goaway: Dict[str, Any] = {"by": None}
+    # A GoAway mid-reply: the turn is finished first, until this moment at the latest
+    # (`by`), or while a tool round runs, until its tools must have answered (`tools_by`).
+    _goaway: Dict[str, Any] = {"by": None, "tools_by": 0.0}
     # Tool rounds running beside the relay, the call ids still out, and those Gemini took back.
     _tool_rounds: set = set()
     _inflight: set = set()
@@ -1679,13 +1680,15 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             live_state["goaway"] = True
             left = _seconds_in(getattr(away, "time_left", None))
             mid_reply = bool(_turn_audio["n"] or _tool_rounds or live_state.get("replying"))
+            # A tool answer still on its way is waited for whatever the time left: cut, the
+            # resumed session would never get its FunctionResponse.
+            waits = bool(_tool_rounds) or (mid_reply and left > 1)
             logger.info("[voice_ws] GoAway from Gemini (%s left) — %s",
                         getattr(away, "time_left", "?"),
-                        "finishing the turn, then reconnecting" if mid_reply and left > 1
-                        else "reconnecting")
-            if not (mid_reply and left > 1):
+                        "finishing the turn, then reconnecting" if waits else "reconnecting")
+            if not waits:
                 return True
-            _goaway["by"] = time.monotonic() + left - 1.0
+            _goaway["by"] = time.monotonic() + max(left - 1.0, 0.0)
 
         cancel = getattr(response, "tool_call_cancellation", None)
         if cancel is not None:
@@ -1869,7 +1872,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 live_state["ended"] = "user_ended"
                 logger.info("[voice_ws] call ended: user_ended (she said goodbye)")
                 return True
-            if _goaway["by"] is not None:
+            if _goaway["by"] is not None and not _tool_rounds:
                 # The turn a GoAway waited for is done: reconnect now.
                 return True
 
@@ -1880,6 +1883,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             _inflight.update(fc.id for fc in calls)
             task = asyncio.ensure_future(_tool_round(calls))
             _tool_rounds.add(task)
+            _goaway["tools_by"] = time.monotonic() + TOOL_TIMEOUT_S + 1.0
             task.add_done_callback(_round_done)
         return False
 
@@ -1954,10 +1958,13 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     # receive() yields one turn then ends, so loop across turns; try/finally so
     # a cancelled task still returns its threads.
     async def _next(stream) -> Any:
-        """The next response; once a GoAway is waiting on a turn, no later than it allows."""
+        """The next response; once a GoAway is waiting on a turn, no later than it allows
+        (or its tools' answers)."""
         by = _goaway["by"]
         if by is None:
             return await stream.__anext__()
+        if _tool_rounds:
+            by = max(by, _goaway["tools_by"])
         return await asyncio.wait_for(stream.__anext__(), max(0.0, by - time.monotonic()))
 
     ka = asyncio.create_task(_keepalive())
