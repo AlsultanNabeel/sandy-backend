@@ -269,7 +269,7 @@ answer and a web summary; `tests/test_background_callers.py` refuses a direct ca
 (arguments, result, ok, ms), every model call (provider, model, tokens in / out / cached,
 and reasoning: the part of out a reasoning model thought, `tokens_reasoning`, summed on the row
 and on the cost page; ms), the cost in dollars (`features/pricing.py`, the one place prices live, dated
-`PRICES_UPDATED`), `skills` for the phase that fills it, `task_id` (every row a task's run leaves names its task, `trace_store.background(…, task_id=)`; a model call made through `background.call` carries its kind of work as `what`, so a task's review is the call marked `task_review`), and `error`.
+`PRICES_UPDATED`), `skills` (every skill the turn opened, `skill_open`, or a task's run read, `trace_store.note_skill`: `{id, version, status, via open | task, blocked, name}`, the name sealed and opened for the owner's own turns only, in the list and the whole row alike; another account's turn shows id and version), `task_id` (every row a task's run leaves names its task, `trace_store.background(…, task_id=)`; a model call made through `background.call` carries its kind of work as `what`, so a task's review is the call marked `task_review`), and `error`.
 The tokens are counted at the one client (`openai_client.create_chat_completion`, a
 stream asks for them with `stream_options.include_usage`; a call is priced by the model the
 reply names, not the Azure deployment's own name, and a model with no price is a warning), on the direct fallback
