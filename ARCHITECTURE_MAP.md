@@ -1990,7 +1990,11 @@ so folders are organisation only.
   `state.showsSuggestions`, also `sandy://suggestions` → `DeepLink.suggestions` → the
   `NotifRoute.suggestions` sheet): a card per open one (new, offered, refused once) with its
   question and «اعمليها» / «لأ» / «ولا مرة», today's count under them, then «انعملت» and «ما بدّي»
-  to read only (`SuggestionsStore`; a yes shows Sandy's own reply).
+  to read only (`SuggestionsStore`; a yes shows Sandy's own reply). Between them «الملخص الأسبوعي»:
+  a switch (starting at Friday 6 PM), its day and its time, each change sent at once
+  (`SuggestionsStore.setWeekly`, `PUT /api/suggestions/weekly`; a refusal keeps what he had and says
+  the server's words; a page without `weekly` reads as off). The summary's push (`kind`
+  `weekly_summary`) opens this screen (`NotificationManager.route`).
 - `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
   (`TablesCards` in `LifeHeader`); `TableView` (rows with the naming field first, search, sort by

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// What Sandy noticed he does again and again, and offers to do on her own: a card for each
 /// with her question and three answers («اعمليها», «لأ», «ولا مرة»); below, what was set up
-/// and what he did not want, to read only. Opened from Profile or `sandy://suggestions`.
+/// and what he did not want, to read only; between them his weekly summary's switch, day and time.
+/// Opened from Profile, `sandy://suggestions` or the weekly summary's push.
 struct SuggestionsView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -28,6 +29,7 @@ struct SuggestionsView: View {
                 Text(String(format: lang.s("learning.today"), number(store.today.offered),
                             number(store.today.max)))
             }
+            weeklySection
             if !store.accepted.isEmpty {
                 Section(lang.s("learning.accepted")) {
                     ForEach(store.accepted) { quiet($0) }
@@ -64,6 +66,52 @@ struct SuggestionsView: View {
             .disabled(answering == s.id)
         }
         .padding(.vertical, 4)
+    }
+
+    /// His weekly summary: on or off, its day and its time; each change saved at once.
+    private var weeklySection: some View {
+        Section {
+            Toggle(lang.s("learning.weeklyOn"), isOn: Binding(
+                get: { store.weekly.on },
+                set: { on in
+                    save(on ? WeeklySummary(on: true, weekday: store.weekly.weekday ?? Self.firstDay,
+                                            at: store.weekly.at ?? Self.firstTime) : .off)
+                }))
+            if store.weekly.on {
+                Picker(lang.s("learning.weeklyDay"), selection: Binding(
+                    get: { store.weekly.weekday ?? Self.firstDay },
+                    set: { save(WeeklySummary(on: true, weekday: $0, at: store.weekly.at)) })) {
+                    ForEach(1...7, id: \.self) { Text(lang.s("learning.day\($0)")).tag($0) }
+                }
+                DatePicker(lang.s("learning.weeklyTime"), selection: Binding(
+                    get: { Self.date(store.weekly.at ?? Self.firstTime) },
+                    set: { save(WeeklySummary(on: true, weekday: store.weekly.weekday, at: Self.clock($0))) }),
+                           displayedComponents: .hourAndMinute)
+            }
+        } header: {
+            Text(lang.s("learning.weeklyTitle"))
+        } footer: {
+            Text(lang.s("learning.weeklyNote"))
+        }
+    }
+
+    /// What the switch starts at; he picks his own right below it.
+    private static let firstDay = 6
+    private static let firstTime = "18:00"
+
+    private static func date(_ clock: String) -> Date {
+        let parts = clock.split(separator: ":").compactMap { Int($0) }
+        return Calendar.current.date(bySettingHour: parts.first ?? 18, minute: parts.last ?? 0,
+                                     second: 0, of: Date()) ?? Date()
+    }
+
+    private static func clock(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+
+    private func save(_ wanted: WeeklySummary) {
+        Task { await store.setWeekly(wanted, api: state.api) }
     }
 
     private func quiet(_ s: Suggestion) -> some View {

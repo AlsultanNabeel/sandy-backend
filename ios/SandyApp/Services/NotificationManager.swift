@@ -172,10 +172,12 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         completionHandler()
     }
 
-    /// A server push carries its `kind` (a reminder opens the reminders, anything else Today);
-    /// a local one is known by its id's prefix. nil = just opens the app.
+    /// A server push carries its `kind` (a reminder opens the reminders, the weekly summary its
+    /// suggestions, anything else Today); a local one is known by its id's prefix. nil = just
+    /// opens the app.
     static func route(kind: String?, identifier: String) -> NotifRoute? {
         if kind == "reminder" { return .reminders }
+        if kind == "weekly_summary" { return .suggestions }
         if kind != nil { return .dailyNudge }
         return route(forIdentifier: identifier)
     }
