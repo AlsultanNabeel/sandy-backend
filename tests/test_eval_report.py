@@ -314,3 +314,18 @@ def test_a_site_setup_sets_his_level(account):
     from app.features import browser_sites
     E._setup([{"site": {"site": "forms.example.com", "level": "submit"}}])
     assert browser_sites.level("forms.example.com") == "submit"
+
+
+def test_the_runs_offline_fill_takes_what_the_real_one_takes(monkeypatch):
+    import inspect
+    from app.features import browser_job
+    real = {n: inspect.signature(getattr(browser_job, n)) for n in ("start", "wait", "get", "submit", "take_over")}
+    for name in real:
+        monkeypatch.setattr(browser_job, name, getattr(browser_job, name))
+    E._offline_fills()
+    for name, sig in real.items():
+        fake = inspect.signature(getattr(browser_job, name)).parameters
+        kinds = inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD
+        assert len([p for p in sig.parameters.values() if p.kind in kinds]) <= len(
+            [p for p in fake.values() if p.kind in kinds]), name
+        assert {n for n, p in sig.parameters.items() if p.kind == p.KEYWORD_ONLY} <= set(fake), name
