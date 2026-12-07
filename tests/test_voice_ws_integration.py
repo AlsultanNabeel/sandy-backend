@@ -15,6 +15,7 @@ import hmac
 import json
 import math
 import queue
+import socket
 import struct
 import threading
 import time
@@ -388,7 +389,10 @@ def test_quota_is_its_own_code_and_no_other_model_is_tried(server):
 def test_an_abrupt_hang_up_closes_gemini_and_frees_the_call(server):
     ws = _call(server)
     assert _wait(lambda: server.db[calls._COLL].count_documents({}) == 1)
-    ws.sock.close()                          # no close frame: the board lost power
+    # No close frame: the board's link dropped. shutdown first: on Linux a bare close() while
+    # the client's reader thread sits in recv() sends no FIN until that recv returns.
+    ws.sock.shutdown(socket.SHUT_RDWR)
+    ws.sock.close()
     assert _wait(lambda: server.gemini.closed == 1), "the Gemini session outlived the call"
     assert _wait(lambda: server.db[calls._COLL].count_documents({}) == 0), \
         "the call's claim outlived it"
