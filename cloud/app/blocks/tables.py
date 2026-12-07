@@ -1016,16 +1016,21 @@ def restore_plan(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     return _changes_of(table_id, below, max(1, int(steps or 1)))
 
 
-def _room(moves: Iterable[Tuple[str, Optional[bool], int]]) -> None:
-    """A step back or an undo is refused before it writes when what it brings back (a dropped
-    table with its waiting rows, rows put back) would pass a limit, as a new table or new rows
-    are: `limit_tables`, `limit_rows`, `limit_total`. ``moves`` are (table id, live after or
-    None, rows gained), in the order they are made; a limit already passed may stay, not grow."""
+Move = Tuple[str, Optional[bool], int, Optional[str]]
+
+
+def _room(moves: Iterable[Move]) -> None:
+    """A step back or an undo is refused before it writes when the table it brings back, or
+    names again, has a name a newer live table took (`exists`), or when what it brings back (a
+    dropped table with its waiting rows, rows put back) would pass a limit, as a new table or
+    new rows are: `limit_tables`, `limit_rows`, `limit_total`. ``moves`` are (table id, live
+    after or None, rows gained, name after or None), in the order they are made; a limit
+    already passed may stay, not grow."""
     tables, rows = _coll(TABLES), _coll(ROWS)
     if tables is None or rows is None:
         return
     seen: Dict[str, Dict[str, Any]] = {}
-    for table_id, live, step in moves:
+    for table_id, live, step, name in moves:
         s = seen.get(table_id)
         if s is None:
             doc = tables.find_one({"_id": table_id}, {"name": 1, "deleted_at": 1}) or {}
@@ -1036,7 +1041,12 @@ def _room(moves: Iterable[Tuple[str, Optional[bool], int]]) -> None:
                                   "here": n if was else 0, "n": n}
         if live is not None:
             s["live"] = live
+        if name is not None:
+            s["name"] = name
         s["n"] += step
+    for table_id, s in seen.items():
+        if s["live"] and _live_name_taken(s["name"], table_id):
+            raise TableError("exists", name=s["name"])
     gained = sum(int(s["live"]) - int(s["was"]) for s in seen.values())
     if gained > 0 and tables.count_documents({"deleted_at": None}) + gained > config.TABLES_MAX:
         raise TableError("limit_tables", n=config.TABLES_MAX)
@@ -1053,20 +1063,20 @@ def undo_room(effects: List[Dict[str, Any]]) -> None:
     rows = _coll(ROWS)
     if rows is None:
         return
-    moves: List[Tuple[str, Optional[bool], int]] = []
+    moves: List[Move] = []
     for e in effects:
         before = e.get("before") or {}
         if e.get("coll") == TABLES:
             if e.get("op") == "created":
-                moves.append((e["id"], False, 0))
+                moves.append((e["id"], False, 0, None))
             elif before:
-                moves.append((e["id"], not before.get("deleted_at"), 0))
+                moves.append((e["id"], not before.get("deleted_at"), 0, before.get("name")))
             continue
         there = rows.find_one({"_id": e["id"]}, {"table": 1})
         if e.get("op") == "created" and there is not None:
-            moves.append((there["table"], None, -1))
+            moves.append((there["table"], None, -1, None))
         elif e.get("op") == "deleted" and before.get("table") and there is None:
-            moves.append((before["table"], None, 1))
+            moves.append((before["table"], None, 1, None))
     _room(moves)
 
 
@@ -1079,15 +1089,16 @@ def restore(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     if not picked:
         raise TableError("no_old_version")
     tables, rows = _coll(TABLES), _coll(ROWS)
-    moves: List[Tuple[str, Optional[bool], int]] = []
+    moves: List[Move] = []
     for e in picked:
         if e["coll"] == TABLES:
-            if "deleted_at" in (e.get("before") or {}):
-                moves.append((table_id, not e["before"]["deleted_at"], 0))
+            was = e.get("before") or {}
+            moves.append((table_id, not was["deleted_at"] if "deleted_at" in was else None, 0,
+                          was.get("name")))
         elif rows.find_one({"_id": e["row"]}, {"_id": 1}) is None:
-            moves.append((table_id, None, 1 if e["op"] == "removed" else 0))
+            moves.append((table_id, None, 1 if e["op"] == "removed" else 0, None))
         elif e["op"] == "added":
-            moves.append((table_id, None, -1))
+            moves.append((table_id, None, -1, None))
     _room(moves)
 
     def back(session):

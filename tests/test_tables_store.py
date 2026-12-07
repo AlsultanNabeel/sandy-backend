@@ -298,6 +298,30 @@ def test_an_undo_never_brings_back_more_rows_than_his_limit(small):
     assert tables.get(t["id"])["rows"] == 3
 
 
+@pytest.mark.parametrize("language, said", [("ar", "عندك جدول اسمه «أ»"),
+                                            ("en", "You already have a table called «أ»")])
+def test_a_table_back_under_a_name_a_newer_one_took_is_refused_as_taken(mine, language, said):
+    from app.blocks import changes
+    old = tables.create("أ", ONE)
+    with changes.recording("turn-1"):
+        tables.drop(old["id"])
+    newer = tables.create("أ", ONE)
+    for back in (lambda: tables.restore(old["id"], 1), lambda: changes.undo(changes.of_turn("turn-1"))):
+        with pytest.raises(TableError) as e:
+            back()
+        assert e.value.code == "exists" and e.value.kind == "exists"
+        with lang.using(language):
+            assert said in e.value.message()
+    assert tables.get(old["id"]) is None and tables.find("أ")["id"] == newer["id"]
+    # A name stepped back to that another table took since.
+    other = tables.create("ب", ONE)
+    tables.change(other["id"], rename="ج")
+    tables.create("ب", ONE)
+    with pytest.raises(TableError) as e:
+        tables.restore(other["id"], 1)
+    assert e.value.code == "exists" and tables.get(other["id"])["name"] == "ج"
+
+
 def test_a_cell_a_spreadsheet_would_run_is_exported_as_text(mine):
     import csv
     import io

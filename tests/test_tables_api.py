@@ -182,6 +182,15 @@ def test_a_step_back_or_an_undo_past_his_limit_is_refused_in_his_language(c, mon
     assert c.get(f"/api/tables/{TID}", headers=_h()).status_code == 404
 
 
+def test_a_dropped_table_whose_name_was_taken_since_answers_409(c):
+    _made(c)
+    assert c.delete(f"/api/tables/{TID}", headers=_h()).status_code == 200
+    assert c.post("/api/tables", json={"name": "المخزون", "fields": FIELDS}, headers=_h()).status_code == 201
+    r = c.post(f"/api/tables/{TID}/restore", json={"steps": 1}, headers=_h())
+    assert r.status_code == 409 and r.get_json()["error"] == "exists"
+    assert "«المخزون»" in r.get_json()["message"]
+
+
 @pytest.mark.parametrize("wipe", ["delete", "reset"])
 def test_the_account_delete_and_reset_take_his_tables(c, brain_db, wipe):  # noqa: F811
     from app.features import account_delete
