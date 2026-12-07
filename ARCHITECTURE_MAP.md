@@ -1302,7 +1302,9 @@ behind a `'` (`_cell`; a number stays a number, a minus and all). Limits in `con
 5000, `TABLE_ROWS_TOTAL_MAX` 20000, `TABLE_ROWS_PER_CALL` 50…), checked before any write; a
 table waiting its seven days is not counted. A step back (`restore`) or an undo (`_base.undo` → `undo_room`) that would
 bring back a dropped table with its rows, or rows taken away, past a limit is refused the same
-way before it writes (`_room`: `limit_tables`, `limit_rows`, `limit_total`); the chat's undo says
+way before it writes (`_room`: `limit_tables`, `limit_rows`, `limit_total`), and one that
+brings a table back, or names it again, under a name a newer live table took is refused as
+`exists` (409 on the routes), not busy; the chat's undo says
 it, `/api/undo` answers 409, a regenerated reply's writes then stay. Values are not sealed, like a list's (owner,
 6 Dec 2026).
 
