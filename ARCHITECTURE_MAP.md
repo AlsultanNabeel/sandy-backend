@@ -306,7 +306,8 @@ yes; that one yes saves it and, unless he said «احفظيها مسودة» (`a
 a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version
 after a yes, a draft turned on after a yes, pause and resume at once); `skill_rollback` (a new
 version copied from the one before, or `to_version`, after a yes; one pruned away says the oldest
-kept); `skill_delete` (only on his own words, `_DELETE`, then a yes, and never with no words to go
+kept); `skill_delete` (only on his own words about the skill, `_asks_delete`: a delete word with a pronoun,
+«this», «skill» or its name before the next request, so «وقّفي المهارة واحذفي التذكير» is not one; then a yes, and never with no words to go
 by; «وقّفيها» is pause; on the call his words are those heard so far that turn, the session's
 transcript handed to every tool as `TurnCtx.heard` through `voice.dispatch(heard=)`, read by this
 tool alone, and it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
