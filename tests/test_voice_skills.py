@@ -87,6 +87,26 @@ def test_his_yes_on_the_call_gives_the_live_model_the_opened_steps(on, brain_db,
     assert out["ok"] and '"skipped": true' in out["reply"] and "آخر خطوة: لخّصيهم" in out["reply"]
 
 
+@pytest.mark.parametrize("heard", ["", "وقّفي مهارة ملخص الأخبار"])
+def test_on_the_call_a_skill_is_deleted_only_on_his_heard_words(on, brain_db, heard):  # noqa: F811
+    with active_user_profile_context(A):
+        S.add(NEWS, by_yes=True, activate=True, lang="ar")
+        out = voice.dispatch("skill_delete", {"match_text": "ملخص الأخبار"}, "userA", heard=heard)
+        assert out["ok"] is False and "ملخص الأخبار" not in out["reply"]
+        voice.dispatch("confirm", {"answer": "اه"}, "userA")
+        assert len(S.all_skills()) == 1
+
+
+def test_on_the_call_his_heard_words_asking_it_delete_the_skill_after_his_yes(on, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        S.add(NEWS, by_yes=True, activate=True, lang="ar")
+        asked = voice.dispatch("skill_delete", {"match_text": "ملخص الأخبار"}, "userA",
+                               heard="احذفي مهارة ملخص الأخبار")
+        assert "ملخص الأخبار" in asked["reply"] and len(S.all_skills()) == 1
+        voice.dispatch("confirm", {"answer": "اه"}, "userA")
+        assert S.all_skills() == []
+
+
 def test_a_skills_delete_waits_for_his_voice():
     from app.api.voice_ws.speaker import _is_sensitive_call
     assert _is_sensitive_call("skill_delete")
