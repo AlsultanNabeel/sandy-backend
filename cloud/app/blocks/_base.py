@@ -155,9 +155,13 @@ def _with_vector(row: Dict[str, Any]) -> Dict[str, Any]:
 
 def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
     """Takes back a turn's writes, newest first: created rows go, changed rows get their
-    old values back, deleted rows come back. The count of rows put right."""
+    old values back, deleted rows come back. The count of rows put right. His tables'
+    limits are checked first (`tables.undo_room`): TableError, and nothing is written."""
     done = 0
     facts = False
+    if any(e.get("coll") in (TABLES, TABLE_ROWS) for e in effects or []):
+        from app.blocks import tables
+        tables.undo_room([e for e in reversed(effects) if e.get("coll") in (TABLES, TABLE_ROWS)])
     for e in reversed(effects or []):
         handle = coll(e.get("coll", ""), mongo_db)
         if handle is None or e.get("coll") not in (ENTRIES, ITEMS, SCHEDULES, TABLES, TABLE_ROWS):

@@ -32,6 +32,7 @@ from app.api.auth_handlers import require_auth, require_tenant
 from app.api.metering import meter_claims
 from app.blocks import _base, changes, entries, habits, items, schedules, tasks
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, KindError, get_kind
+from app.blocks.tables import TableError
 from app.brain import summary
 from app.config import ROUTE_BUDGET_S
 from app.brain.categorize import categorize_later
@@ -99,6 +100,8 @@ def _answers_invalid(view):
             return _refuse("invalid_kind")
         except DuplicateKeyError:
             return _refuse("id_taken", 409)
+        except TableError as exc:  # an undo that would pass his tables' limits, in his language
+            return jsonify({"error": exc.code, "message": exc.message()}), 409
     return wrapped
 
 
@@ -321,7 +324,8 @@ def register_blocks_api(app, mongo_db=None):
     @_answers_invalid
     def api_undo(claims):
         """{turn}: the «تراجع» under a reply puts back what that reply deleted or changed
-        (`blocks.changes`); 404 when nothing of it is left to put back."""
+        (`blocks.changes`); 404 when nothing of it is left to put back, 409 when it would
+        pass his tables' limits (`tables.undo_room`)."""
         turn = str(_body().get("turn") or "")
         if not turn:
             raise _Invalid("invalid_turn")

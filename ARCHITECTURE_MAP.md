@@ -363,7 +363,7 @@ prompt and in the call's per-session context; in the chat every turn also lists 
 their fields, `context.tables_block`, so a question about one reads it with `table_query`, not
 `recall`): `table_create`, `table_list`, `table_change`
 (rename, fields added, renamed, dropped, options, key field, or `drop_table`), `table_rows_add`,
-`table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`: the model never adds),
+`table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`, a blank one set to 0 first in the same write: the model never adds),
 `table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's,
 thirty rows to the chat, all of them to a task's check: `ctx.whole`), `table_export` (CSV kept as an
 attachment, `source="export"`, handed to the reply as `files`; on the call, a line pointing to the
@@ -1086,7 +1086,7 @@ capped at 2000 characters and `data`/`payload` at 8000 of JSON:
 | `POST /api/schedules/<id>/snooze` | `{minutes}` (1–1440), `id` optional: a reminder rings again that long from now (`schedules.snooze`, shared with `schedule_update`): a one-off goes back to pending at the new time, a repeat gets a one-time copy with its payload (under the phone's `id` when given, so an offline snooze knows what will ring and a resend answers the copy already made; another user's id is 409 `id_taken`) and its series is left alone; answers the row that will ring (`id`, `item`); a cancelled or unknown one is 404 |
 | `GET /api/kinds` | `kinds.KINDS` as `{name, block, labels:{ar,en}, icon, prefix, fields:{name: type}}` — the app builds its screens from it |
 | `GET /api/stats` | My Life's numbers over the whole log in the user's zone: entries per day for 30 days, and this month's spending (in all and `by_category`), habit check-ins and entries (summaries left out), plus the monthly `budget`; the app adds what it made since |
-| `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
+| `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`tables.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
 | `POST /api/budget` | `{amount}`: the monthly spending limit on `sandy_users.budget` (0 removes it); the app rings at 80% and 100%, and `remember` of an expense tells the model past 80% |
 | (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model) |
 | `POST /api/summary` | `{period, focus?}` → `{text, count}`: the brain's `summarize` rows, one model call (`brain/summary.py`); metered; nothing recorded → a fixed sentence, no call |
@@ -1284,7 +1284,9 @@ tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_fi
 the field's unit, dates read by the code alone, `when.parse_day`, a choice by exact or contained
 match and a near one only named, stars), refusals are `TableError(code, slots)`, said through
 `lang` `table_<code>` and carrying a `kind` (bad_type, limit, not_found, exists, guess, busy).
-A field's id (`f1`…) never moves and is never given again: a rename touches no row, a dropped
+A field's id (`f1`…) never moves and is never given again (a change of the name or fields
+is written only over the `version` it was read at, else `busy` and nothing written, so two at
+once never hand out one id): a rename touches no row, a dropped
 field's values stay on the rows. Every write is `_base.write`, and `tables.written` runs inside
 its transaction (`_base.write` calls it for these two collections): the table's `rev` one up,
 its `rows` counted, a soft-deleted table's rows marked to expire with it (and back with it on
@@ -1297,9 +1299,15 @@ ids): what the tool, the routes, a task's check and phase four's pages all ask. 
 back from the newest change in the log (`events`, 90 days; the table's making is no version),
 through the one write, one step further each time (`restored` pointer), until something new
 changes. `references(table, field)` names the tasks whose check reads it; `export_csv` is UTF-8
-with a BOM. Limits in `config.py` (`TABLES_MAX` 30, `TABLE_FIELDS_MAX` 25, `TABLE_ROWS_MAX`
+with a BOM, and a text cell a spreadsheet would run (`=`, `+`, `-`, `@`, tab, CR first) goes out
+behind a `'` (`_cell`; a number stays a number, a minus and all). Limits in `config.py` (`TABLES_MAX` 30, `TABLE_FIELDS_MAX` 25, `TABLE_ROWS_MAX`
 5000, `TABLE_ROWS_TOTAL_MAX` 20000, `TABLE_ROWS_PER_CALL` 50…), checked before any write; a
-table waiting its seven days is not counted. Values are not sealed, like a list's (owner,
+table waiting its seven days is not counted. A step back (`restore`) or an undo (`_base.undo` → `undo_room`) that would
+bring back a dropped table with its rows, or rows taken away, past a limit is refused the same
+way before it writes (`_room`: `limit_tables`, `limit_rows`, `limit_total`), and one that
+brings a table back, or names it again, under a name a newer live table took is refused as
+`exists` (409 on the routes), not busy; the chat's undo says
+it, `/api/undo` answers 409, a regenerated reply's writes then stay. Values are not sealed, like a list's (owner,
 6 Dec 2026).
 
 ### 2.13 `app/brain/`, file by file

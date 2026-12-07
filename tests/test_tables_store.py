@@ -119,6 +119,25 @@ def test_a_dropped_field_comes_back_with_its_values(mine):
     assert again["fields"][-1]["id"] == "f5"
 
 
+def test_two_field_changes_at_once_never_hand_out_the_same_id(mine, monkeypatch):
+    t = tables.create("المخزون", STOCK)
+    planned = tables.plan_change
+
+    def meanwhile(table, **kw):
+        out = planned(table, **kw)       # read before the other change is written
+        monkeypatch.setattr(tables, "plan_change", planned)
+        tables.change(t["id"], add_fields=[{"name": "المورد"}])
+        return out
+
+    monkeypatch.setattr(tables, "plan_change", meanwhile)
+    with pytest.raises(TableError) as e:
+        tables.change(t["id"], add_fields=[{"name": "السعر", "type": "number"}])
+    assert e.value.code == "busy"
+    fields = tables.get(t["id"])["fields"]
+    assert [f["name"] for f in fields][-1] == "المورد" and len({f["id"] for f in fields}) == len(fields)
+    assert tables.change(t["id"], add_fields=[{"name": "السعر"}])["fields"][-1]["id"] == "f6"
+
+
 def test_each_write_bumps_the_tables_rev(mine):
     t = tables.create("المخزون", STOCK)
     revs = [tables.get(t["id"])["rev"]]
@@ -144,6 +163,17 @@ def test_an_increment_is_added_by_the_database(mine):
     tables.update_rows(t, [r["id"]], add_values=[{"field": "الكمية", "value": "10"}])
     tables.update_rows(t, [r["id"]], add_values=[{"field": "الكمية", "value": "-3"}])
     assert tables.row(t, r["id"])["values"]["f2"] == 19
+
+
+def test_adding_to_a_blank_number_starts_from_nothing(mine):
+    t = tables.create("المخزون", STOCK)
+    r = tables.add_rows(t, [[{"field": "الصنف", "value": "برازيلي"}, {"field": "الكمية", "value": ""}]])["added"][0]
+    assert r["values"]["f2"] is None
+    tables.update_rows(t, [r["id"]], add_values=[{"field": "الكمية", "value": "10"}])
+    assert tables.row(t, r["id"])["values"]["f2"] == 10
+    blank = tables.add_rows(t, [[{"field": "الصنف", "value": "كولومبي"}]])["added"][0]
+    tables.update_rows(t, [r["id"], blank["id"]], add_values=[{"field": "الكمية", "value": "-3"}])
+    assert [tables.row(t, i)["values"]["f2"] for i in (r["id"], blank["id"])] == [7, -3]
 
 
 def test_the_same_row_is_not_added_twice(mine):
@@ -211,3 +241,118 @@ def test_a_dropped_table_and_its_rows_come_back_on_undo(mine):
     assert back is not None and back["rows"] == 1
     assert mine[tables.ROWS].find_one({}).get("expire_at") is None
     assert _base.TABLES == tables.TABLES
+
+
+ONE = [{"name": "الاسم", "type": "text"}]
+
+
+def _rows(t, *names):
+    tables.add_rows(tables.get(t["id"]), [[{"field": "الاسم", "value": n}] for n in names])
+
+
+def _refused(code, fn, *a):
+    with pytest.raises(TableError) as e:
+        fn(*a)
+    assert e.value.code == code and e.value.kind == "limit"
+    return e.value
+
+
+@pytest.fixture
+def small(mine, monkeypatch):
+    monkeypatch.setattr(config, "TABLES_MAX", 2)
+    monkeypatch.setattr(config, "TABLE_ROWS_MAX", 3)
+    monkeypatch.setattr(config, "TABLE_ROWS_TOTAL_MAX", 4)
+    return mine
+
+
+def test_a_step_back_never_brings_back_more_tables_than_his_limit(small):
+    t = tables.create("أ", ONE)
+    tables.drop(t["id"])
+    tables.create("ب", ONE)
+    tables.create("ج", ONE)
+    _refused("limit_tables", tables.restore, t["id"], 1)
+    assert tables.get(t["id"]) is None and len(tables.all_tables()) == 2
+
+
+def test_a_step_back_never_brings_back_more_rows_than_his_limit(small):
+    t = tables.create("أ", ONE)
+    _rows(t, "1", "2", "3")
+    tables.drop(t["id"])
+    other = tables.create("ب", ONE)
+    _rows(other, "4", "5")
+    _refused("limit_total", tables.restore, t["id"], 1)
+    assert tables.get(t["id"]) is None
+    # A row taken away, and others added elsewhere since: it does not come back past the total.
+    _rows(other, "6")
+    gone = tables.select(tables.get(other["id"]), {})["rows"][0]["id"]
+    tables.delete_rows(tables.get(other["id"]), [gone])
+    third = tables.create("ج", ONE)
+    _rows(third, "7", "8")
+    _refused("limit_total", tables.restore, other["id"], 1)
+    assert tables.get(other["id"])["rows"] == 2
+    assert small[tables.ROWS].count_documents({"expire_at": None}) == 4
+
+
+@pytest.mark.parametrize("language, said", [("ar", "وصلت لـ2 جدول"), ("en", "reached 2 tables")])
+def test_an_undo_never_brings_back_more_tables_than_his_limit(small, language, said):
+    from app.blocks import changes
+    t = tables.create("أ", ONE)
+    with changes.recording("turn-1"):
+        tables.drop(t["id"])
+    tables.create("ب", ONE)
+    tables.create("ج", ONE)
+    with lang.using(language):
+        assert said in _refused("limit_tables", changes.undo, changes.of_turn("turn-1")).message()
+    assert tables.get(t["id"]) is None and changes.of_turn("turn-1")
+
+
+def test_an_undo_never_brings_back_more_rows_than_his_limit(small):
+    from app.blocks import _base
+    t = tables.create("أ", ONE)
+    _rows(t, "1", "2", "3")
+    with _base.journal() as taken:
+        tables.delete_rows(t, [tables.select(t, {})["rows"][0]["id"]])
+    _rows(t, "4")
+    _refused("limit_rows", _base.undo, taken)
+    assert tables.get(t["id"])["rows"] == 3
+
+
+@pytest.mark.parametrize("language, said", [("ar", "عندك جدول اسمه «أ»"),
+                                            ("en", "You already have a table called «أ»")])
+def test_a_table_back_under_a_name_a_newer_one_took_is_refused_as_taken(mine, language, said):
+    from app.blocks import changes
+    old = tables.create("أ", ONE)
+    with changes.recording("turn-1"):
+        tables.drop(old["id"])
+    newer = tables.create("أ", ONE)
+    for back in (lambda: tables.restore(old["id"], 1), lambda: changes.undo(changes.of_turn("turn-1"))):
+        with pytest.raises(TableError) as e:
+            back()
+        assert e.value.code == "exists" and e.value.kind == "exists"
+        with lang.using(language):
+            assert said in e.value.message()
+    assert tables.get(old["id"]) is None and tables.find("أ")["id"] == newer["id"]
+    # A name stepped back to that another table took since.
+    other = tables.create("ب", ONE)
+    tables.change(other["id"], rename="ج")
+    tables.create("ب", ONE)
+    with pytest.raises(TableError) as e:
+        tables.restore(other["id"], 1)
+    assert e.value.code == "exists" and tables.get(other["id"])["name"] == "ج"
+
+
+def test_a_cell_a_spreadsheet_would_run_is_exported_as_text(mine):
+    import csv
+    import io
+    t = tables.create("المخزون", STOCK)
+    said = ['=HYPERLINK("http://x","y")', "+1+1", "-2+3", "@SUM(A1)", "a\t=1"]
+    for n, text in enumerate(said):
+        tables.add_rows(tables.get(t["id"]), [[{"field": "الصنف", "value": text},
+                                               {"field": "الكمية", "value": -n - 1}]])
+    # A tab or a carriage return in front is cut by the text field; written straight, it is kept.
+    mine[tables.ROWS].update_one({"text": "a\t=1"}, {"$set": {"values.f1": "\t=1", "text": "\r"}})
+    out = tables.export_csv(tables.get(t["id"])).decode("utf-8-sig")
+    rows = list(csv.reader(io.StringIO(out)))[1:]
+    assert [r[0] for r in rows] == ["'" + s for s in said[:4]] + ["'\t=1"]
+    # His negative numbers stay numbers.
+    assert [r[1] for r in rows] == [str(-n - 1) for n in range(len(said))]

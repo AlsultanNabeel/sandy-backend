@@ -518,8 +518,12 @@ def register_conversations_api(app, mongo_db=None):
             # as they are. Memory forgets the turn only when it is this line's.
             effects = stm.rewind(cid, uid, msg_id=str(line.get("client_msg_id") or ""),
                                  text=str(line.get("text") or ""))
+            from app.blocks.tables import TableError
             with active_user_profile_context({"chat_id": uid}):
-                undone = blocks_base.undo(effects, mongo_db)
+                try:
+                    undone = blocks_base.undo(effects, mongo_db)
+                except TableError as exc:  # it would pass his tables' limits: it all stays
+                    logger.warning("[conversations] the dropped reply's writes stay: %s", exc.code)
         return jsonify({"ok": True, "dropped": drop, "undone": undone}), 200
 
     @app.route("/api/conversations/<cid>/stop", methods=["POST"])
