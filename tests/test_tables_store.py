@@ -211,3 +211,77 @@ def test_a_dropped_table_and_its_rows_come_back_on_undo(mine):
     assert back is not None and back["rows"] == 1
     assert mine[tables.ROWS].find_one({}).get("expire_at") is None
     assert _base.TABLES == tables.TABLES
+
+
+ONE = [{"name": "الاسم", "type": "text"}]
+
+
+def _rows(t, *names):
+    tables.add_rows(tables.get(t["id"]), [[{"field": "الاسم", "value": n}] for n in names])
+
+
+def _refused(code, fn, *a):
+    with pytest.raises(TableError) as e:
+        fn(*a)
+    assert e.value.code == code and e.value.kind == "limit"
+    return e.value
+
+
+@pytest.fixture
+def small(mine, monkeypatch):
+    monkeypatch.setattr(config, "TABLES_MAX", 2)
+    monkeypatch.setattr(config, "TABLE_ROWS_MAX", 3)
+    monkeypatch.setattr(config, "TABLE_ROWS_TOTAL_MAX", 4)
+    return mine
+
+
+def test_a_step_back_never_brings_back_more_tables_than_his_limit(small):
+    t = tables.create("أ", ONE)
+    tables.drop(t["id"])
+    tables.create("ب", ONE)
+    tables.create("ج", ONE)
+    _refused("limit_tables", tables.restore, t["id"], 1)
+    assert tables.get(t["id"]) is None and len(tables.all_tables()) == 2
+
+
+def test_a_step_back_never_brings_back_more_rows_than_his_limit(small):
+    t = tables.create("أ", ONE)
+    _rows(t, "1", "2", "3")
+    tables.drop(t["id"])
+    other = tables.create("ب", ONE)
+    _rows(other, "4", "5")
+    _refused("limit_total", tables.restore, t["id"], 1)
+    assert tables.get(t["id"]) is None
+    # A row taken away, and others added elsewhere since: it does not come back past the total.
+    _rows(other, "6")
+    gone = tables.select(tables.get(other["id"]), {})["rows"][0]["id"]
+    tables.delete_rows(tables.get(other["id"]), [gone])
+    third = tables.create("ج", ONE)
+    _rows(third, "7", "8")
+    _refused("limit_total", tables.restore, other["id"], 1)
+    assert tables.get(other["id"])["rows"] == 2
+    assert small[tables.ROWS].count_documents({"expire_at": None}) == 4
+
+
+@pytest.mark.parametrize("language, said", [("ar", "وصلت لـ2 جدول"), ("en", "reached 2 tables")])
+def test_an_undo_never_brings_back_more_tables_than_his_limit(small, language, said):
+    from app.blocks import changes
+    t = tables.create("أ", ONE)
+    with changes.recording("turn-1"):
+        tables.drop(t["id"])
+    tables.create("ب", ONE)
+    tables.create("ج", ONE)
+    with lang.using(language):
+        assert said in _refused("limit_tables", changes.undo, changes.of_turn("turn-1")).message()
+    assert tables.get(t["id"]) is None and changes.of_turn("turn-1")
+
+
+def test_an_undo_never_brings_back_more_rows_than_his_limit(small):
+    from app.blocks import _base
+    t = tables.create("أ", ONE)
+    _rows(t, "1", "2", "3")
+    with _base.journal() as taken:
+        tables.delete_rows(t, [tables.select(t, {})["rows"][0]["id"]])
+    _rows(t, "4")
+    _refused("limit_rows", _base.undo, taken)
+    assert tables.get(t["id"])["rows"] == 3

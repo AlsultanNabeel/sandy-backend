@@ -997,14 +997,79 @@ def restore_plan(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     return _changes_of(table_id, below, max(1, int(steps or 1)))
 
 
+def _room(moves: Iterable[Tuple[str, Optional[bool], int]]) -> None:
+    """A step back or an undo is refused before it writes when what it brings back (a dropped
+    table with its waiting rows, rows put back) would pass a limit, as a new table or new rows
+    are: `limit_tables`, `limit_rows`, `limit_total`. ``moves`` are (table id, live after or
+    None, rows gained), in the order they are made; a limit already passed may stay, not grow."""
+    tables, rows = _coll(TABLES), _coll(ROWS)
+    if tables is None or rows is None:
+        return
+    seen: Dict[str, Dict[str, Any]] = {}
+    for table_id, live, step in moves:
+        s = seen.get(table_id)
+        if s is None:
+            doc = tables.find_one({"_id": table_id}, {"name": 1, "deleted_at": 1}) or {}
+            was = bool(doc) and not doc.get("deleted_at")
+            # A dropped table's rows wait with it, marked to expire: they come back with it.
+            n = rows.count_documents({"table": table_id, **({"expire_at": None} if was else {})})
+            s = seen[table_id] = {"name": doc.get("name", ""), "was": was, "live": was,
+                                  "here": n if was else 0, "n": n}
+        if live is not None:
+            s["live"] = live
+        s["n"] += step
+    gained = sum(int(s["live"]) - int(s["was"]) for s in seen.values())
+    if gained > 0 and tables.count_documents({"deleted_at": None}) + gained > config.TABLES_MAX:
+        raise TableError("limit_tables", n=config.TABLES_MAX)
+    for s in seen.values():
+        if s["live"] and s["n"] > max(config.TABLE_ROWS_MAX, s["here"]):
+            raise TableError("limit_rows", name=s["name"], n=config.TABLE_ROWS_MAX)
+    more = sum((s["n"] if s["live"] else 0) - s["here"] for s in seen.values())
+    if more > 0 and rows.count_documents({"expire_at": None}) + more > config.TABLE_ROWS_TOTAL_MAX:
+        raise TableError("limit_total", n=config.TABLE_ROWS_TOTAL_MAX)
+
+
+def undo_room(effects: List[Dict[str, Any]]) -> None:
+    """`_base.undo`'s check before it writes (`_room`): ``effects`` as it takes them back."""
+    rows = _coll(ROWS)
+    if rows is None:
+        return
+    moves: List[Tuple[str, Optional[bool], int]] = []
+    for e in effects:
+        before = e.get("before") or {}
+        if e.get("coll") == TABLES:
+            if e.get("op") == "created":
+                moves.append((e["id"], False, 0))
+            elif before:
+                moves.append((e["id"], not before.get("deleted_at"), 0))
+            continue
+        there = rows.find_one({"_id": e["id"]}, {"table": 1})
+        if e.get("op") == "created" and there is not None:
+            moves.append((there["table"], None, -1))
+        elif e.get("op") == "deleted" and before.get("table") and there is None:
+            moves.append((before["table"], None, 1))
+    _room(moves)
+
+
 def restore(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     """Step back from the changes `restore_plan` names, each through the one write (so a restore
-    is in the log and undone like any change). The changes stepped back from."""
+    is in the log and undone like any change). The changes stepped back from; refused before
+    anything is written when it would pass a limit (`_room`)."""
     from app.blocks import events
     picked = restore_plan(table_id, steps)
     if not picked:
         raise TableError("no_old_version")
     tables, rows = _coll(TABLES), _coll(ROWS)
+    moves: List[Tuple[str, Optional[bool], int]] = []
+    for e in picked:
+        if e["coll"] == TABLES:
+            if "deleted_at" in (e.get("before") or {}):
+                moves.append((table_id, not e["before"]["deleted_at"], 0))
+        elif rows.find_one({"_id": e["row"]}, {"_id": 1}) is None:
+            moves.append((table_id, None, 1 if e["op"] == "removed" else 0))
+        elif e["op"] == "added":
+            moves.append((table_id, None, -1))
+    _room(moves)
 
     def back(session):
         for e in picked:
