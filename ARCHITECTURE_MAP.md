@@ -1297,7 +1297,8 @@ ids): what the tool, the routes, a task's check and phase four's pages all ask. 
 back from the newest change in the log (`events`, 90 days; the table's making is no version),
 through the one write, one step further each time (`restored` pointer), until something new
 changes. `references(table, field)` names the tasks whose check reads it; `export_csv` is UTF-8
-with a BOM. Limits in `config.py` (`TABLES_MAX` 30, `TABLE_FIELDS_MAX` 25, `TABLE_ROWS_MAX`
+with a BOM, and a text cell a spreadsheet would run (`=`, `+`, `-`, `@`, tab, CR first) goes out
+behind a `'` (`_cell`; a number stays a number, a minus and all). Limits in `config.py` (`TABLES_MAX` 30, `TABLE_FIELDS_MAX` 25, `TABLE_ROWS_MAX`
 5000, `TABLE_ROWS_TOTAL_MAX` 20000, `TABLE_ROWS_PER_CALL` 50…), checked before any write; a
 table waiting its seven days is not counted. A step back (`restore`) or an undo (`_base.undo` → `undo_room`) that would
 bring back a dropped table with its rows, or rows taken away, past a limit is refused the same

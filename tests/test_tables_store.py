@@ -285,3 +285,20 @@ def test_an_undo_never_brings_back_more_rows_than_his_limit(small):
     _rows(t, "4")
     _refused("limit_rows", _base.undo, taken)
     assert tables.get(t["id"])["rows"] == 3
+
+
+def test_a_cell_a_spreadsheet_would_run_is_exported_as_text(mine):
+    import csv
+    import io
+    t = tables.create("المخزون", STOCK)
+    said = ['=HYPERLINK("http://x","y")', "+1+1", "-2+3", "@SUM(A1)", "a\t=1"]
+    for n, text in enumerate(said):
+        tables.add_rows(tables.get(t["id"]), [[{"field": "الصنف", "value": text},
+                                               {"field": "الكمية", "value": -n - 1}]])
+    # A tab or a carriage return in front is cut by the text field; written straight, it is kept.
+    mine[tables.ROWS].update_one({"text": "a\t=1"}, {"$set": {"values.f1": "\t=1", "text": "\r"}})
+    out = tables.export_csv(tables.get(t["id"])).decode("utf-8-sig")
+    rows = list(csv.reader(io.StringIO(out)))[1:]
+    assert [r[0] for r in rows] == ["'" + s for s in said[:4]] + ["'\t=1"]
+    # His negative numbers stay numbers.
+    assert [r[1] for r in rows] == [str(-n - 1) for n in range(len(said))]
