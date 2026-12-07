@@ -309,3 +309,37 @@ def test_a_pick_runs_and_a_bulk_delete_after_it_waits_for_its_own_yes(brain_db):
     assert state["final_response"].endswith("؟ (اه/لأ)") and "«شغل 0»" in state["final_response"]
     _turn(ScriptedModel(), "اه", pending=state["pending_state"])
     assert _open() == ["اتصل بأحمد"]
+
+
+def test_a_rewind_whose_undo_would_pass_his_limits_tells_him_the_writes_stay(api, monkeypatch):
+    from app.blocks import _base
+    from app.blocks.tables import TableError
+    from app.brain import lang, stm
+
+    client, headers, _ = api
+
+    def over(effects, *a, **k):
+        raise TableError("limit_rows")
+    monkeypatch.setattr(_base, "undo", over)
+    cid = uuid.uuid4().hex
+    _say(client, headers, cid, "user", "ضيفي حليب", "a" * 32)
+    _say(client, headers, cid, "sandy", "ضفت")
+    stm.save(cid, "u1", "ضيفي حليب", "ضفت", effects=_ADDED, msg_id="a" * 32)
+    body = client.post(f"/api/conversations/{cid}/rewind", json={"keep_user": True},
+                       headers=headers).get_json()
+    assert body["undone"] == 0
+    assert body.get("kept") in (lang.PHRASES["rewind_kept"]["ar"], lang.PHRASES["rewind_kept"]["en"]), \
+        "the old reply's writes stayed and he was never told"
+
+
+def test_a_rewind_that_undoes_all_says_nothing_extra(api):
+    from app.brain import stm
+
+    client, headers, _ = api
+    cid = uuid.uuid4().hex
+    _say(client, headers, cid, "user", "ضيفي حليب", "a" * 32)
+    _say(client, headers, cid, "sandy", "ضفت")
+    stm.save(cid, "u1", "ضيفي حليب", "ضفت", effects=_ADDED, msg_id="a" * 32)
+    body = client.post(f"/api/conversations/{cid}/rewind", json={"keep_user": True},
+                       headers=headers).get_json()
+    assert "kept" not in body

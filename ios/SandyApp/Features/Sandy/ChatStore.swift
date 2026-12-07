@@ -406,7 +406,9 @@ final class ChatStore: ObservableObject {
             return nil
         }
         NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil)
-        return await send(api: api, text: line, appendUser: false)
+        let reply = await send(api: api, text: line, appendUser: false)
+        showRewindKept()
+        return reply
     }
 
     /// The user's last line, edited: it and its reply go, the new line is sent in their place.
@@ -423,14 +425,27 @@ final class ChatStore: ObservableObject {
             }
             NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil)
         }
-        return await send(api: api, text: text, attachments: kept)
+        let reply = await send(api: api, text: text, attachments: kept)
+        showRewindKept()
+        return reply
+    }
+
+    /// The server's word that the old reply's writes stayed (taking them back would pass his
+    /// tables' limits): shown once the new reply is in, never dropped in silence.
+    private var rewindKept = ""
+
+    private func showRewindKept() {
+        guard !rewindKept.isEmpty else { return }
+        errorMessage = errorMessage.isEmpty ? rewindKept : rewindKept + "\n" + errorMessage
+        Announce.say(rewindKept)
+        rewindKept = ""
     }
 
     /// The last reply dropped on the server; false (with the reason shown) when it was not,
     /// so nothing is answered twice. A stopped turn still running holds it back a moment.
     private func rewound(_ api: APIClient, cid: String, keepUser: Bool) async -> Bool {
         do {
-            try await api.rewindConversation(id: cid, keepUser: keepUser)
+            rewindKept = try await api.rewindConversation(id: cid, keepUser: keepUser) ?? ""
             return true
         } catch {
             if !error.isCancellation {
