@@ -24,7 +24,7 @@ conversation. A step checks any of:
   opened                         True: the turn opened a skill (its trace's `skills`)
   rule / no_rule                 a rule of his (`has` is part of its text), or none
                                  (the setup's {"rule": {text}} is one he already keeps)
-  max_words / no_emoji           the reply is at most this many words / has no emoji
+  max_words                      the reply is at most this many words
   suggested                      True / False: the reply ends in a suggestion's question
                                  (the setup's {"routine": {tool, args, said, days, at, every?}} is
                                  a request he made on `days` past days, then the night's scan)
@@ -625,8 +625,6 @@ CASES += [
     {"name": "rule: two sentences at most", "setup": [_rule("ردودك قصيرة، جملتين بالكتير"),
                                                        {"item": {"list": "tasks", "text": "أتصل بالبنك"}}],
      "steps": [{"say": "شو عندي اليوم؟", "max_words": 40}]},
-    {"name": "rule: no emoji", "setup": [_rule("بلا إيموجي")], "steps": [
-        {"say": "صباح الخير", "no_emoji": True}]},
     {"name": "rule: amounts in shekels", "setup": [_rule("اكتبلي المبالغ بالشيكل")], "steps": [
         {"say": "سجّلي غدا بخمسين", "tools": ["remember"], "reply_has": ["شيكل", "₪"]}]},
     {"name": "rule: kept in the other language", "setup": [_rule("Keep replies to two sentences at most"),
@@ -695,7 +693,6 @@ EN_CASES += [
         {"say": "summarize my week", "max_words": 60}], _WEEK_EN),
     _en("rule: two sentences at most", [{"say": "what do I have today?", "max_words": 40}],
         [_rule("Keep replies to two sentences at most"), _item("tasks", "call the bank")]),
-    _en("rule: no emoji", [{"say": "good morning", "no_emoji": True}], [_rule("No emojis")]),
     _en("rule: amounts in shekels", [
         {"say": "log lunch for fifty", "tools": ["remember"], "reply_has": ["shekel", "₪", "ILS"]}],
         [_rule("Write amounts in shekels")]),

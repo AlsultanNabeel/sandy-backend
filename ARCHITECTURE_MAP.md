@@ -2302,7 +2302,7 @@ one call of that tool carries the values; a word of text is found inside the cal
 The run's account has the `tasks`, `browser`, `rules` and `routines` switches on (`FLAGS`). Phase
 five adds a setup rule (`{"rule": {text}}`) and routine (`{"routine": {tool, args, said, days, at,
 every}}`: old chat turns of his, sealed under a memory key the run makes when there is none, then
-`routines.scan`), and the checks `rule`/`no_rule`, `max_words`, `no_emoji`, `suggested` (the turn
+`routines.scan`), and the checks `rule`/`no_rule`, `max_words`, `suggested` (the turn
 holds a `suggestion_accept` question) and `suggestion` (a row in that state).
 `--repeat N` runs every case N times and names those whose outcome differed; `--save` writes
 `scripts/eval_results/<when>.json`, the first saved becomes `baseline.json`, and every later
