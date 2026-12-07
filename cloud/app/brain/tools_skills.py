@@ -378,25 +378,43 @@ def _local(at: Any):
     return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(USER_TZ)
 
 
-# The words that ask for a skill to be deleted; «وقّفيها», «pause it» are not among them.
-_DELETE = re.compile(r"(احذف|امسح|الغي|شيل|delete|remove|erase|get rid)", re.IGNORECASE)
+# The words that ask for something to be deleted, with what is attached to the verb and what
+# follows it; «وقّفيها», «pause it» are not among them.
+_DELETE = re.compile(r"(احذف|امسح|الغي|شيل|delete|remove|erase|get rid of)(\S*)([^,،.؛;!؟?]*)",
+                     re.IGNORECASE)
+# Where the next request begins («… واحذفي», «… and …»): what is deleted ends there.
+_NEXT = re.compile(r"\s+(?:و\S+ي\b|and\b|then\b)", re.IGNORECASE)
+# What says the thing deleted is the skill: «احذفيها», «هاي», «it», «المهارة», «skill».
+_IT = re.compile(r"(ه|ها|هم)$")
+_THIS = re.compile(r"^\s*(هاي|هاد|هيدي|هذه|هذا|it|this|that|them)\b|مهار|skill", re.IGNORECASE)
+
+
+def _asks_delete(message: str, name: str) -> bool:
+    """Whether his words ask for this skill to be deleted: a delete word about it, by a pronoun,
+    «this», the word skill or its name, before the next request. «وقّفي المهارة واحذفي التذكير»
+    deletes the reminder, not the skill."""
+    words = re.sub(r"[ًٌٍَُِّْـ]", "", message).replace("أ", "ا").replace("إ", "ا")
+    key = match_key(name)
+    for m in _DELETE.finditer(words):
+        about = _NEXT.split(m.group(3), 1)[0]
+        if _IT.search(m.group(2)) or _THIS.search(about) or (key and key in match_key(about)):
+            return True
+    return False
 
 
 def skill_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return _off()
-    if not ctx.confirmed:
-        words = re.sub(r"[ًٌٍَُِّْـ]", "", ctx.message or ctx.heard).replace("أ", "ا").replace("إ", "ا")
-        if not _DELETE.search(words):
-            # It deletes for good: only on his own words asking it (on the call, those heard),
-            # never with none to go by.
-            return refused("not deleted: he did not ask to delete it; to pause it call skill_update "
-                           "with pause")
     found = _one(args)
     if "row" not in found:
         return found
     row = found["row"]
     if not ctx.confirmed:
+        if not _asks_delete(ctx.message or ctx.heard, row.get("name", "")):
+            # It deletes for good: only on his own words asking it (on the call, those heard),
+            # never with none to go by.
+            return refused("not deleted: he did not ask to delete it; to pause it call skill_update "
+                           "with pause")
         return needs_confirmation(lang.say("skill_delete_confirm", name=row["name"]))
     if not S.remove(row["_id"]):
         return refused("not removed", reply=lang.say("skill_not_found"))

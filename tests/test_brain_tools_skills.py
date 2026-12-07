@@ -294,6 +294,18 @@ def test_a_skill_is_deleted_only_on_his_words_and_after_a_yes(brain_db, on):  # 
     assert done["ok"] and _skills() == []
 
 
+@pytest.mark.parametrize("words, asks", [
+    ("وقّفي المهارة واحذفي التذكير", False), ("احذفي التذكير ووقّفي مهارة الملخص", False),
+    ("pause the skill and delete the reminder", False), ("delete the reminder", False),
+    ("احذفيها", True), ("امسحي هاي المهارة", True), ("احذفي ملخص أخبار الذكاء الاصطناعي", True),
+    ("delete it", True), ("remove the AI news skill", True), ("get rid of that skill", True)])
+def test_the_delete_words_must_be_about_the_skill(brain_db, on, words, asks):  # noqa: F811
+    _saved()
+    out = _run("skill_delete", ctx=TurnCtx(user_id="userA", message=words), match_text="ملخص")
+    assert bool(out.get("needs_confirmation")) is asks, out
+    assert len(_skills()) == 1
+
+
 def test_one_user_never_lists_opens_or_changes_anothers_skill(brain_db, on):  # noqa: F811
     sid = _saved()
     for name, args in (("skill_open", {"name": NEWS["name"]}), ("skill_open", {"id": sid}),
