@@ -231,12 +231,24 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
         settled = f"ما جاوب على «{summary}» وطلب إشي تاني، فانلغى وما انعمل"
     else:
         result = confirm.run_held(pending, ctx)
-        text = result.get("reply") or (lang.say("done") if result.get("ok") else lang.say("gave_up"))
+        opened = result.get("opened")
+        text = result.get("reply") or ("" if opened else lang.say("done") if result.get("ok")
+                                       else lang.say("gave_up"))
         outcome = {"text": text, "pending": None, "tools": used}
-        settled = f"قال اه على «{summary}»، والنتيجة: {text}"
+        settled = f"قال اه على «{summary}»" + (f"، والنتيجة: {text}" if text else "")
+        if opened:
+            # A skill opened on his yes: its steps go back to the model, and the turn goes on.
+            outcome["rest"] = _opened_note(opened) + ("\n\n" + _rest_note(settled) if rest else "")
+            return outcome
     if rest:
         outcome["rest"] = _rest_note(settled)
     return outcome
+
+
+def _opened_note(opened: List[Dict[str, Any]]) -> str:
+    return ("[قال اه، فانفتحت المهارة بلا الخطوات الممنوعة. هي مفتوحة هون، ما تفتحيها كمان مرة: "
+            "كمّلي هلّق طلبه اللي قبل السؤال فيها، وما تعملي أي خطوة معلّمة skipped.]\n"
+            + "\n".join(json.dumps(o, ensure_ascii=False, default=str) for o in opened))
 
 
 def _fast(message: str, ctx: TurnCtx, image_state) -> Optional[Dict[str, Any]]:
