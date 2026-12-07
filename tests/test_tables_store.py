@@ -146,6 +146,17 @@ def test_an_increment_is_added_by_the_database(mine):
     assert tables.row(t, r["id"])["values"]["f2"] == 19
 
 
+def test_adding_to_a_blank_number_starts_from_nothing(mine):
+    t = tables.create("المخزون", STOCK)
+    r = tables.add_rows(t, [[{"field": "الصنف", "value": "برازيلي"}, {"field": "الكمية", "value": ""}]])["added"][0]
+    assert r["values"]["f2"] is None
+    tables.update_rows(t, [r["id"]], add_values=[{"field": "الكمية", "value": "10"}])
+    assert tables.row(t, r["id"])["values"]["f2"] == 10
+    blank = tables.add_rows(t, [[{"field": "الصنف", "value": "كولومبي"}]])["added"][0]
+    tables.update_rows(t, [r["id"], blank["id"]], add_values=[{"field": "الكمية", "value": "-3"}])
+    assert [tables.row(t, i)["values"]["f2"] for i in (r["id"], blank["id"])] == [7, -3]
+
+
 def test_the_same_row_is_not_added_twice(mine):
     t = tables.create("المخزون", STOCK)
     first = tables.add_rows(t, [[{"field": "الصنف", "value": "برازيلي"}]], ids=["a" * 32])
