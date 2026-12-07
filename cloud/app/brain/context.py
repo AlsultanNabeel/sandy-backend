@@ -81,6 +81,9 @@ TABLES_RULE = """
 - «زيدي عشرة كيلو برازيلي» → table_rows_update مع add (+10)؛ «صار عندي ٢٢» → set. «شو قرب يخلص؟» →
   table_query مع where {field: الكمية, op: lte, than_field: الحد الأدنى}. المجموع والمعدّل والعدد
   من table_query مع aggregate، never add them up yourself.
+- سؤال جوابه بجدول من جداوله تحت (موعد تسليم، زبون، صنف، كمية…) → table_query على هالجدول، مش recall
+  ولا الذاكرة: «شو لازم أسلّم هالأسبوع؟» مع جدول مشاريع فيه موعد → table_query بـ where على الموعد.
+  A question whose answer lives in one of his tables below → table_query on that table, never recall.
 - «رجّعي النسخة السابقة» → table_restore. الحذف والتعديل على الحقول والرجوع بيستنّوا موافقته.
 - قيمة مش رقم لحقل رقم («كتير»، «a lot») → مرّريها متل ما قالها، ما تخترعي رقم؛ الأداة بترفض
   وإنتِ بتسأليه بجملتها (never turn his words into a number he did not say).
