@@ -943,16 +943,27 @@ def references(table_id: str, field_id: Optional[str] = None) -> List[Dict[str, 
 
 # ── the file ─────────────────────────────────────────────────────────────────
 
+_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _cell(value: Any) -> Any:
+    """A text a spreadsheet would run as a formula («=…», «+…», «-…», «@…») goes out as text,
+    behind a «'»; a number stays a number, a minus and all."""
+    if value is None:
+        return ""
+    return f"'{value}" if isinstance(value, str) and value.startswith(_FORMULA) else value
+
+
 def export_csv(table: Mapping[str, Any], where: Any = None) -> bytes:
-    """The rows as CSV in UTF-8 with a BOM (Excel opens Arabic right), his field names on top."""
+    """The rows as CSV in UTF-8 with a BOM (Excel opens Arabic right), his field names on top;
+    no cell is a formula (`_cell`)."""
     found = select(table, {"where": where or []})
     fields = table.get("fields") or []
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow([f["name"] for f in fields])
+    writer.writerow([_cell(f["name"]) for f in fields])
     for r in found["rows"]:
-        writer.writerow(["" if r["values"].get(f["id"]) is None else r["values"].get(f["id"])
-                         for f in fields])
+        writer.writerow([_cell(r["values"].get(f["id"])) for f in fields])
     return "﻿".encode("utf-8") + out.getvalue().encode("utf-8")
 
 
