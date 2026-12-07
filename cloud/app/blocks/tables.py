@@ -478,16 +478,24 @@ def change(table_id: str, **change_args: Any) -> Dict[str, Any]:
     sets = {"name": plan["name"], "name_key": match_key(plan["name"]), "fields": plan["fields"],
             "key_field": plan["key_field"], "next_field": plan["next_field"],
             "version": int(doc.get("version") or 1) + 1, "history": history, "updated_at": _now()}
-    _write_table(coll, table_id, sets, plan["name"])
+    # Only over the version it was planned on: two changes at once never hand out one field id.
+    _write_table(coll, table_id, sets, plan["name"], since={"version": doc.get("version"), "deleted_at": None})
     if plan["key_field"] != doc.get("key_field"):
         _retext(table_id, plan["key_field"])
     return get(table_id) or {}
 
 
-def _write_table(coll, table_id: str, sets: Dict[str, Any], label: str) -> None:
+def _write_table(coll, table_id: str, sets: Dict[str, Any], label: str,
+                 since: Optional[Dict[str, Any]] = None) -> None:
+    """``since``: the table must still be as it was read, or TableError busy and nothing written."""
+    def apply(session):
+        done = coll.update_one({"_id": table_id, **(since or {})}, {"$set": sets}, session=session)
+        if not done.matched_count:
+            raise TableError("busy")
+        return done
+
     try:
-        _base.write("updated", TABLES, table_id, coll, text=label,
-                    apply=lambda s: coll.update_one({"_id": table_id}, {"$set": sets}, session=s))
+        _base.write("updated", TABLES, table_id, coll, text=label, apply=apply)
     except PyMongoError as exc:
         if "duplicate key" in str(exc).lower():
             raise TableError("exists", name=sets.get("name", "")) from exc
@@ -637,6 +645,14 @@ def update_rows(table: Mapping[str, Any], row_ids: List[str], *, set_values: Any
         raise TableError("no_row", said="")
     now = _now()
 
+    def changed(session, row_id: str, update: Dict[str, Any]) -> Any:
+        # A number left blank is nothing yet: it becomes 0 first, in the same write ($inc
+        # refuses a null).
+        for k in incs:
+            rows.update_one({"_id": row_id, f"values.{k}": None}, {"$set": {f"values.{k}": 0}},
+                            session=session)
+        return rows.update_one({"_id": row_id}, update, session=session)
+
     def each(session):
         for r in targets:
             update: Dict[str, Any] = {"$set": {"updated_at": now,
@@ -644,7 +660,7 @@ def update_rows(table: Mapping[str, Any], row_ids: List[str], *, set_values: Any
             if incs:
                 update["$inc"] = {f"values.{k}": v for k, v in incs.items()}
             _base.write("updated", ROWS, r["id"], rows,
-                        apply=lambda s, i=r["id"], u=update: rows.update_one({"_id": i}, u, session=s))
+                        apply=lambda s, i=r["id"], u=update: changed(s, i, u))
             if table["key_field"] in sets or table["key_field"] in incs:
                 doc = rows.find_one({"_id": r["id"]}, {"values": 1}, session=session) or {}
                 text = _text_of(doc.get("values") or {}, table["key_field"])
@@ -943,16 +959,27 @@ def references(table_id: str, field_id: Optional[str] = None) -> List[Dict[str, 
 
 # ── the file ─────────────────────────────────────────────────────────────────
 
+_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _cell(value: Any) -> Any:
+    """A text a spreadsheet would run as a formula («=…», «+…», «-…», «@…») goes out as text,
+    behind a «'»; a number stays a number, a minus and all."""
+    if value is None:
+        return ""
+    return f"'{value}" if isinstance(value, str) and value.startswith(_FORMULA) else value
+
+
 def export_csv(table: Mapping[str, Any], where: Any = None) -> bytes:
-    """The rows as CSV in UTF-8 with a BOM (Excel opens Arabic right), his field names on top."""
+    """The rows as CSV in UTF-8 with a BOM (Excel opens Arabic right), his field names on top;
+    no cell is a formula (`_cell`)."""
     found = select(table, {"where": where or []})
     fields = table.get("fields") or []
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow([f["name"] for f in fields])
+    writer.writerow([_cell(f["name"]) for f in fields])
     for r in found["rows"]:
-        writer.writerow(["" if r["values"].get(f["id"]) is None else r["values"].get(f["id"])
-                         for f in fields])
+        writer.writerow([_cell(r["values"].get(f["id"])) for f in fields])
     return "﻿".encode("utf-8") + out.getvalue().encode("utf-8")
 
 
@@ -997,14 +1024,90 @@ def restore_plan(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     return _changes_of(table_id, below, max(1, int(steps or 1)))
 
 
+Move = Tuple[str, Optional[bool], int, Optional[str]]
+
+
+def _room(moves: Iterable[Move]) -> None:
+    """A step back or an undo is refused before it writes when the table it brings back, or
+    names again, has a name a newer live table took (`exists`), or when what it brings back (a
+    dropped table with its waiting rows, rows put back) would pass a limit, as a new table or
+    new rows are: `limit_tables`, `limit_rows`, `limit_total`. ``moves`` are (table id, live
+    after or None, rows gained, name after or None), in the order they are made; a limit
+    already passed may stay, not grow."""
+    tables, rows = _coll(TABLES), _coll(ROWS)
+    if tables is None or rows is None:
+        return
+    seen: Dict[str, Dict[str, Any]] = {}
+    for table_id, live, step, name in moves:
+        s = seen.get(table_id)
+        if s is None:
+            doc = tables.find_one({"_id": table_id}, {"name": 1, "deleted_at": 1}) or {}
+            was = bool(doc) and not doc.get("deleted_at")
+            # A dropped table's rows wait with it, marked to expire: they come back with it.
+            n = rows.count_documents({"table": table_id, **({"expire_at": None} if was else {})})
+            s = seen[table_id] = {"name": doc.get("name", ""), "was": was, "live": was,
+                                  "here": n if was else 0, "n": n}
+        if live is not None:
+            s["live"] = live
+        if name is not None:
+            s["name"] = name
+        s["n"] += step
+    for table_id, s in seen.items():
+        if s["live"] and _live_name_taken(s["name"], table_id):
+            raise TableError("exists", name=s["name"])
+    gained = sum(int(s["live"]) - int(s["was"]) for s in seen.values())
+    if gained > 0 and tables.count_documents({"deleted_at": None}) + gained > config.TABLES_MAX:
+        raise TableError("limit_tables", n=config.TABLES_MAX)
+    for s in seen.values():
+        if s["live"] and s["n"] > max(config.TABLE_ROWS_MAX, s["here"]):
+            raise TableError("limit_rows", name=s["name"], n=config.TABLE_ROWS_MAX)
+    more = sum((s["n"] if s["live"] else 0) - s["here"] for s in seen.values())
+    if more > 0 and rows.count_documents({"expire_at": None}) + more > config.TABLE_ROWS_TOTAL_MAX:
+        raise TableError("limit_total", n=config.TABLE_ROWS_TOTAL_MAX)
+
+
+def undo_room(effects: List[Dict[str, Any]]) -> None:
+    """`_base.undo`'s check before it writes (`_room`): ``effects`` as it takes them back."""
+    rows = _coll(ROWS)
+    if rows is None:
+        return
+    moves: List[Move] = []
+    for e in effects:
+        before = e.get("before") or {}
+        if e.get("coll") == TABLES:
+            if e.get("op") == "created":
+                moves.append((e["id"], False, 0, None))
+            elif before:
+                moves.append((e["id"], not before.get("deleted_at"), 0, before.get("name")))
+            continue
+        there = rows.find_one({"_id": e["id"]}, {"table": 1})
+        if e.get("op") == "created" and there is not None:
+            moves.append((there["table"], None, -1, None))
+        elif e.get("op") == "deleted" and before.get("table") and there is None:
+            moves.append((before["table"], None, 1, None))
+    _room(moves)
+
+
 def restore(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     """Step back from the changes `restore_plan` names, each through the one write (so a restore
-    is in the log and undone like any change). The changes stepped back from."""
+    is in the log and undone like any change). The changes stepped back from; refused before
+    anything is written when it would pass a limit (`_room`)."""
     from app.blocks import events
     picked = restore_plan(table_id, steps)
     if not picked:
         raise TableError("no_old_version")
     tables, rows = _coll(TABLES), _coll(ROWS)
+    moves: List[Move] = []
+    for e in picked:
+        if e["coll"] == TABLES:
+            was = e.get("before") or {}
+            moves.append((table_id, not was["deleted_at"] if "deleted_at" in was else None, 0,
+                          was.get("name")))
+        elif rows.find_one({"_id": e["row"]}, {"_id": 1}) is None:
+            moves.append((table_id, None, 1 if e["op"] == "removed" else 0, None))
+        elif e["op"] == "added":
+            moves.append((table_id, None, -1, None))
+    _room(moves)
 
     def back(session):
         for e in picked:

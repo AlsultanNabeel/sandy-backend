@@ -264,3 +264,20 @@ def test_she_knows_his_tables_and_their_fields_every_turn(brain_db, on, monkeypa
         assert "«المخزون»" in said and "الحد الأدنى" in said and context.tables_block() in said
         monkeypatch.setenv("SANDY_FLAGS", "{}")
         assert "«المخزون»" not in context.build_system("userA", "شو قرب يخلص؟")
+
+
+@pytest.mark.parametrize("language, said", [("ar", "وصلت لـ1 جدول"), ("en", "reached 1 tables")])
+def test_her_undo_past_his_limit_says_so_and_puts_nothing_back(brain_db, on, monkeypatch, language, said):  # noqa: F811
+    from app import config
+    from app.blocks import changes
+    with active_user_profile_context(A):
+        t = tables.create("المخزون", STOCK["fields"])
+        with changes.recording("turn-1"):
+            tables.drop(t["id"])
+    monkeypatch.setattr(config, "TABLES_MAX", 1)
+    with active_user_profile_context(A):
+        tables.create("الزباين", STOCK["fields"])
+    out = _run("undo", language=language)
+    assert out["ok"] is False and said in out["reply"]
+    with active_user_profile_context(A):
+        assert tables.get(t["id"]) is None and changes.of_turn("turn-1")
