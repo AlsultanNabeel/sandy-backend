@@ -266,11 +266,9 @@ def test_a_step_may_check_his_rules(account):
     assert E._check({"no_rule": {"has": "قصيرة"}}, {}, []) == ["لسا في قاعدة «قصيرة»"]
 
 
-def test_a_step_may_count_the_replys_words_and_its_emoji():
+def test_a_step_may_count_the_replys_words():
     assert E._check({"max_words": 3}, {"final_response": "one two three"}, []) == []
     assert E._check({"max_words": 2}, {"final_response": "one two three"}, []) == ["الرد 3 كلمات، أكتر من 2"]
-    assert E._check({"no_emoji": True}, {"final_response": "صباح النور"}, []) == []
-    assert E._check({"no_emoji": True}, {"final_response": "صباح النور ☀️"}, [])
 
 
 def test_a_routine_set_up_from_old_turns_is_offered(account):

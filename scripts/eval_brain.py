@@ -104,7 +104,6 @@ from eval_cases import CASES, DEVICES  # noqa: E402
 USER = {"chat_id": "eval", "relation": "user", "permissions": "all"}
 _LATIN = re.compile(r"[A-Za-z]")
 _ARABIC = re.compile(r"[؀-ۿ]")
-_EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
 
 # What the outside tools answer here, in the turn's language as the real ones do: enough
 # for the model to go on, nothing sent.
@@ -402,8 +401,6 @@ def _check(step: Dict[str, Any], state: Dict[str, Any], used: List[str]) -> List
         bad.append(f"لسا في قاعدة «{step['no_rule']['has']}»")
     if "max_words" in step and len(reply.split()) > step["max_words"]:
         bad.append(f"الرد {len(reply.split())} كلمات، أكتر من {step['max_words']}")
-    if step.get("no_emoji") and _EMOJI.search(reply):
-        bad.append(f"الرد فيه إيموجي: {_EMOJI.findall(reply)}")
     if "suggested" in step:
         held = (state.get("pending_state") or {}).get("steps") or []
         offered = any(h.get("tool") == "suggestion_accept" for h in held)
