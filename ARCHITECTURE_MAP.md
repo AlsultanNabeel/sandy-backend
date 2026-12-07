@@ -363,7 +363,7 @@ prompt and in the call's per-session context; in the chat every turn also lists 
 their fields, `context.tables_block`, so a question about one reads it with `table_query`, not
 `recall`): `table_create`, `table_list`, `table_change`
 (rename, fields added, renamed, dropped, options, key field, or `drop_table`), `table_rows_add`,
-`table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`: the model never adds),
+`table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`, a blank one set to 0 first in the same write: the model never adds),
 `table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's,
 thirty rows to the chat, all of them to a task's check: `ctx.whole`), `table_export` (CSV kept as an
 attachment, `source="export"`, handed to the reply as `files`; on the call, a line pointing to the

@@ -637,6 +637,14 @@ def update_rows(table: Mapping[str, Any], row_ids: List[str], *, set_values: Any
         raise TableError("no_row", said="")
     now = _now()
 
+    def changed(session, row_id: str, update: Dict[str, Any]) -> Any:
+        # A number left blank is nothing yet: it becomes 0 first, in the same write ($inc
+        # refuses a null).
+        for k in incs:
+            rows.update_one({"_id": row_id, f"values.{k}": None}, {"$set": {f"values.{k}": 0}},
+                            session=session)
+        return rows.update_one({"_id": row_id}, update, session=session)
+
     def each(session):
         for r in targets:
             update: Dict[str, Any] = {"$set": {"updated_at": now,
@@ -644,7 +652,7 @@ def update_rows(table: Mapping[str, Any], row_ids: List[str], *, set_values: Any
             if incs:
                 update["$inc"] = {f"values.{k}": v for k, v in incs.items()}
             _base.write("updated", ROWS, r["id"], rows,
-                        apply=lambda s, i=r["id"], u=update: rows.update_one({"_id": i}, u, session=s))
+                        apply=lambda s, i=r["id"], u=update: changed(s, i, u))
             if table["key_field"] in sets or table["key_field"] in incs:
                 doc = rows.find_one({"_id": r["id"]}, {"values": 1}, session=session) or {}
                 text = _text_of(doc.get("values") or {}, table["key_field"])
