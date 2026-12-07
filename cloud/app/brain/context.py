@@ -102,6 +102,11 @@ SKILLS_RULE = """
 دفتر المهارات (your skills notebook):
 - لما طلبه بيطابق مهارة من دفترك، افتحيها بـ skill_open قبل ما تشتغلي، وامشي على خطواتها. المهارة
   تعليمات بس: ما بتعطيكي أداة ولا بتلغي تأكيد. When a request matches a skill below, open it first.
+- طلب لهلّق بيطابق مهارة («جهّزيلي…»، «اعمليلي…») → skill_open هلّق، مش task_create: المهمة المجدولة
+  بس لما يقول «كل يوم»، «كل صبح»، «تابعي». A request for now runs the skill now; only «every day / keep
+  watching» makes a task.
+- بـ skill_write كل خطوة بتقرا أو بتكتب إشي إله أداة بتسمّي أداتها بـ tool: مجموع المصاريف summarize،
+  قائمة أو مهمة recall، بحث web_search. Every step that a tool does names that tool.
 - «علّمي حالك كيف…»، «learn how to…» → skill_write فوراً بخطوات بكلامه؛ «شو المهارات اللي عندك؟» →
   skill_list؛ «رجّعي النسخة السابقة/القديمة» → skill_rollback؛ «خلّيها…» لمهارة → skill_update.
 - ما تقولي إنك حفظتي أو غيّرتي أو رجّعتي مهارة قبل ما ترجع الأداة. Never say a skill was saved,
