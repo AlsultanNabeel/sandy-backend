@@ -1284,7 +1284,9 @@ tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_fi
 the field's unit, dates read by the code alone, `when.parse_day`, a choice by exact or contained
 match and a near one only named, stars), refusals are `TableError(code, slots)`, said through
 `lang` `table_<code>` and carrying a `kind` (bad_type, limit, not_found, exists, guess, busy).
-A field's id (`f1`…) never moves and is never given again: a rename touches no row, a dropped
+A field's id (`f1`…) never moves and is never given again (a change of the name or fields
+is written only over the `version` it was read at, else `busy` and nothing written, so two at
+once never hand out one id): a rename touches no row, a dropped
 field's values stay on the rows. Every write is `_base.write`, and `tables.written` runs inside
 its transaction (`_base.write` calls it for these two collections): the table's `rev` one up,
 its `rows` counted, a soft-deleted table's rows marked to expire with it (and back with it on

@@ -478,16 +478,24 @@ def change(table_id: str, **change_args: Any) -> Dict[str, Any]:
     sets = {"name": plan["name"], "name_key": match_key(plan["name"]), "fields": plan["fields"],
             "key_field": plan["key_field"], "next_field": plan["next_field"],
             "version": int(doc.get("version") or 1) + 1, "history": history, "updated_at": _now()}
-    _write_table(coll, table_id, sets, plan["name"])
+    # Only over the version it was planned on: two changes at once never hand out one field id.
+    _write_table(coll, table_id, sets, plan["name"], since={"version": doc.get("version"), "deleted_at": None})
     if plan["key_field"] != doc.get("key_field"):
         _retext(table_id, plan["key_field"])
     return get(table_id) or {}
 
 
-def _write_table(coll, table_id: str, sets: Dict[str, Any], label: str) -> None:
+def _write_table(coll, table_id: str, sets: Dict[str, Any], label: str,
+                 since: Optional[Dict[str, Any]] = None) -> None:
+    """``since``: the table must still be as it was read, or TableError busy and nothing written."""
+    def apply(session):
+        done = coll.update_one({"_id": table_id, **(since or {})}, {"$set": sets}, session=session)
+        if not done.matched_count:
+            raise TableError("busy")
+        return done
+
     try:
-        _base.write("updated", TABLES, table_id, coll, text=label,
-                    apply=lambda s: coll.update_one({"_id": table_id}, {"$set": sets}, session=s))
+        _base.write("updated", TABLES, table_id, coll, text=label, apply=apply)
     except PyMongoError as exc:
         if "duplicate key" in str(exc).lower():
             raise TableError("exists", name=sets.get("name", "")) from exc
