@@ -44,7 +44,9 @@ _STEPS = {"type": "array", "description": (
     "one you may not do yourself (submit, pay, send): it is marked and asked about, never dropped."),
           "items": {"type": "object", "properties": {
               "text": {**_S, "description": "الخطوة بكلامه وبلغته"},
-              "tool": {**_S, "description": "اسم الأداة اللي بتعمل هالخطوة (اختياري)"}},
+              "tool": {**_S, "description": ("اسم الأداة اللي بتعمل هالخطوة، إذا في أداة بتعملها "
+                                             "(مجموع مصاريف → summarize، قائمة → recall، بحث → web_search). "
+                                             "The tool that does this step, when one does.")}},
               "required": ["text"]}}
 _WORDS = {
     "name": {**_S, "description": "اسم قصير بكلامه (٥٠ حرف بالكتير)"},
