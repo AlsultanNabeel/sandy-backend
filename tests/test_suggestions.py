@@ -272,3 +272,14 @@ def test_anothers_suggestion_is_none_of_his(db):
         assert S.get(theirs["id"]) is None and S.ready() == []
         out = S.answer(theirs["id"], "yes")
     assert not out["ok"] and _row(theirs["id"], B)["status"] == "new"
+
+
+def test_the_model_calling_suggestion_accept_on_its_own_runs_nothing(db):
+    """Only his yes runs it (a held question's, or the app's button): never the model's own call."""
+    from brain_fakes import call, tools_reply
+    row = _make()
+    with active_user_profile_context(A):
+        loop.run_turn("شو الأخبار؟", user_id="userA", chat_id="userA", source="web",
+                      complete=ScriptedModel(tools_reply(call("suggestion_accept", id=row["id"])),
+                                             text_reply("تمام")))
+    assert _row(row["id"])["status"] != S.ACCEPTED

@@ -185,6 +185,10 @@ def suggestion_accept(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features import suggestions_store as S
     if not S.offered_to(ctx.user_id):
         return refused("routines are not on for this account", reply=lang.say("suggestion_gone"))
+    # Only his yes runs it: a held question's or the app's button, both confirmed. The model is
+    # never offered this tool, and a call of its own does nothing.
+    if not ctx.confirmed:
+        return refused("a suggestion runs only on his yes", reply=lang.say("suggestion_gone"))
     row = S.get(str(args.get("id") or ""))
     if row is None or row.get("status") in (S.DROPPED, S.EXPIRED):
         return refused("no such suggestion", reply=lang.say("suggestion_gone"))
