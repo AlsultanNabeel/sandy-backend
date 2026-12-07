@@ -97,7 +97,14 @@ def _answer_held(answer: str, chat_id: str) -> Dict[str, Any]:
         out = {"handled": True, "ok": False,
                "reply": lang.say("voice_not_done", text=confirm.dropped(held["summary"]))}
     else:
-        out = _tagged(confirm.run_held(held, TurnCtx(user_id=chat_id, source="voice")))
+        result = confirm.run_held(held, TurnCtx(user_id=chat_id, source="voice"))
+        out = _tagged({k: v for k, v in result.items() if k != "opened"})
+        if result.get("opened"):
+            # A skill opened on his yes: the live model gets its steps whole, to go on with,
+            # after what the other held steps said (a failure still marked).
+            lead = str(result.get("reply") or "") if result.get("ok") else out["reply"]
+            out["reply"] = "\n".join(t for t in (lead, *(json.dumps(o, ensure_ascii=False, default=str)
+                                                         for o in result["opened"])) if t)
     if rest:
         out["reply"] += "\n" + lang.say("voice_said_more")
     return _ask_next(held, chat_id, out)

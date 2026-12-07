@@ -314,7 +314,8 @@ whose words ask to pay, send or submit in his name, publish or delete whatever t
 is blocked, and the open answers `needs_confirmation` (`skill_blocked`) without the steps, every
 time it is opened; his yes opens it with those steps marked `skipped` (`confirm.OPENS`: `run_held`
 gives what it opened as `opened`), and the opened skill goes back to the model, so the turn goes on
-with it (`loop._opened_note`, never a bare «تم»); opened again in that turn it does not ask twice;
+with it (`loop._opened_note`, never a bare «تم»; on the call `confirm` answers the live model
+with the opened skill whole, `voice._answer_held`); opened again in that turn it does not ask twice;
 the tools themselves still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
 `ctx.skills`. A turn where only `task_` or `skill_` tools wait answers with our question alone
 (`loop._only_tasks`). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:

@@ -74,6 +74,19 @@ def test_a_blocked_step_asks_on_every_open_in_a_call_and_the_trace_names_it(on, 
     assert [(k["id"], k["blocked"]) for k in trace.skills] == [(sid, 1)]
 
 
+@pytest.mark.parametrize("language,yes", [("ar", "اه"), ("en", "yes")])
+def test_his_yes_on_the_call_gives_the_live_model_the_opened_steps(on, brain_db, language, yes):  # noqa: F811
+    with active_user_profile_context(A), lang.using(language):
+        # Long enough that a cut answer would lose its last step.
+        steps = [{"text": f"خطوة {i}: " + "اقري كل مصدر وقارني بينهم " * 6} for i in range(8)]
+        S.add({**NEWS, "steps": [{"text": "قدّمي عني", "tool": "page_fill"}, *steps,
+                                 {"text": "آخر خطوة: لخّصيهم", "tool": "web_search"}]},
+              by_yes=True, activate=True, lang="ar")
+        voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
+        out = voice.dispatch("confirm", {"answer": yes}, "userA")
+    assert out["ok"] and '"skipped": true' in out["reply"] and "آخر خطوة: لخّصيهم" in out["reply"]
+
+
 def test_a_skills_delete_waits_for_his_voice():
     from app.api.voice_ws.speaker import _is_sensitive_call
     assert _is_sensitive_call("skill_delete")
