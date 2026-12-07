@@ -12,6 +12,7 @@ from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.time import USER_TZ
 from app.blocks import _base, changes, entries, items, schedules
 from app.blocks.kinds import LIST, LOG, SCHEDULE, KindError, by_alias, get_kind, names
+from app.blocks.tables import TableError
 from app.brain import lang, takeback
 from app.brain import when as W
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
@@ -151,7 +152,10 @@ def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         picked = recent[:count]
     else:
         picked = [c for c in recent if c.get("turn") == recent[0].get("turn")]
-    done = changes.undo(picked)
+    try:
+        done = changes.undo(picked)
+    except TableError as exc:  # it would pass his tables' limits: nothing put back
+        return refused(exc.code, refused=exc.kind, reply=exc.message())
     names = list(dict.fromkeys(decrypt_field(c.get("label") or "") for c in picked))
     if not done:
         return refused("nothing put back", reply=lang.say("undo_failed"))

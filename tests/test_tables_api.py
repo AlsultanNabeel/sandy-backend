@@ -164,6 +164,24 @@ def test_a_dropped_table_comes_back_by_a_step_back(c):
     assert c.get(f"/api/tables/{TID}", headers=_h()).status_code == 200
 
 
+@pytest.mark.parametrize("language, said", [("ar", "وصلت لـ1 جدول"), ("en", "reached 1 tables")])
+def test_a_step_back_or_an_undo_past_his_limit_is_refused_in_his_language(c, monkeypatch, language, said):
+    from app import config
+    from app.blocks import changes
+    _made(c)
+    with active_user_profile_context(A), changes.recording("turn-1"):
+        tables.drop(TID)
+    monkeypatch.setattr(config, "TABLES_MAX", 1)
+    assert c.post("/api/tables", json={"name": "الزباين", "fields": FIELDS}, headers=_h()).status_code == 201
+    r = c.post(f"/api/tables/{TID}/restore", json={"steps": 1}, headers=_h(language=language))
+    assert r.status_code == 400 and r.get_json()["error"] == "limit_tables"
+    assert said in r.get_json()["message"]
+    r = c.post("/api/undo", json={"turn": "turn-1"}, headers=_h(language=language))
+    assert r.status_code == 409 and r.get_json()["error"] == "limit_tables"
+    assert said in r.get_json()["message"]
+    assert c.get(f"/api/tables/{TID}", headers=_h()).status_code == 404
+
+
 @pytest.mark.parametrize("wipe", ["delete", "reset"])
 def test_the_account_delete_and_reset_take_his_tables(c, brain_db, wipe):  # noqa: F811
     from app.features import account_delete
