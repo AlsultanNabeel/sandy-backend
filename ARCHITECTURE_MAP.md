@@ -1026,7 +1026,7 @@ Who calls what:
   people's words, how many steps are `blocked` here, and his `auto` permission), `GET /<id>` (its
   words, each step's tool and `blocked`, and its versions), `GET /<id>/versions/<n>` (read only),
   `POST /<id>/activate` (his button is his yes, `activated_by: screen`), `/pause`, `/resume`,
-  `/rollback {version}` (a new version copied from it), `DELETE /<id>`, `PUT /settings {auto}`;
+  `/rollback {version}` (a new version copied from it; the current one or past it is refused, `skill_is_current`, in `skill_store.restore` itself), `DELETE /<id>`, `PUT /settings {auto}`;
   the words are edited by talk only for now),
   the Rules and Suggestions screens (`api/learning_api.py`, each behind its own switch, 404
   without it, §2.4c/§2.4d): `/api/rules` get (`max` 20) / post (`{text}`, 201, the same words

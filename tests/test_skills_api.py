@@ -80,6 +80,18 @@ def test_going_back_is_a_new_version_and_a_gone_one_says_so(c):
     assert first.status_code == 400 and first.get_json()["message"] == lang.PHRASES["skill_no_older"]["ar"]
 
 
+@pytest.mark.parametrize("asked", [2, 5])
+def test_going_back_to_the_current_version_or_past_it_is_refused(c, asked):
+    sid = _skill()
+    with active_user_profile_context(A):
+        S.edit(sid, {"description": "أهم تلات"}, by_yes=True)
+    out = c.post(f"/api/skills/{sid}/rollback", json={"version": asked}, headers=_h())
+    assert out.status_code == 400
+    assert out.get_json()["message"] == lang.PHRASES["skill_is_current"]["ar"].format(v=lang.number(2))
+    with active_user_profile_context(A):
+        assert S.get(sid)["current"] == 2
+
+
 def test_the_permission_is_his_own_setting(c):
     assert c.put("/api/skills/settings", json={"auto": True}, headers=_h()).get_json()["auto"] is True
     assert c.get("/api/skills", headers=_h()).get_json()["auto"] is True
