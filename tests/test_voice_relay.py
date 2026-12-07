@@ -139,6 +139,21 @@ def test_a_hanging_tool_is_answered_as_timed_out_and_the_relay_keeps_reading(too
     assert took < 1.5, f"the calls ran one after another ({took:.1f}s)"
 
 
+def test_a_tool_is_handed_his_words_heard_so_far(monkeypatch):
+    heard = []
+
+    def dispatch(name, args, user_id, turn, trace, language, channel, browsed, words):
+        heard.append(words)
+        return {"ok": True, "reply": "done"}
+    monkeypatch.setattr(sess, "_dispatch_tool", dispatch)
+    gemini = _Gemini([_content(input_transcription=NS(text="احذفي مهارة")),
+                      _content(input_transcription=NS(text=" الملخص")),
+                      _calls(("1", "skill_delete")), lambda g: g.answered.wait(),
+                      _content(turn_complete=True)])
+    _relay(gemini)
+    assert heard == ["احذفي مهارة الملخص"]
+
+
 def test_a_cancelled_call_s_answer_is_never_sent(tools):
     gemini = _Gemini([_calls(("7", "quick")),
                       _msg(tool_call_cancellation=NS(ids=["7"])),

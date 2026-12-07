@@ -306,8 +306,10 @@ yes; that one yes saves it and, unless he said «احفظيها مسودة» (`a
 a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version
 after a yes, a draft turned on after a yes, pause and resume at once); `skill_rollback` (a new
 version copied from the one before, or `to_version`, after a yes; one pruned away says the oldest
-kept); `skill_delete` (only on his own words, `_DELETE`, then a yes; «وقّفيها» is pause; on the call
-it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
+kept); `skill_delete` (only on his own words, `_DELETE`, then a yes, and never with no words to go
+by; «وقّفيها» is pause; on the call his words are those heard so far that turn, the session's
+transcript handed to every tool as `TurnCtx.heard` through `voice.dispatch(heard=)`, read by this
+tool alone, and it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
 only named; at most `SKILLS_PER_TURN` three a turn; the words capped at six thousand characters)
 reads its steps against the tools offered here: a step whose tool is not offered or unknown, or
 whose words ask to pay, send or submit in his name, publish or delete whatever tool it names (`tools_skills.acts_for_him`, `tools_tasks._asks_to_act` and submit words),

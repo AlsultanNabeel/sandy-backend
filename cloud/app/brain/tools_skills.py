@@ -386,9 +386,10 @@ def skill_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return _off()
     if not ctx.confirmed:
-        words = re.sub(r"[ًٌٍَُِّْـ]", "", ctx.message or "").replace("أ", "ا").replace("إ", "ا")
-        if words.strip() and not _DELETE.search(words):
-            # It deletes for good: only on his own words asking it.
+        words = re.sub(r"[ًٌٍَُِّْـ]", "", ctx.message or ctx.heard).replace("أ", "ا").replace("إ", "ا")
+        if not _DELETE.search(words):
+            # It deletes for good: only on his own words asking it (on the call, those heard),
+            # never with none to go by.
             return refused("not deleted: he did not ask to delete it; to pause it call skill_update "
                            "with pause")
     found = _one(args)

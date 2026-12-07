@@ -150,22 +150,24 @@ def _answer_choice(answer: str, held: Dict[str, Any], chat_id: str) -> Dict[str,
 
 
 def dispatch(name: str, args: Dict[str, Any], chat_id: str, turn: str = "",
-             source: str = "voice", browsed: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+             source: str = "voice", browsed: Optional[Dict[str, Any]] = None,
+             heard: str = "") -> Dict[str, Any]:
     """Run one voice tool call for ``chat_id`` (the caller sets the tenant context). What it
     writes is kept under ``turn`` (the call's turn, so «تراجعي» takes back all of it), and is
     the doing of ``source`` (the app's call, «voice», or the robot's, «robot»). ``browsed`` is
     what the call read so far, the whole call's (`tools_browser._browsed`): its model keeps
-    every page and every answer of his data till it ends."""
+    every page and every answer of his data till it ends. ``heard`` is his words of the turn
+    so far (`TurnCtx.heard`)."""
     from app.blocks import events
     with changes.recording(turn or new_id()), events.using_source(source):
-        return _dispatch(name, args, chat_id, turn, browsed)
+        return _dispatch(name, args, chat_id, turn, browsed, heard)
 
 
 def _dispatch(name: str, args: Dict[str, Any], chat_id: str, turn: str,
-              browsed: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+              browsed: Optional[Dict[str, Any]] = None, heard: str = "") -> Dict[str, Any]:
     if name == "confirm":
         return _answer_held(str((args or {}).get("answer") or ""), chat_id)
-    ctx = TurnCtx(user_id=chat_id, source="voice", turn_id=turn)
+    ctx = TurnCtx(user_id=chat_id, source="voice", turn_id=turn, heard=heard)
     if browsed is not None:
         ctx.artifacts["browsed"] = browsed
     result = tools.execute(name, args or {}, ctx)
