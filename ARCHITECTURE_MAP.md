@@ -306,14 +306,20 @@ yes; that one yes saves it and, unless he said «احفظيها مسودة» (`a
 a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version
 after a yes, a draft turned on after a yes, pause and resume at once); `skill_rollback` (a new
 version copied from the one before, or `to_version`, after a yes; one pruned away says the oldest
-kept); `skill_delete` (only on his own words, `_DELETE`, then a yes; «وقّفيها» is pause; on the call
-it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
+kept); `skill_delete` (only on his own words about the skill, `_asks_delete`: a delete word with a pronoun,
+«this», «skill» or its name before the next request, so «وقّفي المهارة واحذفي التذكير» is not one; then a yes, and never with no words to go
+by; «وقّفيها» is pause; on the call his words are those heard so far that turn, the session's
+transcript handed to every tool as `TurnCtx.heard` through `voice.dispatch(heard=)`, read by this
+tool alone, and it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
 only named; at most `SKILLS_PER_TURN` three a turn; the words capped at six thousand characters)
 reads its steps against the tools offered here: a step whose tool is not offered or unknown, or
 whose words ask to pay, send or submit in his name, publish or delete whatever tool it names (`tools_skills.acts_for_him`, `tools_tasks._asks_to_act` and submit words),
 is blocked, and the open answers `needs_confirmation` (`skill_blocked`) without the steps, every
-time it is opened; his yes opens it with those steps marked `skipped`, and the tools themselves
-still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
+time it is opened; his yes opens it with those steps marked `skipped` (`confirm.OPENS`: `run_held`
+gives what it opened as `opened`), and the opened skill goes back to the model, so the turn goes on
+with it (`loop._opened_note`, never a bare «تم»; on the call `confirm` answers the live model
+with the opened skill whole, `voice._answer_held`); opened again in that turn it does not ask twice;
+the tools themselves still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
 `ctx.skills`. A turn where only `task_` or `skill_` tools wait answers with our question alone
 (`loop._only_tasks`). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
 `skill_update`, `skill_rollback`, delete: `skill_delete`), and «حفظت» is an add claim.
@@ -1020,7 +1026,7 @@ Who calls what:
   people's words, how many steps are `blocked` here, and his `auto` permission), `GET /<id>` (its
   words, each step's tool and `blocked`, and its versions), `GET /<id>/versions/<n>` (read only),
   `POST /<id>/activate` (his button is his yes, `activated_by: screen`), `/pause`, `/resume`,
-  `/rollback {version}` (a new version copied from it), `DELETE /<id>`, `PUT /settings {auto}`;
+  `/rollback {version}` (a new version copied from it; the current one or past it is refused, `skill_is_current`, in `skill_store.restore` itself), `DELETE /<id>`, `PUT /settings {auto}`;
   the words are edited by talk only for now),
   the Rules and Suggestions screens (`api/learning_api.py`, each behind its own switch, 404
   without it, §2.4c/§2.4d): `/api/rules` get (`max` 20) / post (`{text}`, 201, the same words

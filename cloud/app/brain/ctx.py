@@ -40,6 +40,9 @@ class TurnCtx:
     timer_tried: Set[str] = field(default_factory=set)
     # The skills opened this turn (`tools_skills.skill_open`): {id, version, draft, blocked}.
     skills: List[Dict[str, Any]] = field(default_factory=list)
+    # On the call, which has no text turn: his words heard so far this turn (the live
+    # transcript). Only a tool that acts on his own words alone reads it (`skill_delete`).
+    heard: str = ""
 
 
 def needs_confirmation(summary: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
