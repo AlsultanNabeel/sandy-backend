@@ -287,9 +287,12 @@ extension APIClient {
     }
 
     /// Drops the last reply (and, unless `keepUser`, the line it answered) on the server and
-    /// in Sandy's memory of the thread, before a regenerate or an edited resend.
-    func rewindConversation(id: String, keepUser: Bool) async throws {
-        try await send("/api/conversations/\(id)/rewind", method: "POST", body: ["keep_user": keepUser])
+    /// in Sandy's memory of the thread, before a regenerate or an edited resend. Returns the
+    /// server's warning when the old reply's writes could not be taken back (they stay), else nil.
+    func rewindConversation(id: String, keepUser: Bool) async throws -> String? {
+        let r: RewindResult = try await fetch("/api/conversations/\(id)/rewind", method: "POST",
+                                              body: ["keep_user": keepUser])
+        return r.kept
     }
 
     /// The reply was stopped after `partial`: the server stops the turn (if still running) and
@@ -339,3 +342,5 @@ extension APIClient {
         return data
     }
 }
+
+private struct RewindResult: Decodable { let kept: String? }

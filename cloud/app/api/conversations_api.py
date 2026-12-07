@@ -510,7 +510,7 @@ def register_conversations_api(app, mongo_db=None):
         line = next((m for m in reversed(msgs) if m.get("role") == "user"), None)
         for _ in range(drop):
             coll.update_one({"_id": cid, "user_id": uid}, {"$pop": {"messages": 1}})
-        undone = 0
+        undone, kept = 0, ""
         if drop and line is not None:
             from app.blocks import _base as blocks_base
             from app.brain import stm
@@ -524,7 +524,11 @@ def register_conversations_api(app, mongo_db=None):
                     undone = blocks_base.undo(effects, mongo_db)
                 except TableError as exc:  # it would pass his tables' limits: it all stays
                     logger.warning("[conversations] the dropped reply's writes stay: %s", exc.code)
-        return jsonify({"ok": True, "dropped": drop, "undone": undone}), 200
+                    kept = lang.say("rewind_kept")
+        body = {"ok": True, "dropped": drop, "undone": undone}
+        if kept:  # never silent: what the old reply wrote stays, and he is told so
+            body["kept"] = kept
+        return jsonify(body), 200
 
     @app.route("/api/conversations/<cid>/stop", methods=["POST"])
     @require_auth
