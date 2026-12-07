@@ -236,6 +236,22 @@ def test_his_yes_on_a_blocked_step_opens_it_without_that_step_and_the_tool_still
     assert not _run("page_fill", url="https://mostaql.com/p/1", details="x")["ok"]
 
 
+def test_his_yes_in_the_chat_hands_the_opened_steps_back_to_the_model_and_the_turn_goes_on(brain_db, on):  # noqa: F811
+    _saved(PROPOSAL)
+    first = _turn(ScriptedModel(tools_reply(_call("skill_open", name="عرض مستقل")), text_reply("رح أكمّل")),
+                  "اعمليلي عرض للمشروع")
+    assert first["pending_state"]
+    # After the yes the model works on: it opens the skill again in the same turn, which does not
+    # ask twice, and then answers.
+    model = ScriptedModel(tools_reply(_call("skill_open", name="عرض مستقل")), text_reply("هاي مسودة العرض"))
+    second = _turn(model, "اه", first["pending_state"])
+    assert second["final_response"] == "هاي مسودة العرض" and not second["pending_state"]
+    told = model.seen[0][0]["content"]
+    assert "اقري المشروع" in told and "قدّمي العرض باسمي" in told and '"skipped": true' in told
+    reopened = model.seen[1][-1]["content"]
+    assert "اقري المشروع" in reopened and '"skipped": true' in reopened
+
+
 def test_a_skill_never_changes_the_tools_offered(brain_db, on, monkeypatch):  # noqa: F811
     from app.blocks import tasks
     names = {s["function"]["name"] for s in tools.openai_tools("userA")}
@@ -276,6 +292,18 @@ def test_a_skill_is_deleted_only_on_his_words_and_after_a_yes(brain_db, on):  # 
     assert asked.get("needs_confirmation") and len(_skills()) == 1
     done = _run("skill_delete", confirmed=True, ctx=TurnCtx(user_id="userA", message="اه"), match_text="ملخص")
     assert done["ok"] and _skills() == []
+
+
+@pytest.mark.parametrize("words, asks", [
+    ("وقّفي المهارة واحذفي التذكير", False), ("احذفي التذكير ووقّفي مهارة الملخص", False),
+    ("pause the skill and delete the reminder", False), ("delete the reminder", False),
+    ("احذفيها", True), ("امسحي هاي المهارة", True), ("احذفي ملخص أخبار الذكاء الاصطناعي", True),
+    ("delete it", True), ("remove the AI news skill", True), ("get rid of that skill", True)])
+def test_the_delete_words_must_be_about_the_skill(brain_db, on, words, asks):  # noqa: F811
+    _saved()
+    out = _run("skill_delete", ctx=TurnCtx(user_id="userA", message=words), match_text="ملخص")
+    assert bool(out.get("needs_confirmation")) is asks, out
+    assert len(_skills()) == 1
 
 
 def test_one_user_never_lists_opens_or_changes_anothers_skill(brain_db, on):  # noqa: F811

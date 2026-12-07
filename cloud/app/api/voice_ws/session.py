@@ -1911,7 +1911,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 tools_pool, _dispatch_tool, fc.name,
                 dict(fc.args or {}), get_voice_identity(), _turn_id["id"], _trace["t"],
                 _spoken_in("".join(_user_buf)),
-                "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", _browsed
+                "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", _browsed,
+                " ".join([*_heard, "".join(_user_buf)]).strip()
             ), TOOL_TIMEOUT_S)
         except asyncio.TimeoutError:
             logger.warning("[voice_ws] tool %s gave no answer in %.0fs — told her so",

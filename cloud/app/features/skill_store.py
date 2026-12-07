@@ -355,7 +355,8 @@ def _rename(skill_id: str, name: str) -> None:
 
 def restore(skill_id: str, to: Optional[int] = None, *, by_yes: bool) -> Dict[str, int]:
     """A new version copied from version ``to`` (the one before the current with none):
-    {version, restored_from}. SkillError `no_older` or `version_gone` (with the oldest kept)."""
+    {version, restored_from}. SkillError `no_older`, `is_current` (the current one or past it)
+    or `version_gone` (with the oldest kept)."""
     _sure(by_yes)
     skill = get(skill_id)
     if not skill:
@@ -364,6 +365,8 @@ def restore(skill_id: str, to: Optional[int] = None, *, by_yes: bool) -> Dict[st
     to = current - 1 if to is None else int(to)
     if to < 1:
         raise SkillError("no_older")
+    if to >= current:
+        raise SkillError("is_current", v=current)
     old = version(skill_id, to)
     if old is None:
         kept = [v["version"] for v in versions(skill_id)]
