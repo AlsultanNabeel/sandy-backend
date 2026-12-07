@@ -236,6 +236,11 @@ def skill_open(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             "skill_version_gone", v=lang.number(asked), oldest=lang.number(min(kept) if kept else row["current"])))
     steps = words.get("steps") or []
     stop = blocked(steps, allowed_here(ctx.user_id))
+    # Opened on his yes earlier in this turn (only a yes lets a blocked one into `ctx.skills`):
+    # opened again as it was, without asking twice.
+    if any(k["id"] == row["_id"] and k["version"] == int(words.get("version") or 0) and k["blocked"]
+           for k in ctx.skills):
+        return _opened(row, words, stop)
     if stop and not ctx.confirmed:
         # Asked every time it is opened: the yes is never kept, and the steps never reach the
         # model before it.

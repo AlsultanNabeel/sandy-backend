@@ -273,7 +273,7 @@ _PROMPT_FUNCTIONS = {
     "api/voice_ws/tools.py": {"_system_instruction_body"},
     "brain/context.py": {"devices_line", "facts_block", "profile_block", "reply_language", "skills_block",
                          "state_block"},
-    "brain/loop.py": {"_resolve_pending", "_rest_note", "_user_content"},
+    "brain/loop.py": {"_resolve_pending", "_rest_note", "_opened_note", "_user_content"},
     "brain/tools.py": {"_list_enum"},
     "brain/tools_blocks.py": {"budget_note"},
     "features/photo_album.py": {"generate_tags"},

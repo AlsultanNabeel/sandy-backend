@@ -242,20 +242,30 @@ def dropped(summary: str) -> str:
     return lang.say("dropped", summary=summary)
 
 
+# A held step whose answer is words for her to work by, not a reply to him: a skill opened on his
+# yes (`tools_skills.skill_open`). The yes hands them back to the model and the turn goes on.
+OPENS = ("skill_open",)
+
+
 def run_held(pending: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """Runs every held action; ok only when all of them were. The yes covers these steps
-    only: whatever the same message asks next («اه واحذفي كمان…») asks again."""
+    only: whatever the same message asks next («اه واحذفي كمان…») asks again. What a step
+    of `OPENS` opened is `opened`, for the model to go on with."""
     ctx.confirmed = True
-    results = []
+    results, opened = [], []
     try:
         # What is made first, then what reads it: a table before the task that checks it.
         for s in sorted(pending.get("steps") or [], key=lambda s: s.get("tool") != "table_create"):
             ctx.held_ids = s.get("ids")
             results.append(tools.execute(s["tool"], s.get("args") or {}, ctx))
+            if s["tool"] in OPENS and results[-1].get("ok"):
+                opened.append(results[-1])
     finally:
         ctx.confirmed, ctx.held_ids = False, None
     out: Dict[str, Any] = {"ok": bool(results) and all(r.get("ok") for r in results),
                            "reply": "\n".join(r["reply"] for r in results if r.get("reply"))}
+    if opened:
+        out["opened"] = opened
     if any(r.get("broke") for r in results):
         out["broke"] = True
     return out

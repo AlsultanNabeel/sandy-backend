@@ -312,8 +312,10 @@ only named; at most `SKILLS_PER_TURN` three a turn; the words capped at six thou
 reads its steps against the tools offered here: a step whose tool is not offered or unknown, or
 whose words ask to pay, send or submit in his name, publish or delete whatever tool it names (`tools_skills.acts_for_him`, `tools_tasks._asks_to_act` and submit words),
 is blocked, and the open answers `needs_confirmation` (`skill_blocked`) without the steps, every
-time it is opened; his yes opens it with those steps marked `skipped`, and the tools themselves
-still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
+time it is opened; his yes opens it with those steps marked `skipped` (`confirm.OPENS`: `run_held`
+gives what it opened as `opened`), and the opened skill goes back to the model, so the turn goes on
+with it (`loop._opened_note`, never a bare «تم»); opened again in that turn it does not ask twice;
+the tools themselves still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
 `ctx.skills`. A turn where only `task_` or `skill_` tools wait answers with our question alone
 (`loop._only_tasks`). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
 `skill_update`, `skill_rollback`, delete: `skill_delete`), and «حفظت» is an add claim.
