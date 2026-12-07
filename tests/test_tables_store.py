@@ -119,6 +119,25 @@ def test_a_dropped_field_comes_back_with_its_values(mine):
     assert again["fields"][-1]["id"] == "f5"
 
 
+def test_two_field_changes_at_once_never_hand_out_the_same_id(mine, monkeypatch):
+    t = tables.create("المخزون", STOCK)
+    planned = tables.plan_change
+
+    def meanwhile(table, **kw):
+        out = planned(table, **kw)       # read before the other change is written
+        monkeypatch.setattr(tables, "plan_change", planned)
+        tables.change(t["id"], add_fields=[{"name": "المورد"}])
+        return out
+
+    monkeypatch.setattr(tables, "plan_change", meanwhile)
+    with pytest.raises(TableError) as e:
+        tables.change(t["id"], add_fields=[{"name": "السعر", "type": "number"}])
+    assert e.value.code == "busy"
+    fields = tables.get(t["id"])["fields"]
+    assert [f["name"] for f in fields][-1] == "المورد" and len({f["id"] for f in fields}) == len(fields)
+    assert tables.change(t["id"], add_fields=[{"name": "السعر"}])["fields"][-1]["id"] == "f6"
+
+
 def test_each_write_bumps_the_tables_rev(mine):
     t = tables.create("المخزون", STOCK)
     revs = [tables.get(t["id"])["rev"]]
