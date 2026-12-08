@@ -167,5 +167,65 @@ final class TablesStore: LoadableStore {
         }
     }
 
+    /// A value as its field shows it: a number with its unit after a space that never breaks
+    /// («٥٠ جنيه», "50 EGP"), a date in the app's language, a rating as stars.
+    static func shown(_ value: JSONValue, field: TableField) -> String {
+        switch (field.type, value) {
+        case (_, .null):
+            return ""
+        case ("number", .number):
+            let unit = (field.unit ?? "").trimmingCharacters(in: .whitespaces)
+            return unit.isEmpty ? plain(value) : plain(value) + "\u{00A0}" + unit
+        case ("date", .string(let day)):
+            guard let d = isoDay.date(from: day) else { return day }
+            return AppLocale.dateTime(d, dateStyle: .medium, timeStyle: .none)
+        case ("rating", .number(let n)):
+            return String(repeating: "★", count: Swift.max(0, Int(n)))
+        default:
+            return plain(value)
+        }
+    }
+
+    /// A row's title: its naming field, or, when that is empty, the first filled field after it,
+    /// with the field it came from (so the card does not show it twice); «—» when none is filled.
+    static func title(_ row: TableRow, in table: SandyTable) -> (text: String, field: String?) {
+        let named = row.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !named.isEmpty { return (named, table.keyField) }
+        for f in table.fields where f.id != table.keyField && f.type != "rating" {
+            let text = row.values[f.id].map { shown($0, field: f) } ?? ""
+            if !text.trimmingCharacters(in: .whitespaces).isEmpty { return (text, f.id) }
+        }
+        return ("—", nil)
+    }
+
+    /// The rows in a field's order, up or down; a row with no value there is always last.
+    /// Numbers and ratings by their value, dates by the day, the rest as people read them.
+    static func sorted(_ rows: [TableRow], by field: TableField, down: Bool) -> [TableRow] {
+        func key(_ row: TableRow) -> JSONValue? {
+            guard let v = row.values[field.id], v != .null, !plain(v).isEmpty else { return nil }
+            return v
+        }
+        return rows.sorted { a, b in
+            guard let x = key(a) else { return false }
+            guard let y = key(b) else { return true }
+            let order: ComparisonResult
+            if let n = x.number, let m = y.number {
+                order = n == m ? .orderedSame : (n < m ? .orderedAscending : .orderedDescending)
+            } else {
+                order = plain(x).localizedStandardCompare(plain(y))
+            }
+            return down ? order == .orderedDescending : order == .orderedAscending
+        }
+    }
+
+    /// The server's day («2026-12-08»), read the same in any language.
+    static let isoDay: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
     static func newID() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 }
