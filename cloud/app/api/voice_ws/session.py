@@ -610,6 +610,35 @@ _KEY_RE = re.compile(r"\b40[13]\b|PERMISSION_DENIED|UNAUTHENTICATED|API key not 
 # The frame each of those ends the call with: our key refused is our fault (`server_error`).
 _REFUSAL_FRAME = {"quota": "live_quota", "key": "server_error", "timeout": "live_timeout"}
 
+# No thinking before she speaks: it held the first sound back six and a half seconds
+# (3.7 without). Each line says it its own way: the 2.5 native-audio models take a zero
+# budget, the 3.x line refuses a budget at the first frame («1007 Thinking budget is not
+# supported for this model») and takes the lowest level instead. A model that refuses
+# either is dialled again with none, and remembered for the life of the process.
+_THINKING_RE = re.compile(r"thinking", re.IGNORECASE)
+_THINKING_REFUSED: set[str] = set()
+
+
+def _thinking_for(model: str):
+    """The thinking setting this Live model accepts, or None to send none."""
+    from google.genai import types
+
+    if model in _THINKING_REFUSED:
+        return None
+    if model.startswith("gemini-3"):
+        return types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL,
+                                    include_thoughts=False)
+    if model.startswith("gemini-2.5"):
+        return types.ThinkingConfig(thinking_budget=0, include_thoughts=False)
+    return None
+
+
+def _config_for(config, model: str):
+    """The call's settings with this model's thinking, the caller's copy left as it was."""
+    if config is None:
+        return None
+    return config.model_copy(update={"thinking_config": _thinking_for(model)})
+
 
 def _live_refusal(exc: Optional[BaseException]) -> str:
     """`quota`, `key` or `timeout` when Gemini's refusal is not about the model, else ''."""
@@ -685,7 +714,8 @@ async def _open_live_session(client, config):
         if candidate in tried:
             continue
         tried.add(candidate)
-        probe = client.aio.live.connect(model=candidate, config=config)
+        dialled = _config_for(config, candidate)
+        probe = client.aio.live.connect(model=candidate, config=dialled)
         try:
             # A dial that hangs (Google or the network) is bounded, not waited on for ever.
             session = await asyncio.wait_for(probe.__aenter__(), _DIAL_TIMEOUT_S)
@@ -708,6 +738,12 @@ async def _open_live_session(client, config):
                 logger.debug("[voice_ws] probe close failed", exc_info=True)
             if refusal:
                 break
+            if (dialled is not None and dialled.thinking_config is not None
+                    and _THINKING_RE.search(str(exc))):
+                # Refused for the thinking setting, not for audio: the same model again, without it.
+                _THINKING_REFUSED.add(candidate)
+                tried.discard(candidate)
+                queue.insert(0, candidate)
             continue
         return probe, session, candidate, None
     return None, None, "", last_error
@@ -817,9 +853,7 @@ async def _live_session(ws, remote: str) -> None:
                     target_tokens=_COMPRESS_WINDOW_TOKENS),
             ),
         )
-        # بلا تفكير: كان بيأخّر أول صوت ست ثواني ونص (صار ~3.7). التفكير للشات، مش للحكي.
-        config_kwargs["thinking_config"] = types.ThinkingConfig(
-            thinking_budget=0, include_thoughts=False)
+        # The thinking setting is per model, set at each dial (`_thinking_for`).
 
         # نهاية الدور بتتقرّر عنا دايمًا (إلا بمكالمة التطبيق مع SANDY_APP_TURNS=gemini):
         # كاشف جيميناي ما بيلاقي صمت ببثّ الروبوت، فالردّ كان يوصل بعد ما اللوح سكّر.

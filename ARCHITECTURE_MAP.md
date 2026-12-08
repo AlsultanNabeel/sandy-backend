@@ -1466,7 +1466,10 @@ are capped at 64 KB, and the device buffer holds 8 s of audio by bytes. The log 
 the caller from the last `X-Forwarded-For` entry.
 
 Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each send at
-10 s; quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
+10 s; she does not think before speaking, said per model at each dial (`session._thinking_for`,
+8 Dec 2026): the 2.5 native-audio line gets `thinking_budget=0`, the 3.x line (`gemini-3.8-live`
+refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a model that
+refuses its thinking setting is dialled again without one (remembered per process); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
 model listing runs off the audio loop. Tools run beside the relay, together when a turn
 asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout answers
 the model «unknown, don't claim it»), and calls Gemini cancels are never answered. A
