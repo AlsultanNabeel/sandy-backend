@@ -1,0 +1,43 @@
+{
+  "id": "<id>",
+  "title": "الأسعار",
+  "icon": "tag",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "table",
+      "title": "الأسعار",
+      "source": {
+        "table": "المخزون",
+        "columns": [
+          "السعر"
+        ]
+      },
+      "error": {
+        "code": "piece_gone",
+        "message": "الحقل «السعر» انشال من «المخزون»، فهالقطعة فاضية."
+      }
+    },
+    {
+      "id": "p2",
+      "type": "stat",
+      "title": "كل الكمية",
+      "source": {
+        "table": "المخزون",
+        "aggregate": {
+          "op": "sum",
+          "field": "الكمية"
+        }
+      },
+      "data": {
+        "value": 16,
+        "unit": "كيلو",
+        "alert": false
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

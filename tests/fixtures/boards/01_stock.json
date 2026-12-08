@@ -1,0 +1,117 @@
+{
+  "setup": {
+    "tables": [
+      {
+        "name": "المخزون",
+        "fields": [
+          {
+            "name": "الصنف",
+            "type": "text"
+          },
+          {
+            "name": "الكمية",
+            "type": "number",
+            "unit": "كيلو"
+          },
+          {
+            "name": "الحد الأدنى",
+            "type": "number"
+          },
+          {
+            "name": "السعر",
+            "type": "number",
+            "unit": "جنيه"
+          }
+        ],
+        "rows": [
+          [
+            "برازيلي",
+            12,
+            5,
+            300
+          ],
+          [
+            "حبشي",
+            3,
+            4,
+            450
+          ],
+          [
+            "كولومبي",
+            1,
+            2,
+            380
+          ]
+        ]
+      }
+    ]
+  },
+  "spec": {
+    "schema": 1,
+    "title": "المخزون",
+    "icon": "shippingbox",
+    "pieces": [
+      {
+        "type": "stat",
+        "title": "كل الكمية",
+        "source": {
+          "table": "المخزون",
+          "aggregate": {
+            "op": "sum",
+            "field": "الكمية"
+          }
+        },
+        "unit": "كيلو",
+        "alert": {
+          "op": "lt",
+          "value": 10
+        }
+      },
+      {
+        "type": "table",
+        "title": "الأصناف",
+        "source": {
+          "table": "المخزون",
+          "columns": [
+            "الكمية",
+            "الحد الأدنى"
+          ],
+          "sort": [
+            {
+              "field": "الكمية",
+              "desc": true
+            }
+          ]
+        }
+      },
+      {
+        "type": "list",
+        "title": "قرب يخلص",
+        "tone": "warning",
+        "empty": "ولا صنف قرب يخلص",
+        "source": {
+          "table": "المخزون",
+          "where": [
+            {
+              "field": "الكمية",
+              "op": "lte",
+              "than_field": "الحد الأدنى"
+            }
+          ]
+        },
+        "detail": "الكمية"
+      },
+      {
+        "type": "chart",
+        "title": "الكميات",
+        "style": "bar",
+        "source": {
+          "table": "المخزون",
+          "x": "الصنف",
+          "y": "الكمية",
+          "op": "sum"
+        }
+      }
+    ]
+  }
+}
