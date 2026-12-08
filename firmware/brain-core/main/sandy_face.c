@@ -120,7 +120,7 @@ static volatile bool    s_ready;
 #define FACE_STUCK_AFTER_MS 6000
 
 static bool mood_is_transient(sandy_mood_t m) {
-    return m == MOOD_CURIOUS || m == MOOD_FOCUSED || m == MOOD_HAPPY;
+    return m == MOOD_CURIOUS || m == MOOD_FOCUSED || m == MOOD_HAPPY || m == MOOD_LISTENING;
 }
 
 // ─── Mood → look ───
@@ -163,6 +163,7 @@ static const look_t LOOKS[MOOD_COUNT] = {
     [MOOD_GRATEFUL]     = {100,  -8,  -3, MO_SMILE,     IR_GREEN, true },
     [MOOD_DISAPPOINTED] = { 88, -10,   0, MO_FROWN,     IR_SKY,   false},
     [MOOD_SILLY]        = {100, -12,  -5, MO_BIG_SMILE, IR_GREEN, true },
+    [MOOD_LISTENING]    = {100,  -4,  -6, MO_NEUTRAL,   IR_BLUE,  false},
 };
 
 // ─── LVGL flush plumbing ───
@@ -246,6 +247,13 @@ static void blink_timer_cb(lv_timer_t *t) {
     }
     int h = s_eye_target_h;
     uint16_t speed = 70 + (uint16_t)(esp_random() % 45);
+    if (s_mood == MOOD_LISTENING) {
+        // Listening: a slow single blink, far apart; the gaze stays ahead.
+        anim_eye_h(s_eye_l, h, 8, 2 * speed, 2 * speed);
+        anim_eye_h(s_eye_r, h, 8, 2 * speed, 2 * speed);
+        lv_timer_set_period(t, 5000 + (esp_random() % 3000));
+        return;
+    }
     anim_eye_h(s_eye_l, h, 8, speed, speed);
     anim_eye_h(s_eye_r, h, 8, speed, speed);
     if (esp_random() % 100 < 15) {   // a double blink, now and then
@@ -311,6 +319,8 @@ static void drift_timer_cb(lv_timer_t *t) {
         dx = 5 + (int)(esp_random() % 3);
         dy = -6 - (int)(esp_random() % 2);
     }
+    // Listening looks straight ahead and stays there.
+    if (s_mood == MOOD_LISTENING) dx = dy = 0;
     int ix = (EYE_W - IRIS_D) / 2 + dx;
     int iy = (EYE_H - IRIS_D) / 2 + dy;
     anim_axis(s_iris_l, set_x_cb, lv_obj_get_x(s_iris_l), ix, 380);
@@ -565,7 +575,7 @@ static const char *MOOD_NAMES[MOOD_COUNT] = {
     "IDLE", "HAPPY", "CURIOUS", "SAD", "ALERT", "SURPRISED", "BIG_HAPPY",
     "FOCUSED", "BORED", "EXCITED", "LOVE", "ANGRY", "CONFUSED", "THINKING",
     "SLEEPY", "SHY", "PROUD", "WORRIED", "PLAYFUL", "CALM", "GRUMPY",
-    "HOPEFUL", "GRATEFUL", "DISAPPOINTED", "SILLY",
+    "HOPEFUL", "GRATEFUL", "DISAPPOINTED", "SILLY", "LISTENING",
 };
 static void demo_timer_cb(lv_timer_t *t) {
     sandy_mood_t m = (s_mood + 1) % MOOD_COUNT;
@@ -855,7 +865,7 @@ static const struct { const char *name; sandy_mood_t mood; } MOOD_MAP[] = {
     {"playful",     MOOD_PLAYFUL},    {"calm",        MOOD_CALM},
     {"grumpy",      MOOD_GRUMPY},     {"hopeful",     MOOD_HOPEFUL},
     {"grateful",    MOOD_GRATEFUL},   {"disappointed",MOOD_DISAPPOINTED},
-    {"silly",       MOOD_SILLY},
+    {"silly",       MOOD_SILLY},      {"listening",   MOOD_LISTENING},
 };
 
 bool face_mood_by_name(const char *name, sandy_mood_t *out) {

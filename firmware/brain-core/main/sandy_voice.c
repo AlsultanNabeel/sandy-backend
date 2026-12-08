@@ -288,6 +288,15 @@ static volatile bool s_server_closed; // the server closed the socket cleanly: t
 // The server repeats {"type":"working"} while a tool runs (a search, a picture): each one keeps
 // the call open, up to VOICE_WORKING_MAX_MS from the first, so a slow tool's answer is heard.
 static _Atomic int64_t s_working_since;   // 0: no tool running
+// The call's mode, set by the server's {"type":"mode","mode":…} frame. In listening mode she
+// stays silent and the server writes down what is said; her own limits are the session
+// manager's listening branch, never the talk limits (the server decides, these are wider).
+typedef enum { CALL_TALK = 0, CALL_LISTEN } call_mode_t;
+static volatile call_mode_t s_call_mode;
+static _Atomic int64_t s_listen_since;    // when listening mode began
+static _Atomic int64_t s_last_rx_any_ms;  // any frame from the server (its ping every 20 s)
+// The wake word while listening: he is done; the uplink task tells the server.
+static volatile bool s_listen_end_pending;
 // This call got an auth_ok: a drop after it is the link, before it the server was never reached.
 static volatile bool s_call_authed;
 // ── This board's own voice key ──
@@ -421,7 +430,8 @@ static int build_hello(char *out, size_t out_len) {
     mbedtls_platform_zeroize(mac, sizeof(mac));
 
     int len = snprintf(out, out_len,
-                       "{\"type\":\"hello\",\"device_id\":\"%s\",\"ts\":%lld,\"hmac\":\"%s\"%s}",
+                       "{\"type\":\"hello\",\"device_id\":\"%s\",\"ts\":%lld,\"hmac\":\"%s\"%s"
+                       ",\"caps\":[\"listen\"]}",
                        identity()->device_id, ts, hex, use_own ? ",\"kv\":2" : "");
     return (len > 0 && len < (int)out_len) ? len : -1;
 }
@@ -660,6 +670,10 @@ static void on_server_error(const char *code) {
     } else if (!strcmp(code, "call_idle")) {
         server_ended(SANDY_PART_LINK, SANDY_ST_OK, MELODY_NONE, MOOD_COUNT);
         ESP_LOGI(TAG, "the server ended the quiet call");
+    } else if (!strcmp(code, "listen_idle")) {
+        // Ten minutes of nobody while listening: the server kept the note and hung up.
+        server_ended(SANDY_PART_LINK, SANDY_ST_OK, MELODY_NONE, MOOD_COUNT);
+        ESP_LOGI(TAG, "listening ended after the quiet — the note is kept");
     } else {
         ESP_LOGW(TAG, "server error frame: %s", code[0] ? code : "(no code)");
     }
@@ -672,6 +686,7 @@ static void on_ws_text(const char *msg, int len) {
         ESP_LOGW(TAG, "control message with no type (%d bytes) ignored", len);
         return;
     }
+    s_last_rx_any_ms = now_ms();
     if (!strcmp(type, "auth_ok")) {
         reach_mark();   // the server answered through this network
         s_authed = true;
@@ -745,6 +760,33 @@ static void on_ws_text(const char *msg, int len) {
         if (!s_working_since) s_working_since = t;
         if (t - s_working_since < VOICE_WORKING_MAX_MS) s_session_voice_ms = t;
 #endif
+    } else if (!strcmp(type, "mode")) {
+        char mode[12];
+        if (!json_str_field(msg, len, "mode", mode, sizeof(mode))) mode[0] = '\0';
+        const int64_t t = now_ms();
+        if (!strcmp(mode, "listen") && s_call_mode != CALL_LISTEN) {
+            s_call_mode = CALL_LISTEN;
+            s_listen_since = t;
+            VOICE_FACE(MOOD_LISTENING);
+            VOICE_LED(LED_STATE_LISTENING);   // white: what is said leaves the device
+            ESP_LOGI(TAG, "listening mode: silent, writing it down");
+        } else if (!strcmp(mode, "talk") && s_call_mode == CALL_LISTEN) {
+            s_call_mode = CALL_TALK;
+#if ENABLE_WAKEWORD
+            // Her caps count the talk only: the cap moves on by the time listened, and the
+            // quiet and no-reply clocks start now, or the call would end the moment she talks.
+            s_session_open_ms += t - s_listen_since;
+            s_session_voice_ms = t;
+#endif
+            s_last_rx_audio_ms = t - VOICE_HALF_DUPLEX_TAIL_MS;
+            VOICE_FACE(MOOD_FOCUSED);
+            ESP_LOGI(TAG, "listening mode over after %lld s", (long long)((t - s_listen_since) / 1000));
+        }
+    } else if (!strcmp(type, "listen_cue")) {
+        // Ten quiet minutes: a soft tone, then the server keeps the note and hangs up.
+#if ENABLE_BUZZER
+        buzzer_play(MELODY_NOTIFY);
+#endif
     } else if (!strcmp(type, "error")) {
         char code[40];
         if (!json_str_field(msg, len, "msg", code, sizeof(code))) code[0] = '\0';
@@ -795,6 +837,7 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
             if (s_rx_text_over) ESP_LOGW(TAG, "control message over %d bytes dropped", RX_TEXT_MAX);
             else on_ws_text(s_rx_text, s_rx_text_len);
         } else if (s_rx_op == 0x2) {  // audio, a frame or its continuation
+            if (ev->data_len > 0) s_last_rx_any_ms = now_ms();
             if (ev->data_len > 0 && now_ms() >= s_squelch_until_ms &&
                 xSemaphoreTake(s_spk_wr_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
                 s_last_rx_audio_ms = now_ms();
@@ -1409,6 +1452,15 @@ static void ws_tx_task(void *arg) {
                                            pdMS_TO_TICKS(TX_SEND_TIMEOUT_MS));
             tx_send_end();
         }
+        if (s_listen_end_pending) {
+            // The wake word while listening: he is done, and she asks what to keep.
+            s_listen_end_pending = false;
+            static const char done[] = "{\"type\":\"listen_end\",\"by\":\"wake\"}";
+            tx_send_begin();
+            esp_websocket_client_send_text(s_client, done, sizeof(done) - 1,
+                                           pdMS_TO_TICKS(TX_SEND_TIMEOUT_MS));
+            tx_send_end();
+        }
 
         // Catch up to real time: drop the oldest past TX_MAX_LATENCY_BYTES, counted and logged.
         size_t queued_now = xStreamBufferBytesAvailable(s_tx_stream);
@@ -1774,7 +1826,11 @@ static void proc_task(void *arg) {
         }
         // Speech, and from the caller: another room's voices stay below the bar.
         const bool vad = res->vad_state == VAD_SPEECH;
-        const bool speech = vad && avg >= near_level;
+        // Listening, the other side of his conversation counts too: a lower bar (the TV
+        // across the room stays under it; the server's own far filter is lower as well).
+        const int heard_level = s_call_mode == CALL_LISTEN
+                                    ? near_level * VOICE_LISTEN_NEAR_PCT / 100 : near_level;
+        const bool speech = vad && avg >= heard_level;
         if (speech && caller_level) {
             // Follow the caller as they move: only their own speech (above the bar) moves it.
             caller_level = (caller_level * 15 + avg) / 16;
@@ -1857,6 +1913,13 @@ static void proc_task(void *arg) {
                 barge_in("wake word");
                 barged = true;
                 sandy_talking = false;
+            }
+            if (wake && s_call_mode == CALL_LISTEN && !sandy_talking) {
+                // Her name while she listens: he is done.
+#if ENABLE_BUZZER
+                buzzer_play(MELODY_YES);
+#endif
+                s_listen_end_pending = true;
             }
             // Speech or her own audio keeps the session alive.
             if (speech || sandy_talking) s_session_voice_ms = now_ms();
@@ -2010,6 +2073,7 @@ bool voice_play_local_pcm(const int16_t *pcm, size_t bytes) {
 // command model, face.
 static void session_end(void) {
     s_session_active = false;
+    s_call_mode = CALL_TALK;   // no early return leaves her listening face (§4.4)
     VOICE_SESSION(false);
     s_link_lost_ms = 0;
     // A close frame plus the client's stop: bounded by its network timeout, not by us.
@@ -2357,6 +2421,25 @@ static void voice_task(void *arg) {
                          VOICE_RECONNECT_GRACE_MS);
                 // Now, not on the next tick: the client's next failed reconnect lands first,
                 // sets the link lost again and starts a second grace.
+                session_heap_report();
+                session_end();
+            }
+        } else if (s_call_mode == CALL_LISTEN) {
+            // Listening: the server keeps the clocks (two hours, ten quiet minutes). These are
+            // wider, for a server that died silently, so the mic is never left open for ever.
+            const int64_t t = now_ms();
+            if (t - s_listen_since > VOICE_LISTEN_MAX_MS) {
+                ESP_LOGW(TAG, "listening passed its %d min cap, closing", VOICE_LISTEN_MAX_MS / 60000);
+                session_heap_report();
+                session_end();
+            } else if (t - s_session_voice_ms > VOICE_LISTEN_IDLE_MS) {
+                ESP_LOGW(TAG, "listening with nobody talking for %d min, closing",
+                         VOICE_LISTEN_IDLE_MS / 60000);
+                session_heap_report();
+                session_end();
+            } else if (t - max_ms(s_last_rx_any_ms, s_listen_since) > VOICE_LISTEN_DEAD_MS) {
+                ESP_LOGW(TAG, "nothing from the server for %d s while listening, closing",
+                         VOICE_LISTEN_DEAD_MS / 1000);
                 session_heap_report();
                 session_end();
             }
