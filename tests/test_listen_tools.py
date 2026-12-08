@@ -99,6 +99,15 @@ def test_nothing_heard_is_nothing_saved(brain_db, on):  # noqa: F811
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_session_whose_every_batch_failed_saves_no_note_and_says_why(brain_db, on, language):  # noqa: F811
+    lost = lang.PHRASES["listen_segment_lost"][language]
+    _session(said=(lost, lost))
+    out = _run("listen_save", language)
+    assert not out["ok"] and out["reply"] == lang.PHRASES["listen_none_written"][language]
+    assert _notes(brain_db) == []
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
 def test_discard_drops_the_words(brain_db, on, language):  # noqa: F811
     sid = _session()
     assert _run("listen_discard", language)["ok"]
