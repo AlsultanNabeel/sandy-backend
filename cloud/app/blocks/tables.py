@@ -327,17 +327,43 @@ def get(table_id: str) -> Optional[Dict[str, Any]]:
         raise TableError("busy") from exc
 
 
-def find(ref: Any) -> Dict[str, Any]:
+def _dropped() -> List[Dict[str, Any]]:
+    """His dropped tables still waiting for a step back, newest dropped first, one per name."""
+    coll = _coll(TABLES)
+    if coll is None:
+        return []
+    try:
+        docs = list(coll.find({"deleted_at": {"$ne": None}}).sort("deleted_at", -1).max_time_ms(READ_MS))
+    except PyMongoError as exc:
+        raise TableError("busy") from exc
+    seen: Dict[str, Dict[str, Any]] = {}
+    for d in docs:
+        seen.setdefault(match_key(d.get("name") or ""), _public(d))
+    return list(seen.values())
+
+
+def _named(said: str, tables: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    found = match_rows(said, [{**t, "text": t["name"]} for t in tables])
+    if found["status"] == "matched" and found.get("tier") != "fuzzy":
+        return {k: v for k, v in found["row"].items() if k != "text"}
+    return None
+
+
+def find(ref: Any, *, dropped: bool = False) -> Dict[str, Any]:
     """A table by its id or his name for it (exact, then contained). A near spelling is a guess,
-    never used: TableError missing names his tables."""
+    never used: TableError missing names his tables. With ``dropped`` (a step back, how a dropped
+    table comes back) his dropped tables are found too, after the live ones, newest dropped first."""
     said = str(ref or "").strip()
     by_id = get(said) if re.fullmatch(r"[0-9a-f]{32}", said) else None
     if by_id is not None:
         return by_id
     tables = all_tables()
-    found = match_rows(said, [{**t, "text": t["name"]} for t in tables])
-    if found["status"] == "matched" and found.get("tier") != "fuzzy":
-        return {k: v for k, v in found["row"].items() if k != "text"}
+    found = _named(said, tables)
+    if found is None and dropped:
+        gone = _dropped()
+        found = next((t for t in gone if t["id"] == said), None) or _named(said, gone)
+    if found is not None:
+        return found
     from app.brain import lang
     raise TableError("missing", said=said, tables=lang.say("sep").join(
         f"«{t['name']}»" for t in tables) or lang.say("table_none_yet"))

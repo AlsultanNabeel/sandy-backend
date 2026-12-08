@@ -373,7 +373,9 @@ their fields, `context.tables_block`, so a question about one reads it with `tab
 `table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's,
 thirty rows to the chat, all of them to a task's check: `ctx.whole`), `table_export` (CSV kept as an
 attachment, `source="export"`, handed to the reply as `files`; on the call, a line pointing to the
-app) and `table_restore`. Rows and conditions are named lists (`[{field, value}]`, `[{field, op,
+app) and `table_restore` (it finds his dropped tables too, `tables.find(ref, dropped=True)`: live
+ones first, then the dropped ones still waiting their seven days by id or name, newest dropped
+first, so «رجّعي الجدول اللي انحذف» brings it back; every other tool sees live tables only). Rows and conditions are named lists (`[{field, value}]`, `[{field, op,
 value?, to?, than_field?}]`), never a free-form object. What waits for a yes, in the code: a table
 made, a change of its fields or its deletion (naming the tasks that read a dropped field,
 `tables.references`), a step back, every delete of rows, an update of more than `BULK_ROWS`. The

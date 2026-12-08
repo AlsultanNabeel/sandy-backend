@@ -157,6 +157,54 @@ def test_restore_goes_back_one_step_from_the_log(brain_db, on):  # noqa: F811
     assert not last["ok"] and last["reply"] == lang.PHRASES["table_no_old_version"]["ar"]
 
 
+@pytest.mark.parametrize("language, name, said", [("ar", "المصاريف الشهرية", "المصاريف الشهرية"),
+                                                   ("en", "Monthly expenses", "monthly expenses")])
+def test_a_dropped_table_comes_back_by_its_name(brain_db, on, language, name, said):  # noqa: F811
+    with active_user_profile_context(A):
+        t = tables.create(name, STOCK["fields"])
+        tables.drop(t["id"])
+    asked = _run("table_restore", language=language, table=said)
+    assert asked.get("needs_confirmation")
+    assert lang.PHRASES["table_restore_undrop"][language] in asked["summary"]
+    with active_user_profile_context(A):
+        assert tables.get(t["id"]) is None
+    done = _run("table_restore", language=language, confirmed=True, table=said)
+    assert done["ok"] and done["reply"] == lang.PHRASES["table_restored"][language].format(name=name)
+    with active_user_profile_context(A):
+        assert tables.get(t["id"])["name"] == name
+
+
+def test_the_newest_dropped_of_one_name_comes_back(brain_db, on):  # noqa: F811
+    with active_user_profile_context(A):
+        old = tables.create("المصاريف", STOCK["fields"])
+        tables.drop(old["id"])
+        new = tables.create("المصاريف", STOCK["fields"][:1])
+        tables.drop(new["id"])
+    assert _run("table_restore", confirmed=True, table="المصاريف")["ok"]
+    with active_user_profile_context(A):
+        assert tables.get(new["id"]) and tables.get(old["id"]) is None
+
+
+def test_a_live_table_is_restored_before_a_dropped_one_of_its_name(brain_db, on):  # noqa: F811
+    with active_user_profile_context(A):
+        gone = tables.create("المخزون", STOCK["fields"])
+        tables.drop(gone["id"])
+    _stock(("برازيلي", 12, 5))
+    out = _run("table_restore", confirmed=True, table="المخزون")
+    assert out["ok"]
+    with active_user_profile_context(A):
+        assert tables.get(gone["id"]) is None and len(tables.all_tables()) == 1
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_restore_of_a_name_matching_nothing_says_so(brain_db, on, language):  # noqa: F811
+    with active_user_profile_context(A):
+        tables.drop(tables.create("المصاريف", STOCK["fields"])["id"])
+    out = _run("table_restore", language=language, confirmed=True, table="الرواتب")
+    assert not out["ok"] and out["refused"] == "not_found" and "«الرواتب»" in out["reply"]
+    assert out["reply"].startswith(lang.PHRASES["table_missing"][language].split("«")[0])
+
+
 def test_the_same_increment_twice_in_a_turn_runs_once(brain_db, on):  # noqa: F811
     _stock(("برازيلي", 12, 5))
     add = call("table_rows_update", table="المخزون", match_text="برازيلي",

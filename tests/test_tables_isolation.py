@@ -60,6 +60,17 @@ def test_b_reaches_nothing_of_as_table_by_any_tool(world, ref):
     _a_unchanged(t, r)
 
 
+@pytest.mark.parametrize("ref", ["id", "name"])
+def test_b_cannot_bring_back_as_dropped_table(world, ref):
+    t, _ = world
+    with active_user_profile_context(A):
+        tables.drop(t["id"])
+    out = _as_b("table_restore", table=t["id"] if ref == "id" else "المخزون")
+    assert not out.get("ok") and out.get("refused") == "not_found", out
+    with active_user_profile_context(A):
+        assert tables.get(t["id"]) is None
+
+
 def test_b_cannot_set_a_task_on_as_table(world):
     t, r = world
     out = _as_b("task_create", title="مخزون", instructions="نبّهني", every_minutes=60,
