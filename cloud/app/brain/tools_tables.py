@@ -2,9 +2,10 @@
 and step back, on `blocks/tables.py`. Offered and answering only for an account with the
 `tables` switch on.
 
-What is new waits for his yes in the code, never in the prompt: a table (`table_create`), a change
-of its fields or its deletion (`table_change`), a step back (`table_restore`), every delete of
-rows, and a change of more than `BULK_ROWS` rows. The same call twice in one turn runs once
+What can be taken back is done at once and said, with how to undo it («تراجعي»): a table made, a
+change of its fields, a step back, rows added, changed or deleted. What cannot come back easily
+waits for his yes in the code, never in the prompt: the whole table dropped with its rows
+(`drop_table`), and a delete that empties it or of more than `BULK_ROWS` rows. The same call twice in one turn runs once
 (`ctx.artifacts["table_calls"]`), so «زيدي عشرة» never becomes twenty. Rows and conditions are
 named lists (`[{field, value}]`), never a free-form object the call's model would drop; a field
 is his name for it or its id. Every number the model says comes from here (`tables.select`).
@@ -19,9 +20,9 @@ from app.blocks import tables
 from app.blocks.tables import TableError
 from app.brain import lang, takeback
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
-from app.brain.matching import match_key, match_rows
+from app.brain.matching import match_rows
 
-# More rows than this in one change waits for a yes (deleting waits always).
+# More rows than this deleted in one turn (or every row) waits for a yes.
 BULK_ROWS = 5
 
 _S = {"type": "string"}
@@ -48,8 +49,8 @@ SCHEMAS: List[Dict[str, Any]] = [
     {"name": "table_create",
      "description": ("اعملي جدول لموضوع إله أكتر من خاصية وما إله أداة جاهزة، أو لما يطلب «جدول» "
                      "(«تابعي المخزون»، «جدول للزبائن»). مش للتسوق ولا المهام ولا المصاريف ولا "
-                     "التذكيرات: هدول بأدواتهم. اقترحي الحقول وأنواعها لحالك، والنظام بيعرضها عليه "
-                     "وبيستنى موافقته؛ ما تسألي قبل (never ask first)."),
+                     "التذكيرات: هدول بأدواتهم. اقترحي الحقول وأنواعها لحالك وبينعمل هلّق؛ "
+                     "ما تسألي قبل (never ask first)."),
      "parameters": {"type": "object", "properties": {
          "name": _S, "fields": {"type": "array", "items": _FIELD_SPEC},
          "key_field": {**_S, "description": "الحقل اللي بيسمّي الصف (افتراضي أول نص)"},
@@ -58,7 +59,7 @@ SCHEMAS: List[Dict[str, Any]] = [
     {"name": "table_list", "description": "جداوله وعدد صفوفها؛ مع table: حقوله وأنواعها.",
      "parameters": {"type": "object", "properties": {"table": _TABLE}, "required": []}},
     {"name": "table_change",
-     "description": "غيّري اسم جدول أو حقوله، أو احذفي الجدول كله (drop_table). بيستنى موافقته.",
+     "description": "غيّري اسم جدول أو حقوله، أو احذفي الجدول كله (drop_table، بيستنى موافقته).",
      "parameters": {"type": "object", "properties": {
          "table": _TABLE, "rename": _S, "add_fields": {"type": "array", "items": _FIELD_SPEC},
          "rename_fields": {"type": "array", "items": {"type": "object", "properties": {
@@ -75,7 +76,7 @@ SCHEMAS: List[Dict[str, Any]] = [
                      "كيلو» add ١٠، «بعت ٣» add -3)؛ ما تحسبي لحالك."),
      "parameters": {"type": "object", "properties": {
          "table": _TABLE, **_ROW, "set": _PAIRS, "add": _PAIRS}, "required": ["table"]}},
-    {"name": "table_rows_delete", "description": "احذفي صفوف من جدول؛ بيستنى موافقته دايماً.",
+    {"name": "table_rows_delete", "description": "احذفي صفوف من جدول؛ كل الصفوف أو أكتر من خمسة بيستنّوا موافقته.",
      "parameters": {"type": "object", "properties": {
          "table": _TABLE, **_ROW, "everything": {"type": "boolean"}}, "required": ["table"]}},
     {"name": "table_query",
@@ -92,7 +93,7 @@ SCHEMAS: List[Dict[str, Any]] = [
     {"name": "table_export", "description": "صدّري جدول لملف CSV.",
      "parameters": {"type": "object", "properties": {"table": _TABLE, "where": _WHERE}, "required": ["table"]}},
     {"name": "table_restore",
-     "description": "رجّعي جدول للنسخة السابقة («رجّعي النسخة السابقة»)؛ بيستنى موافقته.",
+     "description": "رجّعي جدول للنسخة السابقة («رجّعي النسخة السابقة»).",
      "parameters": {"type": "object", "properties": {
          "table": _TABLE, "steps": {"type": "integer", "description": "كم خطوة (افتراضي ١)"}},
          "required": ["table"]}},
@@ -141,16 +142,12 @@ def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     shown = {"id": "", **plan}
     for r in rows:
         tables.clean_values(shown, r)
-    if not ctx.confirmed:
-        ctx.artifacts.setdefault("held_tables", set()).add(match_key(plan["name"]))
-        fields = tables.describe_fields(plan["fields"])
-        summary = (lang.say("table_create_confirm_rows", name=plan["name"], fields=fields, n=len(rows))
-                   if rows else lang.say("table_create_confirm", name=plan["name"], fields=fields))
-        return needs_confirmation(summary)
     made = tables.create(plan["name"], args.get("fields"), args.get("key_field"), rows=rows,
                          language=lang.current())
-    return {"ok": True, "table": made["id"], "changed": 1 + len(rows),
-            "reply": lang.say("table_created", name=made["name"])}
+    fields = tables.describe_fields(plan["fields"])
+    said = (lang.say("table_created_rows", name=made["name"], fields=fields, n=len(rows)) if rows
+            else lang.say("table_created", name=made["name"], fields=fields))
+    return {"ok": True, "table": made["id"], "changed": 1 + len(rows), "reply": lang.with_undo(said)}
 
 
 def _list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -167,7 +164,7 @@ def _list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                                                   for t in found]}
 
 
-def _change_summary(t: Dict[str, Any], plan: Dict[str, Any], key_changed: bool) -> str:
+def _change_said(t: Dict[str, Any], plan: Dict[str, Any], key_changed: bool) -> str:
     sep = lang.say("sep")
     what = []
     if plan["name"] != t["name"]:
@@ -187,7 +184,7 @@ def _change_summary(t: Dict[str, Any], plan: Dict[str, Any], key_changed: bool) 
     if key_changed:
         key = next(f for f in plan["fields"] if f["id"] == plan["key_field"])
         what.append(lang.say("table_change_key", field=key["name"]))
-    return lang.say("table_change_confirm", name=t["name"], what=sep.join(what))
+    return lang.say("table_changed", name=t["name"], what=sep.join(what))
 
 
 _CHANGE_KEYS = ("rename", "add_fields", "rename_fields", "drop_fields", "options", "key_field")
@@ -208,10 +205,9 @@ def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("say what changes: rename, add_fields, rename_fields, drop_fields, options, "
                        "key_field or drop_table", reply=lang.say("nothing_changed"))
     plan = tables.plan_change(t, **change)
-    if not ctx.confirmed:
-        return needs_confirmation(_change_summary(t, plan, plan["key_field"] != t["key_field"]))
-    after = tables.change(t["id"], **change)
-    return {"ok": True, "table": t["id"], "changed": 1, "reply": lang.say("table_changed", name=after["name"])}
+    said = _change_said(t, plan, plan["key_field"] != t["key_field"])
+    tables.change(t["id"], **change)
+    return {"ok": True, "table": t["id"], "changed": 1, "reply": lang.with_undo(said)}
 
 
 # ── rows ─────────────────────────────────────────────────────────────────────
@@ -277,15 +273,12 @@ def _update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rows = picked["rows"]
     if not rows:
         return refused("nothing matches", reply=lang.say("nothing_there"))
-    if not ctx.confirmed and len(rows) > BULK_ROWS:
-        return needs_confirmation(lang.say("table_held_update", names=_names(rows), table=t["name"]),
-                                  [r["id"] for r in rows])
     after = tables.update_rows(t, [r["id"] for r in rows], set_values=args.get("set"),
                                add_values=args.get("add"))
     takeback.corrected(ctx, rows)
     return {"ok": True, "table": t["id"], "changed": len(after),
             "rows": [{"id": r["id"], "text": r["text"], "values": tables.named(t, r["values"])} for r in after],
-            "reply": lang.say("table_rows_updated", names=_names(after), table=t["name"])}
+            "reply": lang.with_undo(lang.say("table_rows_updated", names=_names(after), table=t["name"]))}
 
 
 def _delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -296,14 +289,19 @@ def _delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rows = picked["rows"]
     if not rows:
         return refused("nothing matches", reply=lang.say("nothing_there"))
-    if not ctx.confirmed:
+    so_far = int(ctx.artifacts.get("table_deleted_rows") or 0)
+    # Emptied: two rows or more and none left, however the call named them.
+    emptied = len(rows) > 1 and not {r["id"] for r in tables.select(t, {})["rows"]} - {r["id"] for r in rows}
+    if not ctx.confirmed and (args.get("everything") or emptied or so_far + len(rows) > BULK_ROWS):
+        # A big delete waits for his yes; a few rows go at once and come back by undo.
         return needs_confirmation(lang.say("table_held_delete", names=_names(rows), table=t["name"]),
                                   [r["id"] for r in rows])
     gone = tables.delete_rows(t, [r["id"] for r in rows])
     if not gone:
         return refused("gone already", reply=lang.say("held_gone"))
+    ctx.artifacts["table_deleted_rows"] = so_far + len(gone)
     return {"ok": True, "table": t["id"], "changed": len(gone),
-            "reply": lang.say("table_rows_deleted", names=_names(gone), table=t["name"])}
+            "reply": lang.with_undo(lang.say("table_rows_deleted", names=_names(gone), table=t["name"]))}
 
 
 # ── reading ──────────────────────────────────────────────────────────────────
@@ -386,14 +384,12 @@ def _restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     plan = tables.restore_plan(t["id"], steps)
     if not plan:
         raise TableError("no_old_version")
-    if not ctx.confirmed:
-        what = _step(t, plan[0])
-        if len(plan) > 1:
-            what = lang.say("table_restore_more", what=what, n=lang.number(len(plan) - 1))
-        return needs_confirmation(lang.say("table_restore_confirm", name=t["name"], what=what))
+    what = _step(t, plan[0])
+    if len(plan) > 1:
+        what = lang.say("table_restore_more", what=what, n=lang.number(len(plan) - 1))
     tables.restore(t["id"], steps)
     return {"ok": True, "table": t["id"], "changed": len(plan),
-            "reply": lang.say("table_restored", name=t["name"])}
+            "reply": lang.with_undo(lang.say("table_restored", name=t["name"], what=what))}
 
 
 HANDLERS = {
@@ -411,13 +407,10 @@ HANDLERS = {
 def task_check(args: Optional[Dict[str, Any]], ctx: TurnCtx) -> Dict[str, Any]:
     """A task's check on a table as it is kept: the table by its id and every field by its id
     (a rename breaks nothing), and with a condition and no columns only the naming field, so the
-    task tells when a row enters or leaves the condition, not every time a number moves. A table
-    still waiting for the same yes is let through by its name. TableError otherwise."""
+    task tells when a row enters or leaves the condition, not every time a number moves.
+    TableError otherwise."""
     args = dict(args or {})
-    said = str(args.get("table") or "")
-    if not ctx.confirmed and match_key(said) in (ctx.artifacts.get("held_tables") or set()):
-        return args
-    t = tables.find(said)
+    t = tables.find(str(args.get("table") or ""))
     spec = {k: args[k] for k in ("where", "sort", "limit", "columns", "aggregate") if args.get(k)}
     tables.clean_query(t, spec)
 

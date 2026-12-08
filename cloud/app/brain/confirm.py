@@ -1,5 +1,6 @@
-"""Held actions: a bulk change (more than five rows at once) waits for the user's yes,
-and two rows that match wait for which one.
+"""Held actions: only what cannot come back waits for the user's yes (a whole table dropped, a
+list or a kind emptied, more than five rows deleted at once, a form sent, an offer), and two rows
+that match wait for which one. Everything that can be undone is done at once.
 
 The pending dict's lifecycle and store are `brain/pending.py`; yes/no is read by
 one normalized resolver, below, on chat and voice alike.
@@ -32,45 +33,14 @@ def hold(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 def with_step(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
               summary: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    """``held`` with one more action (the same call twice is held once); what waits behind
-    it still does. ``ids`` are the rows the question names, which a yes acts on."""
+    """``held`` with one more action (the same call twice is held once, never run); what waits
+    behind it still does. ``ids`` are the rows the question names, which a yes acts on."""
     steps = list((held or {}).get("steps") or [])
-    step = {"tool": name, "args": args, "summary": summary, **({"ids": ids} if ids else {})}
-    at = next((n for n, s in enumerate(steps) if _replaces(step, s)), None)
-    if at is not None:
-        # A new shape of the same table takes the waiting one's place: one question, the new one.
-        steps[at] = step
-    elif not any(s["tool"] == name and s["args"] == args for s in steps):
-        steps.append(step)
+    if not any(s["tool"] == name and s["args"] == args for s in steps):
+        steps.append({"tool": name, "args": args, "summary": summary, **({"ids": ids} if ids else {})})
     out = hold(steps)
     if (held or {}).get("then"):
         out["then"] = held["then"]
-    return out
-
-
-# Held calls a later one of the same tool and table takes the place of: a table made, or changed,
-# is asked once, as he last put it («زيدي حقل السعر» while «أعمل جدول…؟» waits).
-_REPLACED = {"table_create": "name", "table_change": "table"}
-
-
-def _replaces(new: Dict[str, Any], old: Dict[str, Any]) -> bool:
-    key = _REPLACED.get(new["tool"])
-    return bool(key) and old.get("tool") == new["tool"] and bool(match_key(str(new["args"].get(key) or ""))) \
-        and match_key(str(old["args"].get(key) or "")) == match_key(str(new["args"].get(key) or "")) \
-        and old["args"] != new["args"]
-
-
-def merged(held: Optional[Dict[str, Any]], new: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """``held`` with a new turn's waiting calls put in, when one of them takes a held one's place
-    (a correction while the question waits); None when none does, and the two stay apart."""
-    if not held or not new or held.get("action") == CHOOSE or new.get("action") == CHOOSE:
-        return None
-    news = new.get("steps") or []
-    if not any(_replaces(n, o) for n in news for o in held.get("steps") or []):
-        return None
-    out: Optional[Dict[str, Any]] = {k: v for k, v in held.items() if k != "asked_again"}
-    for s in news:
-        out = with_step(out, s["tool"], s["args"], s["summary"], s.get("ids"))
     return out
 
 
@@ -80,6 +50,20 @@ def question(summary: str) -> str:
     first, *notes = [line for line in str(summary).split("\n") if line.strip()] or [""]
     asked = lang.say("confirm_question", summary=first.strip().rstrip(".،,;:!؟? "))
     return "\n".join([*notes, asked])
+
+
+# What the model says of a held step itself («…ناطرة موافقتك», «want me to delete it?»): the
+# question is ours and says it once, so the model's own sentence about it goes.
+_ASKING = re.compile(
+    r"(ناطر|بستنى|بستناك|استنى|بانتظار|منتظر|موافقت|تأكيد|تاكيد|متأكد|متاكد|أكّد|اكد|بتأكد|"
+    r"waiting for|wait for your|your (ok|okay|yes|go-ahead|approval|confirmation)|confirm|"
+    r"are you sure|should i|shall i|want me to|do you want)", re.IGNORECASE)
+
+
+def unasked(text: str) -> str:
+    """The model's words with every sentence about waiting for his yes taken out."""
+    kept = [t for t in re.split(r"(?<=[.!؟?\n])", str(text or "")) if t.strip() and not _ASKING.search(t)]
+    return "".join(kept).strip()
 
 
 # ── one question at a time ──────────────────────────────────────────────────
@@ -162,10 +146,8 @@ _YES_PHRASES = ("مش مشكله", "ما في مشكله", "مافي مشكله"
 _NO_PHRASES = ("never mind", "no thanks", "no thank you", "leave it", "forget it", "keep it",
                "hold on")
 # The held action's own verbs, by the verb its question opens with.
-_VERBS = {"تحذف": ("احذف", "امسح", "شيل"), "تلغي": ("الغ",), "تعدل": ("عدل", "غير"),
-          "تخلص": ("خلصي",),
-          "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel",),
-          "change": ("change", "edit", "update"), "finish": ("finish", "complete", "mark")}
+_VERBS = {"تحذف": ("احذف", "امسح", "شيل"), "تلغي": ("الغ",),
+          "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel",)}
 _ANY_VERB = ("نفذ", "اعمل", "كمل", "امش", "proceed")
 
 
@@ -254,8 +236,7 @@ def run_held(pending: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     ctx.confirmed = True
     results, opened = [], []
     try:
-        # What is made first, then what reads it: a table before the task that checks it.
-        for s in sorted(pending.get("steps") or [], key=lambda s: s.get("tool") != "table_create"):
+        for s in pending.get("steps") or []:
             ctx.held_ids = s.get("ids")
             results.append(tools.execute(s["tool"], s.get("args") or {}, ctx))
             if s["tool"] in OPENS and results[-1].get("ok"):

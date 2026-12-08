@@ -1,7 +1,7 @@
 """A task that checks a table (phase one reads phase three): «tell me when something runs low»
 compares two reads of the rows under the condition, so it tells once when a row enters and once
-when it leaves, never as a number moves inside; a table and its alert are one question, the table
-made first; a list task never hears of a table's rows; and without the switch it does not run."""
+when it leaves, never as a number moves inside; a table and its alert are made in one turn, the
+table first; a list task never hears of a table's rows; and without the switch it does not run."""
 from __future__ import annotations
 
 from types import SimpleNamespace as NS
@@ -39,11 +39,9 @@ def world(brain_db, monkeypatch):  # noqa: F811
     return NS(answers=answers, asked=asked, sent=sent)
 
 
-def _exec(name, confirmed=False, **args):
+def _exec(name, **args):
     with active_user_profile_context(A):
-        ctx = TurnCtx(user_id="userA")
-        ctx.confirmed = confirmed
-        return tools.execute(name, args, ctx)
+        return tools.execute(name, args, TurnCtx(user_id="userA"))
 
 
 def _stock():
@@ -71,7 +69,7 @@ def _run():
 
 def test_a_task_on_a_table_keeps_its_ids_and_watches_who_is_under(world):
     t = _stock()
-    assert _exec("task_create", confirmed=True, **TASK)["ok"]
+    assert _exec("task_create", **TASK)["ok"]
     probe = _task_doc()["payload"]["probe"]
     assert probe["tool"] == "table_query" and probe["args"]["table"] == t["id"]
     assert probe["args"]["where"][0]["field"] == "f2" and probe["args"]["where"][0]["than_field"] == "f3"
@@ -87,7 +85,7 @@ def test_a_task_on_a_table_keeps_its_ids_and_watches_who_is_under(world):
 
 def test_a_low_stock_task_tells_once_when_an_item_enters_and_once_when_it_leaves(world):
     t = _stock()
-    _exec("task_create", confirmed=True, **TASK)
+    _exec("task_create", **TASK)
     world.asked.clear()
     _set(t, "رز", 4)                      # enters the condition
     world.answers += ["«رز» قرب يخلص", "«رز» قرب يخلص"]
@@ -104,7 +102,7 @@ def test_a_low_stock_task_tells_once_when_an_item_enters_and_once_when_it_leaves
 
 def test_twenty_runs_with_no_one_entering_call_no_model(world):
     t = _stock()
-    _exec("task_create", confirmed=True, **TASK)
+    _exec("task_create", **TASK)
     world.asked.clear()
     for n in range(20):
         _set(t, "برازيلي", 30 + n)          # numbers move, nobody enters
@@ -112,35 +110,18 @@ def test_twenty_runs_with_no_one_entering_call_no_model(world):
     assert world.asked == [] and world.sent == []
 
 
-def test_a_table_and_its_alert_are_one_question_and_the_table_comes_first(world):
+@pytest.mark.parametrize("alert_first", [False, True])
+def test_a_table_and_its_alert_are_made_in_one_turn_the_table_first(world, alert_first):
     made = ToolCall(id="c1", name="table_create", args={"name": "المخزون", "fields": STOCK})
     alert = ToolCall(id="c2", name="task_create", args=TASK)
+    # Written alert first (as the model did on 7 Dec): the table still runs first.
+    calls = (alert, made) if alert_first else (made, alert)
     with active_user_profile_context(A):
-        asked = loop.run_turn("تابعي المخزون ونبّهيني إذا شي قرب يخلص", user_id="userA", chat_id="userA",
-                              source="web", complete=ScriptedModel(tools_reply(made, alert), text_reply("؟")))
-        steps = asked["pending_state"]["steps"]
-        assert [s["tool"] for s in steps] == ["table_create", "task_create"]
-        assert asked["final_response"].count("؟") == 1
-        assert tables.all_tables() == [] and tasks.running() == []
-        loop.run_turn("اه", user_id="userA", chat_id="userA", source="web",
-                      pending_state=asked["pending_state"], complete=ScriptedModel(text_reply("تم")))
+        done = loop.run_turn("تابعي المخزون ونبّهيني إذا شي قرب يخلص", user_id="userA", chat_id="userA",
+                             source="web", complete=ScriptedModel(tools_reply(*calls), text_reply("تم")))
+        assert not done["pending_state"]
         t = tables.all_tables()[0]
         assert tasks.running()[0]["payload"]["probe"]["args"]["table"] == t["id"]
-
-
-def test_an_alert_on_a_held_table_is_not_saved_when_the_table_fails(world):
-    made = ToolCall(id="c1", name="table_create", args={"name": "المخزون", "fields": STOCK})
-    alert = ToolCall(id="c2", name="task_create", args=TASK)
-    with active_user_profile_context(A):
-        # Written alert first (as the model did on 7 Dec): the table still runs first.
-        asked = loop.run_turn("تابعي المخزون", user_id="userA", chat_id="userA", source="web",
-                              complete=ScriptedModel(tools_reply(alert, made), text_reply("؟")))
-        assert [s["tool"] for s in asked["pending_state"]["steps"]] == ["table_create", "task_create"]
-        tables.create("المخزون", [{"name": "اسم"}])          # taken meanwhile: the table fails
-        done = loop.run_turn("اه", user_id="userA", chat_id="userA", source="web",
-                             pending_state=asked["pending_state"], complete=ScriptedModel(text_reply("")))
-        assert tasks.running() == []
-        assert "«المخزون»" in done["final_response"]
 
 
 @pytest.mark.parametrize("language, name", [("ar", "برازيلي"), ("en", "Brazilian")])
@@ -155,9 +136,9 @@ def test_a_table_event_is_never_told_to_a_list_task(world, language, name):
 
 def test_a_task_on_a_table_needs_the_switch(world, monkeypatch):
     _stock()
-    _exec("task_create", confirmed=True, **TASK)
+    _exec("task_create", **TASK)
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
-    refused = _exec("task_create", confirmed=True, **{**TASK, "title": "تاني"})
+    refused = _exec("task_create", **{**TASK, "title": "تاني"})
     assert not refused["ok"] and "table_query" in refused["error"]
     for _ in range(task_runner.FAILURES_TO_STOP):
         _run()
@@ -167,13 +148,13 @@ def test_a_task_on_a_table_needs_the_switch(world, monkeypatch):
 
 def test_a_task_on_a_dropped_field_fails_and_stops_after_three(world):
     t = _stock()
-    _exec("task_create", confirmed=True, **TASK)
+    _exec("task_create", **TASK)
     with active_user_profile_context(A):
         tables.change(t["id"], drop_fields=["الحد الأدنى"])
-        # The question before the drop names the task that uses the field.
-        asked = tools.execute("table_change", {"table": "المخزون", "drop_fields": ["الكمية"]},
-                              TurnCtx(user_id="userA"))
-    assert "«المخزون»" in asked["summary"] and "مهمة" in asked["summary"]
+        # What she says of the drop names the task that used the field.
+        dropped = tools.execute("table_change", {"table": "المخزون", "drop_fields": ["الكمية"]},
+                                TurnCtx(user_id="userA"))
+    assert "«المخزون»" in dropped["reply"] and "مهمة" in dropped["reply"]
     for _ in range(task_runner.FAILURES_TO_STOP):
         _run()
     with active_user_profile_context(A):

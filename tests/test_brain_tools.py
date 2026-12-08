@@ -132,13 +132,12 @@ def test_list_update_ambiguous_names_the_candidates(tenant_a):
     assert len(out["candidates"]) == 2
 
 
-def test_a_bulk_change_needs_confirmation_and_changes_nothing(tenant_a):
+def test_a_bulk_change_is_done_at_once_and_a_bulk_delete_waits(tenant_a):
     ids = [items.add("tasks", f"جيم {n}") for n in range(6)]
-    out = _run("list_update", match_text="جيم", all_matching=True, done=True)
-    assert out["needs_confirmation"] and "جيم 0" in out["summary"]
-    assert not any(items.get(i)["done"] for i in ids)
     out = _run("list_delete", match_text="جيم", all_matching=True)
     assert out["needs_confirmation"] and all(items.get(i) for i in ids)
+    out = _run("list_update", match_text="جيم", all_matching=True, done=True)
+    assert out["ok"] and all(items.get(i)["done"] for i in ids)
 
 
 def test_confirmed_delete_runs(tenant_a):

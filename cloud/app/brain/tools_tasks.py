@@ -1,10 +1,10 @@
 """The task tools: make one from talk, list, pause, resume, re-time and remove them.
 
-A task is shown and waits for the user's yes before it is saved (`task_create` holds, and the
-yes replays it with `ctx.confirmed`). It may only read and tell: its check is one of
-`tasks.READ_TOOLS`, its tools within `tasks.ALLOWED` (reads only: that list is the guard).
-Words that ask for money, sending in his name, publishing or deleting only make the question
-say a task never does them. The tools
+A task is made at once and said as she understood it, with how to take it back («تراجعي»: it is a
+schedule row, kept for undo); new words for one are put at once the same way. It may only read
+and tell: its check is one of `tasks.READ_TOOLS`, its tools within `tasks.ALLOWED` (reads only:
+that list is the guard). Words that ask for money, sending in his name, publishing or deleting
+only make what she says add that a task never does them. The tools
 are offered (`TASK_SCHEMAS`, `tools.openai_tools`) and answer only for an account with the
 `tasks` switch on. Nothing here names a field of work: what to check and what is worth
 telling are the user's own words.
@@ -20,12 +20,12 @@ from app.blocks import tasks
 from app.blocks.tasks import ALLOWED, READ_TOOLS, SWITCH
 from app.brain import lang
 from app.brain import when as W
-from app.brain.ctx import TurnCtx, needs_confirmation, refused
+from app.brain.ctx import TurnCtx, refused
 from app.brain.matching import match_key, match_rows
 
 # Words that ask a task to act for him: pay, transfer, buy, send in his name, publish, delete.
 # They are a question, not the guard: a task's tools only read (`tasks.ALLOWED`), so none of it
-# can happen whatever it is told; with these words the yes it waits for says so. An Arabic one
+# can happen whatever it is told; with these words what she says of it says so. An Arabic one
 # counts as a word's start («سدّديلي»), an English one whole, and a phrase as it is.
 _ACTS_AR = ("ادفعي", "سددي", "حولي", "اشتري", "انشري", "احذفي", "امسحي", "شيلي", "باسمي",
             "نيابه عني", "ابعتي ايميل", "ابعتي رساله")
@@ -51,7 +51,7 @@ TASK_SCHEMAS: List[Dict[str, Any]] = [
      "description": ("اعملي مهمة بتشتغل لحالها كل فترة («كل ساعة شوفي…»، «تابعي… وقلّيلي إذا…»، "
                      "«every hour check…», «track… and tell me if…»). check_tool أداة قراءة "
                      "بمدخلات ثابتة، الكود بيقارن نتيجتها كل مرة، وإنتِ بتشتغلي بس لما تتغيّر. "
-                     "بتستنى موافقته قبل الحفظ؛ instructions و notify_when بكلامه هو وبلغته. "
+                     "بتنحفظ هلّق وبتنقال؛ instructions و notify_when بكلامه هو وبلغته. "
                      "المهمة بتقرا وبتبلّغ بس: «ذكّريني قبل يومين» بمهمة هو رسالتها، مش تذكير "
                      "(«remind me» in a task is its message, never a reminder). "
                      "ما تسألي قبل: خمّني وهو بيصحّح (never ask first: guess, he corrects)."),
@@ -77,7 +77,7 @@ TASK_SCHEMAS: List[Dict[str, Any]] = [
      "description": ("وقّفي أو رجّعي أو غيّري وقت مهمة أو طريقة تبليغها أو شو بتعمل («وقّفيها»، "
                      "«خلّيها كل ساعتين»، «بلّغيني فوراً»، «ابعتيلي ملخص الساعة تسعة»، «خلّيها تتابع "
                      "الفضة بدل الدهب»: instructions بكلامه، ومعها check_tool و check_args الجداد)؛ "
-                     "تغيير شو بتعمل بيستنى موافقته. خدي الـ id من task_list، والاسم بس لو مش ظاهر."),
+                     "كل تغيير بينعمل هلّق. خدي الـ id من task_list، والاسم بس لو مش ظاهر."),
      "parameters": {"type": "object", "properties": {
          "id": _S, "match_text": {**_S, "description": "اسم المهمة كما سمّاها"},
          "pause": {"type": "boolean"}, "resume": {"type": "boolean"},
@@ -204,7 +204,7 @@ def _delivery(args: Dict[str, Any]) -> Dict[str, Any]:
 
 def edit_summary(row: Dict[str, Any], *, title: str, instructions: str, every: int,
                  delivery: Dict[str, Any]) -> str:
-    """The question a change of what a task does waits on, the same from talk and the screen."""
+    """What a change of what a task does will be, shown by the Tasks screen before his button."""
     acts = _asks_to_act(f"{instructions} {(row.get('payload') or {}).get('notify_when') or ''}")
     return lang.say("task_edit_confirm_reads_only" if acts else "task_edit_confirm", title=title,
                     every=_every(every), instructions=instructions, how=_how(delivery))
@@ -244,9 +244,7 @@ def kept_check(tool: str, args: Dict[str, Any], user_id: str) -> Optional[Dict[s
     `_table_check`), or None when its tool is not his to use or its table or a field is not his."""
     if _check_allowed(tool, user_id):
         return None
-    ctx = TurnCtx(user_id=user_id)
-    ctx.confirmed = True
-    checked = _table_check(tool, {"check_args": args}, ctx)
+    checked = _table_check(tool, {"check_args": args}, TurnCtx(user_id=user_id))
     return None if "refused" in checked else {"tool": tool, "args": checked["args"]}
 
 
@@ -341,14 +339,6 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     checked = _table_check(check, args, ctx)
     if "refused" in checked:
         return checked["refused"]
-    if not ctx.confirmed:
-        acts = _asks_to_act(f"{instructions} {args.get('notify_when') or ''}")
-        from app.brain import tools_skills
-        return needs_confirmation(lang.say("task_confirm_reads_only" if acts else "task_confirm",
-                                           title=title, every=_every(every), how=_how(delivery),
-                                           what=lang.say(f"task_changes_{changes}"))
-                                  + tools_skills.task_cannot(skill, {"tools": allowed, "probe": {"tool": check}},
-                                                             ctx.user_id))
     spec = {"instructions": instructions, "notify_when": without_way(str(args.get("notify_when") or "")),
             "probe": {"tool": check, "args": checked["args"]},
             "tools": list(dict.fromkeys([check, *allowed])), "lang": lang.current(),
@@ -362,14 +352,21 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                     first_at=W.now_utc() + timedelta(minutes=first or every))
     if not tid:
         return refused("not saved")
-    from app.brain import task_diff, task_runner
+    from app.brain import task_diff, task_runner, tools_skills
     found = task_runner.start(tid, ctx.user_id)
+    # Said as she understood it: how often, which changes, and how he is told.
+    said = {"title": title, "every": _every(every), "what": lang.say(f"task_changes_{changes}"),
+            "how": _how(delivery)}
     if found is None:
-        reply = lang.say("task_started_blind", title=title, every=_every(every))
+        reply = lang.say("task_started_blind", **said)
     else:
-        reply = lang.say("task_started", title=title, every=_every(every),
-                         state=task_diff.describe(found), how=_how(delivery))
-    return {"ok": True, "id": tid, "reply": reply}
+        reply = lang.say("task_started", state=task_diff.describe(found), **said)
+    # What it will not do, said with what it does: his words asked it to act, or a skill's steps
+    # a task never takes.
+    if _asks_to_act(f"{instructions} {args.get('notify_when') or ''}"):
+        reply += " " + lang.say("task_reads_only")
+    reply += tools_skills.task_cannot(skill, {"tools": allowed, "probe": {"tool": check}}, ctx.user_id)
+    return {"ok": True, "id": tid, "reply": lang.with_undo(reply)}
 
 
 def _skill(args: Dict[str, Any], user_id: str) -> str:
@@ -421,7 +418,7 @@ def task_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     skill = _skill(args, ctx.user_id)
     rewords = any(args.get(k) for k in ("instructions", "title", "check_tool")) or bool(skill)
     if rewords:
-        # What it does changes: shown, and done only after his yes.
+        # What it does changes: done at once, said, and undone by «تراجعي».
         check = str(args.get("check_tool") or "")
         if check and check not in READ_TOOLS:
             return refused(f"check_tool must read: one of {list(READ_TOOLS)}")
@@ -430,23 +427,17 @@ def task_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         payload = row.get("payload") or {}
         title = str(args.get("title") or row.get("text") or "").strip()
         instructions = str(args.get("instructions") or payload.get("instructions") or "").strip()
-        every = _minutes(args.get("every_minutes")) or tasks.every_minutes(row) or 1
-        try:
-            delivery = _delivery(args) if args.get("notify_how") else tasks.how(row)
-        except ValueError as exc:
-            return refused(f"notify_how: {exc}")
         checked = _table_check(check, args, ctx)
         if "refused" in checked:
             return checked["refused"]
-        if not ctx.confirmed:
-            from app.brain import tools_skills
-            return needs_confirmation(edit_summary(row, title=title, instructions=instructions,
-                                                   every=every, delivery=delivery)
-                                      + tools_skills.task_cannot(skill, payload, ctx.user_id))
+        from app.brain import tools_skills
         probe = {"tool": check, "args": checked["args"]} if check else None
         tasks.edit(row["id"], title=title, instructions=instructions, probe=probe,
                    skill_key=match_key(skill) if skill else None)
-        said.append(lang.say("task_edited", title=title, instructions=instructions))
+        acts = _asks_to_act(f"{instructions} {payload.get('notify_when') or ''}")
+        said.append(lang.say("task_edited", title=title, instructions=instructions)
+                    + (" " + lang.say("task_reads_only") if acts else "")
+                    + tools_skills.task_cannot(skill, payload, ctx.user_id))
     if args.get("pause"):
         tasks.pause(row["id"])
         said.append(lang.say("task_paused", title=row.get("text", "")))
@@ -475,7 +466,8 @@ def task_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not said:
         return refused("say pause, resume, every_minutes, notify_how, changes, language or instructions",
                        reply=lang.say("nothing_changed"))
-    return {"ok": True, "changed": 1, "reply": "\n".join(said)}
+    reply = "\n".join(said)
+    return {"ok": True, "changed": 1, "reply": lang.with_undo(reply) if rewords else reply}
 
 
 # The words that ask for a task to be deleted; «وقّفيها», «pause it» are not among them.

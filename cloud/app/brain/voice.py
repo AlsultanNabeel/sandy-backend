@@ -130,6 +130,10 @@ def _answer_held(heard: str, chat_id: str) -> Dict[str, Any]:
             lead = str(result.get("reply") or "") if result.get("ok") else out["reply"]
             out["reply"] = "\n".join(t for t in (lead, *(json.dumps(o, ensure_ascii=False, default=str)
                                                          for o in result["opened"])) if t)
+        elif result.get("ok") and not rest and not any(
+                s.get("tool") in ("page_fill", "suggestion_accept") for s in held.get("steps") or []):
+            # What his request waited on is done: the live model goes on with the rest of it.
+            out["reply"] += "\n" + lang.say("voice_go_on")
     if rest:
         out["reply"] += "\n" + lang.say("voice_said_more")
     return _ask_next(held, chat_id, out, heard=heard)

@@ -249,10 +249,10 @@ def _setup(steps: List[Dict[str, Any]]) -> None:
                                     hand=browser_sites.Hand({"role": "user", "user_id": USER["chat_id"]}))
         elif "skill" in s:
             from app.features import skill_store
-            sid = skill_store.add(s["skill"], by_yes=True, activate=s["skill"].get("status", "active") == "active",
+            sid = skill_store.add(s["skill"], activate=s["skill"].get("status", "active") == "active",
                                   lang="ar")
             for words in s["skill"].get("then", []):
-                skill_store.edit(sid, words, by_yes=True)
+                skill_store.edit(sid, words)
         elif "table" in s:
             from app.blocks import tables
             t = s["table"]
