@@ -1,6 +1,6 @@
 """The task tools in a call, behind the `tasks` switch: offered to the live model with their
 check's fields spelled out (Gemini refuses a free-form object), the rule that makes one at once
-on a guess, and the same yes before anything is saved; in both languages."""
+on a guess, and made at once with undo offered, as in the chat; in both languages."""
 from __future__ import annotations
 
 from types import SimpleNamespace as NS
@@ -54,25 +54,22 @@ def test_the_calls_context_carries_the_tasks_rule_only_with_the_switch(on, brain
     assert TASKS_RULE.strip() not in session_context_for("userB", "التطبيق", "", history=[])
 
 
-@pytest.mark.parametrize("language,yes", [("ar", "اه"), ("en", "yes")])
-def test_a_task_is_shown_and_saved_only_after_his_yes(on, brain_db, language, yes):  # noqa: F811
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_task_is_made_at_once_in_a_call_with_undo_offered(on, brain_db, language):  # noqa: F811
     args = {"title": "Gold" if language == "en" else "الدهب",
             "instructions": "check the gold price" if language == "en" else "شوفي سعر الدهب",
             "every_minutes": 60, "check_tool": "web_search",
             "check_args": {"query": "gold price"}, "notify_when": "it moves"}
     with active_user_profile_context(A), lang.using(language):
-        held = voice.dispatch("task_create", args, "userA")
-        assert held["handled"] and tasks.running() == []
-        done = voice.dispatch("confirm", {"answer": yes}, "userA")
+        done = voice.dispatch("task_create", args, "userA")
         [row] = tasks.running()
-    assert done.get("ok") is not False
+    assert done["ok"] and done["reply"].endswith(lang.PHRASES["undo_hint"][language])
     assert row["payload"]["probe"] == {"tool": "web_search", "args": {"query": "gold price"}}
     assert row["payload"]["lang"] == language
 
 
-def test_a_task_that_asks_to_pay_asks_first_in_a_call_too(on, brain_db):  # noqa: F811
+def test_a_task_that_asks_to_pay_says_it_never_pays_in_a_call_too(on, brain_db):  # noqa: F811
     with active_user_profile_context(A), lang.using("ar"):
         out = voice.dispatch("task_create", {"title": "دفع", "instructions": "ادفعي الفاتورة كل شهر",
                                              "every_minutes": 1440, "check_tool": "recall"}, "userA")
-        assert tasks.running() == [] and out.get("ok") is not True
-        assert "ما بتدفع" in str(out)
+        assert out["ok"] and lang.PHRASES["task_reads_only"]["ar"] in out["reply"]

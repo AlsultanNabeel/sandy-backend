@@ -112,7 +112,7 @@ def register_skills_api(app):
     def api_skill_activate(claims, skill_id):
         if not S.get(skill_id):
             return _missing()
-        S.activate(skill_id, by_yes=True, via="screen")
+        S.activate(skill_id, via="screen")
         return jsonify({"ok": True}), 200
 
     @app.route("/api/skills/<skill_id>/pause", methods=["POST"])
@@ -136,7 +136,7 @@ def register_skills_api(app):
             return _missing()
         to = (request.get_json(silent=True) or {}).get("version")
         try:
-            out = S.restore(skill_id, int(to) if to is not None else None, by_yes=True)
+            out = S.restore(skill_id, int(to) if to is not None else None)
         except (TypeError, ValueError) as exc:
             if isinstance(exc, S.SkillError):
                 return _failed(exc)

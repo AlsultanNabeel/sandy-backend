@@ -89,13 +89,15 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         if not reply.tool_calls:
             if held is not None:
                 # The model's answer to the rest of the line stays (it has the tools'
-                # results), then the question; its own words replace the tools' replies.
-                # A task that waits for its yes, with nothing else done: the model's words
-                # restate it, often as a second question, so the question alone is the reply.
-                if not ctx.worked and _only_creations(held):
-                    return _settled([], held, used)
-                return _settled([reply.text] if reply.text else replies, held, used)
-            return {"text": reply.text or lang.say("gave_up"), "pending": None, "tools": used}
+                # results), then the question; its own words replace the tools' replies. What
+                # it says of the held step itself («…ناطرة موافقتك») goes: the question says it
+                # once.
+                said = confirm.unasked(reply.text or "")
+                return _settled([said] if said else replies, held, used)
+            # On a yes that carries his request on (`_carry_note`), nothing left is no reply.
+            quiet = ctx.artifacts.get("carried")
+            return {"text": reply.text or ("" if quiet else lang.say("gave_up")), "pending": None,
+                    "tools": used}
         messages.append(_assistant_msg(reply))
         early = _run_side_by_side(reply.tool_calls, ctx)
         all_answered = True
@@ -133,12 +135,6 @@ def _run_side_by_side(calls, ctx: TurnCtx) -> Dict[str, Dict[str, Any]]:
         futures = {c.id: pool.submit(contextvars.copy_context().run,
                                      tools.execute, c.name, c.args, ctx) for c in slow}
     return {cid: f.result() for cid, f in futures.items()}
-
-
-def _only_creations(held: Dict[str, Any]) -> bool:
-    """Only what waits to be made or changed (a task, a skill, a table): its question, which shows
-    what she understood, is the reply."""
-    return all(str(s.get("tool") or "").startswith(("task_", "skill_", "table_")) for s in held.get("steps") or [])
 
 
 def _hold(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
@@ -240,9 +236,37 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
             # A skill opened on his yes: its steps go back to the model, and the turn goes on.
             outcome["rest"] = _opened_note(opened) + ("\n\n" + _rest_note(settled) if rest else "")
             return outcome
+        request = str(pending.get("request") or "")
+        if _more_asked(request) and not rest and not any(t in _ENDS_ON_YES for t in used):
+            # The request it was asked in goes on: what waited on this step is done now.
+            ctx.artifacts["carried"] = True
+            outcome["rest"] = _carry_note(settled, request)
+            return outcome
     if rest:
         outcome["rest"] = _rest_note(settled)
     return outcome
+
+
+# Held steps whose yes ends what was asked: a form sent (its own job goes on) and an offer.
+_ENDS_ON_YES = ("page_fill", "suggestion_accept")
+
+
+# A part joined on after the first: «…واعمليلي…», «… and make…», «…، بعدين…». A request
+# without one is the held step alone, so its yes needs no model call to go on.
+_JOINED = re.compile(r"[,،;؛]\s*\S|\.\s+\S|(?:^|\s)(?:و\w{2,}|and|then|also|after|ثم|بعدين|كمان)\b", re.I)
+
+
+def _more_asked(request: str) -> bool:
+    words = request.strip().split(maxsplit=1)
+    return len(words) > 1 and bool(_JOINED.search(words[1]))
+
+
+def _carry_note(settled: str, request: str) -> str:
+    """His yes to a step his request waited on: the model goes on with the rest of that request
+    (8 Dec 2026: «add the option, and add today's row» lost the row after «اه»)."""
+    return (f"[{settled}. طلبه لما انسأل كان: «{request}». إذا ضل منه إشي ما انعمل لأنه كان ناطر "
+            "هالخطوة، اعمليه هلّق. ما تعيدي هالخطوة ولا اللي انعمل قبل، وما تحكي عنها. إذا ما ضل "
+            "إشي، ردّك فاضي.]")
 
 
 def _opened_note(opened: List[Dict[str, Any]]) -> str:
@@ -477,12 +501,6 @@ def _settle(held, message, ctx, image_state, user_id, thread_id, history, comple
         waiting = confirm.then(resolved["pending"], confirm.following(held))
         outcome = _asked_first(waiting, "", {**resolved, "text": _done(resolved),
                                              "pending": None})
-    elif held and confirm.merged(held, outcome.get("pending")) is not None:
-        # A correction while the question waits («زيدي حقل السعر»): its new shape takes the
-        # waiting one's place, and one question is asked, the new one.
-        joined = confirm.merged(held, outcome["pending"])
-        outcome = {**outcome, "pending": joined,
-                   "text": "\n".join(t for t in (_done(outcome), confirm.ask(joined)) if t)}
     elif held and confirm.asked_once(held) and not outcome.get("pending"):
         # A fill's question was said once and still waits: not asked again, not let go.
         outcome = {**outcome, "pending": held, "quiet": True}
@@ -559,6 +577,9 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
                         {"role": "user", "content": _user_content(message, list(attachments))}]
             outcome = _run_loop(messages, ctx, complete,
                                 stopped=lambda: stops.requested(user_id, thread_id, since=began))
+            if outcome.get("pending") and outcome["pending"].get("action") != confirm.CHOOSE:
+                # The request it is asked in, for his yes to go on with (`_carry_note`).
+                outcome["pending"] = {**outcome["pending"], "request": message}
             tools_skills.after_turn(ctx, outcome)
             if told and not outcome.get("error") and not outcome.get("stopped"):
                 notify.mark_seen([r["id"] for r in told])

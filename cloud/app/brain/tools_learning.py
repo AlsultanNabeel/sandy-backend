@@ -1,9 +1,9 @@
-"""The rule tools (phase five): his remark becomes a rule only after his yes.
+"""The rule tools (phase five): his remark becomes a rule at once, said as she understood it.
 
-`rule_save` shows how she understood the remark, as one short rule, and waits for the yes
-(`needs_confirmation`, replayed with `ctx.confirmed`); the same rule twice is kept once, and
-one that takes another's place names it. `rule_list` reads them, `rule_update` pauses or
-brings one back at once and waits for a yes on new words, and `rule_delete` always asks.
+`rule_save` keeps the remark as one short rule and says it, with how to take it back («تراجعي»:
+every change of a rule is kept for undo, `rules_store`); the same rule twice is kept once, and
+one that takes another's place names it. `rule_list` reads them, `rule_update` pauses, brings
+one back or puts new words at once, and `rule_delete` forgets it at once, all undone the same way.
 Offered (`SCHEMAS`, `tools.openai_tools`, `tools.declarations`) and answering only for an
 account with the `rules` switch on; never a task's (`tasks.ALLOWED` only reads).
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from app.brain import lang
-from app.brain.ctx import TurnCtx, needs_confirmation, refused
+from app.brain.ctx import TurnCtx, refused
 from app.brain.matching import match_rows
 from app.features import rules_store as R
 
@@ -24,8 +24,8 @@ _TARGET = {"id": {**_S, "description": "رقم القاعدة (#… ببلوك �
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "rule_save",
      "description": ("احفظي قاعدة من تعليقه على طريقة ردّك أو شغلك («قصّري»، «بلا إيموجي»، «too long»، "
-                     "«always bullet points»): text فهمك كقاعدة عامة بجملة قصيرة بلغته. بتستنى "
-                     "موافقته. قاعدة بتعاكس وحدة محفوظة → replaces برقمها. تصحيح لمرة وحدة مش قاعدة."),
+                     "«always bullet points»): text فهمك كقاعدة عامة بجملة قصيرة بلغته، "
+                     "بتنحفظ هلّق. قاعدة بتعاكس وحدة محفوظة → replaces برقمها. تصحيح لمرة وحدة مش قاعدة."),
      "parameters": {"type": "object", "properties": {
          "text": {**_S, "description": "القاعدة بجملة قصيرة بلغته («ردودك أقصر، جملتين بالكتير»)"},
          "replaces": {**_S, "description": "رقم القاعدة اللي بتحلّ محلها، إذا بتعاكسها"}},
@@ -33,12 +33,12 @@ SCHEMAS: List[Dict[str, Any]] = [
     {"name": "rule_list", "description": "قواعده المحفوظة («شو القواعد؟»، «what rules do you keep?»).",
      "parameters": {"type": "object", "properties": {}, "required": []}},
     {"name": "rule_update",
-     "description": ("وقّفي قاعدة أو رجّعيها (status)، أو غيّري كلامها (text، بيستنى موافقته)."),
+     "description": ("وقّفي قاعدة أو رجّعيها (status)، أو غيّري كلامها (text)."),
      "parameters": {"type": "object", "properties": {
          **_TARGET, "text": {**_S, "description": "الكلام الجديد، بس إذا غيّره"},
          "status": {"type": "string", "enum": [R.ACTIVE, R.PAUSED],
                     "description": "paused يوقّفها، active يرجّعها"}}, "required": []}},
-    {"name": "rule_delete", "description": "انسي قاعدة نهائياً («انسي قاعدة…»، «forget the rule…»)؛ بتستنى موافقته.",
+    {"name": "rule_delete", "description": "انسي قاعدة نهائياً («انسي قاعدة…»، «forget the rule…»)؛ بترجع بالتراجع.",
      "parameters": {"type": "object", "properties": dict(_TARGET), "required": []}},
 ]
 NAMES = tuple(s["name"] for s in SCHEMAS)
@@ -76,15 +76,15 @@ def rule_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("no rule of his has that id", reply=lang.say("rule_missing"))
     if not R.room_for(replaces):
         return _no(R.Refused("full"))
-    if not ctx.confirmed:
-        return needs_confirmation(lang.say("rule_confirm_replace", rule=text, old=old["text"]) if old
-                                  else lang.say("rule_confirm", rule=text))
     try:
         saved = R.add(text, language=lang.current(), source=_source(ctx), replaces=replaces)
     except R.Refused as exc:
         return _no(exc)
-    return {"ok": True, "id": saved["rule"]["id"],
-            "reply": lang.say("rule_exists" if saved["exists"] else "rule_saved", rule=saved["rule"]["text"])}
+    if saved["exists"]:
+        return {"ok": True, "id": saved["rule"]["id"], "reply": lang.say("rule_exists", rule=saved["rule"]["text"])}
+    said = (lang.say("rule_saved_replace", rule=saved["rule"]["text"], old=old["text"]) if old
+            else lang.say("rule_saved", rule=saved["rule"]["text"]))
+    return {"ok": True, "id": saved["rule"]["id"], "reply": lang.with_undo(said)}
 
 
 def rule_list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -98,10 +98,9 @@ def rule_list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         lang.say("rule_row_paused" if r["paused"] else "rule_row", rule=r["text"]) for r in shown)}
 
 
-def _one(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+def _one(args: Dict[str, Any]) -> Dict[str, Any]:
     """{"row"}: the rule he named, by id or by his words; a refusal the model can act on."""
-    held = ctx.held_ids or []
-    rule_id = held[0] if held else str(args.get("id") or "").lstrip("#")
+    rule_id = str(args.get("id") or "").lstrip("#")
     if rule_id:
         row = R.get(rule_id)
         return {"row": row} if row else refused("no rule of his has that id", reply=lang.say("rule_missing"))
@@ -121,7 +120,7 @@ def _one(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def rule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("rules are not on for this account")
-    found = _one(args, ctx)
+    found = _one(args)
     if "row" not in found:
         return found
     row, said = found["row"], []
@@ -131,11 +130,9 @@ def rule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         except R.Refused as exc:
             return _no(exc)
         if text != row["text"]:
-            if not ctx.confirmed:
-                return needs_confirmation(lang.say("rule_confirm_edit", old=row["text"], rule=text),
-                                          ids=[row["id"]])
+            old = row["text"]
             row = R.update(row["id"], text=text) or row
-            said.append(lang.say("rule_edited", rule=row["text"]))
+            said.append(lang.say("rule_edited", old=old, rule=row["text"]))
     status = args.get("status")
     if status in (R.ACTIVE, R.PAUSED) and status != row.get("status"):
         try:
@@ -145,21 +142,19 @@ def rule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         said.append(lang.say("rule_paused" if status == R.PAUSED else "rule_resumed", rule=row["text"]))
     if not said:
         return refused("say status or new text", reply=lang.say("nothing_changed"))
-    return {"ok": True, "id": row["id"], "reply": "\n".join(said)}
+    return {"ok": True, "id": row["id"], "reply": lang.with_undo("\n".join(said))}
 
 
 def rule_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("rules are not on for this account")
-    found = _one(args, ctx)
+    found = _one(args)
     if "row" not in found:
         return found
     row = found["row"]
-    if not ctx.confirmed:
-        return needs_confirmation(lang.say("rule_confirm_delete", rule=row["text"]), ids=[row["id"]])
     if not R.remove(row["id"]):
         return refused("not removed", reply=lang.say("rule_missing"))
-    return {"ok": True, "id": row["id"], "reply": lang.say("rule_deleted", rule=row["text"])}
+    return {"ok": True, "id": row["id"], "reply": lang.with_undo(lang.say("rule_deleted", rule=row["text"]))}
 
 
 # ── a suggestion's yes (`features/suggestions_store.py`) ─────────────────────

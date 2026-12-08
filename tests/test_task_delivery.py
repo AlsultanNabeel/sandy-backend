@@ -152,11 +152,9 @@ MOSTAQL = {"title": "Mostaql", "instructions": "check Mostaql for new projects",
            "tools": ["web_search"]}
 
 
-def _run(name, language, confirmed=False, **args):
+def _run(name, language, **args):
     with active_user_profile_context(A), lang.using(language):
-        ctx = TurnCtx(user_id="userA")
-        ctx.confirmed = confirmed
-        return tools.execute(name, args, ctx)
+        return tools.execute(name, args, TurnCtx(user_id="userA"))
 
 
 @pytest.mark.parametrize("language, args, said", [
@@ -169,11 +167,10 @@ def _run(name, language, confirmed=False, **args):
     ("ar", {"notify_how": "every", "notify_hours": 3}, "بالكتير مرة كل 3 ساعات"),
     ("en", {"notify_how": "every", "notify_hours": 3}, "at most once every 3 hours"),
 ])
-def test_the_way_is_shown_before_the_yes_and_kept(brain_db, monkeypatch, language, args, said):  # noqa: F811
+def test_the_way_is_said_when_it_is_made_and_kept(brain_db, monkeypatch, language, args, said):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
-    asked = _run("task_create", language, **MOSTAQL, **args)
-    assert asked.get("needs_confirmation") and said in asked["summary"]
-    assert _run("task_create", language, confirmed=True, **MOSTAQL, **args)["ok"]
+    made = _run("task_create", language, **MOSTAQL, **args)
+    assert made["ok"] and said in made["reply"]
     with active_user_profile_context(A):
         [row] = tasks.running()
         assert tasks.how(row) == tasks.clean_delivery(args.get("notify_how"), args.get("notify_hours"),
@@ -184,7 +181,7 @@ def test_the_way_is_shown_before_the_yes_and_kept(brain_db, monkeypatch, languag
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_the_way_is_changed_by_talk(brain_db, monkeypatch, language):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
-    _run("task_create", language, confirmed=True, **MOSTAQL)
+    _run("task_create", language, **MOSTAQL)
     out = _run("task_update", language, match_text="Mostaql", notify_how="daily", notify_at="9:30")
     assert out["ok"]
     with active_user_profile_context(A):
@@ -195,7 +192,7 @@ def test_the_way_is_changed_by_talk(brain_db, monkeypatch, language):  # noqa: F
                                   {"notify_how": "every", "notify_hours": 0}, {"notify_how": "sometimes"}])
 def test_a_way_that_cannot_be_read_is_refused(brain_db, monkeypatch, args):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
-    assert not _run("task_create", "en", confirmed=True, **MOSTAQL, **args)["ok"]
+    assert not _run("task_create", "en", **MOSTAQL, **args)["ok"]
     with active_user_profile_context(A):
         assert tasks.running() == []
 
@@ -236,8 +233,7 @@ def test_the_way_is_read_from_his_words(words, way):
 def test_a_way_he_said_is_kept_when_the_model_left_it_out(brain_db, monkeypatch, language, words, said):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
     args = {**MOSTAQL, "instructions": words}
-    assert said in _run("task_create", language, **args)["summary"]
-    assert _run("task_create", language, confirmed=True, **args)["ok"]
+    assert said in _run("task_create", language, **args)["reply"]
     with active_user_profile_context(A):
         assert tasks.how(tasks.running()[0]) == {"mode": "instant"}
 
@@ -252,7 +248,7 @@ def test_the_way_of_telling_never_reaches_the_message(brain_db, monkeypatch, lan
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
     monkeypatch.setattr("app.features.research.web_results", lambda q: [{"title": "P1", "url": "u1"}])
     args = {**MOSTAQL, "instructions": words, "notify_when": "فوراً" if language == "ar" else "right away"}
-    assert _run("task_create", language, confirmed=True, **args)["ok"]
+    assert _run("task_create", language, **args)["ok"]
     with active_user_profile_context(A):
         [row] = tasks.running()
     assert tasks.how(row) == {"mode": "instant"}
@@ -283,7 +279,7 @@ def test_a_tasks_emails_are_in_the_language_it_was_asked_in(post, task_lang, sav
 def test_a_task_keeps_the_language_it_was_asked_in(brain_db, monkeypatch, language, words, saved):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
     brain_db["sandy_users"].insert_one({"_id": "userA", "language": "ar" if saved == "en" else "en"})
-    assert _run("task_create", language, confirmed=True, **{**MOSTAQL, "instructions": words})["ok"]
+    assert _run("task_create", language, **{**MOSTAQL, "instructions": words})["ok"]
     with active_user_profile_context(A):
         assert tasks.running()[0]["payload"]["lang"] == saved
 
@@ -291,7 +287,7 @@ def test_a_task_keeps_the_language_it_was_asked_in(brain_db, monkeypatch, langua
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_its_language_is_changed_by_talk(brain_db, monkeypatch, language):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
-    _run("task_create", "ar", confirmed=True, **MOSTAQL)
+    _run("task_create", "ar", **MOSTAQL)
     with active_user_profile_context(A), lang.using(language):
         out = tools.execute("task_update", {"match_text": "Mostaql", "language": "en"},
                             TurnCtx(user_id="userA"))

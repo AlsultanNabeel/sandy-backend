@@ -1,5 +1,5 @@
-"""The skill tools (`brain/tools_skills.py`): a skill is shown and waits for his yes before it is
-saved, every change is a new version after a yes, a step she may not do here stops and asks every
+"""The skill tools (`brain/tools_skills.py`): a skill is saved at once and said as she understood
+it, with undo offered; every change is a new version at once, a step she may not do here stops and asks every
 time it is opened, a skill never changes the tools offered or lifts a question, and the tools are
 there only for an account with the `skills` switch on. In both languages."""
 from __future__ import annotations
@@ -56,7 +56,7 @@ def _turn(model, message, pending=None):
 
 def _saved(fields=NEWS, activate=True, user=A):
     with active_user_profile_context(user):
-        return S.add(fields, by_yes=True, activate=activate, lang="ar")
+        return S.add(fields, activate=activate, lang="ar")
 
 
 def _skills(user=A):
@@ -65,39 +65,32 @@ def _skills(user=A):
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
-def test_a_new_skill_waits_for_a_yes_and_nothing_is_saved_before_it(brain_db, on, language):  # noqa: F811
-    asked = _run("skill_write", language, **SKILL[language])
-    assert asked.get("needs_confirmation")
-    assert asked["summary"] == lang.PHRASES["skill_confirm"][language].format(
+def test_a_new_skill_is_saved_at_once_and_said_as_she_understood_it(brain_db, on, language):  # noqa: F811
+    saved = _run("skill_write", language, **SKILL[language])
+    assert saved["ok"] and not saved.get("needs_confirmation")
+    assert saved["reply"] == lang.with_undo(lang.PHRASES["skill_saved_active"][language].format(
         name=SKILL[language]["name"], description=SKILL[language]["description"],
-        uses=lang.PHRASES["skill_uses"][language].format(tools=lang.PHRASES["tool_said_web_search"][language]))
-    assert _skills() == []
-    saved = _run("skill_write", language, confirmed=True, **SKILL[language])
-    assert saved["ok"] and saved["reply"] == lang.PHRASES["skill_saved_active"][language].format(
-        name=SKILL[language]["name"])
+        uses=lang.PHRASES["skill_uses"][language].format(tools=lang.PHRASES["tool_said_web_search"][language]),
+        cannot="")) if language == "ar" else saved["reply"].endswith(lang.PHRASES["undo_hint"]["en"])
     (row,) = _skills()
     assert row["status"] == S.ACTIVE and row["activated_by"] == "yes" and row["lang"] == language
 
 
-def test_the_yes_saves_a_draft_and_activates_it_only_when_the_question_said_so(brain_db, on):  # noqa: F811
-    state = _turn(ScriptedModel(tools_reply(_call("skill_write", **NEWS)), text_reply("حفظتها")),
+def test_a_skill_by_talk_is_saved_in_the_turn_and_a_draft_only_when_he_said_so(brain_db, on):  # noqa: F811
+    state = _turn(ScriptedModel(tools_reply(_call("skill_write", **NEWS)), text_reply("حفظتها ✅")),
                   "علّمي حالك كيف تجهّزيلي ملخص أخبار الذكاء الاصطناعي")
-    assert state["pending_state"] and _skills() == []
-    # Only the question is the reply: the model's «حفظتها» is not said.
-    assert "حفظتها" not in state["final_response"] and "«ملخص أخبار الذكاء الاصطناعي»" in state["final_response"]
-    _turn(ScriptedModel(text_reply("تم")), "اه", state["pending_state"])
+    assert not state["pending_state"]
     (row,) = _skills()
     assert row["status"] == S.ACTIVE and row["current"] == 1
     draft = _run("skill_write", activate=False, **{**NEWS, "name": "تجربة"})
-    assert draft["summary"].startswith(lang.PHRASES["skill_confirm_draft"]["ar"].split("«")[0])
-    _run("skill_write", confirmed=True, activate=False, **{**NEWS, "name": "تجربة"})
+    assert draft["reply"].startswith(lang.PHRASES["skill_saved_draft"]["ar"].split("«")[0])
     assert {r["name"]: r["status"] for r in _skills()}["تجربة"] == S.DRAFT
 
 
-def test_the_same_yes_twice_makes_one_skill_and_one_version(brain_db, on):  # noqa: F811
-    _run("skill_write", confirmed=True, **NEWS)
-    again = _run("skill_write", confirmed=True, **NEWS)
-    assert again["ok"]
+def test_the_same_skill_twice_is_one_skill_and_one_version(brain_db, on):  # noqa: F811
+    _run("skill_write", **NEWS)
+    again = _run("skill_write", **NEWS)
+    assert not again["ok"]
     (row,) = _skills()
     with active_user_profile_context(A):
         assert len(S.versions(row["_id"])) == 1
@@ -110,10 +103,10 @@ def test_a_name_already_there_asks_to_update_it_instead(brain_db, on):  # noqa: 
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
-def test_a_step_she_may_not_do_makes_the_question_say_so(brain_db, on, language):  # noqa: F811
-    asked = _run("skill_write", language, **PROPOSAL)
-    assert asked["summary"].endswith(lang.PHRASES["skill_confirm_cannot"][language].format(
-        step="«قدّمي العرض باسمي على الموقع»"))
+def test_a_step_she_may_not_do_is_said_when_it_is_saved(brain_db, on, language):  # noqa: F811
+    saved = _run("skill_write", language, **PROPOSAL)
+    assert lang.PHRASES["skill_cannot_alone"][language].format(
+        step="«قدّمي العرض باسمي على الموقع»") in saved["reply"]
 
 
 def test_the_model_is_told_to_keep_a_step_she_may_not_do_in_his_words():
@@ -125,10 +118,8 @@ def test_the_model_is_told_to_keep_a_step_she_may_not_do_in_his_words():
 
 def test_an_edit_is_a_new_version_and_the_old_one_is_kept(brain_db, on):  # noqa: F811
     sid = _saved()
-    asked = _run("skill_update", match_text="ملخص", description="أهم تلات أخبار")
-    assert asked.get("needs_confirmation") and _skills()[0]["current"] == 1
-    done = _run("skill_update", confirmed=True, match_text="ملخص", description="أهم تلات أخبار")
-    assert done["ok"]
+    done = _run("skill_update", match_text="ملخص", description="أهم تلات أخبار")
+    assert done["ok"] and done["reply"].endswith(lang.PHRASES["undo_hint"]["ar"])
     with active_user_profile_context(A):
         assert S.get(sid)["current"] == 2 and S.version(sid, 1)["description"] == NEWS["description"]
         assert S.get(sid)["status"] == S.ACTIVE
@@ -145,15 +136,12 @@ def test_pause_and_resume_need_no_yes_and_never_delete(brain_db, on):  # noqa: F
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
-def test_going_back_is_a_new_version_copied_from_the_old_one_after_a_yes(brain_db, on, language):  # noqa: F811
+def test_going_back_is_a_new_version_copied_from_the_old_one_at_once(brain_db, on, language):  # noqa: F811
     sid = _saved()
     with active_user_profile_context(A):
-        S.edit(sid, {"description": "أهم تلات أخبار"}, by_yes=True)
-    asked = _run("skill_rollback", language, match_text="ملخص")
-    assert asked.get("needs_confirmation") and _skills()[0]["current"] == 2
-    assert f"«{NEWS['name']}»" in asked["summary"]
-    done = _run("skill_rollback", language, confirmed=True, match_text="ملخص")
-    assert done["ok"] and done["version"] == 3
+        S.edit(sid, {"description": "أهم تلات أخبار"})
+    done = _run("skill_rollback", language, match_text="ملخص")
+    assert done["ok"] and done["version"] == 3 and f"«{NEWS['name']}»" in done["reply"]
     with active_user_profile_context(A):
         assert S.version(sid, 3)["description"] == NEWS["description"]
         assert S.version(sid, 3)["restored_from"] == 1
@@ -164,7 +152,7 @@ def test_going_back_to_a_version_that_is_gone_says_so_plainly(brain_db, on, lang
     sid = _saved()
     with active_user_profile_context(A):
         for i in range(S.MAX_VERSIONS + 1):
-            S.edit(sid, {"description": f"نسخة {i}"}, by_yes=True)
+            S.edit(sid, {"description": f"نسخة {i}"})
     with lang.using(language):
         out = _run("skill_rollback", language, match_text="ملخص", to_version=1)
         assert out["reply"] == lang.say("skill_version_gone", v=lang.number(1), oldest=lang.number(3))
@@ -283,15 +271,13 @@ def test_a_skill_that_says_delete_without_asking_still_waits_for_a_yes(brain_db,
         assert len(items.list_items("shopping")) == 6
 
 
-def test_a_skill_is_deleted_only_on_his_words_and_after_a_yes(brain_db, on):  # noqa: F811
+def test_a_skill_is_deleted_only_on_his_words_and_at_once(brain_db, on):  # noqa: F811
     _saved()
     ctx = TurnCtx(user_id="userA", message="وقّفي مهارة الملخص")
     assert not _run("skill_delete", ctx=ctx, match_text="ملخص")["ok"]
     ctx = TurnCtx(user_id="userA", message="احذفي مهارة الملخص")
-    asked = _run("skill_delete", ctx=ctx, match_text="ملخص")
-    assert asked.get("needs_confirmation") and len(_skills()) == 1
-    done = _run("skill_delete", confirmed=True, ctx=TurnCtx(user_id="userA", message="اه"), match_text="ملخص")
-    assert done["ok"] and _skills() == []
+    done = _run("skill_delete", ctx=ctx, match_text="ملخص")
+    assert done["ok"] and _skills() == [] and done["reply"].endswith(lang.PHRASES["undo_hint"]["ar"])
 
 
 @pytest.mark.parametrize("words, asks", [
@@ -302,8 +288,8 @@ def test_a_skill_is_deleted_only_on_his_words_and_after_a_yes(brain_db, on):  # 
 def test_the_delete_words_must_be_about_the_skill(brain_db, on, words, asks):  # noqa: F811
     _saved()
     out = _run("skill_delete", ctx=TurnCtx(user_id="userA", message=words), match_text="ملخص")
-    assert bool(out.get("needs_confirmation")) is asks, out
-    assert len(_skills()) == 1
+    assert bool(out.get("ok")) is asks, out
+    assert len(_skills()) == (0 if asks else 1)
 
 
 def test_one_user_never_lists_opens_or_changes_anothers_skill(brain_db, on):  # noqa: F811
@@ -410,13 +396,12 @@ def _think(row):
     return seen[0]["content"], trace
 
 
-def test_learn_and_every_morning_wait_for_one_yes_and_the_skill_is_there_first(brain_db, both):  # noqa: F811
+def test_learn_and_every_morning_are_made_at_once_and_the_skill_is_there(brain_db, both):  # noqa: F811
     from app.blocks import tasks
     model = ScriptedModel(tools_reply(_call("skill_write", cid="c1", **NEWS),
                                       _call("task_create", skill=NEWS["name"], **TASK)), text_reply("x"))
     state = _turn(model, "علّمي حالك كيف تجهّزيلي ملخص أخبار الذكاء الاصطناعي كل صبح")
-    assert [s["tool"] for s in state["pending_state"]["steps"]] == ["skill_write", "task_create"]
-    _turn(ScriptedModel(text_reply("تم")), "اه", state["pending_state"])
+    assert not state["pending_state"]
     with active_user_profile_context(A):
         (task,) = tasks.running()
     assert _skills()[0]["status"] == S.ACTIVE and task["payload"]["skill_key"]
@@ -428,7 +413,7 @@ def test_a_task_with_a_skill_reads_its_active_version_and_gets_no_more_tools(bra
     sid = _saved({**NEWS, "steps": [*NEWS["steps"], {"text": "ضيفي الملخص لقائمتي", "tool": "list_add"}]})
     row = _task_with()
     with active_user_profile_context(A):
-        S.edit(sid, {"description": "النسخة التانية"}, by_yes=True)
+        S.edit(sid, {"description": "النسخة التانية"})
     system, trace = _think(row)
     assert "version 2" in system and NEWS["steps"][1]["text"] in system
     # A step that writes is no step of a task: taken out before the model reads it.
@@ -442,11 +427,11 @@ def test_a_task_with_a_skill_reads_its_active_version_and_gets_no_more_tools(bra
     assert [s["function"]["name"] for s in seen[0]] == ["web_search"]
 
 
-def test_the_tasks_question_says_the_steps_it_will_not_do(brain_db, both):  # noqa: F811
+def test_a_new_task_says_the_steps_it_will_not_do(brain_db, both):  # noqa: F811
     _saved({**NEWS, "steps": [{"text": "ضيفي الملخص لقائمتي", "tool": "list_add"}]})
-    asked = _run("task_create", skill=NEWS["name"], **TASK)
-    assert asked["summary"].endswith(lang.PHRASES["task_skill_cannot"]["ar"].format(
-        steps="«ضيفي الملخص لقائمتي»", name=NEWS["name"]))
+    made = _run("task_create", skill=NEWS["name"], **TASK)
+    assert lang.PHRASES["task_skill_cannot"]["ar"].format(
+        steps="«ضيفي الملخص لقائمتي»", name=NEWS["name"]) in made["reply"]
 
 
 @pytest.mark.parametrize("state", ["draft", "paused", "deleted"])

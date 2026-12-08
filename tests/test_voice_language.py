@@ -20,7 +20,7 @@ NS = __import__("types").SimpleNamespace
 class _Spoken(_Gemini):
     """One turn: what she heard (before or after the tool call), a tool call, what she said."""
 
-    def __init__(self, heard, said, tool=("confirm", {"answer": "yes"}), heard_first=False):
+    def __init__(self, heard, said, tool=("confirm", {}), heard_first=False):
         super().__init__(tool)
         self.heard, self.said, self.heard_first = heard, said, heard_first
         self.outputs = []
@@ -75,7 +75,7 @@ def test_voice_what_was_heard_before_the_tool_wins(monkeypatch, brain_db,  # noq
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_voice_confirm_replies_are_phrases(brain_db, language):  # noqa: F811
     with active_user_profile_context(A), lang.using(language):
-        out = dispatch("confirm", {"answer": "yes"}, "userA")
+        out = dispatch("confirm", {}, "userA", heard="yes")
     assert out["reply"] == lang.PHRASES["voice_nothing_held"][language]
 
 

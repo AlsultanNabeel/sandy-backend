@@ -114,9 +114,9 @@ BASE = {"title": "feed", "every_minutes": 60, "check_tool": "page_read",
 @pytest.mark.parametrize("language, changes, words", [
     ("ar", "new", "عن الجديد بس"), ("en", "new", "only about what's new"),
     ("ar", "all", "أي إضافة أو إزالة أو تغيير"), ("en", "all", "anything added, removed or changed")])
-def test_the_yes_before_saving_names_the_kind_of_change(world, language, changes, words):
+def test_what_she_says_when_it_is_made_names_the_kind_of_change(world, language, changes, words):
     result = _create({**BASE, "instructions": "watch the feed", "changes": changes}, language)
-    assert result.get("needs_confirmation") and words in result["summary"]
+    assert result["ok"] and words in result["reply"]
 
 
 @pytest.mark.parametrize("words, kind", [
@@ -129,7 +129,7 @@ def test_left_out_it_is_guessed_from_his_words(world, words, kind):
 
 def test_it_is_kept_with_the_task_and_changed_by_talk(world):
     with active_user_profile_context({**A, "chat_id": "userA"}), lang.using("en"):
-        ctx = TurnCtx(user_id="userA", message="watch the newest posts", confirmed=True)
+        ctx = TurnCtx(user_id="userA", message="watch the newest posts")
         made = tools.execute("task_create", {**BASE, "instructions": "watch the newest posts"}, ctx)
         assert made["ok"] and tasks.changes_of(schedules.get(made["id"])) == tasks.NEW
         changed = tools.execute("task_update", {"id": made["id"], "changes": "all"}, TurnCtx(user_id="userA"))

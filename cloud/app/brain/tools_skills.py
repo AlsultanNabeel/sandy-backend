@@ -1,8 +1,8 @@
 """The skill tools: list, open, write, change, go back and delete the skills in his notebook.
 
 A skill is instructions only (`features/skill_store.py`): it gives no tool and lifts no question.
-Writing, changing, going back and deleting wait for his yes (`needs_confirmation`, replayed with
-`ctx.confirmed`), which is also the only way `skill_store` saves. Opening one reads its steps
+Writing, changing, going back and deleting are done at once, said, and undone by «تراجعي»
+(`skill_store` keeps every change for undo); deleting only on his own words asking it. Opening one reads its steps
 against the tools offered here (`tools.openai_tools`, the same names as the call's
 `declarations`): a step whose tool is not offered, or whose words ask to pay, send or submit in his name,
 publish or delete whatever its tool (`acts_for_him`), is blocked, and the open
@@ -69,7 +69,7 @@ SKILL_SCHEMAS: List[Dict[str, Any]] = [
          "version": {"type": "integer", "description": "رقم نسخة قديمة للمقارنة (اختياري)"}},
          "required": []}},
     {"name": "skill_write",
-     "description": ("«علّمي حالك كيف…»، «learn how to…»: اكتبي مهارة جديدة بدفترك. بتستنى موافقته؛ "
+     "description": ("«علّمي حالك كيف…»، «learn how to…»: اكتبي مهارة جديدة بدفترك، هلّق؛ "
                      "activate=false بس إذا قال «احفظيها مسودة» أو «بدي جرّبها أول». "
                      "إذا طلب كمان تعملها كل فترة («كل صبح»)، نادي task_create مع skill باسمها."),
      "parameters": {"type": "object", "properties": {
@@ -77,20 +77,20 @@ SKILL_SCHEMAS: List[Dict[str, Any]] = [
          "required": ["name", "description", "steps"]}},
     {"name": "skill_update",
      "description": ("غيّري مهارة (نسخة جديدة، القديمة بتضل)، أو وقّفيها pause، أو رجّعيها resume، أو "
-                     "فعّلي مسودة activate. التغيير والتفعيل بيستنّوا موافقته. («خلّي الملخص تلات أخبار»، "
+                     "فعّلي مسودة activate، هلّق. («خلّي الملخص تلات أخبار»، "
                      "«وقّفي مهارة الملخص»)"),
      "parameters": {"type": "object", "properties": {
          **_WHICH, **_WORDS, "activate": {"type": "boolean"}, "pause": {"type": "boolean"},
          "resume": {"type": "boolean"}}, "required": []}},
     {"name": "skill_rollback",
      "description": ("«رجّعي النسخة السابقة/القديمة»، «go back to the old version»: نسخة جديدة منسوخة "
-                     "من القديمة؛ to_version لنسخة معيّنة. بيستنى موافقته."),
+                     "من القديمة؛ to_version لنسخة معيّنة."),
      "parameters": {"type": "object", "properties": {
          **_WHICH, "to_version": {"type": "integer", "description": "رقم النسخة (اختياري)"}},
          "required": []}},
     {"name": "skill_delete",
      "description": ("احذفي مهارة وكل نسخها نهائياً، بس إذا قال احذف أو امسح. «وقّفيها» مش حذف: "
-                     "skill_update مع pause. بيستنى موافقته."),
+                     "skill_update مع pause. بيرجع بالتراجع."),
      "parameters": {"type": "object", "properties": {**_WHICH}, "required": []}},
 ]
 
@@ -108,7 +108,7 @@ def _off() -> Dict[str, Any]:
 
 def tool_said(name: str) -> str:
     key = f"tool_said_{name}"
-    return lang.say(key) if key in lang.PHRASES else lang.say("tool_said_other", name=name)
+    return lang.say(key) if key in lang.PHRASES else lang.say("tool_said_other")
 
 
 def _uses(tools: List[str]) -> str:
@@ -269,24 +269,21 @@ def skill_write(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     except S.SkillError as exc:
         return _failed(exc)
     there = S.by_key(match_key(words["name"]))
-    if there is not None and not ctx.confirmed:
+    if there is not None:
         return refused("a skill has that name; skill_update changes it",
                        reply=lang.say("skill_exists", name=there["name"]))
     activate = _activates(args)
-    if not ctx.confirmed:
-        stop = blocked(words["steps"], allowed_here(ctx.user_id))
-        summary = lang.say("skill_confirm" if activate else "skill_confirm_draft", name=words["name"],
-                           description=words["description"], uses=_uses(words["tools"]))
-        if stop:
-            summary += lang.say("skill_confirm_cannot", step=_quoted(words["steps"], stop))
-        return needs_confirmation(summary)
     try:
-        sid = S.add(words, by_yes=True, activate=activate, lang=lang.current())
+        sid = S.add(words, activate=activate, lang=lang.current())
     except S.SkillError as exc:
         return _failed(exc)
+    # What she understood, said as done: the steps she will not do alone named, and undo offered.
+    stop = blocked(words["steps"], allowed_here(ctx.user_id))
+    said = lang.say("skill_saved_active" if activate else "skill_saved_draft", name=words["name"],
+                    description=words["description"], uses=_uses(words["tools"]),
+                    cannot=lang.say("skill_cannot_alone", step=_quoted(words["steps"], stop)) if stop else "")
     return {"ok": True, "id": sid, "status": S.ACTIVE if activate else S.DRAFT,
-            "reply": lang.say("skill_saved_active" if activate else "skill_saved_draft",
-                              name=words["name"])}
+            "reply": lang.with_undo(said)}
 
 
 _PARTS = ("name", "description", "when_to_use", "steps", "pitfalls", "check")
@@ -301,27 +298,15 @@ def skill_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     row = found["row"]
     given = {k: args[k] for k in _PARTS if args.get(k) not in (None, "", [])}
     turn_on = bool(args.get("activate")) and row.get("status") == S.DRAFT
-    if (given or turn_on) and not ctx.confirmed:
-        said = []
-        if given:
-            old = S.version(row["_id"]) or {}
-            try:
-                words = S.clean({**old, "name": row["name"], **given})
-            except S.SkillError as exc:
-                return _failed(exc)
-            parts = lang.say("sep").join(lang.say(f"skill_part_{k}") for k in _PARTS if k in given)
-            said.append(lang.say("skill_edit_confirm", name=row["name"], n=lang.number(int(row["current"]) + 1),
-                                 parts=parts, description=words["description"]))
-        if turn_on:
-            said.append(lang.say("skill_activate_confirm", name=row["name"]))
-        return needs_confirmation(lang.say("sep").join(said))
     replies = []
     try:
         if given:
-            n = S.edit(row["_id"], given, by_yes=True)
-            replies.append(lang.say("skill_edited", name=given.get("name") or row["name"], n=lang.number(n)))
+            n = S.edit(row["_id"], given)
+            parts = lang.say("sep").join(lang.say(f"skill_part_{k}") for k in _PARTS if k in given)
+            replies.append(lang.say("skill_edited", name=given.get("name") or row["name"], n=lang.number(n),
+                                    parts=parts))
         if turn_on:
-            S.activate(row["_id"], by_yes=True)
+            S.activate(row["_id"])
             replies.append(lang.say("skill_activated", name=row["name"]))
     except S.SkillError as exc:
         return _failed(exc)
@@ -336,7 +321,7 @@ def skill_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not replies:
         return refused("say what changes: its words, activate, pause or resume",
                        reply=lang.say("skill_nothing"))
-    return {"ok": True, "changed": 1, "reply": "\n".join(replies)}
+    return {"ok": True, "changed": 1, "reply": lang.with_undo("\n".join(replies))}
 
 
 def skill_rollback(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -357,16 +342,14 @@ def skill_rollback(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         kept = [v["version"] for v in S.versions(row["_id"])]
         return refused("that version is gone", reply=lang.say(
             "skill_version_gone", v=lang.number(to), oldest=lang.number(min(kept) if kept else current)))
-    if not ctx.confirmed:
-        return needs_confirmation(lang.say("skill_rollback_confirm", name=row["name"], v=lang.number(to),
-                                           date=lang.day_and_time(_local(old.get("at")))))
     try:
-        out = S.restore(row["_id"], to, by_yes=True)
+        out = S.restore(row["_id"], to)
     except S.SkillError as exc:
         return _failed(exc)
     return {"ok": True, "changed": 1, "version": out["version"],
-            "reply": lang.say("skill_restored", name=row["name"], v=lang.number(to),
-                              n=lang.number(out["version"]))}
+            "reply": lang.with_undo(lang.say("skill_restored", name=row["name"], v=lang.number(to),
+                                             date=lang.day_and_time(_local(old.get("at"))),
+                                             n=lang.number(out["version"])))}
 
 
 def _local(at: Any):
@@ -409,16 +392,13 @@ def skill_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if "row" not in found:
         return found
     row = found["row"]
-    if not ctx.confirmed:
-        if not _asks_delete(ctx.message or ctx.heard, row.get("name", "")):
-            # It deletes for good: only on his own words asking it (on the call, those heard),
-            # never with none to go by.
-            return refused("not deleted: he did not ask to delete it; to pause it call skill_update "
-                           "with pause")
-        return needs_confirmation(lang.say("skill_delete_confirm", name=row["name"]))
+    if not _asks_delete(ctx.message or ctx.heard, row.get("name", "")):
+        # Only on his own words asking it (on the call, those heard), never with none to go by.
+        return refused("not deleted: he did not ask to delete it; to pause it call skill_update "
+                       "with pause")
     if not S.remove(row["_id"]):
         return refused("not removed", reply=lang.say("skill_not_found"))
-    return {"ok": True, "changed": 1, "reply": lang.say("skill_removed", name=row["name"])}
+    return {"ok": True, "changed": 1, "reply": lang.with_undo(lang.say("skill_removed", name=row["name"]))}
 
 
 # ── a task done the way of a skill ─────────────────────────────────────────

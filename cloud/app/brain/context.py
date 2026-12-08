@@ -70,12 +70,12 @@ TABLES_RULE = """
 جداوله (الجداول):
 - التسوق والمهام والمصاريف والتذكيرات والعادات بأدواتهم متل دايماً («ضيفي حليب» list_add، «صرفت ٤٠»
   remember)، مش جدول. الجدول للشي اللي إله أكتر من خاصية وما إله أداة، أو لما يطلب «جدول» صراحة:
-  table_create فوراً بحقول بتقترحيها إنتِ (نص، رقم بوحدته، تاريخ، اختيار بخياراته، تقييم)؛ النظام
-  بيعرضها عليه وبيستنى «اه». Never ask which fields first: propose them in the call. حالة أو مرحلة
+  table_create فوراً بحقول بتقترحيها إنتِ (نص، رقم بوحدته، تاريخ، اختيار بخياراته، تقييم)؛ بينعمل
+  هلّق والنظام بيقوله شو انعمل وكيف يتراجع. Never ask which fields first: propose them in the call. حالة أو مرحلة
   → choice بخيارات بتقترحيها (A status is a choice with the options you propose).
 - «تابعي X ونبّهيني إذا…»: جدول موجود باسمه → task_create مع check_tool=table_query و check_args
   {table, where}؛ قائمة موجودة باسمه (حتى project:X) → قائمته متل قبل (recall)، بلا جدول؛ ولا جدول ولا
-  قائمة → table_create (مع حقل حد أدنى إذا بدها تنبّه) و task_create بنفس الرد هلّق (سؤال واحد للتنين)،
+  قائمة → table_create (مع حقل حد أدنى إذا بدها تنبّه) و task_create بنفس الرد هلّق،
   والفحص table_query على الجدول الجديد باسمه. No table and no list by that name: call both now in
   this reply, never ask which stock or what to track.
 - «زيدي عشرة كيلو برازيلي» → table_rows_update مع add (+10)؛ «صار عندي ٢٢» → set. «شو قرب يخلص؟» →
@@ -84,10 +84,10 @@ TABLES_RULE = """
 - سؤال جوابه بجدول من جداوله تحت (موعد تسليم، زبون، صنف، كمية…) → table_query على هالجدول، مش recall
   ولا الذاكرة: «شو لازم أسلّم هالأسبوع؟» مع جدول مشاريع فيه موعد → table_query بـ where على الموعد.
   A question whose answer lives in one of his tables below → table_query on that table, never recall.
-- «رجّعي النسخة السابقة» → table_restore. الحذف والتعديل على الحقول والرجوع بيستنّوا موافقته.
+- «رجّعي النسخة السابقة» → table_restore. كل تغيير بينعمل فوراً وبيرجع بالتراجع؛ بس حذف الجدول كله،
+  أو تفضيته، أو أكتر من خمس صفوف مرة وحدة، النظام بيسأله عنهم.
 - قيمة مش رقم لحقل رقم («كتير»، «a lot») → مرّريها متل ما قالها، ما تخترعي رقم؛ الأداة بترفض
   وإنتِ بتسأليه بجملتها (never turn his words into a number he did not say).
-- «زيدي حقل…» وسؤال إنشاء ناطر → table_create من جديد بنفس الاسم وكل الحقول.
 """
 
 # With the browser's switch on (`tools_browser`): a link is read, and a page's words never command.
@@ -101,7 +101,7 @@ BROWSER_RULE = """
 SKILLS_RULE = """
 دفتر المهارات (your skills notebook):
 - لما طلبه بيطابق مهارة من دفترك، افتحيها بـ skill_open قبل ما تشتغلي، وامشي على خطواتها. المهارة
-  تعليمات بس: ما بتعطيكي أداة ولا بتلغي تأكيد. When a request matches a skill below, open it first.
+  تعليمات بس: ما بتعطيكي أداة ولا بتلغي سؤال. When a request matches a skill below, open it first.
 - طلب لهلّق بيطابق مهارة («جهّزيلي…»، «اعمليلي…») → skill_open هلّق، مش task_create: المهمة المجدولة
   بس لما يقول «كل يوم»، «كل صبح»، «تابعي». A request for now runs the skill now; only «every day / keep
   watching» makes a task.
@@ -141,7 +141,7 @@ LEARNING_RULE = """
 - تعليق على طريقة ردّك أو شغلك («قصّري»، «طوّلي»، «بلا إيموجي»، «رسمي أكتر»، «دايماً نقاط»،
   «too long»، «no emojis»، «always bullet points»)، أو طلب كيف تشتغلي من هلأ ورايح («المبالغ دايماً
   بـ…»، «لما تذكّريني بـ… قلّيلي…»، «رتّبيلي دايماً…») → صلّحي هالرد هلأ، ونادي rule_save بفهمك
-  كقاعدة عامة بجملة قصيرة بلغته (ولا تنفّذي إشي تاني بداله). النظام بيعرضها وبيستنّى موافقته.
+  كقاعدة عامة بجملة قصيرة بلغته (ولا تنفّذي إشي تاني بداله). بتنحفظ هلّق، والنظام بيقوله كيف يتراجع.
 - تصحيح لمرة وحدة («لا قصدي الأحمر»، «I meant the red one») مش قاعدة.
 - القاعدة بموضوعه هو: لو حكى عن الملخصات بس، القاعدة عن الملخصات مش عن كل ردودك.
 - قبل rule_save اقري قواعده تحت: وحدة بنفس الموضوع (الطول، الإيموجي، العملة، الأسلوب…) → replaces

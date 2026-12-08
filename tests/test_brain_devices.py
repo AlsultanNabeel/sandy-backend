@@ -97,7 +97,7 @@ def test_voice_asks_which_one_and_takes_the_answer(brain_db):  # noqa: F811
         b = items.add("tasks", "أشتري حليب")
         out = voice.dispatch("list_update", {"list": "tasks", "match_text": "حليب", "done": True}, "userA")
         assert "١." in out["reply"] and "ok" not in out
-        out = voice.dispatch("confirm", {"answer": "الأولى"}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard="الأولى")
         assert items.get(a)["done"] and not items.get(b)["done"]
         out = voice.dispatch("list_delete", {"list": "tasks", "match_text": "حليب"}, "userA")
         assert out["ok"]                        # one left: no choice and no question

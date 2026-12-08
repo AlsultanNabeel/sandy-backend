@@ -184,8 +184,9 @@ def test_the_chat_gets_a_result_with_its_lines_kept():
 
 
 @pytest.mark.parametrize("language, opening, close", [
-    ("ar", "بلّشت أراقب «التسوق» كل ساعة، وببلّغك بأي تغيير.", "بس يتغيّر إشي ببلّغك"),
-    ("en", "I've started watching «التسوق» every hour, telling you of any change.", "Once something changes")])
+    ("ar", "بلّشت أراقب «التسوق» كل ساعة، وأبلّغك عن أي إضافة أو إزالة أو تغيير", "إذا بدك ترجع عنه"),
+    ("en", "I've started watching «التسوق» every hour, and I'll tell you about anything added, removed or changed",
+     "Say «undo»")])
 def test_a_task_that_starts_says_so_in_lines(brain_db, monkeypatch, language, opening, close):  # noqa: F811
     from app.blocks import items as rows
     from app.brain import tools
@@ -200,7 +201,7 @@ def test_a_task_that_starts_says_so_in_lines(brain_db, monkeypatch, language, op
                                             "every_minutes": 60, "check_tool": "recall",
                                             "check_args": {"list": "shopping"}}, ctx)
     lines = out["reply"].splitlines()
-    assert lines[0] == opening and lines[-1].startswith(close), out["reply"]
+    assert lines[0].startswith(opening) and lines[0].endswith("✅") and lines[-1].startswith(close), out["reply"]
     bullets = [ln for ln in lines if ln.startswith("• ")]
     assert len(bullets) == 5 and "• موز" in bullets
     assert lines[-2] == ("و٢ كمان" if language == "ar" else "and 2 more")

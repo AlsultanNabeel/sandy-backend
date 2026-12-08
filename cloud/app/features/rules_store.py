@@ -1,7 +1,7 @@
 """His own way of working, as rules he agreed to (phase five, behind the `rules` switch).
 
 A remark on how she answers or works («قصّري», «no emojis», «amounts in shekels») becomes a
-rule only after his yes (`brain/tools_learning.rule_save`), and from then on it goes into
+rule at once (`brain/tools_learning.rule_save`), every change kept for undo, and from then on it goes into
 every prompt that writes for him: the chat, the call, a summary, the daily nudge and a
 task's message (`rules_block`). A rule is words, never a permission: the yes a delete waits
 for, the honesty check, the reply's language and his account's scope are all code.
@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from pymongo.errors import PyMongoError
 
-from app.blocks._base import new_id, out
+from app.blocks._base import new_id, noted, out
 from app.brain.matching import match_key
 from app.db import get_db
 from app.utils.tenant_db import scoped
@@ -72,6 +72,17 @@ def _coll():
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _raw(rule_id: str) -> Optional[Dict[str, Any]]:
+    """The row as it is kept, for undo to put back."""
+    coll = _coll()
+    return coll.find_one({"_id": str(rule_id)}, {"user_id": 0}) if coll is not None else None
+
+
+def _kept(op: str, rule_id: str, before: Optional[Dict[str, Any]], text: str) -> None:
+    """The write, kept so «تراجعي» and the app's undo take it back (`blocks.changes`)."""
+    noted(op, COLLECTION, str(rule_id), before=before, text=text)
 
 
 def clean(text: Any) -> str:
@@ -131,8 +142,11 @@ def add(text: str, *, language: str, source: str = "chat",
            "status": ACTIVE, "source": source if source in SOURCES else "chat",
            "replaced": old["id"] if old else None, "created_at": now, "updated_at": now}
     coll.insert_one(row)
+    _kept("created", row["_id"], None, words)
     if old:
-        coll.delete_one({"_id": old["id"]})
+        before = _raw(old["id"])
+        if coll.delete_one({"_id": old["id"]}).deleted_count:
+            _kept("deleted", old["id"], before, old["text"])
     return {"rule": get(row["_id"]), "exists": False}
 
 
@@ -152,13 +166,22 @@ def update(rule_id: str, *, text: Optional[str] = None,
     coll = _coll()
     if coll is None or not changes:
         return get(rule_id)
+    before = _raw(rule_id)
     done = coll.update_one({"_id": str(rule_id)}, {"$set": {**changes, "updated_at": _now()}})
-    return get(rule_id) if done.matched_count else None
+    if not done.matched_count:
+        return None
+    after = get(rule_id)
+    _kept("updated", rule_id, before, (after or {}).get("text", ""))
+    return after
 
 
 def remove(rule_id: str) -> bool:
     coll = _coll()
-    return bool(coll is not None and coll.delete_one({"_id": str(rule_id)}).deleted_count)
+    before = _raw(rule_id)
+    gone = bool(coll is not None and coll.delete_one({"_id": str(rule_id)}).deleted_count)
+    if gone:
+        _kept("deleted", rule_id, before, (before or {}).get("text", ""))
+    return gone
 
 
 def rules_block(user_id: str) -> str:
