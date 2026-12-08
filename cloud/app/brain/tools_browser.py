@@ -402,7 +402,10 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
         _watched(ctx, job)
         return {"ok": True, "reply": browser_job.told(row), "job": job}
     if status == browser_job.HELD:
-        return needs_confirmation(lang.say("fill_summary", site=site, fields=row.get("summary") or ""), ids=[job])
+        # Filled and waiting: said in the code's words before the question, never the model's
+        # preface (6 Dec: «ما قدرت أعبّي… مستنّي تأكيدك» of a form it had filled).
+        return {**needs_confirmation(lang.say("fill_summary", site=site, fields=row.get("summary") or ""), ids=[job]),
+                "reply": lang.say("fill_held", site=site), "verbatim": True}
     if status == browser_job.DONE:
         return {"ok": True, "reply": browser_job.told(row), "source": row.get("url", "")}
     if row.get("reason") == browser_job.TRUST and row.get("hosts"):

@@ -762,6 +762,8 @@ PHRASES = {
                          "put, or tell me to leave it."},
     "fill_summary": {"ar": "أبعت النموذج على {site} بهالمعلومات: {fields}",
                      "en": "send the form on {site} with these details: {fields}"},
+    "fill_held": {"ar": "عبّيت النموذج على {site}، وبستنى موافقتك.",
+                  "en": "I filled the form on {site}, and I'm waiting for your yes."},
     "fill_done": {"ar": "انبعت النموذج على {site} ✅ والموقع استلمه.",
                   "en": "The form on {site} was sent ✅ and the site accepted it."},
     "fill_only": {"ar": "عبّيت النموذج على {site} ({fields}) وما بعتته، لأنه مسموحلي أعبّي بس بهالموقع. "
