@@ -453,8 +453,10 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
                     diff = task_diff.only_new(diff, before.get("seen_keys"))
                 # A listing's items are told by the code, linked in the email: never the model's words.
                 listed = task_diff.page_items(diff) if tool == "page_read" and not task_diff.empty(diff) else None
+                from app.brain.tools_tasks import _every
                 message = (NOTHING if task_diff.empty(diff) else
-                           task_diff.page_body(listed, _site(found)) if listed else task_diff.template(diff))
+                           task_diff.page_body(listed, _site(found), _every(tasks.every_minutes(doc) or 1),
+                                               tasks.changes_of(doc) == tasks.NEW) if listed else task_diff.template(diff))
                 if listed and (_review(spec, diff, message, uid) or NOTHING).strip() == NOTHING:
                     # The model only says whether its items are worth telling him, never in its words.
                     message = NOTHING
