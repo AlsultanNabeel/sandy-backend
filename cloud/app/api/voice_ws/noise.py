@@ -20,6 +20,9 @@ from typing import Dict, Iterable, List, Optional
 
 # A voice under this share of his own level is not him talking to her (about -8 dB).
 NEAR_FACTOR = 0.4
+# In listening mode the other side of his conversation is usually further from the robot than
+# he is, so the bar is lower; the TV across the room is still under it (tuned in the room).
+LISTEN_NEAR_FACTOR = 0.2
 # Under this share, or shorter than this, a turn is quiet or short enough to be an invention.
 SUSPECT_FACTOR = 0.6
 SUSPECT_SPEECH_MS = 400.0
@@ -75,10 +78,10 @@ def learn(state: Dict, turn_level: Optional[float]) -> None:
         state["near_levels"] = (list(state.get("near_levels") or []) + [turn_level])[-NEAR_TURNS:]
 
 
-def far(state: Dict, voice_level: Optional[float]) -> bool:
+def far(state: Dict, voice_level: Optional[float], factor: float = NEAR_FACTOR) -> bool:
     """Much quieter than him: not a turn."""
     near = near_level(state)
-    return bool(near and voice_level is not None and voice_level < near * NEAR_FACTOR)
+    return bool(near and voice_level is not None and voice_level < near * factor)
 
 
 def suspect(state: Dict, turn_level: Optional[float], speech_ms: float) -> bool:
