@@ -24,9 +24,20 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             case .speaking:  Haptics.play(.speaking)
             case .idle, .connecting: break
             }
-            CallLiveActivity.shared.phaseChanged(phase)
+            CallLiveActivity.shared.phaseChanged(phase, listening: listeningMode)
         }
     }
+    /// Listening mode (the server's `mode` frame): she is silent and writes down what is said
+    /// until he says he's done, says her name, or taps «done» (`endListening`).
+    @Published private(set) var listeningMode = false {
+        didSet {
+            guard listeningMode != oldValue else { return }
+            listeningSince = listeningMode ? Date() : nil
+            CallLiveActivity.shared.phaseChanged(phase, listening: listeningMode)
+        }
+    }
+    /// When listening mode began, for the call screen's timer.
+    @Published private(set) var listeningSince: Date?
     @Published var mouthOpen: CGFloat = 0
     /// She is running a tool; the silence before her answer is work.
     @Published var working = false
@@ -34,6 +45,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     @Published var errorText = ""
 
     private var ws: URLSessionWebSocketTask?
+    /// Sends a control frame on the call's socket; set when it connects (tests set their own).
+    var sendText: (String) -> Void = { _ in }
     private let audio: LiveAudio
     private var stopped = false
 
@@ -94,6 +107,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         audio.stop()
         phase = .idle
         inCall = false
+        listeningMode = false
+        sendText = { _ in }
         mouthOpen = 0
         working = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -109,6 +124,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         let task = APIClient.session.webSocketTask(with: url)
         ws = task
         task.resume()
+        sendText = { [weak task] text in task?.send(.string(text)) { _ in } }
 
         // تحية المالك (JWT) — يقابل HMAC تبع الجهاز.
         if let data = try? JSONSerialization.data(withJSONObject: ["type": "hello", "token": token]),
@@ -183,11 +199,26 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             working = false
         case "working":
             working = true
+        case "mode":
+            listeningMode = (m["mode"] as? String) == "listen"
+        case "listen_cue":
+            // Ten quiet minutes: a soft tap and tone, then the server keeps the note and hangs up.
+            Haptics.play(.cue)
+            AudioServicesPlaySystemSound(Self.cueSound)
         case "error":
             errorText = Self.errorLine(m["msg"] as? String)
         default:
             break
         }
+    }
+
+    /// The system's soft «tink».
+    static let cueSound: SystemSoundID = 1057
+
+    /// He is done: the server stops writing and she asks what to keep. Only while listening.
+    func endListening() {
+        guard listeningMode else { return }
+        sendText(#"{"type":"listen_end","by":"button"}"#)
     }
 
     /// What the call screen says for an error frame: the server's own endings of a call read
@@ -198,7 +229,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
                      "live_quota": "sandy.callUnavailable", "live_timeout": "sandy.callUnavailable",
                      "live_model_unavailable": "sandy.callUnavailable", "live_error": "sandy.callUnavailable",
                      "server_error": "sandy.callUnavailable", "call_busy": "sandy.callBusy",
-                     "call_replaced": "sandy.callReplaced", "server_busy": "sandy.serverBusy"]
+                     "call_replaced": "sandy.callReplaced", "server_busy": "sandy.serverBusy",
+                     "listen_idle": "sandy.listenIdleSaved"]
         guard let code else { return L10nErrors.s("generic") }
         guard let key = lines[code] else { return code }
         return LanguageManager.shared.s(key)

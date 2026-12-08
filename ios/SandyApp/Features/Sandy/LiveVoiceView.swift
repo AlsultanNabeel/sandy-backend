@@ -77,7 +77,9 @@ struct LiveVoiceView: View {
         Text(statusText)
             .font(Theme.Typography.title)
             .foregroundColor(Theme.Colors.primaryText)
+            .multilineTextAlignment(.center)
             .animation(Animation.easeInOut(duration: 0.2).reduced, value: live.phase)
+            .animation(Animation.easeInOut(duration: 0.2).reduced, value: live.listeningMode)
             .animation(Animation.easeInOut(duration: 0.2).reduced, value: live.working)
     }
 
@@ -94,6 +96,8 @@ struct LiveVoiceView: View {
                     .font(Theme.Typography.subheadline)
                     .foregroundColor(Theme.Colors.warn)
                     .multilineTextAlignment(.center)
+            } else if live.listeningMode {
+                listeningPanel
             } else if live.phase == .idle || live.phase == .connecting {
                 Text(lang.s("chat.liveHint"))
                     .font(Theme.Typography.subheadline)
@@ -105,6 +109,34 @@ struct LiveVoiceView: View {
         .padding(.horizontal, Theme.Spacing.lg)
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: live.phase)
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: live.errorText)
+    }
+
+    // MARK: - وضع الاستماع
+
+    /// A steady white dot (the robot's light while what is said leaves the device), the time
+    /// listened, and «done».
+    private var listeningPanel: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            HStack(spacing: Theme.Spacing.sm) {
+                Circle().fill(Color.white).frame(width: 10, height: 10)
+                if let since = live.listeningSince {
+                    Text(timerInterval: since...since.addingTimeInterval(6 * 3600), countsDown: false)
+                        .monospacedDigit()
+                        .font(Theme.Typography.subheadline)
+                        .foregroundColor(Theme.Colors.secondaryText)
+                }
+            }
+            Button { live.endListening() } label: {
+                Text(lang.s("chat.liveListenDone"))
+                    .font(Theme.Typography.button)
+                    .foregroundColor(Theme.Colors.onFill)
+                    .padding(.vertical, Theme.Spacing.sm)
+                    .padding(.horizontal, Theme.Spacing.xl)
+                    .background(Theme.Colors.accent)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: - زر الإنهاء
@@ -133,6 +165,7 @@ struct LiveVoiceView: View {
     // MARK: - اشتقاقات الطور
 
     private var statusText: String {
+        if live.listeningMode, live.phase != .idle { return lang.s("chat.liveListenMode") }
         switch live.phase {
         case .idle, .connecting: return lang.s("chat.liveConnecting")
         case .listening:         return live.working ? lang.s("chat.liveThinking")
