@@ -92,7 +92,8 @@ SCHEMAS: List[Dict[str, Any]] = [
     {"name": "table_export", "description": "صدّري جدول لملف CSV.",
      "parameters": {"type": "object", "properties": {"table": _TABLE, "where": _WHERE}, "required": ["table"]}},
     {"name": "table_restore",
-     "description": "رجّعي جدول للنسخة السابقة («رجّعي النسخة السابقة»)؛ بيستنى موافقته.",
+     "description": ("رجّعي جدول للنسخة السابقة («رجّعي النسخة السابقة»)، أو جدول انحذف "
+                     "(«رجّعي الجدول اللي انحذف»)؛ بيستنى موافقته."),
      "parameters": {"type": "object", "properties": {
          "table": _TABLE, "steps": {"type": "integer", "description": "كم خطوة (افتراضي ١)"}},
          "required": ["table"]}},
@@ -381,7 +382,7 @@ def _step(t: Dict[str, Any], e: Dict[str, Any]) -> str:
 
 
 def _restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    t = tables.find(args.get("table"))
+    t = tables.find(args.get("table"), dropped=True)
     steps = max(1, min(int(args.get("steps") or 1), 20))
     plan = tables.restore_plan(t["id"], steps)
     if not plan:
