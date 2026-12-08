@@ -847,9 +847,9 @@ async def _progressing(job_id: str) -> None:
 
 
 def _where(row: Dict[str, Any]) -> str:
-    """Where a running fill is, in words: the field it is on, when known."""
-    from app.brain import lang
-    field = str((row.get("progress") or {}).get("field") or "")
+    """Where a running fill is, in words: the field it is on, when known, its label kept short."""
+    from app.brain import lang, task_diff
+    field = task_diff.short((row.get("progress") or {}).get("field"))
     return lang.say("fill_where_field", field=field) if field else ""
 
 
