@@ -119,9 +119,9 @@ def test_a_yes_or_a_verb_alone_still_runs_it(gym, yes):
 def test_voice_a_new_request_drops_the_hold(gym):
     with active_user_profile_context(A):
         voice.dispatch("list_delete", BULK, "userA")
-        out = voice.dispatch("confirm", {"answer": "اعملي تذكير بكرا الساعة 5"}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard="اعملي تذكير بكرا الساعة 5")
         assert out["reply"].startswith("[لم يُنفَّذ]") and "نفّذيه هلأ" in out["reply"]
-        assert "ما في إشي" in voice.dispatch("confirm", {"answer": "اه"}, "userA")["reply"]
+        assert "ما في إشي" in voice.dispatch("confirm", {}, "userA", heard="اه")["reply"]
     assert _exists(gym)
 
 
@@ -219,17 +219,17 @@ def test_voice_holds_then_confirm_tool_resolves_with_the_same_resolver(gym):
         out = voice.dispatch("list_delete", BULK, "userA")
         assert "متأكد" in out["reply"] and "ok" not in out
         assert _exists(gym)
-        assert "مرة تانية" in voice.dispatch("confirm", {"answer": "يمكن"}, "userA")["reply"]
+        assert "مرة تانية" in voice.dispatch("confirm", {}, "userA", heard="يمكن")["reply"]
         assert _exists(gym)
-        out = voice.dispatch("confirm", {"answer": "اه صح"}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard="اه صح")
         assert out["ok"] and _gone(gym)
-        assert "ما في إشي" in voice.dispatch("confirm", {"answer": "اه"}, "userA")["reply"]
+        assert "ما في إشي" in voice.dispatch("confirm", {}, "userA", heard="اه")["reply"]
 
 
 def test_voice_cancel(gym):
     with active_user_profile_context(A):
         voice.dispatch("list_delete", BULK, "userA")
-        out = voice.dispatch("confirm", {"answer": "لأ"}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard="لأ")
     assert out["reply"] == lang.PHRASES["cancelled"]["ar"] and _exists(gym)
 
 
@@ -242,10 +242,10 @@ def test_voice_marks_what_did_not_happen(brain_db):  # noqa: F811
 def test_voice_lets_go_after_a_second_unclear_answer_like_chat(gym):
     with active_user_profile_context(A):
         voice.dispatch("list_delete", BULK, "userA")
-        voice.dispatch("confirm", {"answer": "يمكن"}, "userA")
-        out = voice.dispatch("confirm", {"answer": "يمكن بعدين"}, "userA")
+        voice.dispatch("confirm", {}, "userA", heard="يمكن")
+        out = voice.dispatch("confirm", {}, "userA", heard="يمكن بعدين")
         assert out["reply"].startswith("[لم يُنفَّذ]")
-        assert "ما في إشي" in voice.dispatch("confirm", {"answer": "اه"}, "userA")["reply"]
+        assert "ما في إشي" in voice.dispatch("confirm", {}, "userA", heard="اه")["reply"]
     assert _exists(gym)
 
 
@@ -255,7 +255,7 @@ def test_voice_two_bulk_deletes_wait_as_one(brain_db):  # noqa: F811
         voice.dispatch("list_delete", _bulk_args("شغل"), "userA")
         out = voice.dispatch("list_delete", _bulk_args("بيت"), "userA")
         assert "«شغل 0»" in out["reply"] and "«بيت 0»" in out["reply"]
-        assert voice.dispatch("confirm", {"answer": "اه"}, "userA")["ok"]
+        assert voice.dispatch("confirm", {}, "userA", heard="اه")["ok"]
     assert _gone(a) and _gone(b)
 
 
@@ -266,9 +266,9 @@ def test_voice_a_which_one_waits_behind_a_held_yes_instead_of_replacing_it(gym):
         voice.dispatch("list_delete", BULK, "userA")
         out = voice.dispatch("list_delete", {"list": "tasks", "match_text": "أحمد"}, "userA")
         assert "متأكد إنك بدك تحذف" in out["reply"], "the held yes is still the question"
-        out = voice.dispatch("confirm", {"answer": "اه"}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard="اه")
         assert _gone(gym) and "أي وحدة" in out["reply"], "the «which one?» was dropped"
-        out = voice.dispatch("confirm", {"answer": "التانية"}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard="التانية")
         # One row picked: it goes at once, with no second question.
         assert "حذفت «اتصل بأحمد الشغل»" in out["reply"] and items.get(ahmad2) is None
-        assert "ما في إشي" in voice.dispatch("confirm", {"answer": "اه"}, "userA")["reply"]
+        assert "ما في إشي" in voice.dispatch("confirm", {}, "userA", heard="اه")["reply"]

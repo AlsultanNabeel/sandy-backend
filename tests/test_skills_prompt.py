@@ -17,7 +17,7 @@ def _skill(i, status=S.ACTIVE):
     sid = S.add({"name": f"مهارة {i}", "description": f"وصف قصير {i}",
                  "steps": [{"text": f"{STEP} {i}", "tool": "web_search"}],
                  "when_to_use": f"امتى {i}", "check": f"تأكيد {i}"},
-                by_yes=True, activate=status == S.ACTIVE, lang="ar")
+                activate=status == S.ACTIVE, lang="ar")
     if status == S.PAUSED:
         S.set_status(sid, S.PAUSED)
     return sid

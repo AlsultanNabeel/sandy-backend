@@ -231,7 +231,7 @@ def test_a_page_check_needs_the_browser(on, monkeypatch):
     args = {"title": "jobs", "instructions": "watch https://jobs.example/", "every_minutes": 60,
             "check_tool": "page_read", "check_args": {"url": "https://jobs.example/"}}
     with active_user_profile_context(A):
-        assert tools.execute("task_create", args, TurnCtx(user_id="userA")).get("needs_confirmation")
+        assert tools.execute("task_create", args, TurnCtx(user_id="userA"))["ok"]
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
     with active_user_profile_context(A):
         refused = tools.execute("task_create", args, TurnCtx(user_id="userA"))

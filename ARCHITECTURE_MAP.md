@@ -145,7 +145,13 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    answer («اه وضيفي خبز»), the model gets the message with a note of what the
    answer settled and does only the rest. Anything else is a normal turn, and the
    question is asked once more at the end of its reply; a second unclear answer
-   lets the hold go, so an old yes never fires later. One question is asked at a
+   lets the hold go, so an old yes never fires later. A yes carries the request it was asked in
+   on (the pending keeps it as `request`; `loop._carry_note`): the model gets that request and does
+   what of it waited on the held step, never the step again; nothing left is no reply (`ctx.artifacts["carried"]`).
+   Only when the request joins more than one part (`loop._more_asked`: «…واعمليلي…», «, then…»), so a
+   yes to a one-part request costs no model call. Not for a fill or an offer, whose yes ends what
+   was asked (`loop._ENDS_ON_YES`). On the call the
+   yes's answer tells the live model the same (`voice_go_on`). One question is asked at a
    time: a hold that comes while another waits (a pick that still needs a yes and a
    delete in the rest of the line) rides behind it as `then` and is asked once the
    first is answered or let go (`confirm.then` / `confirm.following`), never dropped.
@@ -161,7 +167,8 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    text. A tool asking for a yes or a choice does not end the turn: the model is
    told it waits and goes on with the rest of the request; every held action joins
    one pending, and the reply is the model's answer to the rest (what the tools did when it
-   has none) plus one question, which is ours (nothing of the model's is streamed once
+   has none), without its own sentences about the waiting step (`confirm.unasked`: «…ناطرة
+   موافقتك», «want me to…»), plus one question, which is ours (nothing of the model's is streamed once
    something is held, and it is told not to say the held action happened).
    When every call of the turn is an answer tool (`loop.ANSWER_TOOLS`: device_control,
    scene_apply, room_restore, image) and each worked with a `reply`, that reply is the
@@ -289,7 +296,7 @@ embeddings are not counted yet.
 
 ### 2.4 Tools
 
-Nineteen (`tools.py`); `page_read`, `page_fill`, `stop_everything` and `resume_everything` for an account with the `browser` switch on (`tools_browser.py`, §2.4b); and four more for an account with the `tasks` switch on (`tools_tasks.py`: `task_create`, which shows the task and waits for a yes, one question only (a turn where only tasks wait and nothing else was done answers with our question alone, the model's own words dropped, `loop._only_tasks`; how often said as people say it, «كل دقيقة», «كل ساعتين», «كل 3 ساعات», «every minute», `tools_tasks._span`), refusing a check that does not read and a tool outside `tasks.ALLOWED` (reads only: that list is the guard); words that ask to pay, transfer, send in his name, publish or delete (`_asks_to_act`) do not refuse, they make the yes it waits for say a task never does them (`task_confirm_reads_only`); `task_list`, `task_update` for pause, resume, a new interval and a new way of telling (`notify_how`, `notify_hours`, `notify_at`, on `task_create` too, set only from his words), all at once, and new words (`title`, `instructions`, a new `check_tool`/`check_args` that must read), which wait for a yes on the same question the Tasks screen shows (`edit_summary`), all through `tasks.edit`, the one change of a task (new words or a new check forget what it saw); the robot's call has them as the app's, `task_cancel`, which deletes only when his own words ask for it (`_DELETE`: on the real model «وقّفيها» once went to it; refused and sent back to `task_update` pause); `openai_tools(user_id)`, and on the call too, `declarations(user_id)` from the session's caller, the check's free-form arguments spelled out as the read tools' own fields since Gemini refuses an object with none (`tools._spoken_task`), the yes held and answered by `confirm` as any other, and the tasks' rule in the call's per-session context, not the cached instruction, since the switch moves no tenant version; for those accounts the prompt carries `context.TASKS_RULE`: «track…», «every hour check…», «tell me if…» is a task made at once on a best guess, a list named for what is tracked («المخزون», «Inventory») its check, and one clear question only when nothing can be checked), voice adds `confirm`, and the robot's call `end_call` (`brain/voice.END_CALL`, handled by the session, not the brain: the call closes once her goodbye has played, `_GOODBYE_MAX_S` at most, and the board reads the clean close as the end; the app has its own end button and is told to point to it; the per-call channel line says only the tool ends a call, «سكّري» alone means it, with a list item it is the list's, unclear she asks). The extra fields are named (`LOG_DATA`,
+Nineteen (`tools.py`); `page_read`, `page_fill`, `stop_everything` and `resume_everything` for an account with the `browser` switch on (`tools_browser.py`, §2.4b); and four more for an account with the `tasks` switch on (`tools_tasks.py`: `task_create`, which makes the task at once and says what she understood with «تراجعي» offered (a task is a schedule row, so undo takes it back; how often said as people say it, «كل دقيقة», «كل ساعتين», «كل 3 ساعات», «every minute», `tools_tasks._span`), refusing a check that does not read and a tool outside `tasks.ALLOWED` (reads only: that list is the guard); words that ask to pay, transfer, send in his name, publish or delete (`_asks_to_act`) do not refuse, they make what she says add that a task never does them (`task_reads_only`); `task_list`, `task_update` for pause, resume, a new interval and a new way of telling (`notify_how`, `notify_hours`, `notify_at`, on `task_create` too, set only from his words), all at once, and new words (`title`, `instructions`, a new `check_tool`/`check_args` that must read), put at once and undone by «تراجعي» (the Tasks screen shows `edit_summary` before his button), all through `tasks.edit`, the one change of a task (new words or a new check forget what it saw); the robot's call has them as the app's, `task_cancel`, which deletes only when his own words ask for it (`_DELETE`: on the real model «وقّفيها» once went to it; refused and sent back to `task_update` pause); `openai_tools(user_id)`, and on the call too, `declarations(user_id)` from the session's caller, the check's free-form arguments spelled out as the read tools' own fields since Gemini refuses an object with none (`tools._spoken_task`), the yes held and answered by `confirm` as any other, and the tasks' rule in the call's per-session context, not the cached instruction, since the switch moves no tenant version; for those accounts the prompt carries `context.TASKS_RULE`: «track…», «every hour check…», «tell me if…» is a task made at once on a best guess, a list named for what is tracked («المخزون», «Inventory») its check, and one clear question only when nothing can be checked), voice adds `confirm` (no arguments: the answer is read from his own words heard since the question, `TurnCtx.heard` past the words kept on the hold as it was asked, `voice._since`, never from what the live model passes; with no new word of his nothing runs and the question still waits, `voice_not_answered`: on 8 Dec 2026 the live model called a held `drop_table` again and then `confirm` for him one second after the question, and the table went), and the robot's call `end_call` (`brain/voice.END_CALL`, handled by the session, not the brain: the call closes once her goodbye has played, `_GOODBYE_MAX_S` at most, and the board reads the clean close as the end; the app has its own end button and is told to point to it; the per-call channel line says only the tool ends a call, «سكّري» alone means it, with a list item it is the list's, unclear she asks). The extra fields are named (`LOG_DATA`,
 `LIST_DATA`: amount, category, mood, habit days and time, repeat, qty…), never a
 free-form object, which the voice model drops. Enums come from `kinds.KINDS`, so a new
 kind needs no tool change. A field the kind does not have («time» on a task) is set aside quietly
@@ -301,13 +308,13 @@ to the model saying what to pass, or to ask the user when (`_ASK_TIME`).
 in the chat's `openai_tools` and the call's `declarations` alike through `tools._switched`; the steps'
 fields are typed, so Gemini keeps them). A skill is instructions only (§8, `skill_store`): it adds
 no tool, widens no list and lifts no question. `skill_list`; `skill_write` (always shows what she
-understood, name, description and the tools in people's words, `tool_said_<name>`, and waits for a
-yes; that one yes saves it and, unless he said «احفظيها مسودة» (`activate=false`), turns it on;
-a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version
-after a yes, a draft turned on after a yes, pause and resume at once); `skill_rollback` (a new
-version copied from the one before, or `to_version`, after a yes; one pruned away says the oldest
+understood, name, description and the tools in people's words, `tool_said_<name>` (every tool has one in both languages, `tests/test_tools_said.py`; one she does not know is «a tool I don't have», never its raw name), saved at once and
+said that way, with «تراجعي» offered (`lang.with_undo`); unless he said «احفظيها مسودة» (`activate=false`), it is on;
+a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version,
+a draft turned on, pause and resume, all at once); `skill_rollback` (a new
+version copied from the one before, or `to_version`, at once; one pruned away says the oldest
 kept); `skill_delete` (only on his own words about the skill, `_asks_delete`: a delete word with a pronoun,
-«this», «skill» or its name before the next request, so «وقّفي المهارة واحذفي التذكير» is not one; then a yes, and never with no words to go
+«this», «skill» or its name before the next request, so «وقّفي المهارة واحذفي التذكير» is not one; then at once, never with no words to go
 by; «وقّفيها» is pause; on the call his words are those heard so far that turn, the session's
 transcript handed to every tool as `TurnCtx.heard` through `voice.dispatch(heard=)`, read by this
 tool alone, and it is in `speaker._is_sensitive_call`). `skill_open` (by name, exact or contained, a close guess
@@ -320,8 +327,8 @@ gives what it opened as `opened`), and the opened skill goes back to the model, 
 with it (`loop._opened_note`, never a bare «تم»; on the call `confirm` answers the live model
 with the opened skill whole, `voice._answer_held`); opened again in that turn it does not ask twice;
 the tools themselves still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
-`ctx.skills`. A turn where only `task_` or `skill_` tools wait answers with our question alone
-(`loop._only_tasks`). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
+`ctx.skills`. Every skill change is undone by «تراجعي» or the app's undo (the skill and its
+versions kept in `blocks.changes`, §2.5 undo). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
 `skill_update`, `skill_rollback`, delete: `skill_delete`), and «حفظت» is an add claim.
 What the model reads: `context.SKILLS_RULE` (open a matching skill first; «علّمي حالك» is
 `skill_write`, …) next to the tasks' and browser's rules, and `context.skills_block` (his active
@@ -361,7 +368,7 @@ will not do (`task_skill_cannot`).
 | `web_search` | `features/research.web_answer`: Exa snippets summarised in one model call, with sources |
 | `weather` | `features/weather` (the city as itself, nothing appended); with no city, `home_city`: the city the app last showed weather for (`/api/weather` keeps it on `sandy_users.city`); with none saved she asks which city (no default, no guess from the zone; the route answers 400 `city_required`) |
 | `image` | `vision.generate_image_with_azure` on the model's own prompt (FLUX, then Azure DALL-E); one a turn, a second is refused (so it never runs side by side) |
-| `undo` | «تراجعي»، «لا رجّعيه»، «غلطت رجّعيها» take back the last change (everything one reply, or one tool of a call, wrote), however much was said since; `match_text` one row by name («رجّعي الحليب»), `count` the last that many rows. A deleted row comes back as it was (same id, text, dates, reminder, place in its list), an edited or cancelled one gets its old values, an added one goes (and the reply says it was removed, «شلت «جبنة»», `undo_removed`, when all it took back were adds); devices are not undone. Read from `blocks.changes`, seven days back |
+| `undo` | «تراجعي»، «لا رجّعيه»، «غلطت رجّعيها» take back the last change (everything one reply, or one tool of a call, wrote), however much was said since; `match_text` one row by name («رجّعي الحليب»), `count` the last that many rows. A deleted row comes back as it was (same id, text, dates, reminder, place in its list), an edited or cancelled one gets its old values, an added one goes (and the reply says it was removed, «شلت «جبنة»», `undo_removed`, when all it took back were adds); devices are not undone. Read from `blocks.changes`, seven days back; his rules and skills (with their versions) too, put back as they were (`_base.KEPT_ELSEWHERE`, `_base._put_back`) |
 
 **His tables' tools** (`tools_tables.py`, phase three, for an account with the `tables` switch
 on, through `tools._switched`, in the chat and the call alike, with `context.TABLES_RULE` in the
@@ -376,15 +383,14 @@ attachment, `source="export"`, handed to the reply as `files`; on the call, a li
 app) and `table_restore` (it finds his dropped tables too, `tables.find(ref, dropped=True)`: live
 ones first, then the dropped ones still waiting their seven days by id or name, newest dropped
 first, so «رجّعي الجدول اللي انحذف» brings it back; every other tool sees live tables only). Rows and conditions are named lists (`[{field, value}]`, `[{field, op,
-value?, to?, than_field?}]`), never a free-form object. What waits for a yes, in the code: a table
-made, a change of its fields or its deletion (naming the tasks that read a dropped field,
-`tables.references`), a step back, every delete of rows, an update of more than `BULK_ROWS`. The
+value?, to?, than_field?}]`), never a free-form object. Since the owner's 8 Dec 2026
+decision, what can be undone is done at once and said with «تراجعي» offered: a table made (its fields
+said), a change of its fields (naming the tasks that read a dropped field, `tables.references`), a
+step back, rows changed in any number, a few rows deleted. What waits for a yes, in the code: the
+whole table dropped (`drop_table`) and a delete that empties it (`everything`, or two rows or more
+leaving none) or of more than `BULK_ROWS` rows in a turn (`ctx.artifacts["table_deleted_rows"]`). The
 same call twice in a turn runs once (`ctx.artifacts["table_calls"]`). A refusal is
-`{error: code, refused: kind, reply}` in his language. `confirm.with_step` lets a later
-`table_create` of the same name, or `table_change` of the same table, take a waiting one's place,
-and `confirm.merged` does it across turns (`loop._settle`: «زيدي حقل السعر» while «أعمل جدول…؟»
-waits asks one question, the new one); `confirm.run_held` runs a held `table_create` before the
-rest of its steps; `loop._only_creations` (task and table steps) makes our question the reply.
+`{error: code, refused: kind, reply}` in his language.
 `honesty.BACKED_BY` counts the table tools, `table_rows_update` notes what it corrected
 (`takeback`) and `table_rows_delete` will not delete it, `table_query` runs side by side, and on the
 robot's call `table_rows_delete`, `table_change`, `table_restore` and an update by `where` wait for
@@ -437,10 +443,9 @@ fails its check). Before it is saved `tools_tables.task_check` keeps the check b
 each condition by field id with his raw value (a relative date read again each run), and by default
 the key field as the one column, so a rename breaks nothing and a number moving inside the condition
 is no news; the result lists the rows under the condition by id (`task_diff` compares rows by id), so
-«tell me when something runs low» tells once when a row enters and once when it leaves. A table held
-for his yes in the same question lets its alert through (in a step, `loop` runs `table_create` before
-the other calls whatever their order, so the alert finds it held; on his yes the table runs first, `confirm.run_held`; if
-it fails the alert is not saved). A check whose table or field is gone fails (`task_runner._probe`)
+«tell me when something runs low» tells once when a row enters and once when it leaves. In a step,
+`loop` runs `table_create` before the other calls whatever their order, so the alert made with it
+finds the table. A check whose table or field is gone fails (`task_runner._probe`)
 and stops after three. A list task never hears a table event (`tools_blocks.in_scope`).
 `tests/test_tables_tasks.py`.
 
@@ -643,15 +648,15 @@ Behind the `rules` switch (`rules_store.SWITCH`), on the chat and the call alike
 (`tools._switched`), never a task's (`tasks.ALLOWED` only reads): four tools in
 `brain/tools_learning.py` over `features/rules_store.py` (`sandy_rules`, scoped).
 - `rule_save {text, replaces?}`: his remark on how she answers or works as one short rule in
-  his words, shown and waiting for his yes (`rule_confirm`, «أحفظ قاعدة: «…»»; with `replaces`,
-  `rule_confirm_replace` names the old one, which goes on the yes). The same words again
-  (`matching.match_key`) are kept once (`rule_exists`, no question). At most `MAX_RULES` (20)
+  his words, kept at once and said with «تراجعي» offered (`rule_saved`; with `replaces`,
+  `rule_saved_replace` names the old one, which goes). The same words again
+  (`matching.match_key`) are kept once (`rule_exists`). At most `MAX_RULES` (20)
   active ones of `RULE_CHARS` (200): one more is `rule_full` in plain words, a long one
-  `rule_too_long`. The guarantee that none is kept without a yes is the code's.
-- `rule_list {}`; `rule_update {id | match_text, text?, status?}`: pause and back at once,
-  new words wait for a yes; `rule_delete {id | match_text}` always waits for a yes. By name
-  through `matching.match_rows`; a near spelling is only named (`rule_closest`), never acted on;
-  the yes acts on the rule the question named (`ctx.held_ids`).
+  `rule_too_long`.
+- `rule_list {}`; `rule_update {id | match_text, text?, status?}`: pause, back and new words at
+  once; `rule_delete {id | match_text}` at once. Every change of a rule is kept for undo
+  (`rules_store._kept` → `blocks.changes`), so «تراجعي» puts it back. By name
+  through `matching.match_rows`; a near spelling is only named (`rule_closest`), never acted on.
 The honesty check counts them as the add, edit and delete they are (`honesty.BACKED_BY`).
 
 **Where they go** (`rules_store.rules_block(user_id)`, his active rules newest first with their
@@ -1331,7 +1336,7 @@ it, `/api/undo` answers 409, a regenerated reply's writes then stay. Values are 
 | `persona.py` | `build_effective_persona`: tone (custom instructions or `SANDY_PERSONALITY`), dialect preset, then the language, no-promises and anti-injection rules, then `SANDY_IDENTITY_LOCK` last |
 | `stm.py` | short-term memory and the cross-channel read |
 | `confirm.py`, `pending.py` | held actions: the question, the yes/no resolver, the pick-by-number, the lifecycle and the store |
-| `voice.py` | the voice session's tools: `declarations()` (+ `confirm`), `dispatch()`, the C10 marks |
+| `voice.py` | the voice session's tools: `declarations()` (+ `confirm`, read from his heard words only), `dispatch()`, the C10 marks |
 | `fast_path.py` | the model-free device command (C8b) |
 | `matching.py` | the row-name normaliser and the exact → contained → fuzzy ladder |
 | `when.py` | `when` / `due` / `since` / `until` / `period` parsing |
@@ -2248,8 +2253,8 @@ Written today, and what reads it:
   new | edit | restore, `restored_from`), both scoped, through `features/skill_store.py` only.
   A version's number is `$inc` on the skill's row, so two writers never share one; at most
   thirty versions (the oldest go, never the current), a hundred skills, a name of 50 and a
-  description of 80, fifteen steps of 300. `add`, `edit`, `restore` and `activate` take
-  `by_yes=True` (a tool under `ctx.confirmed`, or the Skills screen's button), else they refuse.
+  description of 80, fifteen steps of 300. Every write of his (`add`, `edit`, `restore`,
+  `set_status`, `remove`, a version pruned) is kept for undo (`skill_store._kept` → `blocks.changes`).
   `sandy_users.skills_auto` (his permission for a draft to turn on after two clean trials) is
   set by `skill_store.set_auto` only, which refuses under `ctx.IN_TOOL`. A change sends
   `{"sync": "skills"}` (`schedule_sync`). Erased with the account and with a reset.

@@ -460,7 +460,7 @@ def test_on_the_call_a_no_closes_it(world):
     _level("submit")
     with active_user_profile_context(A), lang.using("en"):
         voice.dispatch("page_fill", dict(ARGS), "userA")
-        voice.dispatch("confirm", {"answer": "no"}, "userA")
+        voice.dispatch("confirm", {}, "userA", heard="no")
     assert world.released == ["st1"]
 
 

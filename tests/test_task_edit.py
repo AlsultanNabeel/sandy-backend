@@ -1,7 +1,7 @@
 """A task is changed the same way from everywhere (the owner's, 29 Oct): its words (what it
 does, its check), how often, how it tells, pause, resume and remove, by talk in the chat and
 in a call (the app's or the robot's) and from the app's Tasks screen; a change of what it
-does is shown and waits for a yes, from the screen as by talk. In both languages, behind
+does is put at once by talk and said with undo offered, and shown before his button on the screen. In both languages, behind
 the `tasks` switch."""
 from __future__ import annotations
 
@@ -29,22 +29,17 @@ def on(monkeypatch, brain_db):  # noqa: F811
     return tid
 
 
-def _run(name, language, confirmed=False, **args):
+def _run(name, language, **args):
     with active_user_profile_context(A), lang.using(language):
-        ctx = TurnCtx(user_id="userA")
-        ctx.confirmed = confirmed
-        return tools.execute(name, args, ctx)
+        return tools.execute(name, args, TurnCtx(user_id="userA"))
 
 
 @pytest.mark.parametrize("language, words", [("ar", "شوفي سعر الفضة"), ("en", "check the silver price")])
-def test_its_words_are_changed_by_talk_after_a_yes(on, language, words):
+def test_its_words_are_changed_by_talk_at_once(on, language, words):
     args = {"id": on, "instructions": words, "check_tool": "web_search",
             "check_args": {"query": "silver price"}}
-    asked = _run("task_update", language, **args)
-    assert asked.get("needs_confirmation") and words in asked["summary"]
-    with active_user_profile_context(A):
-        assert schedules.get(on)["payload"]["instructions"] == "check gold"
-    assert _run("task_update", language, confirmed=True, **args)["ok"]
+    done = _run("task_update", language, **args)
+    assert done["ok"] and words in done["reply"] and done["reply"].endswith(lang.PHRASES["undo_hint"][language])
     with active_user_profile_context(A):
         row = schedules.get(on)
         assert row["payload"]["instructions"] == words
@@ -53,15 +48,15 @@ def test_its_words_are_changed_by_talk_after_a_yes(on, language, words):
 
 
 def test_a_new_check_may_only_read(on):
-    out = _run("task_update", "en", confirmed=True, id=on, instructions="x", check_tool="list_delete")
+    out = _run("task_update", "en", id=on, instructions="x", check_tool="list_delete")
     assert not out["ok"]
     with active_user_profile_context(A):
         assert schedules.get(on)["payload"]["instructions"] == "check gold"
 
 
-def test_words_that_ask_to_act_make_the_yes_say_a_task_only_reads(on):
-    asked = _run("task_update", "en", id=on, instructions="pay the gold dealer every week")
-    assert asked.get("needs_confirmation") and "never pays" in asked["summary"]
+def test_words_that_ask_to_act_make_it_say_a_task_only_reads(on):
+    done = _run("task_update", "en", id=on, instructions="pay the gold dealer every week")
+    assert done["ok"] and lang.PHRASES["task_reads_only"]["en"] in done["reply"]
 
 
 def test_how_often_and_how_it_tells_still_change_at_once(on):
@@ -79,12 +74,10 @@ def test_a_call_changes_its_words_too_the_robots_as_the_apps(on, robot):
     assert update["check_args"]["properties"], "Gemini refuses an object with no fields"
     assert ("end_call" in names) == robot
     with active_user_profile_context(A), lang.using("ar"):
-        held = voice.dispatch("task_update", {"id": on, "instructions": "شوفي سعر الفضة",
+        done = voice.dispatch("task_update", {"id": on, "instructions": "شوفي سعر الفضة",
                                               "check_tool": "web_search",
                                               "check_args": {"query": "سعر الفضة"}}, "userA")
-        assert held["handled"] and schedules.get(on)["payload"]["instructions"] == "check gold"
-        voice.dispatch("confirm", {"answer": "اه"}, "userA")
-        assert schedules.get(on)["payload"]["instructions"] == "شوفي سعر الفضة"
+        assert done["ok"] and schedules.get(on)["payload"]["instructions"] == "شوفي سعر الفضة"
 
 
 def test_the_robots_call_has_the_task_tools_only_with_the_switch(on, monkeypatch):
@@ -193,7 +186,7 @@ def test_another_user_or_the_switch_off_is_not_found(c, on, monkeypatch, model):
     assert c.patch(f"/api/scheduled-tasks/{on}", json={"every_minutes": 30}, headers=_h()).status_code == 404
 
 
-# ── the yes a task waits on: one question, its time said as people say it (owner, 30 Oct) ──
+# ── a task as she says it: its time said as people say it (owner, 30 Oct) ──
 
 @pytest.mark.parametrize("language, minutes, said", [
     ("ar", 1, "كل دقيقة"), ("ar", 2, "كل دقيقتين"), ("ar", 5, "كل 5 دقايق"), ("ar", 15, "كل 15 دقيقة"),
@@ -218,24 +211,22 @@ def test_how_it_tells_is_said_as_people_say_it(language, hours, said):
         assert tools_tasks._how({"mode": "every", "hours": hours}) == said
 
 
-@pytest.mark.parametrize("language, chatter", [
-    ("ar", "عملتلك المهمة. بدك أأكدها؟"),
-    ("en", "I've set up the task. Just let me know if you want to confirm it!"),
-])
-def test_a_task_waiting_for_its_yes_is_one_question(brain_db, monkeypatch, language, chatter):  # noqa: F811
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_task_by_talk_is_made_in_the_turn_with_nothing_waiting(brain_db, monkeypatch, language):  # noqa: F811
     from brain_fakes import ScriptedModel, call, text_reply, tools_reply
 
-    from app.brain import confirm, loop
+    from app.brain import loop
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
     args = {"title": "Gold", "instructions": "check gold" if language == "en" else "شوفي سعر الدهب",
             "every_minutes": 60, "check_tool": "web_search", "check_args": {"query": "gold"}}
-    model = ScriptedModel(tools_reply(call("task_create", **args)), text_reply(chatter))
+    model = ScriptedModel(tools_reply(call("task_create", **args)), text_reply("ok"))
     with active_user_profile_context(A):
         state = loop.run_turn("check gold every hour" if language == "en" else "كل ساعة شوفيلي سعر الدهب",
                               user_id="userA", chat_id="userA", source="web", complete=model)
-    with lang.using(language):
-        assert state["final_response"] == confirm.ask(state["pending_state"])
-    assert ("كل ساعة" if language == "ar" else "every hour") in state["final_response"]
+        assert len(tasks.running()) == 1
+    assert not state["pending_state"]
+    # What the tool said, how often in people's words, is what the model was told.
+    assert ("كل ساعة" if language == "ar" else "every hour") in model.seen[1][-1]["content"]
 
 
 # «وقّفيها» went to the delete tool on the real model (eval, 30 Oct): a task is deleted only

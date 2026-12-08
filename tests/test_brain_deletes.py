@@ -313,7 +313,7 @@ def test_voice_all_of_a_which_one_over_five_rows_asks_once(brain_db):  # noqa: F
     ids = _seven_ahmads()
     with active_user_profile_context(A):
         voice.dispatch("list_delete", {"list": "tasks", "match_text": "أحمد"}, "userA")
-        out = voice.dispatch("confirm", {"answer": "كلهم"}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard="كلهم")
         assert "متأكد" in out["reply"] and len(_left(ids)) == 7
-        voice.dispatch("confirm", {"answer": "اه"}, "userA")
+        voice.dispatch("confirm", {}, "userA", heard="اه")
     assert _left(ids) == []

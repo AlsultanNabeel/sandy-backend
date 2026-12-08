@@ -1,5 +1,5 @@
-"""The table tools (`brain/tools_tables.py`): what is new waits for his yes in the code, a
-correction while it waits takes its place, every delete waits, the same call twice in a turn
+"""The table tools (`brain/tools_tables.py`): what can be undone is done at once and said, a
+big delete (the table, every row, more than five) waits for his yes in the code, the same call twice in a turn
 runs once, a claim no table tool backs is taken out, undo and a step back take a write back, and
 without the `tables` switch there is no tool, no rule and no answer. In both languages."""
 from __future__ import annotations
@@ -31,11 +31,9 @@ def on(monkeypatch):
     monkeypatch.setenv("SANDY_FLAGS", ON)
 
 
-def _run(tool, language="ar", confirmed=False, ctx=None, **args):
+def _run(tool, language="ar", ctx=None, **args):
     with active_user_profile_context(A), lang.using(language):
-        ctx = ctx or TurnCtx(user_id="userA")
-        ctx.confirmed = confirmed
-        return tools.execute(tool, args, ctx)
+        return tools.execute(tool, args, ctx or TurnCtx(user_id="userA"))
 
 
 def _turn(model, message, pending=None):
@@ -74,72 +72,68 @@ def test_without_the_switch_no_tool_no_rule_and_404(brain_db, monkeypatch):  # n
     assert "table_query" not in memory.session_context(history=[])
 
 
-@pytest.mark.parametrize("language, yes", [("ar", "اه"), ("en", "yes")])
-def test_a_table_waits_for_a_yes_and_is_made_on_it(brain_db, on, language, yes):  # noqa: F811
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_table_is_made_at_once_with_its_fields_said(brain_db, on, language):  # noqa: F811
     words = "تابعي المخزون" if language == "ar" else "track my stock"
-    state = _turn(ScriptedModel(tools_reply(_made(STOCK)), text_reply("؟")), words)
-    assert state["pending_state"]
-    assert "«المخزون»" in state["final_response"] and "الكمية (" in state["final_response"]
-    with active_user_profile_context(A):
-        assert tables.all_tables() == []
-    done = _turn(ScriptedModel(text_reply("ok")), yes, state["pending_state"])
-    assert done["pending_state"] is None
+    model = ScriptedModel(tools_reply(_made(STOCK)), text_reply("ok"))
+    state = _turn(model, words)
+    assert not state["pending_state"]
+    said = json.loads(model.seen[1][-1]["content"])["reply"]
+    assert "«المخزون»" in said and "الكمية (" in said
     with active_user_profile_context(A):
         assert [t["name"] for t in tables.all_tables()] == ["المخزون"]
 
 
-def test_nothing_is_written_before_the_yes(brain_db, on):  # noqa: F811
-    asked = _run("table_create", **STOCK, rows=[[{"field": "الصنف", "value": "برازيلي"}]])
-    assert asked["needs_confirmation"] and "١" not in asked["summary"]
-    assert brain_db[tables.TABLES].count_documents({}) == 0
-    assert brain_db[tables.ROWS].count_documents({}) == 0
+def test_rows_given_with_it_are_put_in_and_counted(brain_db, on):  # noqa: F811
+    made = _run("table_create", **STOCK, rows=[[{"field": "الصنف", "value": "برازيلي"}]])
+    assert made["ok"] and made["reply"].endswith(lang.PHRASES["undo_hint"]["ar"])
+    assert brain_db[tables.ROWS].count_documents({}) == 1
 
 
-def test_a_second_create_while_waiting_takes_the_first_ones_place(brain_db, on):  # noqa: F811
-    first = _turn(ScriptedModel(tools_reply(_made(STOCK)), text_reply("")), "تابعي المخزون")
-    priced = {**STOCK, "fields": [*STOCK["fields"], {"name": "السعر", "type": "number"}]}
-    second = _turn(ScriptedModel(tools_reply(_made(priced)), text_reply("")),
-                   "زيدي حقل السعر", first["pending_state"])
-    steps = second["pending_state"]["steps"]
-    assert len(steps) == 1 and "السعر" in steps[0]["summary"]
-    assert second["final_response"].count("؟") == 1 and "السعر" in second["final_response"]
-    _turn(ScriptedModel(text_reply("ok")), "اه", second["pending_state"])
+def test_a_second_create_of_the_same_name_is_refused_and_a_field_is_added_by_a_change(brain_db, on):  # noqa: F811
+    _run("table_create", **STOCK)
+    again = _run("table_create", **STOCK)
+    assert not again["ok"]
+    added = _run("table_change", table="المخزون", add_fields=[{"name": "السعر", "type": "number"}])
+    assert added["ok"] and "السعر" in added["reply"]
     with active_user_profile_context(A):
         assert [f["name"] for f in tables.all_tables()[0]["fields"]][-1] == "السعر"
 
 
-def test_every_row_delete_waits_for_a_yes(brain_db, on):  # noqa: F811
-    _stock(("رز", 3, 5), ("سكر", 12, 5))
-    asked = _run("table_rows_delete", table="المخزون", match_text="رز")
-    assert asked.get("needs_confirmation") and "«رز»" in asked["summary"]
-    assert set(_rows()) == {"رز", "سكر"}
-    state = _turn(ScriptedModel(tools_reply(call("table_rows_delete", table="المخزون", match_text="رز")),
-                                text_reply("")), "احذفي الرز من المخزون")
-    assert set(_rows()) == {"رز", "سكر"}
+def test_a_few_rows_go_at_once_and_a_big_delete_waits_for_a_yes(brain_db, on):  # noqa: F811
+    _stock(*[(f"ص{n}", n, 1) for n in range(8)])
+    one = _run("table_rows_delete", table="المخزون", match_text="ص1")
+    assert one["ok"] and "ص1" not in _rows() and one["reply"].endswith(lang.PHRASES["undo_hint"]["ar"])
+    # More than BULK_ROWS in one turn, in one call or several, waits.
+    ctx = TurnCtx(user_id="userA")
+    for n in (2, 3, 4, 5, 6):
+        assert _run("table_rows_delete", ctx=ctx, table="المخزون", match_text=f"ص{n}")["ok"]
+    sixth = _run("table_rows_delete", ctx=ctx, table="المخزون", match_text="ص7")
+    assert sixth.get("needs_confirmation") and "ص7" in _rows()
+    # Every row, by the flag or by a filter that leaves none, waits too.
+    everything = _run("table_rows_delete", table="المخزون", everything=True)
+    assert everything.get("needs_confirmation")
+    emptied = _run("table_rows_delete", table="المخزون", where=[{"field": "الكمية", "op": "gte", "value": "0"}])
+    assert emptied.get("needs_confirmation") and set(_rows()) == {"ص0", "ص7"}
+    state = _turn(ScriptedModel(tools_reply(call("table_rows_delete", table="المخزون", everything=True)),
+                                text_reply("")), "فضّي المخزون")
     _turn(ScriptedModel(text_reply("ok")), "اه", state["pending_state"])
-    assert set(_rows()) == {"سكر"}
+    assert _rows() == {}
 
 
-def test_a_bulk_update_waits_for_a_yes(brain_db, on):  # noqa: F811
+def test_a_bulk_update_is_done_at_once(brain_db, on):  # noqa: F811
     _stock(*[(f"ص{n}", n, 1) for n in range(7)])
-    asked = _run("table_rows_update", table="المخزون", where=[{"field": "الكمية", "op": "gte", "value": "0"}],
-                 set=[{"field": "الحد الأدنى", "value": "2"}])
-    assert asked.get("needs_confirmation") and len(asked["ids"]) == 7
-    assert {v["f3"] for v in _rows().values()} == {1}
-    few = _run("table_rows_update", table="المخزون", match_text="ص1", set=[{"field": "الحد الأدنى", "value": "2"}])
-    assert few["ok"] and _rows()["ص1"]["f3"] == 2
+    done = _run("table_rows_update", table="المخزون", where=[{"field": "الكمية", "op": "gte", "value": "0"}],
+                set=[{"field": "الحد الأدنى", "value": "2"}])
+    assert done["ok"] and {v["f3"] for v in _rows().values()} == {2}
 
 
-def test_a_restore_waits_for_a_yes(brain_db, on):  # noqa: F811
+def test_a_restore_is_done_at_once_and_says_what_went_back(brain_db, on):  # noqa: F811
     _stock(("برازيلي", 12, 5))
     _run("table_rows_update", table="المخزون", match_text="برازيلي", add=[{"field": "الكمية", "value": "10"}])
-    asked = _run("table_restore", table="المخزون")
-    assert asked.get("needs_confirmation") and "٢٢" in asked["summary"] and "١٢" in asked["summary"]
-    assert _rows()["برازيلي"]["f2"] == 22
-    with lang.using("en"):
-        pass
-    done = _run("table_restore", confirmed=True, table="المخزون")
+    done = _run("table_restore", table="المخزون")
     assert done["ok"] and _rows()["برازيلي"]["f2"] == 12
+    assert "٢٢" in done["reply"] and "١٢" in done["reply"]
 
 
 def test_restore_goes_back_one_step_from_the_log(brain_db, on):  # noqa: F811
@@ -147,13 +141,13 @@ def test_restore_goes_back_one_step_from_the_log(brain_db, on):  # noqa: F811
     for n in ("10", "5"):
         _run("table_rows_update", table="المخزون", match_text="برازيلي", add=[{"field": "الكمية", "value": n}])
     assert _rows()["برازيلي"]["f2"] == 27
-    _run("table_restore", confirmed=True, table="المخزون")
+    _run("table_restore", table="المخزون")
     assert _rows()["برازيلي"]["f2"] == 22
-    _run("table_restore", confirmed=True, table="المخزون")
+    _run("table_restore", table="المخزون")
     assert _rows()["برازيلي"]["f2"] == 12
     # Nothing older than its making: «ما عندي نسخة أقدم».
-    _run("table_restore", confirmed=True, table="المخزون")
-    last = _run("table_restore", confirmed=True, table="المخزون")
+    _run("table_restore", table="المخزون")
+    last = _run("table_restore", table="المخزون")
     assert not last["ok"] and last["reply"] == lang.PHRASES["table_no_old_version"]["ar"]
 
 
@@ -163,13 +157,10 @@ def test_a_dropped_table_comes_back_by_its_name(brain_db, on, language, name, sa
     with active_user_profile_context(A):
         t = tables.create(name, STOCK["fields"])
         tables.drop(t["id"])
-    asked = _run("table_restore", language=language, table=said)
-    assert asked.get("needs_confirmation")
-    assert lang.PHRASES["table_restore_undrop"][language] in asked["summary"]
-    with active_user_profile_context(A):
-        assert tables.get(t["id"]) is None
-    done = _run("table_restore", language=language, confirmed=True, table=said)
-    assert done["ok"] and done["reply"] == lang.PHRASES["table_restored"][language].format(name=name)
+    done = _run("table_restore", language=language, table=said)
+    assert done["ok"] and not done.get("needs_confirmation")
+    assert lang.PHRASES["table_restore_undrop"][language] in done["reply"]
+    assert lang.PHRASES["undo_hint"][language] in done["reply"]
     with active_user_profile_context(A):
         assert tables.get(t["id"])["name"] == name
 

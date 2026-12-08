@@ -1,5 +1,5 @@
 """Skills on the call: the same six tools with typed fields the live model can fill, the rule and
-his skills in the call's per-session context, a write saved only after his yes through `confirm`,
+his skills in the call's per-session context, a write saved at once with undo offered,
 a blocked step that asks every time, and a skill's delete that waits for his voice."""
 from __future__ import annotations
 
@@ -43,34 +43,33 @@ def test_the_calls_declarations_carry_the_skill_tools_with_typed_fields(on):
 def test_the_calls_context_carries_the_rule_and_his_skills_only_with_the_switch(on, brain_db):  # noqa: F811
     from app.api.voice_ws.memory import session_context_for
     with active_user_profile_context(A):
-        S.add(NEWS, by_yes=True, activate=True, lang="ar")
+        S.add(NEWS, activate=True, lang="ar")
     mine = session_context_for("userA", "التطبيق", "", history=[])
     assert SKILLS_RULE.strip() in mine and "- ملخص الأخبار: أهم خمس أخبار" in mine
     assert SKILLS_RULE.strip() not in session_context_for("userB", "التطبيق", "", history=[])
 
 
-@pytest.mark.parametrize("language,yes", [("ar", "اه"), ("en", "yes")])
-def test_a_skill_is_saved_on_the_call_only_after_his_yes(on, brain_db, language, yes):  # noqa: F811
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_skill_is_saved_on_the_call_at_once_with_undo_offered(on, brain_db, language):  # noqa: F811
     with active_user_profile_context(A), lang.using(language):
-        held = voice.dispatch("skill_write", NEWS, "userA")
-        assert held["handled"] and S.all_skills() == []
-        voice.dispatch("confirm", {"answer": yes}, "userA")
+        done = voice.dispatch("skill_write", NEWS, "userA")
         (row,) = S.all_skills()
+    assert done["ok"] and done["reply"].endswith(lang.PHRASES["undo_hint"][language])
     assert row["status"] == S.ACTIVE
 
 
 def test_a_blocked_step_asks_on_every_open_in_a_call_and_the_trace_names_it(on, brain_db):  # noqa: F811
     with active_user_profile_context(A):
-        sid = S.add({**NEWS, "steps": [{"text": "قدّمي عني", "tool": "page_fill"}]}, by_yes=True,
+        sid = S.add({**NEWS, "steps": [{"text": "قدّمي عني", "tool": "page_fill"}]},
                     activate=True, lang="ar")
         for _ in range(2):
             out = voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
             assert out.get("ok") is not True and "قدّمي عني" in out["reply"]
-            voice.dispatch("confirm", {"answer": "لا"}, "userA")
+            voice.dispatch("confirm", {}, "userA", heard="لا")
         trace = trace_store.Trace("userA", "voice")
         with trace_store.using(trace):
             voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
-            voice.dispatch("confirm", {"answer": "اه"}, "userA")
+            voice.dispatch("confirm", {}, "userA", heard="اه")
     assert [(k["id"], k["blocked"]) for k in trace.skills] == [(sid, 1)]
 
 
@@ -81,30 +80,28 @@ def test_his_yes_on_the_call_gives_the_live_model_the_opened_steps(on, brain_db,
         steps = [{"text": f"خطوة {i}: " + "اقري كل مصدر وقارني بينهم " * 6} for i in range(8)]
         S.add({**NEWS, "steps": [{"text": "قدّمي عني", "tool": "page_fill"}, *steps,
                                  {"text": "آخر خطوة: لخّصيهم", "tool": "web_search"}]},
-              by_yes=True, activate=True, lang="ar")
+              activate=True, lang="ar")
         voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
-        out = voice.dispatch("confirm", {"answer": yes}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard=yes)
     assert out["ok"] and '"skipped": true' in out["reply"] and "آخر خطوة: لخّصيهم" in out["reply"]
 
 
 @pytest.mark.parametrize("heard", ["", "وقّفي مهارة ملخص الأخبار"])
 def test_on_the_call_a_skill_is_deleted_only_on_his_heard_words(on, brain_db, heard):  # noqa: F811
     with active_user_profile_context(A):
-        S.add(NEWS, by_yes=True, activate=True, lang="ar")
+        S.add(NEWS, activate=True, lang="ar")
         out = voice.dispatch("skill_delete", {"match_text": "ملخص الأخبار"}, "userA", heard=heard)
         assert out["ok"] is False and "ملخص الأخبار" not in out["reply"]
-        voice.dispatch("confirm", {"answer": "اه"}, "userA")
+        voice.dispatch("confirm", {}, "userA", heard="اه")
         assert len(S.all_skills()) == 1
 
 
-def test_on_the_call_his_heard_words_asking_it_delete_the_skill_after_his_yes(on, brain_db):  # noqa: F811
+def test_on_the_call_his_heard_words_asking_it_delete_the_skill_at_once(on, brain_db):  # noqa: F811
     with active_user_profile_context(A):
-        S.add(NEWS, by_yes=True, activate=True, lang="ar")
-        asked = voice.dispatch("skill_delete", {"match_text": "ملخص الأخبار"}, "userA",
-                               heard="احذفي مهارة ملخص الأخبار")
-        assert "ملخص الأخبار" in asked["reply"] and len(S.all_skills()) == 1
-        voice.dispatch("confirm", {"answer": "اه"}, "userA")
-        assert S.all_skills() == []
+        S.add(NEWS, activate=True, lang="ar")
+        done = voice.dispatch("skill_delete", {"match_text": "ملخص الأخبار"}, "userA",
+                              heard="احذفي مهارة ملخص الأخبار")
+        assert done["ok"] and "ملخص الأخبار" in done["reply"] and S.all_skills() == []
 
 
 def test_a_skills_delete_waits_for_his_voice():
