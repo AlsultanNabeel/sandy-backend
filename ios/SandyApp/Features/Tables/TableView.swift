@@ -59,13 +59,15 @@ private struct TableCard: View {
     }
 }
 
-/// One table: its rows with the naming field first, a search, a sort by any field, and its
-/// row sheet, fields, file and versions.
+/// One table: its rows in columns, the naming field first and fixed while the rest scroll
+/// sideways, a column's header sorts by it (again: the other way), a search; or, his choice,
+/// a card a row. Its row sheet, fields, file and versions.
 struct TableView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var store: TablesStore
     let tableID: String
+    @AppStorage("tables.asCards") private var asCards = false
     @State private var search = ""
     @State private var sortField: String?
     @State private var sortDown = false
@@ -80,46 +82,21 @@ struct TableView: View {
 
     private var shown: [TableRow] {
         let q = search.trimmingCharacters(in: .whitespaces)
-        var rows = q.isEmpty ? store.rows : store.rows.filter { r in
+        let rows = q.isEmpty ? store.rows : store.rows.filter { r in
             r.values.values.contains { TablesStore.plain($0).localizedCaseInsensitiveContains(q) }
         }
-        if let field = sortField {
-            rows.sort { a, b in
-                let x = a.values[field], y = b.values[field]
-                let less: Bool
-                if let n = x?.number, let m = y?.number { less = n < m }
-                else { less = (x.map(TablesStore.plain) ?? "") < (y.map(TablesStore.plain) ?? "") }
-                return sortDown ? !less : less
-            }
-        }
-        return rows
+        guard let id = sortField, let field = table?.fields.first(where: { $0.id == id }) else { return rows }
+        return TablesStore.sorted(rows, by: field, down: sortDown)
+    }
+
+    private func sort(by id: String) {
+        if sortField == id { sortDown.toggle() } else { sortField = id; sortDown = false }
     }
 
     var body: some View {
-        List {
-            if !store.notice.isEmpty {
-                Text(store.notice).font(Theme.Typography.callout).foregroundColor(Theme.Colors.secondaryText)
-            }
-            if let table {
-                if shown.isEmpty && !store.loading {
-                    LivelyEmptyState(line: lang.s("tables.emptyRows"))
-                }
-                ForEach(shown) { row in
-                    Button { editing = row } label: { TableRowLine(table: table, row: row) }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { removing = row } label: {
-                                Label(lang.s("common.delete"), systemImage: "trash")
-                            }
-                        }
-                }
-                if store.hasMore {
-                    ProgressView().frame(maxWidth: .infinity)
-                        .task { await store.more(api: state.api) }
-                }
-            }
+        Group {
+            if asCards { cards } else { grid }
         }
-        .listStyle(.plain)
         .searchable(text: $search, prompt: lang.s("tables.search"))
         .navigationTitle(table?.name ?? "")
         .toolbar {
@@ -155,13 +132,69 @@ struct TableView: View {
         }
     }
 
+    @ViewBuilder
+    private var notice: some View {
+        if !store.notice.isEmpty {
+            Text(store.notice).font(Theme.Typography.callout).foregroundColor(Theme.Colors.secondaryText)
+        }
+    }
+
+    @ViewBuilder
+    private var empty: some View {
+        if shown.isEmpty && !store.loading {
+            LivelyEmptyState(line: lang.s("tables.emptyRows"))
+        }
+    }
+
+    private var grid: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                notice.padding(.horizontal)
+                if let table {
+                    TableGrid(table: table, rows: shown, sortField: sortField, sortDown: sortDown,
+                              hasMore: store.hasMore, sort: sort(by:), open: { editing = $0 },
+                              remove: { removing = $0 }, more: { await store.more(api: state.api) })
+                    empty
+                }
+            }
+        }
+    }
+
+    private var cards: some View {
+        List {
+            notice
+            if let table {
+                empty
+                ForEach(shown) { row in
+                    Button { editing = row } label: { TableRowLine(table: table, row: row) }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { removing = row } label: {
+                                Label(lang.s("common.delete"), systemImage: "trash")
+                            }
+                        }
+                }
+                if store.hasMore {
+                    ProgressView().frame(maxWidth: .infinity)
+                        .task { await store.more(api: state.api) }
+                }
+            }
+        }
+        .listStyle(.plain)
+    }
+
     private var menu: some View {
         Menu {
+            Button { asCards.toggle() } label: {
+                if asCards {
+                    Label(lang.s("tables.asTable"), systemImage: "tablecells")
+                } else {
+                    Label(lang.s("tables.asCards"), systemImage: "rectangle.grid.1x2")
+                }
+            }
             Menu(lang.s("tables.sort")) {
                 ForEach(table?.fields ?? []) { f in
-                    Button {
-                        if sortField == f.id { sortDown.toggle() } else { sortField = f.id; sortDown = false }
-                    } label: {
+                    Button { sort(by: f.id) } label: {
                         if sortField == f.id {
                             Label(f.name, systemImage: sortDown ? "arrow.down" : "arrow.up")
                         } else {
@@ -198,19 +231,181 @@ struct TableView: View {
     }
 }
 
-/// A row: its naming field large, the others small beside their names; a rating as stars,
-/// a choice as a badge.
+/// The rows in columns: the naming field's column stays put at the leading side (the right in
+/// Arabic) while the others scroll sideways under it; a tap on a header sorts by that column,
+/// a tap on a row opens it, a long press offers its delete. Every row has one height, so the
+/// two halves stay in line. VoiceOver reads a row whole from its first cell.
+private struct TableGrid: View {
+    @EnvironmentObject var lang: LanguageManager
+    let table: SandyTable
+    let rows: [TableRow]
+    let sortField: String?
+    let sortDown: Bool
+    let hasMore: Bool
+    let sort: (String) -> Void
+    let open: (TableRow) -> Void
+    let remove: (TableRow) -> Void
+    let more: () async -> Void
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    private var first: TableField? { table.fields.first { $0.id == table.keyField } ?? table.fields.first }
+    private var rest: [TableField] { table.fields.filter { $0.id != first?.id } }
+
+    private func width(_ f: TableField) -> CGFloat {
+        let base: CGFloat
+        switch f.type {
+        case "number": base = 110
+        case "date": base = 120
+        case "choice": base = 120
+        case "rating": base = 100
+        default: base = f.id == first?.id ? 150 : 170
+        }
+        return base * scale
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            if let first {
+                LazyVStack(spacing: 0) {
+                    header(first)
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                        Button { open(row) } label: {
+                            TableCell(field: first, value: row.values[first.id],
+                                      title: TablesStore.title(row, in: table).text)
+                                .font(Theme.Typography.callout.weight(.semibold))
+                                .frame(width: width(first), height: rowHeight, alignment: .leading)
+                                .background(stripe(i))
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { delete(row) }
+                        .accessibilityLabel(spoken(row))
+                    }
+                    if hasMore {
+                        ProgressView().frame(height: rowHeight).task { await more() }
+                    }
+                }
+                .frame(width: width(first))
+                Rectangle().fill(Theme.Colors.hairline).frame(width: 1)
+            }
+            ScrollView(.horizontal) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) { ForEach(rest) { header($0) } }
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                        HStack(spacing: 0) {
+                            ForEach(rest) { f in
+                                TableCell(field: f, value: row.values[f.id], title: nil)
+                                    .font(Theme.Typography.callout)
+                                    .frame(width: width(f), height: rowHeight,
+                                           alignment: f.type == "number" ? .trailing : .leading)
+                            }
+                        }
+                        .background(stripe(i))
+                        .contentShape(Rectangle())
+                        .onTapGesture { open(row) }
+                        .contextMenu { delete(row) }
+                    }
+                    if hasMore { Color.clear.frame(height: rowHeight) }
+                }
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func header(_ f: TableField) -> some View {
+        Button { sort(f.id) } label: {
+            HStack(spacing: 4) {
+                Text(f.name).lineLimit(1)
+                if sortField == f.id {
+                    Image(systemName: sortDown ? "chevron.down" : "chevron.up").font(.caption2.weight(.bold))
+                }
+            }
+            .font(Theme.Typography.caption.weight(.semibold))
+            .foregroundColor(sortField == f.id ? Theme.Colors.accent : Theme.Colors.secondaryText)
+            .padding(.horizontal, Theme.Spacing.sm)
+            .frame(width: width(f), height: rowHeight, alignment: f.type == "number" ? .trailing : .leading)
+            .background(Theme.Colors.surface)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(f.name)
+        .accessibilityValue(sortField == f.id ? lang.s(sortDown ? "tables.sortedDown" : "tables.sortedUp") : "")
+        .accessibilityHint(lang.s("tables.sortHint"))
+    }
+
+    private func stripe(_ i: Int) -> Color {
+        i.isMultiple(of: 2) ? Color.clear : Theme.Colors.surface.opacity(0.45)
+    }
+
+    private func delete(_ row: TableRow) -> some View {
+        Button(role: .destructive) { remove(row) } label: {
+            Label(lang.s("common.delete"), systemImage: "trash")
+        }
+    }
+
+    /// The whole row for VoiceOver: its title, then each other filled field with its name.
+    private func spoken(_ row: TableRow) -> String {
+        let title = TablesStore.title(row, in: table)
+        let others = table.fields.compactMap { f -> String? in
+            guard f.id != title.field, let v = row.values[f.id] else { return nil }
+            let s = TablesStore.shown(v, field: f)
+            return s.isEmpty ? nil : "\(f.name) \(s)"
+        }
+        return ([title.text] + others).joined(separator: lang.s("common.listSeparator"))
+    }
+}
+
+/// One cell by its field's type: a number with its unit in even digits, a date in the app's
+/// language, a choice as a badge, a rating as stars, a yes as a check, text on one line.
+/// `title` stands in for the naming field's own value (the fallback when it is empty).
+private struct TableCell: View {
+    let field: TableField
+    let value: JSONValue?
+    let title: String?
+
+    var body: some View {
+        Group {
+            if let title {
+                Text(title).foregroundColor(Theme.Colors.primaryText)
+            } else if let value, value != .null {
+                switch (field.type, value) {
+                case (_, .bool(let yes)):
+                    Image(systemName: yes ? "checkmark" : "minus")
+                        .foregroundColor(yes ? Theme.Colors.success : Theme.Colors.tertiaryText)
+                case ("choice", _):
+                    Text(TablesStore.plain(value))
+                        .font(Theme.Typography.caption)
+                        .padding(.horizontal, Theme.Spacing.sm).padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.Colors.surface))
+                case ("rating", _):
+                    Text(TablesStore.shown(value, field: field)).foregroundColor(Theme.Colors.accent)
+                case ("number", _):
+                    Text(TablesStore.shown(value, field: field)).monospacedDigit()
+                        .foregroundColor(Theme.Colors.primaryText)
+                default:
+                    Text(TablesStore.shown(value, field: field)).foregroundColor(Theme.Colors.primaryText)
+                }
+            }
+        }
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .padding(.horizontal, Theme.Spacing.sm)
+    }
+}
+
+/// A row as a card: its title large (the naming field, or the next filled one), the others
+/// small beside their names; a rating as stars, a choice as a badge.
 private struct TableRowLine: View {
     let table: SandyTable
     let row: TableRow
 
     var body: some View {
+        let title = TablesStore.title(row, in: table)
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(row.text.isEmpty ? "—" : row.text)
+            Text(title.text)
                 .font(Theme.Typography.body.weight(.semibold))
                 .foregroundColor(Theme.Colors.primaryText)
             HStack(spacing: Theme.Spacing.sm) {
-                ForEach(table.fields.filter { $0.id != table.keyField }) { f in
+                ForEach(table.fields.filter { $0.id != table.keyField && $0.id != title.field }) { f in
                     if let value = row.values[f.id], value != .null {
                         cell(f, value)
                     }
@@ -225,7 +420,7 @@ private struct TableRowLine: View {
     private func cell(_ f: TableField, _ value: JSONValue) -> some View {
         switch f.type {
         case "rating":
-            Text(String(repeating: "★", count: Int(value.number ?? 0)))
+            Text(TablesStore.shown(value, field: f))
                 .font(Theme.Typography.caption).foregroundColor(Theme.Colors.accent)
                 .accessibilityLabel("\(f.name) \(TablesStore.plain(value))")
         case "choice":
@@ -234,7 +429,7 @@ private struct TableRowLine: View {
                 .padding(.horizontal, Theme.Spacing.sm).padding(.vertical, 2)
                 .background(Capsule().fill(Theme.Colors.surface))
         default:
-            Text("\(f.name): \(TablesStore.plain(value))\(f.unit.map { " \($0)" } ?? "")")
+            Text("\(f.name): \(TablesStore.shown(value, field: f))")
                 .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
                 .lineLimit(1)
         }

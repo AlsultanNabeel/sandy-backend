@@ -15,14 +15,6 @@ struct TableRowSheet: View {
     @State private var stars: [String: Int] = [:]
     @State private var saving = false
 
-    private static let isoDay: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
     var body: some View {
         NavigationStack {
             Form {
@@ -81,7 +73,7 @@ struct TableRowSheet: View {
             guard let value = row.values[f.id], value != .null else { continue }
             switch f.type {
             case "date":
-                if case .string(let s) = value, let d = Self.isoDay.date(from: s) { days[f.id] = d }
+                if case .string(let s) = value, let d = TablesStore.isoDay.date(from: s) { days[f.id] = d }
             case "rating":
                 stars[f.id] = Int(value.number ?? 0)
             case "number":
@@ -98,7 +90,7 @@ struct TableRowSheet: View {
         for f in table.fields {
             switch f.type {
             case "date":
-                if let d = days[f.id] { out[f.id] = .string(Self.isoDay.string(from: d)) }
+                if let d = days[f.id] { out[f.id] = .string(TablesStore.isoDay.string(from: d)) }
             case "rating":
                 if let n = stars[f.id] { out[f.id] = .number(Double(n)) }
             case "number":

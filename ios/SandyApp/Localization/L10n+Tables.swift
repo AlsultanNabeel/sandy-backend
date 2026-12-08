@@ -39,6 +39,11 @@ enum L10nTables {
             "type.rating": .text("تقييم"),
             "loadFailed": .text("ما قدرت أجيب جداولك هلّق. جرّب كمان شوي."),
             "saveFailed": .text("ما انحفظ التغيير. جرّب كمان شوي."),
+            "asTable": .text("اعرضه جدول"),
+            "asCards": .text("اعرضه بطاقات"),
+            "sortedUp": .text("مرتّب من الأصغر"),
+            "sortedDown": .text("مرتّب من الأكبر"),
+            "sortHint": .text("اضغط لترتّب حسب هالعمود، ومرة تانية بالعكس."),
         ],
         en: [
             "new": .text("New table"),
@@ -74,6 +79,11 @@ enum L10nTables {
             "type.rating": .text("Rating"),
             "loadFailed": .text("I couldn't get your tables just now. Try again in a bit."),
             "saveFailed": .text("The change wasn't saved. Try again in a bit."),
+            "asTable": .text("Show as a table"),
+            "asCards": .text("Show as cards"),
+            "sortedUp": .text("sorted smallest first"),
+            "sortedDown": .text("sorted largest first"),
+            "sortHint": .text("Tap to sort by this column, again for the other way."),
         ]
     )
 }
