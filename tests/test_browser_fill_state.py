@@ -132,6 +132,25 @@ def test_a_fill_only_begun_is_said_begun_in_the_codes_words(on, monkeypatch, lan
     assert "عبيته" not in state["final_response"] and "Done" not in state["final_response"]
 
 
+@pytest.mark.parametrize("language, preface, words", [
+    ("ar", "ما قدرت أعبّي النموذج لأنه النظام مستنّي تأكيدك.", "عبّيت النموذج على httpbin.org، وبستنى موافقتك."),
+    ("en", "I couldn't fill the form because the system is waiting for your confirmation.",
+     "I filled the form on httpbin.org, and I'm waiting for your yes.")])
+def test_a_held_fill_is_said_filled_in_the_codes_words_before_its_question(on, monkeypatch, language, preface, words):
+    # 6 Dec: «ما قدرت أعبّي النموذج لأنه النظام مستنّي تأكيدك» before the question of a form it had filled.
+    def fill(args, ctx):
+        from app.brain import tools_browser
+        with lang.using(language):
+            return tools_browser._outcome(ctx, {"id": JOB, "site": "httpbin.org", "status": browser_job.HELD,
+                                                "summary": "Customer name: Nabeel"})
+    monkeypatch.setitem(tools.HANDLERS, "page_fill", fill)
+    state = _turn(ScriptedModel(tools_reply(call("page_fill", url="https://httpbin.org/forms/post", goal="x")),
+                                text_reply(preface)), "عبّيلي النموذج" if language == "ar" else "fill the form")
+    said = state["final_response"]
+    assert preface not in said and said.startswith(words), said
+    assert "Nabeel" in said.split("\n")[-1]
+
+
 @pytest.mark.parametrize("language, claim, real", [
     ("ar", "عبّيت النموذج وخلصت.", "لسا شغّالة"), ("en", "I filled the form, it's finished.", "still working")])
 def test_a_fill_said_done_while_its_tool_reads_it_running_is_replaced(on, language, claim, real):

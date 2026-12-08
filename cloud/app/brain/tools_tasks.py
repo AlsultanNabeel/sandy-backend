@@ -367,8 +367,8 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if found is None:
         reply = lang.say("task_started_blind", title=title, every=_every(every))
     else:
-        reply = lang.say("task_started", title=title, every=_every(every),
-                         state=task_diff.describe(found), how=_how(delivery))
+        reply = lang.say("task_started", title=title, every=_every(every), what=lang.say(f"task_tells_{changes}"),
+                         state=task_diff.describe(found, lines=True), how=_how(delivery))
     return {"ok": True, "id": tid, "reply": reply}
 
 

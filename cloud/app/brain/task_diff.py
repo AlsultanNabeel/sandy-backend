@@ -217,14 +217,30 @@ def page_items(diff: Dict[str, Any]) -> Optional[List[Dict[str, str]]]:
     return [{"op": op, "title": str(r["title"]), "url": str(r["url"])} for op, r in rows]
 
 
-def page_body(items: List[Dict[str, str]], site: str) -> str:
-    """The items in plain words, in his language: each kind of change, its titles, «and N more»."""
-    shown, lines = items[:MAX_TOLD], []
-    for op in PAGE_OPS:
-        group = [i for i in shown if i["op"] == op]
-        if group:
-            lines.append(lang.say(f"page_{op}", site=site))
-            lines += [f"«{i['title']}»" for i in group]
+# A title told at most this long, cut at a word: one item stays one short line.
+TITLE_MAX = 70
+
+
+def short(title: Any) -> str:
+    """A title on one line, cut at a word past `TITLE_MAX` with «…»."""
+    text = " ".join(str(title or "").split())
+    if len(text) <= TITLE_MAX:
+        return text
+    cut = text[:TITLE_MAX].rsplit(" ", 1)[0] or text[:TITLE_MAX]
+    return cut.rstrip(" ,.،:;-–") + "…"
+
+
+def page_body(items: List[Dict[str, str]], site: str, every: str, new_only: bool) -> str:
+    """The items in plain words, in his language: a short opening line (the site, how often it is
+    checked, new only or every change), then one «• title» a line (under its kind of change when
+    there are several), then «and N more»."""
+    shown = items[:MAX_TOLD]
+    ops = [op for op in PAGE_OPS if any(i["op"] == op for i in shown)]
+    lines = [lang.say("watch_head_new" if new_only else "watch_head_all", site=site, every=every)]
+    for op in ops:
+        if len(ops) > 1:
+            lines.append(lang.say(f"page_op_{op}"))
+        lines += [f"• {short(i['title'])}" for i in shown if i["op"] == op]
     if len(items) > MAX_TOLD:
         lines.append(lang.say("mail_more", n=lang.number(len(items) - MAX_TOLD)))
     return "\n".join(lines)
@@ -246,8 +262,12 @@ def _grouped(key: str, rows: List[Dict[str, Any]], *, by_list: bool = False) -> 
     return lines
 
 
-def _listed(names: List[str]) -> str:
-    """The first names, then «and more»."""
+def _listed(names: List[str], lines: bool = False) -> str:
+    """The first names, then «and more»; with ``lines``, one «• name» a line, then «and N more»."""
+    if lines:
+        listed = "".join(f"\n• {short(n)}" for n in names[:_SHOWN])
+        more = len(names) - _SHOWN
+        return listed + ("\n" + lang.say("mail_more", n=lang.number(more)) if more > 0 else "")
     listed = lang.say("sep").join(names[:_SHOWN])
     return lang.say("state_more", names=listed) if len(names) > _SHOWN else listed
 
@@ -256,13 +276,15 @@ def _listed(names: List[str]) -> str:
 _SHOWN = 5
 
 
-def describe(found: Any) -> str:
-    """How things are now, in a line of his language: what a task saw when it started."""
+def describe(found: Any, lines: bool = False) -> str:
+    """How things are now, in a line of his language: what a task saw when it started; with
+    ``lines`` its names one a line (`_listed`)."""
     rows = [r for v in _rows(found).values() for r in v]
     if rows:
         ticked = all("done" in r for r in rows)
         open_rows = [r for r in rows if not r.get("done")] if ticked else rows
-        listed = _listed([f"«{_name(r)}»" for r in open_rows if _name(r)])
+        names = [_name(r) for r in open_rows if _name(r)]
+        listed = _listed(names if lines else [f"«{n}»" for n in names], lines)
         done = lang.number(len(rows) - len(open_rows))
         if ticked and not open_rows:
             return lang.say("state_all_done", done=done)

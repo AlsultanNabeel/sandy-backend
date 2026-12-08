@@ -3,7 +3,8 @@
 His values are read from his own words by code, never from the model's (`his_values`: his
 messages of the conversation, and his name from his profile, which she never asks him for):
 what follows a field's name («الاسم: نبيل», «phone 0599…»), an e-mail address, a phone
-number, and each word of his that is not a command («حطي»، «fill», «the form»).
+number, a date (`_days`: «PickUp Date 2026-12-20», 7 Dec 2026, was refused as not his and
+always asked), and each word of his that is not a command («حطي»، «fill», «the form»).
 
 Before any value is typed (`vet_type`), any box ticked or option picked (`vet_choose`), it is
 checked against them: as he said it (a phone by its digits), never one that only looks like
@@ -18,16 +19,19 @@ empty (`summary`).
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, List, Optional
+from datetime import date
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from app.brain import lang
 
 NOT_HIS, A_CHOICE, WRONG_FIELD = "not_his", "a_choice", "wrong_field"
-NAME, EMAIL, PHONE, TEXT = "name", "email", "phone", "text"
+NAME, EMAIL, PHONE, DATE, TEXT = "name", "email", "phone", "date", "text"
 
 _URL = re.compile(r"https?://\S+|www\.\S+", re.I)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _PHONE = re.compile(r"\+?\d[\d\s\-()]{5,}\d")
+# A day as he writes it: year first (2026-12-20), or the day and month before the year (20/12/2026).
+_DATE = re.compile(r"(?<!\d)(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})|(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}))(?!\d)")
 _CLAUSES = re.compile(r"[،,;\n؛]+")
 _PAIR = re.compile(r"^\s*([^:：=]{1,30}?)\s*[:：=]\s*(.+?)\s*$")
 _KEY = re.compile(
@@ -42,6 +46,7 @@ fill in out it the a an form page this that with my me please for on of to and o
 """.split())
 _FIELD_KINDS = ((EMAIL, re.compile(r"e-?mail|بريد|إيميل|ايميل", re.I)),
                 (PHONE, re.compile(r"phone|\btel\b|mobile|هاتف|جوال|موبايل|رقم", re.I)),
+                (DATE, re.compile(r"\bdate\b|تاريخ", re.I)),
                 (NAME, re.compile(r"name|اسم", re.I)))
 _TASHKEEL = re.compile(r"[ً-ْـ]")
 
@@ -71,9 +76,36 @@ def _skeleton(text: str) -> str:
     return re.sub(r"(.)\1+", r"\1", s)
 
 
+def _days(text: str, whole: bool = False) -> Set[str]:
+    """The days ``text`` names (all of it with ``whole``), as YYYY-MM-DD: both readings of a day
+    and month that could be either (05/06/2026), none that is no day."""
+    found = [_DATE.fullmatch(text.strip())] if whole else list(_DATE.finditer(text))
+    out: Set[str] = set()
+    for m in filter(None, found):
+        if m.group(1):
+            readings = [(m.group(1), m.group(2), m.group(3))]
+        else:
+            readings = [(m.group(6), m.group(5), m.group(4)), (m.group(6), m.group(4), m.group(5))]
+        for y, mo, d in readings:
+            try:
+                out.add(date(int(y), int(mo), int(d)).isoformat())
+            except ValueError:
+                continue
+    return out
+
+
+def day_of(text: str) -> Optional[str]:
+    """The one day ``text`` names, as a date field takes it (YYYY-MM-DD); None when it is not one
+    day for sure."""
+    days = _days(text, whole=True)
+    return days.pop() if len(days) == 1 else None
+
+
 def _kind_of_value(text: str, key: str = "") -> str:
     if _EMAIL.fullmatch(text.strip()):
         return EMAIL
+    if _days(text, whole=True):
+        return DATE
     if _PHONE.fullmatch(text.strip()) and sum(c.isdigit() for c in text) >= 7:
         return PHONE
     for kind, words in _FIELD_KINDS:
@@ -83,7 +115,8 @@ def _kind_of_value(text: str, key: str = "") -> str:
 
 
 def _value(text: str, kind: str) -> Dict[str, str]:
-    norm = re.sub(r"\D", "", text) if kind == PHONE else _norm(text)
+    norm = re.sub(r"\D", "", text) if kind == PHONE else "|".join(sorted(_days(text))) if kind == DATE \
+        else _norm(text)
     return {"text": text.strip(), "kind": kind, "norm": norm}
 
 
@@ -102,7 +135,10 @@ def his_values(said: Iterable[str], preferred_name: str = "") -> List[Dict[str, 
         words = _URL.sub(" ", str(message or ""))
         for m in _EMAIL.finditer(words):
             add(m.group(0), EMAIL)
-        for m in _PHONE.finditer(_EMAIL.sub(" ", words)):
+        for m in _DATE.finditer(words):
+            if _days(m.group(0)):
+                add(m.group(0), DATE)
+        for m in _PHONE.finditer(_DATE.sub(" ", _EMAIL.sub(" ", words))):
             if sum(c.isdigit() for c in m.group(0)) >= 7:
                 add(m.group(0), PHONE)
         for clause in _CLAUSES.split(words):
@@ -128,6 +164,8 @@ def _field_kind(field: Dict[str, Any]) -> str:
         return EMAIL
     if kind == "tel":
         return PHONE
+    if kind == "date":
+        return DATE
     words = " ".join(str(field.get(k) or "") for k in ("label", "name", "id", "autocomplete"))
     for found, pattern in _FIELD_KINDS:
         if pattern.search(words):
@@ -147,17 +185,19 @@ def vet_type(values: List[Dict[str, str]], text: str, field: Dict[str, Any]) -> 
     """Why ``text`` may not be typed into ``field`` (None when it may)."""
     if not _norm(text):
         return None                       # clearing a field writes nothing of anyone's
-    digits = re.sub(r"\D", "", text)
-    matches = [v for v in values if v["norm"] == (digits if v["kind"] == PHONE else _norm(text))]
+    digits, days = re.sub(r"\D", "", text), _days(text, whole=True)
+    matches = [v for v in values if (v["norm"] == digits if v["kind"] == PHONE else
+                                     bool(days & set(v["norm"].split("|"))) if v["kind"] == DATE else
+                                     v["norm"] == _norm(text))]
     if not matches:
         return NOT_HIS
     kind = _field_kind(field)
     if kind in (TEXT, NAME) and any(_same(text, c) for c in field.get("choices") or []):
         return A_CHOICE
     kinds = {v["kind"] for v in matches}
-    if kind in (EMAIL, PHONE) and kind not in kinds:
+    if kind in (EMAIL, PHONE, DATE) and kind not in kinds:
         return WRONG_FIELD
-    if kind in (TEXT, NAME) and kinds <= {EMAIL, PHONE}:
+    if kind in (TEXT, NAME) and kinds <= {EMAIL, PHONE, DATE}:
         return WRONG_FIELD
     return None
 
