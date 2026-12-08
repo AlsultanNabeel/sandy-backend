@@ -1513,7 +1513,7 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   line the first time, `users_store.mark_listen_consent`), and at that reply's `turn_complete` the
   call is listening (`voice_ws/listen.Listening`, phases arming → listening → asking_more → asked)
   and the device gets `{"type":"mode","mode":"listen"}`. It ends on an exit sentence written down
-  alone (`listen.is_exit`: «خلصت», «خلصنا يا ساندي», «I'm done», «Sandy, we're done»; «خلصت الشغل
+  alone (`listen.is_exit`: «خلصت», «خلصنا يا ساندي», «I'm done», «Sandy, we're done»; said twice or with «خلاص», «خلصت خلصت», «خلاص خلصت», but never «خلاص» alone; «خلصت الشغل
   امبارح» is not one), on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
   `listen_stop`, or at `SANDY_LISTEN_MAX_MIN` (120; she asks whether to go on, `voice_listen_more`).
   Then the last batches are waited for (`DRAIN_S` 20), the session is ended in the store, the
