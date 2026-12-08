@@ -185,8 +185,10 @@ def _one_line(text: str) -> str:
 def _subject(rows: List[Dict[str, Any]]) -> str:
     """What is new, from the newest result's first line, and how many more came with it."""
     newest = _unmarked(str(rows[-1].get("body") or rows[-1].get("title") or "")).strip().splitlines() or [""]
+    items = rows[-1].get("items") or []
     # A watched page's: its kind of change and its first item («جديد على …: «…»»).
-    line = _one_line(" ".join(newest[:2]) if rows[-1].get("items") else newest[0])[:90]
+    line = (f'{lang.say("page_" + items[0]["op"], site=str(rows[-1].get("site") or ""))} '
+            f'«{task_diff.short(items[0].get("title"))}»' if items else _one_line(newest[0]))[:90]
     if len(rows) == 1:
         return lang.say("mail_result_subject", line=line)
     return lang.say("mail_results_subject", line=line, n=len(rows) - 1)
@@ -273,17 +275,29 @@ def _web(url: str) -> bool:
     return str(url or "").lower().startswith(("https://", "http://"))
 
 
+def _head(row: Dict[str, Any]) -> str:
+    """A watched page's opening line: the first of its body (`task_diff.page_body`)."""
+    return (_unmarked(str(row.get("body") or "")).strip().splitlines() or [""])[0]
+
+
+def _groups(items: List[Dict[str, Any]]) -> List[tuple]:
+    """The items shown by their kind of change, (the kind's line or "" when there is one kind, items)."""
+    shown = items[:MAX_ITEMS]
+    ops = [op for op in task_diff.PAGE_OPS if any(i.get("op") == op for i in shown)]
+    return [(lang.say(f"page_op_{op}") if len(ops) > 1 else "", [i for i in shown if i.get("op") == op])
+            for op in ops]
+
+
 def _items_plain(row: Dict[str, Any]) -> List[str]:
-    """The items in the plain copy: each title, its address on the line after it."""
-    items, site, lines = row.get("items") or [], str(row.get("site") or ""), []
-    for op in task_diff.PAGE_OPS:
-        group = [i for i in items[:MAX_ITEMS] if i.get("op") == op]
-        if group:
-            lines.append(lang.say(f"page_{op}", site=site))
-            for i in group:
-                lines.append(f"• «{_one_line(i.get('title'))}»")
-                if _web(i.get("url")):
-                    lines.append(f"  {i['url']}")
+    """The items in the plain copy: its opening line, then one «• title» a line, its address on
+    the line after it."""
+    items, lines = row.get("items") or [], [_head(row)]
+    for kind, group in _groups(items):
+        lines += [kind] if kind else []
+        for i in group:
+            lines.append(f"• {task_diff.short(i.get('title'))}")
+            if _web(i.get("url")):
+                lines.append(f"  {i['url']}")
     if len(items) > MAX_ITEMS:
         lines.append(lang.say("mail_more", n=lang.number(len(items) - MAX_ITEMS)))
     return lines + [str(n) for n in row.get("notes") or []]
@@ -342,7 +356,7 @@ def _buttons(row: Dict[str, Any]) -> str:
 
 def _item_html(item: Dict[str, Any]) -> str:
     """One item: a link by its title, in its own direction; only a web address is a link."""
-    title = f'<bdi>{html.escape(_one_line(item.get("title")))}</bdi>'
+    title = f'<bdi>{html.escape(task_diff.short(item.get("title")))}</bdi>'
     if not _web(item.get("url")):
         return f'<span dir="auto">{title}</span>'
     return f'<a href="{html.escape(item["url"], quote=True)}" dir="auto">{title}</a>'
@@ -352,14 +366,13 @@ def _items_html(row: Dict[str, Any]) -> str:
     """A watched page's items, built here from (title, url), every word escaped."""
     side = "rtl" if lang.current() == lang.AR else "ltr"
     start = "right" if side == "rtl" else "left"
-    items, site, parts = row.get("items") or [], str(row.get("site") or ""), []
-    for op in task_diff.PAGE_OPS:
-        group = [i for i in items[:MAX_ITEMS] if i.get("op") == op]
-        if group:
-            parts.append(f'<div dir="{side}" style="font-weight:600">'
-                         f'{html.escape(lang.say(f"page_{op}", site=site))}</div>')
-            parts.append(f'<ul dir="{side}" style="margin:4px 0 8px;padding-{start}:20px">'
-                         + "".join(f'<li style="margin:3px 0">{_item_html(i)}</li>' for i in group) + "</ul>")
+    items = row.get("items") or []
+    parts = [f'<div dir="{side}" style="font-weight:600">{html.escape(_head(row))}</div>']
+    for kind, group in _groups(items):
+        if kind:
+            parts.append(f'<div dir="{side}">{html.escape(kind)}</div>')
+        parts.append(f'<ul dir="{side}" style="margin:4px 0 8px;padding-{start}:20px">'
+                     + "".join(f'<li style="margin:3px 0">{_item_html(i)}</li>' for i in group) + "</ul>")
     if len(items) > MAX_ITEMS:
         more = html.escape(lang.say("mail_more", n=lang.number(len(items) - MAX_ITEMS)))
         links = _links(row)

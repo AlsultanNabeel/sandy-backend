@@ -56,11 +56,16 @@ def _text(el) -> str:
 
 
 def _label(soup, el) -> str:
-    """What the page calls a field: its label, its words for the reader, its hint, its name."""
+    """What the page calls a field: its label, its words for the reader, its hint, its name. Its
+    label is the one for its id nearest to it: a page may give two fields one id (7 Dec 2026, a
+    date field was called «Contact number» by the label of the field before it)."""
     if el.get("id"):
-        found = soup.find("label", attrs={"for": el["id"]})
-        if found is not None and _text(found):
-            return _text(found)
+        for scope in el.parents:
+            found = scope.find_all("label", attrs={"for": el["id"]})
+            if len(found) == 1 and _text(found[0]):
+                return _text(found[0])
+            if found:
+                break                      # two as near: neither is surely its own
     wrap = el.find_parent("label")
     if wrap is not None:
         words = " ".join(s.strip() for s in wrap.find_all(string=True, recursive=True)
@@ -222,7 +227,9 @@ def checked(fields: List[Dict[str, Any]], rows: List[Dict[str, str]],
         if why:
             refused.append({"field": label, "why": why})
             continue
-        ops[field["key"]] = {"key": field["key"], "kind": field["kind"], "text": value}
+        # A date field takes its day as YYYY-MM-DD whatever way he wrote it.
+        ops[field["key"]] = {"key": field["key"], "kind": field["kind"],
+                             "text": fill_values.day_of(value) or value if field["kind"] == "date" else value}
     missing = [f["label"] or f["key"] for f in fields if f.get("required") and f["key"] not in ops]
     return {"ops": list(ops.values()), "refused": refused, "missing": missing}
 

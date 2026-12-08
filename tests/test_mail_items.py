@@ -32,9 +32,10 @@ def links(monkeypatch):
 
 def _rows(language, items, body=None):
     with lang.using(language):
-        made = body if body is not None else task_diff.page_body(items, "news.example")
+        made = body if body is not None else task_diff.page_body(items, "news.example", lang.say(
+            "every_span", span="hour" if language == "en" else "ساعة"), True)
     return [{"task_id": "t1", "title": "News", "body": made, "state": "", "at": AT, "lang": language,
-             "items": items, "notes": []}]
+             "items": items, "notes": [], "site": "news.example"}]
 
 
 def _compose(language, rows):
@@ -122,7 +123,8 @@ def test_a_watched_listing_is_told_by_the_code_with_its_items(brain_db, monkeypa
     [row] = kept
     assert row["items"] == [{"op": "added", "title": "Fourth story here", "url": "https://feed.example/p/6"}]
     assert "evil.example" not in json.dumps(row, default=str) and "](" not in row["body"]
-    assert "«Fourth story here»" in row["body"] and "Source: feed.example" in row["body"]
+    assert "\n• Fourth story here\n" in row["body"] and "Source: feed.example" in row["body"]
+    assert row["body"].startswith("Changed on feed.example (I check it every hour):\n")
 
 
 @pytest.mark.parametrize("language, words", [("ar", "جديد على news.example: «Running Rust on a microcontroller»"),
@@ -130,3 +132,82 @@ def test_a_watched_listing_is_told_by_the_code_with_its_items(brain_db, monkeypa
 def test_the_subject_names_the_first_item(brain_db, links, language, words):  # noqa: F811
     subject, _, _ = _compose(language, _rows(language, EN_TITLES))
     assert words in subject
+
+
+# ── Never one run-on blob (owner, 13 Nov): a short opening line (what she watches, how often,
+# new only), one «• title» a line, then the closing line; short titles; chat, email, progress ──
+
+LONG = ("An extremely long headline that keeps going and going about microcontrollers, "
+        "quiet software and everything else under the sun")
+
+
+@pytest.mark.parametrize("language, head, new_only", [
+    ("ar", "جديد على news.example (بتابعه كل ساعة، الجديد بس):", True),
+    ("en", "New on news.example (I check it every hour, new only):", True),
+    ("ar", "تغيّر على news.example (بتابعه كل ساعة):", False),
+    ("en", "Changed on news.example (I check it every hour):", False)])
+def test_a_watched_listing_opens_with_one_line_then_one_title_a_line(language, head, new_only):
+    items = [*EN_TITLES, {"op": "added", "title": LONG, "url": "https://x.example/long"}]
+    with lang.using(language):
+        every = lang.say("every_span", span="ساعة" if language == "ar" else "hour")
+        lines = task_diff.page_body(items, "news.example", every, new_only).splitlines()
+    assert lines[0] == head
+    assert lines[1:3] == ["• Running Rust on a microcontroller", "• The case for quiet software"]
+    assert lines[3].startswith("• An extremely long") and lines[3].endswith("…")
+    assert len(lines[3]) <= task_diff.TITLE_MAX + 3
+
+
+@pytest.mark.parametrize("language, kinds", [("ar", ["انضاف:", "انشال:"]), ("en", ["Added:", "Gone:"])])
+def test_several_kinds_of_change_each_get_a_short_line(language, kinds):
+    items = [EN_TITLES[0], {**EN_TITLES[1], "op": "removed"}]
+    with lang.using(language):
+        lines = task_diff.page_body(items, "news.example", "x", False).splitlines()
+    assert lines[1:] == [kinds[0], "• Running Rust on a microcontroller", kinds[1], "• The case for quiet software"]
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_the_email_keeps_the_opening_line_and_one_title_a_line(brain_db, links, language):  # noqa: F811
+    _, plain, page = _compose(language, _rows(language, EN_TITLES))
+    rows = [ln.lstrip("‏⁨⁩") for ln in plain.splitlines()]
+    head = "جديد على news.example" if language == "ar" else "New on news.example"
+    at = next(n for n, ln in enumerate(rows) if ln.startswith(head))
+    assert rows[at + 1] == "• Running Rust on a microcontroller"
+    assert head in page.split("<ul")[0]
+
+
+def test_the_chat_gets_a_result_with_its_lines_kept():
+    from app.brain import context
+    body = "New on news.example (I check it every hour, new only):\n• One\n• Two\n\n📎 Source: news.example"
+    block = context.results_block([{"title": "News", "body": body}])
+    assert "- «News»:\n  New on news.example" in block and "\n  • One\n  • Two\n  📎 Source" in block
+    assert "never one run-on line" in block
+
+
+@pytest.mark.parametrize("language, opening, close", [
+    ("ar", "بلّشت أراقب «التسوق» كل ساعة، وببلّغك بأي تغيير.", "بس يتغيّر إشي ببلّغك"),
+    ("en", "I've started watching «التسوق» every hour, telling you of any change.", "Once something changes")])
+def test_a_task_that_starts_says_so_in_lines(brain_db, monkeypatch, language, opening, close):  # noqa: F811
+    from app.blocks import items as rows
+    from app.brain import tools
+    from app.brain.ctx import TurnCtx
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
+    with active_user_profile_context(A), lang.using(language):
+        for fruit in ["موز", "تفاح", "ليمون", "خوخ", "عنب", "تين", "كرز"]:
+            rows.add("shopping", fruit)
+        ctx = TurnCtx(user_id="userA")
+        ctx.confirmed = True
+        out = tools.execute("task_create", {"title": "التسوق", "instructions": "تابعي قائمة التسوق",
+                                            "every_minutes": 60, "check_tool": "recall",
+                                            "check_args": {"list": "shopping"}}, ctx)
+    lines = out["reply"].splitlines()
+    assert lines[0] == opening and lines[-1].startswith(close), out["reply"]
+    bullets = [ln for ln in lines if ln.startswith("• ")]
+    assert len(bullets) == 5 and "• موز" in bullets
+    assert lines[-2] == ("و٢ كمان" if language == "ar" else "and 2 more")
+
+
+def test_a_fills_progress_names_its_field_short():
+    from app.features import browser_job
+    with lang.using("en"):
+        line = browser_job._where({"progress": {"field": LONG}})
+    assert "…" in line and len(line) < task_diff.TITLE_MAX + 20

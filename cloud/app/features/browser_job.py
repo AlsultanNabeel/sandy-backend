@@ -83,12 +83,25 @@ TRUST_AFTER = ("slow", "step_slow", "steps", "unfinished", "needs")
 EXCLUDED = ("evaluate", "navigate", "search", "read_file", "replace_file", "write_file", "save_as_pdf",
             "upload_file", "close")
 _SEALED = ("summary", "why", "live", "values", "asked", "said")
+# What the page calls a field, as `form_map._label` reads it: the label for its id nearest to it
+# first (a page may give two fields one id, and the browser's `labels` then gives the second none
+# and the first both: 7 Dec 2026, «pickupdate» asked by its raw name), then its own labels, its
+# words for the reader, its name.
+_NAME_JS = """(e) => {
+    let near = "";
+    for (let p = e.id ? e.parentElement : null; p; p = p.parentElement) {
+      const found = p.querySelectorAll(`label[for="${CSS.escape(e.id)}"]`);
+      if (found.length === 1) { near = found[0].innerText; break; }
+      if (found.length) break;
+    }
+    return (near || (e.labels && e.labels[0] ? e.labels[0].innerText : "") || e.getAttribute("aria-label")
+      || e.name || e.id || e.placeholder || e.innerText || "").trim().replace(/[:：]$/, "").trim();
+  }"""
 # Every field of the page as it is filled, read back from it: its name, its value (the options
 # ticked of a group, the one picked of a list) and whether it is required; never a password or a
 # hidden field.
 _FILLED_JS = """(() => {
-  const name = (el) => ((el.labels && el.labels[0] ? el.labels[0].innerText : "") || el.getAttribute("aria-label")
-    || el.name || el.id || el.placeholder || "").trim().replace(/[:：]$/, "").trim();
+  const name = %(name)s;
   const out = [], groups = {};
   for (const el of document.querySelectorAll("input, select, textarea")) {
     const type = (el.type || "").toLowerCase();
@@ -107,7 +120,7 @@ _FILLED_JS = """(() => {
   }
   for (const g of Object.values(groups)) out[g.at] = {field: g.field, value: g.value.join(", "), required: g.required};
   return out.filter(Boolean);
-})()"""
+})()""" % {"name": _NAME_JS}
 # The field an action is on (a label's own control), and every choice the page offers: what
 # `fill_values` checks a value against.
 _FIELD_JS = """function () {
@@ -116,13 +129,12 @@ _FIELD_JS = """function () {
     const label = el.closest("label");
     if (label && label.control) el = label.control;
   }
-  const name = (e) => ((e.labels && e.labels[0] ? e.labels[0].innerText : "") || e.getAttribute("aria-label")
-    || e.name || e.id || e.placeholder || e.innerText || "").trim().replace(/[:：]$/, "").trim();
+  const name = %(name)s;
   const choices = [...document.querySelectorAll("input[type=radio], input[type=checkbox]")].map(name)
     .concat([...document.querySelectorAll("option")].map((o) => o.text.trim()));
   return {tag: el.tagName.toLowerCase(), type: (el.type || "").toLowerCase(), label: name(el), name: el.name || "",
           id: el.id || "", autocomplete: el.autocomplete || "", checked: !!el.checked, choices};
-}"""
+}""" % {"name": _NAME_JS}
 # Whether a click on this element sends: a form's submit, a button in a form, or one that names a send.
 _SENDS_JS = r"""function () {
   const el = this.nodeType === 1 ? this : this.parentElement;
@@ -258,7 +270,26 @@ def _on_pool(job_id: str, user_id: str) -> None:
             _run(job_id, user_id)
         finally:
             _SLOTS.release()
-    _POOL.submit(contextvars.copy_context().run, run)
+    try:
+        _POOL.submit(contextvars.copy_context().run, run)
+    except RuntimeError:
+        # The process is ending: its pools take no more work («cannot schedule new futures after
+        # interpreter shutdown»). The fill never begins: its slot given back, its session closed
+        # now, never left to the sweep, and it ends as a restart, told as one.
+        _SLOTS.release()
+        _save(job_id, status=FAILED, reason="restart")
+        _release(get(job_id) or {"_id": job_id}, timeout=CLOSE_S)
+        logger.warning("[browser] a fill begun while the process ends never ran")
+
+
+async def _off_loop(work, *args):
+    """``work(*args)`` on a worker thread; None once the process is ending and its pools take no
+    more work. ``work`` catches its own errors, so a RuntimeError here is the pool's."""
+    try:
+        return await asyncio.to_thread(work, *args)
+    except RuntimeError:
+        logger.warning("[browser] %s was not run: the process is ending", getattr(work, "__name__", "work"))
+        return None
 
 
 def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
@@ -828,9 +859,9 @@ async def _progressing(job_id: str) -> None:
 
 
 def _where(row: Dict[str, Any]) -> str:
-    """Where a running fill is, in words: the field it is on, when known."""
-    from app.brain import lang
-    field = str((row.get("progress") or {}).get("field") or "")
+    """Where a running fill is, in words: the field it is on, when known, its label kept short."""
+    from app.brain import lang, task_diff
+    field = task_diff.short((row.get("progress") or {}).get("field"))
     return lang.say("fill_where_field", field=field) if field else ""
 
 
@@ -1076,7 +1107,7 @@ async def _answered_page(gate, html: str, url: str, user_id: str) -> Dict[str, A
         return {"status": FAILED, "reason": "no_answer"}
     if gate.sent_status >= 400:
         return {"status": FAILED, "reason": "site_refused", "http": gate.sent_status}
-    judged = await asyncio.to_thread(_judged, web_page.extract(html, url)["text"], user_id)
+    judged = await _off_loop(_judged, web_page.extract(html, url)["text"], user_id)
     if judged and not judged["accepted"]:
         return {"status": FAILED, "reason": "site_refused", "why": judged["reason"]}
     return {"status": DONE}
@@ -1225,7 +1256,7 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
     words = json.loads(row.get("said") or "[]")
     fields, pending = form["fields"], form["fields"]
     for _ in range(FAST_ROUNDS):
-        rows = await asyncio.to_thread(_mapped, pending, str(row.get("goal") or ""), words, user_id)
+        rows = await _off_loop(_mapped, pending, str(row.get("goal") or ""), words, user_id)
         if rows is None:
             _note("browser_fast_skip", {"site": site, "why": "model"})
             return None
