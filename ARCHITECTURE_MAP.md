@@ -301,7 +301,7 @@ to the model saying what to pass, or to ask the user when (`_ASK_TIME`).
 in the chat's `openai_tools` and the call's `declarations` alike through `tools._switched`; the steps'
 fields are typed, so Gemini keeps them). A skill is instructions only (§8, `skill_store`): it adds
 no tool, widens no list and lifts no question. `skill_list`; `skill_write` (always shows what she
-understood, name, description and the tools in people's words, `tool_said_<name>`, and waits for a
+understood, name, description and the tools in people's words, `tool_said_<name>` (every tool has one in both languages, `tests/test_tools_said.py`; one she does not know is «a tool I don't have», never its raw name), and waits for a
 yes; that one yes saves it and, unless he said «احفظيها مسودة» (`activate=false`), turns it on;
 a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version
 after a yes, a draft turned on after a yes, pause and resume at once); `skill_rollback` (a new
