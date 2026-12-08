@@ -59,6 +59,10 @@ _EXITS = (
     "done listening", "you can stop listening", "stop listening", "وقفي الاستماع",
 )
 _NAMES = ("ساندي", "يا ساندي", "sandy", "hey sandy")
+# Said again or with «خلاص» («خلصت خلصت», «خلاص خلصت يا ساندي»): a sentence of these words only,
+# one of them a done word, ends it too. «خلاص» alone does not («خلاص ماشي» is talk).
+_DONE_WORDS = ("خلصت", "خلصنا", "خلص")
+_FILLER_WORDS = ("خلاص", "ساندي", "يا", "done", "im", "i", "am", "were", "we", "are", "sandy", "hey")
 
 
 def _norm(text: str) -> str:
@@ -67,6 +71,8 @@ def _norm(text: str) -> str:
 
 
 _EXIT_SET = frozenset(_norm(p) for p in _EXITS)
+_DONE_SET = frozenset(_norm(w) for w in _DONE_WORDS)
+_ALL_WORDS = _DONE_SET | frozenset(_norm(w) for w in _FILLER_WORDS)
 
 
 def is_exit(text: str) -> bool:
@@ -78,7 +84,10 @@ def is_exit(text: str) -> bool:
     for name in sorted((_norm(n) for n in _NAMES), key=len, reverse=True):
         if t.startswith(name + " ") and t[len(name) + 1:] in _EXIT_SET:
             return True
-    return False
+    words = t.split()
+    if words and all(w in _ALL_WORDS for w in words) and any(w in _DONE_SET for w in words):
+        return True
+    return any(t == " ".join([p] * k) for p in _EXIT_SET for k in (2, 3))
 
 
 class Listening:
