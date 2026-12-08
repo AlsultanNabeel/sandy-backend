@@ -196,6 +196,8 @@ def create_app(*, mongo_db=None):
     register_tasks_api(app)
     from app.api.tables_api import register_tables_api
     register_tables_api(app)
+    from app.api.boards_api import register_boards_api
+    register_boards_api(app)
     from app.api.browser_api import register_browser_api
     register_browser_api(app)
     from app.api.skills_api import register_skills_api
@@ -275,6 +277,9 @@ def create_app(*, mongo_db=None):
         if state.get("files"):
             # A file she made (a table's CSV): the app's chip under the reply, kept with it.
             result["files"] = state["files"]
+        if state.get("boards"):
+            # A page she made or changed: the app's «open the page» under the reply.
+            result["boards"] = state["boards"]
         img_bytes = made.get("image_bytes")
         if img_bytes:
             # Kept as an attachment: the chat shows it, and its history brings it back.

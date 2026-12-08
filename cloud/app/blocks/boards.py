@@ -112,7 +112,9 @@ class BoardError(TableError):
 
     def message(self) -> str:
         from app.brain import lang
-        slots = dict(self.slots)
+        # Its numbers in the digits of the language it is said in.
+        slots = {k: lang.number(v) if isinstance(v, int) and not isinstance(v, bool) else v
+                 for k, v in self.slots.items()}
         if self.code == "bad_piece":    # the kinds it knows, in the language it is said in
             slots["types"] = lang.say("sep").join(piece_said(p) for p in PIECES)
         return lang.say(f"board_{self.code}", **slots)
