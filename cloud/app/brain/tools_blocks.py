@@ -174,9 +174,6 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if "rows" not in picked:
         return picked
     rows = picked["rows"]
-    held = _held(picked, "held_change", ctx)
-    if held:
-        return held
     amount = args.get("amount")
     before = [entries.get(r["id"]) for r in rows]
     for r in rows:
@@ -541,18 +538,9 @@ def _names(rows: List[Dict[str, Any]]) -> str:
     return "".join(names)
 
 
-# More rows than this in one change is a bulk one, and waits for a yes; one row, or a few
-# named ones, run at once.
+# More rows than this deleted in one turn is a big delete, and waits for a yes (as emptying a
+# list or a kind does); an edit of any number of rows runs at once and is undone by «تراجعي».
 BULK_ROWS = 5
-
-
-def _held(picked: Dict[str, Any], verb: str, ctx: TurnCtx) -> Optional[Dict[str, Any]]:
-    """The question when the change is a bulk one and waits for a yes; ``verb`` names its
-    phrase (`held_change`, `held_finish`), whose first word `confirm` reads a yes by."""
-    rows = picked["rows"]
-    if ctx.confirmed or len(rows) <= BULK_ROWS:
-        return None
-    return needs_confirmation(lang.say(verb, names=_names(rows)), [r["id"] for r in rows])
 
 
 def _same(before: List[Dict[str, Any]], fetch) -> bool:
@@ -588,13 +576,10 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                 "reply": lang.say("list_hid_done", n=n, list=shown_name(name))}
     # Open items only, unless the ask is to reopen a done one.
     pool = items.match_pool(name, done=None if args.get("done") is False else False)
-    picked = _held_rows(ctx, items.get) or _named(args, pool, items.get)
+    picked = _named(args, pool, items.get)
     if "rows" not in picked:
         return picked
     rows = picked["rows"]
-    held = _held(picked, "held_finish" if args.get("done") else "held_change", ctx)
-    if held:
-        return held
     due: Any = None if args.get("no_due") else items._UNSET
     if args.get("due") and not args.get("no_due"):
         due = W.parse_when(args["due"])
@@ -800,13 +785,10 @@ def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     def getter(i):
         return next((r for r in pool if r["id"] == i), None)
 
-    picked = _held_rows(ctx, getter) or _named(args, pool, getter)
+    picked = _named(args, pool, getter)
     if "rows" not in picked:
         return picked
     rows = picked["rows"]
-    held = _held(picked, "held_change", ctx)
-    if held:
-        return held
     rule: Optional[str] = None
     if args.get("stop_repeat"):
         rule = ""

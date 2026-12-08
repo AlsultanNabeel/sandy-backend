@@ -33,7 +33,7 @@ def _h(uid="userA"):
 
 def _skill(user=A, activate=False):
     with active_user_profile_context(user):
-        return S.add(NEWS, by_yes=True, activate=activate, lang="ar")
+        return S.add(NEWS, activate=activate, lang="ar")
 
 
 def test_the_list_shows_each_skill_its_version_and_the_steps_blocked_here(c):
@@ -48,7 +48,7 @@ def test_the_list_shows_each_skill_its_version_and_the_steps_blocked_here(c):
 def test_one_skill_whole_with_its_versions_and_an_old_one_read_only(c):
     sid = _skill()
     with active_user_profile_context(A):
-        S.edit(sid, {"description": "أهم تلات"}, by_yes=True)
+        S.edit(sid, {"description": "أهم تلات"})
     whole = c.get(f"/api/skills/{sid}", headers=_h()).get_json()
     assert whole["version"] == 2 and whole["description"] == "أهم تلات"
     assert [s["blocked"] for s in whole["steps"]] == [False, True]
@@ -73,7 +73,7 @@ def test_his_button_turns_a_draft_on_and_pause_and_resume(c):
 def test_going_back_is_a_new_version_and_a_gone_one_says_so(c):
     sid = _skill()
     with active_user_profile_context(A):
-        S.edit(sid, {"description": "أهم تلات"}, by_yes=True)
+        S.edit(sid, {"description": "أهم تلات"})
     out = c.post(f"/api/skills/{sid}/rollback", json={"version": 1}, headers=_h()).get_json()
     assert out["version"] == 3 and out["restored_from"] == 1
     first = c.post(f"/api/skills/{sid}/rollback", json={"version": 0}, headers=_h())
@@ -84,7 +84,7 @@ def test_going_back_is_a_new_version_and_a_gone_one_says_so(c):
 def test_going_back_to_the_current_version_or_past_it_is_refused(c, asked):
     sid = _skill()
     with active_user_profile_context(A):
-        S.edit(sid, {"description": "أهم تلات"}, by_yes=True)
+        S.edit(sid, {"description": "أهم تلات"})
     out = c.post(f"/api/skills/{sid}/rollback", json={"version": asked}, headers=_h())
     assert out.status_code == 400
     assert out.get_json()["message"] == lang.PHRASES["skill_is_current"]["ar"].format(v=lang.number(2))

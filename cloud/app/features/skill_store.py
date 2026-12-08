@@ -19,8 +19,9 @@ The long words (when to use, the steps' text, the pitfalls, the check) are seale
 memory key; the name and the short description are not: they go in the prompt and the list.
 A version's number comes from `$inc` on the skill's row, so two writers never share one, and
 its fixed `_id` keeps the same write twice one version. At most `MAX_VERSIONS` are kept: the
-oldest goes, never the current one. Saving and turning one on take `by_yes=True`, which only a
-tool replayed under his yes or the Skills screen's button passes. Turning on by itself after two
+oldest goes, never the current one. Every change of his (saved, new words, back to a version,
+turned on, paused, deleted) is kept for undo (`blocks.changes`, `_kept`): «تراجعي» or the app's
+undo puts the skill and its versions back as they were. Turning on by itself after two
 clean trials is his account's own permission (`sandy_users.skills_auto`), set from the Skills
 screen only (`set_auto` refuses while a tool runs). Erased with the account and with a reset.
 """
@@ -34,7 +35,7 @@ from typing import Any, Dict, List, Optional
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
-from app.blocks._base import new_id
+from app.blocks._base import new_id, noted
 from app.brain.matching import match_key
 from app.db import get_db
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
@@ -93,6 +94,16 @@ def _skills():
 
 def _versions():
     return scoped(get_db(), VERSIONS, bump=False)
+
+
+def _raw(coll, row_id: str) -> Optional[Dict[str, Any]]:
+    """A row as it is kept, for undo to put back."""
+    return coll.find_one({"_id": row_id}, {"user_id": 0}) if coll is not None else None
+
+
+def _kept(op: str, name: str, row_id: str, before: Optional[Dict[str, Any]], label: str) -> None:
+    """The write, kept so «تراجعي» and the app's undo take it back (`blocks.changes`)."""
+    noted(op, name, row_id, before=before, text=label)
 
 
 def _changed() -> None:
@@ -252,6 +263,7 @@ def _write_version(skill_id: str, words: Dict[str, Any], *, author: str, reason:
     skills, kept = _skills(), _versions()
     if skills is None or kept is None:
         raise SkillError("not_saved")
+    before = _raw(skills, skill_id)
     row = skills.find_one_and_update({"_id": skill_id}, {"$inc": {"current": 1}},
                                      return_document=ReturnDocument.AFTER)
     if row is None:
@@ -269,29 +281,27 @@ def _write_version(skill_id: str, words: Dict[str, Any], *, author: str, reason:
     skills.update_one({"_id": skill_id}, {"$set": {
         "description": words["description"], "tools": words["tools"], "successes": 0,
         "trial": None, "updated_at": _now()}})
-    _prune(skill_id, n)
+    _kept("updated", COLLECTION, skill_id, before, row["name"])
+    _kept("created", VERSIONS, f"{skill_id}:{n}", None, row["name"])
+    _prune(skill_id, n, row["name"])
     return n
 
 
-def _prune(skill_id: str, current: int) -> None:
+def _prune(skill_id: str, current: int, name: str) -> None:
     """At most `MAX_VERSIONS` kept: the oldest go, never the current one."""
     kept = _versions()
     numbers = [r["version"] for r in kept.find({"skill_id": skill_id}, {"version": 1}).limit(MAX_VERSIONS * 2)]
     extra = sorted(n for n in numbers if n != current)[:max(len(numbers) - MAX_VERSIONS, 0)]
-    if extra:
-        kept.delete_many({"skill_id": skill_id, "version": {"$in": extra}})
+    for n in extra:
+        vid = f"{skill_id}:{n}"
+        before = _raw(kept, vid)
+        if kept.delete_one({"_id": vid}).deleted_count:
+            _kept("deleted", VERSIONS, vid, before, name)
 
 
-def _sure(by_yes: bool) -> None:
-    if by_yes is not True:
-        raise PermissionError("a skill is saved or turned on only after his yes or his button")
-
-
-def add(fields: Dict[str, Any], *, by_yes: bool, activate: bool, lang: str,
-        author: str = "sandy") -> str:
-    """A new skill, its first version written as a draft, turned on at once when the question
-    he said yes to said so: its id. The same skill twice is the one already there."""
-    _sure(by_yes)
+def add(fields: Dict[str, Any], *, activate: bool, lang: str, author: str = "sandy") -> str:
+    """A new skill, its first version written as a draft, turned on at once unless he asked for
+    a draft: its id. The same skill twice is the one already there."""
     words = clean(fields)
     coll = _skills()
     if coll is None:
@@ -313,21 +323,21 @@ def add(fields: Dict[str, Any], *, by_yes: bool, activate: bool, lang: str,
                          "activated_by": None, "created_at": now, "updated_at": now,
                          "last_used_at": None})
     except DuplicateKeyError:
-        return add(fields, by_yes=by_yes, activate=activate, lang=lang, author=author)
+        return add(fields, activate=activate, lang=lang, author=author)
     try:
         _write_version(sid, words, author=author, reason="new")
     except SkillError:
         coll.delete_one({"_id": sid})
         raise
+    _kept("created", COLLECTION, sid, None, words["name"])
     if activate:
         set_status(sid, ACTIVE, by="yes")
     _changed()
     return sid
 
 
-def edit(skill_id: str, fields: Dict[str, Any], *, by_yes: bool) -> int:
+def edit(skill_id: str, fields: Dict[str, Any]) -> int:
     """New words for the skill: a new version, made current; its status stays."""
-    _sure(by_yes)
     old = version(skill_id) or {}
     skill = get(skill_id)
     if not skill:
@@ -350,14 +360,16 @@ def _rename(skill_id: str, name: str) -> None:
     there = by_key(key)
     if there is not None and there["_id"] != skill_id:
         raise SkillError("exists", name=there["name"])
-    _skills().update_one({"_id": skill_id}, {"$set": {"name": name, "name_key": key}})
+    coll = _skills()
+    before = _raw(coll, skill_id)
+    coll.update_one({"_id": skill_id}, {"$set": {"name": name, "name_key": key}})
+    _kept("updated", COLLECTION, skill_id, before, name)
 
 
-def restore(skill_id: str, to: Optional[int] = None, *, by_yes: bool) -> Dict[str, int]:
+def restore(skill_id: str, to: Optional[int] = None) -> Dict[str, int]:
     """A new version copied from version ``to`` (the one before the current with none):
     {version, restored_from}. SkillError `no_older`, `is_current` (the current one or past it)
     or `version_gone` (with the oldest kept)."""
-    _sure(by_yes)
     skill = get(skill_id)
     if not skill:
         raise SkillError("not_found")
@@ -387,26 +399,34 @@ def set_status(skill_id: str, status: str, *, by: Optional[str] = None) -> bool:
     put: Dict[str, Any] = {"status": status, "updated_at": _now()}
     if status == ACTIVE and by:
         put["activated_by"] = by
+    before = _raw(coll, str(skill_id))
     done = coll.update_one({"_id": str(skill_id)}, {"$set": put}).matched_count == 1
     if done:
+        _kept("updated", COLLECTION, str(skill_id), before, (before or {}).get("name", ""))
         _changed()
     return done
 
 
-def activate(skill_id: str, *, by_yes: bool, via: str = "yes") -> bool:
-    """A draft turned on, after his yes (`via` yes) or his button (`via` screen)."""
-    _sure(by_yes)
+def activate(skill_id: str, *, via: str = "yes") -> bool:
+    """A draft turned on, by his words (`via` yes) or his button (`via` screen)."""
     return set_status(skill_id, ACTIVE, by=via)
 
 
 def remove(skill_id: str) -> bool:
-    """The skill and every version of it."""
+    """The skill and every version of it, kept for undo as they were."""
     coll, kept = _skills(), _versions()
     if coll is None or kept is None:
         return False
-    gone = coll.delete_one({"_id": str(skill_id)}).deleted_count == 1
+    before = _raw(coll, str(skill_id))
+    if before is None:
+        return False
+    olds = list(kept.find({"skill_id": str(skill_id)}, {"user_id": 0}).limit(MAX_VERSIONS * 2))
     kept.delete_many({"skill_id": str(skill_id)})
+    for v in olds:
+        _kept("deleted", VERSIONS, v["_id"], v, before.get("name", ""))
+    gone = coll.delete_one({"_id": str(skill_id)}).deleted_count == 1
     if gone:
+        _kept("deleted", COLLECTION, str(skill_id), before, before.get("name", ""))
         _changed()
     return gone
 

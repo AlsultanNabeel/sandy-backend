@@ -21,6 +21,11 @@ TABLE_ROWS = "sandy_table_rows"
 
 MAX_LIMIT = 500
 
+# His rows kept outside the blocks that undo puts back as well (`noted` by their stores): his
+# rules (`features/rules_store`) and his skills with their versions (`features/skill_store`).
+# They have no events and no limits of a table: undo writes them back as they were.
+KEPT_ELSEWHERE = ("sandy_rules", "sandy_skills", "sandy_skill_versions")
+
 
 def coll(name: str, mongo_db=None):
     """Tenant-scoped handle, or None with no db or no tenant (fail closed)."""
@@ -164,6 +169,9 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
         tables.undo_room([e for e in reversed(effects) if e.get("coll") in (TABLES, TABLE_ROWS)])
     for e in reversed(effects or []):
         handle = coll(e.get("coll", ""), mongo_db)
+        if handle is not None and e.get("coll") in KEPT_ELSEWHERE:
+            done += _put_back(handle, e)
+            continue
         if handle is None or e.get("coll") not in (ENTRIES, ITEMS, SCHEDULES, TABLES, TABLE_ROWS):
             continue
         before = e.get("before")
@@ -194,7 +202,25 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
         # A reminder put back or taken away must reach the phone too.
         from app.services import schedule_sync
         schedule_sync.changed()
+    if any(e.get("coll") in KEPT_ELSEWHERE[1:] for e in effects or []):
+        # His Skills screen reloads.
+        from app.services import schedule_sync
+        schedule_sync.changed("skill")
     return done
+
+
+def _put_back(handle, e: Dict[str, Any]) -> int:
+    """One row kept outside the blocks as it was: an added one goes, a changed one gets its old
+    values, a deleted one comes back (unless it is there again)."""
+    row_id, before = e["id"], e.get("before")
+    if e.get("op") == "created":
+        return handle.delete_one({"_id": row_id}).deleted_count
+    if e.get("op") == "updated" and before:
+        return handle.replace_one({"_id": row_id}, before).matched_count
+    if e.get("op") == "deleted" and before and handle.find_one({"_id": row_id}, {"_id": 1}) is None:
+        handle.insert_one(before)
+        return 1
+    return 0
 
 
 def new_id() -> str:
