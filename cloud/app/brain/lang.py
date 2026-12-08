@@ -517,6 +517,9 @@ PHRASES = {
     # A tool she does not know: never its raw name (every tool of hers has its own, below).
     "tool_said_other": {"ar": "أداة ما عندي", "en": "a tool I don't have"},
     "tool_said_remember": {"ar": "تسجيل ملاحظات عنك", "en": "noting things about you"},
+    "tool_said_listen_save": {"ar": "حفظ اللي سمعته كملاحظة", "en": "saving what she heard as a note"},
+    "tool_said_listen_discard": {"ar": "رمي اللي سمعته", "en": "throwing away what she heard"},
+    "tool_said_listen_tasks_add": {"ar": "إضافة المهام من اللي سمعته", "en": "adding the tasks from what she heard"},
     "tool_said_recall": {"ar": "قوائمك وسجلّك", "en": "your lists and notes"},
     "tool_said_summarize": {"ar": "تلخيص فترة", "en": "summing up a period"},
     "tool_said_list_add": {"ar": "الإضافة لقوائمك", "en": "adding to your lists"},

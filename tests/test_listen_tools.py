@@ -57,7 +57,9 @@ def _turn(model, message, pending=None):
 
 
 def _notes(db):
-    return list(db["sandy_entries"].find({"kind": "note"}))
+    """His notes with their words opened: sealed when this machine has SANDY_LTM_KEY, plain if not."""
+    from app.utils.ltm_crypto import decrypt_field
+    return [{**n, "text": decrypt_field(n["text"])} for n in db["sandy_entries"].find({"kind": "note"})]
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
