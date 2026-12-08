@@ -396,6 +396,22 @@ same call twice in a turn runs once (`ctx.artifacts["table_calls"]`). A refusal 
 robot's call `table_rows_delete`, `table_change`, `table_restore` and an update by `where` wait for
 the owner's voice (`speaker._is_sensitive_call`).
 
+**His pages' tools** (`tools_boards.py`, phase four, 9 Dec 2026, for an account with both the
+`boards` and the `tables` switch on, `tools_boards.offered`; `context.BOARDS_RULE` and
+`context.boards_block` (his pages by title with their pieces) in the chat's prompt): `board_create`,
+`board_list`, `board_change` (rename, icon, pieces added after one, changed by id, dropped,
+moved), `board_restore` (a step back, or to a version; finds a deleted page too) and
+`board_delete`. A piece reaches the model flat (`_PIECE`: type, title, table, x/y/by, where,
+aggregate, a button's tool and named args…) and `from_flat` turns it into the description's own
+shape; nothing is saved but through `boards.clean_spec`. Undoable, so each is done at once and
+said by the code with «تراجعي» (`lang.with_undo`), the url `sandy://boards/<id>` and the page in
+`ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`); `_undo_offer`
+counts a page made. The same call twice in a turn runs once (`ctx.artifacts["board_calls"]`), and in
+one step `table_create` and `table_change` run before a page that reads them (`loop._FIRST`).
+`honesty.BACKED_BY` counts them. `table_change` names the pages that read a field it drops
+(`boards.using`), and a held `drop_table` question names them too. Not yet on the call:
+`voice_ws` (speaker gate, `session_context`) was left to the phase-eight session.
+
 ### 2.4b The browser — `page_read` (phase seven, session one)
 
 Behind the `browser` switch: the tool, and `context.BROWSER_RULE` in the chat's prompt and the
@@ -1054,6 +1070,17 @@ Who calls what:
   its `table_<code>` sentence}`, missing 404, busy 503, a name taken 409; a check sent from the
   Tasks screen goes through `tools_tasks.kept_check`, so a table's is kept by its ids and
   another user's table is `bad_check`; `tests/test_tables_api.py`, `tests/test_tables_isolation.py`),
+  his pages (`api/boards_api.py`, since 9 Dec 2026, behind the `boards` switch, 404 without it; no
+  route makes a page, only talk does): `GET /api/boards` (`{id, title, icon, pieces, version,
+  updated_at}`), `GET /<id>` the page by his names with each piece's `data` or `error` and its
+  `stamp`, also the `ETag` (`If-None-Match` with it is 304, no row read), `PATCH /<id>` `{title?,
+  icon?, order?, drop?}` (a version, reason `screen`, with `undo`), `DELETE /<id>` (soft, seven days,
+  `undo`), `/<id>/versions`, `/<id>/versions/<n>` (read only, today's data), `POST /<id>/restore`
+  `{version}`, `POST /<id>/press` `{press: 32 hex, piece, row?, version}` and
+  `POST /<id>/press/<press>/yes|no`; a button shows its label and look, never its call
+  (`_app_piece`); a refusal is `{error, message}` (missing 404, busy 503, a title taken or a
+  button changed since the version he saw 409, the 409 carrying the page now); another user's page
+  or press is 404; `tests/test_boards_api.py`, `tests/test_boards_isolation.py`),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
@@ -1322,6 +1349,33 @@ brings a table back, or names it again, under a name a newer live table took is 
 `exists` (409 on the routes), not busy; the chat's undo says
 it, `/api/undo` answers 409, a regenerated reply's writes then stay. Values are not sealed, like a list's (owner,
 6 Dec 2026).
+
+**His pages, on his tables** (`blocks/boards.py`, phase four, 9 Dec 2026, behind the `boards`
+switch): a page is a description (`spec`: `schema` 1, `title`, `icon` from `BOARD_ICONS`,
+`pieces` `[{id p1…, type heading|text|stat|table|list|chart|rating|button, …}]`) checked whole by
+`clean_spec` (an unknown key or type at any level refused, a blank one known elsewhere dropped,
+every text cut to its limit, a table and its fields found by name and kept by id, conditions
+through `tables.clean_query`, a button's tool only from `BUTTON_TOOLS` and its args checked against
+that tool's own schema, `{row}` only on a row button; `BoardError` codes said as `board_<code>`).
+Where-values stay as he said them, so «week» is read again each time. Sources are a table, a
+task's results (`notify.of_task`) or his spending (`period`, `by` category | day). Three
+collections: `sandy_boards` (`title`, `name_key` unique among his live pages, `spec`, `current`,
+`next_version`, `next_piece`, `sources`, `rev`, `lang`, `deleted_at`/`expire_at`),
+`sandy_board_versions` (`_id` `<board>:<n>`, the spec, `reason` new | edit | screen | restore,
+`restored_from`; `BOARD_VERSIONS_MAX` kept) and `sandy_board_presses` (one row a press by the
+phone's id, its state running | held | yes | no | let_go | done | refused, the held call and
+outcome; TTL). Writes are `_base.write` (`boards.written` keeps the versions' expiry with a
+soft-deleted page, the push `{"sync": "boards"}`), and an undo never gives a version number
+twice (`undo_before` keeps `next_version`/`next_piece`, bumps `rev`). `resolve` reads each table
+once (`_Reads`, `tables.select(rows=)`), a piece that cannot be filled gets its sentence in his
+language (`table_gone`, `piece_gone`, `task_gone`, `tables_off`…), never the whole page failing;
+`stamp` hashes the page's `rev`, the language, the tables switch, each table's `rev`, each task's
+last result and the spending's last event (with the day). `press` runs the button's call through
+`tools.execute` as the app (`TurnCtx(source="app")`, a trace with source `board`,
+`changes.recording`), once per press id; a tool that asks keeps the press `held` and `answer` runs
+the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 lets it go. Limits in
+`config.py` (`BOARDS_MAX` 20, `BOARD_PIECES_MAX` 20, `BOARD_BUTTONS_MAX` 8, `BOARD_SOURCES_MAX` 5,
+`BOARD_SPEC_BYTES` 16 KB…).
 
 ### 2.13 `app/brain/`, file by file
 
@@ -2090,6 +2144,23 @@ so folders are organisation only.
   network comes back; it reloads after a chat turn (`sandyBlocksChanged`) and on the
   `{"sync": "tables"}` push (`sandyTablesChanged`). Its store lives with the screen, so a
   sign-out leaves nothing shared to clear. `SandyAppTests/TablesTests.swift`.
+- `Features/Boards/` — his pages (since 9 Dec 2026, behind the `boards` switch, `BoardsAccess`,
+  `AppState.showsBoards`): a card each in «حياتي» under the tables (`BoardsCards`, reusing
+  `TableCard`), no «new» card since a page is made by talk; `BoardView` draws the pieces in order
+  (`PieceViews.swift`: words always `Text(verbatim:)`, a stat in the app's digits with its unit
+  apart, a table through the Tables screen's own `TableGrid` with «N more» opening the table, a
+  row button offered on a row's tap, a list (an item's link only http/https), a chart in Swift
+  Charts with the x axis from the right in Arabic, stars, a button with its question and «done ·
+  undo»; a piece's `error` on a grey card, an unknown type or a newer `schema` as «update the
+  app»). Its menu: rename, arrange (drag, take off), versions (one opens read only, a step back
+  asked first) and delete, each with the server's undo. `BoardsStore` over `APIClient+Boards`
+  (`fetchIfChanged`: the page's stamp as `If-None-Match`, a 304 moves nothing); `BoardFollow`
+  asks again every 20 s while open, after a chat turn or call, on `{"sync": "tables"}` /
+  `{"sync": "boards"}` (`sandyBoardsChanged`), back in the front and after a press. Kept on the
+  phone (`DiskCache`), it opens offline with its buttons off. `sandy://boards/<id>`
+  (`DeepLink.board`) opens it from «افتح الصفحة» under the reply that made it
+  (`ChatReply.boards`, kept for the session only). `SandyAppTests/BoardsTests.swift` decodes and
+  draws the server's ten fixtures in both languages.
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.
 - `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
@@ -2326,6 +2397,8 @@ Written today, and what reads it:
   sealed digest, `note_id`), scoped on `user_id`, TTL on `expire_at` (30 days after it ends, at once
   when discarded), erased with the account and with a reset (§3.3). `sandy_users.listen_consent_at`
   is forgotten by a reset.
+- **Pages (phase four)** — `sandy_boards`, `sandy_board_versions`, `sandy_board_presses`
+  (`blocks/boards.py`, §2.12), scoped on `user_id`, erased with the account and with a reset.
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
@@ -2370,7 +2443,7 @@ cross-channel read from scanning every conversation on the server.
 
 ## 9. Tests and CI
 
-218 test files, pytest + mongomock, no hardware and no live credentials needed.
+251 test files, pytest + mongomock, no hardware and no live credentials needed.
 `tests/test_voice_ws_integration.py` is the one local integration set: it starts the real
 app on a local port and talks to `/voice` over a real WebSocket, with only Gemini faked
 (handshake, replay, oversized frames, relay order, barge-in, a hanging tool, a hanging
@@ -2381,6 +2454,12 @@ act on a **registered** device with a **validated** action, and refuses with the
 allowed list rather than guessing. `tests/test_routes_kept.py` pins every route a
 client calls; `tests/test_tenant_isolation.py` runs every store through the
 isolation contract; the `test_brain_*` files drive the loop with a scripted model.
+
+**His pages** are tested the same way: `tests/test_boards_spec.py` (with five hundred mutated
+descriptions, none saved), `test_boards_resolve.py`, `test_boards_tools.py`,
+`test_boards_buttons.py`, `test_boards_api.py` and `test_boards_isolation.py`, over the ten shared
+fixtures in `tests/fixtures/boards/` (`board_fixtures.py`); the app's copies in `app/` are written
+by `SANDY_WRITE_BOARD_FIXTURES=1` and read by the iPhone tests.
 
 **The real model is scored apart from the tests** (`scripts/eval_brain.py`, cases in
 `scripts/eval_cases.py`): real sentences through `loop.run_turn` on the real chat
