@@ -1521,7 +1521,7 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   `_ask_empty` / `_more`) asking whether to summarise, save and add tasks.
 - **Transcription.** Each turn our detector closes becomes a sentence of PCM; batches of
   `CHUNK_S` (30 s) or after `FLUSH_GAP_S` (2 s) of quiet go to `integrations/gemini_stt.transcribe`
-  (`SANDY_LISTEN_STT_MODEL`, default `gemini-2.5-flash-lite`, one WAV part per sentence, a JSON list
+  (`SANDY_LISTEN_STT_MODEL`, default `gemini-3.5-flash-lite` at its least thinking; 2.5-flash-lite is refused to new keys, one WAV part per sentence, a JSON list
   back, one line each), `PARALLEL` 2 at a time, two tries, then a `listen_segment_lost` line. The far
   filter is lower while listening (`noise.LISTEN_NEAR_FACTOR` 0.2, the board `VOICE_LISTEN_NEAR_PCT`).
 - **Clocks.** While listening the call's own checks wait (`_call_watchdog`); leaving moves
