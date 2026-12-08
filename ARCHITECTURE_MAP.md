@@ -289,7 +289,7 @@ embeddings are not counted yet.
 
 ### 2.4 Tools
 
-Nineteen (`tools.py`); `page_read`, `page_fill`, `stop_everything` and `resume_everything` for an account with the `browser` switch on (`tools_browser.py`, §2.4b); and four more for an account with the `tasks` switch on (`tools_tasks.py`: `task_create`, which shows the task and waits for a yes, one question only (a turn where only tasks wait and nothing else was done answers with our question alone, the model's own words dropped, `loop._only_tasks`; how often said as people say it, «كل دقيقة», «كل ساعتين», «كل 3 ساعات», «every minute», `tools_tasks._span`), refusing a check that does not read and a tool outside `tasks.ALLOWED` (reads only: that list is the guard); words that ask to pay, transfer, send in his name, publish or delete (`_asks_to_act`) do not refuse, they make the yes it waits for say a task never does them (`task_confirm_reads_only`); `task_list`, `task_update` for pause, resume, a new interval and a new way of telling (`notify_how`, `notify_hours`, `notify_at`, on `task_create` too, set only from his words), all at once, and new words (`title`, `instructions`, a new `check_tool`/`check_args` that must read), which wait for a yes on the same question the Tasks screen shows (`edit_summary`), all through `tasks.edit`, the one change of a task (new words or a new check forget what it saw); the robot's call has them as the app's, `task_cancel`, which deletes only when his own words ask for it (`_DELETE`: on the real model «وقّفيها» once went to it; refused and sent back to `task_update` pause); `openai_tools(user_id)`, and on the call too, `declarations(user_id)` from the session's caller, the check's free-form arguments spelled out as the read tools' own fields since Gemini refuses an object with none (`tools._spoken_task`), the yes held and answered by `confirm` as any other, and the tasks' rule in the call's per-session context, not the cached instruction, since the switch moves no tenant version; for those accounts the prompt carries `context.TASKS_RULE`: «track…», «every hour check…», «tell me if…» is a task made at once on a best guess, a list named for what is tracked («المخزون», «Inventory») its check, and one clear question only when nothing can be checked), voice adds `confirm`, and the robot's call `end_call` (`brain/voice.END_CALL`, handled by the session, not the brain: the call closes once her goodbye has played, `_GOODBYE_MAX_S` at most, and the board reads the clean close as the end; the app has its own end button and is told to point to it; the per-call channel line says only the tool ends a call, «سكّري» alone means it, with a list item it is the list's, unclear she asks). The extra fields are named (`LOG_DATA`,
+Nineteen (`tools.py`); `listen_save`, `listen_discard`, `listen_tasks_add` for an account with the `listen` switch on (`tools_listen.py`, §3.3); `page_read`, `page_fill`, `stop_everything` and `resume_everything` for an account with the `browser` switch on (`tools_browser.py`, §2.4b); and four more for an account with the `tasks` switch on (`tools_tasks.py`: `task_create`, which shows the task and waits for a yes, one question only (a turn where only tasks wait and nothing else was done answers with our question alone, the model's own words dropped, `loop._only_tasks`; how often said as people say it, «كل دقيقة», «كل ساعتين», «كل 3 ساعات», «every minute», `tools_tasks._span`), refusing a check that does not read and a tool outside `tasks.ALLOWED` (reads only: that list is the guard); words that ask to pay, transfer, send in his name, publish or delete (`_asks_to_act`) do not refuse, they make the yes it waits for say a task never does them (`task_confirm_reads_only`); `task_list`, `task_update` for pause, resume, a new interval and a new way of telling (`notify_how`, `notify_hours`, `notify_at`, on `task_create` too, set only from his words), all at once, and new words (`title`, `instructions`, a new `check_tool`/`check_args` that must read), which wait for a yes on the same question the Tasks screen shows (`edit_summary`), all through `tasks.edit`, the one change of a task (new words or a new check forget what it saw); the robot's call has them as the app's, `task_cancel`, which deletes only when his own words ask for it (`_DELETE`: on the real model «وقّفيها» once went to it; refused and sent back to `task_update` pause); `openai_tools(user_id)`, and on the call too, `declarations(user_id)` from the session's caller, the check's free-form arguments spelled out as the read tools' own fields since Gemini refuses an object with none (`tools._spoken_task`), the yes held and answered by `confirm` as any other, and the tasks' rule in the call's per-session context, not the cached instruction, since the switch moves no tenant version; for those accounts the prompt carries `context.TASKS_RULE`: «track…», «every hour check…», «tell me if…» is a task made at once on a best guess, a list named for what is tracked («المخزون», «Inventory») its check, and one clear question only when nothing can be checked), voice adds `confirm`, and the robot's call `end_call` (`brain/voice.END_CALL`, handled by the session, not the brain: the call closes once her goodbye has played, `_GOODBYE_MAX_S` at most, and the board reads the clean close as the end; the app has its own end button and is told to point to it; the per-call channel line says only the tool ends a call, «سكّري» alone means it, with a list item it is the list's, unclear she asks). The extra fields are named (`LOG_DATA`,
 `LIST_DATA`: amount, category, mood, habit days and time, repeat, qty…), never a
 free-form object, which the voice model drops. Enums come from `kinds.KINDS`, so a new
 kind needs no tool change. A field the kind does not have («time» on a task) is set aside quietly
@@ -1420,7 +1420,7 @@ minutes (the WAV's length) and answers 429 `call_minutes_exceeded` when they are
 Firmware sends, on connect:
 
 ```json
-{"type":"hello","device_id":"<id>","ts":<unix_ms>,"hmac":"<hex>"[,"kv":2]}
+{"type":"hello","device_id":"<id>","ts":<unix_ms>,"hmac":"<hex>"[,"kv":2][,"caps":["listen"]]}
 hmac = HMAC-SHA256(key, device_id + str(ts))   # key = the board's own key when kv=2, else SANDY_WS_HMAC_KEY
 ```
 
@@ -1491,7 +1491,49 @@ thread (16 per worker).
 the server thread is reused between connections and the identity is a context
 variable on it, so a board nobody paired yet used to speak as the last caller.
 
+`caps` (0.13.0 on, at most eight names, `session._caps_var`) says what the board can do beyond a
+plain call; `listen` lets it into listening mode (§3.3). A board without it is never put there.
+
 You can probe all of this from a browser without hardware — see §10.
+
+### 3.3 Listening mode (phase eight, 8 Dec 2026)
+
+On his request inside a call (robot or app), she goes silent and writes down what is said; nothing
+of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot also needs `caps`
+`listen`, the app channel needs the Live path (not `_APP_TURNS_BY_GEMINI` off). Off, Live has no
+`listen_*` tools, the chat has none, and no `mode` frame is ever sent.
+
+- **In and out.** Live calls `listen_start` (`brain/voice.LISTEN_START`, owner's voice on the robot,
+  `speaker._is_sensitive_call`; refused at `listen_daily_cap`); she says one word (and the consent
+  line the first time, `users_store.mark_listen_consent`), and at that reply's `turn_complete` the
+  call is listening (`voice_ws/listen.Listening`, phases arming → listening → asking_more → asked)
+  and the device gets `{"type":"mode","mode":"listen"}`. It ends on an exit sentence written down
+  alone (`listen.is_exit`: «خلصت», «خلصنا يا ساندي», «I'm done», «Sandy, we're done»; «خلصت الشغل
+  امبارح» is not one), on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
+  `listen_stop`, or at `SANDY_LISTEN_MAX_MIN` (120; she asks whether to go on, `voice_listen_more`).
+  Then the last batches are waited for (`DRAIN_S` 20), the session is ended in the store, the
+  device gets `{"type":"mode","mode":"talk"}`, and Live gets one text turn (`voice_listen_ask` /
+  `_ask_empty` / `_more`) asking whether to summarise, save and add tasks.
+- **Transcription.** Each turn our detector closes becomes a sentence of PCM; batches of
+  `CHUNK_S` (30 s) or after `FLUSH_GAP_S` (2 s) of quiet go to `integrations/gemini_stt.transcribe`
+  (`SANDY_LISTEN_STT_MODEL`, default `gemini-2.5-flash-lite`, one WAV part per sentence, a JSON list
+  back, one line each), `PARALLEL` 2 at a time, two tries, then a `listen_segment_lost` line. The far
+  filter is lower while listening (`noise.LISTEN_NEAR_FACTOR` 0.2, the board `VOICE_LISTEN_NEAR_PCT`).
+- **Clocks.** While listening the call's own checks wait (`_call_watchdog`); leaving moves
+  `call_deadline` on by the time listened and sets `understood_at`. `SANDY_LISTEN_IDLE_MIN` (10) with
+  nothing heard: `{"type":"listen_cue"}`, `CUE_S` 2, the note saved by itself, the call ends with
+  `listen_idle`. Listened seconds are not voice minutes: `usage_store.add_listen_seconds`
+  (`listen_s`), allowance `SANDY_LISTEN_MINUTES_DAILY` (240, `metering.listen_seconds_left`).
+- **Kept.** `features/listen_store` (`sandy_listen`, §8): sealed batches, one row a session. A call
+  that ends while a session is open, ended or being asked about saves it by itself
+  (`listen.wrap_up` → `listen_store.finish`); the schedule tick saves one a dead worker left
+  (`finish_stale`, 15 min). Saving is `tools_listen.save_session`: one `note` entry
+  (`doc_id` `listen-<id>`, sealed text: title, when, summary, points, suggested tasks; no
+  embedding), the summary one `background.call("listen_summary")` with the words as data.
+- **After.** Chat and call share `listen_save` (`summary` false: the words alone), `listen_discard`
+  (words emptied, the row gone at once) and `listen_tasks_add` (`which`: numbers from one; waits for
+  his yes through `confirm`, added once each). In the chat, `context.LISTEN_RULE` says listening
+  works in a call only.
 
 ### 3.2 Speaker verification
 
@@ -1558,6 +1600,15 @@ The paid cloud link is open **only** between a wake word and the silence after i
 6. Two caps the room cannot stretch: `VOICE_SESSION_MAX_MS` (20 min) for any call, and
    `VOICE_NO_REPLY_MS` (90 s) of talk with no audio from her — someone else's
    conversation, not one with her.
+7. Listening mode (0.13.0, §3.3): `{"type":"mode","mode":"listen"}` sets `s_call_mode`
+   `CALL_LISTEN`, the `MOOD_LISTENING` face (slow blink, gaze ahead) and the white light; the
+   session manager's listening branch, before the talk caps, closes only at
+   `VOICE_LISTEN_MAX_MS` (135 min), `VOICE_LISTEN_IDLE_MS` (11 min) of no voice or
+   `VOICE_LISTEN_DEAD_MS` (60 s) of nothing from the server (its ping is every 20 s), all wider
+   than the server's. The wake word then (she is silent) plays `MELODY_YES` and sends
+   `listen_end` by `wake`; `listen_cue` plays `MELODY_NOTIFY`. `mode` `talk` moves
+   `s_session_open_ms` on by the time listened, so the 20 min cap counts talk only.
+   `session_end` always puts the mode back to talk.
 
 Every session gets a fresh `esp_websocket_client_init` and ends with a full
 `destroy` — reusing the handle once wedged the link until reboot.
@@ -1636,7 +1687,8 @@ word tries again. Statuses: `call_minutes_exceeded` → `NO_MINUTES`; `server_er
 a 60 s back-off, so a wake word after he re-keys lands inside the 15 min enrolment
 window; an auth refusal keeps 10 min); `call_replaced` and `call_idle` end quietly.
 The heartbeat's faults can now carry `no_minutes`, `server_busy`, `call_busy`,
-`rekey_needed` (nothing in cloud or iOS reads fault names yet). After a barge-in her old
+`rekey_needed` (nothing in cloud or iOS reads fault names yet); `listen_idle` ends quietly
+(listening's ten quiet minutes, the note kept). After a barge-in her old
 reply stays muted until `interrupted` or `end_turn` (`SPK_SQUELCH_MAX_MS`, 5 s at most).
 While a reply is open (`s_turn_open`, first audio until `end_turn`/`interrupted`) a dry
 buffer is a network gap for up to `SPK_TURN_GAP_MAX_MS` (3 s), otherwise the reply ends
@@ -2183,7 +2235,10 @@ so folders are organisation only.
 - `Services/` — `GeminiLiveManager` (in-app live voice; one shared call that outlives its screen — `CallBar` over the tabs brings it back, the end button, the Live Activity or sign-out end it; a call whose sound does not start is
   ended whole, socket and bar and mic taps, so the next call starts clean; a phone call or Siri
   quiets her and sends nothing until it ends, then the call goes on, or ends with a line when
-  its sound cannot come back, `LiveAudio.onLost`; nothing plays on a stopped engine), `SpeechManager` (reply playback only: nothing is read during a live call, whose mic a switch
+  its sound cannot come back, `LiveAudio.onLost`; nothing plays on a stopped engine; the `mode`
+  frame sets `listeningMode`, the call screen then shows the steady white dot, the time listened and
+  «خلصت» (`endListening` sends `listen_end` by `button`), the Live Activity's `writing` phase,
+  `listen_cue` a soft tap and tone, `listen_idle` a sentence), `SpeechManager` (reply playback only: nothing is read during a live call, whose mic a switch
   to playback would silence, and once read the audio session is given back with
   `notifyOthersOnDeactivation`, so music lowered under the reply comes back up),
   `NotificationManager`, `SubscriptionManager` (RevenueCat configured once, the account switched with
@@ -2254,6 +2309,11 @@ Written today, and what reads it:
   the account and with a reset (§2.4c); `sandy_suggestions` (what she offers to do on her own, one
   row per routine, and the day's offer slots; `features/suggestions_store.py`), scoped, unique on
   `(user_id, key)`, TTL on `expire_at` for the open ones, erased with the account and a reset (§2.4d).
+- **Listening (phase eight)** — `sandy_listen` (`features/listen_store.py`, one row a session:
+  channel, lang, status open | ended | saved | discarded, sealed `segments` by batch number, the
+  sealed digest, `note_id`), scoped on `user_id`, TTL on `expire_at` (30 days after it ends, at once
+  when discarded), erased with the account and with a reset (§3.3). `sandy_users.listen_consent_at`
+  is forgotten by a reset.
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
