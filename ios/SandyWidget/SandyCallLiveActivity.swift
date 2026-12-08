@@ -12,6 +12,7 @@ private extension SandyCallAttributes.Phase {
         case .connecting: return arabic ? "عم توصل…" : "Connecting…"
         case .listening:  return arabic ? "عم تسمع" : "Listening"
         case .speaking:   return arabic ? "عم تحكي" : "Speaking"
+        case .writing:    return arabic ? "عم تسمع وتكتب" : "Listening, taking notes"
         }
     }
 
@@ -20,6 +21,7 @@ private extension SandyCallAttributes.Phase {
         case .connecting: return "antenna.radiowaves.left.and.right"
         case .listening:  return "mic.fill"
         case .speaking:   return "waveform"
+        case .writing:    return "ear"
         }
     }
 }
