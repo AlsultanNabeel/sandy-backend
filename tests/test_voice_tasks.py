@@ -63,7 +63,7 @@ def test_a_task_is_shown_and_saved_only_after_his_yes(on, brain_db, language, ye
     with active_user_profile_context(A), lang.using(language):
         held = voice.dispatch("task_create", args, "userA")
         assert held["handled"] and tasks.running() == []
-        done = voice.dispatch("confirm", {"answer": yes}, "userA")
+        done = voice.dispatch("confirm", {}, "userA", heard=yes)
         [row] = tasks.running()
     assert done.get("ok") is not False
     assert row["payload"]["probe"] == {"tool": "web_search", "args": {"query": "gold price"}}

@@ -296,6 +296,8 @@ PHRASES = {
     "voice_tool_failed": {"ar": "[فشل التنفيذ] ما قدرت أنفّذ {name}.", "en": "[failed] I couldn't run {name}."},
     "voice_not_done": {"ar": "[لم يُنفَّذ] {text}", "en": "[not done] {text}"},
     "voice_nothing_held": {"ar": "ما في إشي مستني تأكيد.", "en": "Nothing is waiting for a yes."},
+    "voice_not_answered": {"ar": "[لم يُنفَّذ] هو لسا ما جاوب. اسأليه واستني كلامه، وما تعيدي الأداة:\n{question}",
+                           "en": "[not done] They haven't answered yet. Ask them and wait for their words; don't call the tool again:\n{question}"},
     "voice_unclear_twice": {"ar": "[لم يُنفَّذ] ما فهمت جوابه مرتين، فما عملت: {summary}.",
                             "en": "[not done] Their answer wasn't clear twice, so I didn't {summary}."},
     "voice_ask_again": {"ar": "ما فهمت اه ولا لأ — اسأليه مرة تانية: {question}",
