@@ -1062,6 +1062,8 @@ PHRASES.update({
                          "en": "Today's listening time is used up. I can listen again tomorrow; or tell me now and I'll write it."},
     "listen_segment_lost": {"ar": "[مقطع ما انكتب]", "en": "[a part that could not be written down]"},
     "listen_nothing_heard": {"ar": "ما سمعت ولا كلمة، ما في شي أحفظه.", "en": "I didn't hear a single word, so there's nothing to save."},
+    "listen_none_written": {"ar": "سمعت، بس ما قدرت أكتب ولا مقطع من اللي انحكى، فما في شي أحفظه. صار عندي خلل بالكتابة، جرّب كمان شوي.",
+                            "en": "I listened, but I couldn't write down any part of what was said, so there's nothing to save. Something went wrong with the writing; try again in a bit."},
     "listen_none": {"ar": "ما لقيت جلسة استماع بتستنى. قول «اسمعي وانتي ساكتة» بالمكالمة وببلّش.",
                     "en": "There's no listening session waiting. Say «listen without replying» on a call and I'll start."},
     "listen_saved": {"ar": "حفظت الملاحظة «{title}» ✅", "en": "Saved the note «{title}» ✅"},
