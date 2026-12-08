@@ -258,7 +258,26 @@ def _on_pool(job_id: str, user_id: str) -> None:
             _run(job_id, user_id)
         finally:
             _SLOTS.release()
-    _POOL.submit(contextvars.copy_context().run, run)
+    try:
+        _POOL.submit(contextvars.copy_context().run, run)
+    except RuntimeError:
+        # The process is ending: its pools take no more work («cannot schedule new futures after
+        # interpreter shutdown»). The fill never begins: its slot given back, its session closed
+        # now, never left to the sweep, and it ends as a restart, told as one.
+        _SLOTS.release()
+        _save(job_id, status=FAILED, reason="restart")
+        _release(get(job_id) or {"_id": job_id}, timeout=CLOSE_S)
+        logger.warning("[browser] a fill begun while the process ends never ran")
+
+
+async def _off_loop(work, *args):
+    """``work(*args)`` on a worker thread; None once the process is ending and its pools take no
+    more work. ``work`` catches its own errors, so a RuntimeError here is the pool's."""
+    try:
+        return await asyncio.to_thread(work, *args)
+    except RuntimeError:
+        logger.warning("[browser] %s was not run: the process is ending", getattr(work, "__name__", "work"))
+        return None
 
 
 def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
@@ -1076,7 +1095,7 @@ async def _answered_page(gate, html: str, url: str, user_id: str) -> Dict[str, A
         return {"status": FAILED, "reason": "no_answer"}
     if gate.sent_status >= 400:
         return {"status": FAILED, "reason": "site_refused", "http": gate.sent_status}
-    judged = await asyncio.to_thread(_judged, web_page.extract(html, url)["text"], user_id)
+    judged = await _off_loop(_judged, web_page.extract(html, url)["text"], user_id)
     if judged and not judged["accepted"]:
         return {"status": FAILED, "reason": "site_refused", "why": judged["reason"]}
     return {"status": DONE}
@@ -1225,7 +1244,7 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
     words = json.loads(row.get("said") or "[]")
     fields, pending = form["fields"], form["fields"]
     for _ in range(FAST_ROUNDS):
-        rows = await asyncio.to_thread(_mapped, pending, str(row.get("goal") or ""), words, user_id)
+        rows = await _off_loop(_mapped, pending, str(row.get("goal") or ""), words, user_id)
         if rows is None:
             _note("browser_fast_skip", {"site": site, "why": "model"})
             return None
