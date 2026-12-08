@@ -6,8 +6,8 @@ answer is JSON, a list with one string per piece in order, so the last sentence 
 its own (the exit phrase is read from it, `voice_ws/listen.is_exit`). Lines that are a
 recogniser's stock phrase for noise (`noise.is_invention`) come back empty.
 
-The model is `SANDY_LISTEN_STT_MODEL` (``gemini-2.5-flash-lite``: priced on Google's page on
-8 Dec 2026, its thinking off by default; plain ``gemini-2.5-flash`` is no longer on it), at
+The model is `SANDY_LISTEN_STT_MODEL` (``gemini-3.5-flash-lite``, its thinking at the least: on
+9 Dec 2026 Google refused ``gemini-2.5-flash-lite`` to new keys with a 404 and named this one), at
 temperature zero, with the key and client of `gemini_tts`. Its tokens go to the current
 trace (`trace_store.note_model_call`). The audio is never kept.
 """
@@ -25,7 +25,7 @@ from app.integrations.gemini_tts import _get_genai_client, _pcm_to_wav
 
 logger = logging.getLogger(__name__)
 
-MODEL = os.getenv("SANDY_LISTEN_STT_MODEL", "gemini-2.5-flash-lite").strip()
+MODEL = os.getenv("SANDY_LISTEN_STT_MODEL", "gemini-3.5-flash-lite").strip()
 # One request may take this long; Gemini refuses a deadline under ten seconds.
 TIMEOUT_MS = 30_000
 _RATE = 16_000
@@ -55,6 +55,17 @@ def _lines(text: str, n: int) -> List[str]:
     return ["" if noise.is_invention(line) else line for line in lines]
 
 
+def _thinking():
+    """The least thinking this model takes: a level for the 3.x line, a zero budget for 2.5."""
+    from google.genai import types
+
+    if MODEL.startswith("gemini-3"):
+        return types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL, include_thoughts=False)
+    if MODEL.startswith("gemini-2.5"):
+        return types.ThinkingConfig(thinking_budget=0, include_thoughts=False)
+    return None
+
+
 def transcribe(parts: Sequence[bytes], lang_hint: str = "") -> Tuple[List[str], dict]:
     """One line per PCM piece (16 kHz, 16-bit mono), and the call's token counts. Raises
     `TranscribeError` (or the client's error) when the batch could not be written down."""
@@ -76,6 +87,7 @@ def transcribe(parts: Sequence[bytes], lang_hint: str = "") -> Tuple[List[str], 
         config=types.GenerateContentConfig(
             http_options=types.HttpOptions(timeout=TIMEOUT_MS),
             temperature=0, response_mime_type="application/json",
+            thinking_config=_thinking(),
             response_schema={"type": "ARRAY", "items": {"type": "STRING"}}))
     meta = getattr(response, "usage_metadata", None)
     usage = {"tokens_in": int(getattr(meta, "prompt_token_count", 0) or 0),
