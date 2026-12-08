@@ -18,7 +18,7 @@ from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-PRICES_UPDATED = date(2026, 11, 1)
+PRICES_UPDATED = date(2026, 12, 8)
 
 PRICES: Dict[str, Dict[str, float]] = {
     "gpt-4.1": {"in": 2.00, "cached": 0.50, "out": 8.00},
@@ -33,6 +33,10 @@ PRICES: Dict[str, Dict[str, float]] = {
     # Its audio rates, read from an outside page, not Google's (see UNCONFIRMED); the cached
     # rate is taken to be a quarter, as for the live models before it.
     "gemini-3.8-live": {"in": 3.00, "cached": 0.75, "out": 12.00},
+    # Listening mode's transcriber (`integrations/gemini_stt`), its audio input rates,
+    # aistudio.google.com/docs/pricing (paid tier, standard), 8 Dec 2026.
+    "gemini-2.5-flash-lite": {"in": 0.30, "cached": 0.03, "out": 0.40},
+    "gemini-3.5-flash-lite": {"in": 0.30, "cached": 0.03, "out": 2.50},
 }
 
 # Prices taken from an outside source, not the provider's own: each must be checked against

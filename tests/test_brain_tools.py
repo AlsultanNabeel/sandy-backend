@@ -42,10 +42,11 @@ def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
     # A suggestion's yes is never the model's to call: only an offer's question or the app's button.
     never = {"suggestion_accept"}
     weekly = {"weekly_summary_set"}
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - never
+    listening = {"listen_save", "listen_discard", "listen_tasks_add"}
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - listening - never
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - never
-    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"]}')
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - listening - never
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - never
     assert not never & {d["name"] for d in tools.declarations("u1")}
 

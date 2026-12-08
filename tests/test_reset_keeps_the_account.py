@@ -105,6 +105,7 @@ def _full_account():
     from app.features import routines
     routines._claim(d, uid, "2026-12-06")
     push_tokens_store.register_token(uid, "tok-1")
+    users_store.mark_listen_consent(uid)
     usage_store.add_voice_seconds(uid, 30)
     d.sandy_usage_rl.insert_one({"_id": f"{uid}:1", "user_id": uid, "n": 1})
     return d, uid

@@ -327,3 +327,12 @@ def test_the_runs_offline_fill_takes_what_the_real_one_takes(monkeypatch):
         assert len([p for p in sig.parameters.values() if p.kind in kinds]) <= len(
             [p for p in fake.values() if p.kind in kinds]), name
         assert {n for n, p in sig.parameters.items() if p.kind == p.KEYWORD_ONLY} <= set(fake), name
+
+
+def test_a_listen_setup_is_an_ended_session_of_his(account):
+    from eval_cases import _HEARD_EN
+    from app.features import listen_store
+    E._setup([_HEARD_EN])
+    row = listen_store.latest((listen_store.ENDED,))
+    assert row and listen_store.lines(row)[0].startswith("OK so we agree")
+    assert row["listened_s"] == 20 * 60

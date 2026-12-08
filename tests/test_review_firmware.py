@@ -293,3 +293,20 @@ def test_a_wrong_password_stops_the_publish(tmp_path):
     pf = _publisher()
     with pytest.raises(SystemExit):
         pf.load_signing_key(_key_file(tmp_path, "صح"), ask=lambda: "غلط")
+
+
+def test_the_publisher_reads_the_version_config_h_declares_and_it_moved_past_the_last_release():
+    """0.12.1 was published; a build still saying 0.12.1 is refused (`not_newer`) and a robot
+    on 0.12.1 is never offered it. The publisher and the sign-for-LAN path read config.h."""
+    import importlib.util
+    import re
+    from pathlib import Path
+
+    from app.features.firmware_store import version_key
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("pf", root / "scripts" / "publish_firmware.py")
+    pf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pf)
+    declared = re.search(r'#define SANDY_FW_VERSION "([^"]+)"', pf.CONFIG_H.read_text()).group(1)
+    assert pf._version() == declared
+    assert version_key(declared) > version_key("0.12.1")

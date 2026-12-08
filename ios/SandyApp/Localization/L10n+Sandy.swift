@@ -19,6 +19,7 @@ enum L10nSandy {
             "callBusy":      .text("في مكالمة مفتوحة مع ساندي من جهاز تاني. سكّرها وجرّب."),
             "callReplaced":  .text("المكالمة انتقلت لاتصال أجدد."),
             "serverBusy":    .text("ساندي مشغولة كتير هلّق. جرّب بعد دقيقة."),
+            "listenIdleSaved": .text("ما في حكي من عشر دقايق، سكّرت وحفظت الملاحظة."),
         ],
         en: [
             "mode.chat":   .text("Chat"),
@@ -32,6 +33,7 @@ enum L10nSandy {
             "callBusy":      .text("A call with Sandy is already open on another device. End it and try again."),
             "callReplaced":  .text("The call moved to a newer connection."),
             "serverBusy":    .text("Sandy is very busy right now. Try again in a minute."),
+            "listenIdleSaved": .text("Nobody spoke for ten minutes, so I ended the call and saved the note."),
         ]
     )
 }
