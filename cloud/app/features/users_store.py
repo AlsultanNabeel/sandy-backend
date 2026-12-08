@@ -467,6 +467,19 @@ def set_subscription(
     return "stale" if coll.find_one({"_id": user_id}, {"_id": 1}) else "unknown_user"
 
 
+def mark_listen_consent(user_id: str) -> None:
+    """She told him, once, that the people he talks with should know she is listening."""
+    coll = _coll()
+    if coll is None or not user_id:
+        return
+    coll.update_one({"_id": user_id}, {"$set": {"listen_consent_at": datetime.now(timezone.utc)}})
+    _bump(user_id)
+
+
+def listen_consent_told(user_id: str) -> bool:
+    return bool((get_user(user_id) or {}).get("listen_consent_at"))
+
+
 def is_subscriber(user_id: str) -> bool:
     """True while the user has paid or trial access."""
     return has_live_subscription(get_user(user_id))

@@ -1013,4 +1013,48 @@ PHRASES.update({
     "table_export_failed": {"ar": "ما قدرت أجهّز ملف «{name}» هلّق، يمكن كبير كتير. جرّب تصدّر جزء منه.",
                             "en": "I couldn't make «{name}» into a file just now; it may be too big. Try exporting part of it."},
     "table_not_on": {"ar": "الجداول مش شغّالة لحسابك لسا.", "en": "Tables aren't on for your account yet."},
+    # Listening mode (phase eight): the call's words to the live model, then the tools'.
+    "voice_listen_start": {"ar": "تمام: من بعد هالكلمة بتسمعي وانتي ساكتة. قولي بس «ماشي، بسمعك»، ولا كلمة زيادة.",
+                           "en": "OK: after this word you listen in silence. Say only «OK, listening», nothing more."},
+    "voice_listen_start_first": {"ar": "تمام: من بعد هالجملة بتسمعي وانتي ساكتة. قولي «ماشي، بسمعك»، وذكّريه بجملة "
+                                       "قصيرة إنه اللي معه لازم يعرفوا إنك عم تسمعي وتكتبي. ولا كلمة زيادة.",
+                                 "en": "OK: after this sentence you listen in silence. Say «OK, listening» and remind "
+                                       "him in one short sentence that the people with him should know you are "
+                                       "listening and writing it down. Nothing more."},
+    "voice_listen_ask": {"ar": "[خلص وضع الاستماع، {minutes} دقيقة. اسأليه بجملة وحدة بلغته: بدك ملخص؟ أحفظها؟ في مهام منها؟]",
+                         "en": "[Listening mode is over, {minutes} minutes. Ask him in one sentence, in his "
+                               "language: want a summary? Save it? Any tasks from it?]"},
+    "voice_listen_ask_empty": {"ar": "[خلص وضع الاستماع، وما انسمع ولا كلام. قوليله بجملة وحدة إنه ما في شي ينحفظ.]",
+                               "en": "[Listening mode is over and nothing was said. Tell him in one sentence "
+                                     "there is nothing to save.]"},
+    "voice_listen_more": {"ar": "[صار ساعتين وانتي عم تسمعي. اسأليه بجملة وحدة: بدك كمّل أسمع؟ اه = listen_start "
+                                "مع continue، لا = listen_stop.]",
+                          "en": "[Two hours of listening. Ask him in one sentence: keep listening? Yes = "
+                                "listen_start with continue, no = listen_stop.]"},
+    "voice_listen_stopped": {"ar": "خلص الاستماع. اسأليه بجملة وحدة: بدك ملخص؟ أحفظها؟ في مهام منها؟",
+                             "en": "Listening is over. Ask him in one sentence: want a summary? Save it? Any tasks from it?"},
+    "voice_listen_not_now": {"ar": "[ما في وضع استماع شغّال هلّق.]", "en": "[No listening session is running now.]"},
+    "listen_daily_cap": {"ar": "خلص وقت الاستماع لليوم. بكرا برجع بسمع، أو احكيلي هلّق وبكتب.",
+                         "en": "Today's listening time is used up. I can listen again tomorrow; or tell me now and I'll write it."},
+    "listen_segment_lost": {"ar": "[مقطع ما انكتب]", "en": "[a part that could not be written down]"},
+    "listen_nothing_heard": {"ar": "ما سمعت ولا كلمة، ما في شي أحفظه.", "en": "I didn't hear a single word, so there's nothing to save."},
+    "listen_none": {"ar": "ما لقيت جلسة استماع بتستنى. قول «اسمعي وانتي ساكتة» بالمكالمة وببلّش.",
+                    "en": "There's no listening session waiting. Say «listen without replying» on a call and I'll start."},
+    "listen_saved": {"ar": "حفظت الملاحظة «{title}» ✅", "en": "Saved the note «{title}» ✅"},
+    "listen_saved_before": {"ar": "هاي الجلسة محفوظة من قبل، بتلاقيها بالملاحظات.",
+                            "en": "That session is already saved; you'll find it in your notes."},
+    "listen_saved_tasks": {"ar": "فيها {n} مهام مقترحة، ما ضفتهم. بدك أضيفهم؟",
+                           "en": "It has {n} suggested tasks, not added. Want me to add them?"},
+    "listen_summary_failed": {"ar": "ما قدرت أعمل الملخص هلّق، بس النص محفوظ شهر. بجرّب كمان شوي؟",
+                              "en": "I couldn't make the summary just now, but the words are kept for a month. Try again in a bit?"},
+    "listen_discarded": {"ar": "تمام، ما حفظتها ومسحت النص.", "en": "OK, I didn't keep it and the words are gone."},
+    "listen_tasks_confirm": {"ar": "ضيف {n} مهام لقائمة المهام: {tasks}", "en": "add {n} tasks to your task list: {tasks}"},
+    "listen_tasks_added": {"ar": "ضفت {n} مهام لقائمة المهام ✅", "en": "Added {n} tasks to your task list ✅"},
+    "listen_tasks_none": {"ar": "ما في مهام مقترحة لسا ما انضافت من هالجلسة.",
+                          "en": "There are no suggested tasks from that session left to add."},
+    "listen_task_from": {"ar": "من ملاحظة «{title}»", "en": "From the note «{title}»"},
+    "listen_note_title": {"ar": "جلسة استماع", "en": "Listening session"},
+    "listen_note_when": {"ar": "{when}، {minutes} دقيقة", "en": "{when}, {minutes} min"},
+    "listen_note_points": {"ar": "النقاط:", "en": "Points:"},
+    "listen_note_tasks": {"ar": "المهام المقترحة (ما انضافت):", "en": "Suggested tasks (not added):"},
 })
