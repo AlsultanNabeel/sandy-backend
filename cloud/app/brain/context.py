@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from pymongo.errors import PyMongoError
 
+from app import config
 from app.brain import lang, stm
 from app.brain.persona import build_effective_persona
 from app.brain.tools_blocks import RANG_WINDOW
@@ -88,6 +89,21 @@ TABLES_RULE = """
   أو تفضيته، أو أكتر من خمس صفوف مرة وحدة، النظام بيسأله عنهم.
 - قيمة مش رقم لحقل رقم («كتير»، «a lot») → مرّريها متل ما قالها، ما تخترعي رقم؛ الأداة بترفض
   وإنتِ بتسأليه بجملتها (never turn his words into a number he did not say).
+"""
+
+# With the pages' switch on (`tools_boards`): a page is drawn from his tables; a question about a
+# number stays a question.
+BOARDS_RULE = """
+صفحاته (pages):
+- «صفحة»، «شاشة»، «لوحة»، "page"، "dashboard" → board_create فوراً بقطع مربوطة بجداوله، بلا سؤال قبل.
+  ما عنده الجدول → table_create بحقول بتقترحيها وboard_create بنفس الرد. «تنبيه على اللي قرب يخلص» = list
+  مع tone warning و where {field: الكمية, op: lte, than_field: الحد الأدنى}.
+- سؤال عن رقم («شو قرب يخلص؟»، "what's running low?") → table_query، مش صفحة (never board_create for a question).
+- على صفحة موجودة: «زيدي عمود…» → board_change (change القطعة برقمها)؛ الحقل مش بالجدول → table_change
+  قبله. «لا، بلا الرسم» بعد ما عملتيها → board_change مع drop، مش صفحة تانية. «رجّعي النسخة السابقة
+  للصفحة» → board_restore. زر جنب كل صف: بقطعة table، label وtool وargs مع id="{row}".
+- الزر بينادي أداة صفوف أو قوائم أو تسجيل أو تذكير أو جهاز بس؛ تعبئة موقع أو بحث أو صورة بالكلام
+  (a button never fills a site's form, searches or draws).
 """
 
 # With listening mode's switch on (`tools_listen`): in the chat she cannot listen; she keeps or
@@ -340,6 +356,17 @@ def tables_block() -> str:
         f"{tables.describe_fields(t['fields'])}" for t in found))
 
 
+def boards_block() -> str:
+    """His pages by title (twenty at most), so «زيدي عمود السعر» changes the page he means;
+    empty when he has none."""
+    from app.blocks import boards
+
+    found = boards.all_boards()[:config.BOARDS_MAX]
+    if not found:
+        return ""
+    return lang.say("board_context", boards="\n".join(f"- «{b['title']}» ({b['id']})" for b in found))
+
+
 def state_block(rows: int = STATE_ROWS) -> str:
     """What is on his plate right now, with ids, so a vague mention («تذكير الأكل»)
     is resolved by understanding and acted on by id, not by matching words."""
@@ -515,8 +542,8 @@ def build_system(user_id: str, message: str,
     prefix, so the persona and rules are read once, and the clock never breaks it.
     The channel line comes after the persona, so it wins over a persona written for voice.
     ``memory`` is given what of his memory went in (`tools_browser.remembered`)."""
-    from app.brain import (tools_browser, tools_learning, tools_listen, tools_skills, tools_tables,
-                           tools_tasks)
+    from app.brain import (tools_boards, tools_browser, tools_learning, tools_listen, tools_skills,
+                           tools_tables, tools_tasks)
     from app.features.rules_store import rules_block
 
     parts = [build_effective_persona(user_id or None), address_instruction(), _RULES,
@@ -525,6 +552,7 @@ def build_system(user_id: str, message: str,
              SKILLS_RULE if user_id and tools_skills.offered(user_id) else "",
              LEARNING_RULE if user_id and tools_learning.offered(user_id) else "",
              TABLES_RULE if user_id and tools_tables.offered(user_id) else "",
+             BOARDS_RULE if user_id and tools_boards.offered(user_id) else "",
              LISTEN_RULE if user_id and not spoken and tools_listen.offered(user_id) else "",
              SPOKEN_CHANNEL if spoken else CHAT_CHANNEL]
     remembered = len(parts)
@@ -538,6 +566,8 @@ def build_system(user_id: str, message: str,
         parts.append(state_block())
         if user_id and tools_tables.offered(user_id):
             parts.append(tables_block())
+        if user_id and tools_boards.offered(user_id):
+            parts.append(boards_block())
         # One embedding serves both lookups.
         vector = entries.embed_text(message) if _worth_looking_up(message) else None
         related = [e for e in similar_entries(message, vector=vector) if _plain(e)]
