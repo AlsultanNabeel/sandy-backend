@@ -108,7 +108,7 @@ def _off() -> Dict[str, Any]:
 
 def tool_said(name: str) -> str:
     key = f"tool_said_{name}"
-    return lang.say(key) if key in lang.PHRASES else lang.say("tool_said_other", name=name)
+    return lang.say(key) if key in lang.PHRASES else lang.say("tool_said_other")
 
 
 def _uses(tools: List[str]) -> str:
