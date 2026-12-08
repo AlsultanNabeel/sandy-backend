@@ -135,3 +135,22 @@ def test_what_she_would_have_invented_is_asked_in_his_language(language, words):
     with lang.using(language):
         said = FV.asked([{"field": "Telephone", "why": FV.NOT_HIS}, {"field": "Customer name", "why": FV.A_CHOICE}])
     assert words in said and "Telephone" in said and "Customer name" in said
+
+
+def test_a_date_he_said_is_his_and_goes_only_where_a_date_goes():
+    values = _values("PickUp Date 2026-12-20, phone 0599123456")
+    day = {"label": "PickUp Date", "name": "pickupdate", "type": "date", "choices": []}
+    assert FV.vet_type(values, "2026-12-20", day) is None
+    assert FV.vet_type(values, "20/12/2026", day) is None              # the same day, written his other way
+    assert FV.vet_type(values, "2026-12-21", day) == FV.NOT_HIS
+    assert FV.vet_type(values, "0599123456", day) == FV.WRONG_FIELD     # a phone is not a day
+    assert FV.vet_type(values, "2026-12-20", PHONE) == FV.WRONG_FIELD   # nor a day a phone
+    assert FV.vet_type(values, "2026-12-20", NAME) == FV.WRONG_FIELD
+    assert not any(v["kind"] == FV.PHONE and "2026" in v["text"] for v in values)
+
+
+def test_a_day_that_could_be_either_way_is_both_and_no_day_is_none():
+    assert FV.day_of("2026-12-20") == "2026-12-20" and FV.day_of("05/06/2026") is None
+    assert FV.vet_type(_values("on 05/06/2026"), "2026-06-05", {"type": "date", "name": "d"}) is None
+    assert FV.vet_type(_values("on 05/06/2026"), "2026-05-06", {"type": "date", "name": "d"}) is None
+    assert FV.day_of("2026-13-40") is None

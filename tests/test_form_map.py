@@ -153,3 +153,33 @@ def test_the_model_is_given_the_fields_alone_never_the_page():
     fields = _read("httpbin.html")["fields"]
     sent = form_map.asked_of_model(fields, "order", ["الاسم نبيل"])
     assert "<form" not in sent[1]["content"] and "custname" in sent[1]["content"] and "values" not in sent[1]["content"]
+
+
+# ── practice.expandtesting.com/form-validation (real Steel, 7 Dec 2026): two fields share one
+# id and «value=>»; the date he said was refused as not his, the date field was called «Contact
+# number», and the question asked for «pickupdate» ──
+
+def test_two_fields_with_one_id_each_keep_their_own_label():
+    form = _read("expandtesting_validation.html")
+    assert form["hard"] == ""
+    by = {f["key"]: f for f in form["fields"]}
+    assert by["contactnumber"]["label"] == "Contact number" and by["pickupdate"]["label"] == "PickUp Date"
+    assert by["pickupdate"]["kind"] == "date" and by["pickupdate"]["required"]
+
+
+@pytest.mark.parametrize("said, day", [("PickUp Date 2026-12-20", "2026-12-20"),
+                                       ("موعد الاستلام 20/12/2026", "2026-12-20"),
+                                       ("pickup date: 2026/12/5", "2026-12-05")])
+def test_a_date_he_said_fills_the_date_field(said, day):
+    fields = _read("expandtesting_validation.html")["fields"]
+    out = form_map.checked(fields, [{"field": "pickupdate", "value": said.split()[-1]}],
+                           _his(f"fill it: name Nabeel, {said}"))
+    assert out["refused"] == [] and out["ops"] == [{"key": "pickupdate", "kind": "date", "text": day}]
+    assert "PickUp Date" not in out["missing"] and "pickupdate" not in out["missing"]
+
+
+def test_a_date_he_never_said_is_refused_and_asked_by_its_label():
+    fields = _read("expandtesting_validation.html")["fields"]
+    out = form_map.checked(fields, [{"field": "pickupdate", "value": "2026-12-21"}], _his("PickUp Date 2026-12-20"))
+    assert out["refused"] == [{"field": "PickUp Date", "why": fill_values.NOT_HIS}]
+    assert "PickUp Date" in out["missing"] and "Contact number" in out["missing"]
