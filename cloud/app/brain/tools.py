@@ -14,6 +14,7 @@ from app.brain import tools_blocks as B
 from app.brain import tools_browser as BW
 from app.brain import tools_skills as SK
 from app.brain import tools_learning as L
+from app.brain import tools_listen as LI
 from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
@@ -210,6 +211,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "suggestion_accept": L.suggestion_accept,
     "weekly_summary_set": L.weekly_summary_set,
     **TB.HANDLERS,
+    **LI.HANDLERS,
 }
 
 
@@ -243,12 +245,13 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
 
 def _switched(user_id: str) -> List[Dict[str, Any]]:
     """The tools of the switches on for this account: the browser's, the skills', the rules', his
-    weekly summary's, his tables'."""
+    weekly summary's, his tables', his listening sessions'."""
     return ([*BW.SCHEMAS] if user_id and BW.offered(user_id) else []) + (
         [*SK.SKILL_SCHEMAS] if user_id and SK.offered(user_id) else []) + (
         [*L.SCHEMAS] if user_id and L.offered(user_id) else []) + (
         [*L.WEEKLY_SCHEMAS] if user_id and L.weekly_offered(user_id) else []) + (
-        [*TB.SCHEMAS] if user_id and TB.offered(user_id) else [])
+        [*TB.SCHEMAS] if user_id and TB.offered(user_id) else []) + (
+        [*LI.SCHEMAS] if user_id and LI.offered(user_id) else [])
 
 
 def declarations(user_id: str = "") -> List[Dict[str, Any]]:

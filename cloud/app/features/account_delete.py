@@ -88,6 +88,8 @@ _BY_USER: List[str] = [
     "sandy_suggestions",
     # His tables and their rows (`blocks/tables.py`).
     "sandy_tables", "sandy_table_rows",
+    # What she heard in listening mode, as text (`features/listen_store.py`).
+    "sandy_listen",
     # Chat attachments and the images Sandy drew (bytes inline).
     "sandy_attachments",
     # Notes sent from Profile › Support.
@@ -118,6 +120,7 @@ USER_ROW_FORGOTTEN = frozenset({
     "stopped_at",       # the emergency stop (`features/stop_all.py`)
     "skills_auto",      # a draft skill may turn on by itself (`features/skill_store.py`)
     "routine_scanned",  # the night his routines were last read (`features/routines.py`)
+    "listen_consent_at",  # she told him once that others should know she listens (phase eight)
 })
 
 # Keyed by `_id` = the user's id, with no user field.
