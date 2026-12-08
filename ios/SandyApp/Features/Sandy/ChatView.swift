@@ -320,7 +320,7 @@ struct ChatView: View {
     private func messageRow(_ m: ChatMessage) -> some View {
         // Equatable row: a streamed chunk re-renders only the growing bubble.
         ChatBubbleRow(isUser: m.role == "user", text: m.text, failed: m.failed, attachments: m.attachments,
-                      liveJob: m.liveJob)
+                      liveJob: m.liveJob, boards: m.boards)
             .equatable()
             .contextMenu { menu(for: m) }
             .accessibilityAction(named: lang.s("chat.copy")) { UIPasteboard.general.string = m.text }
@@ -473,6 +473,8 @@ private struct ChatBubbleRow: View, Equatable {
     var attachments: [ChatAttachment] = []
     /// A fill the reply named: «خليني أشوف» under it, the app's own button.
     var liveJob: String?
+    /// The pages the reply made or changed: «open the page» under it.
+    var boards: [ChatBoardLink] = []
 
     var body: some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
@@ -502,6 +504,18 @@ private struct ChatBubbleRow: View, Equatable {
                         .font(Theme.Typography.caption.weight(.semibold))
                 }
                 .buttonStyle(.bordered)
+            }
+            if !isUser {
+                ForEach(boards, id: \.id) { page in
+                    Button {
+                        DeepLinkRouter.shared.ask(.board(page.id))
+                    } label: {
+                        Label(LanguageManager.shared.s("chat.openPage"), systemImage: "rectangle.grid.1x2")
+                            .font(Theme.Typography.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityHint(page.title)
+                }
             }
         }
     }

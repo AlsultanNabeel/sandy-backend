@@ -51,6 +51,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             completionHandler(.newData)
             return
         }
+        if userInfo["sync"] as? String == "boards" {
+            NotificationCenter.default.post(name: .sandyBoardsChanged, object: nil)
+            completionHandler(.newData)
+            return
+        }
         guard userInfo["sync"] as? String == "schedules" else { completionHandler(.noData); return }
         Task { @MainActor in
             await SchedulesStore.reloadReminders(api: NotificationManager.shared.client())

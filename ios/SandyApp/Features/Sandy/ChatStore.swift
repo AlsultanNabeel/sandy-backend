@@ -267,6 +267,7 @@ final class ChatStore: ObservableObject {
                 let reply: String
                 var drawn: [ChatAttachment] = []
                 var liveJob: String?
+                var boards: [ChatBoardLink] = []
                 do {
                     let result = try await withConnectionRetry(onRetry: {
                         // المحاولة الجديدة بتبدأ الرد من أوله: نشيل الفقاعة
@@ -311,6 +312,7 @@ final class ChatStore: ObservableObject {
                     reply = result.reply
                     drawn = result.made
                     liveJob = result.liveJob
+                    boards = result.boards
                     if let made = result.undo { ChatStep.offerUndo(made, api: api) }
                 } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty {
                     // كل المحاولات انقطعت بس وصل جزء من الرد: نحتفظ فيه.
@@ -321,8 +323,10 @@ final class ChatStore: ObservableObject {
                     messages[idx].text = reply
                     messages[idx].attachments = drawn
                     messages[idx].liveJob = liveJob
+                    messages[idx].boards = boards
                 } else if sandyID == nil {
-                    messages.append(ChatMessage(role: "sandy", text: reply, attachments: drawn, liveJob: liveJob))
+                    messages.append(ChatMessage(role: "sandy", text: reply, attachments: drawn, liveJob: liveJob,
+                                                boards: boards))
                 }
                 // A fill began with this reply: the chat follows it until it closes.
                 if liveJob != nil { followingFill = true }
@@ -540,4 +544,6 @@ extension Notification.Name {
     static let sandySkillsChanged = Notification.Name("sandySkillsChanged")
     /// One of his tables changed away from this phone (the server's `{"sync": "tables"}`).
     static let sandyTablesChanged = Notification.Name("sandyTablesChanged")
+    /// One of his pages changed away from its screen (a press, or the server's `{"sync": "boards"}`).
+    static let sandyBoardsChanged = Notification.Name("sandyBoardsChanged")
 }

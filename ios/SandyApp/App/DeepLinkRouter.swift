@@ -9,11 +9,13 @@ enum DeepLink: Equatable {
     case browserLive(String)
     /// The Sites screen on one site, from a refusal for its level (`sandy://browser/site?site=…`).
     case browserSite(String)
+    /// One of his pages (`sandy://boards/<id>`), from «open the page» under a reply.
+    case board(String)
 }
 
 /// Routes sandy://call, call/end, chat, quickadd, focus/stop, tasks (a task's email:
 /// «افتح المهمة» opens the Tasks screen), suggestions (the Suggestions screen), browser/login?url=, browser/live?job= and
-/// browser/site?site= (links in Sandy's replies).
+/// browser/site?site= (links in Sandy's replies) and boards/<id> (a page she made).
 /// A link arriving before the main screen exists waits in `pending` for `MainTabView`, a
 /// minute at most and never across a sign-out: a «talk to Sandy» tapped signed out must not
 /// open the mic minutes later, once sign-in is done.
@@ -76,6 +78,11 @@ final class DeepLinkRouter: ObservableObject {
                 ask(.browserLive(job))
             } else if path == "/site", let site = value("site").map(BrowserSite.name(of:)), !site.isEmpty {
                 ask(.browserSite(site))
+            }
+        case "boards":
+            let id = String(url.path.dropFirst())
+            if !id.isEmpty, id.count <= 64, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
+                ask(.board(id))
             }
         case "focus":
             if path == "/stop" { FocusLiveActivity.shared.stopFromLink() }

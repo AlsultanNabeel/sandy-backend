@@ -34,7 +34,7 @@ struct TablesCards: View {
     }
 }
 
-private struct TableCard: View {
+struct TableCard: View {
     let icon: String
     let title: String
     let detail: String
@@ -234,8 +234,9 @@ struct TableView: View {
 /// The rows in columns: the naming field's column stays put at the leading side (the right in
 /// Arabic) while the others scroll sideways under it; a tap on a header sorts by that column,
 /// a tap on a row opens it, a long press offers its delete. Every row has one height, so the
-/// two halves stay in line. VoiceOver reads a row whole from its first cell.
-private struct TableGrid: View {
+/// two halves stay in line. VoiceOver reads a row whole from its first cell. A page's table
+/// piece draws its rows with it too (`BoardTablePiece`).
+struct TableGrid: View {
     @EnvironmentObject var lang: LanguageManager
     let table: SandyTable
     let rows: [TableRow]
@@ -244,8 +245,9 @@ private struct TableGrid: View {
     let hasMore: Bool
     let sort: (String) -> Void
     let open: (TableRow) -> Void
-    let remove: (TableRow) -> Void
-    let more: () async -> Void
+    /// nil on a page's table: a row is changed there only by its button.
+    var remove: ((TableRow) -> Void)?
+    var more: () async -> Void = {}
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -336,9 +338,12 @@ private struct TableGrid: View {
         i.isMultiple(of: 2) ? Color.clear : Theme.Colors.surface.opacity(0.45)
     }
 
+    @ViewBuilder
     private func delete(_ row: TableRow) -> some View {
-        Button(role: .destructive) { remove(row) } label: {
-            Label(lang.s("common.delete"), systemImage: "trash")
+        if let remove {
+            Button(role: .destructive) { remove(row) } label: {
+                Label(lang.s("common.delete"), systemImage: "trash")
+            }
         }
     }
 
