@@ -1200,6 +1200,30 @@ def test_a_stop_that_comes_once_the_pools_are_shut_still_closes_the_session_firs
     assert _job(asked["ids"][0])["closed_at"]
 
 
+def test_a_fill_begun_once_the_pools_are_shut_closes_its_session_and_says_restart(world, monkeypatch):
+    # «cannot schedule new futures after interpreter shutdown» from `_POOL.submit`: the slot and
+    # the session were left for the sweep, the error raised into his turn.
+    import concurrent.futures.thread as pools
+    _level("submit")
+    monkeypatch.setattr(pools, "_shutdown", True)
+    out = _fill("en")
+    assert out["ok"] is False and "restart" in out["reply"].lower(), out
+    job = _job(_last_job())
+    assert job["status"] == browser_job.FAILED and job["reason"] == "restart" and job["closed_at"]
+    assert world.released == ["st1"]
+    assert browser_job._SLOTS._value == max(1, browser_job.config.SANDY_BROWSER_FILLS)
+
+
+def test_the_sites_answer_read_once_the_pools_are_shut_never_raises(monkeypatch):
+    # The other hop: a running fill reading the site's answer (`asyncio.to_thread`) as the
+    # process ends. What was sent and answered under 400 stands; its reading is let go.
+    import concurrent.futures.thread as pools
+    monkeypatch.setattr(pools, "_shutdown", True)
+    gate = NS(breach=None, sent=True, sent_status=200)
+    page = "<html><body><p>Thanks, received.</p></body></html>"
+    assert asyncio.run(browser_job._answered_page(gate, page, URL, "userA")) == {"status": browser_job.DONE}
+
+
 def test_a_second_stop_closes_nothing_twice_and_still_does_what_it_did(world, signals):
     _level("submit")
     _fill("en")
