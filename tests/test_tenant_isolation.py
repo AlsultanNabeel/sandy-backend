@@ -55,6 +55,15 @@ def _table_with_row(mark):
         assert refused.code == "busy"
 
 
+def _board_with_text(mark):
+    """A page whose words are ``mark``; with no tenant it is refused, and nothing is written."""
+    from app.blocks import boards
+    try:
+        boards.create({"title": mark, "pieces": [{"type": "text", "text": mark}]})
+    except boards.BoardError as refused:
+        assert refused.code == "busy"
+
+
 # (name, init(db), create(marker) under active tenant, list() under active tenant)
 STORE_CASES = []
 
@@ -62,7 +71,7 @@ STORE_CASES = []
 def _register():
     from datetime import datetime, timezone
 
-    from app.blocks import entries, init_blocks, items, schedules, tables
+    from app.blocks import boards, entries, init_blocks, items, schedules, tables
     from app.features import scene_store
 
     far = datetime(2099, 1, 1, 10, tzinfo=timezone.utc)
@@ -81,6 +90,10 @@ def _register():
             ("tables", lambda db: None,
              _table_with_row,
              lambda: [(t, tables.select(t, {})) for t in tables.all_tables()]),
+            # A page and its versions (phase four).
+            ("boards", lambda db: None,
+             _board_with_text,
+             lambda: [(b, boards.versions(b["id"])) for b in boards.all_boards()]),
             ("scene", scene_store.init_scene_store,
              lambda m: scene_store.add_scene(m),
              lambda: scene_store.list_scenes()),
