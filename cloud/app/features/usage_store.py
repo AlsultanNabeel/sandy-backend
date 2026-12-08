@@ -116,32 +116,50 @@ def _day_key(user_id: str) -> str:
     return f"{user_id}:{_now():%Y-%m-%d}"
 
 
-def voice_seconds_today(user_id: str) -> float:
-    """Seconds of calls and read-aloud this user spent today (0 when unreadable: fails open)."""
+def _seconds_today(user_id: str, field: str) -> float:
     if get_db() is None or not user_id:
         return 0.0
     try:
-        doc = get_db()[_DAILY].find_one({"_id": _day_key(user_id)}, {"voice_s": 1}) or {}
+        doc = get_db()[_DAILY].find_one({"_id": _day_key(user_id)}, {field: 1}) or {}
     except PyMongoError:
-        logger.debug("[UsageStore] voice seconds read skipped", exc_info=True)
+        logger.debug("[UsageStore] %s read skipped", field, exc_info=True)
         return 0.0
-    return float(doc.get("voice_s") or 0)
+    return float(doc.get(field) or 0)
 
 
-def add_voice_seconds(user_id: str, seconds: float) -> None:
-    """Add a finished call's (or a read-aloud's) seconds to today's count."""
+def _add_seconds(user_id: str, field: str, seconds: float) -> None:
     if get_db() is None or not user_id or seconds <= 0:
         return
     now = _now()
     try:
         get_db()[_DAILY].update_one(
             {"_id": _day_key(user_id)},
-            {"$inc": {"voice_s": float(seconds)},
+            {"$inc": {field: float(seconds)},
              "$set": {"updated_at": now},
              "$setOnInsert": {"user_id": user_id, "date": f"{now:%Y-%m-%d}"}},
             upsert=True)
     except PyMongoError:
-        logger.warning("[UsageStore] voice seconds not recorded for %s", user_id, exc_info=True)
+        logger.warning("[UsageStore] %s not recorded for %s", field, user_id, exc_info=True)
+
+
+def voice_seconds_today(user_id: str) -> float:
+    """Seconds of calls and read-aloud this user spent today (0 when unreadable: fails open)."""
+    return _seconds_today(user_id, "voice_s")
+
+
+def add_voice_seconds(user_id: str, seconds: float) -> None:
+    """Add a finished call's (or a read-aloud's) seconds to today's count."""
+    _add_seconds(user_id, "voice_s", seconds)
+
+
+def listen_seconds_today(user_id: str) -> float:
+    """Seconds this user spent in listening mode today: apart from the call's minutes, since
+    nothing reaches the live model then (phase eight)."""
+    return _seconds_today(user_id, "listen_s")
+
+
+def add_listen_seconds(user_id: str, seconds: float) -> None:
+    _add_seconds(user_id, "listen_s", seconds)
 
 
 def take_browser_call(user_id: str, cap: int) -> bool:

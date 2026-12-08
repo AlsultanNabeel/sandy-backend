@@ -16,6 +16,9 @@ FREE_DAILY, FREE_PER_MIN = 40, 12
 # the settings; a subscriber's (and the owner's) is higher.
 CALL_MINUTES_FREE = float(os.getenv("SANDY_CALL_MINUTES_FREE", "10"))
 CALL_MINUTES_SUBSCRIBER = float(os.getenv("SANDY_CALL_MINUTES_SUBSCRIBER", "60"))
+# Listening mode's own day (phase eight), apart from the call's minutes: the live model is
+# silent then, only the transcriber costs (about ten cents an hour).
+LISTEN_MINUTES_DAILY = float(os.getenv("SANDY_LISTEN_MINUTES_DAILY", "240"))
 
 # The app shows the message, in the user's language (`lang`, `limit_<code>`); the code is
 # for branching.
@@ -64,6 +67,12 @@ def voice_seconds_left(user_id: str) -> float:
     top = is_owner_account(user_id) or users_store.is_subscriber(user_id)
     cap = CALL_MINUTES_SUBSCRIBER if top else CALL_MINUTES_FREE
     return max(0.0, cap * 60 - usage_store.voice_seconds_today(user_id))
+
+
+def listen_seconds_left(user_id: str) -> float:
+    """Seconds of listening mode this account has left today (any account, subscribed or not)."""
+    from app.features import usage_store
+    return max(0.0, LISTEN_MINUTES_DAILY * 60 - usage_store.listen_seconds_today(user_id))
 
 
 def limit_response(code: str) -> dict:
