@@ -55,7 +55,7 @@ ERROR_WAIT_S = 30
 # The switches on for the run's account, as for the owner's: the tasks', the browser's, his
 # skills', his rules', his routines' and his tables' cases need theirs.
 FLAGS = {"tasks": ["eval"], "browser": ["eval"], "skills": ["eval"], "rules": ["eval"],
-         "routines": ["eval"], "tables": ["eval"]}
+         "routines": ["eval"], "tables": ["eval"], "listen": ["eval"]}
 
 
 def _args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -267,6 +267,14 @@ def _setup(steps: List[Dict[str, Any]]) -> None:
             rules_store.add(words, language="ar" if _ARABIC.search(words) else "en", source="app")
         elif "routine" in s:
             _routine(s["routine"])
+        elif "listen" in s:
+            # A listening session a call wrote down and ended: what he is asked to keep.
+            from app.features import listen_store
+            heard = s["listen"]
+            sid = listen_store.open_session("app", heard.get("lang", "ar"))
+            listen_store.append(sid, 0, list(heard["lines"]))
+            if heard.get("status", listen_store.ENDED) == listen_store.ENDED:
+                listen_store.end(sid, 60.0 * heard.get("minutes", 20))
 
 
 def _routine(r: Dict[str, Any]) -> None:
