@@ -101,11 +101,39 @@ final class APIClient: APIClientProtocol {
                          auth: Bool,
                          timeout: TimeInterval = 30,
                          bearer: String? = nil) async throws -> Data {
+        try await exchange(path, method: method, bodyData: bodyData, auth: auth, timeout: timeout,
+                           bearer: bearer).data
+    }
+
+    /// A GET sent with the copy it has (`If-None-Match: etag`): nil when the server answers 304,
+    /// nothing changed; else the new body and its ETag.
+    func fetchIfChanged<T: Decodable>(_ path: String, etag: String?) async throws -> (value: T, etag: String?)? {
+        let got = try await exchange(path, method: "GET", bodyData: nil, auth: true, ifNoneMatch: etag)
+        if got.status == 304 { return nil }
+        do {
+            return (try JSONDecoder().decode(T.self, from: got.data), got.etag)
+        } catch {
+            throw APIError(message: L10nErrors.s("unreadable"), kind: .server)
+        }
+    }
+
+    private func exchange(_ path: String,
+                          method: String,
+                          bodyData: Data?,
+                          auth: Bool,
+                          timeout: TimeInterval = 30,
+                          bearer: String? = nil,
+                          ifNoneMatch: String? = nil) async throws -> (data: Data, status: Int, etag: String?) {
         guard let url = URL(string: baseURL + path) else { throw APIError(message: L10nErrors.s("badAddress")) }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let ifNoneMatch {
+            // Asked of the server itself, so its 304 comes back here and not from the phone's cache.
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
+        }
         // `bearer` lets sign-out send a request after `token` is already cleared.
         let sentToken = auth ? (bearer ?? token) : nil
         if let t = sentToken { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
@@ -145,7 +173,7 @@ final class APIClient: APIClientProtocol {
             throw APIError(message: human ?? machine ?? String(format: L10nErrors.s("code"), "\(code)"),
                            code: machine, kind: .server, status: code, retryAfter: wait)
         }
-        return data
+        return (data, code, (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag"))
     }
 
     /// The server renews a day-old token in this header of any signed-in response.

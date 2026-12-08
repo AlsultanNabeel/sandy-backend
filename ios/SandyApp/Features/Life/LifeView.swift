@@ -112,6 +112,8 @@ struct LifeHeader: View {
                     }
                     // His tables, a card each, under the lists (behind the `tables` switch).
                     if state.showsTables { TablesCards() }
+                    // His pages, a card each, under the tables (behind the `boards` switch).
+                    if state.showsBoards { BoardsCards() }
                     NavigationLink { SchedulesView(kind: "message_to_future_self") } label: {
                         card(icon: "envelope.fill", title: lang.s("blocks.future"))
                     }

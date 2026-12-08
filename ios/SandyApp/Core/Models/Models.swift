@@ -15,6 +15,8 @@ struct ChatMessage: Identifiable {
     /// The fill a reply of Sandy's named: «خليني أشوف» under it, from the reply's `live`, never
     /// a link in its words.
     var liveJob: String?
+    /// The pages a reply of Sandy's made or changed: «open the page» under it, for this session.
+    var boards: [ChatBoardLink] = []
 }
 
 /// What a reply deleted or changed, for the «تراجع» shown after it (`POST /api/undo`).
