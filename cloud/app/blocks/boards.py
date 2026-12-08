@@ -1243,7 +1243,7 @@ def stamp(board: Mapping[str, Any], user_id: str, language: str) -> str:
             parts.append((s["task"], (last or {}).get("_id")))
         if s.get("spending"):
             parts.append(("log", events.last_seq(), datetime.now(timezone.utc).date().isoformat()))
-    return hashlib.sha1(json.dumps(parts, default=str).encode("utf-8")).hexdigest()[:20]
+    return hashlib.sha256(json.dumps(parts, default=str).encode("utf-8")).hexdigest()[:20]
 
 
 # ── pressing a button ────────────────────────────────────────────────────────
