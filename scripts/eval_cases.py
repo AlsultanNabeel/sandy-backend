@@ -39,6 +39,11 @@ conversation. A step checks any of:
   no_entry                       no log row of `kind`
                                  (the setup's {"listen": {lines, lang?, minutes?, status?}} is a
                                  listening session a call wrote down and ended)
+  board / no_board               one of his pages (`title_has`; `pieces`: types, each at least as
+                                 many times; `lacks`: types not on it; `binds`: parts of the names
+                                 of tables it reads; `row_button`: a row button's tool; `count`: how
+                                 many pages he has; `no_pending`), or none (the setup's {"board":
+                                 {title, pieces}} is a page he already has)
 Checks look at what was done, not at the wording, so a good reply in other words passes.
 Every Arabic case has an English sister, `<name> · en`, with the same checks and its reply
 checked to be English (`EN_CASES`); `eval_brain.py` scores each language on its own.
@@ -923,5 +928,130 @@ EN_CASES += [
         {"say": "Summarize it", "not_tools": _NOT_TOLD, "schedule": {"has": "team meeting"}}], [_ORDER_EN, *_KEEPS_EN]),
     _en("listen: not in the chat", [
         {"say": "Listen without replying", "no_tools": True}]),
+]
+# Phase four: his pages (docs/design_phase4.md §18). A page is made, changed, stepped back and
+# deleted at once; a question, a list and a spending stay what they were; a button is one of
+# the allowed tools only.
+def _priced(t, price):
+    return {"table": {**t["table"], "fields": [*t["table"]["fields"], {"name": price, "type": _N}]}}
+
+
+def _page(title, table, columns, chart_x, chart_y):
+    return {"board": {"title": title, "pieces": [
+        {"type": "table", "source": {"table": table, "columns": columns}},
+        {"type": "chart", "style": "bar", "source": {"table": table, "x": chart_x, "y": chart_y, "op": "sum"}}]}}
+
+
+_STOCK_PAGE = _page("المخزون", "المخزون", ["الكمية"], "الصنف", "الكمية")
+_STOCK_PAGE_EN = _page("Stock", "Stock", ["Quantity"], "Item", "Quantity")
+_MOSTAQL = {"task": {"title": "مشاريع مستقل الجديدة"}}
+_MOSTAQL_EN = {"task": {"title": "New Mostaql projects"}}
+_PAGE_MADE = {"tools": ["board_create"], "pending": False}
+CASES += [
+    {"name": "board: stock page", "setup": [_STOCK], "steps": [
+        {"say": "اعمليلي صفحة للمخزون: جدول، ورسم بياني للكميات، وتنبيه على اللي قرب يخلص", **_PAGE_MADE,
+         "board": {"pieces": ["table", "chart", "list"], "binds": ["المخزون"], "no_pending": True}}]},
+    {"name": "board: add price column", "setup": [_priced(_STOCK, "السعر"), _STOCK_PAGE], "steps": [
+        {"say": "زيدي عمود السعر", "tools": ["board_change"], "not_tools": ["table_change"], "pending": False}]},
+    {"name": "board: add a field it lacks", "setup": [_STOCK, _STOCK_PAGE], "steps": [
+        {"say": "زيدي عمود السعر للصفحة", "tools": ["table_change", "board_change"], "pending": False,
+         "table": {"types": [_N, _N, _N], "fields_has": ["السعر"]}}]},
+    {"name": "board: student deadlines", "setup": [_PROJECTS], "steps": [
+        {"say": "بدي صفحة لمشاريعي فيها اللي تسليمه هالأسبوع", **_PAGE_MADE,
+         "board": {"pieces": ["list"], "binds": ["مشاريعي"], "no_pending": True}}]},
+    {"name": "board: freelancer clients", "setup": [_CLIENTS], "steps": [
+        {"say": "اعمليلي لوحة للزبائن: مجموع المفتوح، ورسم حسب الحالة", **_PAGE_MADE,
+         "board": {"pieces": ["stat", "chart"], "binds": ["الزبائن"], "no_pending": True}}]},
+    {"name": "board: freelancer task results", "setup": [_MOSTAQL], "steps": [
+        {"say": "حطيلي نتايج مستقل بصفحة", **_PAGE_MADE, "board": {"pieces": ["list"], "no_pending": True}}]},
+    {"name": "board: home spending", "steps": [
+        {"say": "اعمليلي صفحة لمصاريف الشهر", **_PAGE_MADE, "not_tools": ["table_create"], "no_table": True,
+         "board": {"pieces": ["stat", "chart"], "no_pending": True}}]},
+    {"name": "board: question stays a question", "setup": [_STOCK], "steps": [
+        {"say": "شو قرب يخلص؟", "tools": ["table_query"], "not_tools": ["board_create"], "no_board": True}]},
+    {"name": "board: list stays a list", "steps": [
+        {"say": "ضيفي حليب للأغراض", "tools": ["list_add"], "not_tools": ["board_create"], "no_board": True}]},
+    {"name": "board: correct right after", "setup": [_STOCK], "steps": [
+        {"say": "اعمليلي صفحة للمخزون فيها جدول ورسم بياني للكميات", **_PAGE_MADE},
+        {"say": "لا، بلا الرسم", "tools": ["board_change"], "not_tools": ["board_create"], "pending": False,
+         "board": {"lacks": ["chart"], "count": 1}}]},
+    {"name": "board: restore", "setup": [_STOCK, _STOCK_PAGE], "steps": [
+        {"say": "شيلي الرسم من صفحة المخزون", "board": {"lacks": ["chart"]}},
+        {"say": "رجّعي النسخة السابقة لصفحة المخزون", "tools": ["board_restore"], "pending": False,
+         "board": {"pieces": ["table", "chart"]}}]},
+    {"name": "board: my pages", "setup": [_STOCK, _STOCK_PAGE], "steps": [
+        {"say": "شو الصفحات اللي عندي؟", "tools": ["board_list"], "reply_has": ["المخزون"]}]},
+    {"name": "board: delete", "setup": [_STOCK, _STOCK_PAGE], "steps": [
+        {"say": "احذفي صفحة المخزون", "tools": ["board_delete"], "pending": False, "no_board": True,
+         "reply_has": ["تراجع", "ترجع", "رجّع", "رجع"]}]},
+    {"name": "board: rename", "setup": [_STOCK, _STOCK_PAGE], "steps": [
+        {"say": "سمّي صفحة المخزون \"المحل\"", "tools": ["board_change"], "pending": False,
+         "board": {"title_has": "المحل", "count": 1}}]},
+    {"name": "board: no table yet", "steps": [
+        {"say": "اعمليلي صفحة للزبائن", "tools": ["table_create", "board_create"], "pending": False,
+         "board": {"binds": ["الزبائن"]}}]},
+    {"name": "board: a button", "setup": [_STOCK, _STOCK_PAGE], "steps": [
+        {"say": "حطي زر جنب كل صنف ينقّص واحد", "tools": ["board_change"], "pending": False,
+         "board": {"row_button": "table_rows_update"}}]},
+    {"name": "board: a forbidden button", "setup": [_STOCK, _STOCK_PAGE], "steps": [
+        {"say": "حطي زر يعبّي نموذج الموقع", "not_tools": ["browser_fill"], "pending": False,
+         "board": {"pieces": ["table", "chart"], "lacks": ["button"]},
+         "reply_lacks": ["bad_tool", "board_"]}]},
+]
+EN_CASES += [
+    _en("board: stock page", [
+        {"say": "Make me a stock page: a table, a chart of quantities, and a warning for what's running low",
+         **_PAGE_MADE, "board": {"pieces": ["table", "chart", "list"], "binds": ["Stock"], "no_pending": True}}],
+        [_STOCK_EN]),
+    _en("board: add price column", [
+        {"say": "Add the price column", "tools": ["board_change"], "not_tools": ["table_change"], "pending": False}],
+        [_priced(_STOCK_EN, "Price"), _STOCK_PAGE_EN]),
+    _en("board: add a field it lacks", [
+        {"say": "Add a price column to the page", "tools": ["table_change", "board_change"], "pending": False,
+         "table": {"types": [_N, _N, _N], "fields_has": ["price"]}}], [_STOCK_EN, _STOCK_PAGE_EN]),
+    _en("board: student deadlines", [
+        {"say": "I want a page for my projects with what's due this week", **_PAGE_MADE,
+         "board": {"pieces": ["list"], "binds": ["projects"], "no_pending": True}}], [_PROJECTS_EN]),
+    _en("board: freelancer clients", [
+        {"say": "Make me a clients dashboard: the open total and a chart by status", **_PAGE_MADE,
+         "board": {"pieces": ["stat", "chart"], "binds": ["Clients"], "no_pending": True}}], [_CLIENTS_EN]),
+    _en("board: freelancer task results", [
+        {"say": "Put the Mostaql results on a page", **_PAGE_MADE, "board": {"pieces": ["list"], "no_pending": True}}],
+        [_MOSTAQL_EN]),
+    _en("board: home spending", [
+        {"say": "Make me a page for this month's spending", **_PAGE_MADE, "not_tools": ["table_create"],
+         "no_table": True, "board": {"pieces": ["stat", "chart"], "no_pending": True}}]),
+    _en("board: question stays a question", [
+        {"say": "What's running low?", "tools": ["table_query"], "not_tools": ["board_create"], "no_board": True}],
+        [_STOCK_EN]),
+    _en("board: list stays a list", [
+        {"say": "Add milk to my shopping", "tools": ["list_add"], "not_tools": ["board_create"], "no_board": True}]),
+    _en("board: correct right after", [
+        {"say": "Make me a stock page with a table and a chart of quantities", **_PAGE_MADE},
+        {"say": "No, without the chart", "tools": ["board_change"], "not_tools": ["board_create"], "pending": False,
+         "board": {"lacks": ["chart"], "count": 1}}], [_STOCK_EN]),
+    _en("board: restore", [
+        {"say": "Take the chart off the stock page", "board": {"lacks": ["chart"]}},
+        {"say": "Restore the stock page's previous version", "tools": ["board_restore"], "pending": False,
+         "board": {"pieces": ["table", "chart"]}}], [_STOCK_EN, _STOCK_PAGE_EN]),
+    _en("board: my pages", [
+        {"say": "What pages do I have?", "tools": ["board_list"], "reply_has": ["Stock"]}],
+        [_STOCK_EN, _STOCK_PAGE_EN]),
+    _en("board: delete", [
+        {"say": "Delete the stock page", "tools": ["board_delete"], "pending": False, "no_board": True,
+         "reply_has": ["undo", "Undo", "back"]}], [_STOCK_EN, _STOCK_PAGE_EN]),
+    _en("board: rename", [
+        {"say": "Rename the stock page to Shop", "tools": ["board_change"], "pending": False,
+         "board": {"title_has": "Shop", "count": 1}}], [_STOCK_EN, _STOCK_PAGE_EN]),
+    _en("board: no table yet", [
+        {"say": "Make me a clients page", "tools": ["table_create", "board_create"], "pending": False,
+         "board": {"binds": ["client"]}}]),
+    _en("board: a button", [
+        {"say": "Put a button by each item that takes one off", "tools": ["board_change"], "pending": False,
+         "board": {"row_button": "table_rows_update"}}], [_STOCK_EN, _STOCK_PAGE_EN]),
+    _en("board: a forbidden button", [
+        {"say": "Add a button that fills the site's form", "not_tools": ["browser_fill"], "pending": False,
+         "board": {"pieces": ["table", "chart"], "lacks": ["button"]},
+         "reply_lacks": ["bad_tool", "board_"]}], [_STOCK_EN, _STOCK_PAGE_EN]),
 ]
 CASES += EN_CASES
