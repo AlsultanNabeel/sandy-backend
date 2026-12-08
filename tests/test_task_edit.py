@@ -83,7 +83,7 @@ def test_a_call_changes_its_words_too_the_robots_as_the_apps(on, robot):
                                               "check_tool": "web_search",
                                               "check_args": {"query": "سعر الفضة"}}, "userA")
         assert held["handled"] and schedules.get(on)["payload"]["instructions"] == "check gold"
-        voice.dispatch("confirm", {"answer": "اه"}, "userA")
+        voice.dispatch("confirm", {}, "userA", heard="اه")
         assert schedules.get(on)["payload"]["instructions"] == "شوفي سعر الفضة"
 
 

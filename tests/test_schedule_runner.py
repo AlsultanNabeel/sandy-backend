@@ -431,7 +431,7 @@ def test_the_turn_writes_a_mood_when_the_model_records_one(brain_db):  # noqa: F
     ("schedule_update", {"match_text": "دوا", "when": "بكرا"}, False),
     ("schedule", {"kind": "message_to_future_self", "text": "x", "when": "بكرا"}, True),
     ("schedule", {"kind": "reminder", "text": "x", "when": "بكرا"}, False),
-    ("confirm", {"answer": "اه"}, True),
+    ("confirm", {}, True),
     ("recall", {}, False),
     ("list_add", {"list": "shopping", "text": "x"}, False),
 ])

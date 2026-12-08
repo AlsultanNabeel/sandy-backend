@@ -54,7 +54,7 @@ def test_a_skill_is_saved_on_the_call_only_after_his_yes(on, brain_db, language,
     with active_user_profile_context(A), lang.using(language):
         held = voice.dispatch("skill_write", NEWS, "userA")
         assert held["handled"] and S.all_skills() == []
-        voice.dispatch("confirm", {"answer": yes}, "userA")
+        voice.dispatch("confirm", {}, "userA", heard=yes)
         (row,) = S.all_skills()
     assert row["status"] == S.ACTIVE
 
@@ -66,11 +66,11 @@ def test_a_blocked_step_asks_on_every_open_in_a_call_and_the_trace_names_it(on, 
         for _ in range(2):
             out = voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
             assert out.get("ok") is not True and "قدّمي عني" in out["reply"]
-            voice.dispatch("confirm", {"answer": "لا"}, "userA")
+            voice.dispatch("confirm", {}, "userA", heard="لا")
         trace = trace_store.Trace("userA", "voice")
         with trace_store.using(trace):
             voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
-            voice.dispatch("confirm", {"answer": "اه"}, "userA")
+            voice.dispatch("confirm", {}, "userA", heard="اه")
     assert [(k["id"], k["blocked"]) for k in trace.skills] == [(sid, 1)]
 
 
@@ -83,7 +83,7 @@ def test_his_yes_on_the_call_gives_the_live_model_the_opened_steps(on, brain_db,
                                  {"text": "آخر خطوة: لخّصيهم", "tool": "web_search"}]},
               by_yes=True, activate=True, lang="ar")
         voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
-        out = voice.dispatch("confirm", {"answer": yes}, "userA")
+        out = voice.dispatch("confirm", {}, "userA", heard=yes)
     assert out["ok"] and '"skipped": true' in out["reply"] and "آخر خطوة: لخّصيهم" in out["reply"]
 
 
@@ -93,7 +93,7 @@ def test_on_the_call_a_skill_is_deleted_only_on_his_heard_words(on, brain_db, he
         S.add(NEWS, by_yes=True, activate=True, lang="ar")
         out = voice.dispatch("skill_delete", {"match_text": "ملخص الأخبار"}, "userA", heard=heard)
         assert out["ok"] is False and "ملخص الأخبار" not in out["reply"]
-        voice.dispatch("confirm", {"answer": "اه"}, "userA")
+        voice.dispatch("confirm", {}, "userA", heard="اه")
         assert len(S.all_skills()) == 1
 
 
@@ -103,7 +103,7 @@ def test_on_the_call_his_heard_words_asking_it_delete_the_skill_after_his_yes(on
         asked = voice.dispatch("skill_delete", {"match_text": "ملخص الأخبار"}, "userA",
                                heard="احذفي مهارة ملخص الأخبار")
         assert "ملخص الأخبار" in asked["reply"] and len(S.all_skills()) == 1
-        voice.dispatch("confirm", {"answer": "اه"}, "userA")
+        voice.dispatch("confirm", {}, "userA", heard="اه")
         assert S.all_skills() == []
 
 
