@@ -28,6 +28,7 @@ typedef enum {
     MOOD_GRATEFUL,
     MOOD_DISAPPOINTED,
     MOOD_SILLY,
+    MOOD_LISTENING,     // listening mode: eyes open, looking ahead, still
     MOOD_COUNT
 } sandy_mood_t;
 
