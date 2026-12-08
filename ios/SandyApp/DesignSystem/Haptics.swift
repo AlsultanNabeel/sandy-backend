@@ -5,6 +5,7 @@ enum Haptics {
     enum Moment {
         case listening
         case speaking
+        case cue
         case send
         case success
         case failure
@@ -26,6 +27,7 @@ enum Haptics {
         switch moment {
         case .listening: impact(.soft, 0.7)
         case .speaking:  impact(.light, 0.5)
+        case .cue:       impact(.soft, 0.4)
         case .send:      impact(.light, 0.6)
         case .drag:      impact(.light, 1.0)
         case .selection: UISelectionFeedbackGenerator().selectionChanged()

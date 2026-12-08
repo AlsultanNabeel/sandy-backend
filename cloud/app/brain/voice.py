@@ -45,11 +45,34 @@ END_CALL_TOOL = {
 }
 
 
-def declarations(end_call: bool = False, user_id: str = "") -> List[Dict[str, Any]]:
-    """The call's tools: the brain's (the task tools with their switch on), `confirm`, and
-    `end_call` on the robot."""
+# Listening mode (phase eight), the session's own too: after her one word nothing he says
+# reaches the live model until he is done (voice_ws/listen.py). Offered only on a call that can
+# hold it (`session._listen_allowed`: the `listen` switch, the app or a board that says so).
+LISTEN_START = "listen_start"
+LISTEN_STOP = "listen_stop"
+LISTEN_START_TOOL = {
+    "name": LISTEN_START,
+    "description": ("اسمعي وانتي ساكتة لحد ما يخلص: لما يطلب تسمعي بلا ما تردي («اسمعي وانتي ساكتة»، "
+                    "«اسمعي بلا ما تردي»، «بدي أحكي مع حدا اسمعي»، «listen without replying», "
+                    "«just listen»). مش لـ«سامعتيني؟» ولا «اسمعي هالأغنية». continue=true لما "
+                    "بدّه تكمّلي نفس الجلسة («كمّلي»، «اه كمّلي اسمعي»)."),
+    "parameters": {"type": "object", "properties": {
+        "continue": {"type": "boolean", "description": "true: كمّلي آخر جلسة بدل وحدة جديدة"}}},
+}
+LISTEN_STOP_TOOL = {
+    "name": LISTEN_STOP,
+    "description": "وقّفي الاستماع لما سألتيه «بدك كمّل أسمع؟» وقال لا.",
+    "parameters": {"type": "object", "properties": {}},
+}
+
+
+def declarations(end_call: bool = False, user_id: str = "",
+                 listen: bool = False) -> List[Dict[str, Any]]:
+    """The call's tools: the brain's (the task tools with their switch on), `confirm`,
+    `end_call` on the robot, and listening mode's two where the call can hold it."""
     return (tools.declarations(user_id) + [CONFIRM_TOOL]
-            + ([END_CALL_TOOL] if end_call else []))
+            + ([END_CALL_TOOL] if end_call else [])
+            + ([LISTEN_START_TOOL, LISTEN_STOP_TOOL] if listen else []))
 
 
 def _tagged(result: Dict[str, Any]) -> Dict[str, Any]:

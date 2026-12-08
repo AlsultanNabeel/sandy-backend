@@ -364,7 +364,14 @@ def run_all_due(mongo_db) -> int:
             logger.warning("[schedules] user %s failed: %s", uid, exc)
     _flush_held(mongo_db)
     _scan_routines(mongo_db)
+    _finish_listening(mongo_db)
     return total
+
+
+def _finish_listening(mongo_db) -> None:
+    """Listening sessions a call left open (the server restarted mid-call), saved."""
+    from app.features import listen_store
+    listen_store.finish_stale(mongo_db)
 
 
 def _scan_routines(mongo_db) -> None:

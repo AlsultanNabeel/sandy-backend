@@ -23,7 +23,8 @@ enum SandyLinks {
 
 struct SandyCallAttributes: ActivityAttributes {
     enum Phase: String, Codable, Hashable {
-        case connecting, listening, speaking
+        /// `writing`: listening mode, she is silent and writes down what is said.
+        case connecting, listening, speaking, writing
     }
 
     struct ContentState: Codable, Hashable {

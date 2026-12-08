@@ -13,12 +13,13 @@ final class CallLiveActivity {
     /// Connecting or connected (even if Live Activities are off), so a second `sandy://call` is ignored.
     private(set) var isCallRunning = false
 
-    func phaseChanged(_ phase: GeminiLiveManager.Phase) {
+    /// `listening`: listening mode, where she only writes down what is said.
+    func phaseChanged(_ phase: GeminiLiveManager.Phase, listening: Bool) {
         switch phase {
         case .idle:       isCallRunning = false; end()
         case .connecting: isCallRunning = true; show(.connecting)
-        case .listening:  isCallRunning = true; show(.listening)
-        case .speaking:   isCallRunning = true; show(.speaking)
+        case .listening:  isCallRunning = true; show(listening ? .writing : .listening)
+        case .speaking:   isCallRunning = true; show(listening ? .writing : .speaking)
         }
     }
 

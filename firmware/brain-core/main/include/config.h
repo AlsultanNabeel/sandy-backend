@@ -153,7 +153,7 @@
 #define HEALTH_STACK_EDGE          512
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.12.1"
+#define SANDY_FW_VERSION "0.13.0"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
@@ -189,6 +189,15 @@
 #define VOICE_WORKING_MAX_MS       60000
 // Talk going on with no reply from her this long is not a conversation with her.
 #define VOICE_NO_REPLY_MS          90000
+// Listening mode (the server's {"type":"mode","mode":"listen"}): the server ends it at two
+// hours and after ten quiet minutes; these are wider, so the server is the one that decides.
+#define VOICE_LISTEN_MAX_MS        (135 * 60 * 1000)
+#define VOICE_LISTEN_IDLE_MS       (11 * 60 * 1000)
+// No frame at all from the server this long (it pings every 20 s): it is gone, hang up.
+#define VOICE_LISTEN_DEAD_MS       60000
+// While listening the speech bar is this share of VOICE_NEAR_PCT's, so the other side of his
+// conversation is heard (tune in the room, with the server's LISTEN_NEAR_FACTOR).
+#define VOICE_LISTEN_NEAR_PCT      50
 // Allowed time for a mid-call reconnect (~5 s) before giving up the conversation.
 #define VOICE_RECONNECT_GRACE_MS   15000
 // Unbroken near speech over her playing this long stops her: long enough that a cough, a
