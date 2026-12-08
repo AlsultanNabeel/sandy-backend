@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 COLLECTION = "sandy_traces"
 KEEP_DAYS = 30
-SOURCES = ("chat", "voice", "background")
+SOURCES = ("chat", "voice", "background", "board")
 
 _current: ContextVar[Optional["Trace"]] = ContextVar("sandy_trace", default=None)
 # The kind of work a model call outside a turn is for (`background.call`: "task_review", …),

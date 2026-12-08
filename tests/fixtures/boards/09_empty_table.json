@@ -1,0 +1,50 @@
+{
+  "setup": {
+    "tables": [
+      {
+        "name": "Visits",
+        "fields": [
+          {
+            "name": "Who",
+            "type": "text"
+          },
+          {
+            "name": "When",
+            "type": "date"
+          }
+        ],
+        "rows": []
+      }
+    ]
+  },
+  "spec": {
+    "schema": 1,
+    "title": "Visits",
+    "icon": "calendar",
+    "pieces": [
+      {
+        "type": "stat",
+        "title": "Visits",
+        "source": {
+          "table": "Visits",
+          "aggregate": {
+            "op": "count"
+          }
+        }
+      },
+      {
+        "type": "table",
+        "source": {
+          "table": "Visits"
+        }
+      },
+      {
+        "type": "list",
+        "source": {
+          "table": "Visits"
+        },
+        "empty": "No visits yet"
+      }
+    ]
+  }
+}

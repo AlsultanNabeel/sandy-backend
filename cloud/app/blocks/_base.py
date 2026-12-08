@@ -18,6 +18,8 @@ SCHEDULES = "sandy_schedules"
 # His tables and their rows (`tables`), the fourth block.
 TABLES = "sandy_tables"
 TABLE_ROWS = "sandy_table_rows"
+# His pages (`boards`): the row of a page; its versions are written beside it by `boards`.
+BOARDS = "sandy_boards"
 
 MAX_LIMIT = 500
 
@@ -107,6 +109,10 @@ def write(op: str, name: str, doc_id: str, handle, apply: Callable[[Any], Any], 
             # The table's rev and count of rows move in the same transaction.
             from app.blocks import tables
             tables.written(name, op, doc_id, before, created, session)
+        elif name == BOARDS:
+            # A page's versions wait, come back and go with it in the same transaction.
+            from app.blocks import boards
+            boards.written(op, doc_id, before, session)
         after = created if op == "created" else (
             handle.find_one({"_id": doc_id}, {"embedding": 0, "user_id": 0}, session=session)
             if op == "updated" else None)
@@ -167,12 +173,15 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
     if any(e.get("coll") in (TABLES, TABLE_ROWS) for e in effects or []):
         from app.blocks import tables
         tables.undo_room([e for e in reversed(effects) if e.get("coll") in (TABLES, TABLE_ROWS)])
+    if any(e.get("coll") == BOARDS for e in effects or []):
+        from app.blocks import boards
+        boards.undo_room([e for e in reversed(effects) if e.get("coll") == BOARDS])
     for e in reversed(effects or []):
         handle = coll(e.get("coll", ""), mongo_db)
         if handle is not None and e.get("coll") in KEPT_ELSEWHERE:
             done += _put_back(handle, e)
             continue
-        if handle is None or e.get("coll") not in (ENTRIES, ITEMS, SCHEDULES, TABLES, TABLE_ROWS):
+        if handle is None or e.get("coll") not in (ENTRIES, ITEMS, SCHEDULES, TABLES, TABLE_ROWS, BOARDS):
             continue
         before = e.get("before")
         if e.get("coll") == ENTRIES and not facts:
@@ -183,6 +192,10 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
         if before and e.get("coll") == SCHEDULES:
             # No phone holds a reminder put back until it says so (`schedules.arm`).
             before = {**before, "armed": [], "armed_once": []}
+        if before and e.get("coll") == BOARDS and e.get("op") == "updated":
+            # A page's counters stay as they are: no version number is ever given twice.
+            from app.blocks import boards
+            before = boards.undo_before(handle, e["id"], before)
         # Through the one write, so the log has what undo did; not into the undo log again.
         row_id, name = e["id"], e["coll"]
         if e.get("op") == "created":

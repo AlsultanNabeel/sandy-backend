@@ -1,0 +1,69 @@
+{
+  "setup": {
+    "tables": [
+      {
+        "name": "Grades",
+        "fields": [
+          {
+            "name": "Subject",
+            "type": "text"
+          },
+          {
+            "name": "Date",
+            "type": "date"
+          },
+          {
+            "name": "Grade",
+            "type": "number"
+          }
+        ],
+        "rows": [
+          [
+            "Math quiz",
+            "2026-10-01",
+            78
+          ],
+          [
+            "Physics",
+            "2026-10-15",
+            85
+          ],
+          [
+            "Math final",
+            "2026-11-20",
+            91
+          ]
+        ]
+      }
+    ]
+  },
+  "spec": {
+    "schema": 1,
+    "title": "My grades",
+    "icon": "chart.line.uptrend.xyaxis",
+    "pieces": [
+      {
+        "type": "chart",
+        "title": "Over time",
+        "style": "line",
+        "source": {
+          "table": "Grades",
+          "x": "Date",
+          "y": "Grade",
+          "op": "none"
+        }
+      },
+      {
+        "type": "stat",
+        "title": "Average",
+        "source": {
+          "table": "Grades",
+          "aggregate": {
+            "op": "avg",
+            "field": "Grade"
+          }
+        }
+      }
+    ]
+  }
+}

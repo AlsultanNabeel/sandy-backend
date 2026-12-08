@@ -1,0 +1,28 @@
+{
+  "setup": {},
+  "spec": {
+    "schema": 1,
+    "title": "ملاحظاتي",
+    "icon": null,
+    "pieces": [
+      {
+        "type": "heading",
+        "text": "خطة الأسبوع",
+        "level": 1
+      },
+      {
+        "type": "text",
+        "text": "السبت: تسوق.\nالأحد: **مش عريض** و<b>مش HTML</b> و sandy://boards/x نص بس."
+      },
+      {
+        "type": "heading",
+        "text": "Notes",
+        "level": 2
+      },
+      {
+        "type": "text",
+        "text": "Plain words, in English too."
+      }
+    ]
+  }
+}
