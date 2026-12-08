@@ -50,4 +50,61 @@ final class TablesTests: XCTestCase {
         XCTAssertEqual(TablesStore.plain(.null), "")
         XCTAssertFalse(TablesStore.plain(.number(12)).isEmpty)
     }
+
+    private let expenses = SandyTable(
+        id: "t2", name: "المصاريف",
+        fields: [TableField(id: "note", name: "ملاحظة", type: "text"),
+                 TableField(id: "cat", name: "الفئة", type: "choice", options: ["صحة", "أكل"]),
+                 TableField(id: "amount", name: "المبلغ", type: "number", unit: "جنيه"),
+                 TableField(id: "day", name: "اليوم", type: "date"),
+                 TableField(id: "stars", name: "تقييم", type: "rating", max: 5)],
+        keyField: "note", rows: 3, rev: 1, version: 1)
+
+    /// 8 Dec: «50جنيه» on the card. A number and its unit have a space between them that never
+    /// breaks the line; a number with no unit stays bare; a date shows in the app's language.
+    func testANumberAndItsUnitAreApart() {
+        let amount = expenses.fields[2]
+        let shown = TablesStore.shown(.number(50), field: amount)
+        XCTAssertEqual(shown, TablesStore.plain(.number(50)) + "\u{00A0}جنيه")
+        XCTAssertEqual(TablesStore.shown(.number(50), field: TableField(id: "n", name: "n", type: "number")),
+                       TablesStore.plain(.number(50)))
+        let day = TablesStore.shown(.string("2026-12-08"), field: expenses.fields[3])
+        XCTAssertNotEqual(day, "2026-12-08", "a day is shown as a date, not as the server keeps it")
+        XCTAssertEqual(TablesStore.shown(.string("soon"), field: expenses.fields[3]), "soon")
+        XCTAssertEqual(TablesStore.shown(.number(3), field: expenses.fields[4]), "★★★")
+        XCTAssertEqual(TablesStore.shown(.null, field: amount), "")
+    }
+
+    /// 8 Dec: a row with no note showed «—». Its title falls back to the next filled field
+    /// (the category here), named so the card does not show it twice; «—» only when none is.
+    func testARowWithNoNameTakesTheNextFilledField() {
+        let named = TableRow(id: "r1", text: "صيدلية", values: ["note": .string("صيدلية"), "cat": .string("صحة")])
+        XCTAssertEqual(TablesStore.title(named, in: expenses).text, "صيدلية")
+        XCTAssertEqual(TablesStore.title(named, in: expenses).field, "note")
+        let bare = TableRow(id: "r2", text: " ", values: ["cat": .string("صحة"), "amount": .number(75)])
+        XCTAssertEqual(TablesStore.title(bare, in: expenses).text, "صحة")
+        XCTAssertEqual(TablesStore.title(bare, in: expenses).field, "cat")
+        let amountOnly = TableRow(id: "r3", text: "", values: ["cat": .string(""), "amount": .number(75)])
+        XCTAssertTrue(TablesStore.title(amountOnly, in: expenses).text.hasSuffix("جنيه"))
+        let empty = TableRow(id: "r4", text: "", values: [:])
+        XCTAssertEqual(TablesStore.title(empty, in: expenses).text, "—")
+        XCTAssertNil(TablesStore.title(empty, in: expenses).field)
+    }
+
+    /// A column's header sorts by it: numbers by value (not as text: 9 before 75), dates by the
+    /// day, text as people read it; the other way on a second tap; a row with no value last
+    /// either way.
+    func testAColumnSortsByItsType() {
+        let rows = [
+            TableRow(id: "a", text: "", values: ["amount": .number(75), "day": .string("2026-12-01"), "note": .string("ب")]),
+            TableRow(id: "b", text: "", values: ["amount": .number(9), "day": .string("2026-11-30"), "note": .string("أ")]),
+            TableRow(id: "c", text: "", values: ["day": .string("2026-12-08"), "note": .string("ت")]),
+        ]
+        let amount = expenses.fields[2], day = expenses.fields[3], note = expenses.fields[0]
+        XCTAssertEqual(TablesStore.sorted(rows, by: amount, down: false).map(\.id), ["b", "a", "c"])
+        XCTAssertEqual(TablesStore.sorted(rows, by: amount, down: true).map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(TablesStore.sorted(rows, by: day, down: false).map(\.id), ["b", "a", "c"])
+        XCTAssertEqual(TablesStore.sorted(rows, by: day, down: true).map(\.id), ["c", "a", "b"])
+        XCTAssertEqual(TablesStore.sorted(rows, by: note, down: false).map(\.id), ["b", "a", "c"])
+    }
 }

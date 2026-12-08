@@ -116,16 +116,23 @@ final class ChatStore: ObservableObject {
         UserDefaults.standard.set(id, forKey: currentKey)
     }
 
-    /// A fill asked from this conversation was open at the last look: once it closes, what it
-    /// said last is fetched once more.
-    private var followingFill = false
+    /// A fill asked from this conversation was open at the last look: the chat looks again every
+    /// few seconds while it is, and once it closes what it said last is fetched once more.
+    @Published private(set) var followingFill = false
 
     /// While a fill asked from the conversation on screen is open, what Sandy writes there on her
     /// own (where it is, its question, how it ended) shows without opening it again; once more
     /// as it closes. On 12 Nov her question came while the chat was open and never showed.
+    /// A conversation where no fill was ever started asks nothing: on 8 Dec the app asked for
+    /// his fills every five seconds with none open.
     func followFills(api: APIClient) async {
-        guard let id = currentID else { followingFill = false; return }
-        let here = ((try? await api.browserJobs()) ?? []).contains { $0.thread == id }
+        guard let id = currentID, followingFill || messages.contains(where: { $0.liveJob != nil }) else {
+            followingFill = false
+            return
+        }
+        // Not reached this time: it looks again at the next tick.
+        guard let open = try? await api.browserJobs() else { return }
+        let here = open.contains { $0.thread == id }
         if here || followingFill { await refresh(api: api) }
         followingFill = here
     }
@@ -317,6 +324,8 @@ final class ChatStore: ObservableObject {
                 } else if sandyID == nil {
                     messages.append(ChatMessage(role: "sandy", text: reply, attachments: drawn, liveJob: liveJob))
                 }
+                // A fill began with this reply: the chat follows it until it closes.
+                if liveJob != nil { followingFill = true }
                 saveLines(api, id: cid)
                 // حفظ الرد وتحديث القائمة بالخلفية — الرد ظاهر، وصوت ساندي ما
                 // بيستنّاهم. بالترتيب: رسالة المستخدم قبل الرد (منها العنوان).

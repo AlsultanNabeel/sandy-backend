@@ -130,7 +130,8 @@ final class ChatStoreTests: XCTestCase {
     /// what Sandy wrote there on her own; a fill of another conversation fetches nothing.
     func testWhatAFillWritesOnItsOwnShowsWhileTheChatIsOpen() async {
         var open = true
-        var said = [#"{"role":"user","text":"عبّيلي"}"#]
+        var said = [#"{"role":"user","text":"عبّيلي"}"#,
+                    #"{"role":"sandy","text":"عم عبّي","live":{"job":"j1"}}"#]
         StubNetwork.install { request in
             let path = request.url?.path ?? ""
             if path == "/api/browser/jobs" {
@@ -152,6 +153,20 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertEqual(store.messages.last?.text, "لغيت التعبئة", "its last word as it closed")
         said.append(#"{"role":"sandy","text":"بعدها"}"#)
         await store.followFills(api: api)
-        XCTAssertEqual(store.messages.count, 3, "no fill open here: nothing fetched")
+        XCTAssertEqual(store.messages.count, 4, "no fill open here: nothing fetched")
+        XCTAssertFalse(store.followingFill, "closed: the chat stops looking")
+    }
+
+    /// 8 Dec: the app asked for his fills every five seconds with none open. A conversation where
+    /// no fill was ever started asks nothing; a reply that starts one is followed at once.
+    func testAConversationWithNoFillNeverAsksForFills() async {
+        StubNetwork.install(json: #"{"id":"c3","title":"","messages":[{"role":"user","text":"مرحبا"}]}"#)
+        let api = TestClient.make()
+        let store = ChatStore()
+        await store.open(api: api, id: "c3")
+        await store.followFills(api: api)
+        await store.followFills(api: api)
+        XCTAssertFalse(StubNetwork.requests.contains { $0.url?.path == "/api/browser/jobs" })
+        XCTAssertFalse(store.followingFill)
     }
 }

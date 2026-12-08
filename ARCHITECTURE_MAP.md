@@ -559,7 +559,7 @@ fill's owner alone, `…/takeover` stops the agent and gives it with `interactiv
 sealed and never logged. The fill to watch is never a link in words (since 4 Nov 2026, when the model's «[هون](sandy://browser/live?job=…).»
 was read with «).» into the id): the tool names it in `ctx.artifacts["live"]` (`tools_browser._watched`), the turn hands `live` ({job}) with the
 reply (`/api/agent`, its stream's `done`), a link the model writes anyway is taken out (`loop._unlinked`), the app keeps it on the message
-(`conversations_api.live_of`, and `say_in(…, live=)` for what a fill says on its own) and shows «خليني أشوف» under it (`ChatBubbleRow`); while a fill asked from the conversation on screen is open, and once more as it closes, the chat fetches what she wrote there on her own (`ChatStore.followFills`, every five seconds while the app is in front, and on coming back to it; since 13 Nov 2026, when her question came with the chat open and never showed); the
+(`conversations_api.live_of`, and `say_in(…, live=)` for what a fill says on its own) and shows «خليني أشوف» under it (`ChatBubbleRow`); while a fill asked from the conversation on screen is open, and once more as it closes, the chat fetches what she wrote there on her own (`ChatStore.followFills`, since 13 Nov 2026, when her question came with the chat open and never showed: every five seconds while the app is in front only while such a fill is open (`followingFill`, set by a reply that starts one); one look when a conversation where a fill was started opens and on coming back to the front; a conversation with no fill in it never asks `/api/browser/jobs`, since 8 Dec 2026, when the app asked every five seconds with none open); the
 view plays Steel's stream with no tap (`BrowserWebView(playsAtOnce:)`: `allowsInlineMediaPlayback`, no media needing a tap; Steel has no autoplay
 option of its own; when iOS still refuses it, as Low Power Mode does, Steel's player shows `#playButton` and the app
 re-fires the video's `canplay` from its own content world, which counts as his gesture: pressing the button instead leaves
@@ -2013,8 +2013,15 @@ so folders are organisation only.
   `weekly_summary`) opens this screen (`NotificationManager.route`).
 - `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
-  (`TablesCards` in `LifeHeader`); `TableView` (rows with the naming field first, search, sort by
-  any field, a rating as stars, a choice as a badge, more pages as it scrolls), `TableRowSheet`
+  (`TablesCards` in `LifeHeader`); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
+  the naming field's column fixed at the leading side while the rest scroll sideways, a header tap
+  sorts by that column and again the other way (`TablesStore.sorted`: numbers by value, dates by
+  the day, empties last), a cell by its type (`TableCell`, `TablesStore.shown`: a number and its
+  unit apart by a no-break space, a date in the app's language, a choice as a badge, a rating as
+  stars, a yes as a check), one row height so the halves stay in line, VoiceOver reads a row whole
+  from its first cell; «اعرضه بطاقات» in its menu shows a card a row instead (`tables.asCards`);
+  a row whose naming field is empty is titled by the next filled field (`TablesStore.title`), «—»
+  only when none is; search, more pages as it scrolls), `TableRowSheet`
   (an editor per type; a number read in either digits, a value the server refuses shown in his
   language), `TableSchemaSheet` (make one; rename, add a field, remove one or the table, asked
   first), the CSV through the share sheet, «النسخ السابقة» and a step back asked first.
