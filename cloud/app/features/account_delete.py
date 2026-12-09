@@ -18,17 +18,13 @@ logger = logging.getLogger(__name__)
 _BY_USER: List[str] = [
     "sandy_nodes",
     "sandy_devices",
-    "sandy_reading",
     "sandy_focus",
     "sandy_scenes",
     "sandy_voiceprints",
     "sandy_push_tokens",
     "sandy_daily_nudge",
     "sandy_pending_state",
-    "sandy_usage",
-    "sandy_vector_index",
     "sandy_photos",
-    "sandy_state",
     "sandy_nudge_locks",
     "sandy_usage_daily",
     "sandy_usage_rl",
@@ -84,8 +80,7 @@ _BY_USER: List[str] = [
 # What «Reset my data» keeps: the counters (a reset is not a new daily allowance) and the
 # push tokens (notifications would stop until the app registered again). The robot and its
 # devices stay unless asked (`keep_nodes`).
-_KEPT_ON_RESET = frozenset({"sandy_push_tokens", "sandy_usage", "sandy_usage_daily",
-                            "sandy_usage_rl"})
+_KEPT_ON_RESET = frozenset({"sandy_push_tokens", "sandy_usage_daily", "sandy_usage_rl"})
 
 # Every field of a `sandy_users` row, and what a reset does with it. A field in neither
 # fails `tests/test_reset_keeps_the_account.py`.
