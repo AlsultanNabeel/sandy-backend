@@ -18,6 +18,8 @@ enum SessionReset {
         // A call outlives its screen, not the session: its mic must not go on talking as
         // the account that left.
         GeminiLiveManager.shared.stop()
+        // Nor does his station play on as the next account's.
+        RadioPlayer.shared.reset()
         FocusLiveActivity.shared.end()
         UndoCenter.shared.drop()
         DeepLinkRouter.shared.drop()

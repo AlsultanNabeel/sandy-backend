@@ -59,7 +59,9 @@ FLAGS = {"tasks": ["eval"], "browser": ["eval"], "skills": ["eval"], "rules": ["
          "boards": ["eval"],
          # Phase nine's seven (docs/design_phase9.md).
          "brief": ["eval"], "jobs": ["eval"], "face_show": ["eval"], "face_events": ["eval"],
-         "people": ["eval"], "live_status": ["eval"], "hub": ["eval"]}
+         "people": ["eval"], "live_status": ["eval"], "hub": ["eval"],
+         # Phase six's radio (docs/design_phase6.md).
+         "radio": ["eval"]}
 # How long a step's `wait_job` waits at most for his background work to end.
 JOB_WAIT_S = 300
 
@@ -139,7 +141,28 @@ def _device_stand_in(a: Dict[str, Any], c: Any) -> Dict[str, Any]:
     return {"ok": True, "reply": _device_line(a)}
 
 
+def _radio_line(name: str, a: Dict[str, Any]) -> str:
+    """What a radio tool would say, with no station opened and no robot reached: the case checks
+    the call and its arguments, not the sound."""
+    station = "Test FM" if lang.current() == "en" else "إذاعة التجربة"
+    if name == "radio_play":
+        key = "radio_playing_robot" if a.get("where") == "robot" else "radio_playing"
+        return lang.say(key, name=station)
+    action = str(a.get("action") or "")
+    if action == "stop":
+        return lang.say("radio_stopped")
+    if action == "sleep":
+        return lang.say("radio_sleep_set", minutes=int(a.get("minutes") or 30))
+    if action == "favorite_save":
+        return lang.say("radio_favorite_saved", name=station)
+    if action in ("louder", "quieter", "volume"):
+        return lang.say("radio_volume", n=65)
+    return lang.say("radio_now_phone", name=station)
+
+
 _STAND_INS = {
+    "radio_play": lambda a, c: {"ok": True, "reply": _radio_line("radio_play", a)},
+    "radio_control": lambda a, c: {"ok": True, "reply": _radio_line("radio_control", a)},
     "device_control": _device_stand_in,
     "device_state": lambda a, c: {"ok": True, "devices": [{**d, "state": "off", "connected": True} for d in DEVICES]},
     "scene_apply": lambda a, c: {"ok": True, "reply": lang.say("scene_applied", label=a.get("name", ""), tail=" 🏠")},

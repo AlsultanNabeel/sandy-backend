@@ -135,7 +135,12 @@ def _voice_stream(ws) -> None:
     logger.info("[voice_ws] device connected from %s", remote)
     try:
         if _authenticate(ws, remote):
-            _in_a_slot(ws, remote, lambda: asyncio.run(_live_session(ws, remote)))
+            if _mode_var.get() == "radio":
+                # A robot's radio socket: its own slots, no Gemini, no call (phase six).
+                from app.api.voice_ws import radio_relay
+                radio_relay.serve(ws, remote, get_voice_identity(), _device_var.get())
+            else:
+                _in_a_slot(ws, remote, lambda: asyncio.run(_live_session(ws, remote)))
     except Exception as exc:
         logger.warning("[voice_ws] session error (%s): %s", remote, exc)
     finally:
@@ -246,6 +251,9 @@ _device_var: ContextVar[str] = ContextVar("voice_device", default="")
 # What the board says it can do in its hello (`"caps": ["listen"]`), outside the signature: a
 # board that does not say so is never offered listening mode (its own limits would end the call).
 _caps_var: ContextVar[tuple] = ContextVar("voice_caps", default=())
+# What a board's socket is for (`"mode"` in its hello, outside the signature): ``radio`` is its
+# radio (`radio_relay`), anything else, or none, the call as it always was.
+_mode_var: ContextVar[str] = ContextVar("voice_mode", default="")
 
 
 def _authenticate(ws, remote: str) -> bool:
@@ -255,6 +263,7 @@ def _authenticate(ws, remote: str) -> bool:
     set_voice_channel("")
     _device_var.set("")
     _caps_var.set(())
+    _mode_var.set("")
     try:
         raw = ws.receive(timeout=5)
     except Exception:
@@ -372,6 +381,7 @@ def _authenticate(ws, remote: str) -> bool:
             _device_var.set(device_id)
             caps = msg.get("caps")
             _caps_var.set(tuple(str(c) for c in caps[:8]) if isinstance(caps, list) else ())
+            _mode_var.set("radio" if msg.get("mode") == "radio" else "")
 
             # هون بيتسلّم اللوح بيانات الوسيط الخاصة فيه: المصافحة موثّقة بمفتاح غير
             # مفتاح الوسيط المشترك. بلا سطر بالجدول بيضلّ ع بياناته الحالية. بس للوح
@@ -2243,7 +2253,24 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             return _tool_answer(fc, _TOOL_TIMED_OUT)
         if result.get("ok"):
             _turn_worked.append(fc.name)
+            if result.get("radio"):
+                await _radio_to_device(result["radio"])
         return _tool_answer(fc, result.get("reply", ""))
+
+    async def _radio_to_device(radio: Dict[str, Any]) -> None:
+        """The radio tool's change, to the device of this call (phase six). The robot's call is
+        told whether its radio is wanted once the call ends, and a station started from it ends
+        the call after her reply; the app's player is handed the change itself."""
+        if get_voice_channel() != _ROBOT_CHANNEL:
+            await send_msg({"type": "radio", **radio})
+            return
+        if radio.get("where") != "robot":
+            return
+        want = radio.get("action") != "stop"
+        await send_msg({"type": "radio", "want": want})
+        if want and radio.get("action") == "play":
+            live_state["end_after_reply"] = True
+            live_state["end_asked_at"] = time.monotonic()
 
     async def _tool_round(calls: List[Any]) -> None:
         """The calls of one tool_call, side by side; each answer under its own call's id,

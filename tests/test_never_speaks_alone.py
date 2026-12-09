@@ -29,6 +29,8 @@ ALLOWED = {
         "who is speaking on his call, told to the live model",
     ("api/voice_api.py", "api_voice_tts", "synthesize_voice_with_gemini"):
         "the app asks to hear a reply it shows",
+    ("api/voice_ws/radio_relay.py", "_phrase", "synthesize_voice_with_gemini"):
+        "a fixed line on his robot's radio when a station dies, said once and kept",
     ("services/schedule_runner.py", "_ring_robot", "buzzer"):
         "the tone of a reminder he set",
     # Names of the board's outputs and what they are called, not a sound played.
