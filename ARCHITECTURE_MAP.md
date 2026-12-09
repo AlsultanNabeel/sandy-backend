@@ -1244,8 +1244,8 @@ Who calls what:
   id, title, line, at, actions}` plus `thread`, `nonce`, `expires_at`, `destructive`, `task` where
   they apply), `POST /api/hub/answer` `{thread, nonce, said: yes|no}` → `{reply, pending}`, 409
   `question_gone`; `tests/test_jobs.py`, `tests/test_people.py`, `tests/test_hub.py`), the
-  radio (`api/radio_api.py`, `radio`, 404 without it, §2.4f): `GET /api/radio/now` (`{radio}`, the
-  payload or null), `POST /api/radio` `{action, value?, minutes?}` (the bar's actions, 400
+  radio (`api/radio_api.py`, `radio`, 404 without it, §2.4f): `GET /api/radio/now` (`{now, favorite}`:
+  the payload with `state`, or null), `POST /api/radio` `{action, value?, minutes?}` (the bar's actions, 400
   `bad_action`), `POST /api/radio/event` `{event: dead, uuid}`; the owner's own (404 to anyone
   else): `GET /api/owner/radio/health`, `POST /api/owner/radio/check` 202, `POST
   /api/owner/radio/kill` (with `dev_tools`, 409 when nothing plays),
@@ -1842,6 +1842,22 @@ The paid cloud link is open **only** between a wake word and the silence after i
    `s_session_open_ms` on by the time listened, so the 20 min cap counts talk only.
    `session_end` always puts the mode back to talk.
 
+**The radio** (phase six, `SANDY_RADIO` = `ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD`,
+needs a signed flash to reach the robot; §2.4f). Wanted by `voice_radio_open` (MQTT `radio`
+`open`) or a call's `{"type":"radio","want":true|false}`; the session manager's `radio_tick`,
+first in each tick, opens its own socket (`s_radio_active`, `"mode":"radio"` in the hello, no
+auto-reconnect) when nothing else is on, holding `NET_OWNER_RADIO`. No face, no light, no mic on
+it. Its PCM goes to `s_radio_stream` (512 KB PSRAM, `RADIO_PREBUF_BYTES` cushion), never to
+`s_spk_stream`, and `spk_task` plays it where silence was and under her voice (`radio_chunk`: its
+`gain`, ducked to `RADIO_DUCK_PCT` 15 from the wake word to the call's end), never moving
+`s_playing`, `s_played_ms` or `s_out_level`, and into the echo reference like every sample. The
+wake word closes the socket (the buffer plays on, low) and the call opens its old way; a call
+opened over the radio (`s_call_over_radio`) that goes quiet ends after `RADIO_CALL_IDLE_MS` (10 s,
+the owner's choice) instead of `VOICE_SESSION_IDLE_MS`, and the radio opens again. `radio_end`:
+`restart` reopens after 3 s, `sleep` fades over `RADIO_SLEEP_FADE_MS`, anything else stops and
+drops the buffer; a drop retries after 3, 10, 30 s, then stops; `RADIO_MAX_MS` (4 h 15) since he
+last asked or talked ends it on the board too.
+
 Every session gets a fresh `esp_websocket_client_init` and ends with a full
 `destroy` — reusing the handle once wedged the link until reboot.
 
@@ -1953,7 +1969,7 @@ sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
 sandy/node/<node_id>/volume · speaker_test
 sandy/node/<node_id>/status                        heartbeat → ingest_status
 sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
-sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), not retained
+sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
 ```
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
@@ -2012,7 +2028,8 @@ are the backend's spelling** — `mqtt_ingest` reads them exactly and silently
 ignores anything else.
 
 **Phase nine on the board** (9 Dec 2026, needs a signed flash to reach the robot). With the face
-built, `capabilities` adds `screen_card` and `mood_hold` (`node_store.KNOWN_CAPABILITIES`); the
+built, `capabilities` adds `screen_card` and `mood_hold` (and `radio` with `SANDY_RADIO`,
+`RADIO_CAPS`) (`node_store.KNOWN_CAPABILITIES`); the
 server sends neither command to a board without them. `screen` `card:<json>` is a card
 (`sandy_screen.c::screen_show_card`, read with cJSON, refused whole when malformed): a title in the
 24 px font, a big number in the generated 64 px digits font (`fonts/sandy_font_digits_64.c`,

@@ -255,3 +255,7 @@
 #define RADIO_MAX_MS         (255 * 60 * 1000)
 // A radio socket with no auth_ok this long is a dropped one.
 #define RADIO_AUTH_WAIT_MS   15000
+// A call opened over the radio where he then says nothing ends this long after his last word
+// (the owner's choice, 9 Dec 2026), and the radio comes back; other calls keep
+// VOICE_SESSION_IDLE_MS.
+#define RADIO_CALL_IDLE_MS   10000
