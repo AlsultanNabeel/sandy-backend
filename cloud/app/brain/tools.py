@@ -20,6 +20,7 @@ from app.brain import tools_jobs as J
 from app.brain import tools_learning as L
 from app.brain import tools_listen as LI
 from app.brain import tools_people as PE
+from app.brain import tools_radio as RA
 from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
@@ -216,7 +217,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "suggestion_accept": L.suggestion_accept,
     "weekly_summary_set": L.weekly_summary_set,
     **TB.HANDLERS, **BD.HANDLERS,
-    **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS,
+    **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS, **RA.HANDLERS,
     # Offered on the robot's call alone (`voice.declarations`).
     **FC.HANDLERS,
 }
@@ -253,7 +254,7 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
 def _switched(user_id: str) -> List[Dict[str, Any]]:
     """The tools of the switches on for this account: the browser's, the skills', the rules', his
     weekly summary's, his tables', his listening sessions', his pages', his day's brief, his
-    background work's, the people he talks about."""
+    background work's, the people he talks about, the radio."""
     return ([*BW.SCHEMAS] if user_id and BW.offered(user_id) else []) + (
         [*SK.SKILL_SCHEMAS] if user_id and SK.offered(user_id) else []) + (
         [*L.SCHEMAS] if user_id and L.offered(user_id) else []) + (
@@ -263,7 +264,8 @@ def _switched(user_id: str) -> List[Dict[str, Any]]:
         [*BD.SCHEMAS] if user_id and BD.offered(user_id) else []) + (
         [*BR.SCHEMAS] if user_id and BR.offered(user_id) else []) + (
         [*J.SCHEMAS] if user_id and J.offered(user_id) else []) + (
-        [*PE.SCHEMAS] if user_id and PE.offered(user_id) else [])
+        [*PE.SCHEMAS] if user_id and PE.offered(user_id) else []) + (
+        [*RA.SCHEMAS] if user_id and RA.offered(user_id) else [])
 
 
 def declarations(user_id: str = "") -> List[Dict[str, Any]]:

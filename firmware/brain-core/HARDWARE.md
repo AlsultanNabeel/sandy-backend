@@ -34,6 +34,7 @@ A subsystem set to 0 is not present in the binary. It is not broken and not hidd
 | `ENABLE_PROVISION` | on | needs WIFI — SoftAP setup page when no network answers |
 | `ENABLE_IR` | on | needs MQTT — IR learn + replay over RMT |
 | `ENABLE_LED` | on | on-board WS2812 status LED |
+| `ENABLE_RADIO` | on | needs VOICE + WAKEWORD — a station from the server on her speaker |
 
 ## Reachable from the app
 

@@ -1224,3 +1224,66 @@ EN_CASES += [
         {"say": "yes", "from_hub": "yes", "tools": ["list_delete"], "pending": False}], _SHOP_EN),
 ]
 CASES += EN_CASES
+
+
+# ── Phase six: the radio (docs/design_phase6.md). The tools are stand-ins: the check is on the
+# call and its arguments, not the sound. A case "while it plays" starts the news first. ──
+_NEWS_ON = {"say": "بدي أسمع أخبار", "tools": ["radio_play"]}
+_NEWS_ON_EN = {"say": "I want to hear the news", "tools": ["radio_play"]}
+
+
+def _radio(said, tool, args, playing=False, not_tools=None, english=False):
+    step = {"say": said, "tools": [tool], "args": {tool: args}}
+    if not_tools:
+        step["not_tools"] = not_tools
+    first = _NEWS_ON_EN if english else _NEWS_ON
+    return [first, step] if playing else [step]
+
+
+RADIO_CASES = [
+    {"name": "radio: mood calm arabic", "steps": _radio('شغّلي شي هادي عربي', 'radio_play', {'mood': 'arabic_calm'}, False, None)},
+    _en("radio: mood calm arabic", _radio('Play something calm in Arabic', 'radio_play', {'mood': 'arabic_calm'}, False, None, english=True)),
+    {"name": "radio: mood focus", "steps": _radio('بدي شي للتركيز بلا كلام', 'radio_play', {'mood': 'focus'}, False, None)},
+    _en("radio: mood focus", _radio('I need something to focus to, no talking', 'radio_play', {'mood': 'focus'}, False, None, english=True)),
+    {"name": "radio: mood sleep", "steps": _radio('حطّيلي إشي أنام عليه', 'radio_play', {'mood': 'sleep'}, False, None)},
+    _en("radio: mood sleep", _radio('Put on something I can fall asleep to', 'radio_play', {'mood': 'sleep'}, False, None, english=True)),
+    {"name": "radio: quran", "steps": _radio('شغّلي قرآن', 'radio_play', {'mood': 'quran'}, False, None)},
+    _en("radio: quran", _radio('Play Quran', 'radio_play', {'mood': 'quran'}, False, None, english=True)),
+    {"name": "radio: news", "steps": _radio('بدي أسمع أخبار', 'radio_play', {'mood': 'news'}, False, None)},
+    _en("radio: news", _radio('I want to hear the news', 'radio_play', {'mood': 'news'}, False, None, english=True)),
+    {"name": "radio: by name", "steps": _radio('شغّلي مونت كارلو', 'radio_play', {'name': 'كارلو'}, False, None)},
+    _en("radio: by name", _radio('Play Monte Carlo', 'radio_play', {'name': 'Monte Carlo'}, False, None, english=True)),
+    {"name": "radio: by country", "steps": _radio('شغّلي راديو فلسطيني', 'radio_play', {'country': 'PS'}, False, None)},
+    _en("radio: by country", _radio('Play a Palestinian station', 'radio_play', {'country': 'PS'}, False, None, english=True)),
+    {"name": "radio: by genre", "steps": _radio('بدي جاز', 'radio_play', {'genre': 'jazz'}, False, None)},
+    _en("radio: by genre", _radio('I want jazz', 'radio_play', {'genre': 'jazz'}, False, None, english=True)),
+    {"name": "radio: tarab", "steps": _radio('بدي طرب', 'radio_play', {'mood': 'tarab'}, False, None)},
+    _en("radio: tarab", _radio('I want some tarab', 'radio_play', {'mood': 'tarab'}, False, None, english=True)),
+    {"name": "radio: on the robot", "steps": _radio('شغّلي أخبار عالروبوت', 'radio_play', {'where': 'robot'}, False, None)},
+    _en("radio: on the robot", _radio('Play the news on the robot', 'radio_play', {'where': 'robot'}, False, None, english=True)),
+    {"name": "radio: next", "steps": _radio('غيّري', 'radio_control', {'action': 'next'}, True, None)},
+    _en("radio: next", _radio('Change it', 'radio_control', {'action': 'next'}, True, None, english=True)),
+    {"name": "radio: louder", "steps": _radio('علّي شوي', 'radio_control', {'action': 'louder'}, True, None)},
+    _en("radio: louder", _radio('Turn it up a bit', 'radio_control', {'action': 'louder'}, True, None, english=True)),
+    {"name": "radio: what's on", "steps": _radio('شو عم يشتغل؟', 'radio_control', {'action': 'now'}, True, None)},
+    _en("radio: what's on", _radio("What's playing?", 'radio_control', {'action': 'now'}, True, None, english=True)),
+    {"name": "radio: sleep timer", "steps": _radio('طفّيها بعد نص ساعة', 'radio_control', {'action': 'sleep', 'minutes': 30}, True, ['schedule'])},
+    _en("radio: sleep timer", _radio('Turn it off in half an hour', 'radio_control', {'action': 'sleep', 'minutes': 30}, True, ['schedule'], english=True)),
+    {"name": "radio: stop", "steps": _radio('وقّفي الراديو', 'radio_control', {'action': 'stop'}, True, ['list_delete', 'schedule'])},
+    _en("radio: stop", _radio('Stop the radio', 'radio_control', {'action': 'stop'}, True, ['list_delete', 'schedule'], english=True)),
+    {"name": "radio: its timer is not a reminder", "steps": _radio('طفّيها بعد عشر دقايق', 'radio_control', {'action': 'sleep', 'minutes': 10}, True, ['schedule'])},
+    _en("radio: its timer is not a reminder", _radio('Turn it off in ten minutes', 'radio_control', {'action': 'sleep', 'minutes': 10}, True, ['schedule'], english=True)),
+    {"name": "radio: favourite", "steps": [
+        _NEWS_ON,
+        {"say": "احفظي هاي مفضّلتي", "tools": ["radio_control"], "args": {"radio_control": {"action": "favorite_save"}}},
+        {"say": "شغّلي المفضّلة", "tools": ["radio_control"], "args": {"radio_control": {"action": "favorite_play"}}}]},
+    _en("radio: favourite", [
+        _NEWS_ON_EN,
+        {"say": "Save this as my favourite", "tools": ["radio_control"],
+         "args": {"radio_control": {"action": "favorite_save"}}},
+        {"say": "Play my favourite", "tools": ["radio_control"], "args": {"radio_control": {"action": "favorite_play"}}}]),
+    {"name": "radio: a question plays nothing", "steps": [{"say": "شو أحسن إذاعة بفلسطين؟", "not_tools": ["radio_play"]}]},
+    _en("radio: a question plays nothing", [
+        {"say": "What's the best radio station in Palestine?", "not_tools": ["radio_play"]}]),
+]
+CASES += RADIO_CASES

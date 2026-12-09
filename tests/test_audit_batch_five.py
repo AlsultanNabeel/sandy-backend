@@ -24,6 +24,7 @@ def test_fire_and_forget_work_uses_the_shared_pool():
         "features/speaker_id.py",       # one-shot model warm-up
         "integrations/mqtt_ingest.py",  # the reconnect watchdog
         "api/server.py",                # /api/agent/stream — the request waits
+        "api/voice_ws/radio_relay.py",  # a robot's radio decoder — its socket waits, RADIO_MAX bounds it
     }
     offenders = []
     for path in sorted(CLOUD.rglob("*.py")):

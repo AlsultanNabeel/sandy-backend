@@ -428,6 +428,12 @@ def start_schedule_runner(mongo_db) -> bool:
             browser_job.sweep, "interval", minutes=1, id="browser_sweep", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
+        # Whether each curated radio station still plays (`features/radio_health`).
+        from app.features import radio_health
+        _scheduler.add_job(
+            radio_health.check_all, "interval", hours=radio_health.CHECK_HOURS, id="radio_health",
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600,
+        )
         _scheduler.start()
         _started = True
         logger.info("[schedules] started — checking sandy_schedules every minute")

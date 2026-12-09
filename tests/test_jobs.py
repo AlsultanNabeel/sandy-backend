@@ -164,6 +164,21 @@ def test_limits_two_open_and_the_day(on, monkeypatch, brain_db):  # noqa: F811
     assert not capped["ok"] and capped["reply"] == lang.PHRASES["job_daily_cap"]["ar"]
 
 
+def test_three_begun_in_one_millisecond_keep_their_order(on, monkeypatch):
+    """A stored date keeps milliseconds: three jobs begun in one, the last with the smallest id,
+    were counted by id, so the third saw nobody before it and began (the limit test's flake)."""
+    from app.blocks import _base
+    monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
+    t0 = datetime(2026, 12, 9, 9, 0, 0, 500, tzinfo=timezone.utc)
+    times = iter([t0 + timedelta(microseconds=i) for i in range(3)])
+    ids = iter(["c" * 32, "b" * 32, "a" * 32])
+    monkeypatch.setattr(jobs, "_now", lambda: next(times))
+    monkeypatch.setattr(_base, "new_id", lambda: next(ids))
+    assert _start(request="واحد")["ok"] and _start(request="اتنين")["ok"]
+    third = _start(request="تلاتة")
+    assert not third["ok"] and third["reply"] == lang.PHRASES["job_too_many"]["ar"]
+
+
 def test_the_same_request_in_the_same_minute_is_one_job(on, monkeypatch):
     monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
     assert _start()["job"] == _start()["job"]

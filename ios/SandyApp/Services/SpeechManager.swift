@@ -23,6 +23,8 @@ final class SpeechManager: NSObject, ObservableObject {
 
     func playReply(wav: Data?, fallbackText: String, localeID: String) {
         guard !callActive() else { return }
+        // `.duckOthers` lowers other apps only: the app's own radio is lowered here.
+        RadioPlayer.shared.duck("speech", true)
         if let wav, playAudio(wav) { return }
         speakFallback(fallbackText, localeID: localeID)
     }
@@ -38,7 +40,13 @@ final class SpeechManager: NSObject, ObservableObject {
     /// Done reading: the session goes back, and other apps' sound with it.
     private func release() {
         guard !callActive(), player == nil, !synth.isSpeaking else { return }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        RadioPlayer.shared.duck("speech", false)
+        // The radio plays on: the session stays, as its own playback.
+        if RadioPlayer.shared.isPlaying {
+            RadioPlayer.shared.keepSession()
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     private func playAudio(_ data: Data) -> Bool {
@@ -59,7 +67,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     private func speakFallback(_ text: String, localeID: String) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
+        guard !clean.isEmpty else {
+            release()   // nothing to read: the radio comes back up
+            return
+        }
 
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])

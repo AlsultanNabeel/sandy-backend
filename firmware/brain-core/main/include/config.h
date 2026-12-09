@@ -38,6 +38,7 @@
 #define PROVISION_NO_SERVER_MS (10 * 60 * 1000)
 #define ENABLE_IR       1   // needs MQTT — IR learn + replay over RMT
 #define ENABLE_LED      1   // on-board WS2812 status LED
+#define ENABLE_RADIO    1   // needs VOICE + WAKEWORD — a station from the server on her speaker
 
 // The ears and the speaker test open the very I2S ports the voice holds (the mics, the
 // amp): beside it they failed at boot. They are bench tools for a board without voice.
@@ -47,6 +48,9 @@
 #if ENABLE_SPK_TEST && ENABLE_VOICE
 #error "ENABLE_SPK_TEST uses the speaker's I2S port the voice holds: turn one of them off"
 #endif
+// The radio lives in the voice's session manager (its wake word closes it for the call):
+// without the voice and the wake word it is simply off.
+#define SANDY_RADIO (ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD)
 
 // ─── GPIO Pins (ESP32-S3-DevKitC-1 N16R8) ───
 // Do not use: 33-37 octal PSRAM, 0/3/45/46 strapping, 43/44 UART0, 19/20 USB, 48 RGB LED.
@@ -237,3 +241,21 @@
 // first. Under ~50 ms (the amp's queue). Tune with scripts/echo_probe.py: the echo should sit
 // this far after the reference, the same every time.
 #define VOICE_REF_LEAD_MS          10
+
+// ─── Radio (phase six, the server's "mode":"radio" socket) ───
+// Its own buffer in PSRAM, about ten seconds: the server sends six ahead.
+#define RADIO_STREAM_BYTES   (512 * 1024)
+// This much is buffered before it plays, and again after it runs dry.
+#define RADIO_PREBUF_BYTES   (VOICE_OUT_RATE * 2)
+// From the wake word to the call's end it plays at this share of its level, under her voice.
+#define RADIO_DUCK_PCT       15
+// A sleep timer's end fades it out over this long.
+#define RADIO_SLEEP_FADE_MS  3000
+// The board's own cap, for a server that never closed it (the server's is four quiet hours).
+#define RADIO_MAX_MS         (255 * 60 * 1000)
+// A radio socket with no auth_ok this long is a dropped one.
+#define RADIO_AUTH_WAIT_MS   15000
+// A call opened over the radio where he then says nothing ends this long after his last word
+// (the owner's choice, 9 Dec 2026), and the radio comes back; other calls keep
+// VOICE_SESSION_IDLE_MS.
+#define RADIO_CALL_IDLE_MS   10000

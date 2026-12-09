@@ -72,7 +72,7 @@ def _register():
     from datetime import datetime, timezone
 
     from app.blocks import boards, entries, init_blocks, items, schedules, tables
-    from app.features import scene_store
+    from app.features import radio_store, scene_store
 
     far = datetime(2099, 1, 1, 10, tzinfo=timezone.utc)
     STORE_CASES.extend(
@@ -97,6 +97,10 @@ def _register():
             ("scene", scene_store.init_scene_store,
              lambda m: scene_store.add_scene(m),
              lambda: scene_store.list_scenes()),
+            # His radio (phase six): one row an account.
+            ("radio", radio_store.init_radio_store,
+             lambda m: radio_store.start({"uuid": m, "name": m, "url": "https://r.example/" + m}, "phone"),
+             lambda: [radio_store.row()] if radio_store.row() else []),
         ]
     )
 

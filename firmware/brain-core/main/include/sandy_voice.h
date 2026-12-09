@@ -35,6 +35,12 @@ int voice_output_level(void);
 // lost: no call can be open while an update holds the network.
 void voice_hold_for_update(bool hold);
 
+#if SANDY_RADIO
+// The server's "open" (MQTT sandy/node/<id>/radio): open the radio's socket, now or after the
+// call that is on. What plays, and when it ends, is the server's.
+void voice_radio_open(void);
+#endif
+
 #if ENABLE_REMOTE
 // Dev only: open a session as if the wake word was heard (the echo probe's /echo/wake).
 void voice_dev_wake(void);

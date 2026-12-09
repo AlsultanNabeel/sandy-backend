@@ -457,6 +457,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
         "boards": ctx.artifacts.get("boards") or [],
         # Background work it started (`work_later`): the app's job line under the reply.
         "job": ctx.artifacts.get("job"),
+        # The radio's change: the app's player plays, stops or turns it (`tools_radio.payload`).
+        "radio": ctx.artifacts.get("radio"),
         "error": "brain turn failed" if outcome.get("error") else None,
         "execution_result": {"handled": True, "reply": text,
                              "image_bytes": ctx.artifacts.get("image_bytes"),

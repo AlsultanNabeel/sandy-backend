@@ -186,9 +186,9 @@ def _day_start(now: datetime) -> datetime:
 def _admitted(job_id: str, user_id: str, began: datetime) -> None:
     """Busy unless this job, already written, is within his limits, counted with every job
     written before it, so two begun at once never both get past one."""
+    from app.blocks import _base
     db = get_db()
-    before = {"user_id": str(user_id),
-              "$or": [{"created_at": {"$lt": began}}, {"created_at": began, "_id": {"$lt": job_id}}]}
+    before = {"user_id": str(user_id), **_base.written_before(job_id, began)}
     try:
         if db[COLLECTION].count_documents({**before, "status": RUNNING}) >= EACH:
             raise Busy("too_many")
@@ -230,7 +230,7 @@ def start(request: str, title: str, *, user_id: str, thread_id: str, source: str
                          "status": RUNNING, "steps": 0, "line": "", "source": source,
                          "thread_id": str(thread_id or ""), "lang": language, "result": None,
                          "card": None, "told": [], "told_at": None, "seen": False,
-                         "created_at": now, "beat_at": now, "ended_at": None,
+                         "created_at": now, "began_us": _base.began_us(now), "beat_at": now, "ended_at": None,
                          "expire_at": now + KEEP})
         _admitted(job_id, user_id, now)
     except BaseException:
