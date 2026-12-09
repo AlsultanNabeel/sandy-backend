@@ -128,7 +128,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
 | `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), Places, FLUX/Azure images, Gemini TTS, MQTT (`mqtt_ingest` in, `device_publisher` out), Sentry. |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute) and the daily-nudge scheduler. |
-| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, process leader, profiles, time, Arabic days. Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
+| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days. Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
 ### 2.3 The agent — `app/brain/`
 
@@ -1183,6 +1183,19 @@ out and a new address per guess does not guess without end. Registration and pai
 `check_rate_limit` (every attempt). Both fall back to an in-process sliding window when
 Mongo is down. `JWT_SECRET` has no default —
 an empty secret would let anyone forge a token, so it refuses rather than degrade.
+
+**The account's row is read once a request** (`utils/request_cache`, since 9 Dec 2026, when a
+chat turn read `sandy_users` four or five times: the language twice in `require_auth`, the
+persona and the profile in the prompt, the suggestion's notification switch, a tool's budget).
+`require_auth` opens the scope; `users_store.get_user` reads through it, and `get_persona`,
+`get_budget`, `skills_auto` and `notify_prefs.get` read the row it kept. Every write to
+`sandy_users` goes through `users_store.collection()` (`notify_prefs`, `stop_all` and
+`account_delete` too), whose writes forget what the request kept, before and after, so a read
+after a write in the same request sees it. The turn's threads run in a copy of the request's
+context and share the scope (the stream's worker thread too, as /api/agent's); a background job
+drops it (`thread_pool.submit_background`), since it may run long after. Outside a request (the
+call, the schedulers) every read goes to the database. The token's generation and the time zone
+keep their own one-minute caches.
 
 ### 2.11 External services
 
