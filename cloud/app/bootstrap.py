@@ -99,7 +99,10 @@ def init_runtime() -> None:
     env_guard.check_settings()
     from app.config import MONGODB_DB_NAME, MONGODB_URI
     from app.db import configure
+    from app.api.voice_ws.inbox import init_inbox
     from app.features.browser_job import init_browser_jobs
+    from app.features.jobs import init_jobs
+    from app.features.people_store import init_people_store
     from app.features.browser_sites import init_browser_sites
     from app.features.device_store import init_device_store
     from app.features.focus_store import init_focus_store
@@ -127,7 +130,7 @@ def init_runtime() -> None:
                  init_scene_store, init_device_store, init_node_store, init_usage_store,
                  init_push_tokens_store, init_trace_store, init_browser_sites,
                  init_browser_jobs, init_skill_store, init_rules_store, init_suggestions_store,
-                 init_listen_store):
+                 init_listen_store, init_jobs, init_inbox, init_people_store):
         init(mongo_db)
     start_mqtt_ingest()
     _initialized = True

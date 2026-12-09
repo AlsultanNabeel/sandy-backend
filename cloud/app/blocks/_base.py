@@ -24,9 +24,11 @@ BOARDS = "sandy_boards"
 MAX_LIMIT = 500
 
 # His rows kept outside the blocks that undo puts back as well (`noted` by their stores): his
-# rules (`features/rules_store`) and his skills with their versions (`features/skill_store`).
+# rules (`features/rules_store`), his skills with their versions (`features/skill_store`), and the
+# people he talks about (`features/people_store`).
 # They have no events and no limits of a table: undo writes them back as they were.
-KEPT_ELSEWHERE = ("sandy_rules", "sandy_skills", "sandy_skill_versions")
+KEPT_ELSEWHERE = ("sandy_rules", "sandy_skills", "sandy_skill_versions", "sandy_people")
+_SKILLS = ("sandy_skills", "sandy_skill_versions")
 
 
 def coll(name: str, mongo_db=None):
@@ -215,7 +217,7 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
         # A reminder put back or taken away must reach the phone too.
         from app.services import schedule_sync
         schedule_sync.changed()
-    if any(e.get("coll") in KEPT_ELSEWHERE[1:] for e in effects or []):
+    if any(e.get("coll") in _SKILLS for e in effects or []):
         # His Skills screen reloads.
         from app.services import schedule_sync
         schedule_sync.changed("skill")

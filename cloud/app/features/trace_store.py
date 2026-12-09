@@ -113,6 +113,12 @@ class Trace:
         self.rules: List[str] = []
         # What became of a suggestion in it (`suggestions_store`): {id, did}.
         self.suggestion: Optional[Dict[str, str]] = None
+        # His day's brief given in it (`features/day_brief`): how long it took to read, in ms.
+        self.brief_ms: Optional[int] = None
+        # A turn the server began on an open call (`api/voice_ws/inbox`): who spoke first, and
+        # for which of his background jobs. Every other turn is his.
+        self.spoken_by: Optional[str] = None
+        self.job_id: Optional[str] = None
         # The live model's turn being counted (`note_live_usage`); one voice turn of ours can
         # span two of its turns, each billed on its own.
         self._live: Optional[Dict[str, Any]] = None
@@ -178,6 +184,7 @@ class Trace:
             "ms_total": round((time.perf_counter() - self._t0) * 1000),
             "skills": [{**k, "name": _seal(k.get("name") or None)} for k in skills], "rules": list(self.rules),
             "suggestion": self.suggestion, "task_id": self.task_id, "error": error,
+            "brief_ms": self.brief_ms, "spoken_by": self.spoken_by, "job_id": self.job_id,
             "encrypted": ltm_crypto.encryption_ready(),
             "expire_at": self.at + timedelta(days=KEEP_DAYS),
         }
@@ -289,6 +296,13 @@ def note_suggestion(suggestion_id: str, did: str) -> None:
     trace = _current.get()
     if trace is not None:
         trace.suggestion = {"id": str(suggestion_id), "did": str(did)}
+
+
+def note_brief(ms: float) -> None:
+    """His day's brief went into the current turn, read in ``ms``."""
+    trace = _current.get()
+    if trace is not None:
+        trace.brief_ms = round(ms)
 
 
 def note_fee(name: str, count: float = 1) -> None:

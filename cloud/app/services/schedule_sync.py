@@ -19,7 +19,8 @@ from app.utils.thread_pool import submit_background
 logger = logging.getLogger(__name__)
 
 # What the phone is told for each kind it shows: the reminders it rings, the Tasks screen.
-SYNC_BY_KIND = {"reminder": "schedules", "task": "tasks", "skill": "skills", "table": "tables", "board": "boards"}
+SYNC_BY_KIND = {"reminder": "schedules", "task": "tasks", "skill": "skills", "table": "tables", "board": "boards",
+                "hub": "hub"}
 DEBOUNCE_S = 2.0
 
 _waiting: set = set()

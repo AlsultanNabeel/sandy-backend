@@ -7,14 +7,13 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from flask import jsonify, request
 
 from app.brain import lang
 from app.api.auth_handlers import require_auth, require_tenant
-from app.blocks import items, schedules
 from app.brain.persona import build_effective_persona
 from app.brain.stm import recent_turns_for_user
 from app.utils.tenant_db import scoped
@@ -72,28 +71,9 @@ def _was_up_late(uid: str) -> bool:
 
 
 def _load_summary(uid: str) -> Dict[str, Any]:
-    """Today's load from the blocks: open tasks, the overdue ones, pending reminders."""
-    now = datetime.now(timezone.utc)
-    tasks = items.list_items("tasks", done=False)
-    overdue = [t for t in tasks if t.get("due") and _aware(t["due"]) < now]
-    reminders = schedules.list_schedules("reminder", status="pending",
-                                         since=now - timedelta(minutes=15), limit=20)
-    titles = [
-        str(t.get("text", "")).strip()
-        for t in (overdue[:2] + tasks[:3])
-        if str(t.get("text", "")).strip()
-    ]
-    return {
-        "tasks": len(tasks),
-        "overdue": len(overdue),
-        "reminders": len(reminders),
-        "titles": titles,
-        "late": _was_up_late(uid),
-    }
-
-
-def _aware(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    """Today's load (`day_brief.load`), and whether he was up late."""
+    from app.features import day_brief
+    return {**day_brief.load(), "late": _was_up_late(uid)}
 
 
 def _generate_agenda(uid: str, summary: Dict[str, Any]) -> str:

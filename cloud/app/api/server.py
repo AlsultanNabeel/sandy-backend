@@ -204,6 +204,10 @@ def create_app(*, mongo_db=None):
     register_skills_api(app)
     from app.api.learning_api import register_learning_api
     register_learning_api(app)
+    from app.api.jobs_api import register_jobs_api
+    register_jobs_api(app)
+    from app.api.people_api import register_people_api
+    register_people_api(app)
 
     # Sign-in is Apple, Google or email (the shared owner-password /api/auth is gone).
     from app.api.metering import limit_response as _limit_response
@@ -446,7 +450,8 @@ def create_app(*, mongo_db=None):
         def _worker():
             # Stream hooks and the profile are thread-local: set them in this thread.
             set_stream_hooks(on_start=lambda: None, on_chunk=chunk_queue.put,
-                             on_step=lambda name: chunk_queue.put({"step": name}))
+                             on_step=lambda name, line=None: chunk_queue.put(
+                                 {"step": name, **({"line": line} if line else {})}))
             try:
                 outcome["result"] = _run_authenticated_agent(claims, body)
                 if cmid:
