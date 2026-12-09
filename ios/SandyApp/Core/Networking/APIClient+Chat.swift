@@ -155,12 +155,7 @@ extension APIClient {
                            code: json["error"] as? String, kind: .server)
         }
 
-        var finalReply = ""
-        var sawDone = false
-        var made: [ChatAttachment] = []
-        var undo: ChatUndo?
-        var liveJob: String?
-        var boards: [ChatBoardLink] = []
+        var done: ChatReply?
         do {
             for try await line in bytes.lines {
                 guard line.hasPrefix("data: "),
@@ -173,32 +168,7 @@ extension APIClient {
                     throw APIError(message: message, code: err, kind: .server)
                 }
                 if obj["done"] as? Bool == true {
-                    finalReply = obj["reply"] as? String ?? finalReply
-                    // A picture Sandy drew, kept on the server as an attachment.
-                    if let drawn = obj["image"] as? [String: Any], let id = drawn["id"] as? String {
-                        made.append(ChatAttachment(id: id, kind: "image", name: drawn["name"] as? String ?? ""))
-                    }
-                    // A file she made (a table's CSV), kept the same way: a chip that shares it.
-                    for file in obj["files"] as? [[String: Any]] ?? [] {
-                        if let id = file["id"] as? String {
-                            made.append(ChatAttachment(id: id, kind: "file", name: file["name"] as? String ?? ""))
-                        }
-                    }
-                    // The reply deleted or changed something: «تراجع» can take it back.
-                    if let made = obj["undo"] as? [String: Any], let turn = made["turn"] as? String {
-                        undo = ChatUndo(turn: turn, label: made["label"] as? String ?? "")
-                    }
-                    // A fill it named: «خليني أشوف» under the reply.
-                    if let live = obj["live"] as? [String: Any], let job = live["job"] as? String, !job.isEmpty {
-                        liveJob = job
-                    }
-                    // A page she made or changed: «open the page» under the reply.
-                    for page in obj["boards"] as? [[String: Any]] ?? [] {
-                        if let id = page["id"] as? String, !id.isEmpty {
-                            boards.append(ChatBoardLink(id: id, title: page["title"] as? String ?? ""))
-                        }
-                    }
-                    sawDone = true
+                    done = Self.doneReply(obj)
                     break
                 }
                 // A tool about to run, so the screen can say what Sandy is doing.
@@ -213,8 +183,42 @@ extension APIClient {
             throw APIError(message: L10nErrors.s("replyCut"), kind: .connection)
         }
         // A stream cut before `done` is a connection failure: the caller retries with the same key.
-        if !sawDone {
+        guard let done else {
             throw APIError(message: L10nErrors.s("replyCut"), kind: .connection)
+        }
+        return done
+    }
+
+    /// The stream's `done` event as the reply: its text and what it made, can undo, fills or pages.
+    private static func doneReply(_ obj: [String: Any]) -> ChatReply {
+        var made: [ChatAttachment] = []
+        var undo: ChatUndo?
+        var liveJob: String?
+        var boards: [ChatBoardLink] = []
+        let finalReply = obj["reply"] as? String ?? ""
+        // A picture Sandy drew, kept on the server as an attachment.
+        if let drawn = obj["image"] as? [String: Any], let id = drawn["id"] as? String {
+            made.append(ChatAttachment(id: id, kind: "image", name: drawn["name"] as? String ?? ""))
+        }
+        // A file she made (a table's CSV), kept the same way: a chip that shares it.
+        for file in obj["files"] as? [[String: Any]] ?? [] {
+            if let id = file["id"] as? String {
+                made.append(ChatAttachment(id: id, kind: "file", name: file["name"] as? String ?? ""))
+            }
+        }
+        // The reply deleted or changed something: «تراجع» can take it back.
+        if let made = obj["undo"] as? [String: Any], let turn = made["turn"] as? String {
+            undo = ChatUndo(turn: turn, label: made["label"] as? String ?? "")
+        }
+        // A fill it named: «خليني أشوف» under the reply.
+        if let live = obj["live"] as? [String: Any], let job = live["job"] as? String, !job.isEmpty {
+            liveJob = job
+        }
+        // A page she made or changed: «open the page» under the reply.
+        for page in obj["boards"] as? [[String: Any]] ?? [] {
+            if let id = page["id"] as? String, !id.isEmpty {
+                boards.append(ChatBoardLink(id: id, title: page["title"] as? String ?? ""))
+            }
         }
         return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards)
     }
