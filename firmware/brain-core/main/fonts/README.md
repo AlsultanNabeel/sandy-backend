@@ -1,16 +1,15 @@
-# خطوط ساندي العربية
+# Sandy's Arabic fonts
 
-مولّدة، مش مكتوبة بالإيد. لا تعدّلها — أعِد توليدها.
+These files are generated, not written by hand. Don't edit them; generate them again.
 
-## ليش موجودة
+## Why they exist
 
-لفچل ما عندها إلا خط عربي واحد مدمج، وبمقاس واحد: ستّة عشر بكسل. فالمالك طلب
-تحكّم بحجم الكتابة ع الشاشة، وما كان في طريقة صادقة أعطيه إياها — «حجم» يغيّر
-الرقم وما يغيّر الشكل أسوأ من غياب الخيار.
+LVGL ships one built-in Arabic font at one size, 16 px. The owner asked for a text-size
+control on the screen, and there was no honest way to give it: a "size" that changes the
+number and not the text is worse than no option. So the same typeface is generated at two
+more sizes.
 
-فولّدنا نفس الخط بمقاسين زيادة.
-
-## إعادة التوليد
+## Generating them again
 
     npm i lv_font_conv@1.5.2
     R="0x20-0x7F,0x600-0x6FF,0xFE70-0xFEFF"
@@ -20,17 +19,17 @@
         -o sandy_font_ar_${sz}.c
     done
 
-## خط الأرقام الكبير
+## The big digits font
 
-`sandy_font_digits_64.c` هو رقم بطاقة الوش الكبير (`screen_show_card`): أرقام وفاصلة
-ونقطة وناقص و% و₪ بس، عشان يضل صغير.
+`sandy_font_digits_64.c` is the big number on a face card (`screen_show_card`): digits,
+comma, dot, minus, % and ₪ only, so it stays small.
 
     npx lv_font_conv --font DejaVuSans.ttf --range "0x20,0x25,0x2C-0x2E,0x30-0x39,0x20AA" \
       --size 64 --bpp 4 --format lvgl --no-compress --lv-include lvgl.h \
       -o sandy_font_digits_64.c
 
-## عن المدى
+## About the ranges
 
-`0x600-0x6FF` هو الحروف العربية، و`0xFE70-0xFEFF` أشكال العرض-ب — اللي بتستعملها
-لفچل وقت تشبيك الحروف. أشكال العرض-أ (`0xFB50-0xFDFF`) مشيلة عمدًا: ست مية رمز
-روابط ما بتستعملها، وكانت بتكبّر الملفين لأكثر من ضعفهم.
+`0x600-0x6FF` is the Arabic letters, and `0xFE70-0xFEFF` is presentation forms B, which
+LVGL uses when it joins letters. Presentation forms A (`0xFB50-0xFDFF`) are left out on
+purpose: six hundred ligature glyphs LVGL never uses, which more than doubled both files.
