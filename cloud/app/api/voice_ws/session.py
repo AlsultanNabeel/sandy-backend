@@ -1710,19 +1710,15 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         return types.FunctionResponse(id=fc.id, name=fc.name, response={
             "output": output, "answer_in": "English" if spoken == lang.EN else "Arabic"})
 
-    async def _steer_language(heard: str, said: str, spoken: str) -> None:
-        """She answered in neither Arabic nor English: the next turn is told his language.
-        A context note only (`turn_complete=False`): no reply of its own, no model call."""
-        logger.warning("[voice_ws] her reply was in a third language (%d chars; what was "
-                       "heard %s) — steering the next turn to %s", len(said),
-                       "too" if speech_lang.is_foreign(heard) else "was not", spoken)
+    async def _tell(text: str, reply: bool, what: str) -> None:
+        """A note to the live model: answered at once when `reply`, else kept for her next
+        turn (no reply of its own, no model call)."""
         try:
             await session.send_client_content(
-                turns=[types.Content(role="user",
-                                     parts=[types.Part(text=speech_lang.steer(spoken))])],
-                turn_complete=False)
+                turns=[types.Content(role="user", parts=[types.Part(text=text)])],
+                turn_complete=reply)
         except Exception as exc:  # noqa: BLE001 — external call edge (Gemini)
-            logger.warning("[voice_ws] language note not sent: %s", exc)
+            logger.warning("[voice_ws] %s not sent: %s", what, exc)
 
     def _in_turn_language(key: str) -> str:
         with lang.using(_spoken_in("".join(_user_buf))):
@@ -2149,7 +2145,11 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             _trace["t"].end_live_turn()
             fix = honesty.voice_correction(sandy_text, _turn_worked, spoken)
             if speech_lang.is_foreign(sandy_text) and not _is_listening(live_state):
-                await _steer_language(user_text, sandy_text, spoken)
+                # She answered in neither Arabic nor English: her next turn is told his.
+                logger.warning("[voice_ws] her reply was in a third language (%d chars; what "
+                               "was heard %s) — steering the next turn to %s", len(sandy_text),
+                               "too" if speech_lang.is_foreign(user_text) else "was not", spoken)
+                await _tell(speech_lang.steer(spoken), False, "language note")
             _user_buf.clear()
             _sandy_buf.clear()
             if sandy_text:
@@ -2164,12 +2164,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 _turn_worked.clear()
             if fix and not _is_listening(live_state):
                 # She has said it already; she is told at once to put it right.
-                try:
-                    await session.send_client_content(
-                        turns=[types.Content(role="user", parts=[types.Part(text=fix)])],
-                        turn_complete=True)
-                except Exception as exc:  # noqa: BLE001 — external call edge (Gemini)
-                    logger.warning("[voice_ws] honesty correction not sent: %s", exc)
+                await _tell(fix, True, "honesty correction")
 
             if live_state.get("end_after_reply"):
                 # Hang up once the goodbye has played: a clean close ends the board's call.
