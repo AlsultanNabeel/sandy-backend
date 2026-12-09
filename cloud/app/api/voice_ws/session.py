@@ -52,7 +52,7 @@ from app.api.voice_ws._config import (
     _VAD_STUCK_MS,
     _VAD_MIN_UTTER_MS,
 )
-from app.api.voice_ws import calls, face, inbox, listen, noise
+from app.api.voice_ws import calls, face, inbox, listen, noise, speech_lang
 from app.api.voice_ws.speaker import (
     _RecentAudio,
     _is_sensitive_call,
@@ -644,6 +644,10 @@ _REFUSAL_FRAME = {"quota": "live_quota", "key": "server_error", "timeout": "live
 # either is dialled again with none, and remembered for the life of the process.
 _THINKING_RE = re.compile(r"thinking", re.IGNORECASE)
 _THINKING_REFUSED: set[str] = set()
+# The speech language (`speech_lang.LANGUAGE_CODE`) the same way: Google documents no support
+# for it on the native-audio models, so one that refuses it is dialled again without it.
+_LANGUAGE_RE = re.compile(r"language", re.IGNORECASE)
+_LANGUAGE_REFUSED: set[str] = set()
 
 
 def _thinking_for(model: str):
@@ -661,10 +665,31 @@ def _thinking_for(model: str):
 
 
 def _config_for(config, model: str):
-    """The call's settings with this model's thinking, the caller's copy left as it was."""
+    """The call's settings with this model's thinking (and no speech language for a model
+    that refused it), the caller's copy left as it was."""
     if config is None:
         return None
-    return config.model_copy(update={"thinking_config": _thinking_for(model)})
+    update: Dict[str, Any] = {"thinking_config": _thinking_for(model)}
+    if model in _LANGUAGE_REFUSED and config.speech_config is not None:
+        update["speech_config"] = config.speech_config.model_copy(
+            update={"language_code": None})
+    return config.model_copy(update=update)
+
+
+def _refused_setting(model: str, dialled, exc: BaseException) -> bool:
+    """The model refused one of our settings, not audio: it is remembered, for the same
+    model to be dialled again without it."""
+    if dialled is None:
+        return False
+    text = str(exc)
+    if dialled.thinking_config is not None and _THINKING_RE.search(text):
+        _THINKING_REFUSED.add(model)
+        return True
+    speech = dialled.speech_config
+    if speech is not None and speech.language_code and _LANGUAGE_RE.search(text):
+        _LANGUAGE_REFUSED.add(model)
+        return True
+    return False
 
 
 def _live_refusal(exc: Optional[BaseException]) -> str:
@@ -765,10 +790,8 @@ async def _open_live_session(client, config):
                 logger.debug("[voice_ws] probe close failed", exc_info=True)
             if refusal:
                 break
-            if (dialled is not None and dialled.thinking_config is not None
-                    and _THINKING_RE.search(str(exc))):
-                # Refused for the thinking setting, not for audio: the same model again, without it.
-                _THINKING_REFUSED.add(candidate)
+            if _refused_setting(candidate, dialled, exc):
+                # Refused for a setting, not for audio: the same model again, without it.
                 tried.discard(candidate)
                 queue.insert(0, candidate)
             continue
@@ -863,7 +886,9 @@ async def _live_session(ws, remote: str) -> None:
             speech_config=types.SpeechConfig(
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice_name)
-                )
+                ),
+                # His language; the native-audio models choose their own (`speech_lang`).
+                language_code=speech_lang.LANGUAGE_CODE[live_state["lang"]],
             ),
             system_instruction=types.Content(
                 parts=[types.Part(text=system_instruction)],
@@ -1702,8 +1727,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                                         turn_id=_turn_id["id"])
 
     def _spoken_in(heard: str) -> str:
-        """The turn's language: what was heard of it, else the last turn's, else the user's."""
-        return lang.of(heard, fallback=(live_state or {}).get("lang"))
+        """The turn's language: what was heard of it, else the last turn's, else the user's.
+        What was heard as a third language is no language he speaks (`speech_lang`)."""
+        fallback = (live_state or {}).get("lang")
+        if speech_lang.is_foreign(heard):
+            return fallback or lang.AR
+        return lang.of(heard, fallback=fallback)
 
     def _tool_answer(fc: Any, output: str) -> Any:
         """A tool call's answer, naming the language he just spoke: without it the live model
@@ -1711,6 +1740,16 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         spoken = _spoken_in("".join(_user_buf))
         return types.FunctionResponse(id=fc.id, name=fc.name, response={
             "output": output, "answer_in": "English" if spoken == lang.EN else "Arabic"})
+
+    async def _tell(text: str, reply: bool, what: str) -> None:
+        """A note to the live model: answered at once when `reply`, else kept for her next
+        turn (no reply of its own, no model call)."""
+        try:
+            await session.send_client_content(
+                turns=[types.Content(role="user", parts=[types.Part(text=text)])],
+                turn_complete=reply)
+        except Exception as exc:  # noqa: BLE001 — external call edge (Gemini)
+            logger.warning("[voice_ws] %s not sent: %s", what, exc)
 
     def _in_turn_language(key: str) -> str:
         with lang.using(_spoken_in("".join(_user_buf))):
@@ -2159,6 +2198,14 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 _heard.append(user_text)
             _trace["t"].end_live_turn()
             fix = honesty.voice_correction(sandy_text, _turn_worked, spoken)
+            if speech_lang.is_foreign(sandy_text) and not _is_listening(live_state):
+                # She answered in neither Arabic nor English: her next turn is told his.
+                # A yes or no about his words, never the words, goes in the log.
+                heard_too = "too" if speech_lang.is_foreign(user_text) else "was not"
+                logger.warning("[voice_ws] her reply was in a third language (%d chars; what "
+                               "was heard %s) — steering the next turn to %s", len(sandy_text),
+                               heard_too, spoken)
+                await _tell(speech_lang.steer(spoken), False, "language note")
             _user_buf.clear()
             _sandy_buf.clear()
             if sandy_text:
@@ -2177,12 +2224,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 _turn_worked.clear()
             if fix and not _is_listening(live_state):
                 # She has said it already; she is told at once to put it right.
-                try:
-                    await session.send_client_content(
-                        turns=[types.Content(role="user", parts=[types.Part(text=fix)])],
-                        turn_complete=True)
-                except Exception as exc:  # noqa: BLE001 — external call edge (Gemini)
-                    logger.warning("[voice_ws] honesty correction not sent: %s", exc)
+                await _tell(fix, True, "honesty correction")
 
             if live_state.get("end_after_reply"):
                 # Hang up once the goodbye has played: a clean close ends the board's call.

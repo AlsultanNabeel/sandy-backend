@@ -245,6 +245,7 @@ _PROMPTS = {
     "api/daily_nudge_api.py": {"_AGENDA_INSTRUCTION"},
     "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP"},
     "api/voice_ws/session.py": {"_APP_CHANNEL", "_ROBOT_CHANNEL", "_UNHEARD_QUESTION", "_JOB_DONE_NOTE"},
+    "api/voice_ws/speech_lang.py": {"RULE"},
     "api/voice_ws/tools.py": {"_PAST_RECORD_NOTE", "_DEVICE_SCENE_RULES"},
     "brain/context.py": {"_RULES", "CHAT_CHANNEL", "SPOKEN_CHANNEL", "TOOL_WORDS_RULE",
                          "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS", "LEARNING_RULE",

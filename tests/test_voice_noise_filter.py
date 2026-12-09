@@ -178,8 +178,10 @@ def test_an_invented_turn_does_not_change_the_calls_language(monkeypatch, heard,
     assert state["lang"] == language
 
 
-@pytest.mark.parametrize("heard, before, after", [("¿Qué hora es?", "ar", "en"),
-                                                  ("شو الساعة؟", "en", "ar")])
+# A turn heard in a third language keeps the call's (`speech_lang`): Spanish is no English.
+@pytest.mark.parametrize("heard, before, after", [("What time is it?", "ar", "en"),
+                                                  ("شو الساعة؟", "en", "ar"),
+                                                  ("¿Qué hora es?", "ar", "ar")])
 def test_a_real_turn_sets_the_calls_language(monkeypatch, heard, before, after):
     _, state, _ = _relay(monkeypatch, heard, suspect=True, language=before)
     assert state["lang"] == after

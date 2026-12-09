@@ -19,6 +19,7 @@ from app.api.voice_ws.memory import (
 from app.api.voice_ws.speaker import (
     speaker_gate,
 )
+from app.api.voice_ws.speech_lang import RULE as LANGUAGE_RULE
 
 
 def _voice_profile(chat_id: str) -> Dict[str, Any]:
@@ -95,7 +96,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Bump when the cached text changes shape. Rev 2: recent turns left the cache.
 # Rev 3: facts come from the blocks and the rules name the brain's tools.
 # Rev 4: one text per speaker-gate state (the robot's guarded one, the trusting one).
-_PROMPT_REV = 4
+# Rev 5: the call's language rule (`speech_lang.RULE`) heads the text.
+_PROMPT_REV = 5
 
 
 def _variant(gate_on: bool) -> str:
@@ -295,7 +297,8 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
     from app.brain.context import TOOL_WORDS_RULE, facts_block, profile_block
     from app.brain.persona import build_effective_persona
 
-    parts: List[str] = [build_effective_persona(chat_id or None).strip()]
+    # First: the live model picks its reply's language from what it heard (`speech_lang`).
+    parts: List[str] = [LANGUAGE_RULE, build_effective_persona(chat_id or None).strip()]
     _took("persona")
 
     # The profile and durable facts only; anything else mid-call comes through `recall`.
