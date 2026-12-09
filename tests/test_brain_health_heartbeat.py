@@ -27,3 +27,10 @@ def test_a_cleared_fault_list_replaces_the_old_one():
 
 def test_a_dict_member_that_is_not_a_dict_is_dropped():
     assert "faults" not in node_store._clean_telemetry({"faults": "net"})
+
+
+def test_the_app_is_handed_the_faults_that_stand_in_the_way_of_a_call():
+    # The robot screen reads `telemetry.faults` off `GET /api/nodes` (`RobotFault` in the app).
+    faults = {"identity": "rekey_needed", "link": "call_busy"}
+    row = {"node_id": "abc", "telemetry": node_store._clean_telemetry({"faults": faults})}
+    assert node_store._public(row)["telemetry"]["faults"] == faults

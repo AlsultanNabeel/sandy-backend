@@ -1,8 +1,8 @@
 import XCTest
 @testable import SandyApp
 
-/// The robot screen re-keys her (`POST /api/devices/<id>/rekey`) and says what to do next
-/// in the screen's notice.
+/// The robot screen re-keys her (`POST /api/devices/<id>/rekey`) and says what to do next,
+/// and shows the faults her heartbeat carries that stand in the way of a call.
 @MainActor
 final class RobotKeyTests: XCTestCase {
     override func tearDown() { StubNetwork.uninstall() }
@@ -37,5 +37,31 @@ final class RobotKeyTests: XCTestCase {
         let store = RobotStore()
         await store.rekey(api: TestClient.make(), nodeId: "abc")
         XCTAssertEqual(store.notice, LanguageManager.shared.s("robot.rekey.offline"))
+    }
+
+    func testTheHeartbeatsCallFaultsAreReadMostPressingFirst() async throws {
+        StubNetwork.install(json: #"""
+            {"items":[{"node_id":"abc","online":true,
+                       "telemetry":{"faults":{"link":"call_busy","identity":"rekey_needed",
+                                              "neck":"neck_off","power":"power_low"}}}]}
+            """#)
+        let live = try await TestClient.make().getRobotLive()
+        let node = try XCTUnwrap(live.nodes.first)
+        XCTAssertEqual(node.faults, ["rekey_needed", "call_busy"])
+    }
+
+    func testABoardWithNoFaultsHasNone() async throws {
+        StubNetwork.install(json: #"{"items":[{"node_id":"abc","online":true,"telemetry":{}}]}"#)
+        let live = try await TestClient.make().getRobotLive()
+        let node = try XCTUnwrap(live.nodes.first)
+        XCTAssertEqual(node.faults, [])
+    }
+
+    func testEveryShownFaultHasALineInBothLanguages() {
+        for fault in RobotFault.shown {
+            for table in [L10nRobot.table.ar, L10nRobot.table.en] {
+                XCTAssertNotNil(table[String(RobotFault.lineKey(fault).dropFirst("robot.".count))], fault)
+            }
+        }
     }
 }

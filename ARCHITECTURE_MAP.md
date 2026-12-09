@@ -2058,7 +2058,9 @@ word tries again. Statuses: `call_minutes_exceeded` → `NO_MINUTES`; `server_er
 a 60 s back-off, so a wake word after he re-keys lands inside the 15 min enrolment
 window; an auth refusal keeps 10 min); `call_replaced` and `call_idle` end quietly.
 The heartbeat's faults can now carry `no_minutes`, `server_busy`, `call_busy`,
-`rekey_needed` (nothing in cloud or iOS reads fault names yet); `listen_idle` ends quietly
+`rekey_needed`; `GET /api/nodes` passes them in `telemetry.faults` (`node_store._TELEMETRY_KEYS`)
+and the robot screen shows these four as a line each while she is online (`RobotFault`,
+`RobotKeySection`, since 9 Dec 2026; `rekey_needed` points at «re-secure her»); `listen_idle` ends quietly
 (listening's ten quiet minutes, the note kept). After a barge-in her old
 reply stays muted until `interrupted` or `end_turn` (`SPK_SQUELCH_MAX_MS`, 5 s at most).
 While a reply is open (`s_turn_open`, first audio until `end_turn`/`interrupted`) a dry
@@ -2649,7 +2651,9 @@ so folders are organisation only.
   with ten replies; never within ten minutes of an error; at most every 120 days).
   The robot screen (`Features/Sandy/RobotView.swift`) holds everything about her: her
   state now and quick buttons (mood, gestures, melodies, light), her key (`RobotKeySection`,
-  since 9 Dec 2026: «re-secure her», a system confirm first, `APIClient.rekeyNode` →
+  since 9 Dec 2026: the heartbeat's call faults, `no_minutes`, `server_busy`, `call_busy`,
+  `rekey_needed`, a line each while she is online (`RobotFault`, `robot.fault.*`; the rest of
+  `telemetry.faults` have their own places or none); «re-secure her», a system confirm first, `APIClient.rekeyNode` →
   `POST /api/devices/<node_id>/rekey`; on success the notice tells him to call her within the
   reply's `window_min` with her on Wi-Fi, and again after a minute if her face still asks;
   `too_many_attempts`, `not_found`, no connection and anything else each have their line,
