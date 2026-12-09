@@ -2007,7 +2007,7 @@ left.** The robot is the only board on it: the camera's `cam/` branch and the ro
 `room/` branch went with those boards on 14 Oct 2026.
 
 ```
-sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · autonomous · focus · ota
+sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · focus · ota
                      · wifi · factory_reset · screen · screen_size · screen_img
 sandy/node/<node_id>/mic_l · mic_r                 mute (payload "on" = unmuted)
 sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
@@ -2021,6 +2021,10 @@ The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/lear
 `mqtt_ingest._handle_message` reads a heartbeat only from `sandy/node/<id>/status`. A camera
 or room board still flashed with the old firmware publishes under `cam/` and `room/`, which
 `+` never matches: it is never heard, and its uploads and update checks are refused (§2.9).
+
+`autonomous` is gone (9 Dec 2026): the board only logged it as a TODO, nothing on the
+server ever sent it, and what it would do was never decided; it now reads as an unknown output.
+A self-driven mode, if wanted, is a new topic with its contract written here first.
 
 `factory_reset` takes only `erase:<unix ms>:<hmac>`, signed by `node_store._erase_command`
 with the board's own voice key (the shared key while it has none; both, each in its own message, while its own
