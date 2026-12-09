@@ -29,7 +29,7 @@ _CLAIMS: Dict[str, Tuple[str, ...]] = {
                "انمسح", "انمسحت"),
     "cancel": ("لغيت", "الغيت", "انلغي", "انلغت"),
     "edit": ("عدلت", "غيرت", "اتعدل", "اتعدلت"),
-    "add": ("ضفت", "اضفت", "انضاف", "انضافت", "سجلت", "حطيت", "حفظت", "انحفظت"),
+    "add": ("ضفت", "اضفت", "انضاف", "انضافت", "سجلت", "حطيت", "حفظت", "انحفظت", "عملت"),
     "done": ("تم",),
     "switch": ("طفيت", "اطفيت", "شغلت", "ولعت"),
 }
@@ -38,7 +38,7 @@ _CLAIMS_EN: Dict[str, Tuple[str, ...]] = {
     "delete": ("deleted", "removed", "erased", "cleared"),
     "cancel": ("cancelled", "canceled"),
     "edit": ("changed", "updated", "edited", "renamed", "moved", "rescheduled"),
-    "add": ("added", "saved", "created", "scheduled", "logged"),
+    "add": ("added", "saved", "created", "made", "scheduled", "logged"),
     "done": ("done",),
     "switch": ("switched",),
 }
@@ -62,6 +62,8 @@ _ENDINGS = ("", "ها", "هم", "هن", "ه", "و", "ك", "لك", "لها", "ل�
 # What says it did not happen, when it is the verb's own: «ما حذفت»، «لسا ما ضفته»، «ولا
 # شلته». «لا تقلق، حذفته» is a claim: «لا» is the reassurance's, not the verb's.
 _NOT = {"ما", "مش", "ولا", "لم", "مو", "فما", "وما"}
+# What asks him instead: «شو عملت اليوم؟»، «وين حطيت المفتاح؟» are his doing, not her claim.
+_ASK = {"شو", "ايش", "وش", "شنو", "ليش", "كيف", "وين", "قديش", "هل"}
 # What stands between a verb and its negation: «ما كنت حذفته»، «ما فعلياً ضفته».
 _VERB = {"كنت", "كان", "كانت", "بعد", "فعليا", "اصلا", "هلق", "لسا", "لسه"}
 
@@ -123,7 +125,7 @@ def claims(text: str) -> Set[str]:
         words = _norm(clause)
         for i, w in enumerate(words):
             kind = _kind_of(w)
-            if kind and not _negated(words, i, _NOT, _VERB):
+            if kind and not _negated(words, i, _NOT | _ASK, _VERB):
                 found.add(kind)
         english = _english(clause)
         for i, w in enumerate(english):

@@ -41,6 +41,29 @@ def test_what_a_sentence_claims(text, kinds):
     assert honesty.claims(text) == kinds
 
 
+# «عملت» / "made" claim a thing made (9 Dec 2026: on the call she said she made a page no tool
+# made). Asked of him («شو عملت اليوم؟») it is a question, not her claim.
+@pytest.mark.parametrize("text, kinds", [
+    ("عملتلك صفحة المخزون ✅", {"add"}),
+    ("وعملت جدول المصاريف", {"add"}),
+    ("I made the stock page for you ✅", {"add"}),
+    ("ما عملت إشي", set()),
+    ("شو عملت اليوم؟", set()),
+    ("وين عملت الحجز؟", set()),
+    ("I haven't made it yet.", set()),
+])
+def test_made_is_a_claim_of_a_thing_made(text, kinds):
+    assert honesty.claims(text) == kinds, text
+
+
+@pytest.mark.parametrize("claim", ["عملتلك صفحة المخزون ✅", "I made the stock page for you ✅"])
+def test_a_page_said_made_with_no_tool_is_taken_out_and_one_made_stands(claim):
+    assert honesty.unbacked(claim, []) == {"add"}
+    assert honesty.unbacked(claim, ["board_list"]) == {"add"}
+    assert honesty.unbacked(claim, ["board_create"]) == set()
+    assert honesty.voice_correction(claim, [], "ar")
+
+
 def test_a_claim_with_no_tool_is_replaced(brain_db):  # noqa: F811
     milk = _milk()
     state = _turn(ScriptedModel(text_reply("شلت الحليب من القائمة ✅")), "شيلي الحليب من القائمة")
