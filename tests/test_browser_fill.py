@@ -1552,25 +1552,27 @@ def test_a_fill_that_stopped_for_what_he_never_gave_asks_him_for_it(language, wo
         assert words in browser_job.told(row)
 
 
-# ── Time limits: three minutes of work in all, twenty seconds a step; his yes is not counted ──
+# ── Time limits: three minutes for the fast path, six once the agent works, twenty seconds a
+#    step; his yes is not counted ──
 
 @pytest.mark.parametrize("language, words", [("ar", "ما خلصت التعبئة على forms.example.com"),
                                              ("en", "I didn't finish the form on forms.example.com")])
 def test_a_fill_past_its_time_is_closed_and_says_plainly_it_did_not_finish(world, monkeypatch, language, words):
     _level("submit")
     world.mode = "slow"                                    # three seconds of work
-    monkeypatch.setattr(browser_job, "RUN_S", 0.5)
+    monkeypatch.setattr(browser_job, "AGENT_RUN_S", 0.5)
     out = _fill(language)
     assert out["ok"] is False and words in out["reply"] and ("ما انبعت شي" in out["reply"] or "Nothing was sent" in out["reply"])
     job = _job(_last_job())
     assert job["status"] == browser_job.FAILED and job["reason"] == "slow" and world.released == ["st1"]
+    assert job["limit_s"] == 0.5                           # the agent's limit, not the fast path's
 
 
 def test_a_fill_past_its_time_ends_though_the_agent_leaves_work_that_will_not_stop(world, monkeypatch):
     # browser-use's event bus, cut mid-step, swallows its cancel and polls on (bubus 1.5.6,
-    # `_get_next_event`): on Steel, 6 Dec 2026, the fill stayed «running» five minutes past `RUN_S`.
+    # `_get_next_event`): on Steel, 6 Dec 2026, the fill stayed «running» five minutes past its time.
     _level("submit")
-    monkeypatch.setattr(browser_job, "RUN_S", 0.5)
+    monkeypatch.setattr(browser_job, "AGENT_RUN_S", 0.5)
     monkeypatch.setattr(browser_job, "STOP_S", 0.5)
     monkeypatch.setattr(browser_job, "WAIT_S", 4)
     until = time.monotonic() + 8
@@ -1599,8 +1601,47 @@ def _last_job():
         return browser_job._coll().find_one(sort=[("created_at", -1)])["_id"]
 
 
-def test_the_fills_limits_are_three_minutes_and_twenty_seconds_a_step():
-    assert browser_job.RUN_S == 180 and browser_job.STEP_S == 20
+def test_the_fills_limits_are_three_minutes_fast_six_for_the_agent_and_twenty_seconds_a_step():
+    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_job.STEP_S == 20
+    assert browser_job.HOLD_S == 5 * 60
+
+
+def test_the_fast_path_keeps_its_own_three_minutes_and_the_agent_never_runs_after_it(world, monkeypatch):
+    _level("submit")
+    monkeypatch.setattr(browser_job, "RUN_S", 0.5)
+    ran = []
+
+    async def fast(row, gate, client, tab, user_id, asked):
+        await asyncio.sleep(5)
+
+    async def agent(row, gate, client, tab, user_id, asked):
+        ran.append(1)
+        return {"status": browser_job.DONE}
+    monkeypatch.setattr(browser_job, "FAST", fast)
+    monkeypatch.setattr(browser_job, "AGENT", agent)
+    out = _fill("en")
+    assert out["ok"] is False and "I didn't finish the form" in out["reply"] and ran == []
+    job = _job(_last_job())
+    assert job["reason"] == "slow" and job["limit_s"] == 0.5 and world.released == ["st1"]
+
+
+def test_the_agent_has_longer_than_the_fast_path(world, monkeypatch):
+    # The fast path's time is not the agent's: an agent past `RUN_S` but within `AGENT_RUN_S` goes on.
+    _level("submit")
+    world.mode = "slow"                                    # three seconds of work
+    monkeypatch.setattr(browser_job, "RUN_S", 0.5)
+    monkeypatch.setattr(browser_job, "AGENT_RUN_S", 30)
+    out = _fill("en")
+    assert out.get("needs_confirmation"), out
+
+
+@pytest.mark.parametrize("limit, minutes", [(None, "3"), (browser_job.RUN_S, "3"), (browser_job.AGENT_RUN_S, "6")])
+def test_a_slow_fill_says_the_limit_it_passed(limit, minutes):
+    row = {"status": browser_job.FAILED, "reason": "slow", "site": "forms.example.com"}
+    if limit is not None:
+        row["limit_s"] = limit
+    with lang.using("en"):
+        assert f"longer than {minutes} minutes" in browser_job.told(row)
 
 
 def test_a_step_that_hangs_stops_the_fill_and_says_why(monkeypatch):

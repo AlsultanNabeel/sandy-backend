@@ -522,10 +522,10 @@ fill is written down first and counted with those written before it, `_admitted`
 once never both get past a limit; "before" is `began_us`, whole microseconds, then the id
 (`_base.written_before`, background jobs the same): a stored date keeps milliseconds only, and three
 begun in one were ordered by a random id; a handed page counts too), and
-each fill counts on the day's browser calls (`SANDY_BROWSER_DAILY`). *The fast path first* (since 13 Nov 2026, `brain/form_map.py`, `browser_job._fast`, `FAST`): the form read once by the code from the page as the browser drew it (`FIELDS_JS` marks every field it does not show; key, label, kind, options, required; a field's label is the one for its id nearest to it, `_label`, as the page's read-back names it, `_NAME_JS` in `_FILLED_JS` and `_FIELD_JS`: a page may give two fields one id, and on 7 Dec 2026 a date field was called «Contact number» and asked for by its key «pickupdate»; `tests/fixtures/forms/expandtesting_validation.html`), the model given those fields and his own words alone (`_mapped`, `background.call("form_map")`, `form_map.SCHEMA`), never the page, its table checked by the code (`form_map.checked`: a value typed is his, `fill_values.vet_type`; a choice one of that field's own options and his, `vet_choose`; a field the form has not dropped), every field then filled at once (`_put`: the page's own setter, `input` and `change` told; the gate told each value first, `gate.acted`), the fields read again for what a choice showed (`FAST_ROUNDS`, 3), and its send button asked of him as the agent's click is (`asked`, so `_hold` asks the required empty fields together first, then the question, and his yes is the real click). A form it does not take goes to the agent (`form_map.read`'s `hard`: none, several, `steps` (a Next), `own_controls`, a file, no send; a table that cannot be read; a form that changed), within the same `RUN_S`; `browser_fast` and `browser_fast_skip` on the trace. *Each site's form map* (since 9 Dec 2026, the owner's decision: keep it, re-read the page when it changed; `features/browser_forms.py`, `sandy_browser_forms`, scoped, a row per site and page path, kept 30 days): what `form_map.read` made of a page (form, fields, why it is hard) and its send button's words, under the page's structure mark (`form_map.PRINT_JS`, a few lines however big the page: each form's fields, options, labels, buttons and controls, and which are shown, never a value; `fingerprint`, sha256); `browser_job._form_of` reads the mark first and uses the kept map while it is the same (`browser_form_kept`: no markup read, a hard page straight to the agent), else reads the page and keeps it anew. After filling, the mark is read again and the page re-read only when it changed (a choice showed a field). Labels and keys of the page's own markup only, never his values; erased with the account. Saved forms in `tests/fixtures/forms/` (httpbin's, Arabic, English, required missing, in steps, a choice that shows a field). *The question is on the
+each fill counts on the day's browser calls (`SANDY_BROWSER_DAILY`). *The fast path first* (since 13 Nov 2026, `brain/form_map.py`, `browser_job._fast`, `FAST`): the form read once by the code from the page as the browser drew it (`FIELDS_JS` marks every field it does not show; key, label, kind, options, required; a field's label is the one for its id nearest to it, `_label`, as the page's read-back names it, `_NAME_JS` in `_FILLED_JS` and `_FIELD_JS`: a page may give two fields one id, and on 7 Dec 2026 a date field was called «Contact number» and asked for by its key «pickupdate»; `tests/fixtures/forms/expandtesting_validation.html`), the model given those fields and his own words alone (`_mapped`, `background.call("form_map")`, `form_map.SCHEMA`), never the page, its table checked by the code (`form_map.checked`: a value typed is his, `fill_values.vet_type`; a choice one of that field's own options and his, `vet_choose`; a field the form has not dropped), every field then filled at once (`_put`: the page's own setter, `input` and `change` told; the gate told each value first, `gate.acted`), the fields read again for what a choice showed (`FAST_ROUNDS`, 3), and its send button asked of him as the agent's click is (`asked`, so `_hold` asks the required empty fields together first, then the question, and his yes is the real click). A form it does not take goes to the agent (`form_map.read`'s `hard`: none, several, `steps` (a Next), `own_controls`, a file, no send; a table that cannot be read; a form that changed), within `AGENT_RUN_S` (six minutes since 9 Dec 2026, the fast part counted in; the fast path itself is cut at `RUN_S`, three minutes); `browser_fast` and `browser_fast_skip` on the trace. *Each site's form map* (since 9 Dec 2026, the owner's decision: keep it, re-read the page when it changed; `features/browser_forms.py`, `sandy_browser_forms`, scoped, a row per site and page path, kept 30 days): what `form_map.read` made of a page (form, fields, why it is hard) and its send button's words, under the page's structure mark (`form_map.PRINT_JS`, a few lines however big the page: each form's fields, options, labels, buttons and controls, and which are shown, never a value; `fingerprint`, sha256); `browser_job._form_of` reads the mark first and uses the kept map while it is the same (`browser_form_kept`: no markup read, a hard page straight to the agent), else reads the page and keeps it anew. After filling, the mark is read again and the page re-read only when it changed (a choice showed a field). Labels and keys of the page's own markup only, never his values; erased with the account. Saved forms in `tests/fixtures/forms/` (httpbin's, Arabic, English, required missing, in steps, a choice that shows a field). *The question is on the
 action*: browser-use's agent (our model, `brain/browser_llm.SandyLLM`, every step through
 `background.call("browser_step")`; the site's domains only, no frame of another site
-(`cross_origin_iframes` off), `EXCLUDED` actions off, `MAX_STEPS` 15, up to five actions a step (`AGENT_LIMITS`; a value refused as not his is told to it as a result, `NOT_HIS_RESULT`, never an error, since browser-use drops the rest of a step after an error: on 12 Nov that made every step one action), its telemetry off; since 4 Nov 2026 `RUN_S` three minutes of its own work in all and `STEP_S` twenty
+(`cross_origin_iframes` off), `EXCLUDED` actions off, `MAX_STEPS` 15, up to five actions a step (`AGENT_LIMITS`; a value refused as not his is told to it as a result, `NOT_HIS_RESULT`, never an error, since browser-use drops the rest of a step after an error: on 12 Nov that made every step one action), its telemetry off; since 4 Nov 2026 a time of its own work in all (`RUN_S` three minutes for the fast path, `AGENT_RUN_S` six once the agent works, since 9 Dec 2026; a slow fill keeps `limit_s` and is told the limit it passed) and `STEP_S` twenty
 seconds a step, `_agent`'s own watch: past either it stops (`slow`, `step_slow`), its session closes, and he is told it did not finish and why, nothing sent; the fill's loop is closed once it ends whatever the agent left on it, what will not stop given `STOP_S` and never waited on for good (`_ran`, since 6 Dec 2026: browser-use's event bus, cut mid-step, swallows its cancel, and `asyncio.run` waited on it, so a fill on Steel stayed «running» past its time, never told); a browser call past its own `browser_cdp.CALL_S` is a fault (`broke`, «صار خلل بالتعبئة»), never told as the fill's time (since 6 Dec 2026, when a busy page's read timed out 40 s in and he was told it took more than three minutes)) has each
 action looked at before it is done (`_Asking`): a value typed, a box ticked or an option picked must be his (`brain/fill_values.py`,
 since 4 Nov 2026, when a fill typed «123-456-7890» and «نبيل لارج» he never gave: his values read by code from his own messages of
@@ -550,7 +550,7 @@ nothing held; a value of his to any other site still stops the fill), until the 
 typed or his yes (`end_step`); what he filled on each page is kept (`gate.pages`) and the one question shows every
 page's fields (`_every_page`), the required empty asked of the page it is on. On a `fill` site, or past the pages,
 a step is asked as a send is. The fast path leaves a form in pages to the agent (`form_map.read`'s `steps`). The fill then holds the page as it
-is, the gate still on it, up to `HOLD_S` (five minutes since 4 Nov 2026, a time of its own, never counted in `RUN_S`; then let go in one write, `_expired`, so a
+is, the gate still on it, up to `HOLD_S` (five minutes since 4 Nov 2026, a time of its own, never counted in `RUN_S` or `AGENT_RUN_S`; then let go in one write, `_expired`, so a
 yes that came first stands, its page closed, and he is told politely where he was asked, `fill_expired`, nothing sent), beating `beat_at`:
 `held`, a `needs_confirmation` naming what he filled (read back from the page, never a password or
 hidden field). *A change he asks for* («عدّلي الإيميل لـ…», "change the phone to …"; since 9 Dec 2026, the owner's
@@ -631,7 +631,7 @@ answers it, or its result) and on his phone, each state once whoever tells it (`
 a tool on the fill's own background trace row (`trace_store.background(…, keep=True)`). *Live view*: `GET /api/browser/jobs/<id>` (`browser_job.view`, since 13 Nov 2026) says whether it is open, the conversation it was asked from, and the question it waits on word for word as the chat asked it (`ask`: `confirm` with its question to send, or `needs` with the fields it needs), and his open fills name their conversation (`thread`);
 `/api/browser/jobs/<id>/live` gives Steel's `debugUrl` with `interactive=false` (watch only) to the
 fill's owner alone, `…/takeover` stops the agent and gives it with `interactive=true`, `…/giveback` («رجّع التحكم لساندي», since 4 Nov 2026,
-`give_back`, in one write, only a page he holds) puts the fill back where it was (`back_to`, kept by `take_over`, since 8 Nov 2026: a question waiting for his yes still waits, the same one, `_hold(again=True)`, never a new run; work she was doing goes on from where the page is within what is left of `RUN_S`), under the gate as before; his yes with the page in his hands answers the open question (`_send`); it is kept
+`give_back`, in one write, only a page he holds) puts the fill back where it was (`back_to`, kept by `take_over`, since 8 Nov 2026: a question waiting for his yes still waits, the same one, `_hold(again=True)`, never a new run; work she was doing goes on from where the page is within what is left of `AGENT_RUN_S`), under the gate as before; his yes with the page in his hands answers the open question (`_send`); it is kept
 sealed and never logged. The fill to watch is never a link in words (since 4 Nov 2026, when the model's «[هون](sandy://browser/live?job=…).»
 was read with «).» into the id): the tool names it in `ctx.artifacts["live"]` (`tools_browser._watched`), the turn hands `live` ({job}) with the
 reply (`/api/agent`, its stream's `done`), a link the model writes anyway is taken out (`loop._unlinked`), the app keeps it on the message
@@ -1810,7 +1810,7 @@ gets `rekey_needed`, before any broker login or key is sent. Its owner re-opens 
 by typing the board's pairing code again in the app (`pair_node`'s «already ours» branch →
 `open_enrolment`, a board with no confirmed key only), or through
 `POST /api/devices/<node_id>/rekey` → `device_keys.reopen_enrolment`, which also revokes a
-confirmed key; no app screen calls that route yet. Either way the board must say hello
+confirmed key; the robot screen calls it (`RobotKeySection`, since 9 Dec 2026). Either way the board must say hello
 inside the window. Socket messages
 are capped at 64 KB, and the device buffer holds 8 s of audio by bytes. The log names
 the caller from the last `X-Forwarded-For` entry.
@@ -2058,7 +2058,9 @@ word tries again. Statuses: `call_minutes_exceeded` → `NO_MINUTES`; `server_er
 a 60 s back-off, so a wake word after he re-keys lands inside the 15 min enrolment
 window; an auth refusal keeps 10 min); `call_replaced` and `call_idle` end quietly.
 The heartbeat's faults can now carry `no_minutes`, `server_busy`, `call_busy`,
-`rekey_needed` (nothing in cloud or iOS reads fault names yet); `listen_idle` ends quietly
+`rekey_needed`; `GET /api/nodes` passes them in `telemetry.faults` (`node_store._TELEMETRY_KEYS`)
+and the robot screen shows these four as a line each while she is online (`RobotFault`,
+`RobotKeySection`, since 9 Dec 2026; `rekey_needed` points at «re-secure her»); `listen_idle` ends quietly
 (listening's ten quiet minutes, the note kept). After a barge-in her old
 reply stays muted until `interrupted` or `end_turn` (`SPK_SQUELCH_MAX_MS`, 5 s at most).
 While a reply is open (`s_turn_open`, first audio until `end_turn`/`interrupted`) a dry
@@ -2648,7 +2650,14 @@ so folders are organisation only.
   `ReviewPrompter` (asks for a rating after every fifth finished task, or after a week
   with ten replies; never within ten minutes of an error; at most every 120 days).
   The robot screen (`Features/Sandy/RobotView.swift`) holds everything about her: her
-  state now and quick buttons (mood, gestures, melodies, light), the rest of her parts on
+  state now and quick buttons (mood, gestures, melodies, light), her key (`RobotKeySection`,
+  since 9 Dec 2026: the heartbeat's call faults, `no_minutes`, `server_busy`, `call_busy`,
+  `rekey_needed`, a line each while she is online (`RobotFault`, `robot.fault.*`; the rest of
+  `telemetry.faults` have their own places or none); «re-secure her», a system confirm first, `APIClient.rekeyNode` →
+  `POST /api/devices/<node_id>/rekey`; on success the notice tells him to call her within the
+  reply's `window_min` with her on Wi-Fi, and again after a minute if her face still asks;
+  `too_many_attempts`, `not_found`, no connection and anything else each have their line,
+  `robot.rekey.*`; `SandyAppTests/RobotKeyTests.swift`), the rest of her parts on
   the same screen (`RobotPartsSection`: neck, screen text and image, sound and mics,
   any part the app has no place for), the parts test, her board's Wi-Fi (`NodeWiFiView`, the
   robot only), «why isn't a part showing?»
@@ -3007,7 +3016,7 @@ nobody re-reads becomes a way of believing things that stopped being true.
    Since 6 Dec 2026 the shared key no longer works for a paired board outside
    its window: it gets `rekey_needed` (no broker login, no key), the robot shows
    `RE-SECURE IN APP` and backs off 60 s, and the owner types its pairing code again in
-   the app (or calls `POST /api/devices/<node_id>/rekey`, which no app screen calls yet). Closing the window race fully still means
+   the app, or taps «re-secure her» on the robot screen (`POST /api/devices/<node_id>/rekey`). Closing the window race fully still means
    writing each board's key at flash time.
 0b. **Firmware updates.** Since 19 Sep 2026 the brain pulls signed releases
    (`sandy_ota.c`, `features/firmware_store`, `api/firmware_api`): a manifest

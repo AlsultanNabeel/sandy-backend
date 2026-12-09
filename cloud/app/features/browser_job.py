@@ -67,11 +67,15 @@ WAIT_S = 20
 PROGRESS_S = 20
 # How long a connection of a fill is given to close (`browser_cdp.closing`).
 STOP_S = 5
-# A fill's own work, its time waiting for his yes aside: three minutes in all, twenty seconds a
-# step (a model call and the page). Past either it stops, its session closes, and he is told.
+# A fill's own work, its time waiting for his yes aside: three minutes for the form read and
+# filled at once (`FAST`); once the agent takes the page, six minutes in all, the fast part
+# counted in (a form in steps needs more than three); twenty seconds a step (a model call and
+# the page). Past any of them it stops, its session closes, and he is told the limit it passed.
 RUN_S = 3 * 60
+AGENT_RUN_S = 6 * 60
 STEP_S = 20
-# A held fill waits five minutes for his yes, a time of its own, never the fill's (`RUN_S`);
+# A held fill waits five minutes for his yes, a time of its own, never the fill's (`RUN_S`,
+# `AGENT_RUN_S`);
 # then it is let go politely, its page closed, nothing sent (`_expired`).
 HOLD_S = 5 * 60
 # A page handed to him stays open, the gate on it, this long at most.
@@ -668,7 +672,7 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
 def _ran(work):
     """``work`` on a loop of its own, closed once it ends whatever is left on it: what is still
     running is cancelled and given `STOP_S`, never waited on for good. browser-use's event bus,
-    cut mid-step by `RUN_S`, swallows its cancel and polls on (bubus `_get_next_event`), and
+    cut mid-step by its time limit, swallows its cancel and polls on (bubus `_get_next_event`), and
     `asyncio.run` waited on it: on Steel, 6 Dec 2026, a fill stayed «running» past its time,
     its end never told."""
     loop = asyncio.new_event_loop()
@@ -771,27 +775,33 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             _note("browser_orders", {"site": row["site"]}, ok=False)
             outcome = {"status": FAILED, "reason": "orders"}
             return outcome
-        left = float(RUN_S)
+        left = float(AGENT_RUN_S)
         waiting, fast = False, True
         while True:
             if not waiting:
                 watch = asyncio.ensure_future(_watching(row["_id"], user_id, stopped))
                 told = asyncio.ensure_future(_progressing(row["_id"]))
-                began = time.monotonic()
+                began, cap, limit = time.monotonic(), left, AGENT_RUN_S
                 try:
-                    # Its own work: `RUN_S` in all, however often he hands the page back. The form
-                    # read and filled at once first; the agent for what that does not take.
-                    outcome = await _first(FAST(row, gate, client, tab, user_id, asked), stopped, left) \
-                        if fast else None
+                    # Its own work: `AGENT_RUN_S` in all, however often he hands the page back. The
+                    # form read and filled at once first, within `RUN_S`; the agent for what that
+                    # does not take, within what is left.
+                    outcome = None
+                    if fast:
+                        cap, limit = min(left, float(RUN_S)), RUN_S
+                        outcome = await _first(FAST(row, gate, client, tab, user_id, asked), stopped, cap)
                     fast = False
                     if outcome is None and not asked and not stopped.is_set():
+                        cap, limit = left, AGENT_RUN_S
                         outcome = await _first(AGENT(row, gate, client, tab, user_id, asked), stopped,
                                                left - (time.monotonic() - began))
                 except asyncio.TimeoutError:
-                    # Past `RUN_S`, or a browser call past its own `CALL_S` within it (a fault,
+                    # Past its limit, or a browser call past its own `CALL_S` within it (a fault,
                     # never told as the fill's time): nothing it held is asked.
                     asked.clear()
-                    outcome = {"status": FAILED, "reason": "slow" if time.monotonic() - began >= left else "broke"}
+                    outcome = {"status": FAILED, "reason": "broke"}
+                    if time.monotonic() - began >= cap:
+                        outcome = {"status": FAILED, "reason": "slow", "limit_s": limit}
                 finally:
                     left -= time.monotonic() - began
                     watch.cancel()
@@ -820,7 +830,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                 return _trusting(row, gate, outcome)
             # He gave the page back (`give_back`): she goes on from where it is.
             if left <= 0:
-                return _trusting(row, gate, {"status": FAILED, "reason": "slow"})
+                return _trusting(row, gate, {"status": FAILED, "reason": "slow", "limit_s": AGENT_RUN_S})
             _note("browser_given_back", {"site": row["site"]})
             asked.clear()
             stopped.clear()
@@ -1968,7 +1978,8 @@ def told(row: Dict[str, Any]) -> str:
     if reason in ("restart", "lost"):
         return lang.say(f"fill_{reason}", site=site)
     if reason == "slow":
-        return lang.say("fill_slow", site=site, minutes=lang.number(RUN_S // 60))
+        # The limit it passed: the fast path's or the agent's.
+        return lang.say("fill_slow", site=site, minutes=lang.number(int(row.get("limit_s") or RUN_S) // 60))
     if reason == "step_slow":
         return lang.say("fill_step_slow", site=site, seconds=lang.number(STEP_S))
     if reason in _TOLD:

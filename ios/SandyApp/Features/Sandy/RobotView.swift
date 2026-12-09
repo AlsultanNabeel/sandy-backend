@@ -32,6 +32,9 @@ struct RobotView: View {
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     RobotLiveSection(store: store)
+                    if let node = store.live, !store.demo {
+                        RobotKeySection(store: store, node: node)
+                    }
                     RobotPartsSection(store: devices)
                     links
                 }
