@@ -11,7 +11,8 @@
 
 The first greeting of his day gets all of it; a later one the same day only what is new since
 (`sandy_users.brief_told`). `brief_block` gives it to the model as data, never as orders;
-`call_block` gives it to a call, said only when he greets her or asks about his day.
+`call_brief` composes it once for a call and `call_block` gives it to the call, said only when
+he greets her or asks about his day.
 
 Behind the ``brief`` switch.
 """
@@ -204,20 +205,30 @@ def brief_block(brief: Optional[Dict[str, Any]]) -> str:
     return _BRIEF.format(rows=lines) if lines else ""
 
 
-def call_block(user_id: str) -> str:
-    """The brief for a call he opened: said only when he greets her or asks about his day. A
-    suggestion is one line pointing to the hub, asking nothing and taking nothing of the day's
-    cap; never in quiet hours, Focus, or with «تنبيهات ساندي» off."""
+def call_brief(user_id: str) -> Optional[Dict[str, Any]]:
+    """The brief for a call he opened, composed once as it opens; None without the switch or
+    when it could not be read. The call keeps this one, so what is marked seen is what it held.
+    A suggestion only when `may_offer` lets it: never in quiet hours, Focus, or with «تنبيهات
+    ساندي» off."""
     from app.features import suggestions_store
     if not offered(user_id):
-        return ""
+        return None
     try:
         brief = compose(user_id)
     except (PyMongoError, ValueError):  # the call opens without it
         logger.exception("[brief] the call's brief could not be read")
-        return ""
+        return None
     if brief.get("suggestion") and not suggestions_store.may_offer(user_id):
         brief = {**brief, "suggestion": None}
+    return brief
+
+
+def call_block(brief: Optional[Dict[str, Any]]) -> str:
+    """`call_brief`'s brief for the call's context: said only when he greets her or asks about
+    his day. A suggestion is one line pointing to the hub, asking nothing and taking nothing of
+    the day's cap."""
+    if not brief:
+        return ""
     lines = rows(brief, pointer=True)
     return _BRIEF_CALL.format(rows=lines) if lines else ""
 

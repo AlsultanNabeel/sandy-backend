@@ -309,7 +309,7 @@ def test_the_call_points_to_the_hub_and_takes_nothing(briefed):
     from app.features import day_brief
     row = _make()
     with active_user_profile_context(A):
-        block = day_brief.call_block("userA")
+        block = day_brief.call_block(day_brief.call_brief("userA"))
         assert lang.PHRASES["brief_pointer"]["ar"] in block
         assert S.offered_today() == 0 and _row(row["id"])["status"] != S.OFFERED
 
@@ -319,4 +319,4 @@ def test_the_calls_pointer_respects_his_quiet(briefed, monkeypatch):
     _make()
     monkeypatch.setattr(S, "may_offer", lambda uid, now=None: False)
     with active_user_profile_context(A):
-        assert lang.PHRASES["brief_pointer"]["ar"] not in day_brief.call_block("userA")
+        assert lang.PHRASES["brief_pointer"]["ar"] not in day_brief.call_block(day_brief.call_brief("userA"))

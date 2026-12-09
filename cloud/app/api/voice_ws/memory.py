@@ -107,11 +107,14 @@ def _load_stm_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     return ""
 
 
-def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
+def session_context(history: Optional[List[Dict[str, Any]]] = None,
+                    live: Optional[Dict[str, Any]] = None) -> str:
     """Fresh per-session context: the clock, time since the last message, his devices, the
     tasks', the browser's, the skills', the tables', the pages' and background work's rules with
     their switches on (and his skills, and his day's brief), and recent turns (never cached). The devices are here, not in the cached instruction: a
-    device added or renamed moves no tenant version, and «شغّلي الضو» must land on its name."""
+    device added or renamed moves no tenant version, and «شغّلي الضو» must land on its name.
+    ``live``, the call's live state, keeps the brief composed here (``brief``), so his greeting
+    marks seen what it held and nothing that came after (`brief_told`)."""
     from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_people,
                            tools_radio, tools_skills, tools_tables, tools_tasks)
     from app.brain.context import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
@@ -134,9 +137,12 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     mine = rules_block(who) if who else ""
     # His skills too: a skill changed moves no tenant version either.
     # His day's brief, said only when he greets her or asks about his day (`day_brief.call_block`).
+    brief = day_brief.call_brief(who) if who else None
+    if live is not None:
+        live["brief"] = brief
     rule = "\n".join([*(r.strip() for r, on in switched if who and on(who)),
                        *(t for t in (skills_block(who) if who else "", mine,
-                                     day_brief.call_block(who) if who else "",
+                                     day_brief.call_block(brief),
                                      _people_names(who)) if t)])
     return ("\n" + _channel_line() + "\n" + time_awareness_block(history)
             + "\n(هاد وقت بداية المكالمة.)" + (f"\n{devices}" if devices else "")
@@ -153,7 +159,8 @@ def _people_names(who: str) -> str:
 
 
 def session_context_for(user_id: str, channel: str, label: str,
-                        history: Optional[List[Dict[str, Any]]] = None) -> str:
+                        history: Optional[List[Dict[str, Any]]] = None,
+                        live: Optional[Dict[str, Any]] = None) -> str:
     """`session_context` on a pool thread, in the caller's own profile, so the clock and
     the day are read in their zone (with no user active it falls back to the default).
 
@@ -166,21 +173,22 @@ def session_context_for(user_id: str, channel: str, label: str,
     set_voice_channel(channel)
     set_voice_speaker_label(label)
     with active_user_profile_context(_voice_profile(user_id) if user_id else None):
-        return session_context(history)
+        return session_context(history, live)
 
 
-def brief_told(user_id: str) -> None:
+def brief_told(user_id: str, brief: Optional[Dict[str, Any]]) -> None:
     """He greeted her on the call, which carries his day's brief: it is told, and what it held
-    seen (`day_brief`), in his own profile (a pool thread)."""
+    seen (`day_brief`), in his own profile (a pool thread). ``brief`` is the one composed when the
+    call opened, so a result that came after it stays unseen; None, the call had none."""
     from app.api.voice_ws.tools import _voice_profile
     from app.features import day_brief
     from app.utils.user_profiles import active_user_profile_context
 
-    if not user_id or not day_brief.offered(user_id):
+    if not user_id or brief is None:
         return
     with active_user_profile_context(_voice_profile(user_id)):
         try:
-            day_brief.seen(day_brief.compose(user_id))
+            day_brief.seen(brief)
             day_brief.told(user_id)
         except PyMongoError:  # a pool thread: logged, never raised
             logger.exception("[brief] the call's brief was not marked told")
