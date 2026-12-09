@@ -24,7 +24,13 @@ def _future(days=1, hour=17):
 
 
 @pytest.fixture
-def tenant_a(brain_db):  # noqa: F811
+def tenant_a(brain_db, monkeypatch):  # noqa: F811
+    # An expense saved with no category is filled in the background (`categorize`, tested in
+    # test_blocks_api); here it is only recorded, so no thread rewrites the row under a test's read.
+    from app.brain import tools_blocks
+    brain_db.categorized = []
+    monkeypatch.setattr(tools_blocks, "categorize_later",
+                        lambda *a: brain_db.categorized.append(a))
     with active_user_profile_context(A):
         yield brain_db
 
@@ -84,6 +90,7 @@ def test_remember_writes_an_entry(tenant_a):
     row = entries.get(out["id"])
     assert row["kind"] == "expense" and row["data"] == {"amount": 3.5}
     assert row["source"] == "chat"
+    assert tenant_a.categorized == [(out["id"], "expense", "قهوة", {"amount": 3.5})]
 
 
 def test_remember_refuses_a_kind_the_table_does_not_have(tenant_a):
