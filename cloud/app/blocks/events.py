@@ -40,7 +40,10 @@ _INNER = frozenset({"_id", "user_id", "embedding", "armed", "armed_once", "claim
                     "fire_tries", "fired_at", "last_error", "series_start", "migrated_from",
                     # a table's own bookkeeping (`tables`): its counters, keys and versions
                     "rev", "rows", "name_key", "text_key", "next_field", "history", "restored",
-                    "updated_at"})
+                    "updated_at",
+                    # a page's own (`boards`): its description is kept by its versions, not
+                    # here for ninety days; its counters and what it reads follow from it
+                    "spec", "sources", "next_version", "next_piece"})
 
 _source: ContextVar[str] = ContextVar("blocks_event_source", default="system")
 

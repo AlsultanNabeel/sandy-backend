@@ -34,6 +34,9 @@ MAX_STEPS = 6
 # Tools whose `reply` is already the answer: when every call of the turn is one of these
 # and worked, that reply goes out with no second model call to restate it.
 ANSWER_TOOLS = frozenset({"device_control", "scene_apply", "room_restore", "image"})
+# What runs first in a step whatever order the model wrote it in: a table made, then a table's
+# fields changed, then the rest (a page that shows them).
+_FIRST = {"table_create": 0, "table_change": 1}
 # Slow tools that touch nothing another call reads: several in one step run side by side.
 # Not `image`: a turn draws one, and two at once could both find none drawn yet.
 SIDE_BY_SIDE = frozenset({"web_search", "weather", "recall", "summarize", "device_state", "table_query"})
@@ -101,9 +104,10 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         messages.append(_assistant_msg(reply))
         early = _run_side_by_side(reply.tool_calls, ctx)
         all_answered = True
-        # A table made in this step comes before what checks it (its alert), whatever the order
-        # the model wrote them in: the alert then waits for the same yes.
-        for call in sorted(reply.tool_calls, key=lambda c: c.name != "table_create"):
+        # A table made in this step comes before what checks it (its alert) or shows it (a page),
+        # and a table's new field before the page that shows it, whatever the order the model
+        # wrote them in.
+        for call in sorted(reply.tool_calls, key=lambda c: _FIRST.get(c.name, len(_FIRST))):
             if stopped():
                 return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
             used.append(call.name)
@@ -435,6 +439,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
         "live": ctx.artifacts.get("live"),
         # A file she made for him this turn (a table's CSV): the app shows it under the reply.
         "files": ctx.artifacts.get("files") or [],
+        # A page she made or changed: the app's «open the page» under the reply.
+        "boards": ctx.artifacts.get("boards") or [],
         "error": "brain turn failed" if outcome.get("error") else None,
         "execution_result": {"handled": True, "reply": text,
                              "image_bytes": ctx.artifacts.get("image_bytes"),
@@ -463,8 +469,10 @@ def _unlinked(text: str) -> str:
 
 def _undo_offer(turn: str) -> Optional[Dict[str, Any]]:
     """What the app's «تراجع» under the reply takes back: the turn's deletes and edits (an
-    add alone offers none). None when the turn deleted and changed nothing."""
-    made = [c for c in changes.of_turn(turn) if c["op"] in ("deleted", "updated")]
+    add alone offers none, but a page made: owner, 8 Dec 2026). None when the turn deleted and
+    changed nothing."""
+    made = [c for c in changes.of_turn(turn) if c["op"] in ("deleted", "updated")
+            or c.get("coll") == blocks_base.BOARDS]
     if not made:
         return None
     names = list(dict.fromkeys(decrypt_field(c.get("label") or "") for c in made))

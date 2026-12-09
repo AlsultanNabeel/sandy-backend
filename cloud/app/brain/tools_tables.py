@@ -165,6 +165,16 @@ def _list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                                                   for t in found]}
 
 
+def _boards_using(table_id: str, field_id: Optional[str] = None) -> str:
+    """His pages that read this table (and this field), named, with the pages' switch on; else ""."""
+    from app.blocks import boards
+    from app.brain import tools_boards
+    from app.utils.user_profiles import current_user_id
+    if not tools_boards.offered(current_user_id() or ""):
+        return ""
+    return lang.say("sep").join(f"«{b['title']}»" for b in boards.using(table_id, field_id))
+
+
 def _change_said(t: Dict[str, Any], plan: Dict[str, Any], key_changed: bool) -> str:
     sep = lang.say("sep")
     what = []
@@ -178,6 +188,9 @@ def _change_said(t: Dict[str, Any], plan: Dict[str, Any], key_changed: bool) -> 
         what.append(lang.say("table_change_drop_tasks", fields=f"«{f['name']}»",
                              tasks=sep.join(f"«{u['title']}»" for u in users))
                     if users else lang.say("table_change_drop", fields=f"«{f['name']}»"))
+        pages = _boards_using(t["id"], f["id"])
+        if pages:
+            what[-1] += " " + lang.say("table_change_drop_boards", fields=f"«{f['name']}»", boards=pages)
     old = {f["id"]: f for f in t["fields"]}
     for f in plan["fields"]:
         if f.get("options") and old.get(f["id"], {}).get("options") != f["options"]:
@@ -196,9 +209,11 @@ def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("drop_table"):
         if not ctx.confirmed:
             users = tables.references(t["id"])
-            return needs_confirmation(lang.say(
-                "table_held_drop_tasks", name=t["name"], tasks=lang.say("sep").join(
-                    f"«{u['title']}»" for u in users)) if users else lang.say("table_held_drop", name=t["name"]))
+            asked = lang.say("table_held_drop_tasks", name=t["name"], tasks=lang.say("sep").join(
+                f"«{u['title']}»" for u in users)) if users else lang.say("table_held_drop", name=t["name"])
+            pages = _boards_using(t["id"])
+            return needs_confirmation(f"{asked} {lang.say('table_held_drop_boards', boards=pages)}" if pages
+                                      else asked)
         tables.drop(t["id"])
         return {"ok": True, "table": t["id"], "changed": 1, "reply": lang.say("table_dropped", name=t["name"])}
     change = {k: args[k] for k in _CHANGE_KEYS if args.get(k)}

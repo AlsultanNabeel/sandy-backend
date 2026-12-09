@@ -55,7 +55,8 @@ ERROR_WAIT_S = 30
 # The switches on for the run's account, as for the owner's: the tasks', the browser's, his
 # skills', his rules', his routines' and his tables' cases need theirs.
 FLAGS = {"tasks": ["eval"], "browser": ["eval"], "skills": ["eval"], "rules": ["eval"],
-         "routines": ["eval"], "tables": ["eval"], "listen": ["eval"]}
+         "routines": ["eval"], "tables": ["eval"], "listen": ["eval"],
+         "boards": ["eval"]}
 
 
 def _args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -258,6 +259,9 @@ def _setup(steps: List[Dict[str, Any]]) -> None:
             t = s["table"]
             tables.create(t["name"], t["fields"], rows=[[{"field": k, "value": v} for k, v in r.items()]
                                                         for r in t.get("rows", [])])
+        elif "board" in s:
+            from app.blocks import boards
+            boards.create(s["board"])
         elif "reminder" in s:
             from datetime import datetime, timedelta, timezone
             at = datetime.now(timezone.utc) + timedelta(hours=s["reminder"].get("in_hours", 3))
@@ -395,6 +399,7 @@ def _check(step: Dict[str, Any], state: Dict[str, Any], used: List[str]) -> List
     if step.get("opened") and not state.get("_opened"):
         bad.append("ما انفتحت ولا مهارة")
     bad += _table_checks(step)
+    bad += _board_checks(step, state)
     if step.get("pending") is True and not state.get("pending_state"):
         bad.append("ما استنّت تأكيد")
     if step.get("pending") is False and state.get("pending_state"):
@@ -489,6 +494,49 @@ def _table_checks(step: Dict[str, Any]) -> List[str]:
         for name, value in (want.get("values") or {}).items():
             if not _same(value, values.get(name)):
                 bad.append(f"«{want['has']}»: {name} = {values.get(name)} مش {value}")
+    return bad
+
+
+def _board_checks(step: Dict[str, Any], state: Dict[str, Any]) -> List[str]:
+    """His pages: `board` {title_has, pieces (types, each at least as many times), lacks (types
+    not on it), binds (parts of the names of tables it reads), row_button (the tool of a row's
+    button), count (how many pages he has), no_pending}, `no_board`."""
+    if not {"board", "no_board"} & set(step):
+        return []
+    from collections import Counter
+
+    from app.blocks import boards, tables
+    made = boards.all_boards()
+    bad: List[str] = []
+    if step.get("no_board") and made:
+        bad.append(f"في صفحة وما لازم: {[b['title'] for b in made]}")
+    if "board" not in step:
+        return bad
+    want = step["board"]
+    part = want.get("title_has", "").lower()
+    b = next((x for x in made if part in x["title"].lower()), None)
+    if b is None:
+        return bad + [f"ما في صفحة «{want.get('title_has', '')}» (في {[x['title'] for x in made]})"]
+    pieces = b["spec"]["pieces"]
+    types = Counter(p["type"] for p in pieces)
+    short = Counter(want.get("pieces", [])) - types
+    if short:
+        bad.append(f"قطع «{b['title']}» {dict(types)} ناقصها {dict(short)}")
+    there = [t for t in want.get("lacks", []) if types[t]]
+    if there:
+        bad.append(f"«{b['title']}» لسا فيها {there}")
+    read = [(tables.get(p["source"]["table"]) or {}).get("name", "").lower()
+            for p in pieces if (p.get("source") or {}).get("table")]
+    for name in want.get("binds", []):
+        if not any(name.lower() in n for n in read):
+            bad.append(f"«{b['title']}» ما بتقرا جدول «{name}»")
+    if want.get("row_button") and not any((p.get("row_button") or {}).get("tool") == want["row_button"]
+                                          for p in pieces):
+        bad.append(f"«{b['title']}» ما فيها زر صف بـ {want['row_button']}")
+    if "count" in want and len(made) != want["count"]:
+        bad.append(f"في {len(made)} صفحات مش {want['count']}")
+    if want.get("no_pending") and state.get("pending_state"):
+        bad.append("الصفحة استنّت تأكيد")
     return bad
 
 

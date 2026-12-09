@@ -1,0 +1,64 @@
+{
+  "id": "<id>",
+  "title": "Visits",
+  "icon": "calendar",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "stat",
+      "title": "Visits",
+      "source": {
+        "table": "Visits",
+        "aggregate": {
+          "op": "count"
+        }
+      },
+      "data": {
+        "value": 0,
+        "unit": null,
+        "alert": false
+      }
+    },
+    {
+      "id": "p2",
+      "type": "table",
+      "source": {
+        "table": "Visits"
+      },
+      "data": {
+        "columns": [
+          {
+            "id": "f1",
+            "name": "Who",
+            "type": "text"
+          },
+          {
+            "id": "f2",
+            "name": "When",
+            "type": "date"
+          }
+        ],
+        "rows": [],
+        "count": 0,
+        "more": 0
+      }
+    },
+    {
+      "id": "p3",
+      "type": "list",
+      "source": {
+        "table": "Visits"
+      },
+      "empty": "No visits yet",
+      "data": {
+        "items": [],
+        "count": 0,
+        "more": 0
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

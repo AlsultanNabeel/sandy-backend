@@ -43,10 +43,14 @@ def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
     never = {"suggestion_accept"}
     weekly = {"weekly_summary_set"}
     listening = {"listen_save", "listen_discard", "listen_tasks_add"}
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - listening - never
+    pages = {n for n in tools.HANDLERS if n.startswith("board_")}
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - listening - pages - never
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
-    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - listening - never
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - listening - pages - never
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"]}')
+    assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - pages - never
+    # His pages need their own switch and the tables' too.
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - never
     assert not never & {d["name"] for d in tools.declarations("u1")}
 

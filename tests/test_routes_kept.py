@@ -98,6 +98,13 @@ KEPT = {
     "/api/tables/<table_id>/export": {"GET"},
     "/api/tables/<table_id>/versions": {"GET"},
     "/api/tables/<table_id>/restore": {"POST"},
+    "/api/boards": {"GET"},
+    "/api/boards/<board_id>": {"GET", "PATCH", "DELETE"},
+    "/api/boards/<board_id>/versions": {"GET"},
+    "/api/boards/<board_id>/versions/<int:n>": {"GET"},
+    "/api/boards/<board_id>/restore": {"POST"},
+    "/api/boards/<board_id>/press": {"POST"},
+    "/api/boards/<board_id>/press/<press_id>/<answer>": {"POST"},
     # The browser's screens: the sites, «Sandy's browser» and the emergency stop.
     "/api/stop": {"GET", "POST", "DELETE"},
     "/api/browser/sites": {"GET"},
