@@ -1266,7 +1266,7 @@ Who calls what:
 
 - **The iPhone app** — auth (`/api/auth/apple|google|email/login|email/register`),
   account (get / reset / delete), chat (`/api/agent`, `/api/agent/stream`),
-  conversations (list, create, get, rename, delete, messages, search), the blocks
+  conversations (list, get, rename, delete, messages, search; a thread is made by its first message), the blocks
   (below), `/api/summary`, `/api/kinds`, daily nudge (+ answer), devices and nodes
   (control, IR learn, pairing, Wi-Fi), `/api/life/focus` (+ start /
   stop / history), `/api/life/scenes` (+ actions / apply / delete), photos

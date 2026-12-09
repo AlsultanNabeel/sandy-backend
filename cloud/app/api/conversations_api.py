@@ -24,7 +24,6 @@ from __future__ import annotations
 import logging
 import re
 import threading
-import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
@@ -382,27 +381,6 @@ def register_conversations_api(app, mongo_db=None):
                 "updated_at": d.get("updated_at", ""),
             })
         return jsonify({"items": items}), 200
-
-    @app.route("/api/conversations", methods=["POST"])
-    @require_auth
-    def create_conversation(claims):
-        uid = _uid(claims)
-        coll = _coll()
-        if not uid or coll is None:
-            return jsonify({"error": "no_user"}), 403
-        body = request.get_json(silent=True) or {}
-        cid = uuid.uuid4().hex
-        now = _now()
-        coll.insert_one({
-            "_id": cid,
-            "user_id": uid,
-            "title": (body.get("title") or "").strip(),
-            "title_generated": False,
-            "created_at": now,
-            "updated_at": now,
-            "messages": [],
-        })
-        return jsonify({"id": cid}), 200
 
     @app.route("/api/conversations/<cid>", methods=["GET"])
     @require_auth

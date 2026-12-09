@@ -15,10 +15,6 @@ private struct ConversationListResponse: Decodable {
     }
 }
 
-private struct CreateConversationResponse: Decodable {
-    let id: String?
-}
-
 private struct ConversationDetailResponse: Decodable {
     let title: String?
     let messages: [Row]?
@@ -285,15 +281,6 @@ extension APIClient {
                              title: $0.title ?? "",
                              updatedAt: $0.updatedAt ?? "")
         }
-    }
-
-    func createConversation() async throws -> String {
-        let r: CreateConversationResponse = try await fetch("/api/conversations", method: "POST",
-                                                            body: [String: String]())
-        guard let id = r.id, !id.isEmpty else {
-            throw APIError(message: L10nErrors.s("chatNotCreated"))
-        }
-        return id
     }
 
     func getConversation(id: String) async throws -> (title: String, messages: [ChatMessage]) {
