@@ -5,12 +5,12 @@
 #define ENABLE_WIFI     1
 #define ENABLE_FACE     1   // ST7789 display
 #define ENABLE_SERVO    1
-#define ENABLE_BUZZER   1   // بيزو سلبي بمخرجين: GPIO 17 + GND
+#define ENABLE_BUZZER   1   // passive piezo, two legs: GPIO 17 + GND
 #define ENABLE_MOTORS   0
 #define ENABLE_TOUCH    0
 #define ENABLE_MIC      0   // MAX9814 clap mic
-#define ENABLE_OTA      1   // needs WIFI — signed releases from the server
-#define ENABLE_MQTT     1   // needs WIFI — cloud body control
+#define ENABLE_OTA      1   // needs WIFI: signed releases from the server
+#define ENABLE_MQTT     1   // needs WIFI: cloud body control
 #define ENABLE_VOICE    1   // needs WIFI
 #define ENABLE_WAKEWORD 1   // local WakeNet gate for voice (needs VOICE)
 #define ENABLE_SPK_TEST 0   // triple-beep amp + speaker check
@@ -22,7 +22,7 @@
 #else
 #define ENABLE_REMOTE   1   // OTA upload + serial log over WiFi (needs WIFI)
 #endif
-#define ENABLE_PROVISION 1  // needs WIFI — SoftAP setup page when no network answers
+#define ENABLE_PROVISION 1  // needs WIFI: SoftAP setup page when no network answers
 // طويل بقصد: الراوتر ممكن يتأخر دقيقة بالصبح، والتزويد ما لازم يشتغل عالفاضي.
 #define PROVISION_WINDOW_MS  90000
 // A network that worked and then vanished gets longer: a router restarting is not a move.
@@ -31,9 +31,9 @@
 // no word from the server (broker, call, update, a probe) raises it too; the server's next
 // answer takes it down. Long: an ordinary internet cut at home would raise it as well.
 #define PROVISION_NO_SERVER_MS (10 * 60 * 1000)
-#define ENABLE_IR       1   // needs MQTT — IR learn + replay over RMT
+#define ENABLE_IR       1   // needs MQTT: IR learn + replay over RMT
 #define ENABLE_LED      1   // on-board WS2812 status LED
-#define ENABLE_RADIO    1   // needs VOICE + WAKEWORD — a station from the server on her speaker
+#define ENABLE_RADIO    1   // needs VOICE + WAKEWORD: a station from the server on her speaker
 
 // The speaker test opens the very I2S port the voice holds (the amp): beside it, it
 // failed at boot. It is a bench tool for a board without voice.
