@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// Her key: the re-key button, asked first since it changes her pairing (`POST /api/devices/<node_id>/rekey`). What to do next shows in the
+/// What stands in the way of a call with her, and her key: a line for each fault her heartbeat
+/// carries that he can act on (`RobotFault`), and the re-key button, asked first since it
+/// changes her pairing (`POST /api/devices/<node_id>/rekey`). What to do next shows in the
 /// screen's notice (`RobotStore.rekey`).
 struct RobotKeySection: View {
     @EnvironmentObject var state: AppState
@@ -12,6 +14,12 @@ struct RobotKeySection: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.md) {
+            // An offline board's faults are its last heartbeat's, not hers now.
+            if node.online {
+                ForEach(node.faults, id: \.self) { fault in
+                    SandyNotice(lang.s(RobotFault.lineKey(fault)), kind: .gentleWarning)
+                }
+            }
             SandyCard {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Label(lang.s("robot.rekey.title"), systemImage: "key.fill")
