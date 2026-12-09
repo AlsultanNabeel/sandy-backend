@@ -4,7 +4,7 @@ Each test failed before its fix and names what the user saw.
 """
 from __future__ import annotations
 
-from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app.blocks import items
 from app.brain import loop
@@ -110,7 +110,7 @@ def test_a_pick_then_a_request_does_both(brain_db):  # noqa: F811
                           text_reply("ضفت خبز"))
     state = _turn(model, "التانية وضيفي خبز", pending=held)
     assert _done(b) and not _done(a)
-    assert "خبز" in _open("shopping") and "اختار" in model.seen[0][0]["content"]
+    assert "خبز" in _open("shopping") and "اختار" in system_of(model.seen[0])
     assert state["pending_state"] is None
 
 
