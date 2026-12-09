@@ -55,23 +55,18 @@ def test_voice_claims_before_opening_and_releases_on_every_exit():
 
     wake = body.index("s_wake_req = false;")
     claim = body.index("net_claim(NET_OWNER_VOICE)")
-    unload = body.index("s_mn_want = false;")          # the model hand-over
     opened = body.index("ws_open();")
-    assert wake < claim < unload < opened, "claim must precede the handshake"
+    assert wake < claim < opened, "claim must precede the handshake"
 
     # Refused (an update holds it): nothing to release, but she goes back to idle.
-    refuse = body[claim:unload]
+    refuse = body[claim:opened]
     assert "net_owner() != NET_OWNER_VOICE" in refuse and "continue;" in refuse
 
-    # Exit 1: command model never released -> session skipped.
-    skip = body[unload:opened]
-    assert re.search(r"net_release\(NET_OWNER_VOICE\);\s*continue;", skip)
-
-    # Exit 2: ws_open failed.
+    # Exit 1: ws_open failed.
     failed = body[opened:body.index("} else if (s_link_lost_ms")]
     assert failed.count("net_release(NET_OWNER_VOICE)") == 1
 
-    # Exit 3: the session closes — for any reason, however many there are — only through
+    # Exit 2: the session closes — for any reason, however many there are — only through
     # one function that gives the socket back before the claim. Nothing else ends a
     # session or closes the socket, and nothing leaves the session loop holding it.
     assert "session_end();" in body
@@ -84,4 +79,4 @@ def test_voice_claims_before_opening_and_releases_on_every_exit():
 
     # No other ways in or out that could leak or skip the lock.
     assert body.count("net_claim(") == 1
-    assert body.count("net_release(NET_OWNER_VOICE)") == 2
+    assert body.count("net_release(NET_OWNER_VOICE)") == 1

@@ -1,8 +1,7 @@
 """Erase a person completely (Apple requires in-app account deletion).
 
 The collection list is written out on purpose: a new collection must be added
-here, or its data survives deletion. It still names the pre-blocks collections
-nothing writes any more, until they are dropped: their rows are still someone's.
+here, or its data survives deletion.
 """
 
 from __future__ import annotations
@@ -19,42 +18,16 @@ logger = logging.getLogger(__name__)
 _BY_USER: List[str] = [
     "sandy_nodes",
     "sandy_devices",
-    "sandy_tasks",
-    "sandy_reminders",
-    "sandy_shopping",
-    "sandy_habits",
-    "sandy_expenses",
-    "sandy_journal",
     "sandy_reading",
     "sandy_focus",
     "sandy_scenes",
-    "sandy_scene_timers",
-    "sandy_goals",
-    "sandy_brainstorms",
-    "sandy_memories",
     "sandy_voiceprints",
     "sandy_push_tokens",
-    "sandy_future_messages",
-    "sandy_shared_content",
     "sandy_daily_nudge",
-    "sandy_session_state",
     "sandy_pending_state",
-    "sandy_activity",
     "sandy_usage",
-    "memory",
-    "sandy_facts",
-    "sandy_conversations",
-    "sandy_context_metadata",
     "sandy_vector_index",
-    "sandy_books",
-    "sandy_reading_sessions",
-    "sandy_reading_meta",
-    "sandy_habit_log",
-    "sandy_focus_meta",
     "sandy_photos",
-    "sandy_gifts",
-    "sandy_bs_pending",
-    "sandy_evals",
     "sandy_state",
     "sandy_nudge_locks",
     "sandy_usage_daily",
@@ -269,15 +242,6 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
     except PyMongoError as exc:
         logger.warning("[erase] stm failed for %s: %s", user_id, exc)
         removed[_STM] = -1
-
-    # Web chat transcript is keyed by `_id` only.
-    try:
-        r = db["web_chat_history"].delete_one({"_id": f"web_chat_{user_id}"})
-        if r.deleted_count:
-            removed["web_chat_history"] = r.deleted_count
-    except PyMongoError as exc:
-        logger.warning("[erase] web chat history failed for %s: %s", user_id, exc)
-        removed["web_chat_history"] = -1
 
     logger.info("[erase] %s cleared: %s", user_id, removed)
     # A partial erase is not ok: the caller must not then delete the account row.

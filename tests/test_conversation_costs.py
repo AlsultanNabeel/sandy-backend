@@ -2,6 +2,8 @@
 search that cannot spend a model call per keystroke without limit."""
 from __future__ import annotations
 
+import uuid
+
 import mongomock
 import pytest
 
@@ -36,7 +38,7 @@ def test_a_title_is_asked_for_once_even_when_it_fails(env, monkeypatch):
         return _call
     monkeypatch.setattr(openai_client, "chat_fn", _down)
 
-    cid = c.post("/api/conversations", json={}, headers=_h()).get_json()["id"]
+    cid = uuid.uuid4().hex
     r = c.post(f"/api/conversations/{cid}/messages", json={"role": "user", "text": "مرحبا " * 3000},
                headers=_h())
     assert r.status_code == 200

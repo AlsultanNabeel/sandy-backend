@@ -139,7 +139,7 @@ def test_a_gone_board_is_not_sent_and_she_says_not_connected(robot, broker):
 
 def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, broker):
     """A scene saved with the room board's «light» still runs the rest and says what it
-    passed over, instead of failing whole."""
+    did not reach, instead of failing whole."""
     from app.brain import tools
     from app.brain.ctx import TurnCtx
     from app.features import scene_store
@@ -148,7 +148,7 @@ def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, brok
                                               {"device": "light", "value": "on"}])
     out = tools.execute("scene_apply", {"name": "evening"}, TurnCtx(user_id="userA"))
     assert broker.sent == [(f"sandy/node/{NODE}/volume", "30")]
-    assert "ضو الغرفة" in out["reply"] and "تخطّيتها" in out["reply"]
+    assert "light" in out["reply"] and "ما وصل" in out["reply"]
 
 
 def test_the_app_is_told_not_connected_apart_from_not_reached(robot, broker, monkeypatch):

@@ -43,7 +43,6 @@ def test_applying_a_scene_schedules_its_revert(d):
     assert r["ok"] and r["timers"] == 1
     rows = _scene_rows("u1", "pending")
     assert len(rows) == 1 and rows[0]["payload"] == {"device": "light", "value": "100"}
-    assert d["sandy_scene_timers"].count_documents({}) == 0, "the old collection is not written"
     assert _scene_rows("u2") == [], "another account sees nothing"
 
 

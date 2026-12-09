@@ -1,7 +1,6 @@
 """SCHEDULES block (sandy_schedules): anything that fires at a time.
 
-{user_id, kind, text, fire_at, recurrence (RRULE or ""), series_start, payload, status,
-migrated_from}
+{user_id, kind, text, fire_at, recurrence (RRULE or ""), series_start, payload, status}
 
 A repeating row keeps where its series began (`series_start`: the wall time on the user's
 clock, no zone), so a rule with a count or an end is counted from there and not from each
@@ -30,8 +29,7 @@ def init_schedules_store(mongo_db) -> None:
     # The runner's due scan crosses every tenant, so it has its own index, led by status.
     for keys in ([("status", 1), ("fire_at", 1)],
                  [("user_id", 1), ("status", 1), ("fire_at", 1)],
-                 [("user_id", 1), ("kind", 1), ("fire_at", 1)],
-                 [("user_id", 1), ("migrated_from.collection", 1), ("migrated_from.id", 1)]):
+                 [("user_id", 1), ("kind", 1), ("fire_at", 1)]):
         try:
             mongo_db[_base.SCHEDULES].create_index(keys, background=True)
         except Exception as exc:  # noqa: BLE001 — one failed index must not skip the rest
@@ -63,7 +61,6 @@ def _check_status(status: str) -> str:
 def add(kind: str, text: str, fire_at: datetime, payload: Optional[Mapping[str, Any]] = None, *,
         recurrence: str = "", status: str = "pending",
         created_at: Optional[datetime] = None,
-        migrated_from: Optional[Mapping[str, Any]] = None,
         doc_id: Optional[str] = None, mongo_db=None) -> str:
     """New schedule id, or "" with no tenant. Bad kind/payload raises KindError."""
     clean = validate(SCHEDULE, kind, payload)
@@ -82,7 +79,6 @@ def add(kind: str, text: str, fire_at: datetime, payload: Optional[Mapping[str, 
         "payload": clean,
         "status": status,
         "created_at": created_at or _base.now(),
-        "migrated_from": _base.migrated_ref(migrated_from),
     }
     if doc["recurrence"]:
         doc["series_start"] = series_start(fire_at)

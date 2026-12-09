@@ -7,6 +7,7 @@ import wave
 from io import BytesIO
 from typing import Optional
 
+from app.config import GEMINI_TTS_VOICE
 from app.utils.circuit_breaker import CircuitBreaker, CircuitOpenError
 import logging
 
@@ -15,7 +16,6 @@ logger = logging.getLogger(__name__)
 _cb = CircuitBreaker(name="gemini_tts", failure_threshold=3, recovery_timeout=120.0)
 
 _GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.1-flash-tts")
-_GEMINI_TTS_VOICE = os.getenv("GEMINI_TTS_VOICE", "Aoede")
 
 # Gemini rejects deadlines under 10s with a 400.
 _GEMINI_TTS_MIN_TIMEOUT_MS = 10000
@@ -94,7 +94,7 @@ def _do_synthesize(text: str, mood: str, api_key: str) -> Optional[bytes]:
             speech_config=types.SpeechConfig(
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name=_GEMINI_TTS_VOICE,
+                        voice_name=GEMINI_TTS_VOICE,
                     )
                 ),
             ),

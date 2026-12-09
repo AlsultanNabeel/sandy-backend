@@ -11,7 +11,6 @@
 #include "sandy_ir.h"
 #include "sandy_servo.h"
 #include "sandy_buzzer.h"
-#include "sandy_sensor.h"
 #include "sandy_motors.h"
 #include "sandy_touch.h"
 #include "sandy_mic.h"
@@ -20,7 +19,6 @@
 #include "sandy_ota.h"
 #include "sandy_voice.h"
 #include "sandy_clock.h"
-#include "sandy_ears.h"
 #include "sandy_spktest.h"
 #include "sandy_remote.h"
 #include "sandy_led.h"
@@ -52,28 +50,6 @@ static const char *TAG = "main";
     } while (0)
 
 volatile sandy_mood_t g_current_mood = MOOD_IDLE;
-
-#if ENABLE_SENSOR && ENABLE_FACE
-// Look surprised when something comes close, except during a voice session.
-static void _proximity_task(void *arg) {
-    bool was_near = false;
-    for (;;) {
-#if ENABLE_VOICE
-        if (voice_session_is_active()) {
-            vTaskDelay(pdMS_TO_TICKS(300));
-            continue;
-        }
-#endif
-        uint32_t d = sensor_get_distance_cm();
-        bool near = (d > 0 && d < 25);
-        // Edge-triggered so it doesn't stomp moods set elsewhere.
-        if (near && !was_near) face_set_mood(MOOD_SURPRISED);
-        if (!near && was_near) face_set_mood(MOOD_IDLE);
-        was_near = near;
-        vTaskDelay(pdMS_TO_TICKS(300));
-    }
-}
-#endif
 
 #if ENABLE_MQTT
 // MQTT starts ~20 s late: its TLS at boot browned out weak supplies.
@@ -144,9 +120,6 @@ void app_main(void) {
 #if ENABLE_BUZZER
         TRY_INIT("buzzer", buzzer_init());
 #endif
-#if ENABLE_SENSOR
-        TRY_INIT("sensor", sensor_init());
-#endif
 #if ENABLE_MOTORS
         TRY_INIT("motors", motors_init());
 #endif
@@ -155,9 +128,6 @@ void app_main(void) {
 #endif
 #if ENABLE_MIC
         TRY_INIT("mic", mic_init());
-#endif
-#if ENABLE_EARS
-        TRY_INIT("ears", ears_init());
 #endif
 #if ENABLE_SPK_TEST
         TRY_INIT("spk_test", spktest_init());
@@ -180,9 +150,6 @@ void app_main(void) {
 #endif
 #if ENABLE_BUZZER
         buzzer_play(MELODY_BOOT);
-#endif
-#if ENABLE_SENSOR && ENABLE_FACE
-        xTaskCreate(_proximity_task, "proximity", 3072, NULL, 3, NULL);
 #endif
     }
 

@@ -1,6 +1,6 @@
 """LOG block (sandy_entries): everything that happened, or that Sandy learned.
 
-{user_id, kind, text, data, at, source, embedding, migrated_from}
+{user_id, kind, text, data, at, source, embedding}
 """
 
 from __future__ import annotations
@@ -22,8 +22,7 @@ def init_entries_store(mongo_db) -> None:
     if mongo_db is None:
         return
     for keys in ([("user_id", 1), ("kind", 1), ("at", -1)],
-                 [("user_id", 1), ("at", -1)],
-                 [("user_id", 1), ("migrated_from.collection", 1), ("migrated_from.id", 1)]):
+                 [("user_id", 1), ("at", -1)]):
         try:
             mongo_db[_base.ENTRIES].create_index(keys, background=True)
         except Exception as exc:  # noqa: BLE001 — one failed index must not skip the rest
@@ -38,7 +37,6 @@ def embed_text(text: str) -> Optional[List[float]]:
 def add(kind: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         at: Optional[datetime] = None, source: str = "app", embed: bool = True,
         embedding: Optional[List[float]] = None,
-        migrated_from: Optional[Mapping[str, Any]] = None,
         doc_id: Optional[str] = None, mongo_db=None) -> str:
     """New entry id, or "" with no tenant. Bad kind/data raises KindError."""
     clean = validate(LOG, kind, data)
@@ -58,7 +56,6 @@ def add(kind: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         "at": at or _base.now(),
         "source": source,
         "embedding": embedding,
-        "migrated_from": _base.migrated_ref(migrated_from),
     }
     _base.write("created", _base.ENTRIES, doc["_id"], coll,
                 lambda s: coll.insert_one(doc, session=s), created=doc, text=doc["text"])
