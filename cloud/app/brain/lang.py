@@ -883,6 +883,10 @@ PHRASES = {
                              "إذنك. إذا وافقت، بعيد التعبئة من أولها.",
                        "en": "I couldn't finish on {site}: the site talks to {hosts}, and I never deal with another "
                              "address without your yes. If you say yes, I'll start the form again."},
+    "fill_untrusted": {"ar": "ما قدرت أكمّل على {site}: الموقع بيحكي مع {hosts}، وإنت قلتلي لأ عليه. إذا غيّرت رأيك، "
+                             "انسى جوابك من المواقع وبرجع بسألك: {link}",
+                       "en": "I couldn't finish on {site}: the site talks to {hosts}, and you told me no to that. If "
+                             "you change your mind, forget that answer in Sites and I'll ask again: {link}"},
     "fill_trusted": {"ar": "تمام، صرت أتعامل مع {hosts} على {site} بس.",
                      "en": "OK, I'll work with {hosts} for {site} only."},
     "fill_gone": {"ar": "هالنموذج ما عاد ناطر، الجلسة انتهت. اطلب مني أعبّيه كمان مرة.",

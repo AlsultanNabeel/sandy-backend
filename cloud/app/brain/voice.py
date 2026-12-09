@@ -144,6 +144,8 @@ def _answer_held(heard: str, chat_id: str) -> Dict[str, Any]:
         P.save(VOICE_THREAD, chat_id, db, _asked(again, heard))
         return {"handled": True,
                 "reply": lang.say("voice_ask_again", question=confirm.question(held["summary"]))}
+    if said == "no":
+        confirm.refused(held, answer)
     if said in ("no", "drop"):
         confirm.let_go(held)
     if said == "no":

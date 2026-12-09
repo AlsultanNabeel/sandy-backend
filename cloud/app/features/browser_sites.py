@@ -2,7 +2,7 @@
 
 `sandy_browser_sites`, one row per site under its user (`scoped`):
 
-  {site, level, session, session_at, trusted, updated_at}
+  {site, level, session, session_at, trusted, refused, updated_at}
 
 `level` is his alone to set, from the app's «Sites» screen: `set_level` takes his own signed-in
 session (`Hand`, made by `PATCH /api/browser/sites/<site>` from its claims, the one caller), and
@@ -16,8 +16,11 @@ account opens nothing. Without the server's key nothing is kept. «طلّعها�
 the sign-in and keeps the level. `trusted`: the other hosts he let the site talk to (its own
 backend, a store of its data on another address), exact public hostnames, `MAX_TRUSTED` at most,
 the newest kept: saved only by his yes to the fill's question that names them (`trust`, from
-`tools_browser._send`), taken back from the app (`distrust`); a fill's gate treats them as the
-site's own (`browser_gate.Gate(trusted=)`). Erased with the account and with a reset.
+`tools_browser._send`); a fill's gate treats them as the site's own (`browser_gate.Gate(trusted=)`).
+`refused`: the hosts he said no to for the site (`refuse`, from his «no» to that question,
+`tools_browser.page_fill_refused`): never asked about again there. He is asked once per host and
+site, whatever he answers; either answer is forgotten from the app (`forget`), and she asks again
+the next time. Erased with the account and with a reset.
 """
 
 from __future__ import annotations
@@ -155,8 +158,8 @@ def trustable(host: str, site: str) -> bool:
     return valid_site(host) and browser_gate.root_of(f"https://{host}") != browser_gate.root_of(f"https://{site}")
 
 
-def _kept(row: Dict[str, Any]) -> List[str]:
-    found, name = row.get("trusted"), str(row.get("site") or "")
+def _kept(row: Dict[str, Any], key: str = "trusted") -> List[str]:
+    found, name = row.get(key), str(row.get("site") or "")
     return [h for h in found if isinstance(h, str) and trustable(h, name)] if isinstance(found, list) else []
 
 
@@ -165,21 +168,41 @@ def trusted(site: str) -> List[str]:
     return _kept(_row(site_of(site)))
 
 
+def refused(site: str) -> List[str]:
+    """The hosts he said no to for ``site``: never asked about there again."""
+    return _kept(_row(site_of(site)), "refused")
+
+
+def _answered(site: str, hosts: Iterable[str], into: str, out_of: str) -> bool:
+    """His answer about ``hosts`` for ``site`` kept in ``into`` (the newest `MAX_TRUSTED`) and
+    dropped from the other list."""
+    name = site_of(site)
+    new = [h for h in dict.fromkeys(_host(h) for h in hosts) if trustable(h, name)]
+    row = _row(name)
+    kept = [h for h in _kept(row, into) if h not in new] + new
+    return _write(name, put={into: kept[-MAX_TRUSTED:], out_of: [h for h in _kept(row, out_of) if h not in new]})
+
+
 def trust(site: str, hosts: Iterable[str]) -> bool:
     """``hosts`` trusted for ``site`` from now, the newest `MAX_TRUSTED` kept. Only his yes to
     the fill's question that names them calls this (`tools_browser._send`)."""
-    name = site_of(site)
-    new = [h for h in dict.fromkeys(_host(h) for h in hosts) if trustable(h, name)]
-    kept = [h for h in trusted(name) if h not in new] + new
-    return _write(name, put={"trusted": kept[-MAX_TRUSTED:]})
+    return _answered(site, hosts, "trusted", "refused")
 
 
-def distrust(site: str, host: str) -> bool:
-    """A host he trusted for ``site``, taken back (from the app)."""
+def refuse(site: str, hosts: Iterable[str]) -> bool:
+    """His no about ``hosts`` for ``site``, kept: she does not ask about them there again. Only his
+    no to the fill's question that names them calls this (`tools_browser.page_fill_refused`)."""
+    return _answered(site, hosts, "refused", "trusted")
+
+
+def forget(site: str, host: str) -> bool:
+    """His answer about ``host`` for ``site``, yes or no, forgotten (from the app): the next fill
+    that meets it asks again."""
     row = _row(site_of(site))
     if not row:
         return True
-    return _write(row["site"], put={"trusted": [h for h in _kept(row) if h != _host(host)]})
+    host = _host(host)
+    return _write(row["site"], put={key: [h for h in _kept(row, key) if h != host] for key in ("trusted", "refused")})
 
 
 # ── His sign-in, sealed ──
@@ -283,7 +306,7 @@ def sign_out(site: str) -> bool:
 def _shown(row: Dict[str, Any]) -> Dict[str, Any]:
     at = row.get("session_at")
     return {"site": row.get("site", ""), "level": row.get("level") if row.get("level") in LEVELS else READ,
-            "signed_in": bool(row.get("session")), "trusted": _kept(row),
+            "signed_in": bool(row.get("session")), "trusted": _kept(row), "refused": _kept(row, "refused"),
             "session_at": at.replace(tzinfo=at.tzinfo or timezone.utc).isoformat() if isinstance(at, datetime) else None}
 
 

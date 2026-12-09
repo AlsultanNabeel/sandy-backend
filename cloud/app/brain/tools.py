@@ -227,8 +227,10 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
 LET_GO: Dict[str, Callable[[Dict[str, Any]], None]] = {"page_fill": BW.page_fill_let_go,
                                                        "suggestion_accept": L.suggestion_let_go}
 # What a held action does with his «no» itself, apart from letting go (`confirm.refused`): an
-# offer counts it as a refusal, an unanswered one does not.
-REFUSED: Dict[str, Callable[[Dict[str, Any], str], None]] = {"suggestion_accept": L.suggestion_refused}
+# offer counts it as a refusal, an unanswered one does not; a fill's question about another host
+# keeps his no for that site.
+REFUSED: Dict[str, Callable[[Dict[str, Any], str], None]] = {"suggestion_accept": L.suggestion_refused,
+                                                             "page_fill": BW.page_fill_refused}
 
 
 def _free_form(schema: Dict[str, Any]) -> bool:

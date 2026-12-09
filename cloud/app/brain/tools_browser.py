@@ -411,6 +411,13 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
     if row.get("reason") == browser_job.TRUST and row.get("hosts"):
         # It ended on other hosts the site talks to: one yes keeps them for this site.
         return needs_confirmation(browser_job.trust_question(row), ids=[browser_job.TRUST_ID + job])
+    if row.get("reason") == browser_job.UNTRUSTED:
+        # Hosts he said no to: why, and where to change his mind, whatever the model writes.
+        said = browser_job.told(row)
+        notices = ctx.artifacts.setdefault("notices", [])
+        if said not in notices:
+            notices.append(said)
+        return _no(said)
     return _no(browser_job.told(row))
 
 
@@ -472,3 +479,15 @@ def page_fill_let_go(step: Dict[str, Any]) -> None:
     from app.features import browser_job
     for job in step.get("ids") or []:
         browser_job.let_go(str(job))
+
+
+def page_fill_refused(step: Dict[str, Any], message: str) -> None:
+    """His «no» to the question about the other hosts a site talks to (`confirm.refused`): kept for
+    that site, so she does not ask about them there again (the app forgets it, `browser_sites.forget`)."""
+    from app.features import browser_job, browser_sites
+    for held in step.get("ids") or []:
+        if not str(held).startswith(browser_job.TRUST_ID):
+            continue
+        row = browser_job.get(str(held).removeprefix(browser_job.TRUST_ID))
+        if row and row.get("reason") == browser_job.TRUST and row.get("hosts"):
+            browser_sites.refuse(row["site"], row["hosts"])
