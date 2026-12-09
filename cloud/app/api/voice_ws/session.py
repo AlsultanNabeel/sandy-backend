@@ -2146,9 +2146,11 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             fix = honesty.voice_correction(sandy_text, _turn_worked, spoken)
             if speech_lang.is_foreign(sandy_text) and not _is_listening(live_state):
                 # She answered in neither Arabic nor English: her next turn is told his.
+                # A yes or no about his words, never the words, goes in the log.
+                heard_too = "too" if speech_lang.is_foreign(user_text) else "was not"
                 logger.warning("[voice_ws] her reply was in a third language (%d chars; what "
                                "was heard %s) — steering the next turn to %s", len(sandy_text),
-                               "too" if speech_lang.is_foreign(user_text) else "was not", spoken)
+                               heard_too, spoken)
                 await _tell(speech_lang.steer(spoken), False, "language note")
             _user_buf.clear()
             _sandy_buf.clear()
