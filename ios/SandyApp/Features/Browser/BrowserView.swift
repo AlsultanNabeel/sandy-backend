@@ -194,26 +194,33 @@ private struct SiteRow: View {
                 }
                 .font(Theme.Typography.caption)
             }
-            if !site.trusted.isEmpty {
-                Text(lang.s("browser.trusted"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                ForEach(site.trusted, id: \.self) { host in
-                    HStack {
-                        Text(verbatim: host).font(Theme.Typography.caption).lineLimit(1)
-                            .environment(\.layoutDirection, .leftToRight)
-                        Spacer(minLength: 0)
-                        Button(role: .destructive) {
-                            Task { await store.distrust(host: host, site: site.site, api: state.api) }
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(String(format: lang.s("browser.distrust"), host))
+            hosts(site.trusted, title: "browser.trusted", site: site.site)
+            hosts(site.refused, title: "browser.refused", site: site.site)
+        }
+        .padding(.vertical, Theme.Spacing.xs)
+    }
+
+    /// His answers about the other addresses the site talks to (allowed, or told no), each forgotten here.
+    @ViewBuilder
+    private func hosts(_ list: [String], title: String, site: String) -> some View {
+        if !list.isEmpty {
+            Text(lang.s(title))
+                .font(Theme.Typography.caption)
+                .foregroundColor(Theme.Colors.secondaryText)
+            ForEach(list, id: \.self) { host in
+                HStack {
+                    Text(verbatim: host).font(Theme.Typography.caption).lineLimit(1)
+                        .environment(\.layoutDirection, .leftToRight)
+                    Spacer(minLength: 0)
+                    Button(role: .destructive) {
+                        Task { await store.forget(host: host, site: site, api: state.api) }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
                     }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(String(format: lang.s("browser.forgetHost"), host))
                 }
             }
         }
-        .padding(.vertical, Theme.Spacing.xs)
     }
 }

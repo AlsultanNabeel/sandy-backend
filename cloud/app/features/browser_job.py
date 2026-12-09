@@ -23,7 +23,8 @@ running then is `detached`, and once it stops its question is left on his chat (
 its result goes out like a task's (`notify.deliver`). A fill that could not get through its page
 while the page's scripts called other hosts the gate blocked ends asking him whether she may talk
 to them for this site (`TRUST`, `hosts`, `_trusting`); his yes keeps them (`browser_sites.trust`)
-and starts it again (`tools_browser._send`).
+and starts it again (`tools_browser._send`), his no is kept too (`browser_sites.refuse`), so a host
+is asked about once per site; one he refused ends the fill told so (`UNTRUSTED`).
 """
 
 from __future__ import annotations
@@ -78,6 +79,8 @@ LOAD_S = 20
 # once whether she may talk to them for this site, at most `TRUST_ASKED` of them; the question
 # names its fill as `TRUST_ID` + its id, so no other question's yes can keep a host.
 TRUST, TRUST_ID, TRUST_ASKED = "trust", "trust:", 3
+# A fill that ended so on hosts he already said no to for the site: not asked again, told why.
+UNTRUSTED = "untrusted"
 TRUST_AFTER = ("slow", "step_slow", "steps", "unfinished", "needs")
 # The agent's actions a fill never needs: scripts of its own, files, other sites, searches.
 EXCLUDED = ("evaluate", "navigate", "search", "read_file", "replace_file", "write_file", "save_as_pdf",
@@ -826,11 +829,17 @@ def _trusting(row: Dict[str, Any], gate, outcome: Dict[str, Any]) -> Dict[str, A
     from app.features import browser_sites
     if outcome.get("status") != FAILED or outcome.get("reason") not in TRUST_AFTER:
         return outcome
-    hosts = [h for h in gate.backends() if browser_sites.trustable(h, row["site"])][:TRUST_ASKED]
-    if not hosts:
-        return outcome
-    _note("browser_trust_asked", {"site": row["site"], "hosts": hosts})
-    return {"status": FAILED, "reason": TRUST, "hosts": hosts}
+    met = [h for h in gate.backends() if browser_sites.trustable(h, row["site"])]
+    # He is asked once per host and site: a host he said no to there is not asked about again.
+    said_no = set(browser_sites.refused(row["site"]))
+    hosts = [h for h in met if h not in said_no][:TRUST_ASKED]
+    if hosts:
+        _note("browser_trust_asked", {"site": row["site"], "hosts": hosts})
+        return {"status": FAILED, "reason": TRUST, "hosts": hosts}
+    if met:
+        # Only hosts he refused stood in its way: told so, with where to change his mind.
+        return {"status": FAILED, "reason": UNTRUSTED, "hosts": met[:TRUST_ASKED]}
+    return outcome
 
 
 def trust_question(row: Dict[str, Any]) -> str:
@@ -1772,6 +1781,10 @@ def told(row: Dict[str, Any]) -> str:
         return lang.say("fill_site_refused_plain", site=site)
     if reason == TRUST:
         return lang.say("fill_trust_why", site=site, hosts=lang.say("sep").join(row.get("hosts") or []))
+    if reason == UNTRUSTED:
+        from app.brain import tools_browser
+        return lang.say("fill_untrusted", site=site, hosts=lang.say("sep").join(row.get("hosts") or []),
+                        link=tools_browser.site_link(site))
     if reason in ("restart", "lost"):
         return lang.say(f"fill_{reason}", site=site)
     if reason == "slow":

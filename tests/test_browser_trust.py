@@ -2,7 +2,8 @@
 `browser_job._trusting`): the gate blocks the scripts' calls to it, so a fill there cannot get
 through; once it ends so, he is asked once, in his language, through the confirm flow, whether she
 may talk to those hosts for that site alone. His yes keeps them and starts the same fill again,
-whose calls to them then go; his no keeps nothing. A host a value of his was stopped on is never
+whose calls to them then go; his no is kept too, so a host is asked about once per site until
+he forgets his answer in the app. A host a value of his was stopped on is never
 asked about, and another account never sees or uses his. The agent itself a stand-in."""
 from __future__ import annotations
 
@@ -74,9 +75,10 @@ def test_a_site_whose_backend_is_blocked_asks_once_and_his_yes_keeps_it_and_fill
     assert row["status"] == browser_job.HELD and row["args"] == ARGS and shop.calls == [False, True]
 
 
-@pytest.mark.parametrize("language, said, no", [("ar", "عبّيلي هالنموذج " + URL, "لأ"),
-                                                ("en", "fill this form " + URL, "no")])
-def test_in_a_turn_his_no_keeps_nothing_and_his_yes_fills_again(shop, language, said, no):
+@pytest.mark.parametrize("language, said, no, told", [
+    ("ar", "عبّيلي هالنموذج " + URL, "لأ", "قلتلي لأ"),
+    ("en", "fill this form " + URL, "no", "you told me no")])
+def test_in_a_turn_his_no_is_kept_for_the_site_and_never_asked_again_till_he_forgets_it(shop, language, said, no, told):
     _level("submit")
     model = ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("..."))
     with active_user_profile_context(A):
@@ -84,14 +86,33 @@ def test_in_a_turn_his_no_keeps_nothing_and_his_yes_fills_again(shop, language, 
         assert first["pending_state"] and "firestore.googleapis.com" in first["final_response"]
         loop.run_turn(no, user_id="userA", chat_id="userA", source="web",
                       pending_state=first["pending_state"], complete=ScriptedModel(text_reply("ok")))
+        assert browser_sites.refused(SITE) == ["firestore.googleapis.com"]
     assert _trusted() == [] and shop.opened == [1]
     with active_user_profile_context(A):
-        first = loop.run_turn(said, user_id="userA", chat_id="userA", source="web",
+        again = loop.run_turn(said, user_id="userA", chat_id="userA", source="web",
                               complete=ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("...")))
+    # Not asked again: told why, with where he can change his mind.
+    assert not again["pending_state"] and told in again["final_response"]
+    assert "sandy://browser/site?site=forms.example.com" in again["final_response"] and len(shop.opened) == 2
+    with active_user_profile_context(A):
+        browser_sites.forget(SITE, "firestore.googleapis.com")
+        third = loop.run_turn(said, user_id="userA", chat_id="userA", source="web",
+                              complete=ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("...")))
+        assert third["pending_state"] and "firestore.googleapis.com" in third["final_response"]
         yes = "اه" if language == "ar" else "yes"
         loop.run_turn(yes, user_id="userA", chat_id="userA", source="web",
-                      pending_state=first["pending_state"], complete=ScriptedModel(text_reply("ok")))
-    assert _trusted() == ["firestore.googleapis.com"] and len(shop.opened) == 3
+                      pending_state=third["pending_state"], complete=ScriptedModel(text_reply("ok")))
+    assert _trusted() == ["firestore.googleapis.com"] and len(shop.opened) == 4
+
+
+def test_a_new_request_instead_of_an_answer_keeps_no_answer(shop):
+    _level("submit")
+    with active_user_profile_context(A):
+        first = loop.run_turn("fill this form " + URL, user_id="userA", chat_id="userA", source="web",
+                              complete=ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("...")))
+        loop.run_turn("what's the weather tomorrow?", user_id="userA", chat_id="userA", source="web",
+                      pending_state=first["pending_state"], complete=ScriptedModel(text_reply("sunny")))
+        assert browser_sites.refused(SITE) == [] and browser_sites.trusted(SITE) == []
 
 
 def test_a_fill_past_its_time_on_such_a_site_asks_too(shop, monkeypatch):

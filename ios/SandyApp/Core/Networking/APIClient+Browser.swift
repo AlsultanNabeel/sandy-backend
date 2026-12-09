@@ -9,8 +9,10 @@ struct BrowserSite: Decodable, Identifiable, Hashable {
     var level: String
     var signedIn: Bool
     let sessionAt: String?
-    /// The other addresses he let the site talk to (its own backend), each taken back here.
+    /// The other addresses he let the site talk to (its own backend), each forgotten here.
     var trusted: [String]
+    /// The other addresses he told her no to for this site: never asked about again until forgotten here.
+    var refused: [String]
 
     var id: String { site }
 
@@ -26,11 +28,11 @@ struct BrowserSite: Decodable, Identifiable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case site, level, trusted
+        case site, level, trusted, refused
         case signedIn = "signed_in", sessionAt = "session_at"
     }
 
-    /// A server from before trusted hosts sends none: the list is empty, the site still reads.
+    /// A server from before trusted or refused hosts sends none: the list is empty, the site still reads.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         site = try c.decode(String.self, forKey: .site)
@@ -38,6 +40,7 @@ struct BrowserSite: Decodable, Identifiable, Hashable {
         signedIn = try c.decode(Bool.self, forKey: .signedIn)
         sessionAt = try c.decodeIfPresent(String.self, forKey: .sessionAt)
         trusted = try c.decodeIfPresent([String].self, forKey: .trusted) ?? []
+        refused = try c.decodeIfPresent([String].self, forKey: .refused) ?? []
     }
 }
 
@@ -118,10 +121,10 @@ extension APIClient {
         return r.site
     }
 
-    /// An address he let the site talk to, taken back.
-    func distrustBrowserHost(site: String, host: String) async throws -> BrowserSite {
+    /// His yes or no about an address the site talks to, forgotten: she asks again next time.
+    func forgetBrowserHost(site: String, host: String) async throws -> BrowserSite {
         let r: BrowserSiteResponse = try await fetch(
-            "/api/browser/sites/\(URLEscape.segment(site))/trusted/\(URLEscape.segment(host))", method: "DELETE")
+            "/api/browser/sites/\(URLEscape.segment(site))/hosts/\(URLEscape.segment(host))", method: "DELETE")
         return r.site
     }
 

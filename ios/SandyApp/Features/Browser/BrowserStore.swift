@@ -67,10 +67,10 @@ final class BrowserStore: LoadableStore {
         }
     }
 
-    /// An address he let the site talk to, taken back.
-    func distrust(host: String, site: String, api: APIClient) async {
+    /// His yes or no about an address the site talks to, forgotten.
+    func forget(host: String, site: String, api: APIClient) async {
         do {
-            let saved = try await api.distrustBrowserHost(site: site, host: host)
+            let saved = try await api.forgetBrowserHost(site: site, host: host)
             if let i = sites.firstIndex(where: { $0.site == site }) { sites[i] = saved }
         } catch {
             if !error.isCancellation { notify("browser.saveFailed") }
