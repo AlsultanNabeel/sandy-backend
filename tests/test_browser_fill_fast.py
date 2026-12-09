@@ -25,7 +25,7 @@ URL = "https://forms.example.com/apply"
 @pytest.fixture
 def fast(world, monkeypatch):  # noqa: F811
     """The world's page is a saved form; the model's table is the test's."""
-    world.pages, world.table, world.sets, world.agent_ran = [], [], [], []
+    world.pages, world.table, world.sets, world.agent_ran, world.prints, world.reads = [], [], [], [], [], []
     connect = browser_cdp.connect
 
     async def connected(url):
@@ -35,8 +35,13 @@ def fast(world, monkeypatch):  # noqa: F811
         def evaluated(params, session):
             e = params["expression"]
             if e == form_map.FIELDS_JS:
+                world.reads.append(1)
                 page = world.pages.pop(0) if len(world.pages) > 1 else (world.pages[0] if world.pages else "")
                 return {"result": {"value": page}}
+            if e == form_map.PRINT_JS:
+                # The structure of the page the next read would give (its markup stands for it).
+                world.prints.append(1)
+                return {"result": {"value": world.pages[0] if world.pages else ""}}
             if e.startswith("document.forms["):
                 return {"result": {"objectId": "form0"}}
             return evaluate(params, session)
@@ -188,3 +193,56 @@ def test_his_yes_sends_on_the_gates_own_session_of_the_tab(fast, monkeypatch):
     done = _fill("en", "fill the form: name Nabeel", confirmed_job=asked["ids"][0])
     assert done["ok"] and "✅" in done["reply"], done
     assert _job(asked["ids"][0])["status"] == browser_job.DONE
+
+
+# ── Each site's form map, kept for the next fill ──
+
+def _filled_and_sent(said="fill the form: name Nabeel"):
+    asked = _fill("en", said)
+    assert asked.get("needs_confirmation"), asked
+    assert _fill("en", said, confirmed_job=asked["ids"][0])["ok"]
+
+
+def test_a_second_fill_of_the_same_page_skips_the_reading(fast):
+    from app.features import browser_forms
+    _level("submit")
+    fast.pages = [_page("httpbin.html")]
+    fast.table = [{"field": "custname", "value": "Nabeel"}]
+    _filled_and_sent()
+    assert fast.reads == [1]
+    with active_user_profile_context(A):
+        kept = browser_forms.get("forms.example.com", "/apply")
+    assert kept["print"] and kept["fields"][0]["key"] == "custname" and kept["hard"] == ""
+    fast.sets.clear()
+    _filled_and_sent()
+    # Its structure the same: the kept map is used, the page never read again, the field still filled.
+    assert fast.reads == [1] and fast.sets == [{"key": "custname", "kind": "text", "text": "Nabeel"}]
+
+
+def test_a_page_that_changed_is_read_again_and_its_map_kept_anew(fast):
+    from app.features import browser_forms
+    _level("submit")
+    fast.pages = [_page("httpbin.html")]
+    fast.table = [{"field": "custname", "value": "Nabeel"}]
+    _filled_and_sent()
+    fast.pages = [_page("form_missing.html")]
+    fast.table = [{"field": "name", "value": "Nabeel"}]
+    fast.filled = [{"field": "Name", "value": "Nabeel", "required": True},
+                   {"field": "Email", "value": "", "required": True}]
+    out = _fill("en", "fill the form, name Nabeel")
+    assert fast.reads == [1, 1] and "«Email»" in out["reply"]
+    with active_user_profile_context(A):
+        keys = [f["key"] for f in browser_forms.get("forms.example.com", "/apply")["fields"]]
+    assert "name" in keys and "custname" not in keys
+
+
+def test_a_page_the_fast_path_does_not_take_is_kept_so_and_goes_to_the_agent_at_once(fast):
+    from app.features import browser_forms
+    _level("submit")
+    fast.pages = [_page("form_steps.html")]
+    _fill("en", "fill it, name Nabeel")
+    with active_user_profile_context(A):
+        assert browser_forms.get("forms.example.com", "/apply")["hard"]
+        browser_job.stop_for("userA")
+    _fill("en", "fill it, name Nabeel")
+    assert fast.reads == [1] and len(fast.agent_ran) == 2
