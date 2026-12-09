@@ -14,6 +14,8 @@ final class ChatStore: ObservableObject {
     @Published private(set) var stopping = false
     /// What Sandy is doing right now («عم ضيف للقائمة…»), empty while she only talks.
     @Published var activity = ""
+    /// Each of her live lines stays long enough to be read (`StepPacer`).
+    private let pacer = StepPacer()
     @Published var errorMessage = ""
     @Published var conversations: [ConversationMeta] = []
     /// nil = محادثة جديدة "كسولة": معرّفها بيتولّد محليًا مع أول رسالة، والخادم
@@ -243,6 +245,7 @@ final class ChatStore: ObservableObject {
                 if generation == sendGeneration {
                     sending = false
                     replying = false
+                    pacer.stop()
                     activity = ""
                     streamingID = nil
                 }
@@ -268,6 +271,7 @@ final class ChatStore: ObservableObject {
                 var drawn: [ChatAttachment] = []
                 var liveJob: String?
                 var boards: [ChatBoardLink] = []
+                var job: String?
                 do {
                     let result = try await withConnectionRetry(onRetry: {
                         // المحاولة الجديدة بتبدأ الرد من أوله: نشيل الفقاعة
@@ -282,9 +286,12 @@ final class ChatStore: ObservableObject {
                         try await api.sendMessageStreaming(text, conversationId: cid,
                                                            clientMsgId: clientMsgID,
                                                            attachments: attachments,
-                                                           onStep: { [weak self] step in
+                                                           onStep: { [weak self] step, line in
                             guard let self, generation == self.sendGeneration else { return }
-                            self.activity = ChatStep.label(step)
+                            self.pacer.say(ChatStep.text(step, line: line)) { [weak self] shown in
+                                guard let self, generation == self.sendGeneration else { return }
+                                self.activity = shown
+                            }
                         }) { [weak self] partial in
                             // Generation as well as cancellation. Cancellation
                             // is cooperative and observed at the next check, so
@@ -313,6 +320,7 @@ final class ChatStore: ObservableObject {
                     drawn = result.made
                     liveJob = result.liveJob
                     boards = result.boards
+                    job = result.job
                     if let made = result.undo { ChatStep.offerUndo(made, api: api) }
                 } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty {
                     // كل المحاولات انقطعت بس وصل جزء من الرد: نحتفظ فيه.
@@ -324,9 +332,10 @@ final class ChatStore: ObservableObject {
                     messages[idx].attachments = drawn
                     messages[idx].liveJob = liveJob
                     messages[idx].boards = boards
+                    messages[idx].job = job
                 } else if sandyID == nil {
                     messages.append(ChatMessage(role: "sandy", text: reply, attachments: drawn, liveJob: liveJob,
-                                                boards: boards))
+                                                boards: boards, job: job))
                 }
                 // A fill began with this reply: the chat follows it until it closes.
                 if liveJob != nil { followingFill = true }
@@ -380,6 +389,7 @@ final class ChatStore: ObservableObject {
         sendGeneration += 1
         sending = false
         replying = false
+        pacer.stop()
         activity = ""
         guard let cid = streamingCid, let cmid = streamingCmid else { return }
         let partial = streamingID.flatMap { id in messages.first { $0.id == id }?.text } ?? ""
@@ -508,6 +518,12 @@ final class ChatStore: ObservableObject {
 /// What a tool's name means on screen while it runs.
 @MainActor
 enum ChatStep {
+    /// Her live line when the server sent one, else what the tool's name means.
+    static func text(_ tool: String, line: String?) -> String {
+        if let line, !line.trimmingCharacters(in: .whitespaces).isEmpty { return line }
+        return label(tool)
+    }
+
     static func label(_ tool: String) -> String {
         let lang = LanguageManager.shared
         let key = "chat.step." + tool

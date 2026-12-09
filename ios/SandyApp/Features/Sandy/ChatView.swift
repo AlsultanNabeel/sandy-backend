@@ -106,6 +106,10 @@ struct ChatView: View {
                 if scenePhase == .active, !Task.isCancelled { await store.followFills(api: state.api) }
             }
         }
+        // Background work started here ended: what Sandy wrote with its result shows.
+        .onReceive(NotificationCenter.default.publisher(for: .sandyJobEnded)) { _ in
+            Task { await store.refresh(api: state.api) }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task {
@@ -320,7 +324,7 @@ struct ChatView: View {
     private func messageRow(_ m: ChatMessage) -> some View {
         // Equatable row: a streamed chunk re-renders only the growing bubble.
         ChatBubbleRow(isUser: m.role == "user", text: m.text, failed: m.failed, attachments: m.attachments,
-                      liveJob: m.liveJob, boards: m.boards)
+                      liveJob: m.liveJob, boards: m.boards, job: m.job)
             .equatable()
             .contextMenu { menu(for: m) }
             .accessibilityAction(named: lang.s("chat.copy")) { UIPasteboard.general.string = m.text }
@@ -475,6 +479,8 @@ private struct ChatBubbleRow: View, Equatable {
     var liveJob: String?
     /// The pages the reply made or changed: «open the page» under it.
     var boards: [ChatBoardLink] = []
+    /// Background work the reply started: its line under it.
+    var job: String?
 
     var body: some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
@@ -505,6 +511,7 @@ private struct ChatBubbleRow: View, Equatable {
                 }
                 .buttonStyle(.bordered)
             }
+            if let job, !isUser { JobLine(id: job) }
             if !isUser {
                 ForEach(boards, id: \.id) { page in
                     Button {
@@ -818,6 +825,7 @@ private struct TypingIndicator: View {
                         .foregroundColor(Theme.Colors.secondaryText)
                         .padding(.leading, 4)
                         .transition(.opacity)
+                        .accessibilityAddTraits(.updatesFrequently)
                 } else if long {
                     SandyWaiting(compact: true, showsFace: false)
                 } else {

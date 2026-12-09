@@ -17,6 +17,8 @@ struct ChatMessage: Identifiable {
     var liveJob: String?
     /// The pages a reply of Sandy's made or changed: «open the page» under it, for this session.
     var boards: [ChatBoardLink] = []
+    /// Background work a reply of Sandy's started: its line under it while it runs (`JobLine`).
+    var job: String?
 }
 
 /// What a reply deleted or changed, for the «تراجع» shown after it (`POST /api/undo`).

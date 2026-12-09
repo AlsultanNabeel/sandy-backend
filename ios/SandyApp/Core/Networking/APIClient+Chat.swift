@@ -39,6 +39,8 @@ struct ChatReply {
     let undo: ChatUndo?
     let liveJob: String?
     var boards: [ChatBoardLink] = []
+    /// Background work the reply started (`work_later`).
+    var job: String?
 }
 
 /// A page a reply made or changed: «open the page» under it.
@@ -100,13 +102,15 @@ private struct ConversationSearchResponse: Decodable {
 
 extension APIClient {
     /// نفس /api/agent بس SSE: `onChunk` بياخد النص التراكمي (ردود الأدوات بتيجي دفعة وحدة).
+    /// `onStep` gets a tool about to run and, with the live lines on, what she does in his words
+    /// (`step_lines`); without one the screen names the tool itself (`ChatStep.label`).
     /// `clientMsgId` is the idempotency key; only `.connection` errors are retryable.
     func sendMessageStreaming(
         _ text: String,
         conversationId: String? = nil,
         clientMsgId: String? = nil,
         attachments: [ChatAttachment] = [],
-        onStep: (@MainActor (String) -> Void)? = nil,
+        onStep: (@MainActor (String, String?) -> Void)? = nil,
         onChunk: @MainActor @escaping (String) -> Void
     ) async throws -> ChatReply {
         guard let url = URL(string: baseURL + "/api/agent/stream") else {
@@ -173,7 +177,7 @@ extension APIClient {
                 }
                 // A tool about to run, so the screen can say what Sandy is doing.
                 if let step = obj["step"] as? String {
-                    await onStep?(step)
+                    await onStep?(step, obj["line"] as? String)
                 } else if let partial = obj["text"] as? String {
                     await onChunk(partial)
                 }
@@ -220,7 +224,9 @@ extension APIClient {
                 boards.append(ChatBoardLink(id: id, title: page["title"] as? String ?? ""))
             }
         }
-        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards)
+        // Background work it started: the job's line under the reply (`JobLine`).
+        let job = (obj["job"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job)
     }
 
     // MARK: - المرفقات

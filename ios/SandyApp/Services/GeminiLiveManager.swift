@@ -40,7 +40,11 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     @Published private(set) var listeningSince: Date?
     @Published var mouthOpen: CGFloat = 0
     /// She is running a tool; the silence before her answer is work.
-    @Published var working = false
+    @Published var working = false {
+        didSet { if !working { workingLine = "" } }
+    }
+    /// With the live lines on, what she does while the tool runs (the `working` frame's `line`).
+    @Published var workingLine = ""
     @Published var permissionDenied = false
     @Published var errorText = ""
 
@@ -199,6 +203,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             working = false
         case "working":
             working = true
+            workingLine = (m["line"] as? String) ?? ""
         case "mode":
             listeningMode = (m["mode"] as? String) == "listen"
         case "listen_cue":
