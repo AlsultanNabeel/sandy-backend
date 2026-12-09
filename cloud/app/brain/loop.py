@@ -217,13 +217,13 @@ def _resolve_choice(pending: Dict[str, Any], message: str,
 
 
 def _resolve_pending(pending: Dict[str, Any], message: str,
-                     ctx: TurnCtx) -> Optional[Dict[str, Any]]:
+                     ctx: TurnCtx, answer: str = "") -> Optional[Dict[str, Any]]:
     """The turn's outcome when the message answers a held action, else None. When a new
     request follows the answer («اه وضيفي خبز»), `rest` tells the model what the answer
     already settled, and the model does the rest."""
-    if pending.get("action") == confirm.CHOOSE:
+    if pending.get("action") == confirm.CHOOSE and not answer:
         return _resolve_choice(pending, message, ctx)
-    said, rest = confirm.read(message, pending)
+    said, rest = (answer, False) if answer in ("yes", "no") else confirm.read(message, pending)
     if said == "other":
         return None
     summary = pending.get("summary", "")
@@ -304,7 +304,10 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
              image_state: Optional[Dict[str, Any]] = None,
              conversation_id: Optional[str] = None,
              attachments: Optional[List[Dict[str, Any]]] = None,
-             complete: Optional[Callable] = None, client_msg_id: str = "") -> Dict[str, Any]:
+             complete: Optional[Callable] = None, client_msg_id: str = "",
+             answer: str = "") -> Dict[str, Any]:
+    """One turn. ``answer`` (yes | no) is his answer to the held question given from the hub's
+    button, taken as it is, never read from the words (`features/hub.answer`)."""
     trace = trace_store.Trace(user_id, "voice" if source == "voice" else "chat",
                               thread_id=str(conversation_id or chat_id))
     state = None
@@ -316,7 +319,7 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
                               conversation_id=conversation_id, attachments=attachments or [],
                               complete=complete or responses.for_user(user_id),
                               client_msg_id=client_msg_id,
-                              turn_id=trace.id)
+                              turn_id=trace.id, answer=answer)
         finally:
             if state is None:
                 # The turn raised: it is kept as one that broke, and the error goes on up.
@@ -367,7 +370,7 @@ def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
 
 def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
               conversation_id, attachments, complete, client_msg_id,
-              turn_id) -> Dict[str, Any]:
+              turn_id, answer="") -> Dict[str, Any]:
     t0 = time.perf_counter()
     began = datetime.now(timezone.utc)
     thread_id = str(conversation_id or chat_id)
@@ -385,7 +388,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     with blocks_base.journal() as effects, changes.recording(ctx.turn_id):
         try:
             outcome = _with_suggestion(_settle(held, message, ctx, image_state, user_id, thread_id,
-                                               history, complete, attachments, began),
+                                               history, complete, attachments, began, answer),
                                        ctx, message, history)
         except Exception:
             # Once something was written the turn has happened: it is answered, never raised,
@@ -491,7 +494,7 @@ def _undo_offer(turn: str) -> Optional[Dict[str, Any]]:
 
 
 def _settle(held, message, ctx, image_state, user_id, thread_id, history, complete,
-            attachments, began) -> Dict[str, Any]:
+            attachments, began, answer="") -> Dict[str, Any]:
     """The turn's outcome: the held question's answer first, then the rest of the message.
     The emergency stop typed is done by the code at once, whatever was held (`stop_all.asks`)."""
     from app.brain import tools_browser
@@ -502,7 +505,7 @@ def _settle(held, message, ctx, image_state, user_id, thread_id, history, comple
         result = tools.execute("stop_everything", {}, ctx)
         return {"text": result.get("reply") or lang.say("stop_failed"), "pending": None,
                 "tools": ["stop_everything"]}
-    resolved = _resolve_pending(held, message, ctx) if held else None
+    resolved = _resolve_pending(held, message, ctx, answer) if held else None
     settled = resolved if resolved is not None and resolved.get("rest") else None
     outcome = _answer(None if settled else resolved, message, ctx, image_state, user_id,
                       thread_id, history, complete, attachments, began,

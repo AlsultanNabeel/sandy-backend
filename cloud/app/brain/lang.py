@@ -1282,4 +1282,7 @@ PHRASES.update({
     "hub_question": {"ar": "سؤال ناطر جوابك", "en": "A question waiting for your answer"},
     "hub_suggestion": {"ar": "اقتراح", "en": "A suggestion"},
     "hub_board_press": {"ar": "زر بصفحة «{title}» ناطر موافقتك", "en": "A button on «{title}» waits for your yes"},
+    # His answer from the hub, kept in the conversation as his line.
+    "hub_said_yes": {"ar": "اه", "en": "Yes"},
+    "hub_said_no": {"ar": "لا", "en": "No"},
 })
