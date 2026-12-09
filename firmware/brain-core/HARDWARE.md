@@ -27,7 +27,6 @@ A subsystem set to 0 is not present in the binary. It is not broken and not hidd
 | `ENABLE_MQTT` | on | needs WIFI — cloud body control |
 | `ENABLE_VOICE` | on | needs WIFI |
 | `ENABLE_WAKEWORD` | on | local WakeNet gate for voice (needs VOICE) |
-| `ENABLE_COMMANDS` | off | local MultiNet "Sandy ..." command words (needs WAKEWORD) |
 | `ENABLE_SPK_TEST` | off | triple-beep amp + speaker check |
 | `ENABLE_REMOTE` | off |  |
 | `ENABLE_REMOTE` | on | OTA upload + serial log over WiFi (needs WIFI) |

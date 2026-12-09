@@ -15,9 +15,6 @@
 #define ENABLE_MQTT     1   // needs WIFI — cloud body control
 #define ENABLE_VOICE    1   // needs WIFI
 #define ENABLE_WAKEWORD 1   // local WakeNet gate for voice (needs VOICE)
-// أوامر MultiNet المحلية مطفية: كانت تاخد ~٥٨ كيلو من الرام الداخلية وتسبب
-// `esp-aes: Failed to allocate memory` بنص المكالمة. رجّعها لـ 1 بترجع الميزة كاملة.
-#define ENABLE_COMMANDS 0   // local MultiNet "Sandy ..." command words (needs WAKEWORD)
 #define ENABLE_SPK_TEST 0   // triple-beep amp + speaker check
 // Dev only (`idf.py -B build-dev -DSANDY_DEV=1 build`): signed image upload + log stream on
 // the LAN. Every other build defines SANDY_RETAIL (main/CMakeLists.txt) and closes them.

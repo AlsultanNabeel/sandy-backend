@@ -6,7 +6,8 @@ otadata,    data,  ota,      0xe000,    0x2000,
 phy_init,   data,  phy,      0x10000,   0x1000,
 ota_0,      app,   ota_0,    0x20000,   0x400000,
 ota_1,      app,   ota_1,    0x420000,  0x400000,
-# esp-sr models (wake word + MultiNet); found by name, not offset.
+# esp-sr models (the wake word); found by name, not offset. Sized 4MB for the old MultiNet
+# command words; left as is, since shrinking it needs a wired flash.
 model,      data,  spiffs,   0x820000,  0x400000,
 # Last crash, read back with `idf.py coredump-info`.
 coredump,   data,  coredump, 0xC20000,  0x20000,

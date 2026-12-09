@@ -44,13 +44,8 @@
 #include "esp_afe_config.h"
 #include "esp_wn_iface.h"
 #include "model_path.h"
-#if ENABLE_COMMANDS
-#include "esp_mn_iface.h"
-#include "esp_mn_models.h"
-#include "esp_mn_speech_commands.h"
-#endif
 
-// برّا حارس الأوامر: مصافحة الصوت بتسلّم مفتاح الوسيط كمان.
+// The voice handshake hands over the broker key too.
 #include "sandy_mqtt.h"
 
 
@@ -175,20 +170,7 @@ static volatile bool s_session_active;       // WS up + mic streaming
 static volatile bool s_wake_req;             // wake heard; manager should open
 static _Atomic int64_t s_session_voice_ms;  // last user/Sandy activity while open
 static int64_t s_session_open_ms;            // when this session opened
-#if ENABLE_COMMANDS
-// mic_task alone touches s_mn; the session manager only requests.
-static volatile bool s_mn_want = true;       // should the model be resident?
-static volatile bool s_mn_loaded;            // mic_task's answer
-#endif
 
-#if ENABLE_COMMANDS
-// MultiNet offline command words, on the idle mic audio (see SANDY_COMMANDS).
-static const esp_mn_iface_t *s_mn;
-static model_iface_data_t *s_mn_data;
-static int s_mn_chunk;
-static int16_t *s_mn_buf;
-static int s_mn_fill;
-#endif
 
 // Pre-roll: audio between wake word and auth_ok (~1.2 s handshake), sent first.
 // When full, the OLDEST audio is kept (the question).
@@ -1476,123 +1458,6 @@ static bool afe_init(void) {
     return true;
 }
 
-#if ENABLE_COMMANDS
-// ─── Local command words ("Sandy ...") ───
-// To add one: get phonemes with `python tools/gen_phonemes.py "SANDY YOUR PHRASE"`
-// and add a row { id, phrase, phonemes }:
-//   id: unique small int; phrase: for logs, SANDY + 2–4 words, distinct in sound.
-// Every command opens the voice session; the cloud does the rest.
-// Keep the list short; raise CMD_DET_THRESHOLD toward 0.9 on false hits.
-
-typedef struct {
-    int          id;
-    const char  *phrase;    // English, "SANDY ...", ALL CAPS
-    const char  *phonemes;  // from tools/gen_phonemes.py
-} sandy_cmd_t;
-
-static const sandy_cmd_t SANDY_COMMANDS[] = {
-    {  8, "SANDY WHAT TIME IS IT",     "SaNDm WcT TiM gZ gT"     },  // → tell the time
-    {  9, "SANDY GOOD MORNING",        "SaNDm GwD MeRNgl"        },  // → morning briefing
-    { 10, "SANDY LETS READ",           "SaNDm LfTS RfD"          },  // → reading focus
-    { 11, "SANDY LETS WORK",           "SaNDm LfTS WkK"          },  // → work focus
-    { 12, "SANDY LETS START WORKING",  "SaNDm LfTS STnRT WkKgl"  },  // → work focus (alt phrasing)
-    { 13, "SANDY LETS THINK TOGETHER", "SaNDm LfTS vglK TcGfjk"  },  // → brainstorm session
-    { 14, "SANDY I WANT TO SLEEP",     "SaNDm i WnNT To SLmP"    },  // → sleep focus
-    { 15, "HEY SANDY",                 "hd SaNDm"                },  // → just start talking to her
-};
-#define SANDY_COMMANDS_N (sizeof(SANDY_COMMANDS) / sizeof(SANDY_COMMANDS[0]))
-
-#define CMD_TIMEOUT_MS    5760    // window to finish a phrase once speech starts
-#define CMD_DET_THRESHOLD 0.50f   // 0..0.9999; raise to reduce false triggers
-
-// Forward declaration: commands_init()'s OOM path calls it.
-static void commands_unload(void);
-
-// Load English MultiNet and register phrases; false if the model isn't packed.
-static bool commands_init(void) {
-    if (!s_models) s_models = esp_srmodel_init("model");
-    if (!s_models) { ESP_LOGW(TAG, "no models for commands"); return false; }
-    char *name = esp_srmodel_filter(s_models, ESP_MN_PREFIX, ESP_MN_ENGLISH);
-    if (!name) { ESP_LOGW(TAG, "no multinet (en) model packed"); return false; }
-    s_mn = esp_mn_handle_from_name(name);
-    s_mn_data = s_mn->create(name, CMD_TIMEOUT_MS);
-    if (!s_mn_data) { ESP_LOGW(TAG, "multinet create failed"); return false; }
-    s_mn->set_det_threshold(s_mn_data, CMD_DET_THRESHOLD);
-
-    esp_mn_commands_alloc(s_mn, s_mn_data);
-    for (size_t i = 0; i < SANDY_COMMANDS_N; i++)
-        esp_mn_commands_phoneme_add(SANDY_COMMANDS[i].id, SANDY_COMMANDS[i].phrase,
-                                    SANDY_COMMANDS[i].phonemes);
-    esp_mn_error_t *err = esp_mn_commands_update();
-    if (err && err->num)
-        ESP_LOGW(TAG, "%d command phrase(s) could not be parsed", err->num);
-    s_mn->print_active_speech_commands(s_mn_data);
-
-    s_mn_chunk = s_mn->get_samp_chunksize(s_mn_data);
-    s_mn_buf = malloc(s_mn_chunk * sizeof(int16_t));
-    s_mn_fill = 0;
-    if (!s_mn_buf) {
-        ESP_LOGE(TAG, "no memory for the command buffer — commands off");
-        commands_unload();
-        return false;
-    }
-    ESP_LOGI(TAG, "multinet '%s' ready (chunk=%d, %d commands)",
-             name, s_mn_chunk, (int)SANDY_COMMANDS_N);
-    return s_mn_buf != NULL;
-}
-
-// Returns true if it should open the voice session: every known command does.
-static bool commands_dispatch(int id) {
-    for (size_t i = 0; i < SANDY_COMMANDS_N; i++) {
-        if (SANDY_COMMANDS[i].id != id) continue;
-        ESP_LOGI(TAG, "command: %s", SANDY_COMMANDS[i].phrase);
-        return true;
-    }
-    ESP_LOGW(TAG, "command id %d not in table", id);
-    return false;
-}
-
-// Free MultiNet (~70 KB internal SRAM) while a session is open; commands_init()
-// reloads it after. mic_task only, so no lock around s_mn.
-static void commands_unload(void) {
-    if (!s_mn) return;
-    // multinet already freed the phrase list (it takes ownership), so this logs an
-    // expected ERROR; silence it so real ERRORs stay visible. The call stays for safety.
-    esp_log_level_t prev = esp_log_level_get("MN_COMMAND");
-    esp_log_level_set("MN_COMMAND", ESP_LOG_NONE);
-    esp_mn_commands_free();
-    esp_log_level_set("MN_COMMAND", prev);
-    if (s_mn_data) s_mn->destroy(s_mn_data);
-    if (s_mn_buf) free(s_mn_buf);
-    s_mn = NULL; s_mn_data = NULL; s_mn_buf = NULL; s_mn_fill = 0;
-    ESP_LOGI(TAG, "multinet unloaded for the voice session");
-}
-
-// MultiNet needs exact chunks: buffer to s_mn_chunk. True if a command opens the session.
-static bool commands_feed(const int16_t *pcm, int n) {
-    if (!s_mn || !s_mn_buf) return false;
-    bool open = false;
-    int i = 0;
-    while (i < n) {
-        int take = s_mn_chunk - s_mn_fill;
-        if (take > n - i) take = n - i;
-        memcpy(s_mn_buf + s_mn_fill, pcm + i, take * sizeof(int16_t));
-        s_mn_fill += take;
-        i += take;
-        if (s_mn_fill < s_mn_chunk) continue;
-        s_mn_fill = 0;
-        esp_mn_state_t st = s_mn->detect(s_mn_data, s_mn_buf);
-        if (st == ESP_MN_STATE_DETECTED) {
-            esp_mn_results_t *r = s_mn->get_results(s_mn_data);
-            if (r && r->num > 0 && commands_dispatch(r->command_id[0])) open = true;
-            s_mn->clean(s_mn_data);
-        } else if (st == ESP_MN_STATE_TIMEOUT) {
-            s_mn->clean(s_mn_data);
-        }
-    }
-    return open;
-}
-#endif  // ENABLE_COMMANDS
 
 // Queue mic audio for the uplink; never blocks or touches the socket (a
 // blocking write on a weak link made esp_websocket_client drop the whole call).
@@ -2073,29 +1938,12 @@ static void proc_task(void *arg) {
         const bool probe_talking = sandy_talking;
         bool barged = false;
 
-#if ENABLE_COMMANDS
-        // Swap the command model's SRAM with the voice link on request; s_mn stays
-        // single-owner. s_mn_loaded follows even on failure, to avoid retrying every frame.
-        if (s_mn_want != s_mn_loaded) {
-            if (s_mn_want) commands_init();
-            else           commands_unload();
-            s_mn_loaded = s_mn_want;
-        }
-#endif
 
 #if ENABLE_WAKEWORD
         if (!s_session_active) {
             // Woken, the call not open yet (freeing memory, waiting out an update check, the
             // socket): keep what is said, or the start of the question is lost.
             if (s_wake_req && s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
-#if ENABLE_COMMANDS
-            // Offline command words on the idle audio.
-            if (!sandy_talking && commands_feed(res->data, frames)) {
-                ESP_LOGI(TAG, "command opened a voice session");
-                if (s_preroll) xStreamBufferReset(s_preroll);
-                s_wake_req = true;
-            }
-#endif
             if (wake) {
                 ESP_LOGI(TAG, "wake word detected");
                 if (s_preroll) xStreamBufferReset(s_preroll);  // fresh capture
@@ -2300,9 +2148,6 @@ static void session_end(void) {
     ws_close();
     health_watch();
     net_release(NET_OWNER_VOICE);   // socket gone: updates may run again
-#if ENABLE_COMMANDS
-    s_mn_want = true;   // mic_task reloads the model
-#endif
     VOICE_FACE(MOOD_IDLE);
     VOICE_LED(LED_STATE_IDLE);
 }
@@ -2315,9 +2160,6 @@ static void radio_close(void) {
     health_watch();
     s_radio_active = false;   // after the close: a late frame still goes to its own buffer
     net_release(NET_OWNER_RADIO);
-#if ENABLE_COMMANDS
-    s_mn_want = true;
-#endif
     if (s_radio_drop_bytes) {
         ESP_LOGW(TAG, "radio dropped %u bytes (its buffer was full)", (unsigned)s_radio_drop_bytes);
         s_radio_drop_bytes = 0;
@@ -2342,16 +2184,6 @@ static void radio_open(void) {
         s_radio_retry_at = now_ms() + 1000;
         return;
     }
-#if ENABLE_COMMANDS
-    s_mn_want = false;   // TLS needs the command model's memory, as for a call
-    for (int i = 0; i < 300 && s_mn_loaded; i++) vTaskDelay(pdMS_TO_TICKS(10));
-    if (s_mn_loaded) {
-        s_mn_want = true;
-        net_release(NET_OWNER_RADIO);
-        radio_retry("had no memory");
-        return;
-    }
-#endif
     s_auth_refused = false;
     s_not_paired = false;
     s_server_ended = false;
@@ -2365,9 +2197,6 @@ static void radio_open(void) {
     if (!opened) {
         s_radio_active = false;
         net_release(NET_OWNER_RADIO);
-#if ENABLE_COMMANDS
-        s_mn_want = true;
-#endif
         radio_retry("did not open");
         return;
     }
@@ -2542,17 +2371,6 @@ static void voice_task(void *arg) {
         return;
     }
 
-#if ENABLE_COMMANDS
-    // Shares s_models with the front end.
-    bool cmd_ok = commands_init();
-    // Already resident, so mic_task doesn't load a second one.
-    s_mn_loaded = true;
-    ESP_LOGI(TAG, "local command words: %s", cmd_ok ? "ready" : "OFF");
-    ESP_LOGW(TAG, "heap after commands: internal_free=%u internal_largest=%u psram_free=%u",
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-#endif
 
     // Core 1: the amp (highest), the mics and the echo cancelling's feed, about all it has.
     // Core 0: Wi-Fi/TLS, the uplink (6, may wait; 3 KB internal stack), the front-end reader,
@@ -2720,25 +2538,6 @@ static void voice_task(void *arg) {
                 ESP_LOGI(TAG, "opening voice session");
                 s_tx_open_until = 0;
                 s_ref_realign = true;   // she is quiet now: re-measure the echo reference
-#if ENABLE_COMMANDS
-                // Free the command model BEFORE opening: TLS needs its ~70 KB.
-                s_mn_want = false;
-                // Wait up to 3 s for the model to go; opening while it's resident fails.
-                for (int i = 0; i < 300 && s_mn_loaded; i++) vTaskDelay(pdMS_TO_TICKS(10));
-                if (s_mn_loaded) {
-                    ESP_LOGE(TAG, "command model did not release in 3s — "
-                                  "skipping this session rather than failing blind");
-                    status_set(SANDY_PART_LINK, SANDY_ST_LOW_MEMORY);
-                    s_mn_want = true;
-                    net_release(NET_OWNER_VOICE);
-                    continue;
-                }
-                // Largest block matters: TLS needs one contiguous allocation.
-                ESP_LOGI(TAG, "before open: internal free=%u largest=%u psram=%u",
-                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-#endif
                 // Waits for the uplink's socket lock (one send: on a dripping link, tens of seconds).
                 health_unwatch();
                 const bool opened = ws_open();
@@ -2771,10 +2570,6 @@ static void voice_task(void *arg) {
                         status_set(SANDY_PART_LINK, SANDY_ST_NO_SERVER);
                     }
                     net_release(NET_OWNER_VOICE);   // ws_open left no socket behind
-#if ENABLE_COMMANDS
-                    // Take the command model back until the next wake word.
-                    s_mn_want = true;
-#endif
                 }
             }
         } else if (s_link_lost_ms && !s_authed) {
