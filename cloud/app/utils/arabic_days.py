@@ -71,31 +71,6 @@ WEEKDAY_TO_AR_NAME: dict[int, str] = {
     6: "الأحد",
 }
 
-# Tokens suggesting a free-text due/reminder string names a day or date.
-DATE_HINT_TOKENS: tuple[str, ...] = (
-    "اليوم",
-    "بكرة",
-    "بكره",
-    "غدا",
-    "غداً",
-    "بعد",
-    "الأحد",
-    "الاحد",
-    "الاثنين",
-    "الثلاثاء",
-    "الأربعاء",
-    "الاربعاء",
-    "الخميس",
-    "الجمعة",
-    "الجمعه",
-    "السبت",
-    "today",
-    "tomorrow",
-    "next",
-    "/",
-    "-",
-)
-
 _EXPLICIT_TIME_PAT = re.compile(
     r"الساعة|ساعة|صباحاً|مساءً|صباح|مساء|الصبح|الضهر|الظهر|المساء|الليل"
     r"|\d+\s*:\s*\d+|\d+\s*(?:am|pm)",
