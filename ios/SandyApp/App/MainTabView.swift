@@ -186,6 +186,8 @@ struct MainTabView: View {
             if state.showsTasks { notifs.pendingRoute = .scheduledTasks }
         case .suggestions:
             if state.showsSuggestions { notifs.pendingRoute = .suggestions }
+        case .hub:
+            if state.showsHub { notifs.pendingRoute = .hub }
         case .browserLogin(let page):
             if state.showsBrowser { browserSheet = .login(page) }
         case .browserLive(let job):
@@ -207,6 +209,7 @@ struct MainTabView: View {
         case .dailyNudge: EmptyView()
         case .scheduledTasks: ScheduledTasksView()
         case .suggestions: SuggestionsView()
+        case .hub: HubScreen()
         }
     }
 }

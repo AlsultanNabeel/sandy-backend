@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// here, and the server hears which this phone now rings. `{"sync": "tasks"}`: a task
     /// changed anywhere, or one found something, so an open Tasks screen reloads. `{"sync":
     /// "skills"}`: a skill changed by talk or on another phone, so an open Skills screen reloads.
+    /// `{"sync": "hub"}`: something came in or waits for him, so the hub and its bell reload.
     func application(_ application: UIApplication,
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
@@ -48,6 +49,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         if userInfo["sync"] as? String == "tables" {
             NotificationCenter.default.post(name: .sandyTablesChanged, object: nil)
+            completionHandler(.newData)
+            return
+        }
+        if userInfo["sync"] as? String == "hub" {
+            NotificationCenter.default.post(name: .sandyHubChanged, object: nil)
             completionHandler(.newData)
             return
         }
