@@ -792,6 +792,20 @@ write their turns back with `via`. Threads stay separate: a chat sees the other
 channels' last turns before its own, without repeating a line (`stm.history`).
 `tests/test_memory_is_one_memory.py` holds this.
 
+**The chat prompt's reads run side by side** (`context.build_system`, since 9 Dec 2026, when
+they ran one after another, some twenty round trips before the first model call). What his
+tasks found, the skills, his rules, the profile, the facts, the tables, the pages and the
+message's embedding go at once on the request's fan-out pool (`utils/thread_pool.at_once`,
+its own pool, never the background one, C3b), `state_block`'s seven reads at once from the
+turn's thread once the four blocks before it are in (never from a job of the pool: one waiting
+on the pool it runs on could wait forever), then the related entries and the conversations with
+the embedding. Each block is put where it always stood, so the prompt is the same text; as before,
+the first block that fails leaves it and every block after it out, and what his tasks found
+failing still fails the turn. Every job runs in a copy of the turn's context: the tenant, the
+turn's version memo, the language and the names `lang.naming` collects. The chat routes read
+the held confirmation and the conversation (`stm.history`) at once too, and hand the history to
+`run_turn` (`history=`; a caller without one has it read there).
+
 **The voice instruction is cached per tenant version** (`voice_ws/tools.py`, per
 process and in `sandy_prompt_cache` across workers), because building it used to
 take seconds with the microphone running. It holds the persona, the profile and
