@@ -515,9 +515,10 @@ _DELETE = re.compile(r"(احذف|امسح|الغي|شيل|بطل|delete|remove|c
 def task_cancel(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("tasks are not on for this account")
-    words = re.sub(r"[ًٌٍَُِّْـ]", "", ctx.message or "").replace("أ", "ا").replace("إ", "ا")
-    if words.strip() and not _DELETE.search(words):
-        # It deletes for good: only on his own words asking it.
+    words = re.sub(r"[ًٌٍَُِّْـ]", "", ctx.message or ctx.heard).replace("أ", "ا").replace("إ", "ا")
+    if not _DELETE.search(words):
+        # It deletes for good: only on his own words asking it (on the call, those heard),
+        # never with none to go by.
         return refused("not deleted: he did not ask to delete it; to pause it call task_update "
                        "with pause")
     found = _one(args)
