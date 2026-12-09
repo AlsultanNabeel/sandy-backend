@@ -27,9 +27,10 @@ MAX_NODES = 100
 
 # The kinds of output a board may have; and what it can do besides, reported in its heartbeat:
 # `screen_card` draws a card on its face (`features/face_cards`), `mood_hold` holds a face for
-# a time and goes back by itself (`features/face_events`).
+# a time and goes back by itself (`features/face_events`), `radio` plays a station from its own
+# radio socket (`features/radio_store`).
 OUTPUT_KINDS = frozenset({"relay", "pwm", "servo", "buzzer", "ir", "audio"})
-KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "mood_hold"}
+KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "mood_hold", "radio"}
 
 # A board nobody paired is heard here, keyed by its id (its heartbeat is otherwise dropped),
 # so pairing can say «not connected» instead of sending its face a code it will never show.

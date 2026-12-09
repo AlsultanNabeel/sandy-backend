@@ -38,6 +38,8 @@ docs/
 exports/
 # but the Android `data` package is source code, not local data — keep it tracked
 !android/app/src/main/java/com/sandy/app/data/
+# and the radio's curated stations are reviewed in a commit (features/radio_store.py)
+!cloud/app/data/
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 🎙️ صوت/صور مؤقتة

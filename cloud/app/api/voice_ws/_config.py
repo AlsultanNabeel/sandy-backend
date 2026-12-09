@@ -182,3 +182,8 @@ _APP_PREFIX_MS = 300
 TOOL_TIMEOUT_S = float(os.getenv("SANDY_VOICE_TOOL_TIMEOUT_S", "25"))
 # Voice calls one worker serves at once (each holds a gunicorn thread): more are refused.
 MAX_CALLS_PER_PROCESS = max(1, int(os.getenv("SANDY_VOICE_MAX_CALLS", "6")))
+# Robots' radio sockets one worker serves at once (`radio_relay`), apart from the calls' slots:
+# each holds a gunicorn thread for hours.
+RADIO_MAX = max(1, int(os.getenv("SANDY_RADIO_MAX", "4")))
+# Four hours of radio with no word to her end it, quietly.
+RADIO_QUIET_MAX_S = float(os.getenv("SANDY_RADIO_QUIET_MAX_H", "4")) * 3600

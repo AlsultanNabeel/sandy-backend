@@ -96,6 +96,8 @@ _BY_USER: List[str] = [
     "sandy_jobs", "sandy_call_inbox",
     # The people he talks about (`features/people_store.py`).
     "sandy_people",
+    # His radio: what plays, where, his favourite station (`features/radio_store.py`).
+    "sandy_radio",
     # Chat attachments and the images Sandy drew (bytes inline).
     "sandy_attachments",
     # Notes sent from Profile › Support.
@@ -165,6 +167,8 @@ NOT_ERASED: Dict[str, str] = {
                           "window then TTL; no person in it",
     "sandy_voice_calls": "an account's live call lease, renewed by the call's heartbeat and "
                          "gone by TTL within 30 s of the call ending",
+    "sandy_radio_health": "whether each curated radio station plays, keyed by station; public "
+                          "stations' health, nobody's data",
 }
 
 

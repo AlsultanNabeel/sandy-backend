@@ -128,7 +128,7 @@ def test_the_service_channels_are_named_one_by_one():
     from app.integrations.device_publisher import DevicePublisher
 
     allowed = DevicePublisher._SERVICE_CHANNELS
-    assert allowed == {"wifi", "screen_img", "factory_reset", "pair_code"}
+    assert allowed == {"wifi", "screen_img", "factory_reset", "pair_code", "radio"}
     publisher = DevicePublisher()
     sent = []
     publisher._publish = lambda topic, payload: sent.append(topic) or True

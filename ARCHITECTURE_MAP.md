@@ -859,6 +859,63 @@ something away or sends it out; open routine suggestions), `SECTION_MAX` each, a
 `hub_said_yes|no`) and her reply into that conversation, and sends `{"sync": "hub"}`. The rest is
 acted on through its own routes.
 
+### 2.4f Phase six — the radio (9 Dec 2026)
+
+One switch, `radio` (`flags.on`). Two tools (`brain/tools_radio.py`): `radio_play {name?, country?,
+genre?, mood?, where?}` and `radio_control {action, value?, minutes?}` (`stop`, `next`, `louder`,
+`quieter`, `volume`, `now`, `sleep`, `sleep_cancel`, `favorite_save`, `favorite_play`); the prompt
+gets `RADIO_RULE` (chat and call) only with the switch. Live stations only, no on-demand music:
+`radio_store.BLOCKED_HOSTS` (YouTube, Spotify, Anghami, Deezer, SoundCloud, Apple Music, Tidal,
+Amazon Music) is refused everywhere and `tests/test_radio_tools.py` fails on any of those domains
+in the code.
+
+**Where a station comes from.** A mood (`radio_store.MOODS`: `arabic_calm`, `arabic_upbeat`,
+`tarab`, `focus`, `sleep`, `quran`, `news`) plays from the curated file
+`cloud/app/data/radio_stations.json` (five a mood, each with its own backup station: 70 links, all
+https). A name tries the curated names and aliases first (`find_name`), then the Radio Browser
+directory (`radio_store.search`, `SandyRadio/1.0`, MP3/AAC only, no HLS, cached an hour); a
+country or a genre goes to the directory. Directory results are probed in parallel
+(`radio_stream.probe`, three at once, 3 s) and the first that plays is taken; the phone gets https
+links only. Every hop of every link goes through `web_page.check_url` + `_public`: a private
+address, a port other than 80/443, HLS (`.m3u8`, `#EXT-X-`), or anything not `audio/*` /
+`application/ogg` is refused; a `.pls`/`.m3u` is read once (`MAX_PLAYLIST`).
+
+**His one station.** `sandy_radio`, one row a user (unique `user_id`, scoped): `now {station,
+where phone|robot, node_id, gain, state playing|stopped, stop_at, started_at, last_talk_at, kill,
+tried[5], query, mood}`, `rev` (`$inc` on every write, so a reader sees a change), `favorite`. The
+same ask while it plays is `radio_already` with no write. The reply carries `ctx.artifacts["radio"]`
+(`tools_radio.payload`: `{action, where, rev, station {uuid, name, url, backups}, gain, stop_at}`)
+out as `result["radio"]` from `/api/agent` and the call's tool result.
+
+**On the robot** (`where: robot`, or the robot's own call). `radio_store.robot_for` needs a paired
+node with the `radio` capability (firmware 0.13.0 on, `RADIO_FROM`) that is online, else
+`radio_robot_none|old|offline`. Asked from the app or the phone's call, the server publishes
+`sandy/node/<id>/radio` `open` (§4.5); asked on the robot's call, the call's socket gets
+`{"type":"radio","want":true}` and ends after her reply (`end_after_reply`). The robot then opens
+its own `/voice` socket with `"mode":"radio"` in the hello (§3.1), which never dials Gemini, takes no
+call slot and no lease, and is served by `voice_ws/radio_relay.py` under its own
+`BoundedSemaphore(RADIO_MAX)` (`SANDY_RADIO_MAX`, 4 a worker; full → `radio_end busy`). The relay
+decodes the station on the server (PyAV, `radio_stream.pcm_chunks`: mono s16 24 kHz, 1920-byte
+chunks) and sends the same binary PCM a call does, paced six seconds ahead, first a
+`{"type":"radio","gain":N}`. Once a second it reads his row: stopped, `stop_at` passed, a new `rev`
+(new gain → a gain frame, new station → retune, `now.kill` → a dead station). A station silent for
+6 s walks its backup chain, then the next station by mood or by his ask (a fixed line,
+`radio_switched`, synthesised once a worker and kept), and all dead says `radio_all_dead` and stops
+his row. Four hours with no turn from him (`RADIO_QUIET_MAX_S`, `SANDY_RADIO_QUIET_MAX_H`) ends it.
+It ends with `{"type":"radio_end","why":…}` (`stopped`, `sleep`, `limit`, `dead`, `busy`,
+`restart` on a worker's shutdown, `nothing` when the switch is off or the board is not paired) and
+writes one background trace row (`tool radio_stream`, fee `radio_hour` × hours, `pricing.FEES`, 0.0
+today). The wake word closes the radio socket and the call runs its old path untouched.
+
+**On the phone.** The app plays the link itself (§6); `POST /api/radio/event {event: dead, uuid}`
+counts a dead link (`radio_health.note_phone_dead`) and moves on.
+
+**Health** (`features/radio_health.py`). `check_all` every `SANDY_RADIO_CHECK_HOURS` (6) on the
+elected scheduler probes all 70 curated links (six at once); a failure tries the directory's fresh
+link for that uuid and keeps the link that played as `url_now` (never a redirect target, which
+carries an expiring token); two failures in a row bench a station (`fails_in_row`, `benched`) and
+`playable` then serves its backup. `sandy_radio_health` is shared, not a user's (`_id` = uuid).
+
 ### 2.5 Memory
 
 | Layer | Module | Store |
@@ -1184,7 +1241,12 @@ Who calls what:
   (`api/hub_api.py`, `hub`): `GET /api/hub` (`{results, drafts, waiting, count}`, each item `{kind,
   id, title, line, at, actions}` plus `thread`, `nonce`, `expires_at`, `destructive`, `task` where
   they apply), `POST /api/hub/answer` `{thread, nonce, said: yes|no}` → `{reply, pending}`, 409
-  `question_gone`; `tests/test_jobs.py`, `tests/test_people.py`, `tests/test_hub.py`),
+  `question_gone`; `tests/test_jobs.py`, `tests/test_people.py`, `tests/test_hub.py`), the
+  radio (`api/radio_api.py`, `radio`, 404 without it, §2.4f): `GET /api/radio/now` (`{radio}`, the
+  payload or null), `POST /api/radio` `{action, value?, minutes?}` (the bar's actions, 400
+  `bad_action`), `POST /api/radio/event` `{event: dead, uuid}`; the owner's own (404 to anyone
+  else): `GET /api/owner/radio/health`, `POST /api/owner/radio/check` 202, `POST
+  /api/owner/radio/kill` (with `dev_tools`, 409 when nothing plays),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
@@ -1657,6 +1719,10 @@ variable on it, so a board nobody paired yet used to speak as the last caller.
 `caps` (0.13.0 on, at most eight names, `session._caps_var`) says what the board can do beyond a
 plain call; `listen` lets it into listening mode (§3.3). A board without it is never put there.
 
+`"mode":"radio"` in a board's hello (HMAC path only, `session._mode_var`) makes the socket the
+radio's (§2.4f): after `auth_ok` it gets PCM and `radio`/`radio_end` frames, never a Gemini call,
+a call slot or a lease. A hello without it is the old call, unchanged.
+
 You can probe all of this from a browser without hardware — see §10.
 
 ### 3.3 Listening mode (phase eight, 8 Dec 2026)
@@ -1885,6 +1951,7 @@ sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
 sandy/node/<node_id>/volume · speaker_test
 sandy/node/<node_id>/status                        heartbeat → ingest_status
 sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
+sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), not retained
 ```
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
@@ -2541,6 +2608,9 @@ Written today, and what reads it:
   (the people he talks about, sealed words, plain `key`/`aka`; `features/people_store.py`), all
   scoped on `user_id` and erased with the account (`account_delete`); `sandy_users.brief_told` is
   forgotten by a reset (`USER_ROW_FORGOTTEN`).
+- **The radio** (§2.4f) — `sandy_radio` (his one station, favourite and `rev`, scoped, erased with
+  the account) and `sandy_radio_health` (shared, one row a curated station: `fails_in_row`,
+  `benched`, `url_now`, `phone_dead`; `NOT_ERASED`, no user in it).
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
@@ -2585,7 +2655,7 @@ cross-channel read from scanning every conversation on the server.
 
 ## 9. Tests and CI
 
-251 test files, pytest + mongomock, no hardware and no live credentials needed.
+263 test files, pytest + mongomock, no hardware and no live credentials needed.
 `tests/test_voice_ws_integration.py` is the one local integration set: it starts the real
 app on a local port and talks to `/voice` over a real WebSocket, with only Gemini faked
 (handshake, replay, oversized frames, relay order, barge-in, a hanging tool, a hanging
@@ -2596,6 +2666,10 @@ act on a **registered** device with a **validated** action, and refuses with the
 allowed list rather than guessing. `tests/test_routes_kept.py` pins every route a
 client calls; `tests/test_tenant_isolation.py` runs every store through the
 isolation contract; the `test_brain_*` files drive the loop with a scripted model.
+The radio (§2.4f): `test_radio_tools.py` (the tools, the curated file, no on-demand music in the
+code), `test_radio_relay.py` (the relay with a fake feeder and clock), `test_radio_health.py`
+(health, the safe opener, the decoder on a real WAV, the routes), `test_radio_voice.py` (the
+`mode: radio` hello over the real socket, with Gemini faked).
 
 **His pages** are tested the same way: `tests/test_boards_spec.py` (with five hundred mutated
 descriptions, none saved), `test_boards_resolve.py`, `test_boards_tools.py`,
