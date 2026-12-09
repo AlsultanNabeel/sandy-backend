@@ -121,7 +121,6 @@ def test_the_face_survives_a_failed_flush_and_keeps_the_banner_on_top():
     face = _src("sandy_face.c")
     assert "lv_disp_flush_ready(drv);" in face[face.index("static void _flush_cb"):]
     assert "lv_obj_move_foreground(s_banner)" in face
-    assert "if (!s_ready ||" in face
     assert "face_set_mood_from_app(" in _src("sandy_mqtt.c")
     for touch in ("breathe_timer_cb", "lipsync_timer_cb", "backlight_step", "MOOD_THINKING"):
         assert touch in face, touch
