@@ -299,6 +299,34 @@ static _Atomic int64_t s_last_rx_any_ms;  // any frame from the server (its ping
 static volatile bool s_listen_end_pending;
 // This call got an auth_ok: a drop after it is the link, before it the server was never reached.
 static volatile bool s_call_authed;
+
+#if SANDY_RADIO
+// ── The radio (phase six, ARCHITECTURE_MAP §2.4f) ──
+// Its own socket, "mode":"radio" in the hello, never open beside a call (one TLS session,
+// sandy_net_busy.h): the wake word ducks it and closes it, the call runs as always, and when the
+// call ends it opens again if still wanted. The server decodes the station and sends the call's
+// own PCM, which plays from its own buffer under her voice.
+typedef enum { RADIO_END_NONE = 0, RADIO_END_STOP, RADIO_END_SLEEP, RADIO_END_RESTART } radio_end_t;
+static StreamBufferHandle_t s_radio_stream;   // the station, waiting to play (PSRAM)
+static int16_t *s_radio_mix;                  // spk_task's: one chunk of it (PSRAM)
+static volatile bool s_radio_want;            // asked for: MQTT "open", or the call's frame
+static volatile bool s_radio_active;          // the socket open now is the radio's
+static volatile bool s_radio_dropped;         // that socket closed with no radio_end
+static volatile int  s_radio_gain = 50;       // 0..100, the server's {"type":"radio","gain":N}
+static volatile radio_end_t s_radio_end;      // its radio_end, for the session manager
+static volatile bool s_radio_fading;          // a sleep timer's end: fade out, then drop it
+static volatile bool s_radio_flush;           // drop what is buffered (stopped)
+static uint8_t s_radio_carry;                 // a half sample split across two frames
+static volatile bool s_radio_has_carry;
+static volatile uint32_t s_radio_drop_bytes;  // came, and did not fit the buffer
+static int64_t s_radio_open_ms;               // when this socket opened
+static _Atomic int64_t s_radio_since_ms;      // asked for, or last talked to (RADIO_MAX_MS)
+static int64_t s_radio_retry_at;              // a dropped socket opens again at this time
+static int     s_radio_tries;                 // drops in a row: 3, 10, 30 s, then it stops
+#define RADIO_SOCKET() (s_radio_active)
+#else
+#define RADIO_SOCKET() (false)
+#endif
 // ── This board's own voice key ──
 // Right after pairing, the server answers a shared-key hello with "device_key";
 // it is saved and signs later hellos ("kv":2), after which the shared key is
@@ -431,8 +459,9 @@ static int build_hello(char *out, size_t out_len) {
 
     int len = snprintf(out, out_len,
                        "{\"type\":\"hello\",\"device_id\":\"%s\",\"ts\":%lld,\"hmac\":\"%s\"%s"
-                       ",\"caps\":[\"listen\"]}",
-                       identity()->device_id, ts, hex, use_own ? ",\"kv\":2" : "");
+                       ",\"caps\":[\"listen\"]%s}",
+                       identity()->device_id, ts, hex, use_own ? ",\"kv\":2" : "",
+                       RADIO_SOCKET() ? ",\"mode\":\"radio\"" : "");
     return (len > 0 && len < (int)out_len) ? len : -1;
 }
 
@@ -578,6 +607,95 @@ static bool json_str_field(const char *data, int len, const char *key,
     return j > 0;
 }
 
+#if SANDY_RADIO
+// Where a control frame's `"key":` value starts (spaces skipped), or NULL.
+static const char *json_value(const char *data, int len, const char *key) {
+    char pat[24];
+    int pn = snprintf(pat, sizeof(pat), "\"%s\":", key);
+    if (!data || len <= 0 || pn <= 0 || pn >= (int)sizeof(pat)) return NULL;
+    for (int i = 0; i + pn <= len; i++) {
+        if (!memcmp(data + i, pat, pn)) {
+            const char *p = data + i + pn;
+            while (p < data + len && (*p == ' ' || *p == '\t')) p++;
+            return p < data + len ? p : NULL;
+        }
+    }
+    return NULL;
+}
+
+// A whole number from 0 to 999 (the radio's gain).
+static bool json_small_int(const char *data, int len, const char *key, int *out) {
+    const char *p = json_value(data, len, key);
+    if (!p || *p < '0' || *p > '9') return false;
+    int v = 0;
+    for (int d = 0; p < data + len && *p >= '0' && *p <= '9' && d < 3; p++, d++) v = v * 10 + (*p - '0');
+    *out = v;
+    return true;
+}
+
+// true or false.
+static bool json_bool(const char *data, int len, const char *key, bool *out) {
+    const char *p = json_value(data, len, key);
+    if (!p) return false;
+    const int left = (int)(data + len - p);
+    if (left >= 4 && !memcmp(p, "true", 4)) { *out = true; return true; }
+    if (left >= 5 && !memcmp(p, "false", 5)) { *out = false; return true; }
+    return false;
+}
+
+// {"type":"radio",…}: its gain on the radio's socket, "want" on a call's (her reply to "play
+// the radio on the robot", or "stop it").
+static void on_radio_frame(const char *msg, int len) {
+    int gain;
+    bool want;
+    if (json_small_int(msg, len, "gain", &gain)) {
+        s_radio_gain = gain > 100 ? 100 : gain;
+        ESP_LOGI(TAG, "radio gain %d", s_radio_gain);
+    }
+    if (json_bool(msg, len, "want", &want)) {
+        s_radio_want = want;
+        if (want) {
+            s_radio_since_ms = now_ms();
+            s_radio_tries = 0;
+            s_radio_retry_at = 0;
+        } else {
+            s_radio_flush = true;
+        }
+        ESP_LOGI(TAG, "radio %s after this call", want ? "wanted" : "not wanted");
+    }
+}
+
+// {"type":"radio_end","why":…}: the server closes the radio; the session manager acts on it.
+static void on_radio_end(const char *msg, int len) {
+    char why[16];
+    if (!json_str_field(msg, len, "why", why, sizeof(why))) why[0] = '\0';
+    s_radio_end = !strcmp(why, "restart") ? RADIO_END_RESTART
+                : !strcmp(why, "sleep")   ? RADIO_END_SLEEP : RADIO_END_STOP;
+    ESP_LOGI(TAG, "the server ended the radio (%s)", why[0] ? why : "no reason");
+}
+
+// The station's PCM, into its own buffer: its half samples paired like hers (on_ws_event).
+static void radio_rx(const uint8_t *p, size_t len) {
+    if (!s_radio_stream || len == 0) return;
+    if (s_radio_has_carry) {
+        uint8_t pair[2] = { s_radio_carry, p[0] };
+        s_radio_has_carry = false;
+        if (xStreamBufferSend(s_radio_stream, pair, 2, 0) != 2) s_radio_drop_bytes += 2;
+        p++;
+        len--;
+    }
+    if (len & 1) {
+        s_radio_carry = p[len - 1];
+        s_radio_has_carry = true;
+        len--;
+    }
+    size_t space = xStreamBufferSpacesAvailable(s_radio_stream) & ~(size_t)1;
+    size_t n = len < space ? len : space;
+    if (n) xStreamBufferSend(s_radio_stream, p, n, 0);
+    if (n < len) s_radio_drop_bytes += (uint32_t)(len - n);
+}
+#endif
+
 // The mood a server frame names, when the face can show it.
 static bool frame_mood(const char *msg, int len, sandy_mood_t *out) {
 #if ENABLE_FACE
@@ -690,15 +808,19 @@ static void on_ws_text(const char *msg, int len) {
     if (!strcmp(type, "auth_ok")) {
         reach_mark();   // the server answered through this network
         s_authed = true;
-        s_call_authed = true;
         s_auth_refused = false;
-        s_preroll_due = true;       // the words said while we were connecting
-        s_link_lost_ms = 0;         // back on the air, drop the grace timer
         status_set(SANDY_PART_LINK, SANDY_ST_OK);   // clears the link's past failure
         status_set(SANDY_PART_IDENTITY, SANDY_ST_OK);   // paired since the last "not_paired"
-        VOICE_FACE(MOOD_FOCUSED);   // she's listening now
-        VOICE_LED(LED_STATE_LISTENING);
-        ESP_LOGI(TAG, "auth ok, streaming");
+        if (RADIO_SOCKET()) {
+            ESP_LOGI(TAG, "auth ok, the radio plays");   // nobody is listened to: no face, no mic
+        } else {
+            s_call_authed = true;
+            s_preroll_due = true;       // the words said while we were connecting
+            s_link_lost_ms = 0;         // back on the air, drop the grace timer
+            VOICE_FACE(MOOD_FOCUSED);   // she's listening now
+            VOICE_LED(LED_STATE_LISTENING);
+            ESP_LOGI(TAG, "auth ok, streaming");
+        }
 
         // مفتاح الوسيط الخاص بيوصل هون لأنّ المسار موثّق بالتوقيع مش بمفتاح الوسيط،
         // فبيضل شغّال بعد إلغاء المشترك.
@@ -792,6 +914,12 @@ static void on_ws_text(const char *msg, int len) {
 #if ENABLE_BUZZER
         buzzer_play(MELODY_NOTIFY);
 #endif
+#if SANDY_RADIO
+    } else if (!strcmp(type, "radio")) {
+        on_radio_frame(msg, len);
+    } else if (!strcmp(type, "radio_end")) {
+        on_radio_end(msg, len);
+#endif
     } else if (!strcmp(type, "error")) {
         char code[40];
         if (!json_str_field(msg, len, "msg", code, sizeof(code))) code[0] = '\0';
@@ -805,7 +933,7 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
     esp_websocket_event_data_t *ev = (esp_websocket_event_data_t *)event_data;
     switch (id) {
     case WEBSOCKET_EVENT_CONNECTED: {
-        char hello[224];
+        char hello[256];
         int n = build_hello(hello, sizeof(hello));
         if (n <= 0) {
             ESP_LOGE(TAG, "hello does not fit — check the device id");
@@ -843,6 +971,12 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
             else on_ws_text(s_rx_text, s_rx_text_len);
         } else if (s_rx_op == 0x2) {  // audio, a frame or its continuation
             if (ev->data_len > 0) s_last_rx_any_ms = now_ms();
+#if SANDY_RADIO
+            if (s_radio_active) {
+                if (ev->data_len > 0) radio_rx((const uint8_t *)ev->data_ptr, (size_t)ev->data_len);
+                break;
+            }
+#endif
             if (ev->data_len > 0 && now_ms() >= s_squelch_until_ms &&
                 xSemaphoreTake(s_spk_wr_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
                 s_last_rx_audio_ms = now_ms();
@@ -886,6 +1020,9 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
         // would destroy the client from inside its own task).
         s_authed = false;
         if (s_session_active) s_server_closed = true;
+#if SANDY_RADIO
+        if (s_radio_active) s_radio_dropped = true;
+#endif
         ESP_LOGW(TAG, "the server closed the call");
         break;
     case WEBSOCKET_EVENT_DISCONNECTED:
@@ -893,6 +1030,9 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
         // Stalled upload dropped the link; the client reconnects itself, so the
         // session manager waits instead of hanging up.
         if (s_session_active && !s_link_lost_ms) s_link_lost_ms = now_ms();
+#if SANDY_RADIO
+        if (s_radio_active) s_radio_dropped = true;   // no auto-reconnect on its socket (ws_open)
+#endif
         // After this call's auth_ok: a dropped link. Before it: the server was never reached
         // (the call is marked open as soon as the socket starts, so that was no test).
         status_set(SANDY_PART_LINK, s_call_authed ? SANDY_ST_LINK_DROPPED : SANDY_ST_NO_SERVER);
@@ -1031,10 +1171,68 @@ static void spk_reply_done(void) {
              (unsigned)s_spk_drop_bytes, s_spk_gaps);
 }
 
+static int16_t s_silence[SPK_CHUNK_BYTES / sizeof(int16_t)];
+
+#if SANDY_RADIO
+static int  s_radio_level = 100;   // spk_task's: its duck now, moving toward the target
+static bool s_radio_cushioned;     // spk_task's: playing (else filling to RADIO_PREBUF_BYTES)
+
+// The radio's next `ns` samples into `out`, at its gain and its duck: RADIO_DUCK_PCT from the
+// wake word to the call's end, faded out at a sleep timer's end. False: nothing to play.
+// Never touches s_playing, s_played_ms or s_out_level: her face, her mouth and her barge-in
+// stay hers. Into the echo reference like every sample the amp plays (spk_write).
+static bool radio_chunk(int16_t *out, int ns) {
+    if (!s_radio_stream) return false;
+    if (s_radio_flush) {
+        s_radio_flush = false;
+        uint8_t tmp[256];
+        while (xStreamBufferReceive(s_radio_stream, tmp, sizeof(tmp), 0) > 0) {}
+        s_radio_cushioned = false;
+        s_radio_fading = false;
+        s_radio_level = 100;
+    }
+    const size_t want = (size_t)ns * sizeof(int16_t);
+    const size_t avail = xStreamBufferBytesAvailable(s_radio_stream);
+    if (!s_radio_cushioned && avail < RADIO_PREBUF_BYTES) return false;
+    if (avail < want) {
+        s_radio_cushioned = false;   // ran dry: fill the cushion again
+        return false;
+    }
+    s_radio_cushioned = true;
+    xStreamBufferReceive(s_radio_stream, out, want, 0);
+    // Down within ~120 ms, back up over ~a second, out over RADIO_SLEEP_FADE_MS.
+    const int target = s_radio_fading ? 0 : (s_session_active || s_wake_req) ? RADIO_DUCK_PCT : 100;
+    if (s_radio_fading) {
+        const int step = 100 * 40 / RADIO_SLEEP_FADE_MS + 1;
+        s_radio_level = s_radio_level > step ? s_radio_level - step : 0;
+        if (s_radio_level == 0) s_radio_flush = true;   // faded out: the rest is dropped
+    } else if (s_radio_level > target) {
+        s_radio_level = s_radio_level - 30 > target ? s_radio_level - 30 : target;
+    } else if (s_radio_level < target) {
+        s_radio_level = s_radio_level + 4 < target ? s_radio_level + 4 : target;
+    }
+    const int32_t g = s_radio_gain * s_radio_level;   // 0..10000
+    for (int i = 0; i < ns; i++) out[i] = (int16_t)((int32_t)out[i] * g / 10000);
+    return true;
+}
+#endif
+
+// Nothing of hers to play: the radio if there is any, else silence, so the amp never stops.
+static void spk_quiet(int *spk_fails) {
+#if SANDY_RADIO
+    const int ns = SPK_CHUNK_BYTES / (int)sizeof(int16_t);
+    if (s_radio_mix && radio_chunk(s_radio_mix, ns)) {
+        for (int i = 0; i < ns; i++) s_radio_mix[i] = spk_apply(s_radio_mix[i]);
+        spk_write(s_radio_mix, SPK_CHUNK_BYTES, spk_fails);
+        return;
+    }
+#endif
+    spk_write(s_silence, sizeof(s_silence), spk_fails);
+}
+
 // Drain server audio into the speaker; silence when there's nothing to play, so the amp's
 // clock and the echo reference never stop.
 static void spk_task(void *arg) {
-    static int16_t silence[SPK_CHUNK_BYTES / sizeof(int16_t)];
     uint8_t buf[SPK_CHUNK_BYTES];
     bool playing = false;     // the amp is taking her audio now
     bool paused = false;      // ran dry with her turn still open: still talking, re-cushioning
@@ -1111,8 +1309,8 @@ static void spk_task(void *arg) {
                              (unsigned)(s_prebuf / 48));
                 }
             } else {
-                // Nothing to say yet: the amp plays silence, which paces this loop.
-                spk_write(silence, sizeof(silence), &spk_fails);
+                // Nothing to say yet: the amp plays silence (or the radio), which paces this loop.
+                spk_quiet(&spk_fails);
                 continue;
             }
         }
@@ -1131,9 +1329,19 @@ static void spk_task(void *arg) {
                 int16_t *v = (int16_t *)buf;
                 int64_t sum = 0;
                 const int ns = (int)(n / sizeof(int16_t));
+#if SANDY_RADIO
+                // The radio under her voice; the mouth's level is hers alone.
+                const bool radio = s_radio_mix && radio_chunk(s_radio_mix, ns);
+#endif
                 for (int i = 0; i < ns; i++) {
                     v[i] = spk_apply(v[i]);
                     sum += v[i] < 0 ? -v[i] : v[i];
+#if SANDY_RADIO
+                    if (radio) {
+                        const int32_t m = (int32_t)v[i] + spk_apply(s_radio_mix[i]);
+                        v[i] = (int16_t)(m > 32767 ? 32767 : m < -32768 ? -32768 : m);
+                    }
+#endif
                 }
                 // Mean level of these 40 ms, for the mouth.
                 int lvl = ns ? (int)(sum / ns) / 30 : 0;
@@ -1148,7 +1356,7 @@ static void spk_task(void *arg) {
         if (!dry_since) dry_since = now_ms();
         s_out_level = 0;
         if (now_ms() - dry_since < SPK_DRY_END_MS) {
-            spk_write(silence, sizeof(silence), &spk_fails);
+            spk_quiet(&spk_fails);
             continue;
         }
         playing = false;
@@ -2005,6 +2213,8 @@ static void tx_stream_drain(void) {
 // keeps mic_send() off a client being torn down.
 static bool ws_open(void) {
     esp_websocket_client_config_t cfg = {
+        // The radio's socket: a drop is the session manager's to retry (3, 10, 30 s).
+        .disable_auto_reconnect = RADIO_SOCKET(),
         .uri = identity()->voice_uri,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .buffer_size = 8192,
@@ -2093,6 +2303,130 @@ static void session_end(void) {
     VOICE_LED(LED_STATE_IDLE);
 }
 
+#if SANDY_RADIO
+// Closes the radio's socket; what he asked for is the caller's to keep or drop.
+static void radio_close(void) {
+    health_unwatch();
+    ws_close();
+    health_watch();
+    s_radio_active = false;   // after the close: a late frame still goes to its own buffer
+    net_release(NET_OWNER_RADIO);
+#if ENABLE_COMMANDS
+    s_mn_want = true;
+#endif
+    if (s_radio_drop_bytes) {
+        ESP_LOGW(TAG, "radio dropped %u bytes (its buffer was full)", (unsigned)s_radio_drop_bytes);
+        s_radio_drop_bytes = 0;
+    }
+}
+
+// A dropped socket opens again after 3, 10, then 30 s; after that it stops.
+static void radio_retry(const char *why) {
+    static const int32_t backoff_ms[] = { 3000, 10000, 30000 };
+    if (s_radio_tries >= (int)(sizeof(backoff_ms) / sizeof(backoff_ms[0]))) {
+        s_radio_want = false;
+        ESP_LOGW(TAG, "radio %s again — stopped after %d tries", why, s_radio_tries);
+        return;
+    }
+    s_radio_retry_at = now_ms() + backoff_ms[s_radio_tries];
+    ESP_LOGW(TAG, "radio %s — again in %d s", why, (int)(backoff_ms[s_radio_tries] / 1000));
+    s_radio_tries++;
+}
+
+static void radio_open(void) {
+    if (!net_claim(NET_OWNER_RADIO)) {   // an update check holds the network: soon
+        s_radio_retry_at = now_ms() + 1000;
+        return;
+    }
+#if ENABLE_COMMANDS
+    s_mn_want = false;   // TLS needs the command model's memory, as for a call
+    for (int i = 0; i < 300 && s_mn_loaded; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    if (s_mn_loaded) {
+        s_mn_want = true;
+        net_release(NET_OWNER_RADIO);
+        radio_retry("had no memory");
+        return;
+    }
+#endif
+    s_auth_refused = false;
+    s_not_paired = false;
+    s_server_ended = false;
+    s_radio_dropped = false;
+    s_radio_end = RADIO_END_NONE;
+    s_radio_has_carry = false;
+    s_radio_active = true;   // before the socket: its hello says "mode":"radio"
+    health_unwatch();
+    const bool opened = ws_open();
+    health_watch();
+    if (!opened) {
+        s_radio_active = false;
+        net_release(NET_OWNER_RADIO);
+#if ENABLE_COMMANDS
+        s_mn_want = true;
+#endif
+        radio_retry("did not open");
+        return;
+    }
+    s_radio_open_ms = now_ms();
+    ESP_LOGI(TAG, "radio socket opening");
+}
+
+// From the session manager, each tick: the radio's socket opens when wanted and nothing else
+// holds the network, and closes for the wake word, its radio_end, a refusal, or a drop.
+static void radio_tick(void) {
+    if (!s_radio_stream) return;
+    const int64_t t = now_ms();
+    if (s_session_active && s_radio_want) s_radio_since_ms = t;   // a call is talk: the cap starts again
+    if (s_radio_active) {
+        const radio_end_t end = s_radio_end;
+        if (s_wake_req) {
+            ESP_LOGI(TAG, "wake word: the radio closes for the call");
+            radio_close();   // still wanted: it opens again after the call
+        } else if (end != RADIO_END_NONE) {
+            s_radio_end = RADIO_END_NONE;
+            radio_close();
+            if (end == RADIO_END_RESTART) {
+                s_radio_tries = 0;
+                radio_retry("server restarting");
+            } else {
+                s_radio_want = false;
+                if (end == RADIO_END_SLEEP) s_radio_fading = true;
+                else s_radio_flush = true;
+            }
+        } else if (s_auth_refused || s_not_paired || s_server_ended || clock_refused()) {
+            ESP_LOGW(TAG, "the server refused the radio");
+            radio_close();
+            s_radio_want = false;
+            s_not_paired = false;
+            s_server_ended = false;
+            s_radio_flush = true;
+        } else if (s_radio_dropped || (!s_authed && t - s_radio_open_ms > RADIO_AUTH_WAIT_MS)) {
+            radio_close();
+            radio_retry("dropped");
+        } else if (t - s_radio_since_ms > RADIO_MAX_MS) {
+            ESP_LOGW(TAG, "radio reached the board's %d min cap", RADIO_MAX_MS / 60000);
+            radio_close();
+            s_radio_want = false;
+            s_radio_fading = true;
+        } else if (s_authed && t - s_radio_open_ms > 60000) {
+            s_radio_tries = 0;   // a minute of playing: a later drop starts the back-off again
+        }
+        return;
+    }
+    if (!s_radio_want || s_session_active || s_wake_req || t < s_radio_retry_at) return;
+    if (t - s_radio_since_ms > RADIO_MAX_MS ||
+        (s_auth_refused && t - s_auth_refused_at < s_refused_backoff_ms)) {
+        s_radio_want = false;
+        return;
+    }
+    if (!identity_complete() || !wifi_sandy_is_connected() || !clock_ok()) {
+        s_radio_retry_at = t + 1000;   // not yet: the network or the clock
+        return;
+    }
+    radio_open();
+}
+#endif
+
 // After session_end: the tone and face the server's reason asked for (server_ended), once.
 static void end_cue(void) {
 #if ENABLE_BUZZER
@@ -2174,6 +2508,18 @@ static void voice_task(void *arg) {
     s_ws_mutex = xSemaphoreCreateMutex();
     s_spk_wr_lock = xSemaphoreCreateMutex();
     s_rx_text = heap_caps_malloc(RX_TEXT_MAX, MALLOC_CAP_SPIRAM);
+#if SANDY_RADIO
+    // Without them there is no radio, and the voice goes on (radio_tick, spk_quiet check).
+    s_radio_stream = xStreamBufferCreateWithCaps(RADIO_STREAM_BYTES, 1, MALLOC_CAP_SPIRAM);
+    s_radio_mix = heap_caps_malloc(SPK_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
+    if (!s_radio_stream || !s_radio_mix) {
+        ESP_LOGE(TAG, "radio buffers could not be allocated — no radio");
+        if (s_radio_stream) vStreamBufferDeleteWithCaps(s_radio_stream);
+        heap_caps_free(s_radio_mix);
+        s_radio_stream = NULL;
+        s_radio_mix = NULL;
+    }
+#endif
     if (!s_spk_stream || !s_tx_stream || !s_ws_mutex || !s_spk_wr_lock || !s_rx_text) {
         ESP_LOGE(TAG, "voice buffers could not be allocated — voice disabled");
         status_set(SANDY_PART_VOICE, SANDY_ST_VOICE_OFF);
@@ -2257,6 +2603,13 @@ static void voice_task(void *arg) {
         health_feed();
         net_tick();
         clock_tick();
+#if SANDY_RADIO
+        radio_tick();
+        if (s_radio_active) {   // its own socket: none of the call's branches below are its
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+#endif
         if (s_session_active && s_tx_send_since && now_ms() - s_tx_send_since > TX_STUCK_MS) {
             // An uplink write hung (unwatched, see tx_send_begin): the link is barely moving.
             // Stop the client so the write gives up (its socket times out, the lock it then
@@ -2487,6 +2840,16 @@ void voice_dev_wake(void) {
 #if ENABLE_WAKEWORD
     if (!s_session_active) s_wake_req = true;
 #endif
+}
+#endif
+
+#if SANDY_RADIO
+void voice_radio_open(void) {
+    s_radio_since_ms = now_ms();
+    s_radio_tries = 0;
+    s_radio_retry_at = 0;
+    s_radio_want = true;   // the session manager opens it, after a call if one is on
+    ESP_LOGI(TAG, "radio asked for");
 }
 #endif
 
