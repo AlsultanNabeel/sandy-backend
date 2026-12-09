@@ -1167,12 +1167,12 @@ Now:
   `device_control` tool, `/api/devices/<name>/control`, IR learn, and scene actuation.
   A node's service channels (`wifi`, `screen_img`, `factory_reset`, `pair_code`, named one
   by one) go through `publish_service`, whose caller checks the node is the tenant's.
-- **Scenes written in the old words** («light», «music», «fan», «curtain», «color», «buzzer»,
-  saved before devices were rows) are read at apply time (`scene_store._resolve`, `_LEGACY`):
-  «buzzer» is the tenant's one device on that output; the rest name nothing a board has (the
-  light and the music were the room node's), so they are passed over and the result names them
-  (`skipped`), and the rest of the scene still runs. Two devices on one output is passed over
-  rather than guessed. `list_scenes` shows the words as the devices they mean, so the app's
+- **Scenes written in the old word «buzzer»** (saved before devices were rows) are read at
+  apply time (`scene_store._resolve`, `_LEGACY`) as the tenant's one device on that output; two
+  devices on it is passed over (`skipped`) rather than guessed. The room node's old words
+  («light», «music», «fan»...) are plain names now: no device has them, so the result lists them
+  in `missed` and the rest of the scene still runs. `list_scenes` shows «buzzer» as the device it
+  means, so the app's
   editor offers and saves real devices only. Nothing seeds scenes any more: the built-ins every
   account was given were all the room node's light and music; the rows already seeded are the
   user's, deleted like any other.
