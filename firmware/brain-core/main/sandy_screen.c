@@ -10,9 +10,14 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "cJSON.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "lvgl.h"
+#if ENABLE_VOICE
+#include "sandy_voice.h"
+#endif
 
 static const char *TAG = "screen";
 
@@ -33,6 +38,7 @@ static lv_obj_t *s_qr;          // built on first use
 static lv_obj_t *s_qr_caption;
 static bool     s_dirty;
 static bool     s_showing;
+static bool     s_want_card;
 // Moves with everything put on or taken off the screen (screen_shown).
 static volatile uint32_t s_shown_seq;
 
@@ -40,6 +46,8 @@ static volatile uint32_t s_shown_seq;
 // LVGL's only Arabic font is 16 px; the other sizes are generated (main/fonts).
 LV_FONT_DECLARE(sandy_font_ar_24);
 LV_FONT_DECLARE(sandy_font_ar_32);
+// A card's big number: digits , . - % and the shekel sign only (main/fonts/README.md).
+LV_FONT_DECLARE(sandy_font_digits_64);
 
 static sandy_screen_size_t s_size = SCREEN_SIZE_MEDIUM;
 
@@ -74,6 +82,33 @@ static lv_obj_t     *s_panel;
 static lv_obj_t     *s_label;
 static lv_obj_t     *s_img_obj;
 static lv_img_dsc_t  s_img_dsc;
+
+// ── A card (screen_show_card) ──
+// Sizes are the server's (face_cards.py) in characters, kept here in UTF-8 bytes (four a
+// character at most), so a card the server let through is never cut on the board.
+#define CARD_HOLD_MS    15000
+#define CARD_ROWS       5
+#define CARD_TITLE_B    (24 * 4 + 1)
+#define CARD_VALUE_B    (12 * 4 + 1)
+#define CARD_UNIT_B     (8 * 4 + 1)
+#define CARD_CELL_B     (32 * 4 + 1)   // a list line is two cells long
+typedef enum { CARD_NUMBER = 0, CARD_TABLE, CARD_LIST } card_kind_t;
+typedef struct {
+    card_kind_t kind;
+    char title[CARD_TITLE_B];
+    char value[CARD_VALUE_B];
+    char unit[CARD_UNIT_B];
+    int  rows;
+    char cell[CARD_ROWS][2][CARD_CELL_B];
+} card_t;
+static card_t   s_card;                   // under s_lock
+static volatile bool    s_card_on;        // a card is what's shown
+static volatile int64_t s_card_until;     // esp_timer us it comes down at
+static volatile bool    s_card_in_call;   // shown on a call: comes down when the call ends
+static lv_obj_t *s_card_title;
+static lv_obj_t *s_card_value;
+static lv_obj_t *s_card_unit;
+static lv_obj_t *s_card_cell[CARD_ROWS][2];
 
 // ── Helpers ──
 
@@ -142,19 +177,131 @@ sandy_screen_size_t screen_size_from_name(const char *name) {
     return SCREEN_SIZE_MEDIUM;
 }
 
+static bool in_call(void) {
+#if ENABLE_VOICE
+    return voice_session_is_active();
+#else
+    return false;
+#endif
+}
+
+// True for a byte that starts an Arabic letter (U+0600..U+06FF in UTF-8).
+static bool has_arabic(const char *t) {
+    for (; *t; t++) {
+        unsigned char c = (unsigned char)*t;
+        if (c >= 0xD8 && c <= 0xDB) return true;
+    }
+    return false;
+}
+
+// The big font has only these; any other character takes the 32 px Arabic font.
+static bool digits_only(const char *t) {
+    for (; *t; t++) {
+        if (strchr("0123456789,.-% ", *t)) continue;
+        if (!strncmp(t, "\xE2\x82\xAA", 3)) { t += 2; continue; }   // the shekel sign
+        return false;
+    }
+    return true;
+}
+
+static lv_obj_t *card_label(const lv_font_t *font, int w) {
+    lv_obj_t *l = lv_label_create(s_panel);
+    lv_obj_set_width(l, w);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(l, lv_color_white(), 0);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    return l;
+}
+
+static void card_hide(void) {
+    if (!s_card_title) return;
+    lv_obj_add_flag(s_card_title, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_card_value, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_card_unit, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < CARD_ROWS; i++) {
+        lv_obj_add_flag(s_card_cell[i][0], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_card_cell[i][1], LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void card_put(lv_obj_t *l, const char *text, lv_text_align_t align, int x, int y) {
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_align(l, align, 0);
+    lv_obj_set_style_base_dir(l, has_arabic(text) ? LV_BASE_DIR_RTL : LV_BASE_DIR_LTR, 0);
+    lv_obj_set_pos(l, x, y);
+    lv_obj_clear_flag(l, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Title on top, then the number (its unit under it), the table or the list. A card with
+// Arabic in it reads right to left: a table's first cell is on the right.
+static void card_draw(void) {
+    if (!s_card_title) {
+        s_card_title = card_label(&sandy_font_ar_24, TFT_WIDTH - 16);
+        s_card_value = card_label(&sandy_font_digits_64, TFT_WIDTH - 16);
+        s_card_unit  = card_label(&sandy_font_ar_24, TFT_WIDTH - 16);
+        for (int i = 0; i < CARD_ROWS; i++) {
+            s_card_cell[i][0] = card_label(&sandy_font_ar_24, TFT_WIDTH - 16);
+            s_card_cell[i][1] = card_label(&sandy_font_ar_24, (TFT_WIDTH - 24) / 2);
+        }
+    }
+    card_hide();
+    lv_obj_add_flag(s_label, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
+    const card_t *c = &s_card;
+    const int top = c->title[0] ? 52 : 14;
+    if (c->title[0]) card_put(s_card_title, c->title, LV_TEXT_ALIGN_CENTER, 8, 12);
+
+    if (c->kind == CARD_NUMBER) {
+        lv_obj_set_style_text_font(s_card_value,
+            digits_only(c->value) ? &sandy_font_digits_64 : &sandy_font_ar_32, 0);
+        card_put(s_card_value, c->value, LV_TEXT_ALIGN_CENTER, 8, top + 30);
+        if (c->unit[0]) card_put(s_card_unit, c->unit, LV_TEXT_ALIGN_CENTER, 8, top + 110);
+    } else {
+        bool rtl = has_arabic(c->title);
+        for (int i = 0; i < c->rows && !rtl; i++)
+            rtl = has_arabic(c->cell[i][0]) || has_arabic(c->cell[i][1]);
+        const int half = (TFT_WIDTH - 24) / 2;
+        const lv_text_align_t near = rtl ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT;
+        const lv_text_align_t far  = rtl ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_RIGHT;
+        for (int i = 0; i < c->rows; i++) {
+            const int y = top + i * 36;
+            if (c->kind == CARD_LIST) {
+                lv_obj_set_width(s_card_cell[i][0], TFT_WIDTH - 16);
+                card_put(s_card_cell[i][0], c->cell[i][0], near, 8, y);
+                continue;
+            }
+            // The row's first cell on the reading side, the second on the other.
+            lv_obj_set_width(s_card_cell[i][0], half);
+            card_put(s_card_cell[i][0], c->cell[i][0], near, rtl ? 16 + half : 8, y);
+            card_put(s_card_cell[i][1], c->cell[i][1], far, rtl ? 8 : 16 + half, y);
+        }
+    }
+    lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
+}
+
 void screen_lvgl_tick(void) {
-    if (!s_dirty || !s_panel) return;
+    if (!s_panel) return;
+    // A card comes down by itself: after CARD_HOLD_MS, or when the call it came on ends.
+    if (s_card_on && (esp_timer_get_time() >= s_card_until || (s_card_in_call && !in_call()))) {
+        s_card_on = false;
+        screen_dismiss();
+    }
+    if (!s_dirty) return;
     if (!lock()) return;
 
     bool want_text    = s_want_text;
     bool want_image   = s_want_image;
     bool want_dismiss = s_want_dismiss;
     bool want_qr      = s_want_qr;
-    s_want_text = s_want_image = s_want_dismiss = s_want_qr = false;
+    bool want_card    = s_want_card;
+    s_want_text = s_want_image = s_want_dismiss = s_want_qr = s_want_card = false;
     s_dirty = false;
+    // Anything else put up takes the card down.
+    if (want_dismiss || want_text || want_image || want_qr) card_hide();
 
     // A QR stays only while it is what's shown.
-    if ((want_dismiss || want_text || want_image) && s_qr) {
+    if ((want_dismiss || want_text || want_image || want_card) && s_qr) {
         lv_obj_add_flag(s_qr, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_qr_caption, LV_OBJ_FLAG_HIDDEN);
     }
@@ -184,6 +331,11 @@ void screen_lvgl_tick(void) {
 #else
     if (want_qr) want_text = true;   // no QR widget: caption only
 #endif
+
+    if (want_card) {
+        card_draw();
+        s_showing = true;
+    }
 
     if (want_dismiss) {
         lv_obj_add_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
@@ -235,6 +387,8 @@ void screen_show_text(const char *text) {
     s_text[sizeof(s_text) - 1] = '\0';
     s_want_text  = true;
     s_want_image = false;
+    s_want_card  = false;
+    s_card_on    = false;
     s_dirty      = true;
     s_shown_seq++;
     unlock();
@@ -249,6 +403,8 @@ void screen_show_qr(const char *payload, const char *caption) {
     s_want_qr    = true;
     s_want_text  = false;
     s_want_image = false;
+    s_want_card  = false;
+    s_card_on    = false;
     s_dirty      = true;
     s_shown_seq++;
     unlock();
@@ -257,10 +413,79 @@ void screen_show_qr(const char *payload, const char *caption) {
 void screen_dismiss(void) {
     if (!lock()) return;
     s_want_dismiss = true;
-    s_want_text = s_want_image = false;
+    s_want_text = s_want_image = s_want_card = false;
+    s_card_on = false;
     s_dirty = true;
     s_shown_seq++;
     unlock();
+}
+
+// Copies a string field, cut at a whole UTF-8 character if it is longer than the slot.
+static void card_copy(char *dst, size_t cap, const cJSON *item) {
+    dst[0] = '\0';
+    if (!cJSON_IsString(item) || !item->valuestring) return;
+    size_t n = strlen(item->valuestring);
+    if (n >= cap) {
+        n = cap - 1;
+        while (n > 0 && ((unsigned char)item->valuestring[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(dst, item->valuestring, n);
+    dst[n] = '\0';
+}
+
+// Reads the card into `c`; false if it is not one this board draws.
+static bool card_parse(const cJSON *root, card_t *c) {
+    const cJSON *kind = cJSON_GetObjectItemCaseSensitive(root, "kind");
+    if (!cJSON_IsString(kind) || !kind->valuestring) return false;
+    if (!strcmp(kind->valuestring, "number"))     c->kind = CARD_NUMBER;
+    else if (!strcmp(kind->valuestring, "table")) c->kind = CARD_TABLE;
+    else if (!strcmp(kind->valuestring, "list"))  c->kind = CARD_LIST;
+    else return false;
+    card_copy(c->title, sizeof(c->title), cJSON_GetObjectItemCaseSensitive(root, "title"));
+    card_copy(c->value, sizeof(c->value), cJSON_GetObjectItemCaseSensitive(root, "value"));
+    card_copy(c->unit, sizeof(c->unit), cJSON_GetObjectItemCaseSensitive(root, "unit"));
+    c->rows = 0;
+    if (c->kind == CARD_NUMBER) return c->value[0] != '\0';
+    const cJSON *rows = cJSON_GetObjectItemCaseSensitive(root, "rows");
+    if (!cJSON_IsArray(rows)) return false;
+    const cJSON *row;
+    cJSON_ArrayForEach(row, rows) {
+        if (c->rows >= CARD_ROWS) break;
+        if (c->kind == CARD_LIST) {
+            card_copy(c->cell[c->rows][0], CARD_CELL_B, row);
+            c->cell[c->rows][1][0] = '\0';
+        } else {
+            if (!cJSON_IsArray(row) || cJSON_GetArraySize(row) != 2) return false;
+            card_copy(c->cell[c->rows][0], CARD_CELL_B, cJSON_GetArrayItem(row, 0));
+            card_copy(c->cell[c->rows][1], CARD_CELL_B, cJSON_GetArrayItem(row, 1));
+        }
+        c->rows++;
+    }
+    return c->rows > 0;
+}
+
+bool screen_show_card(const char *json) {
+    if (!json) return false;
+    cJSON *root = cJSON_Parse(json);   // broker input: anything malformed is refused whole
+    if (!root) { ESP_LOGW(TAG, "card refused: not JSON"); return false; }
+    if (!lock()) { cJSON_Delete(root); return false; }
+    // Read into a spare first, so a refused card leaves the shown one whole.
+    static card_t next;
+    bool ok = card_parse(root, &next);
+    if (ok) {
+        s_card         = next;
+        s_want_card    = true;
+        s_want_text    = s_want_image = s_want_qr = s_want_dismiss = false;
+        s_dirty        = true;
+        s_card_on      = true;
+        s_card_until   = esp_timer_get_time() + (int64_t)CARD_HOLD_MS * 1000;
+        s_card_in_call = in_call();
+        s_shown_seq++;
+    }
+    unlock();
+    cJSON_Delete(root);
+    if (!ok) ESP_LOGW(TAG, "card refused: not a number, table or list this board draws");
+    return ok;
 }
 
 uint32_t screen_shown(void) {
@@ -339,6 +564,8 @@ bool screen_image_end(void) {
         s_img_rx = shown;
         s_want_image   = true;
         s_want_text    = false;
+        s_want_card    = false;
+        s_card_on      = false;
         s_want_dismiss = false;
         s_dirty        = true;
         s_shown_seq++;
@@ -365,5 +592,6 @@ bool screen_image_end(void) {
 void screen_show_text(const char *text) { (void)text; }
 void screen_show_qr(const char *payload, const char *caption) { (void)payload; (void)caption; }
 void screen_dismiss(void) {}
+bool screen_show_card(const char *json) { (void)json; return false; }
 
 #endif // ENABLE_FACE

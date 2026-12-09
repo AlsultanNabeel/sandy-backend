@@ -31,6 +31,7 @@ idf_component_register(
         # Generated Arabic fonts (fonts/README.md), listed explicitly, not globbed.
         "fonts/sandy_font_ar_24.c"
         "fonts/sandy_font_ar_32.c"
+        "fonts/sandy_font_digits_64.c"
     INCLUDE_DIRS
         "include"
         "."
@@ -63,6 +64,7 @@ idf_component_register(
         esp-tls
         mbedtls
         esp-sr
+        cjson
 )
 
 # The sale build is the default: no LAN upload or log server (ENABLE_REMOTE), and the

@@ -157,3 +157,37 @@ def test_an_item_done_anywhere_shows_proud(robot, monkeypatch):
     finally:
         events.listeners.remove(face_events._item_done)
     assert robot["sent"] == [("sandy/node/n1/mood", "proud:4000")]
+
+
+# ── The board agrees (firmware/brain-core): what the server sends is what it draws ──
+
+def _firmware(name: str) -> str:
+    from pathlib import Path
+    return (Path(__file__).resolve().parent.parent / "firmware/brain-core/main" / name).read_text("utf-8")
+
+
+def test_the_board_reports_what_the_server_asks_for():
+    mqtt = _firmware("sandy_mqtt.c")
+    assert f'\\"{face_cards.CAPABILITY}\\"' in mqtt and f'\\"{face_events.CAPABILITY}\\"' in mqtt
+    assert '"card:"' in mqtt and "screen_show_card(val + 5)" in mqtt
+
+
+def test_each_event_face_is_one_the_board_knows_and_holds_long_enough():
+    import re
+    known = set(re.findall(r'\{"(\w+)",\s*MOOD_\w+\}', _firmware("sandy_face.c")))
+    cap = re.search(r"#define MOOD_HOLD_MAX_MS \((\d+) \* 60 \* 1000\)", _firmware("sandy_mqtt.c"))
+    assert cap, "the board's longest hold moved"
+    for mood, ms in face_events.EVENTS.values():
+        assert mood in known
+        assert ms <= int(cap.group(1)) * 60_000
+
+
+def test_the_board_keeps_every_part_the_server_lets_through():
+    import re
+    screen = _firmware("sandy_screen.c")
+    sizes = {k: int(v) for k, v in re.findall(r"#define CARD_(\w+)_B\s+\((\d+) \* 4 \+ 1\)", screen)}
+    assert sizes == {"TITLE": face_cards.TITLE, "VALUE": face_cards.VALUE, "UNIT": face_cards.UNIT,
+                     "CELL": face_cards.CELL * 2}
+    rows = int(re.search(r"#define CARD_ROWS\s+(\d+)", screen).group(1))
+    assert rows >= max(face_cards.TABLE_ROWS, face_cards.LIST_ROWS)
+    assert re.search(r"#define CARD_HOLD_MS\s+15000", screen)
