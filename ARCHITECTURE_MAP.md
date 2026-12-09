@@ -91,7 +91,7 @@ staging `apns.is_configured()` is false whatever is set, and every Sentry event 
 `Procfile` runs one process:
 
 ```
-web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 16 --timeout 120 --graceful-timeout 25
+web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 16 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
 Two workers × eight threads = sixteen concurrent requests. **There is no worker
