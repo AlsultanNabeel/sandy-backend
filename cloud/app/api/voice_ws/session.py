@@ -874,7 +874,7 @@ async def _live_session(ws, remote: str) -> None:
         set_voice_speaker_label(_label)
         _ms_seed = (time.monotonic() - _t_seed) * 1000
         _context = await _loop.run_in_executor(
-            None, session_context_for, _who, _channel, _label, _recent)
+            None, session_context_for, _who, _channel, _label, _recent, live_state)
         system_instruction = with_recent_turns(_base, _context)
         live_state["listen_ok"] = _listen_allowed(_who, _channel)
         live_tools = _build_live_tools(types, end_call=_channel == _ROBOT_CHANNEL, user_id=_who,
@@ -2218,7 +2218,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 if heard and not live_state.get("briefed") and greeting(heard):
                     # His greeting got his day's brief (`day_brief.call_block`): told once.
                     live_state["briefed"] = True
-                    loop.run_in_executor(None, brief_told, get_voice_identity())
+                    loop.run_in_executor(None, brief_told, get_voice_identity(), live_state.get("brief"))
                 _finish_trace(heard, sandy_text)
                 # What the tools did stands until she answers.
                 _turn_worked.clear()

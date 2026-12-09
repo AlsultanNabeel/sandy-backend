@@ -146,10 +146,25 @@ def test_the_tool_is_offered_with_the_switch_only(on, monkeypatch):
 def test_the_call_carries_the_brief_with_the_switch_only(on, monkeypatch):
     _fill()
     with active_user_profile_context(A):
-        block = day_brief.call_block("userA")
+        block = day_brief.call_block(day_brief.call_brief("userA"))
         assert "اجتماع الفريق" in block and "Say this only when he greets you" in block
         monkeypatch.setenv("SANDY_FLAGS", "{}")
-        assert day_brief.call_block("userA") == ""
+        assert day_brief.call_block(day_brief.call_brief("userA")) == ""
+
+
+def test_the_calls_greeting_marks_seen_only_what_the_call_opened_with(on):
+    """A result that came after the call opened was never told: it stays unseen for the next brief."""
+    from app.api.voice_ws import memory
+    _fill()
+    live = {}
+    memory.session_context_for("userA", "التطبيق", "", history=[], live=live)
+    assert [r["title"] for r in live["brief"]["changed"]] == ["مراقبة الأسعار"]
+    with active_user_profile_context(A):
+        notify.deliver("t2", "مراقبة الطقس", "بتشتي بكرا", "ar", {}, [], [], "")
+    memory.brief_told("userA", live["brief"])
+    with active_user_profile_context(A):
+        assert [r["title"] for r in notify.unseen()] == ["مراقبة الطقس"]
+    assert on.sandy_users.find_one({"_id": "userA"})["brief_told"]["day"]
 
 
 def test_greets_in_both_languages():

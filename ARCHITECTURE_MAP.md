@@ -841,7 +841,11 @@ afterwards what was told is marked seen and `sandy_users.brief_told {day, at}` i
 suggestion rides only on a greeting's brief then (`loop._with_suggestion`, channel `summary`). On a
 call (`voice_ws/memory.session_context`) the brief is in the per-session context with one pointer
 line to a waiting suggestion, never its question; the first greeting turn marks it told
-(`session._handle`, `live_state["briefed"]`). The tool `day_brief` reads the whole day on «شو
+(`session._handle`, `live_state["briefed"]`). The brief is composed once as the call opens
+(`day_brief.call_brief`, kept in `live_state["brief"]`, `call_block` writes it) and that same
+dict is what `memory.brief_told` marks seen, so a result that came during the call stays unseen
+for the next brief (since 9 Dec 2026; it was composed again at the greeting and marked unsaid
+results seen). The tool `day_brief` reads the whole day on «شو
 عندي اليوم؟». The trace carries `brief_ms`.
 
 **Background work** (`features/jobs.py`, `brain/job_runner.py`, `brain/tools_jobs.py`, `jobs`).
