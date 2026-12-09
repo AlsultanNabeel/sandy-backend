@@ -11,6 +11,10 @@ she remembers you across sessions, and her personality can be tuned per user.
 This repository holds the whole system: the backend, the iPhone app, and the
 firmware for the robot's one board.
 
+**What she does, in plain words:** [FEATURES.md](FEATURES.md). **How it's built,
+every layer and every known defect:** [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md).
+**The rules every change follows:** [CONVENTIONS.md](CONVENTIONS.md).
+
 ---
 
 ## How you reach her
@@ -59,14 +63,13 @@ Nineteen tools are always there (`brain/tools.py`): `remember`, `recall`, `list_
 `room_restore`, `web_search`, `weather`, `image` and `undo`. They read and write three
 collections (the *blocks*): a log of what happened, lists of things to do, and schedules
 of things that fire. Their kinds come from one table (`blocks/kinds.py`), so a new kind
-of list or log entry is a row there, not new code. Deletes, cancels and bulk changes
-wait for a yes.
+of list or log entry is a row there, not new code. A change that can be undone happens
+at once and she offers undo; emptying a list or deleting more than five rows waits for a yes.
 
 Each newer feature brings its own tools in its own module (`tools_skills.py`,
 `tools_tables.py`, `tools_boards.py`, `tools_browser.py`, `tools_radio.py`,
 `tools_listen.py`, `tools_jobs.py`, `tools_people.py`, `tools_brief.py`,
-`tools_tasks.py`, `tools_learning.py`) behind a switch in `SANDY_FLAGS`. With every
-switch on she has 64. The voice session runs the same tools, plus `confirm`, and the
+`tools_tasks.py`, `tools_learning.py`) behind a switch in `SANDY_FLAGS`. The voice session runs the same tools, plus `confirm`, and the
 robot's call adds `end_call`.
 
 ## Memory
@@ -89,27 +92,10 @@ cannot widen its own scope. With no database *or* no authenticated tenant
 
 ## Features
 
-| Area | What it does |
-|---|---|
-| Conversation | Text and voice, one memory across both, short- and long-term |
-| Lists, log & schedules | Tasks, shopping, goals, habits, reading, projects; expenses, journal, moods; reminders with recurrence and messages to your future self, all rows in the three blocks; confirmation before anything destructive |
-| Focus | Pomodoro sessions that can start and end a scene |
-| Device control | Saved scenes driving the robot's parts and your own devices over MQTT, IR gear through the robot's remote. The robot declares its outputs in its heartbeat, so its parts appear in the app on their own |
-| Research | Web research and places lookup |
-| Images | Generation, editing and description |
-| Push | APNs delivery of reminders and the daily nudge (the app also rings reminders locally from `/api/schedules`) |
-| Skills | His own how-tos she follows, versioned, with undo |
-| Tables | Tables he makes by talking: rows, queries, export |
-| Pages | Little pages she builds for him, with buttons that do things |
-| Tasks | Checks she runs on her own on a schedule and tells him what changed |
-| Learning | His rules, and routines she notices and offers to take on |
-| Browser | Reads pages a plain request can't, and fills forms, always asking before anything is sent |
-| Radio | Live stations, on the robot or the phone |
-| Listening | She listens to a long talk or a meeting and keeps it as text, with the tasks in it |
-| Jobs | Longer work in the background, told to him when it's done, on his call too |
-| People | The people he talks about, and what he said about them |
-| Brief and hub | His day's brief, and one place for what came in, what she drafted and what waits for his yes |
-| Her face | The robot's face reacts to what happens in the conversation |
+Chat and calls, memory, lists and reminders, skills, tables, pages, scheduled tasks,
+rules and routines, the browser, the radio, listening mode, background jobs, people,
+the day brief and hub, the robot's face, devices and scenes. Each one, with how you use
+it and its safety rules, is in [FEATURES.md](FEATURES.md).
 
 ---
 
@@ -185,9 +171,34 @@ CI (`.github/workflows/tests.yml`) runs the suite plus `ruff`, `bandit`, and a
 guard that fails the build if a secret-looking file is ever committed; it also
 builds the ESP-IDF firmware and type-checks the iPhone app.
 
-## Conventions
+## The iPhone app
 
-Code style and error-handling rules live in [CONVENTIONS.md](CONVENTIONS.md).
-Board wiring is documented in
-[firmware/brain-core/WIRING.md](firmware/brain-core/WIRING.md); build steps for
-the iPhone app are in [ios/README_RUN.md](ios/README_RUN.md).
+Everything is in `ios/`: the Xcode project (`SandyApp.xcodeproj`), the app
+(`SandyApp/`), the widget, the share extension and the tests. There's no second copy.
+
+1. Open `ios/SandyApp.xcodeproj`. The targets use synchronized groups, so a new file
+   under `SandyApp/` is picked up with no project edits.
+2. Signing & Capabilities: your team. While signing with a free personal team, Push
+   Notifications and Sign in with Apple stay off (they come back with the paid account).
+3. Build and run from the Xcode GUI. `xcodebuild` on the command line hangs on the
+   iCloud-synced folder.
+
+The app talks to production by default (`Core/Networking/Backend.swift`). Sign-in is
+Apple, Google or email.
+
+**App tests** live in `ios/SandyAppTests/`, outside `ios/SandyApp/` on purpose: the app
+target compiles everything under its own folder, and it doesn't link XCTest. Press `⌘U`
+in Xcode, or run `scripts/run_ios_tests.sh` (add `-only-testing:SandyAppTests/<Suite>` for
+less). Every run is kept in `ios/test-results/<date-time>/` (`latest` points at the
+newest): the log, the result bundle, and `failures.txt` naming each failed test. Tests
+never touch the network: `StubNetwork.install { request in (status, body) }` answers
+every request, and `TestClient.make()` keeps its token in memory so a test never signs
+the app out.
+
+## The firmware
+
+`firmware/brain-core/`, ESP-IDF v6.0.1, the robot's only board. `idf.py build` is the
+sale build. Pins and parts are in [HARDWARE.md](firmware/brain-core/HARDWARE.md)
+(generated from the code by `scripts/gen_hardware_doc.py`) and the wiring in
+[WIRING.md](firmware/brain-core/WIRING.md). Releases are signed and pulled over the air
+(`scripts/publish_firmware.py`).
