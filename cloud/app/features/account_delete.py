@@ -76,6 +76,8 @@ _BY_USER: List[str] = [
     "sandy_browser_sites",
     # His fills, a day each (`features/browser_job.py`).
     "sandy_browser_jobs",
+    # Each site's form map, for his next fill there (`features/browser_forms.py`).
+    "sandy_browser_forms",
     # His skills notebook and every version of each skill (`features/skill_store.py`).
     "sandy_skills", "sandy_skill_versions",
     # What was deleted or changed in the blocks, kept seven days for undo.

@@ -9,10 +9,15 @@ touches the page. The table is checked by the code (`checked`): a value typed mu
 every required field left empty is asked of him together. A form this path does not read
 (`hard`: none, several, steps, controls of its own, a file) goes to the agent.
 
+A page read once is kept for the site (`features/browser_forms`) under its structure's mark
+(`PRINT_JS`, `fingerprint`): the next fill of that page skips the reading while the mark is the
+same, and reads it again when the page changed.
+
 No code for any one site: what is read is the form's own markup.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any, Dict, List
@@ -23,16 +28,37 @@ from app.brain import fill_values
 
 # Set by the browser on every field it does not show (as `web_page.RENDERED_HIDDEN` for words).
 HIDDEN = "data-sandy-hidden"
-# Each field the page does not show, marked; then the page as it is.
-FIELDS_JS = """(() => {
-  for (const el of document.querySelectorAll("input, select, textarea")) {
+# Each field the page does not show, marked.
+_MARK_JS = """for (const el of document.querySelectorAll("input, select, textarea")) {
     const shown = el.checkVisibility ? el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
       : el.offsetParent !== null;
     const r = el.getBoundingClientRect();
     if (!shown || r.width < 1 || r.height < 1) el.setAttribute("%(mark)s", "1"); else el.removeAttribute("%(mark)s");
-  }
+  }""" % {"mark": HIDDEN}
+# The fields marked, then the page as it is.
+FIELDS_JS = """(() => {
+  %s
   return document.documentElement.outerHTML;
-})()""" % {"mark": HIDDEN}
+})()""" % _MARK_JS
+# The fields marked, then the page's structure alone, in a few lines however big the page: each
+# form's fields, options, labels, buttons and controls of its own, and what of them is shown;
+# never a value. Cheap to read each time: a kept map (`features/browser_forms`) is used only while
+# this is the same (`fingerprint`).
+PRINT_JS = """(() => {
+  %(mark_js)s
+  const out = [];
+  document.querySelectorAll("form").forEach((f, i) => {
+    out.push("form " + i);
+    for (const el of f.querySelectorAll("input, select, textarea, button, a, label, legend, [contenteditable], [role]")) {
+      const tag = el.tagName.toLowerCase(), words = ["button", "a", "label", "legend"].includes(tag)
+        ? (el.innerText || el.value || "").trim().slice(0, 60) : "";
+      const options = tag === "select" ? [...el.options].map((o) => o.value + "=" + o.text.trim()).join("|") : "";
+      out.push([tag, el.type || "", el.name || "", el.id || "", el.getAttribute("for") || "", el.getAttribute("role") || "",
+        el.hasAttribute("%(mark)s") ? 1 : 0, el.required ? 1 : 0, words, options].join(":"));
+    }
+  });
+  return out.join("\\n");
+})()""" % {"mark_js": _MARK_JS, "mark": HIDDEN}
 
 _SKIPPED = {"hidden", "password", "submit", "button", "reset", "image"}
 _TEXTS = {"text", "email", "tel", "number", "url", "search", "date", "time", "datetime-local", "month",
@@ -154,6 +180,11 @@ def read(markup: str) -> Dict[str, Any]:
     elif not _sends(form):
         why = "no_send"
     return {"form": index, "fields": fields, "hard": why}
+
+
+def fingerprint(structure: str) -> str:
+    """The page's structure (`PRINT_JS`) as a short mark; empty for a page with no form."""
+    return hashlib.sha256(structure.encode("utf-8")).hexdigest() if structure else ""
 
 
 def every_form(markup: str) -> List[Dict[str, Any]]:

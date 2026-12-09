@@ -1397,8 +1397,7 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
     from app.integrations.browser_cdp import within
     site = row["site"]
     began = time.monotonic()
-    markup = str(await browser_cdp.evaluate(client, tab, form_map.FIELDS_JS) or "")
-    form = form_map.read(markup)
+    form, label, mark = await _form_of(row, client, tab)
     if form["form"] is None or form["hard"]:
         _note("browser_fast_skip", {"site": site, "why": form["hard"]})
         return None
@@ -1424,7 +1423,12 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
         for op in plan["ops"]:
             await _put(client, tab, gate, the_form, op, labels[op["key"]])
             _save(row["_id"], progress={"steps": 0, "field": labels[op["key"]]})
-        # What a choice showed is read and filled too, before anything is asked.
+        # What a choice showed is read and filled too, before anything is asked: the page read
+        # again only when its structure changed.
+        now = form_map.fingerprint(str(await browser_cdp.evaluate(client, tab, form_map.PRINT_JS) or ""))
+        if now and now == mark:
+            break
+        mark = now
         again = form_map.read(str(await browser_cdp.evaluate(client, tab, form_map.FIELDS_JS) or ""))
         if again["form"] != form["form"] or again["hard"]:
             _note("browser_fast_skip", {"site": site, "why": again["hard"] or "changed"})
@@ -1443,7 +1447,7 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
     if node is None:
         _note("browser_fast_skip", {"site": site, "why": "no_send"})
         return None
-    label = form_map.button_label(markup, form["form"]) or "submit"
+    label = label or "submit"
     # The browser tells only the gate's own session of this tab of a request: his yes clicks and
     # arms there, or the send it makes is held as another and nothing goes.
     info = await within(client.send.Target.getTargetInfo(params={}, session_id=tab))
@@ -1453,6 +1457,28 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
     _note("browser_fast", {"site": site, "fields": len(fields), "ms": int((time.monotonic() - began) * 1000)})
     _note("browser_asked", {"site": site, "element": label})
     return {"status": DONE}
+
+
+async def _form_of(row: Dict[str, Any], client, tab: str):
+    """The page's form as the fast path takes it (`form_map.read`'s), its send button's words,
+    and the page's structure mark: from the site's kept map while the page has the structure it
+    was read with (`features/browser_forms`), else read now and kept."""
+    from app.brain import form_map
+    from app.features import browser_forms
+    from app.integrations import browser_cdp
+    mark = form_map.fingerprint(str(await browser_cdp.evaluate(client, tab, form_map.PRINT_JS) or ""))
+    path = urlsplit(row.get("url") or "").path or "/"
+    kept = browser_forms.get(row["site"], path) if mark else None
+    if kept and kept.get("print") == mark:
+        _note("browser_form_kept", {"site": row["site"], "fields": len(kept.get("fields") or [])})
+        return ({"form": kept.get("form"), "fields": kept.get("fields") or [], "hard": kept.get("hard") or ""},
+                str(kept.get("button") or ""), mark)
+    markup = str(await browser_cdp.evaluate(client, tab, form_map.FIELDS_JS) or "")
+    form = form_map.read(markup)
+    label = form_map.button_label(markup, form["form"]) if form["form"] is not None else ""
+    if mark:
+        browser_forms.keep(row["site"], path, mark, form, label)
+    return form, label, mark
 
 
 def _mapped(fields: List[Dict[str, Any]], goal: str, words: List[str], user_id: str) -> Optional[List[Dict[str, str]]]:
