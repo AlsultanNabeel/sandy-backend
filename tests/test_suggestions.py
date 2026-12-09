@@ -283,3 +283,40 @@ def test_the_model_calling_suggestion_accept_on_its_own_runs_nothing(db):
                       complete=ScriptedModel(tools_reply(call("suggestion_accept", id=row["id"])),
                                              text_reply("تمام")))
     assert _row(row["id"])["status"] != S.ACCEPTED
+
+
+# ── with his day's brief on (phase nine): the suggestion is the brief's last line ───────────
+
+@pytest.fixture
+def briefed(db, monkeypatch):
+    monkeypatch.setenv("SANDY_FLAGS", '{"routines": ["userA", "userB"], "tasks": ["userA", "userB"], '
+                                      '"brief": ["userA", "userB"]}')
+    return db
+
+
+def test_with_the_brief_it_is_offered_on_the_greeting_on_the_summary_channel(briefed):
+    row = _make()
+    state = _turn("صباح الخير")
+    assert state["pending_state"] and _row(row["id"])["offers"][-1]["channel"] == "summary"
+
+
+def test_with_the_brief_the_first_message_after_a_pause_offers_none(briefed):
+    _make()
+    assert _turn("ضيفي حليب")["pending_state"] is None
+
+
+def test_the_call_points_to_the_hub_and_takes_nothing(briefed):
+    from app.features import day_brief
+    row = _make()
+    with active_user_profile_context(A):
+        block = day_brief.call_block("userA")
+        assert lang.PHRASES["brief_pointer"]["ar"] in block
+        assert S.offered_today() == 0 and _row(row["id"])["status"] != S.OFFERED
+
+
+def test_the_calls_pointer_respects_his_quiet(briefed, monkeypatch):
+    from app.features import day_brief
+    _make()
+    monkeypatch.setattr(S, "may_offer", lambda uid, now=None: False)
+    with active_user_profile_context(A):
+        assert lang.PHRASES["brief_pointer"]["ar"] not in day_brief.call_block("userA")

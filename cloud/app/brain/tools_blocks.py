@@ -111,20 +111,31 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     out = {"ok": True, "id": eid, "reply": lang.say("logged", text=text)}
     categorize_later(eid, kind, text, args.get("data"))
     if kind == "expense":
-        note = budget_note(ctx.user_id)
+        spending = _spending(ctx.user_id)
+        note = budget_note(ctx.user_id, spending)
         if note:
             out["budget"] = note
+        if spending and spending[0] >= spending[1]:
+            # Past his month's limit: her face is worried, with no sound (`face_events`).
+            from app.features import face_events
+            face_events.on(ctx.user_id, "urgent")
     return out
 
 
-def budget_note(user_id: str) -> str:
-    """A line for the model once this month's spending passes 80% of the limit, else ""."""
+def _spending(user_id: str) -> Optional[Tuple[float, float]]:
+    """(this month's spending, his limit), or None with no limit."""
     from app.features import users_store
 
     budget = users_store.get_budget(user_id)
-    if not budget:
+    return (entries.stats(days=1)["spent"], budget) if budget else None
+
+
+def budget_note(user_id: str, spending: Optional[Tuple[float, float]] = None) -> str:
+    """A line for the model once this month's spending passes 80% of the limit, else ""."""
+    spending = spending or _spending(user_id)
+    if not spending:
         return ""
-    spent = entries.stats(days=1)["spent"]
+    spent, budget = spending
     if spent < budget * 0.8:
         return ""
     state = "تعدّى ميزانية الشهر" if spent >= budget else "قرّب يخلّص ميزانية الشهر"

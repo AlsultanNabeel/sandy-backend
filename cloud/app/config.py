@@ -87,6 +87,10 @@ SANDY_BROWSER_DAILY = int(os.getenv("SANDY_BROWSER_DAILY", "100") or 100)
 SANDY_BROWSER_FILL_USD = float(os.getenv("SANDY_BROWSER_FILL_USD", "0.30") or 0.30)
 SANDY_BROWSER_FILLS_EACH = int(os.getenv("SANDY_BROWSER_FILLS_EACH", "1") or 1)
 SANDY_BROWSER_FILLS = int(os.getenv("SANDY_BROWSER_FILLS", "3") or 3)
+# Background work (`features/jobs`): how many run at once in one process, and how many one
+# account may begin in a day.
+SANDY_JOBS = int(os.getenv("SANDY_JOBS", "2") or 2)
+SANDY_JOBS_DAILY = int(os.getenv("SANDY_JOBS_DAILY", "10") or 10)
 
 # Database
 MONGODB_URI = os.getenv("MONGODB_URI", "").strip()

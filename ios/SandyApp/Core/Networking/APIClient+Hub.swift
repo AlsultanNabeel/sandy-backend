@@ -1,0 +1,87 @@
+import Foundation
+
+// The hub (`api/hub_api.py`, behind the `hub` switch): what came in (task results, background
+// work), what is drafted (a skill, a fill), and what waits for his answer (a held question, a
+// routine). A question is answered here; the others through their own routes.
+
+/// The server's ISO time (microseconds and all) as a date.
+private func hubDate(_ iso: String?) -> Date? {
+    guard let iso, !iso.isEmpty else { return nil }
+    let plain = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+    return ISO8601DateFormatter().date(from: plain)
+}
+
+struct HubItem: Decodable, Identifiable, Hashable {
+    /// result, job, skill, fill, question, suggestion.
+    let kind: String
+    let id: String
+    let title: String
+    let line: String
+    let at: String
+    /// What can be done with it: yes/no, open, seen, activate/delete, accept/refuse.
+    let actions: [String]
+    /// A question's conversation and the nonce that answers it once.
+    let thread: String?
+    let nonce: String?
+    let expiresAt: String?
+    /// Its yes takes something away or sends it out: the app asks once more first.
+    let destructive: Bool
+    /// A task result's task.
+    let task: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind, id, title, line, at, actions, thread, nonce, destructive, task
+        case expiresAt = "expires_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        line = try c.decodeIfPresent(String.self, forKey: .line) ?? ""
+        at = try c.decodeIfPresent(String.self, forKey: .at) ?? ""
+        actions = try c.decodeIfPresent([String].self, forKey: .actions) ?? []
+        thread = try c.decodeIfPresent(String.self, forKey: .thread)
+        nonce = try c.decodeIfPresent(String.self, forKey: .nonce)
+        expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt)
+        destructive = try c.decodeIfPresent(Bool.self, forKey: .destructive) ?? false
+        task = try c.decodeIfPresent(String.self, forKey: .task)
+    }
+
+    var date: Date? { hubDate(at) }
+    var expires: Date? { hubDate(expiresAt) }
+}
+
+struct HubPage: Decodable, Equatable {
+    var results: [HubItem]
+    var drafts: [HubItem]
+    var waiting: [HubItem]
+    var count: Int
+
+    static let empty = HubPage(results: [], drafts: [], waiting: [], count: 0)
+}
+
+/// What Sandy said to his answer, and whether she waits on another.
+struct HubAnswer: Decodable {
+    let reply: String
+    let pending: Bool
+}
+
+private struct HubAnswerBody: Encodable {
+    let thread: String
+    let nonce: String
+    let said: String
+}
+
+extension APIClient {
+    func hub() async throws -> HubPage {
+        try await fetch("/api/hub")
+    }
+
+    /// `said` is "yes" or "no". A question no longer there comes back as `question_gone` (409).
+    func answerHub(thread: String, nonce: String, said: String) async throws -> HubAnswer {
+        try await fetch("/api/hub/answer", method: "POST",
+                        body: HubAnswerBody(thread: thread, nonce: nonce, said: said))
+    }
+}

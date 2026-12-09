@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
 from app.utils.time import USER_TZ
@@ -57,6 +57,33 @@ def load(thread_id: str, chat_id: str, mongo_db) -> Optional[Dict[str, Any]]:
     except Exception as exc:  # noqa: BLE001 — external call edge (Mongo)
         logger.warning("[pending] load failed: %s", exc)
         return None
+
+
+def waiting(chat_id: str, mongo_db, limit: int = 20) -> List[Tuple[str, Dict[str, Any]]]:
+    """Every live held question of this account, in all its conversations: (thread, pending),
+    the newest first (the hub)."""
+    if mongo_db is None or not chat_id:
+        return []
+    prefix = _key(chat_id, "")
+    rows = mongo_db[_COLL].find({"chat_id": chat_id}).sort("updated_at", -1).limit(limit * 2)
+    return [(str(r["_id"])[len(prefix):], r["pending"]) for r in rows
+            if str(r["_id"]).startswith(prefix) and live(r.get("pending"))][:limit]
+
+
+def claim(thread_id: str, chat_id: str, mongo_db, nonce: str) -> Optional[Dict[str, Any]]:
+    """The held question of this thread, taken to be answered once: only while it is live and
+    its nonce is ``nonce``. None when it is gone, answered already, or another one."""
+    if mongo_db is None or not thread_id or not chat_id or not nonce:
+        return None
+    key = _key(chat_id, thread_id)
+    doc = mongo_db[_COLL].find_one({"_id": key, "chat_id": chat_id})
+    held = (doc or {}).get("pending")
+    if not live(held) or held.get("nonce") != nonce:
+        return None
+    taken = mongo_db[_COLL].update_one(
+        {"_id": key, "chat_id": chat_id, "pending.nonce": nonce, "pending.consumed_at": ""},
+        {"$set": {"pending.consumed_at": datetime.now(timezone.utc).isoformat()}})
+    return held if taken.modified_count else None
 
 
 def save(thread_id: str, chat_id: str, mongo_db, pending: Optional[Dict[str, Any]]) -> None:

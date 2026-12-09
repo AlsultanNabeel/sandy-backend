@@ -1556,6 +1556,19 @@ def open_jobs() -> List[Dict[str, Any]]:
             for r in rows]
 
 
+def waiting(limit: int = 20) -> List[Dict[str, Any]]:
+    """His fills that wait on him: one filled and held for his yes, a page in his hands (the hub)."""
+    coll = _coll()
+    if coll is None:
+        return []
+    try:
+        rows = coll.find({"status": {"$in": [HELD, HANDED]}, "closed_at": None}).sort("updated_at", -1).limit(limit)
+        return [{**r, "id": r["_id"]} for r in rows]
+    except PyMongoError:
+        logger.warning("[browser] could not read the fills that wait", exc_info=True)
+        return []
+
+
 def view(job_id: str) -> Optional[Dict[str, Any]]:
     """A fill as the live view shows it: whether it is open, the conversation it was asked from,
     and the question it waits on, word for word as the chat asked it (``ask``: its question to

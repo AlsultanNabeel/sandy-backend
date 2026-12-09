@@ -20,6 +20,15 @@
         -o sandy_font_ar_${sz}.c
     done
 
+## خط الأرقام الكبير
+
+`sandy_font_digits_64.c` هو رقم بطاقة الوش الكبير (`screen_show_card`): أرقام وفاصلة
+ونقطة وناقص و% و₪ بس، عشان يضل صغير.
+
+    npx lv_font_conv --font DejaVuSans.ttf --range "0x20,0x25,0x2C-0x2E,0x30-0x39,0x20AA" \
+      --size 64 --bpp 4 --format lvgl --no-compress --lv-include lvgl.h \
+      -o sandy_font_digits_64.c
+
 ## عن المدى
 
 `0x600-0x6FF` هو الحروف العربية، و`0xFE70-0xFEFF` أشكال العرض-ب — اللي بتستعملها

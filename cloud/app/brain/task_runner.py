@@ -41,7 +41,7 @@ from app.blocks import events, tasks
 from app.brain import background, lang, task_diff, tools
 from app.brain.ctx import TurnCtx
 from app.brain.model import _from_message
-from app.features import trace_store
+from app.features import face_events, trace_store
 
 logger = logging.getLogger(__name__)
 
@@ -496,6 +496,9 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
                 notes.append(lang.say("sources_line", sites=site))
             if found.get("warning"):
                 notes.append(lang.say("page_warning", site=site))
-        return notify.deliver(_id(doc), str(doc.get("text") or ""), "\n\n".join([message, *notes]),
-                              lang.current(), state=task_diff.describe(found), items=listed, notes=notes,
-                              site=site)
+        delivered = notify.deliver(_id(doc), str(doc.get("text") or ""), "\n\n".join([message, *notes]),
+                                   lang.current(), state=task_diff.describe(found), items=listed,
+                                   notes=notes, site=site)
+        # His face, with no sound: worried for an urgent task, curious for the rest (`face_events`).
+        face_events.on(uid, "urgent" if spec.get("urgent") else "result")
+        return delivered

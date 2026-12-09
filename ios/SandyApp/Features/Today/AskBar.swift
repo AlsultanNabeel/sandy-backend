@@ -20,6 +20,8 @@ struct AskBar: View {
     @State private var reply = ""
     @State private var thinking = false
     @State private var activity = ""
+    /// Each of her live lines stays long enough to be read.
+    @State private var pacer = StepPacer()
     /// The mic was held while it is off for the app: say so, with the way to Settings.
     @State private var micBlocked = false
     @FocusState private var focused: Bool
@@ -161,8 +163,8 @@ struct AskBar: View {
         Haptics.play(.send)
         Task {
             do {
-                let out = try await state.api.sendMessageStreaming(message, onStep: { step in
-                    activity = ChatStep.label(step)
+                let out = try await state.api.sendMessageStreaming(message, onStep: { step, line in
+                    pacer.say(ChatStep.text(step, line: line)) { activity = $0 }
                 }) { partial in
                     reply = partial
                 }
@@ -175,6 +177,7 @@ struct AskBar: View {
                 text = Self.textAfterFailure(sent: message, typed: text)
             }
             thinking = false
+            pacer.stop()
             activity = ""
             await onDone()
         }

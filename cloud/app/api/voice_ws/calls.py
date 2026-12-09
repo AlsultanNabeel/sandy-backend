@@ -88,6 +88,18 @@ def still_ours(account: str, token: str, device: str) -> bool:
         return True
 
 
+def live(account: str) -> bool:
+    """Whether the account has a call open now (its lease still renewed); False when it cannot
+    be read, so what would be said on it goes to his phone instead."""
+    try:
+        coll = _coll()
+        return coll is not None and bool(account) and coll.find_one(
+            {"_id": account, "until": {"$gte": datetime.now(timezone.utc)}}, {"_id": 1}) is not None
+    except PyMongoError as exc:
+        logger.warning("[voice_ws] could not read whether a call is open: %s", exc)
+        return False
+
+
 def release(account: str, token: str) -> None:
     """The call is over: its claim goes (never a newer call's)."""
     try:

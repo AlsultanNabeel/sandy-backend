@@ -1,0 +1,106 @@
+import SwiftUI
+
+/// Who sees the hub and its bell on Today: an account the server turned `hub` on for.
+enum HubAccess {
+    static let flag = "hub"
+
+    static func shows(on: Set<String>) -> Bool { on.contains(flag) }
+}
+
+/// The hub (`APIClient+Hub`): read, its count for the bell, and each item acted on: a held
+/// question answered here (once, by its nonce), the rest through their own routes.
+@MainActor
+final class HubStore: LoadableStore {
+    @Published var page = HubPage.empty
+
+    var count: Int { page.count }
+    var isEmpty: Bool { page.results.isEmpty && page.drafts.isEmpty && page.waiting.isEmpty }
+
+    func load(api: APIClient) async {
+        let gen = beginLoad()
+        defer { endLoad(gen) }
+        clearNotice()
+        do {
+            let read = try await api.hub()
+            guard isCurrentLoad(gen) else { return }
+            page = read
+        } catch {
+            if !error.isCancellation, isCurrentLoad(gen) { notify("hub.loadFailed") }
+        }
+    }
+
+    /// The hub again, quietly (`HubFollow`): no spinner, no notice; a failed try waits for the next.
+    func refresh(api: APIClient) async {
+        guard !loading, let read = try? await api.hub() else { return }
+        page = read
+    }
+
+    /// The action asks once more first: a yes that takes something away or sends it out, and a
+    /// draft's delete, as any delete in the app.
+    static func asksFirst(_ item: HubItem, action: String) -> Bool {
+        (action == "yes" && item.destructive) || action == "delete"
+    }
+
+    /// «باقي ٧ دقايق» for a held question, from its `expires_at`; nil when it has none or is over.
+    static func timeLeft(_ item: HubItem, now: Date = Date(), lang: LanguageManager) -> String? {
+        guard let end = item.expires, end > now else { return nil }
+        let minutes = Int((end.timeIntervalSince(now) / 60).rounded(.up))
+        return String(format: lang.s("hub.timeLeft"), minutes.formatted(.number.locale(AppLocale.current)))
+    }
+
+    /// Does `action` (not «open», which the screen does) and takes the item off; Sandy's reply to
+    /// an answer comes back to be shown. A question gone meanwhile says so and goes too.
+    @discardableResult
+    func act(_ item: HubItem, action: String, api: APIClient) async -> String? {
+        clearNotice()
+        do {
+            let reply = try await perform(item, action: action, api: api)
+            drop(item)
+            NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil)
+            return reply
+        } catch let error as APIError {
+            if error.code == "question_gone" { drop(item) }
+            notice = error.message
+        } catch {
+            notify("hub.actFailed")
+        }
+        return nil
+    }
+
+    private func perform(_ item: HubItem, action: String, api: APIClient) async throws -> String? {
+        switch (item.kind, action) {
+        case ("question", "yes"), ("question", "no"):
+            guard let thread = item.thread, let nonce = item.nonce else { return nil }
+            return try await api.answerHub(thread: thread, nonce: nonce, said: action).reply
+        case ("job", "seen"):
+            try await api.markBackgroundJobSeen(id: item.id)
+        case ("result", "seen"):
+            if let task = item.task { try await api.markScheduledTaskSeen(id: task) }
+        case ("skill", "activate"):
+            try await api.activateSkill(id: item.id)
+        case ("skill", "delete"):
+            try await api.removeSkill(id: item.id)
+        case ("suggestion", "accept"):
+            _ = try await api.acceptSuggestion(id: item.id)
+        case ("suggestion", "refuse"):
+            _ = try await api.refuseSuggestion(id: item.id, never: false)
+        default:
+            break
+        }
+        return nil
+    }
+
+    private func drop(_ item: HubItem) {
+        let before = page.results.count + page.drafts.count + page.waiting.count
+        page.results.removeAll { $0.id == item.id && $0.kind == item.kind }
+        page.drafts.removeAll { $0.id == item.id && $0.kind == item.kind }
+        page.waiting.removeAll { $0.id == item.id && $0.kind == item.kind }
+        let gone = before - (page.results.count + page.drafts.count + page.waiting.count)
+        page.count = Swift.max(0, page.count - gone)
+    }
+}
+
+extension Notification.Name {
+    /// Something in the hub changed away from its screen (the server's `{"sync": "hub"}`).
+    static let sandyHubChanged = Notification.Name("sandyHubChanged")
+}

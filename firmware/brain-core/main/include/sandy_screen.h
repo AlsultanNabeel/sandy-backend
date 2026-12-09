@@ -20,6 +20,12 @@ typedef enum {
 
 void screen_show_text(const char *text);
 
+// A card from the server (`face_cards.py`), the JSON after "card:": {"kind":"number"|"table"|
+// "list","title"?,"value"?,"unit"?,"rows"?}. A big number, a two-column table (four rows) or a
+// list (five lines), right to left when it holds Arabic. Comes down by itself after 15 s, when
+// the call it came on ends, or when anything else is shown. False if it is not one it draws.
+bool screen_show_card(const char *json);
+
 // Setup QR with a caption; caption only on builds without the QR widget.
 void screen_show_qr(const char *payload, const char *caption);
 

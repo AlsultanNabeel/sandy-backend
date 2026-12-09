@@ -105,9 +105,48 @@ static bool json_int(const char *json, const char *key, int lo, int hi, int *out
     return parse_int(num, lo, hi, out);
 }
 
+// "<name>:<ms>" from the server (face_events.py): a face for a while with no sound, then
+// back to idle. Never over a call (her face is her words there); safe mode never gets here.
+#define MOOD_HOLD_MAX_MS (2 * 60 * 1000)
+static esp_timer_handle_t s_mood_timer;
+
+static void _mood_hold_over(void *arg) {
+    (void)arg;
+    if (!voice_session_is_active()) face_set_mood(MOOD_IDLE);
+}
+
+static void _handle_mood_hold(const char *name, const char *ms_text) {
+    sandy_mood_t mood;
+    int ms;
+    if (!face_mood_by_name(name, &mood) || !parse_int(ms_text, 1, MOOD_HOLD_MAX_MS, &ms)) {
+        ESP_LOGW(TAG, "mood hold refused: %.24s", name);
+        return;
+    }
+    if (voice_session_is_active()) return;
+    if (!s_mood_timer) {
+        const esp_timer_create_args_t a = { .callback = _mood_hold_over, .name = "mood_hold" };
+        if (esp_timer_create(&a, &s_mood_timer) != ESP_OK) return;
+    }
+    esp_timer_stop(s_mood_timer);
+    face_set_mood_from_app(mood);
+    esp_timer_start_once(s_mood_timer, (uint64_t)ms * 1000);
+}
+
 static void _handle_mood(const char *val) {
+    const char *colon = strchr(val, ':');
+    if (colon) {
+        char name[24];
+        size_t n = (size_t)(colon - val);
+        if (n == 0 || n >= sizeof(name)) { ESP_LOGW(TAG, "unknown mood: %.24s", val); return; }
+        memcpy(name, val, n);
+        name[n] = '\0';
+        _handle_mood_hold(name, colon + 1);
+        return;
+    }
     sandy_mood_t mood;
     if (face_mood_by_name(val, &mood)) {
+        // The app's face stays: a hold running out never takes it back to idle.
+        if (s_mood_timer) esp_timer_stop(s_mood_timer);
         face_set_mood_from_app(mood);   // also sets g_current_mood
         return;
     }
@@ -277,10 +316,11 @@ static void _handle_led(const char *val) {
 }
 
 // ── The display ──
-// "text:..." shows a line, "dismiss" clears it, "img:<seq>:<total>:<base64>" is an image chunk.
+// "text:..." shows a line, "card:<json>" a card (screen_show_card), "dismiss" clears it.
 static void _handle_screen(const char *val) {
 #if ENABLE_FACE
     if (!strncmp(val, "text:", 5))     { screen_show_text(val + 5); return; }
+    if (!strncmp(val, "card:", 5))     { screen_show_card(val + 5); return; }
     if (!strcmp(val, "dismiss"))       { screen_dismiss();          return; }
     if (!strcmp(val, "clear"))         { screen_dismiss();          return; }
     ESP_LOGW(TAG, "unknown screen command: %.24s", val);
@@ -521,6 +561,13 @@ static void _handle_factory_reset(const char *val) {
     ESP_LOGW(TAG, "signed factory reset — erasing");
     wifi_sandy_factory_reset();   // بتمسح وبتعيد التشغيل، ما بترجع
 }
+
+// What the face draws for the server: a card (face_cards.py) and a held mood (face_events.py).
+#if ENABLE_FACE
+#define FACE_CAPS ",\"screen_card\",\"mood_hold\""
+#else
+#define FACE_CAPS ""
+#endif
 
 static void _dispatch(const char *out, const char *val, bool retained) {
     if (retained && _is_one_shot(out)) {
@@ -867,7 +914,7 @@ void mqtt_publish_status(void) {
         // قوّة الإشارة: لتشخيص «النت بطيء».
         "\"rssi\":%d,"
         // Exact backend key names (mqtt_ingest ignores anything else).
-        "\"capabilities\":[\"servo\",\"pwm\",\"buzzer\",\"audio\"],"
+        "\"capabilities\":[\"servo\",\"pwm\",\"buzzer\",\"audio\"" FACE_CAPS "],"
         "\"ip\":\"%s\",\"ssid\":\"%s\",\"board\":\"" SANDY_BOARD_ID "\","
         "\"firmware_version\":\"%s\",%s,\"outputs\":%s}",
         esp_timer_get_time() / 1000000LL,
