@@ -1,6 +1,6 @@
 """LISTS block (sandy_items): anything you tick off.
 
-{user_id, list, text, done, due, priority, data, created_at, done_at, migrated_from}
+{user_id, list, text, done, due, priority, data, created_at, done_at}
 """
 
 from __future__ import annotations
@@ -19,8 +19,7 @@ def init_items_store(mongo_db) -> None:
     if mongo_db is None:
         return
     for keys in ([("user_id", 1), ("list", 1), ("done", 1), ("created_at", 1)],
-                 [("user_id", 1), ("due", 1)],
-                 [("user_id", 1), ("migrated_from.collection", 1), ("migrated_from.id", 1)]):
+                 [("user_id", 1), ("due", 1)]):
         try:
             mongo_db[_base.ITEMS].create_index(keys, background=True)
         except Exception as exc:  # noqa: BLE001 — one failed index must not skip the rest
@@ -30,7 +29,6 @@ def init_items_store(mongo_db) -> None:
 def add(list_name: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         done: bool = False, due: Optional[datetime] = None, priority: str = "",
         created_at: Optional[datetime] = None, done_at: Optional[datetime] = None,
-        migrated_from: Optional[Mapping[str, Any]] = None,
         doc_id: Optional[str] = None, mongo_db=None) -> str:
     """New item id, or "" with no tenant. Bad list/data raises KindError."""
     clean = validate(LIST, list_name, data)
@@ -48,7 +46,6 @@ def add(list_name: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         "data": clean,
         "created_at": created_at or _base.now(),
         "done_at": (done_at or _base.now()) if done else None,
-        "migrated_from": _base.migrated_ref(migrated_from),
     }
     _base.write("created", _base.ITEMS, doc["_id"], coll,
                 lambda s: coll.insert_one(doc, session=s), created=doc, text=doc["text"])

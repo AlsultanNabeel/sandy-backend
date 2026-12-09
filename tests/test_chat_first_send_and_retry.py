@@ -143,10 +143,6 @@ def test_first_message_creates_the_conversation_with_a_title(env):
     c.post("/api/agent", json={"message": "ثاني", "conversation_id": cid2}, headers=h)
     assert db.conversations.count_documents({"user_id": "u1"}) == 2
 
-    # The explicit POST still works.
-    r = c.post("/api/conversations", json={}, headers=h)
-    assert r.status_code == 200 and r.get_json()["id"]
-
 
 def test_malformed_conversation_id_is_refused(env):
     c, _, calls = env

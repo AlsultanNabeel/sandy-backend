@@ -18,19 +18,15 @@ A subsystem set to 0 is not present in the binary. It is not broken and not hidd
 | `ENABLE_FACE` | on | ST7789 display |
 | `ENABLE_SERVO` | on |  |
 | `ENABLE_BUZZER` | on | بيزو سلبي بمخرجين: GPIO 17 + GND |
-| `ENABLE_SENSOR` | off |  |
 | `ENABLE_MOTORS` | off |  |
 | `ENABLE_TOUCH` | off |  |
 | `ENABLE_MIC` | off | MAX9814 clap mic |
-| `ENABLE_EARS` | off | stereo sound direction (off for now) |
 | `ENABLE_OTA` | on | needs WIFI — signed releases from the server |
 | `ENABLE_MQTT` | on | needs WIFI — cloud body control |
 | `ENABLE_VOICE` | on | needs WIFI |
 | `ENABLE_WAKEWORD` | on | local WakeNet gate for voice (needs VOICE) |
-| `ENABLE_COMMANDS` | off | local MultiNet "Sandy ..." command words (needs WAKEWORD) |
 | `ENABLE_SPK_TEST` | off | triple-beep amp + speaker check |
-| `ENABLE_REMOTE` | off |  |
-| `ENABLE_REMOTE` | on | OTA upload + serial log over WiFi (needs WIFI) |
+| `ENABLE_REMOTE` | off (sale) / on (dev) | OTA upload + serial log over WiFi (needs WIFI) |
 | `ENABLE_PROVISION` | on | needs WIFI — SoftAP setup page when no network answers |
 | `ENABLE_IR` | on | needs MQTT — IR learn + replay over RMT |
 | `ENABLE_LED` | on | on-board WS2812 status LED |
@@ -64,8 +60,6 @@ Wiring, and what happens if two things claim one pin, is in `firmware/brain-core
 | Signal | GPIO |
 |---|---|
 | `PIN_SERVO` | 16 |
-| `PIN_SENSOR_TRIG` | 15 |
-| `PIN_SENSOR_ECHO` | 13 |
 | `PIN_BUZZER` | 17 |
 | `PIN_MOTOR_IN1` | 18 |
 | `PIN_MOTOR_IN2` | 8 |

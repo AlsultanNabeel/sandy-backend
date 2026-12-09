@@ -51,7 +51,7 @@ firmware/             every board's program, one folder each:
   brain-core/         ESP32-S3 robot brain (ESP-IDF, C) — voice, face, servo, IR, MQTT
 ios/SandyApp/         SwiftUI iPhone client
 tests/                backend tests (pytest + mongomock)
-scripts/              migration into the blocks, voice-WS probe, board provisioning,
+scripts/              voice-WS probe, board provisioning, vector-index setup, evals,
                       firmware keygen/publish, hardware-doc generator, C checks
 docs/                 NOT IN GIT — see §11
 ```
@@ -1167,12 +1167,12 @@ Now:
   `device_control` tool, `/api/devices/<name>/control`, IR learn, and scene actuation.
   A node's service channels (`wifi`, `screen_img`, `factory_reset`, `pair_code`, named one
   by one) go through `publish_service`, whose caller checks the node is the tenant's.
-- **Scenes written in the old words** («light», «music», «fan», «curtain», «color», «buzzer»,
-  saved before devices were rows) are read at apply time (`scene_store._resolve`, `_LEGACY`):
-  «buzzer» is the tenant's one device on that output; the rest name nothing a board has (the
-  light and the music were the room node's), so they are passed over and the result names them
-  (`skipped`), and the rest of the scene still runs. Two devices on one output is passed over
-  rather than guessed. `list_scenes` shows the words as the devices they mean, so the app's
+- **Scenes written in the old word «buzzer»** (saved before devices were rows) are read at
+  apply time (`scene_store._resolve`, `_LEGACY`) as the tenant's one device on that output; two
+  devices on it is passed over (`skipped`) rather than guessed. The room node's old words
+  («light», «music», «fan»...) are plain names now: no device has them, so the result lists them
+  in `missed` and the rest of the scene still runs. `list_scenes` shows «buzzer» as the device it
+  means, so the app's
   editor offers and saves real devices only. Nothing seeds scenes any more: the built-ins every
   account was given were all the room node's light and music; the rows already seeded are the
   user's, deleted like any other.
@@ -1266,7 +1266,7 @@ Who calls what:
 
 - **The iPhone app** — auth (`/api/auth/apple|google|email/login|email/register`),
   account (get / reset / delete), chat (`/api/agent`, `/api/agent/stream`),
-  conversations (list, create, get, rename, delete, messages, search), the blocks
+  conversations (list, get, rename, delete, messages, search; a thread is made by its first message), the blocks
   (below), `/api/summary`, `/api/kinds`, daily nudge (+ answer), devices and nodes
   (control, IR learn, pairing, Wi-Fi), `/api/life/focus` (+ start /
   stop / history), `/api/life/scenes` (+ actions / apply / delete), photos
@@ -1506,9 +1506,9 @@ Every user feature is a row in one of three collections, reached through
 
 | Module | Collection | Holds |
 |---|---|---|
-| `blocks/entries.py` | `sandy_entries` | LOG — what happened or what Sandy learned: `{kind, text, data, at, source, embedding, migrated_from}` |
-| `blocks/items.py` | `sandy_items` | LISTS — anything ticked off: `{list, text, done, due, priority, data, created_at, done_at, migrated_from}` |
-| `blocks/schedules.py` | `sandy_schedules` | SCHEDULES — anything that fires: `{kind, text, fire_at, recurrence (RRULE), series_start, payload, status, migrated_from}` |
+| `blocks/entries.py` | `sandy_entries` | LOG — what happened or what Sandy learned: `{kind, text, data, at, source, embedding}` |
+| `blocks/items.py` | `sandy_items` | LISTS — anything ticked off: `{list, text, done, due, priority, data, created_at, done_at}` |
+| `blocks/schedules.py` | `sandy_schedules` | SCHEDULES — anything that fires: `{kind, text, fire_at, recurrence (RRULE), series_start, payload, status}` |
 | `blocks/tasks.py` | `sandy_schedules` (kind `task`), `sandy_task_state` | a task: work she does on her own at its time (its state's copies of his words, the reads, the difference and what it told, kept sealed, `_SEALED`, opened by `state`), every N minutes (`FREQ=MINUTELY;INTERVAL=N`), `status: paused` never due; its payload the user's own words, a `probe` (one read tool), `notify_when`, its tools (`ALLOWED` is `READ_TOOLS`: a task only reads and tells, never a reminder, a write or a device; «remind me two days before» is its own message through its channels, since the review of phase one), language, urgency, `changes` (what change it tells, since 4 Nov 2026: `new` for news and feeds, only rows never
 seen, never one that dropped off or came back, `task_diff.only_new` against `seen_keys` in its state, hashed keys,
 `SEEN_MAX` 500 and `SEEN_DAYS` 30 at most, `task_diff.remember`; `all`, the default, for lists, prices and states;
@@ -1523,7 +1523,7 @@ url}` from `task_diff.page_items`, sealed on the row) are told by the code, neve
 (`task_diff.page_body`; the model's review only says whether they are worth telling; since 8 Dec 2026 never one run-on line: a short opening line naming the site, how often it is checked and whether only the new is told, `watch_head_new` / `watch_head_all`, then one «• title» a line, under a short line for its kind of change only when there are several, `page_op_*`, each title cut at a word past `TITLE_MAX` 70, `task_diff.short`, then «and N more» and the source line; the email keeps that opening line, its body's first, and that layout, `_head`, `_groups`; the chat is given each result with its lines kept and told to keep them, `context.results_block`, `RESULT_LINES` 20; a task that starts says so in lines too, `task_started`: what it watches, how often and new only or any change (`task_tells_*`), how things are now with its names one a line, `task_diff.describe(…, lines=True)`, then how he will be told; a fill's progress line names its field short), and the email builds each one
 as `<a href dir="auto"><bdi>title</bdi></a>` from them, every word escaped, only a web address a link, at most
 `MAX_ITEMS` (15) then «و… كمان» linking the task; a model's Markdown never reaches the email (`_unmarked`), since 4 Nov 2026 with a simple HTML copy beside it (`_html`: Sandy's blue, a card per result, `dir`/`lang` his, every word escaped; `_post(…, html)`, multipart/alternative); each result carries two signed links for its task and account (`task_link_token`, HMAC with `JWT_SECRET`; none without it): «افتح المهمة», `/api/notify/task/open`, a page that opens `sandy://tasks/<id>` (the app's Tasks screen, `DeepLink.scheduledTasks`), and «وقّف التنبيهات», `/api/notify/task/stop`, a page whose button pauses the task (opening it pauses nothing); a failed send stays held; a task's emails are wholly in the language it was asked in (the result row's `lang`, the task's `payload.lang`; changed by talk, `task_update` `language`, or from the screen, `PATCH` `lang`), a gathered email of tasks in two languages in his saved one (`_email`; since 30 Oct: his emails came in Arabic though his app is English, the task having been asked in Arabic). The weekly summary goes through the same channel (`mail.weekly`, the same page and cards, `_page`/`_card`; §2.4d). How it leaves is settings only (`SANDY_SMTP_HOST`, `_PORT` 587 STARTTLS or 465 TLS, `_USER`, `_PASSWORD`, `SANDY_EMAIL_FROM`, `SANDY_PUBLIC_URL`): Gmail with an app password now, a sending service on a domain later; without them nothing is asked or sent |
-| `blocks/events.py` | `sandy_events`, `sandy_event_seq` | the log of what happened to his data: one event per change of an item, an entry or a schedule (`op` added, removed, done, reopened, edited; `before` and `after`, the changed fields of an edit, sealed words as kept; `from_list`, the list an item moved away from, so a task on that list sees it go and says where, `list_moved`; `source`; his own `seq`), written in the same transaction as the change by `_base.write`, its `source` set where the change came in (`events.using_source`: «chat» in `loop.run_turn`, «voice» and «robot» by the call's channel through `_dispatch_tool(…, channel)` and `voice.dispatch(…, source)`, «app» for every HTTP request, `server.create_app`'s request hooks, «system» for anything else), the one way a block row changes (production's Atlas is a replica set; the tests' mongomock has no transactions, so `tests/test_events_transaction.py` runs on a real single-node replica set from `SANDY_TEST_MONGO_URI`, in CI a `mongo:7.0` container, and an event that fails leaves the change undone); an undo writes through it too (`journal=False`, so it is not undone again), and `tests/test_events.py` pins that nothing else changes those rows but the bookkeeping it names (arming, firing, a delivered message to himself, a scene's reverts, erasure); a copied-in row (`migrated_from`) is no event; ninety days (`KEEP_DAYS`, TTL on `expire_at`), erased with the account and a reset |
+| `blocks/events.py` | `sandy_events`, `sandy_event_seq` | the log of what happened to his data: one event per change of an item, an entry or a schedule (`op` added, removed, done, reopened, edited; `before` and `after`, the changed fields of an edit, sealed words as kept; `from_list`, the list an item moved away from, so a task on that list sees it go and says where, `list_moved`; `source`; his own `seq`), written in the same transaction as the change by `_base.write`, its `source` set where the change came in (`events.using_source`: «chat» in `loop.run_turn`, «voice» and «robot» by the call's channel through `_dispatch_tool(…, channel)` and `voice.dispatch(…, source)`, «app» for every HTTP request, `server.create_app`'s request hooks, «system» for anything else), the one way a block row changes (production's Atlas is a replica set; the tests' mongomock has no transactions, so `tests/test_events_transaction.py` runs on a real single-node replica set from `SANDY_TEST_MONGO_URI`, in CI a `mongo:7.0` container, and an event that fails leaves the change undone); an undo writes through it too (`journal=False`, so it is not undone again), and `tests/test_events.py` pins that nothing else changes those rows but the bookkeeping it names (arming, firing, a delivered message to himself, a scene's reverts, erasure); ninety days (`KEEP_DAYS`, TTL on `expire_at`), erased with the account and a reset |
 | `blocks/kinds.py` | — | The kinds table: every log kind, list and schedule kind with labels, SF Symbol, the words a user says for it (`aliases`) and typed `data` fields. `validate()` refuses an unknown kind or an undeclared/mistyped field. A `project:` row matches any `project:<name>` list. |
 
 Each module is add / get / update / delete / list with filters (kind or list,
@@ -1533,13 +1533,8 @@ embedding (`integrations/embeddings.py`), so no key → `null`.
 **Adding a feature is adding a row to `kinds.KINDS`.** The brain's tool enums, the
 REST validation and the app's screens (`/api/kinds`) all follow it.
 
-`scripts/migrate_to_blocks.py` copied the old stores in: dry run by default
-(counts per source and per target, three sample docs per source), `--apply` to
-write, `--user <id>` for one tenant. Every written doc has `migrated_from:
-{collection, id}` and an `_id` derived from it, so a re-run skips what is
-already there. It only reads the old collections, which are left in place until
-the owner drops them (§8). The mapping table is in its `SOURCES`; its docstring
-lists what is deliberately not migrated.
+The old pre-blocks stores were copied in once and dropped on 9 Dec 2026 (§8); rows
+copied in still carry a `migrated_from: {collection, id}` field, which nothing reads.
 
 **The schedule runner** (`services/schedule_runner.py`) is the one job that fires
 anything, on the leader-elected scheduler (§2.1), once a minute. A due row
@@ -1573,10 +1568,7 @@ back or taken away by an undo, sends the user's phones a silent background push
 reminder made away from the phone is scheduled there (the app's `remote-notification` background mode; `AppDelegate` reloads the reminders through `SchedulesStore.reloadReminders`, which schedules them and arms them). The app also reloads them each time it comes back to the front, and the end of its own call posts `sandyBlocksChanged`. Idle without push keys. Apple may hold a
 silent push and never wakes an app the user swiped away; the visible fallback for that is below.
 
-A recurring row that fails stays armed for its next time with `last_error`. A
-migrated row more than 15 minutes late is settled without firing: its old store
-already fired it, and the migrated scene timers in particular were never marked,
-so replaying them would switch lights hours later.
+A recurring row that fails stays armed for its next time with `last_error`.
 
 The daily nudge push itself still runs on its own scheduler
 (`services/nudge_scheduler.py`: every quarter hour, to each user whose own clock is in the
@@ -1921,7 +1913,7 @@ where the difficulty lives.
 | File | Does |
 |---|---|
 | `sandy_main.c` | boot order; each init wrapped in `TRY_INIT` so one failure never boot-loops the board |
-| `sandy_voice.c` | the esp-sr audio front end (input "MMR": both mics and the speaker reference; echo cancelling, two-mic separation, voice detection and the wake word in one pipeline), local commands, the WS link, the uplink buffer, the session manager. `mic_task` reads both mics (a 200 Hz high-pass, `VOICE_MIC_HPF_HZ`: the Wi-Fi's transmit bursts reach the left mic as a rumble under 300 Hz that the detector took for speech), pairs each sample with the reference and queues them; `feed_task` hands them to the front end (its `feed()` does the echo cancelling, about two thirds of a core) and `proc_task` reads it: only speech goes up (plus the detector's cached onset). She is stopped by a voice only over her audible playing, after she has played `VOICE_BARGE_AFTER_MS` in the call (the cancelling has not learned the room before), for `VOICE_BARGE_MS` unbroken at `VOICE_BARGE_PCT` of the caller's own loudness; then the board silences her at once and sends `{"type":"barge_in"}`, which the server trusts for `_BARGE_TRUST_S` instead of its own bar. **CPU:** 240 MHz (at 160 the mic lost 14% of its samples); core 1 carries the amp, the mics and the feed, core 0 Wi-Fi, TLS, the socket task (pinned there), the uplink, the front-end reader and the face. While an image is written to flash (`voice_hold_for_update`: the LAN upload and `sandy_ota.c`) the feed pauses, or the starved tasks tripped the watchdog. The playback cushion carries over between calls (starts at 300 ms). The echo reference is every sample handed to the amp, which never stops (`spk_task` writes silence between replies), kept in a ring by its number on the amp's clock; `mic_task` pairs each mic sample with the one played as it was heard (`ref_measure`, from both I2S clocks, re-measured as each call opens) plus `VOICE_REF_LEAD_MS`. It used to take whatever was queued, which slid up to 300 ms behind the echo at every pause in a reply |
+| `sandy_voice.c` | the esp-sr audio front end (input "MMR": both mics and the speaker reference; echo cancelling, two-mic separation, voice detection and the wake word in one pipeline), the WS link, the uplink buffer, the session manager. `mic_task` reads both mics (a 200 Hz high-pass, `VOICE_MIC_HPF_HZ`: the Wi-Fi's transmit bursts reach the left mic as a rumble under 300 Hz that the detector took for speech), pairs each sample with the reference and queues them; `feed_task` hands them to the front end (its `feed()` does the echo cancelling, about two thirds of a core) and `proc_task` reads it: only speech goes up (plus the detector's cached onset). She is stopped by a voice only over her audible playing, after she has played `VOICE_BARGE_AFTER_MS` in the call (the cancelling has not learned the room before), for `VOICE_BARGE_MS` unbroken at `VOICE_BARGE_PCT` of the caller's own loudness; then the board silences her at once and sends `{"type":"barge_in"}`, which the server trusts for `_BARGE_TRUST_S` instead of its own bar. **CPU:** 240 MHz (at 160 the mic lost 14% of its samples); core 1 carries the amp, the mics and the feed, core 0 Wi-Fi, TLS, the socket task (pinned there), the uplink, the front-end reader and the face. While an image is written to flash (`voice_hold_for_update`: the LAN upload and `sandy_ota.c`) the feed pauses, or the starved tasks tripped the watchdog. The playback cushion carries over between calls (starts at 300 ms). The echo reference is every sample handed to the amp, which never stops (`spk_task` writes silence between replies), kept in a ring by its number on the amp's clock; `mic_task` pairs each mic sample with the one played as it was heard (`ref_measure`, from both I2S clocks, re-measured as each call opens) plus `VOICE_REF_LEAD_MS`. It used to take whatever was queued, which slid up to 300 ms behind the echo at every pause in a reply |
 | `sandy_face.c` | LVGL face — 25 moods, blink/drift/doze animations, focus ring, status banner |
 | `sandy_status.c` | **the health surface** — see §4.2 |
 | `tools/build_feature_matrix.sh` | builds the brain once per enabled `ENABLE_*` flag with that one off; every one must build. A module whose feature is off keeps no-op versions of what other parts call (`sandy_screen.c`, `sandy_led.c`) |
@@ -1929,7 +1921,7 @@ where the difficulty lives.
 Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the 20 KB store), `faults` (each part not OK, `{}` when none, so the server's merge clears old ones) and `stacks` (each task's least headroom in bytes); `node_store._TELEMETRY_KEYS` keeps them, the two maps capped at 24 short members. **Stacks:** `CONFIG_COMPILER_STACK_CHECK_MODE_NORM` (compiler canaries) on top of FreeRTOS's end-of-stack canary; the monitor logs once any task under `HEALTH_STACK_EDGE` (512 bytes) of headroom |
 | `sandy_mqtt.c` | command subscriptions + status publish |
 | `sandy_wifi.c` | association; power save is explicitly **off** (`WIFI_PS_NONE`) for real-time audio, transmit power set to the full 20 dBm |
-| `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_sensor.c` `sandy_touch.c` `sandy_ears.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
+| `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_touch.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
 | `sandy_audio_ctl.c` | mic gain/mute, volume; persisted in NVS (noise is the front end's job now) |
 | `sandy_echo_probe.c` | dev builds only (`ENABLE_REMOTE`, so never the sale build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
 | `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32; the server's cards (`screen_show_card`, the 64 px digits font, §4.5) |
@@ -1943,19 +1935,18 @@ The paid cloud link is open **only** between a wake word and the silence after i
 1. Wake word detected locally (`Hi Andy`) → buzzer cue, `MOOD_CURIOUS`, `s_wake_req`. She
    listens from boot, before Wi-Fi: a wake word with no network gets a sad tone, a worried
    face and `NO_WIFI` on the spot; `app_main` starts the clock once Wi-Fi is up (`clock_poll`).
-2. Session manager frees the ~70 KB MultiNet command model **before** opening the
-   socket — its internal SRAM is exactly what the TLS task needs. This ordering
-   was a real deadlock once; do not reverse it.
-3. `ws_open()` → hello → `auth_ok` → `MOOD_FOCUSED`, streaming.
-4. Silence for `VOICE_SESSION_IDLE_MS` (8 s) → close, reload the command model,
-   back to idle. A `working` frame (a tool running on the server) counts as activity for up to
+2. `ws_open()` → hello → `auth_ok` → `MOOD_FOCUSED`, streaming. The local MultiNet command
+   words are gone (9 Dec 2026): they only opened a call, which the wake word does, and their
+   ~70 KB of internal RAM was what TLS needed. The 4 MB model partition was sized for them
+   and stays as it is, since changing the partition table needs a wired flash.
+3. Silence for `VOICE_SESSION_IDLE_MS` (8 s) → close, back to idle. A `working` frame (a tool running on the server) counts as activity for up to
    `VOICE_WORKING_MAX_MS`.
-5. Link lost mid-call → `VOICE_RECONNECT_GRACE_MS` (15 s) of grace before hanging
+4. Link lost mid-call → `VOICE_RECONNECT_GRACE_MS` (15 s) of grace before hanging
    up, so a blip does not end a sentence.
-6. Two caps the room cannot stretch: `VOICE_SESSION_MAX_MS` (20 min) for any call, and
+5. Two caps the room cannot stretch: `VOICE_SESSION_MAX_MS` (20 min) for any call, and
    `VOICE_NO_REPLY_MS` (90 s) of talk with no audio from her — someone else's
    conversation, not one with her.
-7. Listening mode (0.13.0, §3.3): `{"type":"mode","mode":"listen"}` sets `s_call_mode`
+6. Listening mode (0.13.0, §3.3): `{"type":"mode","mode":"listen"}` sets `s_call_mode`
    `CALL_LISTEN`, the `MOOD_LISTENING` face (slow blink, gaze ahead) and the white light; the
    session manager's listening branch, before the talk caps, closes only at
    `VOICE_LISTEN_MAX_MS` (135 min), `VOICE_LISTEN_IDLE_MS` (11 min) of no voice or
@@ -2339,7 +2330,6 @@ was named here twice and does not exist; the generator has never written it.)
 | Neck servo | Yes | **Not physically wired yet** |
 | Base motors | Topic exists | `ENABLE_MOTORS = 0` |
 | Buzzer | Yes — 17 melodies | Yes — passive piezo on GPIO 17 |
-| Distance sensor | No | Dropped; `ENABLE_SENSOR = 0` |
 | IR remote | Yes — learn and replay (`ir`, `ir/learned`), in scenes too | Written, not yet tried on hardware |
 
 "Mute the left mic, speak, and watch only the right meter move" now works end to
@@ -2355,8 +2345,8 @@ the esp-sr front end's (`sandy_voice.c`, input "MMR").
 
 The camera board and the room node (the light servo and the DFPlayer) were removed on 14 Oct
 2026, firmware, server and app; the tag `before-remove-cam-room` holds them. The brain's local
-command words that published to the room node (light, fan, music, all off) went with it; the
-ones left only open a call.
+command words that published to the room node (light, fan, music, all off) went with it, and the
+ones left, which only opened a call, went on 9 Dec 2026 (§4.1).
 
 The Arabic display font is done: `main/fonts/` now carries the typeface at
 twenty-four and thirty-two pixels alongside LVGL's built-in sixteen, which is
@@ -2789,19 +2779,10 @@ Written today, and what reads it:
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
-**Left in place, no longer written** — the pre-blocks stores, copied into the
-blocks by `scripts/migrate_to_blocks.py` and kept until the owner drops them by
-hand: `sandy_tasks`, `sandy_reminders`, `sandy_goals`, `sandy_brainstorms`,
-`sandy_bs_pending`, `sandy_shopping`, `sandy_habits`, `sandy_habit_log`,
-`sandy_expenses`, `sandy_journal`, `sandy_books`, `sandy_reading_sessions`,
-`sandy_reading_meta`, `sandy_focus_meta`, `sandy_future_messages`, `sandy_gifts`,
-`sandy_shared_content`, `sandy_scene_timers`, `sandy_facts`, `sandy_memories`,
-`memory`, `sandy_session_state`, `sandy_activity`, `sandy_evals`,
-`sandy_conversations`, `sandy_context_metadata`, `web_chat_history`, and
-`guest_usage` (keyed on a guest token's `jti`, not a person). Account deletion
-(`features/account_delete.py`) still erases a person's rows in every one of the
-others — most by `user_id` or `chat_id`, `web_chat_history` and `sandy_voice_enroll` by
-`_id`, `turn_stops` by its `<user>:` prefix — so a deleted account leaves nothing behind.
+The pre-blocks stores (`sandy_tasks`, `sandy_facts`, `web_chat_history`, `guest_usage` and
+the rest of the old per-feature collections) were dropped on 9 Dec 2026. Account deletion
+(`features/account_delete.py`) erases a person's rows in every collection above:
+most by `user_id` or `chat_id`, `sandy_voice_enroll` by `_id`, `turn_stops` by its `<user>:` prefix — so a deleted account leaves nothing behind.
 Every collection the code opens is either erased there or named in
 `account_delete.NOT_ERASED` with its reason (hardware keys, TTL'd nonces, firmware);
 `tests/test_every_collection_is_erased_or_excused.py` reads the code (`db[...]`, `scoped(db, …)`,
@@ -2997,9 +2978,9 @@ From `CONVENTIONS.md` and the owner's standing instructions:
 
 ## 12. Known defects, ranked
 
-Rewritten 25 Aug 2026, re-checked against the code 30 Sep 2026 after phase 5.
-Every item was checked against the source, not carried forward — a ranked list
-nobody re-reads becomes a way of believing things that stopped being true.
+Rewritten 25 Aug 2026. Every item was checked against the source, not carried
+forward: a ranked list nobody re-reads becomes a way of believing things that
+stopped being true.
 **Ranked by whether a customer can feel it.**
 
 ### Reaches a user
@@ -3056,12 +3037,11 @@ nobody re-reads becomes a way of believing things that stopped being true.
    (`before_send_transaction`).
    Without the DSN, failures are still discovered by the owner using the
    product.
-2. **The robot's body no longer reacts to what she does.** The celebrate /
-   acknowledge / focus melodies and faces were called only by the old goal,
-   task, habit and focus tools; the brain never called them, and phase 5 deleted
-   the unused `robot_expression` module. The board side (gestures, melodies,
-   light effects) is intact; wiring it back means the brain's `list_update`
-   (done) and the focus routes calling one small helper.
+2. **The robot's body reacts with its face only.** Since phase nine her face does
+   (`features/face_events.py`, the `face_events` switch, §2.4e): an item done, a task's
+   result, background work running, done or failed. Gestures and melodies are still not
+   driven by anything she does: `face_events` never sends a sound or a light, and the
+   board side (servo gestures, melodies, light effects) waits for a caller.
 3. **A retried chat send: fixed.** The send carries `client_msg_id`, the server answers a
    repeat from its ledger, and `ChatStore` resends under the same id.
 4. **A tool call costs two model calls in series** — the one that picks the tool
@@ -3129,7 +3109,7 @@ nobody re-reads becomes a way of believing things that stopped being true.
    for that long, not for ever. A sizing question, wanting a measurement first.
 ### Hardware, and the owner already knows
 
-9. **Voice status clips are not flashed** — the sentences are in the table, the
+12. **Voice status clips are not flashed.** The sentences are in the table, the
    speaking hook is not written and the partition table has no room reserved. §4.2.
 
 ### Checked and closed since the last version of this list

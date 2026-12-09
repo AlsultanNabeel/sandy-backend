@@ -11,9 +11,6 @@ void      face_set_mood_from_app(sandy_mood_t mood);
 // A mood by its name on the wire ("happy", "sad", …); false for an unknown name.
 bool      face_mood_by_name(const char *name, sandy_mood_t *out);
 
-// pan: -100 left, 0 centre, +100 right. Drifts back to idle on its own.
-void      face_look(int pan);
-
 // Transient expressions that outlive their session are dropped by the face itself,
 // so a missed `false` (e.g. on a failure path) can't leave her frozen.
 void      face_set_session_active(bool active);

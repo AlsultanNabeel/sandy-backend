@@ -64,11 +64,6 @@ def test_sealed_words_stay_sealed(tenant):
     assert events.since(0)[0]["after"]["text"] == sealed
 
 
-def test_a_copied_in_row_is_no_event(tenant):
-    items.add("shopping", "قديم", migrated_from={"collection": "old", "id": "1"})
-    assert events.since(0) == []
-
-
 def test_it_lives_ninety_days(tenant):
     items.add("shopping", "رمان")
     e = events.since(0)[0]
