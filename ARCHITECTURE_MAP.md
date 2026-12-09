@@ -1463,6 +1463,22 @@ until its transcript shows it is not a recogniser's stock phrase for noise («¿
 not kept and the quiet clock is put back. Gemini Live gives no confidence or no-speech
 probability for its transcript, so none is used.
 
+**She speaks Arabic or English, nothing else** (`voice_ws/speech_lang.py`, Dec 2026). The
+native-audio models choose a reply's language from what they heard, and a weak or noisy voice
+was heard as Spanish or Chinese and answered in it. Three layers, no model call among them:
+`speech_config.language_code` is the user's language (`ar-XA`/`en-US`, from `lang.for_user`);
+Google documents that the native-audio models (every candidate in `_config.py`) choose their
+own language and do not take it, so it only binds a model that honours it, and a model that
+refuses it (a 1007 naming "language") is dialled again without it and remembered
+(`session._LANGUAGE_REFUSED`, as for thinking). `speech_lang.RULE`, in both languages, heads
+the call's instruction (`tools._system_instruction_body`, cache rev 5): only Arabic or English,
+his language, Arabic by default, and when unclear Arabic and a request to repeat. At each turn's
+end `speech_lang.is_foreign` reads her transcript (a third script, accented Latin, or common
+Spanish/French/German words, over 30% of the words): a reply in a third language is logged and
+the next turn gets `speech_lang.steer` as a context note (`send_client_content`,
+`turn_complete=False`, so no reply of its own). His words are kept as heard; a turn heard as a
+third language does not move the call's language (`_spoken_in` keeps the last one).
+
 **A call ends by itself on the server too** (`session._call_watchdog`), for the robot and the
 app alike: `call_idle` after `SANDY_CALL_IDLE_S` (90 s) with neither a turn she understood (`understood_at`:
 words in its transcript, not dropped by `noise`, so a TV in the room does not hold it) nor her voice, and `call_time_limit` at `SANDY_CALL_MAX_MIN`
@@ -2710,6 +2726,12 @@ nobody re-reads becomes a way of believing things that stopped being true.
 10. **A streamed reply in the wrong language shows, then is swapped.** The model's words
    stream as they come; the language check (§2.3 3c) runs after, and the final event
    replaces the text. Low: the right reply lands, but the wrong one is seen first. Later.
+
+11. **On a call, one reply in a third language can still be heard.** The native-audio Live
+   models ignore `speech_config.language_code` and pick their language from what they heard
+   (§3). The instruction's rule makes it rare, and the guard only steers the turn after: the
+   wrong reply has already played. Holding every reply until its transcript is read would cost
+   the call its speed. Watch the `third language` warning in the logs.
 
 ### Real, but nobody hits it today
 
