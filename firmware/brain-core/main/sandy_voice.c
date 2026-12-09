@@ -754,6 +754,11 @@ static void on_ws_text(const char *msg, int len) {
             if (s_playing) VOICE_FACE(mood);
         }
     } else if (!strcmp(type, "working")) {
+        // A tool is running: her thinking face while she is not speaking (in listening mode
+        // her face stays the listening one).
+        if (!s_playing && xStreamBufferIsEmpty(s_spk_stream) && s_call_mode != CALL_LISTEN) {
+            VOICE_FACE(MOOD_THINKING);
+        }
 #if ENABLE_WAKEWORD
         // Always-on build: no idle close to hold off.
         const int64_t t = now_ms();
