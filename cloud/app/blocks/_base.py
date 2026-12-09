@@ -6,7 +6,7 @@ import re
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from app.db import get_db
@@ -244,6 +244,25 @@ def new_id() -> str:
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def began_us(when: datetime) -> int:
+    """`when` in whole microseconds: a row's place in line. A stored date keeps milliseconds only,
+    so two rows written in one millisecond tied, and a random id then put a later one first."""
+    return (when - _EPOCH) // timedelta(microseconds=1)
+
+
+def written_before(row_id: str, when: datetime) -> Dict[str, Any]:
+    """The rows written before the row `row_id`, begun at `when`: by `began_us`, then by id (two
+    in one microsecond still have one order). A row from before `began_us` was kept goes by its
+    date."""
+    us = began_us(when)
+    return {"$or": [{"began_us": {"$lt": us}},
+                    {"began_us": us, "_id": {"$lt": row_id}},
+                    {"began_us": {"$exists": False}, "created_at": {"$lt": when}}]}
 
 
 def migrated_ref(ref: Optional[Dict[str, Any]]) -> Optional[Dict[str, str]]:

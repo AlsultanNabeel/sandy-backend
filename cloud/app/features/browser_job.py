@@ -249,8 +249,9 @@ def _admitted(job_id: str, user_id: str, began: datetime) -> None:
     """Busy unless this fill, already written down, is within his limit and the server's,
     counted with every fill written before it (by when, then by id): two begun at once never both
     get past a limit, whichever process they are on."""
+    from app.blocks import _base
     held = {"status": {"$in": [*_HOLDING, HANDED]}, "closed_at": None,
-            "$or": [{"created_at": {"$lt": began}}, {"created_at": began, "_id": {"$lt": job_id}}]}
+            **_base.written_before(job_id, began)}
     db = get_db()
     try:
         if db[COLLECTION].count_documents({**held, "user_id": str(user_id)}) >= config.SANDY_BROWSER_FILLS_EACH:
@@ -320,6 +321,7 @@ def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
                          "args": {k: args[k] for k in ("url", "goal", "details") if k in args},
                          "status": RUNNING, "steel_id": None, "thread_id": thread_id, "lang": language,
                          "detached": False, "beat_at": now, "closed_at": None, "created_at": now,
+                         "began_us": _base.began_us(now),
                          "updated_at": now, "expire_at": now + KEEP})
         _admitted(job_id, user_id, now)
         session = steel_client.create_session()
