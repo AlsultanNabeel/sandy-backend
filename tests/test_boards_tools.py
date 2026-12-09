@@ -186,7 +186,7 @@ def test_a_refusal_comes_back_with_its_kind_and_sentence(on):
 def test_the_rule_and_his_pages_are_in_the_prompt_only_with_the_switch(on, monkeypatch):
     _run("board_create", title="المخزون", pieces=STOCK_PIECES)
     with active_user_profile_context(A):
-        system = context.build_system("userA", "hi")
+        system = "\n\n".join(context.build_system("userA", "hi"))
         assert "board_create" in system and "«المخزون»" in system
         monkeypatch.setenv("SANDY_FLAGS", '{"tables": ["userA"]}')
-        assert "board_create" not in context.build_system("userA", "hi")
+        assert "board_create" not in "\n\n".join(context.build_system("userA", "hi"))

@@ -605,13 +605,17 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
         try:
             told: List[Dict[str, Any]] = []
             memory: List[str] = []
-            system = context.build_system(user_id, message, history, spoken=ctx.source == "voice",
-                                          thread_id=thread_id, told=told, memory=memory)
+            steady, changing = context.build_system(user_id, message, history,
+                                                    spoken=ctx.source == "voice", thread_id=thread_id,
+                                                    told=told, memory=memory)
             tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
             if note:
-                system += "\n\n" + note
-            messages = [{"role": "system", "content": system},
+                changing += "\n\n" + note
+            # The steady part first and the changing one after the conversation: the provider
+            # caches everything before the first message that changed (`context.build_system`).
+            messages = [{"role": "system", "content": steady},
                         *context.history_messages(history),
+                        {"role": "system", "content": changing},
                         {"role": "user", "content": _user_content(message, list(attachments))}]
             outcome = _run_loop(messages, ctx, complete,
                                 stopped=lambda: stops.requested(user_id, thread_id, since=began))

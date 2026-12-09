@@ -30,7 +30,7 @@ def on(monkeypatch):
 
 def _system():
     with active_user_profile_context(A):
-        return context.build_system("userA", "كيفك؟")
+        return "\n\n".join(context.build_system("userA", "كيفك؟"))
 
 
 def test_a_draft_or_paused_skill_is_never_in_the_prompt(brain_db, on):  # noqa: F811

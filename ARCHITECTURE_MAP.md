@@ -162,7 +162,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    `command_payload` and `tenant_owns_topic` run underneath it unchanged. Its four
    conditions, and why it is not the thing C8 bans, are in `CONVENTIONS.md` C8b.
    `SANDY_FAST_PATH=0` turns it off.
-3. `context.build_system` (§2.5), then at most **6** model calls with native tools:
+3. `context.build_system` (§2.5: its steady part first, its changing part right before his message), then at most **6** model calls with native tools:
    model → tool calls → results (JSON tool messages) → model, until it answers in
    text. A tool asking for a yes or a choice does not end the turn: the model is
    told it waits and goes on with the rest of the request; every held action joins
@@ -816,6 +816,18 @@ failing still fails the turn. Every job runs in a copy of the turn's context: th
 turn's version memo, the language and the names `lang.naming` collects. The chat routes read
 the held confirmation and the conversation (`stm.history`) at once too, and hand the history to
 `run_turn` (`history=`; a caller without one has it read there).
+
+**The prompt goes as two system messages, so the provider's cache holds across turns**
+(`build_system` returns the steady part and the changing part; since 9 Dec 2026). The steady
+part (persona, rules, the switches' rules, the channel line, his skills, his rules, the profile,
+the facts) is the first message; the changing part (what is open now, tables, pages, related
+entries, conversations, the clock, what his tasks found, the language line, and a held answer's
+note) is a system message right before his own, after the conversation. The text is the same,
+in the same order within each part. Measured on Azure's Responses API: it caches a prompt only
+up to the first message that differs from an earlier one (not token by token), and with the
+clock in the one system message the first call of every turn read 0 cached tokens; split, the
+first call of a follow-up turn reads about 15.3k of 15.6k cached (the tools and the steady part
+are the same bytes every turn). The first turn of a conversation is still uncached.
 
 **The voice instruction is cached per tenant version** (`voice_ws/tools.py`, per
 process and in `sandy_prompt_cache` across workers), because building it used to

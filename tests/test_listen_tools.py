@@ -178,7 +178,7 @@ def test_in_the_chat_she_says_listening_is_for_a_call(brain_db, monkeypatch):  #
     from app.brain import context
     monkeypatch.setenv("SANDY_FLAGS", '{"listen": ["userA"]}')
     with active_user_profile_context(A):
-        assert context.LISTEN_RULE.strip() in context.build_system("userA", "اسمعي وانتي ساكتة")
-        assert context.LISTEN_RULE.strip() not in context.build_system("userA", "hi", spoken=True)
+        assert context.LISTEN_RULE.strip() in "\n\n".join(context.build_system("userA", "اسمعي وانتي ساكتة"))
+        assert context.LISTEN_RULE.strip() not in "\n\n".join(context.build_system("userA", "hi", spoken=True))
     with active_user_profile_context(B):
-        assert context.LISTEN_RULE.strip() not in context.build_system("userB", "listen without replying")
+        assert context.LISTEN_RULE.strip() not in "\n\n".join(context.build_system("userB", "listen without replying"))

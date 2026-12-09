@@ -45,6 +45,12 @@ class ScriptedModel:
         return reply
 
 
+def system_of(messages: List[Dict[str, Any]]) -> str:
+    """The turn's whole prompt: its steady part first and its changing part, the system message
+    right before his own (`context.build_system`)."""
+    return "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+
+
 def tools_reply(*calls: ToolCall) -> Reply:
     return Reply(tool_calls=list(calls))
 

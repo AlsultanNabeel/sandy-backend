@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from brain_fakes import (A, ScriptedModel, brain_db, call, on_node, text_reply,  # noqa: F401
+from brain_fakes import (A, ScriptedModel, brain_db, call, on_node, system_of, text_reply,  # noqa: F401
                          tools_reply)
 
 from app.blocks import items
@@ -39,8 +39,9 @@ def test_plain_chat_is_one_call(brain_db):  # noqa: F811
     model = ScriptedModel(text_reply("أهلين!"))
     state = _turn(model, "مرحبا")
     assert state["final_response"] == "أهلين!" and len(model.seen) == 1
-    system = model.seen[0][0]
-    assert system["role"] == "system" and "الآن:" in system["content"]
+    steady, changing = model.seen[0][0], model.seen[0][-2]
+    assert steady["role"] == changing["role"] == "system" and "الآن:" in changing["content"]
+    assert "الآن:" not in steady["content"]  # the clock never breaks the cached prefix
 
 
 def test_iteration_cap_is_six_model_calls(brain_db):  # noqa: F811
@@ -140,7 +141,7 @@ def test_she_knows_it_is_a_chat_and_answers_in_the_messages_language(brain_db): 
     from app.brain import context
     model = ScriptedModel(text_reply("hi"))
     _turn(model, "how are you today?")
-    system = model.seen[0][0]["content"]
+    system = system_of(model.seen[0])
     assert context.CHAT_CHANNEL in system and context.SPOKEN_CHANNEL not in system
     assert system.endswith(context.reply_language("how are you today?"))
     assert "English" in context.reply_language("ok remind me at 5 please")
@@ -152,7 +153,7 @@ def test_a_spoken_turn_is_told_it_is_heard(brain_db):  # noqa: F811
     model = ScriptedModel(text_reply("أهلين"))
     with active_user_profile_context(A):
         loop.run_turn("مرحبا", user_id="userA", chat_id="userA", source="voice", complete=model)
-    assert context.SPOKEN_CHANNEL in model.seen[0][0]["content"]
+    assert context.SPOKEN_CHANNEL in system_of(model.seen[0])
 
 
 def test_a_rewound_turn_takes_back_what_it_did(brain_db):  # noqa: F811
