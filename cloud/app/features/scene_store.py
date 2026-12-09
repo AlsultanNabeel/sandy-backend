@@ -1,10 +1,9 @@
 """Scenes (sandy_scenes): a label plus a list of {device, value} actions.
 
 apply_scene sends each action to the owner's registered devices and also returns the
-list. An action names a device of the registry, or one of the words scenes were written
-in before devices were rows (`_LEGACY`), which is read as the device on that output.
-The scenes seeded for every account before were the room board's light and music; those
-rows are the user's now, and their words are passed over like any word no board has.
+list. An action names a device of the registry, or the one word scenes were written in
+before devices were rows that still has a board (`_LEGACY`), read as the device on that
+output. The room board's old words (light, music, fan...) are plain unknown names now.
 """
 
 from __future__ import annotations
@@ -20,17 +19,10 @@ from app.utils.tenant_db import scoped
 
 logger = logging.getLogger(__name__)
 
-# The words scenes saved before devices were rows still use: the output each means (None:
-# no board has it; the light and the music were the retired room board's) and what to
-# call it when it is passed over.
+# The word scenes saved before devices were rows still use: the output it means and what
+# to call it when it is passed over.
 _LEGACY: Dict[str, tuple] = {
-    "light":   (None, "ضو الغرفة"),
-    "music":   (None, "موسيقى الغرفة"),
-    "buzzer":  ("buzzer", "جرس ساندي"),
-    "color":   (None, "لون الإضاءة"),
-    "fan":     (None, "المروحة"),
-    "curtain": (None, "الستارة"),
-    "scene":   (None, "مشهد الغرفة"),
+    "buzzer": ("buzzer", "جرس ساندي"),
 }
 _COLL = "sandy_scenes"
 
@@ -240,7 +232,7 @@ def _legacy_targets() -> Dict[str, Dict[str, Any]]:
 
     targets = {}
     for word, (output, _label) in _LEGACY.items():
-        hits = devices_on_output(output) if output else []
+        hits = devices_on_output(output)
         if len(hits) == 1:
             targets[word] = hits[0]
     return targets
