@@ -1810,7 +1810,7 @@ gets `rekey_needed`, before any broker login or key is sent. Its owner re-opens 
 by typing the board's pairing code again in the app (`pair_node`'s «already ours» branch →
 `open_enrolment`, a board with no confirmed key only), or through
 `POST /api/devices/<node_id>/rekey` → `device_keys.reopen_enrolment`, which also revokes a
-confirmed key; no app screen calls that route yet. Either way the board must say hello
+confirmed key; the robot screen calls it (`RobotKeySection`, since 9 Dec 2026). Either way the board must say hello
 inside the window. Socket messages
 are capped at 64 KB, and the device buffer holds 8 s of audio by bytes. The log names
 the caller from the last `X-Forwarded-For` entry.
@@ -2648,7 +2648,12 @@ so folders are organisation only.
   `ReviewPrompter` (asks for a rating after every fifth finished task, or after a week
   with ten replies; never within ten minutes of an error; at most every 120 days).
   The robot screen (`Features/Sandy/RobotView.swift`) holds everything about her: her
-  state now and quick buttons (mood, gestures, melodies, light), the rest of her parts on
+  state now and quick buttons (mood, gestures, melodies, light), her key (`RobotKeySection`,
+  since 9 Dec 2026: «re-secure her», a system confirm first, `APIClient.rekeyNode` →
+  `POST /api/devices/<node_id>/rekey`; on success the notice tells him to call her within the
+  reply's `window_min` with her on Wi-Fi, and again after a minute if her face still asks;
+  `too_many_attempts`, `not_found`, no connection and anything else each have their line,
+  `robot.rekey.*`; `SandyAppTests/RobotKeyTests.swift`), the rest of her parts on
   the same screen (`RobotPartsSection`: neck, screen text and image, sound and mics,
   any part the app has no place for), the parts test, her board's Wi-Fi (`NodeWiFiView`, the
   robot only), «why isn't a part showing?»
@@ -3007,7 +3012,7 @@ nobody re-reads becomes a way of believing things that stopped being true.
    Since 6 Dec 2026 the shared key no longer works for a paired board outside
    its window: it gets `rekey_needed` (no broker login, no key), the robot shows
    `RE-SECURE IN APP` and backs off 60 s, and the owner types its pairing code again in
-   the app (or calls `POST /api/devices/<node_id>/rekey`, which no app screen calls yet). Closing the window race fully still means
+   the app, or taps «re-secure her» on the robot screen (`POST /api/devices/<node_id>/rekey`). Closing the window race fully still means
    writing each board's key at flash time.
 0b. **Firmware updates.** Since 19 Sep 2026 the brain pulls signed releases
    (`sandy_ota.c`, `features/firmware_store`, `api/firmware_api`): a manifest

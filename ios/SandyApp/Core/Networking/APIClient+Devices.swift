@@ -280,6 +280,15 @@ extension APIClient {
         return r.board_wiped ?? false
     }
 
+    /// Re-keys his robot: its key is dropped and its key window opens again. The minutes the
+    /// window stays open; the robot must be called within them to take its new key.
+    func rekeyNode(nodeId: String) async throws -> Int {
+        struct Reply: Decodable { let window_min: Int }
+        let r: Reply = try await fetch("/api/devices/\(URLEscape.segment(nodeId))/rekey", method: "POST",
+                                       body: [String: String]())
+        return r.window_min
+    }
+
     // تضع الوحدة بوضع التعلّم (تلتقط الضغطة القادمة).
     func nodeIrLearnStart(nodeId: String) async throws {
         let r = try await request("/api/nodes/\(URLEscape.segment(nodeId))/ir/learn",

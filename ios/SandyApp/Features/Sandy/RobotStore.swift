@@ -107,6 +107,34 @@ final class RobotStore: LoadableStore {
         sending = ""
     }
 
+    // ── Re-keying her ────────────────────────────────────────────────────
+    /// A re-key on its way (the button's spinner).
+    @Published var rekeying = false
+
+    /// Re-keys the robot (the screen asks him first): her key is dropped and her key window
+    /// opens. Then says what he must do: call her within the window, so she takes a new key.
+    func rekey(api: APIClient, nodeId: String) async {
+        guard !rekeying else { return }
+        rekeying = true
+        clearNotice()
+        do {
+            let minutes = try await api.rekeyNode(nodeId: nodeId)
+            notice = String(format: LanguageManager.shared.s("robot.rekey.done"), AppLocale.number(minutes))
+            Announce.say(notice)
+            Haptics.play(.success)
+        } catch let error as APIError where error.code == "too_many_attempts" {
+            Haptics.play(.failure)
+            notify("robot.rekey.tooMany")
+        } catch let error as APIError where error.code == "not_found" {
+            Haptics.play(.failure)
+            notify("robot.rekey.notFound")
+        } catch {
+            Haptics.play(.failure)
+            notify(Self.isConnectionError(error) ? "robot.rekey.offline" : "robot.rekey.failed")
+        }
+        rekeying = false
+    }
+
     /// جلب مملوك للستور وينتظره — يصلح للـ `.task` و`.refreshable` معاً.
     func load(api: APIClient) async {
         loadTask?.cancel()
