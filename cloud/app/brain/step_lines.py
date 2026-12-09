@@ -94,7 +94,7 @@ _PLAIN = {"list_update": "step_list_update", "list_delete": "step_list_delete",
           "summarize": "step_summarize", "remember": "step_remember", "schedule": "step_schedule",
           "device_control": "step_device_control", "device_state": "step_device_state",
           "image": "step_image", "work_later": "step_work_later", "day_brief": "step_day_brief",
-          THINK: "step_think"}
+          "radio_play": "step_radio_play", THINK: "step_think"}
 
 
 def line(name: str, args: Mapping[str, Any] = None) -> str:

@@ -113,9 +113,10 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     their switches on (and his skills, and his day's brief), and recent turns (never cached). The devices are here, not in the cached instruction: a
     device added or renamed moves no tenant version, and «شغّلي الضو» must land on its name."""
     from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_people,
-                           tools_skills, tools_tables, tools_tasks)
+                           tools_radio, tools_skills, tools_tables, tools_tasks)
     from app.brain.context import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
-                                   SKILLS_RULE, TABLES_RULE, TASKS_RULE, devices_line, skills_block)
+                                   RADIO_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE, devices_line,
+                                   skills_block)
     from app.features import day_brief
     from app.features.rules_store import rules_block
     from app.utils.time_awareness import time_awareness_block
@@ -128,7 +129,8 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     switched = ((TASKS_RULE, tools_tasks.offered), (BROWSER_RULE, tools_browser.offered),
                 (SKILLS_RULE, tools_skills.offered), (LEARNING_RULE, tools_learning.offered),
                 (TABLES_RULE, tools_tables.offered), (BOARDS_RULE, tools_boards.offered),
-                (JOBS_RULE, tools_jobs.offered), (PEOPLE_RULE, tools_people.offered))
+                (JOBS_RULE, tools_jobs.offered), (PEOPLE_RULE, tools_people.offered),
+                (RADIO_RULE, tools_radio.offered))
     mine = rules_block(who) if who else ""
     # His skills too: a skill changed moves no tenant version either.
     # His day's brief, said only when he greets her or asks about his day (`day_brief.call_block`).

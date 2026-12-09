@@ -1,0 +1,403 @@
+"""The robot's radio socket (phase six): a signed hello with ``"mode": "radio"`` comes here
+instead of a call (`session._voice_stream`), and the station plays on her speaker in her own
+voice's format, 24 kHz 16-bit mono, as binary frames.
+
+No Gemini, no call slot, no call lease: its own `RADIO_MAX` slots per worker. Nothing of the
+robot's mic comes up (the board sends none while its radio plays). What plays is the account's
+row (`radio_store`), read every `POLL_S`: a new station, the volume (`{"type": "radio", "gain":
+N}`), a stop, the sleep timer, all reach the robot within two seconds from any worker. It ends
+with ``{"type": "radio_end", "why": …}``:
+
+- ``nothing``: no radio asked for this robot (a robot that opened by mistake, the switch off);
+- ``stopped``: stopped, or moved to the phone or another robot;
+- ``sleep``: the sleep timer; ``limit``: `RADIO_QUIET_MAX_S` with no word to her;
+- ``dead``: no station of the mood or the search plays; ``busy``: the worker's slots are full;
+- ``restart``: this worker is going down (a deploy), before gunicorn's graceful timeout.
+
+A station that dies (`DEAD_S` with no audio, a decode error, the end of its stream) gives way to
+its backup, then the next of its mood or search, with a short sentence first made once a
+language by Gemini's voice and kept in this worker (`_phrase`), so no call minute is spent.
+At the end, one background trace row: a stand-in tool ``radio_stream`` with the station, the
+seconds, the bytes sent, the decoder's CPU time, the switches and why it ended, and its fee
+(`pricing.FEES["radio_hour"]`).
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import queue
+import signal
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from app.api.voice_ws._config import RADIO_MAX, RADIO_QUIET_MAX_S
+from app.brain import lang
+from app.features import radio_store as R
+from app.features import radio_stream
+
+logger = logging.getLogger(__name__)
+
+slots = threading.BoundedSemaphore(RADIO_MAX)
+# How far ahead of the robot's playback the stream may run (its radio buffer holds about 10 s).
+AHEAD_S = 6.0
+DEAD_S = 6.0
+POLL_S = 1.0
+QUIET_EVERY_S = 60.0
+_QUEUE_CHUNKS = 400          # 16 s of decoded audio between the decoder and the socket
+_STOPPING = threading.Event()
+_phrases: Dict[str, List[bytes]] = {}
+_phrases_lock = threading.Lock()
+
+
+def end_on_exit() -> None:
+    """The worker's stop signals end every radio socket with ``restart`` first, then do what
+    they did. On the main thread only, where signals are handled."""
+    if threading.current_thread() is not threading.main_thread():
+        return
+    _STOPPING.clear()
+
+    def ending(before):
+        def handler(signum, frame):
+            _STOPPING.set()
+            if callable(before):
+                before(signum, frame)
+            elif before == signal.SIG_DFL:
+                signal.signal(signum, signal.SIG_DFL)
+                os.kill(os.getpid(), signum)
+        return handler
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGQUIT):
+        signal.signal(sig, ending(signal.getsignal(sig)))
+
+
+def _phrase(key: str, language: str) -> List[bytes]:
+    """A short sentence in her voice as 24 kHz chunks, made once a language in this worker
+    (Gemini's text to speech); none when it cannot be made."""
+    name = f"{key}:{language}"
+    with _phrases_lock:
+        if name in _phrases:
+            return _phrases[name]
+    from app.integrations.gemini_tts import synthesize_voice_with_gemini
+    with lang.using(language):
+        wav = synthesize_voice_with_gemini(lang.say(key))
+    chunks: List[bytes] = []
+    if wav:
+        try:
+            chunks = list(radio_stream.pcm_chunks(io.BytesIO(wav)))
+        except radio_stream.StreamError:
+            chunks = []
+    with _phrases_lock:
+        _phrases[name] = chunks
+    return chunks
+
+
+class _Feeder:
+    """One station, opened and decoded on its own thread into a queue."""
+
+    def __init__(self, url: str):
+        self.url = url
+        self.q: "queue.Queue[bytes]" = queue.Queue(_QUEUE_CHUNKS)
+        self.stop = threading.Event()
+        self.failed = ""
+        self.ended = False
+        self.last_at = time.monotonic()
+        self.cpu_s = 0.0
+        self.thread = threading.Thread(target=self._run, name="radio_feed", daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        cpu0 = time.thread_time()
+        try:
+            resp, _ = radio_stream.open_stream(self.url)
+            with resp:
+                for chunk in radio_stream.pcm_chunks(resp, self.stop):
+                    self.last_at = time.monotonic()
+                    while not self.stop.is_set():
+                        try:
+                            self.q.put(chunk, timeout=0.2)
+                            break
+                        except queue.Full:
+                            self.last_at = time.monotonic()   # held back on purpose, not dead
+                    if self.stop.is_set():
+                        return
+        except radio_stream.StreamError as exc:
+            self.failed = exc.code
+        except radio_stream.READ_ERRORS as exc:  # a read that failed is a station that stopped
+            self.failed = type(exc).__name__
+        finally:
+            self.ended = True
+            self.cpu_s = time.thread_time() - cpu0
+
+    def dead(self, now: float) -> bool:
+        if self.failed == "killed":
+            return True
+        if not self.q.empty():
+            return False
+        return bool(self.failed) or self.ended or now - self.last_at > DEAD_S
+
+    def close(self) -> None:
+        self.stop.set()
+
+
+def _last_talk(user_id: str, row: Dict[str, Any]) -> float:
+    """When he last spoke to her (a turn anywhere, a radio tool), as a Unix time."""
+    from app.brain import stm
+    times = [row.get("last_talk_at"), (row.get("now") or {}).get("started_at")]
+    for turn in stm.recent_turns_for_user(user_id, limit=6):
+        if turn.get("role") == "user":
+            times.append(turn.get("timestamp"))
+    best = 0.0
+    for t in times:
+        if isinstance(t, str):
+            try:
+                t = datetime.fromisoformat(t)
+            except ValueError:
+                continue
+        if isinstance(t, datetime):
+            best = max(best, (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp())
+    return best
+
+
+class Relay:
+    """One robot's radio, for as long as its socket lasts."""
+
+    def __init__(self, send: Callable[[Any], None], user_id: str, device_id: str, *,
+                 is_open: Callable[[], bool] = lambda: True,
+                 phrase: Callable[[str, str], List[bytes]] = _phrase,
+                 clock: Callable[[], float] = time.monotonic,
+                 wall: Callable[[], float] = time.time,
+                 nap: Callable[[float], None] = time.sleep):
+        self.send, self.user_id, self.device_id = send, user_id, device_id
+        self.is_open, self.phrase, self.clock, self.wall, self.nap = is_open, phrase, clock, wall, nap
+        self.language = lang.for_user(user_id)
+        self.rev = -1
+        self.gain = R.GAIN_DEFAULT
+        self.station: Dict[str, Any] = {}
+        self.chain: List[str] = []
+        self.tried: List[str] = []
+        self.kill = 0
+        self.feeder: Optional[_Feeder] = None
+        self.bytes_out = 0
+        self.switches = 0
+        self.cpu_s = 0.0
+        self.t0 = self.clock()
+        self.sent_s = 0.0
+
+    # The socket
+
+    def _json(self, payload: Dict[str, Any]) -> None:
+        self.send(json.dumps(payload))
+
+    def _audio(self, chunk: bytes) -> None:
+        self.send(chunk)
+        self.bytes_out += len(chunk)
+        self.sent_s += len(chunk) / radio_stream.BYTES_PER_S
+
+    def _ahead(self) -> float:
+        return self.sent_s - (self.clock() - self.t0)
+
+    def _say(self, key: str) -> None:
+        for chunk in self.phrase(key, self.language):
+            self._audio(chunk)
+
+    # What plays
+
+    def _mine(self, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        now = R.playing(row)
+        if now is None or now.get("where") != R.ROBOT:
+            return None
+        if now.get("node_id") and now["node_id"] != self.device_id:
+            return None
+        return now
+
+    def _tune(self, station: Dict[str, Any]) -> None:
+        """Play ``station``: its own link, then its backups."""
+        self.station = station
+        self.chain = [station["url"], *station.get("backups", [])]
+        self._open_next_link()
+
+    def _open_next_link(self) -> bool:
+        if self.feeder is not None:
+            self.feeder.close()
+            self.cpu_s += self.feeder.cpu_s
+        self.feeder = None
+        if not self.chain:
+            return False
+        self.feeder = _Feeder(self.chain.pop(0))
+        return True
+
+    def _alternative(self, tried: List[str]) -> Optional[Dict[str, Any]]:
+        """The next station of the same mood or search that was not tried."""
+        from app.brain import tools_radio
+        seen = set(tried) | {self.station.get("uuid")}
+        try:
+            if self.station.get("mood"):
+                stations = R.mood_stations(self.station["mood"], self.language)
+            elif self.station.get("query"):
+                with lang.using(self.language):
+                    stations, _ = tools_radio._candidates(self.station["query"], R.ROBOT)
+            else:
+                stations = []
+        except R.DirectoryDown:
+            stations = []
+        return next((s for s in stations if s["uuid"] not in seen), None)
+
+    def _station_died(self) -> bool:
+        """The station stopped: its next link, else another station with a sentence first.
+        False when nothing is left."""
+        logger.info("[radio] %s: a station stopped (%s)", self.device_id,
+                    self.feeder.failed if self.feeder else "?")
+        if self._open_next_link():
+            return True
+        nxt = self._alternative(self.tried)
+        if nxt is None:
+            return False
+        self.switches += 1
+        self._say("radio_switched")
+        self.tried = [*self.tried, nxt["uuid"]][-R.TRIED_KEPT:]
+        row = R.change(station=nxt, tried=self.tried)
+        self.rev = int(row.get("rev") or self.rev)
+        self._tune(nxt)
+        return True
+
+    # The loop
+
+    def _poll(self) -> Optional[str]:
+        """The row read again: why it ends, or None."""
+        row = R.row()
+        now = self._mine(row)
+        if now is None:
+            return "stopped"
+        self.tried = list(now.get("tried") or self.tried)
+        stop_at = now.get("stop_at")
+        if isinstance(stop_at, datetime):
+            at = (stop_at if stop_at.tzinfo else stop_at.replace(tzinfo=timezone.utc)).timestamp()
+            if self.wall() >= at:
+                R.stop()
+                return "sleep"
+        rev = int(row.get("rev") or 0)
+        if rev != self.rev:
+            self.rev = rev
+            if int(now.get("kill") or 0) != self.kill:
+                # The owner's «cut the station» (`POST /api/owner/radio/kill`): it dies here.
+                self.kill = int(now.get("kill") or 0)
+                if self.feeder is not None:
+                    self.feeder.failed = "killed"
+                    self.feeder.close()
+            if int(now.get("gain") or self.gain) != self.gain:
+                self.gain = int(now.get("gain") or self.gain)
+                self._json({"type": "radio", "gain": self.gain})
+            station = now.get("station") or {}
+            if station.get("uuid") != self.station.get("uuid") or station.get("url") != self.station.get("url"):
+                self._tune(station)
+        return None
+
+    def _quiet_too_long(self) -> bool:
+        row = R.row()
+        if self.wall() - _last_talk(self.user_id, row) < RADIO_QUIET_MAX_S:
+            return False
+        R.stop()
+        return True
+
+    def run(self) -> str:
+        row = R.row()
+        now = self._mine(row)
+        if now is None:
+            self._json({"type": "radio_end", "why": "nothing"})
+            return "nothing"
+        self.rev = int(row.get("rev") or 0)
+        self.kill = int(now.get("kill") or 0)
+        self.gain = int(now.get("gain") or R.GAIN_DEFAULT)
+        self._json({"type": "radio", "gain": self.gain})
+        self.tried = list(now.get("tried") or [])
+        self._tune(now["station"])
+        why = self._loop()
+        if self.feeder is not None:
+            self.feeder.close()
+            self.cpu_s += self.feeder.cpu_s
+        if why != "gone":
+            try:
+                self._json({"type": "radio_end", "why": why})
+            except (OSError, RuntimeError):  # the robot may be gone already
+                pass
+        return why
+
+    def _loop(self) -> str:
+        next_poll = self.clock() + POLL_S
+        next_quiet = self.clock() + QUIET_EVERY_S
+        while True:
+            if _STOPPING.is_set():
+                return "restart"
+            if not self.is_open():
+                return "gone"
+            now = self.clock()
+            if now >= next_poll:
+                next_poll = now + POLL_S
+                why = self._poll()
+                if why:
+                    return why
+            if now >= next_quiet:
+                next_quiet = now + QUIET_EVERY_S
+                if self._quiet_too_long():
+                    return "limit"
+            feeder = self.feeder
+            if feeder is None or feeder.dead(now):
+                if not self._station_died():
+                    self._say("radio_all_dead")
+                    R.stop()
+                    return "dead"
+                continue
+            if self._ahead() >= AHEAD_S:
+                self.nap(0.05)
+                continue
+            try:
+                chunk = feeder.q.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            try:
+                self._audio(chunk)
+            except (OSError, RuntimeError):  # the robot hung up
+                return "gone"
+
+    def trace(self, why: str) -> None:
+        """One background trace row of this stream, with its fee."""
+        from app.features import trace_store
+        seconds = self.clock() - self.t0
+        with trace_store.background(self.user_id, "radio", keep=True):
+            trace_store.note_tool("radio_stream",
+                                  {"station": self.station.get("name", ""), "uuid": self.station.get("uuid", ""),
+                                   "node": self.device_id, "where": R.ROBOT},
+                                  {"ok": why not in ("dead", "nothing"), "seconds": round(seconds, 1),
+                                   "bytes": self.bytes_out, "cpu_s": round(self.cpu_s, 2),
+                                   "switches": self.switches, "why": why}, ms=seconds * 1000)
+            trace_store.note_fee("radio_hour", seconds / 3600)
+
+
+def serve(ws, remote: str, user_id: str, device_id: str) -> None:
+    """A robot's radio socket, after its signed hello said ``mode: radio``."""
+    from app.api.voice_ws.tools import _voice_profile
+    from app.utils.user_profiles import active_user_profile_context
+
+    def send(payload: Any) -> None:
+        ws.send(payload)
+
+    if not user_id or not R.offered(user_id):
+        send(json.dumps({"type": "radio_end", "why": "nothing"}))
+        return
+    if not slots.acquire(blocking=False):
+        logger.warning("[radio] %s refused: this worker is at its radio limit", remote)
+        send(json.dumps({"type": "radio_end", "why": "busy"}))
+        return
+    try:
+        with active_user_profile_context(_voice_profile(user_id)):
+            relay = Relay(send, user_id, device_id, is_open=lambda: bool(getattr(ws, "connected", True)))
+            why = relay.run()
+            logger.info("[radio] %s ended: %s after %.0fs, %d bytes, %d switches", device_id, why,
+                        relay.clock() - relay.t0, relay.bytes_out, relay.switches)
+            if why != "nothing":
+                relay.trace(why)
+    finally:
+        slots.release()

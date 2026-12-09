@@ -82,7 +82,11 @@ def _tagged(result: Dict[str, Any]) -> Dict[str, Any]:
     """Everything that did not happen is marked (C10): Gemini must not confirm it."""
     text = str(result.get("reply") or "").strip()
     if result.get("ok"):
-        return {"handled": True, "ok": True, "reply": text or _brief(result)}
+        out = {"handled": True, "ok": True, "reply": text or _brief(result)}
+        if result.get("radio"):
+            # What the device does (`session._radio_frame`), never for the model.
+            out["radio"] = result["radio"]
+        return out
     if result.get("broke"):
         return {"handled": False, "ok": False,
                 "reply": lang.say("voice_failed",

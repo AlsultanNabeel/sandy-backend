@@ -110,6 +110,8 @@ class DevicePublisher:
     # Exact allowlist of service channels (full match, not substring).
     _SERVICE_CHANNELS = frozenset({
         "wifi", "screen_img", "factory_reset", "pair_code",
+        # «open your radio socket»: no link, no station (`features/radio_store.open_on_robot`).
+        "radio",
     })
     _SERVICE_TOPIC = re.compile(r"^sandy/node/([a-z0-9]{1,64})/(.+)$")
 

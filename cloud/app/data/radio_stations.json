@@ -1,0 +1,521 @@
+{
+ "version": 1,
+ "checked": "2026-12-09",
+ "moods": {
+  "arabic_calm": [
+   {
+    "uuid": "f0d6b0a0-a6b7-4574-8921-f581357ea998",
+    "name_ar": "فيروز",
+    "name_en": "Fairuz",
+    "aliases": [
+     "فيروزيات",
+     "Fairouz"
+    ],
+    "country": "LB",
+    "url": "https://stream.zeno.fm/xkhnk4vee18uv",
+    "backup_uuid": "0ae44e68-7bce-4ecd-8ec3-2b3435c4fd6a",
+    "backup_name_ar": "فيروز ٢",
+    "backup_name_en": "Fairouz 2",
+    "backup_url": "https://stream.zeno.fm/9vrahqqfuuhvv"
+   },
+   {
+    "uuid": "3418b9dd-2eb9-465f-a712-98a2aa408067",
+    "name_ar": "فيروزيات الصبح",
+    "name_en": "Fyrozzzz",
+    "aliases": [
+     "فيروز الصبح"
+    ],
+    "country": "JO",
+    "url": "https://stream.zeno.fm/k1o5gpvancntv",
+    "backup_uuid": "dc0d3b6b-e150-4896-b329-23c250797298",
+    "backup_name_ar": "راديو حنين",
+    "backup_name_en": "Hanin Radio",
+    "backup_url": "https://stream.zeno.fm/qeovun3uqwdtv"
+   },
+   {
+    "uuid": "c6d71255-a5e0-4631-a605-ff9eed2d092c",
+    "name_ar": "راديو صباح",
+    "name_en": "Sabah Radio",
+    "aliases": [
+     "صباح"
+    ],
+    "country": "LB",
+    "url": "https://stream.zeno.fm/3p1ec6shguhvv",
+    "backup_uuid": "cd74834d-9504-42e9-a165-4d7194afaf54",
+    "backup_name_ar": "صوت النغم",
+    "backup_name_en": "Sawt El Nagham",
+    "backup_url": "https://stream.zeno.fm/66sfwug4ag0uv"
+   },
+   {
+    "uuid": "5bd0f7f7-e6f9-44cd-b0d3-90c056b13acd",
+    "name_ar": "راديو كوكبة",
+    "name_en": "Radio Kawkaba",
+    "aliases": [
+     "كوكبة"
+    ],
+    "country": "LB",
+    "url": "https://cad.casthost.ca/proxy/antoine/stream",
+    "backup_uuid": "1fa8b13f-924c-4d3f-949e-39e72bc18a26",
+    "backup_name_ar": "راديو ألحان",
+    "backup_name_en": "Alhaan Radio",
+    "backup_url": "https://stream.zeno.fm/407axfdtcphvv"
+   },
+   {
+    "uuid": "e3ecb332-be77-4641-9b52-39cb4e79e042",
+    "name_ar": "راديو الشرق",
+    "name_en": "Radio Orient",
+    "aliases": [
+     "راديو أورينت"
+    ],
+    "country": "FR",
+    "url": "https://stream.rcs.revma.com/7hnrkawf4p8uv.mp3",
+    "backup_uuid": "75cb7408-5f1a-4b0a-bafe-7dd621372f39",
+    "backup_name_ar": "ألزيك الشرقية",
+    "backup_name_en": "Allzic Radio Orientale",
+    "backup_url": "https://allzic33.ice.infomaniak.ch/allzic33.aac"
+   }
+  ],
+  "arabic_upbeat": [
+   {
+    "uuid": "d04217b3-11be-4f7e-b6d7-8e238ca27efa",
+    "name_ar": "مزاج إف إم",
+    "name_en": "Mazaj FM",
+    "aliases": [
+     "مزاج"
+    ],
+    "country": "JO",
+    "url": "https://mazajfm.ice.infomaniak.ch/mazajfm-192.mp3",
+    "backup_uuid": "10d1310d-6141-49ee-8295-40685c999663",
+    "backup_name_ar": "بليس إف إم",
+    "backup_name_en": "Bliss FM",
+    "backup_url": "https://bliss1-alrayamedia.radioca.st/;"
+   },
+   {
+    "uuid": "be1286eb-e664-4796-8dce-7e45aaf2e6bb",
+    "name_ar": "نجوم ميكس",
+    "name_en": "Nogoum Mix",
+    "aliases": [
+     "نجوم إف إم",
+     "Nogoum FM"
+    ],
+    "country": "EG",
+    "url": "https://stream.zeno.fm/cqd6hz68m98uv",
+    "backup_uuid": "234b8531-a493-4f79-8837-f8f2ad9bbc6b",
+    "backup_name_ar": "فيرجن راديو لبنان",
+    "backup_name_en": "Virgin Radio Lebanon Stars",
+    "backup_url": "https://stream.zeno.fm/h66yxnapga0uv"
+   },
+   {
+    "uuid": "cbf8067e-8c54-4d62-81b9-df6589d782b1",
+    "name_ar": "صوت الغد",
+    "name_en": "Sawt El Ghad",
+    "aliases": [
+     "صوت الغد لبنان"
+    ],
+    "country": "LB",
+    "url": "https://l3.itworkscdn.net/itwaudio/9030/stream",
+    "backup_uuid": "15abccc1-cf25-491f-a3fa-5124ecf1331c",
+    "backup_name_ar": "صوت الغد ٩٦٫٧",
+    "backup_name_en": "Sawt El Ghad 96.7",
+    "backup_url": "https://l3.itworkscdn.net/itwaudio/9030/stream/"
+   },
+   {
+    "uuid": "f192a296-1fbc-4a7c-ab8f-d09221f4a3b6",
+    "name_ar": "راديو هلا",
+    "name_en": "Radio Hala",
+    "aliases": [
+     "هلا"
+    ],
+    "country": "JO",
+    "url": "https://hala-alrayamedia.radioca.st/;",
+    "backup_uuid": "93c7e739-35d5-4a08-b95f-c3a2b37c21d1",
+    "backup_name_ar": "بلاي ٩٩٫٥",
+    "backup_name_en": "Play 99.5 FM",
+    "backup_url": "https://play995.radioca.st//stream"
+   },
+   {
+    "uuid": "cb9d0283-160c-40a6-8322-f59f90bc3975",
+    "name_ar": "راديو الحارة",
+    "name_en": "Radio alHara",
+    "aliases": [
+     "الحارة",
+     "راديو الحاره"
+    ],
+    "country": "PS",
+    "url": "https://stream.radioalhara.net/ra",
+    "backup_uuid": "b444dadd-28b2-4dcb-84f2-3e2b73094f24",
+    "backup_name_ar": "راديو وع",
+    "backup_name_en": "Wa3 Radio",
+    "backup_url": "https://stream.wa3.live/wa3.mp3"
+   }
+  ],
+  "tarab": [
+   {
+    "uuid": "26c23dc4-1b31-473c-a9c4-746d9c7ae77b",
+    "name_ar": "راديو طرب",
+    "name_en": "Tarab Radio",
+    "aliases": [
+     "طرب"
+    ],
+    "country": "MA",
+    "url": "https://stream.zeno.fm/fy8achbq97zuv",
+    "backup_uuid": "125ec344-a2a1-4e36-8f66-77401f457d20",
+    "backup_name_ar": "أصوات إف إم",
+    "backup_name_en": "Aswat FM",
+    "backup_url": "https://broadcast.ice.infomaniak.ch/aswat-high.mp3"
+   },
+   {
+    "uuid": "2067f466-399f-440b-9b32-70d8832eb46b",
+    "name_ar": "ميدي ١ طرب",
+    "name_en": "Medi1 Tarab",
+    "aliases": [
+     "ميدي ون طرب"
+    ],
+    "country": "MA",
+    "url": "https://cdn.live.easybroadcast.io/medi1radio/Tarab",
+    "backup_uuid": "3b01354d-3605-4662-9b92-c7d7eeccc091",
+    "backup_name_ar": "هوت ميكس مدينة",
+    "backup_name_en": "Hotmix Medina",
+    "backup_url": "https://streaming.hotmixradio.com/hotmix-medina-en-mp3?provider=radiobrowser"
+   },
+   {
+    "uuid": "9e88f54e-7a06-4225-a01e-9644a48d8499",
+    "name_ar": "مدينة إف إم طرب",
+    "name_en": "Medina FM Tarab",
+    "aliases": [
+     "مدينة طرب"
+    ],
+    "country": "MA",
+    "url": "https://medinatarab.ice.infomaniak.ch/medinatarab-128.mp3",
+    "backup_uuid": "0cb24613-f3ba-41d6-9410-b3aaaa49c3f9",
+    "backup_name_ar": "الرشيد إف إم",
+    "backup_name_en": "Al Rasheed FM",
+    "backup_url": "https://streaming.shoutcast.com/alrasheed-fm?1719771692024"
+   },
+   {
+    "uuid": "d792c407-26af-4bd4-9ad5-6a9c23c704f7",
+    "name_ar": "أم كلثوم",
+    "name_en": "Om Kalthoum",
+    "aliases": [
+     "ام كلثوم",
+     "الست",
+     "Umm Kulthum"
+    ],
+    "country": "EG",
+    "url": "https://stream.zeno.fm/zsgrfxg71s8uv",
+    "backup_uuid": "b1d17829-6522-481b-bb5c-839c3fd44353",
+    "backup_name_ar": "راديو هيتس القاهرة",
+    "backup_name_en": "Radio Hits 88.2 Cairo",
+    "backup_url": "https://radiohits882.radioca.st/;"
+   },
+   {
+    "uuid": "bfc08897-31fa-4d40-9a37-a84d5cd4616c",
+    "name_ar": "صوت النجوم",
+    "name_en": "Radio Sawt El Noujoum",
+    "aliases": [
+     "صوت النجوم لبنان"
+    ],
+    "country": "LB",
+    "url": "https://radiozahle.net/proxy/rzoldies/;stream/1",
+    "backup_uuid": "bc1e8eb3-a94e-48d7-892a-e790a1599b60",
+    "backup_name_ar": "سومر إف إم",
+    "backup_name_en": "SumerFM Iraq",
+    "backup_url": "https://l3.itworkscdn.net/itwaudio/9012/stream"
+   }
+  ],
+  "focus": [
+   {
+    "uuid": "960cf833-0601-11e8-ae97-52543be04c81",
+    "name_ar": "سوما غروف سالاد",
+    "name_en": "SomaFM Groove Salad",
+    "aliases": [
+     "groove salad"
+    ],
+    "country": "US",
+    "url": "https://ice2.somafm.com/groovesalad-128-mp3",
+    "backup_uuid": "962aa032-0601-11e8-ae97-52543be04c81",
+    "backup_name_ar": "غروف سالاد ٢",
+    "backup_name_en": "SomaFM Groove Salad AAC",
+    "backup_url": "https://ice5.somafm.com/groovesalad-128-aac"
+   },
+   {
+    "uuid": "960d3f6f-0601-11e8-ae97-52543be04c81",
+    "name_ar": "سوما محطة الفضاء",
+    "name_en": "SomaFM Space Station Soma",
+    "aliases": [
+     "space station soma"
+    ],
+    "country": "US",
+    "url": "https://ice2.somafm.com/spacestation-128-aac",
+    "backup_uuid": "05d929e4-1281-416e-9db5-17e79df91dc3",
+    "backup_name_ar": "محطة الفضاء ٢",
+    "backup_name_en": "SomaFM Space Station 320",
+    "backup_url": "https://ice2.somafm.com/spacestation-320-mp3"
+   },
+   {
+    "uuid": "a807ecc5-8410-4704-bac4-aed64ba76742",
+    "name_ar": "سوما ديب سبيس",
+    "name_en": "SomaFM Deep Space One",
+    "aliases": [
+     "deep space one"
+    ],
+    "country": "US",
+    "url": "https://ice5.somafm.com/deepspaceone-128-mp3",
+    "backup_uuid": "6f73bc13-3c4b-11e8-b74d-52543be04c81",
+    "backup_name_ar": "ديب سبيس ٢",
+    "backup_name_en": "SomaFM Deep Space One 32k",
+    "backup_url": "https://ice2.somafm.com/deepspaceone-32-aac"
+   },
+   {
+    "uuid": "9614e0a1-0601-11e8-ae97-52543be04c81",
+    "name_ar": "سوما فلويد",
+    "name_en": "SomaFM Fluid",
+    "aliases": [
+     "fluid"
+    ],
+    "country": "US",
+    "url": "https://ice6.somafm.com/fluid-128-mp3",
+    "backup_uuid": "960eb232-0601-11e8-ae97-52543be04c81",
+    "backup_name_ar": "سوما بيت بلندر",
+    "backup_name_en": "SomaFM Beat Blender",
+    "backup_url": "https://ice2.somafm.com/beatblender-128-mp3"
+   },
+   {
+    "uuid": "be9dcb42-f365-11e8-a471-52543be04c81",
+    "name_ar": "تشيل أوت",
+    "name_en": "Chillout on Radio",
+    "aliases": [
+     "chillout"
+    ],
+    "country": "DE",
+    "url": "https://0n-chillout.radionetz.de/0n-chillout.aac",
+    "backup_uuid": "21747f11-f6a0-4f5d-8170-1264bf187b1a",
+    "backup_name_ar": "سيمفونيا ويف",
+    "backup_name_en": "Symphoniya Wave",
+    "backup_url": "https://symphoniyawave.ice.infomaniak.ch/symphoniyawave-128.aac"
+   }
+  ],
+  "sleep": [
+   {
+    "uuid": "960eb2e9-0601-11e8-ae97-52543be04c81",
+    "name_ar": "سوما درون زون",
+    "name_en": "SomaFM Drone Zone",
+    "aliases": [
+     "drone zone"
+    ],
+    "country": "US",
+    "url": "https://ice2.somafm.com/dronezone-128-mp3",
+    "backup_uuid": "ae7aeb65-5a30-4848-8059-91b2bc2dcfd9",
+    "backup_name_ar": "درون زون ٢",
+    "backup_name_en": "SomaFM Drone Zone 256",
+    "backup_url": "https://ice5.somafm.com/dronezone-256-mp3"
+   },
+   {
+    "uuid": "5886456b-6ed3-40c8-a2c4-4167793d225b",
+    "name_ar": "حبة النوم",
+    "name_en": "Ambient Sleeping Pill",
+    "aliases": [
+     "sleeping pill"
+    ],
+    "country": "US",
+    "url": "https://radio.stereoscenic.com/asp-h",
+    "backup_uuid": "fea0fb4b-cba0-419d-b1c2-a128bfa210a6",
+    "backup_name_ar": "تأمّل هادي",
+    "backup_name_en": "Mindful Meditation",
+    "backup_url": "https://www.hodlharmony.com/radio/meditation.mp3"
+   },
+   {
+    "uuid": "77eaf32d-241f-4f25-b7d6-347783cd4471",
+    "name_ar": "طبيعة للنوم",
+    "name_en": "Nature Radio Sleep",
+    "aliases": [
+     "أصوات الطبيعة"
+    ],
+    "country": "IT",
+    "url": "https://az1.mediacp.eu/listen/natureradiosleep/radio.mp3",
+    "backup_uuid": "bf5b804b-45ba-41ed-a1a7-41e0544e08e9",
+    "backup_name_ar": "راديو الطبيعة",
+    "backup_name_en": "Radio Nature",
+    "backup_url": "https://stream.zeno.fm/3ac97ysh6f0uv.aac"
+   },
+   {
+    "uuid": "4dad0ae3-720a-434e-b350-7186e4c5ea6f",
+    "name_ar": "ماي نويز طبيعة",
+    "name_en": "MyNoise Pure Nature",
+    "aliases": [
+     "mynoise"
+    ],
+    "country": "BE",
+    "url": "https://purenature-mynoise.radioca.st/stream",
+    "backup_uuid": "fb1add5d-4b7b-45cf-9be4-a1e8df712553",
+    "backup_name_ar": "أمبي طبيعة",
+    "backup_name_en": "Ambi Nature Radio",
+    "backup_url": "https://nature-rex.radioca.st/stream"
+   },
+   {
+    "uuid": "2ab0f7aa-6360-4449-9a6d-2d93a9d51213",
+    "name_ar": "راديو زن",
+    "name_en": "Music Radio Zen",
+    "aliases": [
+     "زن"
+    ],
+    "country": "CH",
+    "url": "https://radio.musicradio.ai/listen/music_radio_zen/radio.mp3",
+    "backup_uuid": "0d4f0702-c2c4-48c9-9343-9f7b9ccafe47",
+    "backup_name_ar": "ريلاكس طبيعة",
+    "backup_name_en": "Radio Relax Nature",
+    "backup_url": "https://radio8.dixi.md/listen/relax_ice_arena/relaxicearena128.aac"
+   }
+  ],
+  "quran": [
+   {
+    "uuid": "8e63e8b6-4e70-4bc0-9f5d-07e8477a4480",
+    "name_ar": "إذاعة القرآن الكريم من القاهرة",
+    "name_en": "Holy Quran Radio Cairo",
+    "aliases": [
+     "إذاعة القرآن الكريم",
+     "قرآن القاهرة"
+    ],
+    "country": "EG",
+    "url": "https://n12.radiojar.com/8s5u5tpdtwzuv",
+    "backup_uuid": "ce30edd2-f94a-4e37-8409-c8df9dd1330a",
+    "backup_name_ar": "إذاعة القرآن الكريم من مكة",
+    "backup_name_en": "Holy Quran Radio Makkah",
+    "backup_url": "https://n05.radiojar.com/4wqre23fytzuv"
+   },
+   {
+    "uuid": "0b14ae20-92b3-4db7-834f-ee6ba39ad080",
+    "name_ar": "إذاعة مشاري العفاسي",
+    "name_en": "Mishary Alafasy",
+    "aliases": [
+     "العفاسي",
+     "مشاري"
+    ],
+    "country": "EG",
+    "url": "https://qurango.net/radio/mishary_alafasi",
+    "backup_uuid": "77c8094d-6822-4221-be7b-1d54ab477d78",
+    "backup_name_ar": "إذاعة عبد الرحمن السديس",
+    "backup_name_en": "Abdulrahman Alsudais",
+    "backup_url": "https://radio.mp3islam.com/listen/sudais/radio.mp3"
+   },
+   {
+    "uuid": "2cb54ac0-37d7-4742-8259-18e07a6cb2c7",
+    "name_ar": "إذاعة محمود خليل الحصري",
+    "name_en": "Mahmoud Khalil Al-Hussary",
+    "aliases": [
+     "الحصري"
+    ],
+    "country": "EG",
+    "url": "https://qurango.net/radio/mahmoud_khalil_alhussary",
+    "backup_uuid": "0a97035a-bd76-46da-acbb-894f0876da1f",
+    "backup_name_ar": "إذاعة محمد صديق المنشاوي",
+    "backup_name_en": "Muhammad Al-Minshawi",
+    "backup_url": "https://radio.mp3islam.com/listen/minshawi/radio.mp3"
+   },
+   {
+    "uuid": "0d468016-910f-497f-b75e-26aed21086e9",
+    "name_ar": "إذاعة عبد الباسط عبد الصمد",
+    "name_en": "Abdulbasit Abdulsamad",
+    "aliases": [
+     "عبد الباسط"
+    ],
+    "country": "KW",
+    "url": "https://radio.mp3islam.com/listen/abdulbasit/radio.mp3",
+    "backup_uuid": "0155ec12-7308-468a-88dc-fcbd440e01da",
+    "backup_name_ar": "إذاعة مصطفى إسماعيل",
+    "backup_name_en": "Mustafa Ismail",
+    "backup_url": "https://qurango.net/radio/mustafa_ismail"
+   },
+   {
+    "uuid": "7cca8bd6-a173-4fca-9a74-ca1e15a631e5",
+    "name_ar": "إذاعة القرآن من الشارقة",
+    "name_en": "Quran Radio Sharjah",
+    "aliases": [
+     "قرآن الشارقة"
+    ],
+    "country": "AE",
+    "url": "https://l3.itworkscdn.net/smcquranlive/quranradiolive/icecast.audio",
+    "backup_uuid": "4ce99c8e-47bd-4d4d-896b-e9d5310384d3",
+    "backup_name_ar": "إذاعة القرآن من الكويت",
+    "backup_name_en": "Quran Radio Kuwait",
+    "backup_url": "https://radio.mp3islam.com/listen/quran_radio/radio.mp3"
+   }
+  ],
+  "news": [
+   {
+    "uuid": "add1c37e-717e-4746-8a30-e47f791b1231",
+    "name_ar": "بي بي سي عربي",
+    "name_en": "BBC Arabic",
+    "aliases": [
+     "بي بي سي",
+     "BBC"
+    ],
+    "country": "GB",
+    "url": "https://stream.live.vc.bbcmedia.co.uk/bbc_arabic_radio",
+    "backup_uuid": "98688060-6cbe-4f73-be94-da8d8efc2ead",
+    "backup_name_ar": "العربي",
+    "backup_name_en": "Al Araby",
+    "backup_url": "https://l3.itworkscdn.net/alarabyradiolive/alarabyradio_audio/icecast.audio"
+   },
+   {
+    "uuid": "a481fed1-b46b-44da-9f9b-cc5c4820189b",
+    "name_ar": "أخبار كل خمس دقائق",
+    "name_en": "Replay News Arabic",
+    "aliases": [
+     "ريبلاي نيوز"
+    ],
+    "country": "SA",
+    "url": "https://replaynewsar.ice.infomaniak.ch/replaynewsar-128.mp3",
+    "backup_uuid": "7e64ec2c-d22b-4691-b88a-69456fe02d7c",
+    "backup_name_ar": "بي بي سي العالمية",
+    "backup_name_en": "BBC World Service",
+    "backup_url": "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service"
+   },
+   {
+    "uuid": "5a98544a-340b-4c5a-82b7-4641b67a2264",
+    "name_ar": "راية إف إم",
+    "name_en": "Raya FM",
+    "aliases": [
+     "راية",
+     "راديو راية",
+     "رايه"
+    ],
+    "country": "PS",
+    "url": "https://rstream.hadara.ps/proxy/raya/stream",
+    "backup_uuid": "fcff4834-0517-49be-96cf-841f05bd8644",
+    "backup_name_ar": "راديو بيت لحم ٢٠٠٠",
+    "backup_name_en": "Radio Bethlehem 2000",
+    "backup_url": "https://rstream.hadara.ps/proxy/radiobethlehem2000/stream"
+   },
+   {
+    "uuid": "cbca0f46-ced9-4154-8157-c87039765207",
+    "name_ar": "إذاعة فرنسا الدولية",
+    "name_en": "RFI Monde",
+    "aliases": [
+     "آر إف آي",
+     "RFI"
+    ],
+    "country": "FR",
+    "url": "https://rfiafrique64k.ice.infomaniak.ch/rfimonde-64.mp3",
+    "backup_uuid": "4cc9d5e8-a126-479d-9c36-e775baf6a2ff",
+    "backup_name_ar": "آر إف آي ٢",
+    "backup_name_en": "RFI 96k",
+    "backup_url": "https://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3"
+   },
+   {
+    "uuid": "7ba4c184-fc2b-11e9-bbf2-52543be04c81",
+    "name_ar": "إن بي آر",
+    "name_en": "NPR",
+    "aliases": [
+     "npr news"
+    ],
+    "country": "US",
+    "url": "https://npr-ice.streamguys1.com/live.mp3",
+    "backup_uuid": "2b9f107c-8a62-44c5-84bf-0d99ba8a50a3",
+    "backup_name_ar": "سكاي نيوز",
+    "backup_name_en": "Sky News",
+    "backup_url": "https://video.news.sky.com/snr/news/snrnews.mp3"
+   }
+  ]
+ }
+}

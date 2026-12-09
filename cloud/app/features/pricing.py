@@ -49,6 +49,10 @@ FEES: Dict[str, float] = {
     "steel_tool": 0.005,
     # A browser session, by the hour: $0.10 on Launch, steel.dev/pricing, 1 Nov 2026.
     "steel_hour": 0.10,
+    # The robot's radio stream, by the hour (`voice_ws/radio_relay`). Heroku bills neither the
+    # CPU nor the bytes on their own: the real cost is capacity (a thread and memory for hours).
+    # Zero until the owner sets it from what a stream is seen to use, 9 Dec 2026.
+    "radio_hour": 0.0,
 }
 
 UNCONFIRMED: Dict[str, str] = {

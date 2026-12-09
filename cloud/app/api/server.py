@@ -210,6 +210,8 @@ def create_app(*, mongo_db=None):
     register_people_api(app)
     from app.api.hub_api import register_hub_api
     register_hub_api(app)
+    from app.api.radio_api import register_radio_api
+    register_radio_api(app)
 
     # Sign-in is Apple, Google or email (the shared owner-password /api/auth is gone).
     from app.api.metering import limit_response as _limit_response
@@ -286,6 +288,9 @@ def create_app(*, mongo_db=None):
         if state.get("boards"):
             # A page she made or changed: the app's «open the page» under the reply.
             result["boards"] = state["boards"]
+        if state.get("radio"):
+            # The radio's change: the app's player does it (`tools_radio.payload`).
+            result["radio"] = state["radio"]
         if state.get("job"):
             # Background work it started: the app's job line under the reply (`GET /api/jobs/<id>`).
             result["job"] = state["job"]
