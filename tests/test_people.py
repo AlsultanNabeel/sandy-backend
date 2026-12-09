@@ -4,7 +4,7 @@ named, forgotten at once with «تراجعي», gone with his account. In both l
 from __future__ import annotations
 
 import pytest
-from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, B, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app.blocks import changes
 from app.brain import context, lang, loop, tools
@@ -133,4 +133,4 @@ def test_the_chat_turn_names_him(on):
     with active_user_profile_context(A):
         loop.run_turn("بدي أحكي مع أحمد بكرا", user_id="userA", chat_id="userA", source="web",
                       complete=model)
-    assert "أحمد (أخوه)" in model.seen[0][0]["content"]
+    assert "أحمد (أخوه)" in system_of(model.seen[0])

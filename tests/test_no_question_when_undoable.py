@@ -7,7 +7,7 @@ next to our question. In both languages."""
 from __future__ import annotations
 
 import pytest
-from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app.blocks import changes, items, tables, tasks
 from app.brain import lang, loop, tools
@@ -177,7 +177,7 @@ def test_the_yes_carries_on_with_the_rest_of_his_request(on, language):
                              source="web", pending_state=state["pending_state"], complete=then)
         names = [x["name"] for x in tables.all_tables()]
     assert names == ["مصاريف ٢٠٢٧"]
-    assert asked in then.seen[0][0]["content"]
+    assert asked in system_of(then.seen[0])
     assert lang.PHRASES["table_dropped"][language].split("«")[0] in done["final_response"]
     assert lang.PHRASES["gave_up"][language] not in done["final_response"]
 

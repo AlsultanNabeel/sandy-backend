@@ -93,7 +93,7 @@ def test_without_the_switch_no_tool_no_rule_and_404(c, monkeypatch):
         assert not {"board_create"} & {s["function"]["name"] for s in tools.openai_tools(uid)}
         assert not {"board_create"} & {d["name"] for d in tools.declarations(uid)}
     with active_user_profile_context(A):
-        assert "board_create" not in context.build_system("userA", "hi")
+        assert "board_create" not in "\n\n".join(context.build_system("userA", "hi"))
         out = tools.execute("board_create", {"title": "x", "pieces": []}, TurnCtx(user_id="userA"))
         assert not out["ok"] and boards.all_boards() == []
     assert c.get("/api/boards", headers=_h("userA")).status_code == 404

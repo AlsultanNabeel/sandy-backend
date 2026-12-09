@@ -15,7 +15,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -305,9 +305,15 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
              conversation_id: Optional[str] = None,
              attachments: Optional[List[Dict[str, Any]]] = None,
              complete: Optional[Callable] = None, client_msg_id: str = "",
-             answer: str = "") -> Dict[str, Any]:
+             answer: str = "", history: Optional[List[Dict[str, Any]]] = None,
+             deferred: bool = False) -> Dict[str, Any]:
     """One turn. ``answer`` (yes | no) is his answer to the held question given from the hub's
-    button, taken as it is, never read from the words (`features/hub.answer`)."""
+    button, taken as it is, never read from the words (`features/hub.answer`). ``history`` is
+    what the prompt sees of the conversation (`stm.history`'s second part) when the caller
+    read it already, side by side with the held confirmation.
+
+    With ``deferred`` the turn's last writes are not made here but handed back as
+    ``state["writes"]`` (`Writes`), for a caller that answers between them."""
     trace = trace_store.Trace(user_id, "voice" if source == "voice" else "chat",
                               thread_id=str(conversation_id or chat_id))
     state = None
@@ -318,15 +324,35 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
                               source=source, image_state=image_state,
                               conversation_id=conversation_id, attachments=attachments or [],
                               complete=complete or responses.for_user(user_id),
-                              client_msg_id=client_msg_id,
+                              client_msg_id=client_msg_id, history=history,
                               turn_id=trace.id, answer=answer)
         finally:
             if state is None:
                 # The turn raised: it is kept as one that broke, and the error goes on up.
                 trace.finish(request=message, routed_by="brain", error="turn raised")
-    trace.finish(request=message, reply=state["final_response"], routed_by=state["routed_by"],
-                 error=state["error"])
+    kept = _in_this_context(lambda: trace.finish(
+        request=message, reply=state["final_response"], routed_by=state["routed_by"],
+        error=state["error"]))
+    if deferred:
+        state["writes"] = state["writes"]._replace(trace=kept)
+    else:
+        state.pop("writes").memory()
+        kept()
     return state
+
+
+class Writes(NamedTuple):
+    """A turn's last writes, once its reply is whole (`run_turn(deferred=True)`): its memory
+    (`stm.save`), which the next turn reads, so it is made before the reply goes out, and its
+    trace, which nothing reads at once, so it can wait until after."""
+    memory: Callable[[], None] = lambda: None
+    trace: Callable[[], None] = lambda: None
+
+
+def _in_this_context(write: Callable[[], None]) -> Callable[[], None]:
+    """``write`` to run later in the turn's context as it is now (its tenant)."""
+    here = contextvars.copy_context()
+    return lambda: here.run(write)
 
 
 def _without(question: str, text: str) -> str:
@@ -369,7 +395,7 @@ def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
 
 
 def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
-              conversation_id, attachments, complete, client_msg_id,
+              conversation_id, attachments, complete, client_msg_id, history,
               turn_id, answer="") -> Dict[str, Any]:
     t0 = time.perf_counter()
     began = datetime.now(timezone.utc)
@@ -378,7 +404,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
                   source="voice" if source == "voice" else "chat", image_state=image_state,
                   turn_id=turn_id)
     held = confirm.live(pending_state)
-    _, history = stm.history(thread_id, user_id)
+    if history is None:
+        _, history = stm.history(thread_id, user_id)
     # A message with no letters («2», «👍») answers in the language the conversation is in.
     lang.settle(lang.of(message, fallback=lang.of(_last_user_line(history))))
     # A draft's trial in this conversation is counted by this message (`tools_skills`).
@@ -440,10 +467,12 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     logger.info("[turn] %.0fms total — brain%s tools=%s",
                 (time.perf_counter() - t0) * 1000, " (fast)" if outcome.get("fast") else "",
                 outcome["tools"])
-    stm.save(thread_id, user_id, _remembered_line(message, attachments), remembered,
-             via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
-             effects=effects, msg_id=client_msg_id)
+    memory = _in_this_context(lambda: stm.save(
+        thread_id, user_id, _remembered_line(message, attachments), remembered,
+        via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
+        effects=effects, msg_id=client_msg_id))
     return {
+        "writes": Writes(memory),
         "message": message, "user_id": user_id, "chat_id": chat_id,
         "final_response": text,
         "undo": _undo_offer(ctx.turn_id),
@@ -612,16 +641,20 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
     if outcome is None:
         try:
             brief = _brief(message, ctx)
-            told = [] if brief else context.untold_results(user_id, spoken=ctx.source == "voice")
+            told: List[Dict[str, Any]] = []
             memory: List[str] = []
-            system = context.build_system(user_id, message, history, spoken=ctx.source == "voice",
-                                          thread_id=thread_id, results=told, memory=memory,
-                                          brief=day_brief.brief_block(brief))
+            steady, changing = context.build_system(user_id, message, history,
+                                                    spoken=ctx.source == "voice", thread_id=thread_id,
+                                                    told=told, memory=memory,
+                                                    brief=day_brief.brief_block(brief))
             tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
             if note:
-                system += "\n\n" + note
-            messages = [{"role": "system", "content": system},
+                changing += "\n\n" + note
+            # The steady part first and the changing one after the conversation: the provider
+            # caches everything before the first message that changed (`context.build_system`).
+            messages = [{"role": "system", "content": steady},
                         *context.history_messages(history),
+                        {"role": "system", "content": changing},
                         {"role": "user", "content": _user_content(message, list(attachments))}]
             outcome = _run_loop(messages, ctx, complete,
                                 stopped=lambda: stops.requested(user_id, thread_id, since=began))

@@ -5,7 +5,7 @@ there only for an account with the `skills` switch on. In both languages."""
 from __future__ import annotations
 
 import pytest
-from brain_fakes import A, B, ScriptedModel, brain_db, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, B, ScriptedModel, brain_db, system_of, text_reply, tools_reply  # noqa: F401
 
 from app.brain import lang, loop, tools
 from app.brain import tools_skills as SK
@@ -234,7 +234,7 @@ def test_his_yes_in_the_chat_hands_the_opened_steps_back_to_the_model_and_the_tu
     model = ScriptedModel(tools_reply(_call("skill_open", name="عرض مستقل")), text_reply("هاي مسودة العرض"))
     second = _turn(model, "اه", first["pending_state"])
     assert second["final_response"] == "هاي مسودة العرض" and not second["pending_state"]
-    told = model.seen[0][0]["content"]
+    told = system_of(model.seen[0])
     assert "اقري المشروع" in told and "قدّمي العرض باسمي" in told and '"skipped": true' in told
     reopened = model.seen[1][-1]["content"]
     assert "اقري المشروع" in reopened and '"skipped": true' in reopened

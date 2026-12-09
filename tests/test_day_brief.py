@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, B, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app import notify
 from app.blocks import items, schedules
@@ -105,7 +105,7 @@ def test_greeting_puts_the_brief_in_the_prompt_and_marks_it_told(on):
     _fill()
     model = ScriptedModel(text_reply("صباح النور"))
     _turn(model, "صباح الخير")
-    system = model.seen[0][0]["content"]
+    system = system_of(model.seen[0])
     assert "اجتماع الفريق" in system and "تلات جمل بالكتير" in system
     assert system.rstrip().endswith(context.reply_language("صباح الخير").rstrip())
     with active_user_profile_context(A):
@@ -118,14 +118,14 @@ def test_switch_off_leaves_the_prompt_as_it_was(on, monkeypatch):
     monkeypatch.setenv("SANDY_FLAGS", "{}")
     model = ScriptedModel(text_reply("صباح النور"))
     _turn(model, "صباح الخير")
-    assert "تلات جمل بالكتير" not in model.seen[0][0]["content"]
+    assert "تلات جمل بالكتير" not in system_of(model.seen[0])
 
 
 def test_not_a_greeting_gets_no_brief(on):
     _fill()
     model = ScriptedModel(text_reply("تمام"))
     _turn(model, "ضيفي حليب")
-    assert "تلات جمل بالكتير" not in model.seen[0][0]["content"]
+    assert "تلات جمل بالكتير" not in system_of(model.seen[0])
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
