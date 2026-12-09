@@ -264,3 +264,19 @@ def test_the_radio_slots_are_its_own_and_full_says_busy(radio, monkeypatch):
     free_calls = calls.slots._value
     RR.serve(WS(), "here", "userA", "n1")
     assert WS.sent == [{"type": "radio_end", "why": "busy"}] and calls.slots._value == free_calls
+
+
+def test_an_error_in_the_loop_still_closes_the_stations_feeder(radio, monkeypatch):
+    """A database error, or one sending to the robot, ends the run, never with the station left open."""
+    from pymongo.errors import PyMongoError
+    closed = []
+    monkeypatch.setattr(FakeFeeder, "close", lambda self: closed.append(self.url))
+
+    def broken(self):
+        raise PyMongoError("the database is gone")
+    monkeypatch.setattr(RR.Relay, "_poll", broken)
+    _start(_station())
+    relay = _relay(Board())
+    with active_user_profile_context(A), pytest.raises(PyMongoError):
+        relay.run()
+    assert closed == ["https://ok/0"]

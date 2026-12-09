@@ -959,7 +959,9 @@ his row. Four hours with no turn from him (`RADIO_QUIET_MAX_S`, `SANDY_RADIO_QUI
 It ends with `{"type":"radio_end","why":…}` (`stopped`, `sleep`, `limit`, `dead`, `busy`,
 `restart` on a worker's shutdown, `nothing` when the switch is off or the board is not paired) and
 writes one background trace row (`tool radio_stream`, fee `radio_hour` × hours, `pricing.FEES`, 0.0
-today). The wake word closes the radio socket and the call runs its old path untouched.
+today). Whatever ends the run, an error too (a database error reading his row, a frame the robot
+cannot take), the station's feeder thread and stream are closed (`Relay.run`'s `finally`, since
+9 Dec 2026). The wake word closes the radio socket and the call runs its old path untouched.
 
 **On the phone.** The app plays the link itself (§6); `POST /api/radio/event {event: dead, uuid}`
 counts a dead link (`radio_health.note_phone_dead`) and moves on.
