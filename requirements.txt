@@ -7,7 +7,7 @@ openai==2.26.0
 pymongo>=4.6.0
 
 python-dotenv==1.2.2
-python-dateutil>=2.9.0  # RRULE recurrence for native reminders (sandy_reminders)
+python-dateutil>=2.9.0  # RRULE recurrence for schedules (sandy_schedules)
 certifi>=2024.0.0
 sherpa-onnx>=1.10.0  # local CAM++ speaker verification (Phase 4); ONNX, no torch, no account
 numpy>=1.24

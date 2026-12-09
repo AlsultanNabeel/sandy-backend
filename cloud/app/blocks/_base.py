@@ -118,8 +118,7 @@ def write(op: str, name: str, doc_id: str, handle, apply: Callable[[Any], Any], 
         after = created if op == "created" else (
             handle.find_one({"_id": doc_id}, {"embedding": 0, "user_id": 0}, session=session)
             if op == "updated" else None)
-        # A row copied in from the old stores (`migrated_from`) is no change he made.
-        if (op == "created" or before is not None) and not (created or {}).get("migrated_from"):
+        if op == "created" or before is not None:
             events.add(name, op, doc_id, before, after, session=session)
         return out, before
 
@@ -263,12 +262,6 @@ def written_before(row_id: str, when: datetime) -> Dict[str, Any]:
     return {"$or": [{"began_us": {"$lt": us}},
                     {"began_us": us, "_id": {"$lt": row_id}},
                     {"began_us": {"$exists": False}, "created_at": {"$lt": when}}]}
-
-
-def migrated_ref(ref: Optional[Dict[str, Any]]) -> Optional[Dict[str, str]]:
-    if not ref:
-        return None
-    return {"collection": str(ref["collection"]), "id": str(ref["id"])}
 
 
 def text_filter(text: str) -> Dict[str, Any]:

@@ -305,27 +305,7 @@ def test_a_missed_scene_retries_then_fails(brain_db, monkeypatch):  # noqa: F811
     assert _get(sid)["status"] == "failed"
 
 
-# ── migrated rows, and what the runner leaves alone ─────────────────────────
-
-def test_a_migrated_row_on_time_fires_like_any_other(brain_db, push):  # noqa: F811
-    sid = _add(migrated_from={"collection": "sandy_reminders", "id": "r1"})
-    assert _tick() == {"fired": 1, "failed": 0}
-    assert _get(sid)["status"] == "sent" and len(push["sent"]) == 1
-
-
-def test_a_late_migrated_row_is_settled_without_firing_again(brain_db, monkeypatch):  # noqa: F811
-    """Its old store already fired it: a scene revert replayed hours later would
-    switch someone's lights for no reason."""
-    from app.features import scene_store
-    applied = []
-    monkeypatch.setattr(scene_store, "_actuate",
-                        lambda actions: applied.extend(actions) or {"sent": 1, "missed": [], "offline": [], "skipped": []})
-    sid = _add("scene", "light → off", minutes_ago=R.LOOKBACK_MIN + 60,
-               payload={"device": "light", "value": "off"},
-               migrated_from={"collection": "sandy_scene_timers", "id": "t1"})
-    assert _tick() == {"fired": 1, "failed": 0}
-    assert _get(sid)["status"] == "sent" and applied == []
-
+# ── what the runner leaves alone ─────────────────────────────────────────────
 
 def test_future_self_messages_and_cancelled_rows_are_not_fired(brain_db, push):  # noqa: F811
     future = _add("message_to_future_self", "إلك")

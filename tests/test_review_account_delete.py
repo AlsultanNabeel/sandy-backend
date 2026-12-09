@@ -1,5 +1,5 @@
-"""A partial erase is reported as partial and keeps the account row; the web
-chat transcript is erased with everything else."""
+"""A partial erase is reported as partial and keeps the account row; the chat
+threads are erased with everything else."""
 import mongomock
 from pymongo.errors import PyMongoError
 
@@ -10,21 +10,19 @@ from app.features import account_delete
 def _db():
     d = mongomock.MongoClient().db
     d.sandy_users.insert_one({"_id": "u1"})
-    d.web_chat_history.insert_one({"_id": "web_chat_u1", "messages": ["hi"]})
-    d.web_chat_history.insert_one({"_id": "web_chat_u2", "messages": ["keep"]})
-    d.sandy_tasks.insert_one({"user_id": "u1"})
+    d.sandy_items.insert_one({"user_id": "u1"})
     d.conversations.insert_one({"_id": "c1", "user_id": "u1", "messages": []})
+    d.conversations.insert_one({"_id": "c2", "user_id": "u2", "messages": ["keep"]})
     appdb.configure(d)
     return d
 
 
-def test_web_chat_history_is_erased():
+def test_chat_threads_are_erased():
     d = _db()
     r = account_delete.delete_account("u1")
     assert r["ok"]
-    assert d.web_chat_history.find_one({"_id": "web_chat_u1"}) is None
-    assert d.web_chat_history.find_one({"_id": "web_chat_u2"}) is not None
     assert d.conversations.find_one({"_id": "c1"}) is None
+    assert d.conversations.find_one({"_id": "c2"}) is not None
     appdb.reset()
 
 
@@ -37,7 +35,7 @@ def test_partial_erase_keeps_the_account(monkeypatch):
             raise PyMongoError("down")
 
     monkeypatch.setattr(type(d), "__getitem__",
-                        lambda self, n: _Broken() if n == "sandy_tasks" else real(n))
+                        lambda self, n: _Broken() if n == "sandy_items" else real(n))
     r = account_delete.delete_account("u1")
     assert not r["ok"] and r["error"] == "partial"
     assert d.sandy_users.find_one({"_id": "u1"}) is not None
@@ -178,7 +176,7 @@ def test_photo_rows_stay_when_their_files_could_not_go(monkeypatch):
     r = account_delete.delete_account("u1")
     assert not r["ok"] and r["error"] == "partial"
     assert d.sandy_photos.find_one({"grid_id": "g1"}) is not None
-    assert d.sandy_tasks.count_documents({}) == 0   # the rest went
+    assert d.sandy_items.count_documents({}) == 0   # the rest went
 
     monkeypatch.setattr(account_delete, "_erase_photo_blobs", real)
     assert account_delete.delete_account("u1")["ok"]
