@@ -19,6 +19,8 @@ import jwt
 from flask import jsonify, make_response, request
 from pymongo.errors import PyMongoError
 
+from app.utils import request_cache
+
 logger = logging.getLogger(__name__)
 
 _JWT_ALGO = "HS256"
@@ -174,29 +176,31 @@ def require_auth(view):
 
     @functools.wraps(view)
     def _wrapped(*args, **kwargs):
-        claims = _claims_from_request()
-        if not claims or not account_allows(claims):
-            return jsonify({"error": "unauthorized"}), 401
-        if claims.get("role") != "guest" and request.headers.get("X-Timezone"):
-            # The phone says where it is on every call; kept only when it changed.
-            from app.utils.time import note_zone
-            note_zone(claims.get("user_id"), request.headers["X-Timezone"])
-        from app.brain import lang
-        uid = str(claims.get("user_id") or "")
-        if claims.get("role") != "guest" and request.headers.get("X-Lang"):
-            # The app's language setting (the phone's at first); kept only when it changed.
-            lang.note(uid, request.headers["X-Lang"])
-        # A route's own message is in the user's language; a chat reply sets its message's.
-        # A guest keeps no language: the one the app sends is used as it is.
-        guest = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
-        with lang.using(lang.for_user(uid) if claims.get("role") != "guest" else guest):
-            response = view(*args, claims=claims, **kwargs)
-        renewed = renewed_token(claims)
-        if renewed is None:
+        # The account's row is read once for the whole request (`utils/request_cache`).
+        with request_cache.scope():
+            claims = _claims_from_request()
+            if not claims or not account_allows(claims):
+                return jsonify({"error": "unauthorized"}), 401
+            if claims.get("role") != "guest" and request.headers.get("X-Timezone"):
+                # The phone says where it is on every call; kept only when it changed.
+                from app.utils.time import note_zone
+                note_zone(claims.get("user_id"), request.headers["X-Timezone"])
+            from app.brain import lang
+            uid = str(claims.get("user_id") or "")
+            if claims.get("role") != "guest" and request.headers.get("X-Lang"):
+                # The app's language setting (the phone's at first); kept only when it changed.
+                lang.note(uid, request.headers["X-Lang"])
+            # A route's own message is in the user's language; a chat reply sets its message's.
+            # A guest keeps no language: the one the app sends is used as it is.
+            guest = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
+            with lang.using(lang.for_user(uid) if claims.get("role") != "guest" else guest):
+                response = view(*args, claims=claims, **kwargs)
+            renewed = renewed_token(claims)
+            if renewed is None:
+                return response
+            response = make_response(response)
+            response.headers[RENEWED_HEADER] = renewed
             return response
-        response = make_response(response)
-        response.headers[RENEWED_HEADER] = renewed
-        return response
 
     return _wrapped
 

@@ -461,8 +461,9 @@ def create_app(*, mongo_db=None):
                 chunk_queue.put(None)  # sentinel: no more chunks
 
         # Not fire-and-forget (C3b): the request waits on this thread, and a
-        # shared-pool worker per stream would starve background work.
-        threading.Thread(target=_worker, daemon=True).start()
+        # shared-pool worker per stream would starve background work. In a copy of the
+        # request's context, as /api/agent's: the account row it read stays read.
+        threading.Thread(target=contextvars.copy_context().run, args=(_worker,), daemon=True).start()
 
         def _generate():
             while True:
