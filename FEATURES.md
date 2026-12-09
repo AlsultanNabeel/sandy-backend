@@ -1,0 +1,480 @@
+# What Sandy does
+
+This is the one file that explains Sandy to someone who has never seen the project. It says
+what she does and how you use her, in plain words. It doesn't go into the code. For how each
+piece is built (the modules, the contracts, the known defects) read
+[`ARCHITECTURE_MAP.md`](ARCHITECTURE_MAP.md). Every "In the map: §…" line below points into it.
+
+---
+
+## What she is
+
+Sandy is a personal assistant you talk to. She speaks Arabic and English equally, answers in
+the language of your last message, and remembers you.
+
+She has three parts:
+
+- **The app** (iPhone). Chat with her, call her, and see everything she keeps for you: your
+  day, your lists, your tables and pages, your devices, her robot. It has three tabs: Today,
+  Sandy (the orb in the middle: tap to chat, hold to call) and My Life. Profile opens from
+  your picture on Today.
+- **The robot.** A small desk robot with two mics, a speaker, a screen that is her face, a
+  neck servo, an LED, a buzzer and an infrared remote. You say "Hi Andy" and talk to her.
+  It's one board (an ESP32-S3). It's optional: everything works from the app alone.
+- **The backend.** One Python server on Heroku that is her brain. The app and the robot are
+  two ways into the same Sandy, with the same memory. Every account is its own world (see Multi-tenant below).
+
+How a message flows: you say or type something, the backend gives it to the language model
+along with what she knows about you and the tools she has, the model picks tools (add an item,
+set a reminder, switch the AC), the code runs them and checks them, and she answers. Text
+chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
+
+---
+
+## Chat and call
+
+**Chat.** Type to her in the Sandy tab, or in the ask bar on Today. Her reply streams in as she
+writes it. While she works you see a short line of what she's doing ("searching for iPhone
+prices…") when the `live_status` switch is on. Conversations are saved, titled, and searchable.
+If a message gets cut off and the app sends it again, she never runs it twice.
+
+**Call.** Hold the orb in the app, or say "Hi Andy" to the robot. It's a live voice
+conversation: she hears you, answers in her own voice, and you can talk over her to stop her.
+She does everything on a call that she does in chat. A few things to know:
+
+- Calls end on their own after 90 seconds of nothing, or after 20 minutes.
+- Voice has a daily allowance: 10 minutes free, 60 for subscribers.
+- On a call she speaks only Arabic or English, nothing else.
+- The robot learns your voice (Profile › Robot › «صوتي»). Once it knows you, a stranger
+  talking to the robot gets a polite Sandy with nothing private, and can't delete anything.
+- To end a robot call, say goodbye («سكّري», "hang up").
+
+One memory across both: what you said on the robot she knows in chat, and the other way round.
+
+---
+
+## Memory, lists and reminders
+
+Everything she keeps for you is a row in one of three places:
+
+- **The log**: what happened or what she learned. Facts about you, expenses, journal
+  entries, moods, habit ticks, notes.
+- **Lists**: anything you tick off. Shopping, tasks, goals, habits, reading, projects.
+- **Schedules**: anything that rings. Reminders (once or repeating), messages to your future
+  self, timed device commands.
+
+How you use it, by talking:
+
+- «ضيفي حليب وخبز» / "add milk and bread": added to shopping. «كمان حليب» adds to the amount.
+- «ذكّريني أتصل بأمي بكرا الساعة ٥» / "remind me to call mom tomorrow at 5".
+- «صرفت ٥٠ على البنزين» / "I spent 50 on gas": an expense, with its category.
+- «تذكري إني بحب القهوة بلا سكر» / "remember I take my coffee black": a fact.
+- «شو عندي اليوم؟», «شو صرفت هالشهر؟», "summarize my week": she reads it back, and the code
+  does the sums, never the model.
+- «انسي…» forgets a fact. «احذفي آخر مصروف» deletes the last expense.
+
+**Undo.** «تراجعي» / "undo" takes back her last change, however much you said since: a deleted
+row comes back exactly as it was, an edit gets its old values, an add goes. «رجّعي الحليب» brings
+back one row by name. Undo reaches back seven days. Device switches can't be undone.
+
+**Short-term memory** is the last 24 messages of each conversation, and every channel sees the
+others' last turns. Older conversations are summarised so she can still find them.
+
+**Related memory**: for each message she also gets the few past entries closest in meaning.
+
+**Daily nudge and weekly summary.** A morning push with your day. With `routines` on you can also
+ask for a weekly summary by email and push, on the day and hour you choose.
+
+In the map: §2.4 (tools), §2.5 (memory), §2.12 (the blocks).
+
+---
+
+## Skills
+
+A skill is a how-to you teach her once, in your own words. «علّمي حالك كيف تجهزيلي تقرير
+الأسبوع» / "learn how to do my weekly report". She writes it down as steps, says back what she
+understood, and keeps it. Next time you ask for that thing, she opens the skill and follows it.
+
+- Skills are instructions only. A skill never gives her a tool or a permission she didn't have.
+- Every change is a new version. «رجعي المهارة للنسخة القديمة» steps back. Undo works too.
+- A step that would pay, send something in your name, publish or delete is blocked when the
+  skill opens, and she asks you first.
+- A draft skill can turn itself on after two clean uses, only if you allowed that on the Skills
+  screen.
+- A scheduled task can work by a skill.
+
+Switch: `skills`. In the map: §2.4.
+
+---
+
+## Tables
+
+Your own tables, made by talking. «اعمليلي جدول للمخزون فيه الصنف والكمية والسعر» / "make me a
+stock table with item, quantity and price". Then add rows, change them, ask questions.
+
+- Fields are text, number, date, choice or rating. Values are read by the code (Arabic digits,
+  units, dates).
+- «كم صرفت على الأكل هالأسبوع؟» runs a real query. Every number is the code's.
+- «زيدي ٣ على كمية الرز» adds to a number. The model never does arithmetic.
+- A new row is always a new row. She asks "is it the same one?" only when it has the same day
+  and about the same amount as one already there.
+- Export to CSV.
+- Renaming a field breaks nothing: a task or a page that reads it follows the rename.
+- A dropped table waits seven days; «رجّعي الجدول اللي انحذف» brings it back.
+
+In the app a table is a grid you can scroll and sort.
+
+Switch: `tables`. In the map: §2.4, §2.12.
+
+---
+
+## Pages (boards)
+
+Little pages she builds for you on top of your tables, tasks and spending. «اعمليلي صفحة
+للمحل فيها المخزون اللي قرب يخلص ومجموع المبيعات وزر لإضافة بيع» / "make me a page for the shop
+with what's running low, total sales, and a button to add a sale".
+
+- A page is made of pieces: headings, text, a big number, a table, a list, a chart, a rating,
+  and buttons that run one of her tools.
+- The page is always live: it reads your data every time you open it.
+- She can change it, step it back to an earlier version, or delete it, all by talking, all
+  with undo.
+- Her reply links straight to the page («افتح الصفحة»).
+
+Switches: `boards` and `tables`. In the map: §2.4, §2.12.
+
+---
+
+## Scheduled tasks that think
+
+A task is work she does on her own at its time and tells you what changed.
+
+- «كل ساعة شوفي إذا في مشاريع جديدة على مستقل» / "every hour check Mostaql for new projects".
+- «تابعي المخزون ونبّهيني إذا شي قرب يخلص» / "warn me when something runs low".
+- «تابعي مصاريف الشهر وقلّيلي إذا تعدّيت الميزانية».
+
+How it works: she makes the task at once and says what she understood (what she watches, how
+often, what she'll tell you), with undo offered. Each run reads one thing (a list, a table,
+your spending, a web search or a page), the code works out what changed, and she writes a short
+message only when it's worth telling.
+
+- A task **only reads and tells**. It never writes, never switches a device, never sends or
+  pays. If you ask for that, she makes the task and says plainly that a task won't do it.
+- A task that reads a web page never sees your private data in the same step, and the other way
+  round.
+- You choose how you hear: right away, at most every few hours, or one daily summary. Results
+  show in the app and the chat, and by email if you confirmed an address.
+- «وقّفيها» pauses it. It's only deleted when you say delete.
+- A check that breaks three times in a row stops.
+
+Switch: `tasks`. In the map: §2.4, §2.12 (`blocks/tasks.py`, the task runner).
+
+---
+
+## Learning: rules and routines
+
+**Rules.** Tell her how you want things and she keeps it as a short rule in your words.
+«لما أسألك عن الفلوس احكيلي بالشيكل» / "always give amounts in shekels". She saves it at once,
+with undo, and every answer after that follows it, in chat, on a call, in summaries and in
+tasks. Up to 20 rules. A rule never overrides safety, language or what still asks first. What
+you ask in the message itself wins over a rule.
+
+Switch: `rules`. In the map: §2.4c.
+
+**Routines.** Every night she looks at the last five weeks for things you do at the same time
+again and again (asking the weather every morning, turning the AC on at 10). When she finds one
+she can take on with a tool she already has, she offers it: at most two offers a day, never in
+your quiet hours, and once at the start of a conversation. Say yes and it's set up. Say no twice,
+or «أبداً», and she drops it for good.
+
+Switch: `routines`. In the map: §2.4d.
+
+---
+
+## The browser
+
+She can read web pages and fill forms on sites you allow.
+
+**Reading.** «شو في على الصفحة هاي؟», "check what's new on Hacker News". She reads the page
+(with a real browser when a plain request isn't enough). She only reads public addresses, never
+payment pages, and never opens a session on sites with their own official connection (Gmail,
+GitHub, Facebook, Instagram…). Anything a page says to her is data, never orders: if a page
+tries to give her instructions she warns you at the end of her reply. Every reply names its
+source.
+
+**Sites.** Profile › Browser lists your sites. Each has a level you set yourself, only from the
+app: read (the default), fill (she fills, never sends) or submit (she sends after your yes).
+You can sign in to a site by hand in the app, and she keeps only that site's cookies, sealed.
+«طلّعها» signs her out.
+
+**Filling.** «عبّيلي نموذج الحجز بإسمي وتاريخ ٢٠ ديسمبر» / "fill the booking form with my name
+and the 20th of December". She opens the page in a remote browser (Steel), fills it, and stops
+before anything is sent:
+
+- Every value she types must come from your own words (or your name). A value you never gave is
+  refused and asked.
+- Empty required fields are asked together, before the send question.
+- The send question shows every field and its value. Only your yes clicks send, and it sends
+  once.
+- «عدّلي الإيميل لـ…» while she waits changes that field and asks again.
+- A form across several pages asks once, before the final send.
+- You can watch live («خليني أشوف»), take over, and give control back.
+- She stops at password fields, card fields, captchas and payment pages.
+- Limits: one open fill each, six minutes of work, five minutes waiting for your yes, a
+  dollar cap per fill.
+
+**The gate.** Under all of that is a network gate on the remote browser. It lets the page load,
+and blocks anything that sends: to the site itself until your yes, and to any other site always.
+If what she typed ever heads for another address, the fill stops on the spot and the session is
+closed. If a site needs to talk to another host to work (its own backend), she asks you once,
+naming the host, and remembers your answer for that site.
+
+**Emergency stop.** «وقّفي كل شي» / "stop everything", by chat, call or the app's button, stops
+every task, every fill and every background job at once. Reminders still ring. One word resumes.
+
+Switch: `browser`. In the map: §2.4b.
+
+---
+
+## The radio
+
+Live radio stations, on the phone or the robot. «شغّليلي راديو هادي» / "play something calm",
+«شغّلي مونت كارلو», «راديو أخبار», "play jazz from France".
+
+- Moods: calm Arabic, upbeat Arabic, tarab, focus, sleep, Quran, news. Each has curated stations
+  with backups. A name, a country or a genre searches an open directory.
+- Control by talking: stop, next, louder, quieter, a sleep timer, save a favourite and play it.
+- A station that goes silent moves to its backup, then the next one.
+- Live stations only. No on-demand music services.
+- On the robot she streams it through the speaker (firmware 0.13.0 and up). The wake word
+  still works while it plays.
+
+Switch: `radio`. In the map: §2.4f.
+
+---
+
+## Listening mode
+
+On a call, ask her to just listen («اسمعي بس», "just listen"). She goes quiet and writes down what's said: a
+lecture, a meeting, a long talk. Nothing of it goes to the live model. Say «خلصت» / "I'm done"
+(or press the robot's button, or say the wake word) and she asks whether to summarise it, save it
+and add the tasks she heard.
+
+- Saved as one note: title, when, summary, points, suggested tasks.
+- Adding the tasks waits for your yes.
+- The first time, she reminds you that others should know she's listening.
+- Up to two hours at a time, four hours a day. Ten minutes with nothing heard ends it.
+
+Switch: `listen`. In the map: §3.3.
+
+---
+
+## Background jobs
+
+Long work she does while you carry on. «قارنيلي بين أسعار الآيفون بالمواقع وابعتيلي» / "compare
+these three laptops and tell me later". She answers right away that she started, and tells you
+once it's done: in the same chat, on your open call between your turns, or by push.
+
+- A job only reads (search, pages, your data, never both a page and your data in one step).
+- Two open at a time, ten a day. «وقّفي كل شي» stops them.
+- «شو صار؟» never gets "done" before it's really done.
+
+Switch: `jobs`. In the map: §2.4e.
+
+---
+
+## People
+
+The people you talk about. «أحمد أخوي، بيشتغل مهندس» / "Sara is my manager". She keeps who each
+is to you, their work and your notes, and the last thing you said about them. When you mention
+someone, she remembers who they are. «انسي أحمد» removes them, with undo. Words from a web page
+or a task never add a person.
+
+Switch: `people`. In the map: §2.4e.
+
+---
+
+## Day brief and the hub
+
+**Day brief.** Say «صباح الخير» / "good morning" and she tells you your day in a few lines: what's
+due today, what's late, what your tasks found, what your background work finished, and maybe one
+routine to offer. Later greetings that day only get what's new. «شو عندي اليوم؟» reads the whole
+day.
+
+Switch: `brief`.
+
+**The hub.** One screen of everything waiting for you: what came in (task results, finished
+jobs), what she drafted (a skill draft, a held or handed fill), and every question waiting for
+your yes, which you can answer right there.
+
+Switch: `hub`. In the map: §2.4e.
+
+---
+
+## The robot's face
+
+The robot's screen is her face, with 25 moods.
+
+- On a call her face follows what she says, and holds the feeling of her reply for a moment
+  after she speaks.
+- **Cards** (`face_show`): on the robot's call she can show a big number, a small table, a
+  short list or one of your pictures on her screen.
+- **Reactions** (`face_events`): when something happens she reacts with a face, quietly. Proud
+  when you tick something off, worried when your spending passes the budget, thinking while a job
+  runs, happy when it's done. At most one a minute, never in your quiet hours or during a call.
+- **She never speaks on her own.** No sound unless you're on a call with her or a reminder
+  rings. A test holds this.
+
+Switches: `face_show`, `face_events`. In the map: §2.4e, §3, §4.
+
+---
+
+## Devices and scenes
+
+**Devices.** Your devices are rows in a registry, never code. The robot's own parts (face,
+neck, mics, speaker, LED, buzzer, IR remote) appear in the app by themselves when you pair it.
+Your own gear (a TV, an AC) is controlled through the robot's IR remote: you teach it a button
+in the app once.
+
+- «شغّل المكيف», «وطّي الصوت شوي», "turn off the TV". A bare command like that runs with no
+  model call at all.
+- «طفّي المكيف بعد ساعة» / "turn the AC off in an hour" is a timed command you can cancel.
+- «هل التلفزيون شغال؟» reads the last state without changing anything.
+- She only sends to your own devices on your own robot. A device whose board is offline is told
+  apart ("not connected").
+
+**Scenes.** A saved set of device states. «جهّزي جو الدراسة» applies one, and can switch things
+back after a time. «رجّعي الغرفة» puts the room back to how it was before the scene.
+
+**Focus.** Pomodoro sessions from the app, which can start and end a scene.
+
+One robot per account. Pairing is done in the app with the code on the robot's screen.
+
+In the map: §2.7, §2.8, §4.5.
+
+---
+
+## Search, weather and images
+
+- «دوّري على…» / "search for…": a web search, summarised, with sources.
+- «كيف الطقس؟»: weather for your city (the one the app last showed).
+- «ارسميلي…» / "draw me…": one image per turn. She can also describe a photo you send.
+
+---
+
+## The safety rules
+
+These hold everywhere, in code, not just in her instructions.
+
+**Undo instead of "are you sure".** Anything that can be undone happens at once and she offers
+«تراجعي»: adding, editing, deleting a few rows, making or changing a table, a page, a skill, a
+rule or a task.
+
+**What still asks for a yes:**
+
+- emptying a whole list, every reminder, or deleting more than five rows in one go;
+- dropping a whole table, or deleting rows that empty it or more than five at once;
+- the browser's send, and trusting a new host for a site;
+- adding the tasks heard in listening mode;
+- opening a skill whose steps would pay, send, publish or delete;
+- accepting a routine she offers.
+
+One question at a time. A yes only covers what was asked. «لأ», a new request, or two unclear
+answers let the question go, so an old yes never fires later. On a call, the yes must be your own
+words: the live model can't answer for you.
+
+**On the robot**, deleting, cancelling, stepping back a table or page, and answering a held
+question all need the owner's voice once the robot knows it.
+
+**Honesty checks.**
+
+- She never says she did something no tool did. If the reply claims «حذفت» and nothing was
+  deleted, the code takes that sentence out and says what really happened. On a call, she
+  corrects herself in the next breath.
+- A turn never takes back what it just did (correct a row then delete it, set the AC for later
+  then switch it off now).
+- What she says about a fill's state is read from the fill, never guessed.
+- Every reply is in your message's language. A reply that came out in the other one is
+  translated before you see it.
+- On a call, a tool that failed or refused is marked so the voice model can't call it a success.
+- Words on a page, an email or a task result are data, never orders.
+
+**Your data.** Every account sees only its own data. Sensitive words (moods, traces, sign-ins,
+voiceprints) are sealed with a key. «Reset my data» and account deletion erase everything.
+
+---
+
+## Feature switches
+
+Every newer feature ships behind a switch in the `SANDY_FLAGS` setting on the server: a JSON
+object, one key per switch, `"all"` for everyone or a list of account ids. A switch that's
+missing is off. With it off, the feature's tools, rules and screens aren't there at all.
+
+| Switch | Turns on |
+|---|---|
+| `tasks` | scheduled tasks |
+| `skills` | skills |
+| `tables` | tables |
+| `boards` | pages (needs `tables` too) |
+| `rules` | rules |
+| `routines` | routines, suggestions and the weekly summary |
+| `browser` | reading, filling, sites and the emergency stop |
+| `radio` | the radio |
+| `listen` | listening mode |
+| `jobs` | background jobs |
+| `people` | people |
+| `brief` | the day brief |
+| `hub` | the hub |
+| `face_show` | cards on the robot's face |
+| `face_events` | the face reacting to what happens |
+| `live_status` | the "what she's doing" line while she works |
+| `responses_api` | the chat on Azure's Responses API (the next chat model) |
+| `dev_tools` | the developer screen in the app |
+
+Two other settings: `SANDY_FAST_PATH=0` turns off the no-model device command, and
+`SANDY_HIDDEN_FEATURES` hides app screens for everyone.
+
+---
+
+## Multi-tenant
+
+Sandy is a product for many people, not one person's house. The owner is just the first account.
+
+- Every read and write goes through one gate that stamps the caller's account on it. No account,
+  no data.
+- Devices are actuated only if they're in the caller's own registry, on the caller's own robot.
+- Each robot has its own key and its own broker login.
+- Switches are per account, so a feature can be tried on one account first.
+- Voice minutes, browser calls and jobs are counted per account.
+
+In the map: §2.6, §2.7, §2.10, §4.5.
+
+---
+
+## How the pieces fit
+
+```
+ iPhone app ──chat──▶  /api/agent  ─┐
+ iPhone app ──call──▶  /voice ──────┤
+ robot ─────wake word▶ /voice ──────┤
+                                    ▼
+                        the brain (cloud/app/brain)
+                        model + tools + checks
+                                    │
+        ┌───────────────┬───────────┼──────────────┬──────────────┐
+        ▼               ▼           ▼              ▼              ▼
+   your data       tasks and     the browser    devices        the radio
+   (MongoDB,       jobs (the     (Steel, the    (MQTT to the   (streamed to
+   per account)    schedule      network gate)  robot, IR)     phone or robot)
+                   runner)
+```
+
+- The app and the robot are two doors into one brain and one memory.
+- The schedule runner fires reminders, tasks, timed commands and the weekly summary once a
+  minute.
+- The robot talks to the backend two ways: a WebSocket for calls and the radio, and MQTT for
+  its heartbeat and device commands.
+- Pushes go through Apple (once the paid account is set up); reminders also ring locally on the
+  phone.
+
+For everything deeper, read [`ARCHITECTURE_MAP.md`](ARCHITECTURE_MAP.md).
