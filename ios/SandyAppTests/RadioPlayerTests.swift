@@ -80,12 +80,16 @@ final class RadioPlayerTests: XCTestCase {
         XCTAssertEqual(engine.played.count, 1)
     }
 
-    func testOnlyHttpsLinksArePlayed() {
+    func testHttpAndHttpsLinksArePlayedAndNoOtherScheme() {
         let (player, engine, _) = make()
         player.apply(RadioCommand(action: "play", rev: 1,
-                                  station: RadioStation(uuid: "x", name: "x", url: "http://plain.example/fm")))
+                                  station: RadioStation(uuid: "x", name: "x", url: "file:///etc/fm",
+                                                        backups: ["ftp://plain.example/fm"])))
         XCTAssertNil(player.station)
         XCTAssertTrue(engine.played.isEmpty)
+        player.apply(RadioCommand(action: "play", rev: 2,
+                                  station: RadioStation(uuid: "y", name: "y", url: "http://plain.example/fm")))
+        XCTAssertEqual(engine.played.map(\.absoluteString), ["http://plain.example/fm"])
     }
 
     func testADeadLinkTakesTheBackupThenTheServersNextStation() async throws {

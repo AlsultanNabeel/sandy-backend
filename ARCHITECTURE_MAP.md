@@ -908,11 +908,15 @@ in the code.
 **Where a station comes from.** A mood (`radio_store.MOODS`: `arabic_calm`, `arabic_upbeat`,
 `tarab`, `focus`, `sleep`, `quran`, `news`) plays from the curated file
 `cloud/app/data/radio_stations.json` (five a mood, each with its own backup station: 70 links, all
-https). A name tries the curated names and aliases first (`find_name`), then the Radio Browser
+https), and its `phone_only` stations (`radio_store.phone_only`), found by name alone, whose own
+link is plain http: Monte Carlo Doualiya (its https link its backup). Owner's decision of 9 Dec
+2026: the phone plays http, the robot https only. A name tries the curated names and aliases first (`find_name`), then the Radio Browser
 directory (`radio_store.search`, `SandyRadio/1.0`, MP3/AAC only, no HLS, cached an hour); a
 country or a genre goes to the directory. Directory results are probed in parallel
-(`radio_stream.probe`, three at once, 3 s) and the first that plays is taken; the phone gets https
-links only. Every hop of every link goes through `web_page.check_url` + `_public`: a private
+(`radio_stream.probe`, three at once, 3 s) and the first that plays is taken; the robot gets https
+links only (`radio_store.for_robot`: filtered from the directory in `_candidates`, and in
+`tools_radio._play` a robot station keeps only its https links, none left is `radio_robot_phone_only`,
+his favourite too), the phone http and https. Every hop of every link goes through `web_page.check_url` + `_public`: a private
 address, a port other than 80/443, HLS (`.m3u8`, `#EXT-X-`), or anything not `audio/*` /
 `application/ogg` is refused; a `.pls`/`.m3u` is read once (`MAX_PLAYLIST`).
 
@@ -947,7 +951,7 @@ today). The wake word closes the radio socket and the call runs its old path unt
 counts a dead link (`radio_health.note_phone_dead`) and moves on.
 
 **Health** (`features/radio_health.py`). `check_all` every `SANDY_RADIO_CHECK_HOURS` (6) on the
-elected scheduler probes all 70 curated links (six at once); a failure tries the directory's fresh
+elected scheduler probes all 72 curated links (six at once; the http one through the same URL checks); a failure tries the directory's fresh
 link for that uuid and keeps the link that played as `url_now` (never a redirect target, which
 carries an expiring token); two failures in a row bench a station (`fails_in_row`, `benched`) and
 `playable` then serves its backup. `sandy_radio_health` is shared, not a user's (`_id` = uuid).
@@ -2392,8 +2396,9 @@ so folders are organisation only.
   `Services/RadioPlayer.swift`, one shared player over `AVPlayer` (`AVRadioEngine`, a stand-in in
   tests): it takes a `RadioCommand` (`APIClient+Radio`) from a chat reply (`ChatReply.radio`,
   handed over in `ChatStore`), the call's `{"type":"radio",…}` frame (`GeminiLiveManager`) or the
-  bar; an older `rev` is ignored, `where: robot` stops the phone (one station an account), https
-  links only. A link `.failed` or stalled `stallLimit` (8 s) moves to the station's next backup with a
+  bar; an older `rev` is ignored, `where: robot` stops the phone (one station an account), http
+  and https links only (no other scheme; http through `NSAllowsArbitraryLoadsForMedia` in
+  `Info.plist`, AVFoundation media alone, every other request still https). A link `.failed` or stalled `stallLimit` (8 s) moves to the station's next backup with a
   `NoticeCenter` line; with none left `POST /api/radio/event` and the server's next station. Ducked to
   `duckLevel` (15 %) while a call is on (`GeminiLiveManager.inCall`) or a reply is read
   (`SpeechManager`, by `player.volume`: `.duckOthers` does not lower the app's own); both give the

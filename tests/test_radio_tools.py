@@ -112,11 +112,53 @@ def test_a_country_and_a_genre_ask_the_directory(on, monkeypatch, language):
     assert asked[0]["country"] == "PS" and asked[1]["genre"] == "jazz"
 
 
-def test_the_phone_plays_only_https_from_the_directory(on, monkeypatch):
+# Owner's decision, 9 Dec 2026: the phone plays http stations too (its media-only transport
+# exception); the robot stays on https.
+def test_the_phone_plays_http_from_the_directory_and_the_robot_only_https(on, monkeypatch):
     _dir(monkeypatch, [{"uuid": "d1", "name": "Plain", "url": "http://plain.example/live"}])
     out = _run("radio_play", genre="jazz")
+    assert out["ok"] and out["radio"]["station"]["url"] == "http://plain.example/live"
+    _robot(on)
+    out = _run("radio_play", genre="jazz", where="robot")
     with lang.using("ar"):
         assert not out["ok"] and out["reply"] == lang.say("radio_none_found", what="jazz")
+
+
+def test_the_phone_only_stations_are_http_and_found_by_name():
+    stations = R.phone_only()
+    assert [s["name_en"] for s in stations] == ["Monte Carlo Doualiya"]
+    moods = [s for mood in R.MOODS for s in R.curated()[mood]]
+    for s in stations:
+        assert s["url"].startswith("http://") and R.allowed_url(s["url"]) and s not in moods
+        assert s["backup_url"].startswith("https://") and R.allowed_url(s["backup_url"])
+        assert not s["url"].lower().endswith(".m3u8")
+    assert R.find_name("مونت كارلو")["name_en"] == "Monte Carlo Doualiya"
+
+
+@pytest.mark.parametrize("language,said", [("ar", "مونت كارلو"), ("en", "Monte Carlo")])
+def test_a_phone_only_station_plays_its_http_link_on_the_phone_and_only_https_on_the_robot(
+        on, monkeypatch, language, said):
+    asked = _dir(monkeypatch, [])
+    [mcd] = R.phone_only()
+    phone = _run("radio_play", language=language, name=said)
+    assert phone["ok"] and phone["radio"]["station"]["url"] == mcd["url"] and not asked
+    _robot(on)
+    robot = _run("radio_play", language=language, name=said, where="robot")
+    assert robot["ok"] and robot["radio"]["station"]["url"] == mcd["backup_url"]
+    assert robot["radio"]["station"]["backups"] == []
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_the_robot_never_gets_an_http_link_even_as_his_favourite(on, language):
+    with active_user_profile_context(A):
+        R.save_favorite({"uuid": "p1", "name": "Plain", "url": "http://plain.example/live",
+                         "backups": ["http://plain.example/b"]})
+    _robot(on)
+    _run("radio_play", language=language, mood="news", where="robot")
+    out = _run("radio_control", language=language, action="favorite_play")
+    with lang.using(language):
+        assert not out["ok"] and out["reply"] == lang.say("radio_robot_phone_only", name="Plain")
+    assert on.robot_opens == ["n1"]
 
 
 def test_the_first_directory_station_that_answers_plays(on, monkeypatch):

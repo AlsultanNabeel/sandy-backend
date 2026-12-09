@@ -15,7 +15,11 @@ the first, phone or robot: one station per account.
 curated station plays, benched after two fails in a row, and the link it plays from now.
 
 The curated list is a file (`data/radio_stations.json`): seven moods, five stations each, every
-one with a backup outside the five. It is reviewed in a commit and the same for everyone.
+one with a backup outside the five, all https; and `phone_only`, stations found by name whose own
+link is plain http, which the phone plays (its media-only transport exception) and the robot
+never does. It is reviewed in a commit and the same for everyone.
+
+Where a link plays: the phone takes http and https, the robot https only (`for_robot`).
 
 Radio Browser (`api.radio-browser.info`) is the open directory: free, no key, no account. We
 ask it under a generic name (`SandyRadio/1.0`) and never send anything of his; a play is
@@ -113,8 +117,19 @@ def curated() -> Dict[str, List[Dict[str, Any]]]:
     return _curated["moods"]
 
 
+def phone_only() -> List[Dict[str, Any]]:
+    """The curated stations found by name only, whose own link is http: the phone's alone."""
+    curated()
+    return list((_curated or {}).get("phone_only") or [])
+
+
 def all_curated() -> List[Dict[str, Any]]:
-    return [s for mood in MOODS for s in curated().get(mood, [])]
+    return [*(s for mood in MOODS for s in curated().get(mood, [])), *phone_only()]
+
+
+def for_robot(url: str) -> bool:
+    """The robot plays https links only; the phone takes http too."""
+    return str(url or "").lower().startswith("https://")
 
 
 def mood_of(uuid: str) -> str:

@@ -26,6 +26,13 @@
 			</array>
 		</dict>
 	</array>
+	<!-- The radio: some stations stream on plain http only (Monte Carlo Doualiya). Lifted for
+	     AVFoundation media alone; every other request stays on https. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsForMedia</key>
+		<true/>
+	</dict>
 	<!-- The live voice call shows on the Lock Screen and in the Dynamic Island. -->
 	<key>NSSupportsLiveActivities</key>
 	<true/>
