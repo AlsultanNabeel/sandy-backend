@@ -25,7 +25,11 @@ _COLL = "sandy_nodes"
 # سقف أمان، مش حد منتج.
 MAX_NODES = 100
 
-KNOWN_CAPABILITIES = frozenset({"relay", "pwm", "servo", "buzzer", "ir", "audio"})
+# The kinds of output a board may have; and what it can do besides, reported in its heartbeat:
+# `screen_card` draws a card on its face (`features/face_cards`), `mood_hold` holds a face for
+# a time and goes back by itself (`features/face_events`).
+OUTPUT_KINDS = frozenset({"relay", "pwm", "servo", "buzzer", "ir", "audio"})
+KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "mood_hold"}
 
 # A board nobody paired is heard here, keyed by its id (its heartbeat is otherwise dropped),
 # so pairing can say «not connected» instead of sending its face a code it will never show.
@@ -182,7 +186,7 @@ def _clean_outputs(outputs: Any) -> List[Dict[str, Any]]:
             continue
         oid = str(o.get("id", "")).strip()[:32]
         kind = str(o.get("kind", "")).strip().lower()
-        if oid and kind in KNOWN_CAPABILITIES and not retired_output(oid):
+        if oid and kind in OUTPUT_KINDS and not retired_output(oid):
             clean.append({"id": oid, "kind": kind})
     return clean
 

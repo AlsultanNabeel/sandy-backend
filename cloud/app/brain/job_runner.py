@@ -21,7 +21,7 @@ from app.blocks import tasks
 from app.brain import background, lang, tools
 from app.brain.ctx import TurnCtx
 from app.brain.model import _from_message
-from app.features import jobs, trace_store
+from app.features import face_events, jobs, trace_store
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +87,7 @@ def _gather(job_id: str, uid: str, request: str, ctx: TurnCtx) -> str:
             messages.append({"role": "tool", "tool_call_id": call.id,
                              "content": json.dumps(result, ensure_ascii=False, default=str)[:12_000]})
         jobs.step(job_id, n, step_lines.line(reply.tool_calls[0].name, reply.tool_calls[0].args))
+        face_events.on(uid, "job_running")
         if time.monotonic() - began > jobs.JOB_RUN_S or spent > jobs.JOB_TOKENS:
             logger.warning("[jobs] job %s reached its limit (%ds, %d tokens)", job_id,
                            time.monotonic() - began, spent)
@@ -132,3 +133,4 @@ def run(job_id: str, user_id: str) -> None:
             ended = jobs.finish(job_id, jobs.FAILED, reason="broke")
         if ended:
             jobs.tell({**ended, "user_id": user_id})
+            face_events.on(user_id, "job_done" if ended["status"] == jobs.DONE else "job_failed")
