@@ -1317,7 +1317,10 @@ Who calls what:
   result (done only), reason, seen, told, created_at, ended_at}`), `POST /<id>/stop` (409
   `not_running`), `POST /<id>/seen`; his people (`api/people_api.py`, `people`): `GET /api/people`
   (`{people, max}`), `POST` `{name, relation?, work?, note?}` 201, `GET`/`PATCH` `/<id>` (`name`,
-  `relation`, `work`, `notes` as a list), `DELETE /<id>` 204, a refusal `{error, message}`; the hub
+  `relation`, `work`, `notes` as a list), `DELETE /<id>` 204, a refusal `{error, message}`, the
+  message `lang`'s `person_<error>` in his language (an add of a name two of his people have is 409
+  `ambiguous`, `person_ambiguous`: open the one he means and edit it; until 9 Dec 2026 it was a 500,
+  the chat's choice question asked without its rows); the hub
   (`api/hub_api.py`, `hub`): `GET /api/hub` (`{results, drafts, waiting, count}`, each item `{kind,
   id, title, line, at, actions}` plus `thread`, `nonce`, `expires_at`, `destructive`, `task` where
   they apply), `POST /api/hub/answer` `{thread, nonce, said: yes|no}` → `{reply, pending}`, 409

@@ -55,8 +55,7 @@ def _person(p: Dict[str, Any]) -> Dict[str, Any]:
 def _refused(exc: P.Refused):
     slots = {"n": lang.number(P.MAX_PEOPLE)} if exc.code == "full" else {
         k: v for k, v in exc.slots.items() if k != "candidates"}
-    message = lang.say(f"person_{exc.code}", **slots) if exc.code != "ambiguous" else lang.say("choice_question")
-    return jsonify({"error": exc.code, "message": message}), _ERRORS.get(exc.code, 400)
+    return jsonify({"error": exc.code, "message": lang.say(f"person_{exc.code}", **slots)}), _ERRORS.get(exc.code, 400)
 
 
 def _missing():

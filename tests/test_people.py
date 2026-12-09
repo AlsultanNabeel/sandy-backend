@@ -127,6 +127,25 @@ def test_the_api_is_his_own(on, monkeypatch):
             assert status == 200 and body.get_json()["person"]["work"] == "مهندس"
 
 
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_the_api_add_of_a_name_two_people_have_is_a_409_in_his_language(on, monkeypatch, language):
+    from flask import Flask
+
+    from app.api import people_api
+    with active_user_profile_context(A):
+        P._coll().insert_many([
+            {"_id": f"p{n}", "name": P._seal("سامي"), "key": P.match_key("سامي"), "aka": [],
+             "relation": "", "work": "", "notes": [], "mentions": 1} for n in (1, 2)])
+    app = Flask(__name__)
+    monkeypatch.setattr("app.api.people_api.require_tenant", lambda f: f)
+    people_api.register_people_api(app)
+    with app.test_request_context(json={"name": "سامي", "note": "رجع من السفر"}):
+        with active_user_profile_context(A), lang.using(language):
+            body, status = app.view_functions["api_person_add"](claims={"user_id": "userA"})
+            assert status == 409 and body.get_json() == {"error": "ambiguous",
+                                                         "message": lang.say("person_ambiguous")}
+
+
 def test_the_chat_turn_names_him(on):
     _run("person_note", name="أحمد", relation="أخوه")
     model = ScriptedModel(text_reply("سلّملي عليه"))
