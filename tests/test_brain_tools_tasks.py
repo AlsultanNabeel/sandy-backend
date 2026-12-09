@@ -103,7 +103,8 @@ def test_a_read_is_said_plainly(brain_db, on, language, words):  # noqa: F811
     out = _run("task_create", language, **{**MOSTAQL, "instructions": words})
     assert out["ok"] and lang.PHRASES["task_reads_only"][language] not in out["reply"]
     assert _what(words, language) in out["reply"]
-    assert lang.PHRASES["delivery_hourly"][language] in out["reply"]
+    # Checked every hour: «at most once an hour» would say the period twice.
+    assert lang.PHRASES["delivery_hourly"][language] not in out["reply"]
 
 
 @pytest.mark.parametrize("args", [{"check_tool": "list_delete"}, {"tools": ["device_control"]}])
