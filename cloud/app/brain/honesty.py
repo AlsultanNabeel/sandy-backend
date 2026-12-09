@@ -29,7 +29,7 @@ _CLAIMS: Dict[str, Tuple[str, ...]] = {
                "انمسح", "انمسحت"),
     "cancel": ("لغيت", "الغيت", "انلغي", "انلغت"),
     "edit": ("عدلت", "غيرت", "اتعدل", "اتعدلت"),
-    "add": ("ضفت", "اضفت", "انضاف", "انضافت", "سجلت", "حطيت", "حفظت", "انحفظت", "عملت"),
+    "add": ("ضفت", "اضفت", "انضاف", "انضافت", "سجلت", "حطيت", "حفظت", "انحفظت"),
     "done": ("تم",),
     "switch": ("طفيت", "اطفيت", "شغلت", "ولعت"),
 }
@@ -38,7 +38,7 @@ _CLAIMS_EN: Dict[str, Tuple[str, ...]] = {
     "delete": ("deleted", "removed", "erased", "cleared"),
     "cancel": ("cancelled", "canceled"),
     "edit": ("changed", "updated", "edited", "renamed", "moved", "rescheduled"),
-    "add": ("added", "saved", "created", "made", "scheduled", "logged"),
+    "add": ("added", "saved", "created", "scheduled", "logged"),
     "done": ("done",),
     "switch": ("switched",),
 }
@@ -66,6 +66,61 @@ _NOT = {"ما", "مش", "ولا", "لم", "مو", "فما", "وما"}
 _ASK = {"شو", "ايش", "وش", "شنو", "ليش", "كيف", "وين", "قديش", "هل"}
 # What stands between a verb and its negation: «ما كنت حذفته»، «ما فعلياً ضفته».
 _VERB = {"كنت", "كان", "كانت", "بعد", "فعليا", "اصلا", "هلق", "لسا", "لسه"}
+
+# «عملت» / "made" is a claim of a thing made only with one of the things she makes after it
+# («عملتلك صفحة المخزون», "I made the stock page") or made for him and named by a pronoun
+# («عملتلك ياها», «عملتها», "made it for you"); «عملت غلطة», "I made a mistake", "made sure" are
+# ordinary sentences (9 Dec 2026). Read as `_norm` and `_english` leave the words.
+_MADE = ("عملت",)
+_MADE_FOR = ("لك", "لكم", "لها", "له", "لهم", "ها", "ه", "هم")
+_MADE_THINGS = {"صفحه", "صفحات", "جدول", "جداول", "قائمه", "قوائم", "ليسته", "لسته", "تذكير", "منبه",
+                "مهمه", "مهام", "مهاره", "قاعده", "ملف", "ملفات", "حجز", "موعد", "ملاحظه", "لوحه",
+                "شاشه", "نسخه", "تقرير", "صف", "صفوف", "خانه", "حقل", "عمود", "زر", "رسم", "صوره",
+                "روتين"}
+_MADE_THINGS_EN = {"page", "pages", "table", "tables", "list", "lists", "reminder", "reminders",
+                   "task", "tasks", "skill", "skills", "rule", "rules", "file", "files", "booking",
+                   "appointment", "note", "notes", "board", "dashboard", "screen", "copy", "report",
+                   "row", "rows", "entry", "column", "field", "button", "chart", "picture", "image",
+                   "routine", "event", "alarm"}
+# What «عملت» / "made" makes in an ordinary sentence: «عملت غلطة», «عملتلك مشكلة», "made a mistake".
+_SLIPS = {"غلطه", "غلط", "خطا", "مشكله", "لخبطه"}
+_SLIPS_EN = {"mistake", "mistakes", "error", "errors", "mess", "sure", "sense", "progress", "point"}
+_MADE_REACH = 4
+
+
+def _thing(word: str) -> Optional[str]:
+    """The word without its «و»، «ب»، «ل»، «ال» before it, when it names one of ``_MADE_THINGS``
+    or ``_SLIPS``."""
+    for w in (word, *(word[len(p):] for p in ("وال", "بال", "لل", "ال", "و", "ب", "ل") if word.startswith(p))):
+        if w in _MADE_THINGS or w in _SLIPS:
+            return w
+    return None
+
+
+def _made_claim(words: List[str], i: int) -> bool:
+    """Whether «عملت» at ``i`` claims a thing made: one of the things she makes in the words after
+    it, or made for him (a pronoun, «عملتلك»), with no slip after it."""
+    w = words[i][1:] if words[i][:1] in ("و", "ف") and len(words[i]) > 4 else words[i]
+    ending = next((w[len(stem):] for stem in _MADE if w.startswith(stem)), None)
+    if ending is None or ending not in ("", *_MADE_FOR):
+        return False
+    after = [t for t in (_thing(x) for x in words[i + 1:i + 1 + _MADE_REACH]) if t]
+    if after and after[0] in _SLIPS:
+        return False
+    return bool(after) or ending in _MADE_FOR
+
+
+def _made_claim_en(words: List[str], i: int) -> bool:
+    """Whether "made" at ``i`` claims a thing made: one of the things she makes in the words after
+    it ("made the stock page"), or "made it/them/one for you", with no slip ("made a mistake")."""
+    after = words[i + 1:i + 1 + _MADE_REACH]
+    for w in after:
+        if w in _SLIPS_EN:
+            return False
+        if w in _MADE_THINGS_EN:
+            return True
+    return after[:1] in (["it"], ["them"], ["one"], ["you"]) and "for" in after[1:3]
+
 
 # The tools that back each claim when they worked. An undo puts a row back or takes it
 # away, so it backs any of them; on voice, `confirm` is the yes that ran a held bulk change.
@@ -124,7 +179,7 @@ def claims(text: str) -> Set[str]:
     for clause in _clauses(text):
         words = _norm(clause)
         for i, w in enumerate(words):
-            kind = _kind_of(w)
+            kind = _kind_of(w) or ("add" if _made_claim(words, i) else None)
             if kind and not _negated(words, i, _NOT | _ASK, _VERB):
                 found.add(kind)
         english = _english(clause)
@@ -132,6 +187,8 @@ def claims(text: str) -> Set[str]:
             kind = next((k for k, forms in _CLAIMS_EN.items() if w in forms), None)
             if w == "turned" and english[i + 1:i + 2] in (["on"], ["off"]):
                 kind = "switch"
+            if w == "made" and _made_claim_en(english, i):
+                kind = "add"
             if kind and not _negated(english, i, _NOT_EN, _VERB_EN):
                 found.add(kind)
     return found

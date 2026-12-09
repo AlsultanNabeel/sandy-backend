@@ -408,8 +408,11 @@ said by the code with «تراجعي» (`lang.with_undo`), the url `sandy://boar
 `ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`); `_undo_offer`
 counts a page made. The same call twice in a turn runs once (`ctx.artifacts["board_calls"]`), and in
 one step `table_create` and `table_change` run before a page that reads them (`loop._FIRST`).
-`honesty.BACKED_BY` counts them, and «عملت» / "made" are add claims (a question word before it,
-«شو عملت اليوم؟», `honesty._ASK`, makes it his doing, not her claim). `table_change` names the pages that read a field it drops
+`honesty.BACKED_BY` counts them, and «عملت» / "made" are add claims only of a thing she makes
+(`honesty._MADE_THINGS`: a page, table, list, reminder… within four words after it) or made for him
+by a pronoun («عملتلك ياها», "made it for you"); a slip after it («عملت غلطة», "made a mistake",
+"made sure") is an ordinary sentence (`_SLIPS`), and a question word before it, «شو عملت اليوم؟»,
+`honesty._ASK`, makes it his doing, not her claim. `table_change` names the pages that read a field it drops
 (`boards.using`), and a held `drop_table` question names them too. On the call (since 9 Dec 2026)
 as in the chat: the five tools in `declarations(user_id)` through `tools._switched`, `BOARDS_RULE`
 in `voice_ws/memory.session_context` with both switches on (not `boards_block`: she finds a page
