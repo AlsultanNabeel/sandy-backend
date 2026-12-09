@@ -1,0 +1,136 @@
+"""The people he talks about (phase nine, `features/people_store`, `brain/tools_people`): one row a
+person whatever the spelling, two of one name ask which, sealed, his own, brought up only when
+named, forgotten at once with «تراجعي», gone with his account. In both languages."""
+from __future__ import annotations
+
+import pytest
+from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+
+from app.blocks import changes
+from app.brain import context, lang, loop, tools
+from app.brain.ctx import TurnCtx
+from app.features import people_store as P
+from app.utils.user_profiles import active_user_profile_context
+
+
+@pytest.fixture
+def on(monkeypatch, brain_db):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", '{"people": ["userA", "userB"]}')
+    P.init_people_store(brain_db)
+    return brain_db
+
+
+def _run(tool, /, profile=A, language="ar", turn="t1", **args):
+    with active_user_profile_context(profile), lang.using(language), changes.recording(turn):
+        return tools.execute(tool, args, TurnCtx(user_id=profile["chat_id"], turn_id=turn))
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_saved_at_once_in_the_codes_words(on, language):
+    out = _run("person_note", language=language, name="أحمد", relation="أخوه", work="مدير مشاريع")
+    with lang.using(language):
+        assert out["ok"] and out["reply"].startswith(lang.say("person_saved", name="أحمد",
+                                                              what="أخوه" + lang.say("sep") + "مدير مشاريع"))
+        assert out["reply"].endswith(lang.say("undo_hint"))
+
+
+def test_one_person_whatever_the_spelling(on):
+    _run("person_note", name="أحمد", relation="أخوه")
+    _run("person_note", name="احمد", work="مدير مشاريع")
+    with active_user_profile_context(A):
+        people = P.listed()
+    assert len(people) == 1 and people[0]["work"] == "مدير مشاريع" and people[0]["mentions"] == 2
+
+
+def test_two_of_one_name_ask_which(on):
+    with active_user_profile_context(A):
+        P._coll().insert_many([
+            {"_id": "p1", "name": P._seal("سامي"), "key": P.match_key("سامي"), "aka": [],
+             "relation": P._seal("زميله"), "work": "", "notes": [], "mentions": 1},
+            {"_id": "p2", "name": P._seal("سامي"), "key": P.match_key("سامي"), "aka": [],
+             "relation": P._seal("ابن عمه"), "work": "", "notes": [], "mentions": 1}])
+    out = _run("person_note", name="سامي", talked_about="رجع من السفر")
+    assert out.get("needs_choice") and {c["id"] for c in out["candidates"]} == {"p1", "p2"}
+    picked = _run("person_note", name="سامي", talked_about="رجع من السفر", ids=["p2"])
+    assert picked["ok"] and picked["id"] == "p2"
+
+
+def test_the_words_are_sealed(on, monkeypatch):
+    from app.utils import ltm_crypto
+    monkeypatch.setattr(ltm_crypto, "encrypt_field", lambda v: f"SEALED:{v}")
+    monkeypatch.setattr(ltm_crypto, "decrypt_field", lambda v: v.removeprefix("SEALED:"))
+    _run("person_note", name="أحمد", relation="أخوه", work="مدير", note="بيحب القهوة", talked_about="الشغل")
+    row = on.sandy_people.find_one()
+    for part in (row["name"], row["relation"], row["work"], row["notes"][0], row["last"]["about"]):
+        assert part.startswith("SEALED:")
+
+
+def test_his_own_only(on):
+    _run("person_note", name="أحمد", relation="أخوه")
+    assert not _run("person_recall", profile=B, name="أحمد")["ok"]
+    with active_user_profile_context(B):
+        assert context.people_block("بدي أحكي مع أحمد") == ""
+
+
+def test_the_block_only_when_named(on):
+    _run("person_note", name="أحمد", relation="أخوه", talked_about="الشغل الجديد")
+    with active_user_profile_context(A):
+        assert context.people_block("شو الطقس؟") == ""
+        block = context.people_block("بدي أحكي مع احمد بكرا")
+    assert "أحمد (أخوه)" in block and "الشغل الجديد" in block
+
+
+def test_forget_is_at_once_and_undo_brings_it_back(on):
+    _run("person_note", name="أحمد", relation="أخوه")
+    out = _run("person_forget", turn="t2", name="أحمد")
+    assert out["ok"] and out["reply"].endswith(lang.say("undo_hint"))
+    with active_user_profile_context(A):
+        assert P.find("أحمد") == []
+    _run("undo", turn="t3")
+    with active_user_profile_context(A):
+        assert [p["relation"] for p in P.find("أحمد")] == ["أخوه"]
+
+
+def test_a_tasks_words_never_save_a_person(on):
+    """Only his own words reach `person_note`: a task's run offers its read tools alone."""
+    from app.blocks import tasks
+    assert not set(tools_people_names()) & set(tasks.ALLOWED)
+
+
+def tools_people_names():
+    from app.brain import tools_people
+    return tools_people.NAMES
+
+
+def test_off_without_the_switch(on, monkeypatch):
+    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    assert "person_note" not in [t["function"]["name"] for t in tools.openai_tools("userA")]
+    assert not _run("person_note", name="أحمد")["ok"]
+
+
+def test_the_api_is_his_own(on, monkeypatch):
+    from flask import Flask
+
+    from app.api import people_api
+    _run("person_note", name="أحمد", relation="أخوه")
+    with active_user_profile_context(A):
+        pid = P.listed()[0]["id"]
+    app = Flask(__name__)
+    monkeypatch.setattr("app.api.people_api.require_tenant", lambda f: f)
+    people_api.register_people_api(app)
+    with app.test_request_context(json={"work": "مهندس"}):
+        with active_user_profile_context(B):
+            assert app.view_functions["api_person"](claims={"user_id": "userB"}, person_id=pid)[1] == 404
+            assert app.view_functions["api_person_edit"](claims={"user_id": "userB"}, person_id=pid)[1] == 404
+        with active_user_profile_context(A):
+            body, status = app.view_functions["api_person_edit"](claims={"user_id": "userA"}, person_id=pid)
+            assert status == 200 and body.get_json()["person"]["work"] == "مهندس"
+
+
+def test_the_chat_turn_names_him(on):
+    _run("person_note", name="أحمد", relation="أخوه")
+    model = ScriptedModel(text_reply("سلّملي عليه"))
+    with active_user_profile_context(A):
+        loop.run_turn("بدي أحكي مع أحمد بكرا", user_id="userA", chat_id="userA", source="web",
+                      complete=model)
+    assert "أحمد (أخوه)" in model.seen[0][0]["content"]

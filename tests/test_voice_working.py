@@ -44,5 +44,5 @@ def test_working_goes_to_every_channel_not_only_the_app():
     src = Path(session.__file__).read_text(encoding="utf-8")
     start = src.index("if response.tool_call:")
     block = src[start:src.index("send_tool_response", start)]
-    assert '{"type": "working"}' in block
+    assert "send_msg(frame)" in block and "working_frame(" in block
     assert "_APP_CHANNEL" not in block

@@ -281,7 +281,8 @@ def _ring_robot(uid: str, text: str, now: datetime) -> None:
         # Import here: the device stack pulls in MQTT (C9).
         from app.features import device_store
         from app.integrations import device_publisher
-        wanted_parts = [("screen", _face_text(text))]
+        # The board shows a line only as «text:…» (`sandy_mqtt.c::_handle_screen`).
+        wanted_parts = [("screen", "text:" + _face_text(text))]
         if not silent:
             wanted_parts.insert(0, ("buzzer", "alert"))
         sends = [(device_store.device_topic(d), payload) for output, payload in wanted_parts
@@ -295,7 +296,7 @@ def _ring_robot(uid: str, text: str, now: datetime) -> None:
         logger.warning("[schedules] robot ring for %s failed: %s", uid, exc)
 
 
-def _face_text(text: str, limit: int = 255) -> str:
+def _face_text(text: str, limit: int = 250) -> str:
     """The reminder as her face shows it, cut on a character to the screen's byte limit."""
     shown = f"⏰ {text}".strip()
     while len(shown.encode("utf-8")) > limit:
@@ -365,7 +366,17 @@ def run_all_due(mongo_db) -> int:
     _flush_held(mongo_db)
     _scan_routines(mongo_db)
     _finish_listening(mongo_db)
+    _sweep_jobs()
     return total
+
+
+def _sweep_jobs() -> None:
+    """Background jobs a restart cut off, ended and told (`features/jobs.sweep`)."""
+    from app.features import jobs
+    try:
+        jobs.sweep()
+    except PyMongoError as exc:  # the sweep never stops the tick
+        logger.warning("[schedules] the jobs sweep failed: %s", exc)
 
 
 def _finish_listening(mongo_db) -> None:

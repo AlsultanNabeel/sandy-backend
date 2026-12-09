@@ -17,15 +17,17 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from pymongo.errors import PyMongoError
+
 from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
 from app.brain import (confirm, context, future, honesty, lang, language_guard, model, responses,
-                       stm, stops, tools, tools_browser, tools_skills)
+                       step_lines, stm, stops, tools, tools_browser, tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
-from app.features import trace_store
+from app.features import day_brief, trace_store
 from app.utils.tenant_version import turn_scope
 
 logger = logging.getLogger(__name__)
@@ -33,7 +35,7 @@ logger = logging.getLogger(__name__)
 MAX_STEPS = 6
 # Tools whose `reply` is already the answer: when every call of the turn is one of these
 # and worked, that reply goes out with no second model call to restate it.
-ANSWER_TOOLS = frozenset({"device_control", "scene_apply", "room_restore", "image"})
+ANSWER_TOOLS = frozenset({"device_control", "scene_apply", "room_restore", "image", "work_later", "job_stop"})
 # What runs first in a step whatever order the model wrote it in: a table made, then a table's
 # fields changed, then the rest (a page that shows them).
 _FIRST = {"table_create": 0, "table_change": 1}
@@ -80,6 +82,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
     held: Optional[Dict[str, Any]] = None
     specs = tools.openai_tools(ctx.user_id)
     on_step = model.step_hook()
+    lines = step_lines.offered(ctx.user_id)
     for step in range(MAX_STEPS):
         if step and stopped():
             return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
@@ -102,6 +105,10 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             return {"text": reply.text or ("" if quiet else lang.say("gave_up")), "pending": None,
                     "tools": used}
         messages.append(_assistant_msg(reply))
+        slow = [c for c in reply.tool_calls if c.name in SIDE_BY_SIDE]
+        if on_step and lines and len(slow) >= 2:
+            # Run side by side, said in one line before they run.
+            on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
         early = _run_side_by_side(reply.tool_calls, ctx)
         all_answered = True
         # A table made in this step comes before what checks it (its alert) or shows it (a page),
@@ -111,8 +118,10 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             if stopped():
                 return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
             used.append(call.name)
-            if on_step:
+            if on_step and not lines:
                 on_step(call.name)
+            elif on_step and call.id not in early:
+                on_step(call.name, step_lines.line(call.name, call.args))
             result = early.get(call.id) or tools.execute(call.name, call.args, ctx)
             all_answered &= call.name in ANSWER_TOOLS and bool(result.get("ok")) and bool(result.get("reply"))
             held, waiting = _hold(held, call.name, call.args, result)
@@ -124,6 +133,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                              "content": _for_model(result)})
         if held is None and all_answered and set(used) <= ANSWER_TOOLS:
             return {"text": "\n".join(replies), "pending": None, "tools": used}
+        if on_step and lines:
+            on_step(step_lines.THINK, step_lines.line(step_lines.THINK))
     logger.warning("[brain] step cap (%d) reached; tools=%s", MAX_STEPS, used)
     return _settled(replies, held, used)
 
@@ -523,14 +534,12 @@ def _settle(held, message, ctx, image_state, user_id, thread_id, history, comple
     return outcome
 
 
-# A greeting opens a conversation, as a pause of `stm.SESSION_GAP` does.
-_GREETING = re.compile(r"^\W*(مرحبا|مرحبتين|هلا|اهلا|أهلا|صباح|مسا|السلام|hi\b|hello|hey\b|good (morning|afternoon|evening))",
-                       re.IGNORECASE)
+# A greeting (`day_brief.greets`) opens a conversation, as a pause of `stm.SESSION_GAP` does.
 
 
 def _opens(message: str, history: List[Dict[str, Any]]) -> bool:
     """Whether this message opens a conversation: a greeting, or the first after a pause."""
-    if _GREETING.search(message or ""):
+    if day_brief.greets(message):
         return True
     stamps = [str(m.get("timestamp") or "") for m in history or [] if m.get("timestamp")]
     if not stamps:
@@ -549,19 +558,41 @@ def _with_suggestion(outcome: Dict[str, Any], ctx: TurnCtx, message: str,
     """At most one suggestion (`suggestions_store`) after the reply that opens a conversation in
     the chat, in the code's own words, when nothing else waits, nothing broke and it may be offered
     now (the day's cap, quiet hours, Focus, «تنبيهات ساندي»). Never on the call, nor on his weekly
-    summary's day, which carries them."""
+    summary's day, which carries them. With his day's brief on (`features/day_brief`), only on
+    the greeting that gave it, on the ``summary`` channel."""
     from app.features import suggestions_store, weekly_summary
     if ctx.source != "chat" or any(outcome.get(k) for k in ("pending", "error", "stopped", "quiet")):
         return outcome
-    if not suggestions_store.offered_to(ctx.user_id) or not _opens(message, history) \
+    # With his day's brief on, a suggestion is its last line: on the greeting that gave one only.
+    briefed = day_brief.offered(ctx.user_id)
+    opens = bool(ctx.artifacts.get("brief")) if briefed else _opens(message, history)
+    if not suggestions_store.offered_to(ctx.user_id) or not opens \
             or not suggestions_store.may_offer(ctx.user_id) or weekly_summary.its_day():
         return outcome
     for row in suggestions_store.ready(1):
-        pending = suggestions_store.offer(row, "chat")
+        pending = suggestions_store.offer(row, "summary" if briefed else "chat")
         if pending:
             return {**outcome, "text": _joined(outcome.get("text") or "", confirm.ask(pending)),
                     "pending": pending}
     return outcome
+
+
+def _brief(message: str, ctx: TurnCtx) -> Optional[Dict[str, Any]]:
+    """His day's brief, when this chat message greets her and the switch is on (`day_brief`);
+    None when there is nothing new to tell, and she only answers the greeting."""
+    if ctx.source != "chat" or not day_brief.greets(message) or not day_brief.offered(ctx.user_id):
+        return None
+    t0 = time.perf_counter()
+    try:
+        brief = day_brief.compose(ctx.user_id)
+    except (PyMongoError, ValueError):  # a greeting is answered without it
+        logger.exception("[brief] the day's brief could not be read")
+        return None
+    trace_store.note_brief((time.perf_counter() - t0) * 1000)
+    if day_brief.empty(brief):
+        return None
+    ctx.artifacts["brief"] = True
+    return brief
 
 
 def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, complete,
@@ -573,10 +604,12 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
         outcome = _fast(message, ctx, image_state)
     if outcome is None:
         try:
-            told = context.untold_results(user_id, spoken=ctx.source == "voice")
+            brief = _brief(message, ctx)
+            told = [] if brief else context.untold_results(user_id, spoken=ctx.source == "voice")
             memory: List[str] = []
             system = context.build_system(user_id, message, history, spoken=ctx.source == "voice",
-                                          thread_id=thread_id, results=told, memory=memory)
+                                          thread_id=thread_id, results=told, memory=memory,
+                                          brief=day_brief.brief_block(brief))
             tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
             if note:
                 system += "\n\n" + note
@@ -591,6 +624,9 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
             tools_skills.after_turn(ctx, outcome)
             if told and not outcome.get("error") and not outcome.get("stopped"):
                 notify.mark_seen([r["id"] for r in told])
+            if brief and not outcome.get("error") and not outcome.get("stopped"):
+                day_brief.seen(brief)
+                day_brief.told(user_id)
         except Exception:  # noqa: BLE001 — the request boundary: answer, never 500
             logger.exception("[brain] turn failed")
             outcome = {"text": lang.say("error"), "pending": None, "tools": [], "error": True}
