@@ -221,6 +221,32 @@ def test_two_rows_of_one_call_are_one_only_when_they_are_the_same(mine):
     assert len(two["added"]) == 2 and len(one["added"]) == 1
 
 
+# 9 Dec 2026, the owner: the grid's fixed column is the row's number unless he pins a field, or the
+# naming field is plainly the row's name or title.
+def test_the_pinned_column_is_the_row_number_unless_a_name_or_his_word(mine):
+    spend = tables.create("المصاريف", SPEND)
+    people = tables.create("الزبائن", [{"name": "الاسم", "type": "text"}, {"name": "الهاتف", "type": "text"}])
+    books = tables.create("Books", [{"name": "Title", "type": "text"}, {"name": "Pages", "type": "number"}])
+    assert (spend["pinned"], people["pinned"], books["pinned"]) == ("", "f1", "f1")
+    assert tables.create("المشاريع", SPEND, pinned="التاريخ")["pinned"] == "f3"
+    after = tables.change(spend["id"], pinned="التاريخ")
+    assert after["pinned"] == "f3" and tables.get(spend["id"])["pinned"] == "f3"
+    assert tables.change(spend["id"], pinned=tables.ROW_NUMBER)["pinned"] == ""
+    tables.change(spend["id"], pinned="المبلغ")
+    # A pinned field dropped leaves the row's number; another change keeps what he pinned.
+    assert tables.change(spend["id"], rename="مصاريفي")["pinned"] == "f2"
+    assert tables.change(spend["id"], drop_fields=["المبلغ"])["pinned"] == ""
+    with pytest.raises(TableError):
+        tables.change(people["id"], pinned="العمر")
+
+
+def test_a_table_made_before_the_pin_reads_it_from_its_naming_field(mine):
+    people = tables.create("الزبائن", [{"name": "الاسم", "type": "text"}])
+    spend = tables.create("المصاريف", SPEND)
+    mine[tables.TABLES].update_many({}, {"$unset": {"pinned": ""}})
+    assert tables.get(people["id"])["pinned"] == "f1" and tables.get(spend["id"])["pinned"] == ""
+
+
 def test_the_limits_refuse_before_writing(mine, monkeypatch):
     monkeypatch.setattr(config, "TABLES_MAX", 2)
     monkeypatch.setattr(config, "TABLE_FIELDS_MAX", 3)

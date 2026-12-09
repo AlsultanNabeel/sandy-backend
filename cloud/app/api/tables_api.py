@@ -75,7 +75,7 @@ def _json(value: Any) -> Any:
 
 
 def _shown(t: Mapping[str, Any]) -> Dict[str, Any]:
-    return _json({k: t.get(k) for k in ("id", "name", "fields", "key_field", "rows", "rev",
+    return _json({k: t.get(k) for k in ("id", "name", "fields", "key_field", "pinned", "rows", "rev",
                                         "version", "updated_at")})
 
 
@@ -135,7 +135,7 @@ def register_tables_api(app):
     def api_table_create(claims):
         body = _body()
         made = tables.create(body.get("name"), body.get("fields"), body.get("key_field"),
-                             doc_id=_client_id(body), language=lang.current())
+                             doc_id=_client_id(body), language=lang.current(), pinned=body.get("pinned"))
         return jsonify({"table": _shown(made)}), 201
 
     @app.route("/api/tables/<table_id>", methods=["GET"])
@@ -148,7 +148,7 @@ def register_tables_api(app):
     def api_table_change(claims, table_id):
         _table(table_id)
         body = _body()
-        keys = ("rename", "add_fields", "rename_fields", "drop_fields", "options", "key_field")
+        keys = ("rename", "add_fields", "rename_fields", "drop_fields", "options", "key_field", "pinned")
         if not any(body.get(k) for k in keys):
             raise TableError("bad_request")
         return jsonify({"table": _shown(tables.change(table_id, **{k: body.get(k) for k in keys}))}), 200

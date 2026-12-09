@@ -42,6 +42,10 @@ _FIELD_SPEC = {"type": "object", "properties": {
     "unit": {**_S, "description": "وحدة الرقم («كيلو»)"},
     "max": {"type": "integer", "description": "أعلى تقييم (5)"}}, "required": ["name", "type"]}
 _TABLE = {**_S, "description": "اسم الجدول بكلامه أو رقمه"}
+_PINNED = {**_S, "description": (
+    "الحقل اللي بيثبت أول الجدول وهو بيتمرّر لجنب؛ بس لما يطلبه («ثبّتي عمود التاريخ») أو لحقل واضح "
+    "إنه اسم الصف أو عنوانه (اسم الزبون، عنوان الكتاب)، مش تاريخ ولا مبلغ ولا ملاحظة؛ # يرجّع رقم الصف. "
+    "Only when he asks, or for a field that is plainly the row's name or title; # for the row's number")}
 _ROW = {"id": _S, "ids": {"type": "array", "items": _S},
         "match_text": {**_S, "description": "اسم الصف (قيمة حقل الاسم)"}, "where": _WHERE}
 
@@ -54,6 +58,7 @@ SCHEMAS: List[Dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {
          "name": _S, "fields": {"type": "array", "items": _FIELD_SPEC},
          "key_field": {**_S, "description": "الحقل اللي بيسمّي الصف (افتراضي أول نص)"},
+         "pinned": _PINNED,
          "rows": {"type": "array", "items": _PAIRS, "description": "صفوف أولى إذا حكاها"}},
          "required": ["name", "fields"]}},
     {"name": "table_list", "description": "جداوله وعدد صفوفها؛ مع table: حقوله وأنواعها.",
@@ -67,7 +72,7 @@ SCHEMAS: List[Dict[str, Any]] = [
          "drop_fields": {"type": "array", "items": _S},
          "options": {"type": "array", "items": {"type": "object", "properties": {
              "field": _S, "options": {"type": "array", "items": _S}}, "required": ["field", "options"]}},
-         "key_field": _S, "drop_table": {"type": "boolean"}}, "required": ["table"]}},
+         "key_field": _S, "pinned": _PINNED, "drop_table": {"type": "boolean"}}, "required": ["table"]}},
     {"name": "table_rows_add",
      "description": ("ضيفي صفوف لجدول (لحد ٥٠). صف جديد دايماً بلا سؤال، حتى لو في صف بنفس الاسم؛ "
                      "الأداة بتقول existing بس لصف هو نفسه (بجدول فيه تاريخ: نفس اليوم وتقريباً نفس "
@@ -146,13 +151,13 @@ def _once(name: str, fn):
 # ── making and changing a table ──────────────────────────────────────────────
 
 def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    plan = tables.plan_create(args.get("name"), args.get("fields"), args.get("key_field"))
+    plan = tables.plan_create(args.get("name"), args.get("fields"), args.get("key_field"), args.get("pinned"))
     rows = [r for r in args.get("rows") or [] if isinstance(r, list)]
     shown = {"id": "", **plan}
     for r in rows:
         tables.clean_values(shown, r)
     made = tables.create(plan["name"], args.get("fields"), args.get("key_field"), rows=rows,
-                         language=lang.current())
+                         language=lang.current(), pinned=args.get("pinned"))
     fields = tables.describe_fields(plan["fields"])
     said = (lang.say("table_created_rows", name=made["name"], fields=fields, n=len(rows)) if rows
             else lang.say("table_created", name=made["name"], fields=fields))
@@ -206,10 +211,14 @@ def _change_said(t: Dict[str, Any], plan: Dict[str, Any], key_changed: bool) -> 
     if key_changed:
         key = next(f for f in plan["fields"] if f["id"] == plan["key_field"])
         what.append(lang.say("table_change_key", field=key["name"]))
+    if plan["pinned"] != (t.get("pinned") or ""):
+        pinned = next((f for f in plan["fields"] if f["id"] == plan["pinned"]), None)
+        what.append(lang.say("table_change_pinned", field=pinned["name"]) if pinned
+                    else lang.say("table_change_unpinned"))
     return lang.say("table_changed", name=t["name"], what=sep.join(what))
 
 
-_CHANGE_KEYS = ("rename", "add_fields", "rename_fields", "drop_fields", "options", "key_field")
+_CHANGE_KEYS = ("rename", "add_fields", "rename_fields", "drop_fields", "options", "key_field", "pinned")
 
 
 def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -227,7 +236,7 @@ def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     change = {k: args[k] for k in _CHANGE_KEYS if args.get(k)}
     if not change:
         return refused("say what changes: rename, add_fields, rename_fields, drop_fields, options, "
-                       "key_field or drop_table", reply=lang.say("nothing_changed"))
+                       "key_field, pinned or drop_table", reply=lang.say("nothing_changed"))
     plan = tables.plan_change(t, **change)
     said = _change_said(t, plan, plan["key_field"] != t["key_field"])
     tables.change(t["id"], **change)
