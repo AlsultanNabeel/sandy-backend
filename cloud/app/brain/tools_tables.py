@@ -68,9 +68,17 @@ SCHEMAS: List[Dict[str, Any]] = [
          "options": {"type": "array", "items": {"type": "object", "properties": {
              "field": _S, "options": {"type": "array", "items": _S}}, "required": ["field", "options"]}},
          "key_field": _S, "drop_table": {"type": "boolean"}}, "required": ["table"]}},
-    {"name": "table_rows_add", "description": "ضيفي صفوف لجدول (لحد ٥٠).",
+    {"name": "table_rows_add",
+     "description": ("ضيفي صفوف لجدول (لحد ٥٠). صف جديد دايماً بلا سؤال، حتى لو في صف بنفس الاسم؛ "
+                     "الأداة بتقول existing بس لصف هو نفسه (بجدول فيه تاريخ: نفس اليوم وتقريباً نفس "
+                     "المبلغ)، وساعتها اسأليه «نفسه؟» "
+                     "ولما يقول لأ ناديها كمان مرة مع anyway. ما تعدّلي صف قديم مكان صف جديد (add a new row "
+                     "without asking; only a row the tool calls existing, in a dated table one of the same day and "
+                     "about the same amount, is asked about; never edit an old row instead of adding)."),
      "parameters": {"type": "object", "properties": {
-         "table": _TABLE, "rows": {"type": "array", "items": _PAIRS}}, "required": ["table", "rows"]}},
+         "table": _TABLE, "rows": {"type": "array", "items": _PAIRS},
+         "anyway": {"type": "boolean", "description": "قال إنه صف تاني مش نفسه: ضيفيه"}},
+         "required": ["table", "rows"]}},
     {"name": "table_rows_update",
      "description": ("عدّلي صفوف: set بيحط قيمة («صار عندي ٢٢»)، add بيزيد أو بينقّص رقم («زيدي عشرة "
                      "كيلو» add ١٠، «بعت ٣» add -3)؛ ما تحسبي لحالك."),
@@ -233,7 +241,7 @@ def _add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rows = [r for r in args.get("rows") or [] if isinstance(r, list)]
     if not rows:
         return refused("rows: a list of rows, each [{field, value}]")
-    done = tables.add_rows(t, rows)
+    done = tables.add_rows(t, rows, anyway=bool(args.get("anyway")))
     said = []
     if done["added"]:
         said.append(lang.say("table_rows_added", names=_names(done["added"]), table=t["name"]))
@@ -244,7 +252,10 @@ def _add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if done["existing"]:
         out["existing"] = [{"id": r["id"], "text": r["text"]} for r in done["existing"]]
         if not done["added"]:
-            out["error"] = "already there: to change it call table_rows_update with its id"
+            out["error"] = ("a row like it is already there (in a table with a date: the same day and "
+                            "about the same amount): ask him whether it is the same one; if it is another, "
+                            "call table_rows_add again with anyway=true; change the old row only if he "
+                            "asks to change it")
     return out
 
 
