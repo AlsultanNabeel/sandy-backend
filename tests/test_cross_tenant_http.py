@@ -8,6 +8,7 @@ log and schedules, photos and browser fills.
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -102,7 +103,7 @@ def test_another_account_never_sees_renames_releases_or_moves_my_robot(c, brain_
 # ── conversations ──────────────────────────────────────────────────────────────
 
 def test_another_account_never_reads_or_writes_my_conversation(c):
-    cid = c.post("/api/conversations", json={}, headers=_h(A)).get_json()["id"]
+    cid = uuid.uuid4().hex
     assert c.post(f"/api/conversations/{cid}/messages", headers=_h(A),
                   json={"role": "user", "text": "سر العيلة"}).status_code == 200
     _refused(c.get(f"/api/conversations/{cid}", headers=_h(B)))

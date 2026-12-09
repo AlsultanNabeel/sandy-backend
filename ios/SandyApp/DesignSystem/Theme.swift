@@ -141,11 +141,6 @@ extension View {
         shadow(color: on ? Theme.Shadow.glowColor : .clear,
                radius: on ? Theme.Shadow.glowRadius : 0)
     }
-
-    /// ضغطة زنبركية؛ للعناصر القابلة للنقر فقط، مش القوائم (بيتعارض مع السحب).
-    func liquidGlassPress() -> some View {
-        buttonStyle(LiquidGlassButtonStyle())
-    }
 }
 
 // MARK: - زر زجاجي تفاعلي
