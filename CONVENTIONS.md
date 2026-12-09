@@ -102,6 +102,10 @@ it and must say so where they sit:
   every worker for the length of a turn and starve everything genuinely
   fire-and-forget. Its thread count is already bounded by gunicorn's.
 
+Reads a request waits on and runs side by side (the chat prompt's blocks) go
+through `utils/thread_pool.at_once`, the request path's own pool, for the same
+reason: on the background pool a slow summary would hold up a turn's prompt.
+
 Everything else goes through `utils/thread_pool.submit_background`, which also
 carries the caller's tenant context — a raw thread does not, so background work
 started that way reads and writes nothing and says nothing about it.

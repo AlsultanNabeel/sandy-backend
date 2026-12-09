@@ -293,7 +293,10 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
              image_state: Optional[Dict[str, Any]] = None,
              conversation_id: Optional[str] = None,
              attachments: Optional[List[Dict[str, Any]]] = None,
-             complete: Optional[Callable] = None, client_msg_id: str = "") -> Dict[str, Any]:
+             complete: Optional[Callable] = None, client_msg_id: str = "",
+             history: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """``history`` is what the prompt sees of the conversation (`stm.history`'s second part)
+    when the caller read it already, side by side with the held confirmation."""
     trace = trace_store.Trace(user_id, "voice" if source == "voice" else "chat",
                               thread_id=str(conversation_id or chat_id))
     state = None
@@ -304,7 +307,7 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
                               source=source, image_state=image_state,
                               conversation_id=conversation_id, attachments=attachments or [],
                               complete=complete or responses.for_user(user_id),
-                              client_msg_id=client_msg_id,
+                              client_msg_id=client_msg_id, history=history,
                               turn_id=trace.id)
         finally:
             if state is None:
@@ -355,7 +358,7 @@ def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
 
 
 def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
-              conversation_id, attachments, complete, client_msg_id,
+              conversation_id, attachments, complete, client_msg_id, history,
               turn_id) -> Dict[str, Any]:
     t0 = time.perf_counter()
     began = datetime.now(timezone.utc)
@@ -364,7 +367,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
                   source="voice" if source == "voice" else "chat", image_state=image_state,
                   turn_id=turn_id)
     held = confirm.live(pending_state)
-    _, history = stm.history(thread_id, user_id)
+    if history is None:
+        _, history = stm.history(thread_id, user_id)
     # A message with no letters («2», «👍») answers in the language the conversation is in.
     lang.settle(lang.of(message, fallback=lang.of(_last_user_line(history))))
     # A draft's trial in this conversation is counted by this message (`tools_skills`).
@@ -573,10 +577,10 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
         outcome = _fast(message, ctx, image_state)
     if outcome is None:
         try:
-            told = context.untold_results(user_id, spoken=ctx.source == "voice")
+            told: List[Dict[str, Any]] = []
             memory: List[str] = []
             system = context.build_system(user_id, message, history, spoken=ctx.source == "voice",
-                                          thread_id=thread_id, results=told, memory=memory)
+                                          thread_id=thread_id, told=told, memory=memory)
             tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
             if note:
                 system += "\n\n" + note

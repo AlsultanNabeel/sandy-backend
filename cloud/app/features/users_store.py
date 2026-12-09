@@ -88,8 +88,7 @@ class _Users:
 def collection() -> Optional[_Users]:
     """`sandy_users` for a module that keeps a field of its own there (`notify_prefs`,
     `stop_all`, `account_delete`): its writes forget the request's kept row too."""
-    db = get_db()
-    return _Users(db[_COLL]) if db is not None else None
+    return _Users(get_db()[_COLL]) if get_db() is not None else None
 
 
 def _coll():

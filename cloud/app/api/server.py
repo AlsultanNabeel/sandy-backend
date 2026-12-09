@@ -238,8 +238,9 @@ def create_app(*, mongo_db=None):
 
         Shared by /api/agent and /api/agent/stream (inside its worker thread). Raises on failure.
         """
-        from app.brain import pending
+        from app.brain import pending, stm
         from app.brain.loop import run_turn
+        from app.utils.thread_pool import at_once
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
 
         user_id = claims.get("user_id") or ""
@@ -251,7 +252,9 @@ def create_app(*, mongo_db=None):
         conversation_id = (body.get("conversation_id") or "").strip()
         # Must match run_turn's thread_id so the held action round-trips.
         thread_id = conversation_id or user_id
-        loaded_pending = pending.load(thread_id, user_id, mongo_db)
+        # The held confirmation and the conversation so far, read at once.
+        loaded_pending, (_, history) = (f.result() for f in at_once(
+            lambda: pending.load(thread_id, user_id, mongo_db), lambda: stm.history(thread_id, user_id)))
         from app.features import attachments
         with active_user_profile_context(_profile):
             state = run_turn(
@@ -261,6 +264,7 @@ def create_app(*, mongo_db=None):
                 source="web",
                 conversation_id=conversation_id or None,
                 pending_state=loaded_pending,
+                history=history,
                 attachments=attachments.for_message(body.get("attachments") or []),
                 client_msg_id=str(body.get("client_msg_id") or ""),
             )
