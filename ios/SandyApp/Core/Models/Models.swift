@@ -15,7 +15,8 @@ struct ChatMessage: Identifiable {
     /// The fill a reply of Sandy's named: «خليني أشوف» under it, from the reply's `live`, never
     /// a link in its words.
     var liveJob: String?
-    /// The pages a reply of Sandy's made or changed: «open the page» under it, for this session.
+    /// The pages a reply of Sandy's made or changed: «open the page» under it, kept with it in the
+    /// history (`boards`) so it is there again when the chat is opened.
     var boards: [ChatBoardLink] = []
     /// Background work a reply of Sandy's started: its line under it while it runs (`JobLine`).
     var job: String?

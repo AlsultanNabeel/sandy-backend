@@ -410,7 +410,10 @@ moved), `board_restore` (a step back, or to a version; finds a deleted page too)
 aggregate, a button's tool and named args…) and `from_flat` turns it into the description's own
 shape; nothing is saved but through `boards.clean_spec`. Undoable, so each is done at once and
 said by the code with «تراجعي» (`lang.with_undo`), the url `sandy://boards/<id>` and the page in
-`ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`); `_undo_offer`
+`ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`, and kept with the
+reply in its conversation: the app sends them back with the message it appends, and
+`conversations_api.boards_of` keeps `[{id, title}]` of well-formed ids, five at most, each title 80
+characters, on Sandy's messages only); `_undo_offer`
 counts a page made. The same call twice in a turn runs once (`ctx.artifacts["board_calls"]`), and in
 one step `table_create` and `table_change` run before a page that reads them (`loop._FIRST`).
 `honesty.BACKED_BY` counts them, and «عملت» / "made" are add claims only of a thing she makes
@@ -2306,7 +2309,8 @@ so folders are organisation only.
   `{"sync": "boards"}` (`sandyBoardsChanged`), back in the front and after a press. Kept on the
   phone (`DiskCache`), it opens offline with its buttons off. `sandy://boards/<id>`
   (`DeepLink.board`) opens it from «افتح الصفحة» under the reply that made it
-  (`ChatReply.boards`, kept for the session only). `SandyAppTests/BoardsTests.swift` decodes and
+  (`ChatReply.boards`, kept with the message in the history and the phone's copy, `ChatMessage.boards`,
+  so it is there again when the chat is opened, since 9 Dec 2026). `SandyAppTests/BoardsTests.swift` decodes and
   draws the server's ten fixtures in both languages.
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.
