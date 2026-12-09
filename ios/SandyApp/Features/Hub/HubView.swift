@@ -128,9 +128,9 @@ struct HubBell: View {
 
     var body: some View {
         NavigationLink { HubView(store: store) } label: {
-            Image(systemName: store.count > 0 ? "bell.badge" : "bell")
+            Image(systemName: unseen > 0 ? "bell.badge" : "bell")
                 .overlay(alignment: .topTrailing) {
-                    if store.count > 0 {
+                    if unseen > 0 {
                         Text(count)
                             .font(.caption2.weight(.bold))
                             .foregroundColor(.white)
@@ -142,12 +142,13 @@ struct HubBell: View {
                 }
         }
         .accessibilityLabel(lang.s("hub.title"))
-        .accessibilityValue(store.count > 0 ? String(format: lang.s("hub.bellCount"), count) : "")
+        .accessibilityValue(unseen > 0 ? String(format: lang.s("hub.bellCount"), count) : "")
         .task { await store.refresh(api: state.api) }
         .modifier(HubFollow(store: store, ticking: false))
     }
 
-    private var count: String { store.count.formatted(.number.locale(AppLocale.current)) }
+    private var unseen: Int { store.count }
+    private var count: String { unseen.formatted(.number.locale(AppLocale.current)) }
 }
 
 /// A change made anywhere else shows here at once: after a chat turn or a call, on the server's
