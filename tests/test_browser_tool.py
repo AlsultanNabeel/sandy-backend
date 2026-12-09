@@ -142,8 +142,8 @@ def test_the_calls_context_and_the_chat_carry_the_rule_only_with_the_switch(on):
     assert BROWSER_RULE.strip() in session_context_for("userA", "التطبيق", "", history=[])
     assert BROWSER_RULE.strip() not in session_context_for("userB", "التطبيق", "", history=[])
     with active_user_profile_context(A):
-        assert BROWSER_RULE in context.build_system("userA", "hi")
-        assert BROWSER_RULE not in context.build_system("userB", "hi")
+        assert BROWSER_RULE in "\n\n".join(context.build_system("userA", "hi"))
+        assert BROWSER_RULE not in "\n\n".join(context.build_system("userB", "hi"))
 
 
 def test_a_voice_read_carries_the_warning_for_her_to_say(on, web):

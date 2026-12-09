@@ -60,9 +60,10 @@ def _fields_written(path):
 
 
 def _user_row_writers():
-    """Every module that names the users collection, but the reset itself."""
+    """Every module that names the users collection or writes it through its store's accessor
+    (`users_store.collection()`), but the reset itself."""
     return [p for p in APP.rglob("*.py")
-            if '"sandy_users"' in p.read_text(encoding="utf-8")
+            if any(m in p.read_text(encoding="utf-8") for m in ('"sandy_users"', "users_store.collection()"))
             and p.name != "account_delete.py" and p.name != "tenant_version.py"]
 
 

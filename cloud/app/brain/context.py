@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -16,6 +16,7 @@ from app.brain.tools_blocks import RANG_WINDOW
 from app.utils.ltm_crypto import decrypt_field
 from app.blocks import _base, entries, habits, vector_index
 from app.blocks.kinds import LIST, LOG, get_kind
+from app.utils.thread_pool import at_once
 from app.utils.time import USER_TZ
 from app.utils.time_awareness import time_awareness_block
 from app.utils.user_profiles import address_instruction
@@ -439,10 +440,19 @@ def state_block(rows: int = STATE_ROWS) -> str:
     from app.blocks import items, schedules
 
     parts: List[str] = []
+    now = datetime.now(timezone.utc)
+    # Every read at once (they are independent), each put where it always stood.
     # The soonest due and the newest, not the oldest: a long list must not hide either.
-    soon = items.list_items(None, done=False, due_after=datetime.now(timezone.utc) - timedelta(days=30),
-                            order="due", limit=rows * 2)
-    newest = items.list_items(None, done=False, order="newest", limit=rows * 2)
+    soon, newest, upcoming, logged, scenes, devices, fired = (f.result() for f in at_once(
+        lambda: items.list_items(None, done=False, due_after=now - timedelta(days=30),
+                                 order="due", limit=rows * 2),
+        lambda: items.list_items(None, done=False, order="newest", limit=rows * 2),
+        # Reminders only: a message to his future self stays sealed until it is due.
+        lambda: schedules.list_schedules("reminder", status="pending", limit=rows),
+        lambda: _logged_today(rows),
+        lambda: schedules.list_schedules("scene", status="pending", limit=rows),
+        devices_line,
+        lambda: schedules.list_schedules("reminder", fired_since=now - RANG_WINDOW, limit=rows)))
     seen: set = set()
     open_items = [i for i in soon + newest if not (i["id"] in seen or seen.add(i["id"]))]
     by_list: Dict[str, List[str]] = {}
@@ -453,26 +463,20 @@ def state_block(rows: int = STATE_ROWS) -> str:
         row = get_kind(LIST, name)
         label = f"{row.ar} ({name})" if row else name
         parts.append(f"قائمة {label}:\n" + "\n".join(lines[:rows]))
-    # Reminders only: a message to his future self stays sealed until it is due.
-    upcoming = schedules.list_schedules("reminder", status="pending", limit=rows)
     if upcoming:
         parts.append("التذكيرات الجاية:\n" + "\n".join(
             f"- {s.get('text', '')} ({_when(s.get('fire_at'))}"
             f"{', بتتكرر' if s.get('recurrence') else ''}"
             f"{', منبه' if (s.get('payload') or {}).get('important') else ''}) #{s['id']}" for s in upcoming))
-    logged = _logged_today(rows)
     if logged:
         parts.append("سجّل اليوم:\n" + "\n".join(logged))
-    timers = [s for s in schedules.list_schedules("scene", status="pending", limit=rows)
-              if (s.get("payload") or {}).get("asked")]
+    timers = [s for s in scenes if (s.get("payload") or {}).get("asked")]
     if timers:
         parts.append("أوامر أجهزة جاية:\n" + "\n".join(
             f"- {s.get('text', '')} ({_when(s.get('fire_at'))}) #{s['id']}" for s in timers))
-    devices = devices_line()
     if devices:
         parts.append(devices)
-    rang = [s for s in schedules.list_schedules("reminder", fired_since=datetime.now(timezone.utc) - RANG_WINDOW,
-                                                limit=rows) if s.get("status") == "sent" or s.get("recurrence")]
+    rang = [s for s in fired if s.get("status") == "sent" or s.get("recurrence")]
     if rang:
         parts.append("رنّ قبل شوي:\n" + "\n".join(f"- {s.get('text', '')} #{s['id']}" for s in rang))
     if any(p.startswith("قائمة العادات") for p in parts):
@@ -605,18 +609,43 @@ def reply_language(message: str) -> str:
 
 def build_system(user_id: str, message: str,
                  history: Optional[List[Dict[str, Any]]] = None, *, spoken: bool = False,
-                 thread_id: str = "", results: Sequence[Dict[str, Any]] = (),
-                 memory: Optional[List[str]] = None, brief: str = "") -> str:
-    """Steady parts first, changing parts last: the provider caches an unchanged
-    prefix, so the persona and rules are read once, and the clock never breaks it.
+                 thread_id: str = "", told: Optional[List[Dict[str, Any]]] = None,
+                 memory: Optional[List[str]] = None, brief: str = "") -> Tuple[str, str]:
+    """(the steady part, the changing part) of the prompt. The steady part (the persona, the
+    rules, the channel line, his skills, his rules, the profile and the facts) changes only
+    when he changes one of them; the changing part (what is open now, his tables and pages,
+    what is related, the people, the clock, the results, the language) changes every turn. The
+    turn sends the steady part first and the changing part right before his message, after the
+    conversation (`loop._answer`): the provider caches a prompt only up to the first message
+    that changed, and with the clock in the first one nothing was ever cached across turns.
     The channel line comes after the persona, so it wins over a persona written for voice.
-    ``memory`` is given what of his memory went in (`tools_browser.remembered`). ``brief``, his
-    day's brief on a greeting (`features/day_brief.brief_block`), takes the results' place: it
-    holds them."""
+    ``told`` is given what his tasks found that he had not seen and this prompt tells him
+    (`untold_results`); ``memory`` what of his memory went in (`tools_browser.remembered`).
+    ``brief``, his day's brief on a greeting (`features/day_brief.brief_block`), takes the
+    results' place: it holds them, so with it none are read here.
+
+    Every block is read at once (`thread_pool.at_once`) and put where it always stood; as
+    before, the first block that fails leaves it and the blocks after it out."""
     from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_listen,
                            tools_people, tools_radio, tools_skills, tools_tables, tools_tasks)
     from app.features.rules_store import rules_block
 
+    looked_up = _worth_looking_up(message)
+    untold, *blocks, vector = at_once(
+        (lambda: []) if brief else (lambda: untold_results(user_id, spoken=spoken)),
+        # Changes only when a skill does: in the steady part the provider caches.
+        lambda: skills_block(user_id),
+        # His rules: in the steady part, after the channel line, long before the reply's language.
+        lambda: rules_block(user_id),
+        lambda: profile_block(user_id),
+        facts_block,
+        tables_block if user_id and tools_tables.offered(user_id) else _nothing,
+        boards_block if user_id and tools_boards.offered(user_id) else _nothing,
+        # One embedding serves both lookups.
+        (lambda: entries.embed_text(message)) if looked_up else _nothing)
+    results = untold.result()
+    if told is not None:
+        told.extend(results)
     parts = [build_effective_persona(user_id or None), address_instruction(), _RULES,
              TASKS_RULE if user_id and tools_tasks.offered(user_id) else "",
              BROWSER_RULE if user_id and tools_browser.offered(user_id) else "",
@@ -630,35 +659,42 @@ def build_system(user_id: str, message: str,
              RADIO_RULE if user_id and tools_radio.offered(user_id) else "",
              SPOKEN_CHANNEL if spoken else CHAT_CHANNEL]
     remembered = len(parts)
+    # From what is open now on, every block is the changing part.
+    changing: List[str] = []
     try:
-        # Changes only when a skill does: in the steady part the provider caches.
-        parts.append(skills_block(user_id))
-        # His rules: in the steady part, after the channel line, long before the reply's language.
-        parts.append(rules_block(user_id))
-        parts.append(profile_block(user_id))
-        parts.append(facts_block())
-        parts.append(state_block())
-        if user_id and tools_tables.offered(user_id):
-            parts.append(tables_block())
-        if user_id and tools_boards.offered(user_id):
-            parts.append(boards_block())
-        # One embedding serves both lookups.
-        vector = entries.embed_text(message) if _worth_looking_up(message) else None
-        related = [e for e in similar_entries(message, vector=vector) if _plain(e)]
-        if related:
-            parts.append("من سجلّه (ممكن يفيد):\n" + "\n".join(_entry_line(e) for e in related))
-        parts.append(conversation_block(thread_id, message, vector))
+        for block in blocks[:4]:
+            parts.append(block.result())
+        # Here, not on the pool: its own reads go at once, and a job of the pool waiting on
+        # the pool could wait forever.
+        changing.append(state_block())
+        for block in blocks[4:]:
+            changing.append(block.result())
+        found = vector.result() or None
+        related, conversation = at_once(
+            lambda: [e for e in similar_entries(message, vector=found) if _plain(e)],
+            lambda: conversation_block(thread_id, message, found))
+        if related.result():
+            changing.append("من سجلّه (ممكن يفيد):\n" + "\n".join(_entry_line(e) for e in related.result()))
+        changing.append(conversation.result())
         if user_id and tools_people.offered(user_id):
-            parts.append(people_block(message))
+            changing.append(people_block(message))
     except Exception as exc:  # noqa: BLE001 — memory is never worth a failed reply
         logger.warning("[brain] memory context skipped: %s", exc)
     if memory is not None:
-        memory.extend(parts[remembered:])
-    parts.append(time_awareness_block(history))
+        memory.extend(parts[remembered:] + changing)
+    changing.append(time_awareness_block(history))
     # Last but the language: the clock's greeting rule before it would win otherwise.
-    parts.append(brief or results_block(list(results)))
-    parts.append(reply_language(message))
+    changing.append(brief or results_block(list(results)))
+    changing.append(reply_language(message))
+    return _joined(parts), _joined(changing)
+
+
+def _joined(parts: List[str]) -> str:
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
+
+
+def _nothing() -> str:
+    return ""
 
 
 def history_messages(history: Optional[List[Dict[str, Any]]],

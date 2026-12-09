@@ -128,7 +128,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
 | `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), Places, FLUX/Azure images, Gemini TTS, MQTT (`mqtt_ingest` in, `device_publisher` out), Sentry. |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute) and the daily-nudge scheduler. |
-| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, process leader, profiles, time, Arabic days. Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
+| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days. Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
 ### 2.3 The agent — `app/brain/`
 
@@ -162,7 +162,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    `command_payload` and `tenant_owns_topic` run underneath it unchanged. Its four
    conditions, and why it is not the thing C8 bans, are in `CONVENTIONS.md` C8b.
    `SANDY_FAST_PATH=0` turns it off.
-3. `context.build_system` (§2.5), then at most **6** model calls with native tools:
+3. `context.build_system` (§2.5: its steady part first, its changing part right before his message), then at most **6** model calls with native tools:
    model → tool calls → results (JSON tool messages) → model, until it answers in
    text. A tool asking for a yes or a choice does not end the turn: the model is
    told it waits and goes on with the rest of the request; every held action joins
@@ -226,6 +226,17 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    of the reply by the code, never shown to the model, and marked `sent` only when the reply
    went out whole (not an error, not stopped).
 5. The turn is written to short-term memory (`stm.save`, with `via`).
+6. **What the next turn reads is written before the reply goes out; the rest after.** The chat
+   routes run the turn with `run_turn(deferred=True)`, which hands back its last writes
+   (`loop.Writes`, each in the turn's context) instead of making them: the memory and the held
+   confirmation (`pending.save`) are written side by side before the stream's `done` (a quick «اه» or
+   follow-up reads both), then `done` goes out, then the trace and last the send ledger
+   (`finish_turn`), so a resend of the message keeps waiting on «processing» until the turn wrote
+   everything and is answered from the ledger, never run again (and a rewind waits on it too,
+   `turn_running`). Memory stays before `done` on purpose: the next message can land on the other
+   gunicorn worker, and only a ledger read on every turn could make it wait there. A caller
+   without `deferred` (the eval, the tests) has everything written inside `run_turn`, as before;
+   `/api/agent` answers once the trace and the ledger are written, as before.
 
 **A turn that wrote is never raised.** The app sends a message again under the same
 `client_msg_id` when the stream is cut, and the send ledger runs a turn again only when
@@ -974,6 +985,32 @@ write their turns back with `via`. Threads stay separate: a chat sees the other
 channels' last turns before its own, without repeating a line (`stm.history`).
 `tests/test_memory_is_one_memory.py` holds this.
 
+**The chat prompt's reads run side by side** (`context.build_system`, since 9 Dec 2026, when
+they ran one after another, some twenty round trips before the first model call). What his
+tasks found, the skills, his rules, the profile, the facts, the tables, the pages and the
+message's embedding go at once on the request's fan-out pool (`utils/thread_pool.at_once`,
+its own pool, never the background one, C3b), `state_block`'s seven reads at once from the
+turn's thread once the four blocks before it are in (never from a job of the pool: one waiting
+on the pool it runs on could wait forever), then the related entries and the conversations with
+the embedding. Each block is put where it always stood, so the prompt is the same text; as before,
+the first block that fails leaves it and every block after it out, and what his tasks found
+failing still fails the turn. Every job runs in a copy of the turn's context: the tenant, the
+turn's version memo, the language and the names `lang.naming` collects. The chat routes read
+the held confirmation and the conversation (`stm.history`) at once too, and hand the history to
+`run_turn` (`history=`; a caller without one has it read there).
+
+**The prompt goes as two system messages, so the provider's cache holds across turns**
+(`build_system` returns the steady part and the changing part; since 9 Dec 2026). The steady
+part (persona, rules, the switches' rules, the channel line, his skills, his rules, the profile,
+the facts) is the first message; the changing part (what is open now, tables, pages, related
+entries, conversations, the clock, what his tasks found, the language line, and a held answer's
+note) is a system message right before his own, after the conversation. The text is the same,
+in the same order within each part. Measured on Azure's Responses API: it caches a prompt only
+up to the first message that differs from an earlier one (not token by token), and with the
+clock in the one system message the first call of every turn read 0 cached tokens; split, the
+first call of a follow-up turn reads about 15.3k of 15.6k cached (the tools and the steady part
+are the same bytes every turn). The first turn of a conversation is still uncached.
+
 **The voice instruction is cached per tenant version** (`voice_ws/tools.py`, per
 process and in `sandy_prompt_cache` across workers), because building it used to
 take seconds with the microphone running. It holds the persona, the profile and
@@ -1380,6 +1417,19 @@ out and a new address per guess does not guess without end. Registration and pai
 `check_rate_limit` (every attempt). Both fall back to an in-process sliding window when
 Mongo is down. `JWT_SECRET` has no default —
 an empty secret would let anyone forge a token, so it refuses rather than degrade.
+
+**The account's row is read once a request** (`utils/request_cache`, since 9 Dec 2026, when a
+chat turn read `sandy_users` four or five times: the language twice in `require_auth`, the
+persona and the profile in the prompt, the suggestion's notification switch, a tool's budget).
+`require_auth` opens the scope; `users_store.get_user` reads through it, and `get_persona`,
+`get_budget`, `skills_auto` and `notify_prefs.get` read the row it kept. Every write to
+`sandy_users` goes through `users_store.collection()` (`notify_prefs`, `stop_all` and
+`account_delete` too), whose writes forget what the request kept, before and after, so a read
+after a write in the same request sees it. The turn's threads run in a copy of the request's
+context and share the scope (the stream's worker thread too, as /api/agent's); a background job
+drops it (`thread_pool.submit_background`), since it may run long after. Outside a request (the
+call, the schedulers) every read goes to the database. The token's generation and the time zone
+keep their own one-minute caches.
 
 ### 2.11 External services
 

@@ -2,7 +2,7 @@
 check that what she asks for lands right)."""
 from __future__ import annotations
 
-from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app.blocks import entries, items
 from app.brain import context, loop
@@ -28,7 +28,7 @@ def test_she_is_told_to_tick_what_was_bought_and_sees_the_ids(brain_db):  # noqa
     (milk,) = _shopping("حليب")
     model = ScriptedModel(text_reply("تمام"))
     _turn(model, "اشتريت الحليب")
-    system = model.seen[0][0]["content"]
+    system = system_of(model.seen[0])
     assert "اشترى أو جاب" in system and f"#{milk}" in system
 
 

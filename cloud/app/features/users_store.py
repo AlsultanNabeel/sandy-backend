@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db import configure, get_db
+from app.utils import request_cache
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +58,41 @@ def _profile_changed(user_id: str) -> None:
     mark_corrected(str(user_id or ""))
 
 
+class _Users:
+    """`sandy_users`, whose every write forgets what the request kept of it
+    (`utils/request_cache`), so a read after a write in the same request sees the write."""
+
+    __slots__ = ("_raw",)
+    _WRITES = ("insert_one", "update_one", "update_many", "replace_one", "delete_one",
+               "delete_many", "find_one_and_update", "find_one_and_replace",
+               "find_one_and_delete", "bulk_write")
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._raw, name)
+        if name not in self._WRITES:
+            return attr
+
+        def write(*args: Any, **kwargs: Any) -> Any:
+            request_cache.forget()
+            try:
+                return attr(*args, **kwargs)
+            finally:
+                # After the write too: a read racing it could have kept the old row.
+                request_cache.forget()
+        return write
+
+
+def collection() -> Optional[_Users]:
+    """`sandy_users` for a module that keeps a field of its own there (`notify_prefs`,
+    `stop_all`, `account_delete`): its writes forget the request's kept row too."""
+    return _Users(get_db()[_COLL]) if get_db() is not None else None
+
+
 def _coll():
-    return get_db()[_COLL] if get_db() is not None else None
+    return collection()
 
 
 def _now() -> datetime:
@@ -78,7 +112,8 @@ def get_user(user_id: str) -> Optional[Dict[str, Any]]:
     coll = _coll()
     if coll is None or not user_id:
         return None
-    return coll.find_one({"_id": user_id})
+    # Read once a request (auth's language, the persona, the profile, a tool's budget…).
+    return request_cache.read((_COLL, user_id), lambda: coll.find_one({"_id": user_id}))
 
 
 # The account's token generation: a token carries the one it was issued on, and only a
@@ -243,10 +278,9 @@ def set_onboarding(
 
 def get_budget(user_id: str) -> float:
     """The monthly spending limit the user set; 0 when there is none."""
-    coll = _coll()
-    if coll is None or not user_id:
+    if _coll() is None or not user_id:
         return 0.0
-    doc = coll.find_one({"_id": user_id}, {"budget": 1}) or {}
+    doc = get_user(user_id) or {}
     value = doc.get("budget")
     return float(value) if isinstance(value, (int, float)) and value > 0 else 0.0
 
@@ -297,10 +331,9 @@ SKILLS_AUTO_FIELD = "skills_auto"
 
 
 def skills_auto(user_id: str) -> bool:
-    coll = _coll()
-    if coll is None or not user_id:
+    if _coll() is None or not user_id:
         return False
-    return bool((coll.find_one({"_id": user_id}, {SKILLS_AUTO_FIELD: 1}) or {}).get(SKILLS_AUTO_FIELD))
+    return bool((get_user(user_id) or {}).get(SKILLS_AUTO_FIELD))
 
 
 def set_skills_auto(user_id: str, on: bool) -> bool:
@@ -397,11 +430,9 @@ _DEFAULT_PERSONA: Dict[str, Any] = {"dialect": "palestinian", "custom_instructio
 
 def get_persona(user_id: str) -> Dict[str, Any]:
     """Dialect + custom instructions, or the defaults."""
-    coll = _coll()
-    if coll is None or not user_id:
+    if _coll() is None or not user_id:
         return dict(_DEFAULT_PERSONA)
-    user = coll.find_one({"_id": user_id}, {"persona": 1}) or {}
-    persona = user.get("persona") or {}
+    persona = (get_user(user_id) or {}).get("persona") or {}
     return {
         "dialect": str(persona.get("dialect") or _DEFAULT_PERSONA["dialect"]),
         "custom_instructions": str(persona.get("custom_instructions") or ""),

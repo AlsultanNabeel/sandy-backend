@@ -16,11 +16,10 @@ from datetime import datetime, timezone
 
 from pymongo.errors import PyMongoError
 
-from app.db import get_db
+from app.features import users_store
 
 logger = logging.getLogger(__name__)
 
-_USERS = "sandy_users"
 FIELD = "stopped_at"
 
 
@@ -43,11 +42,11 @@ def asks(message: str) -> bool:
 
 def stopped(user_id: str) -> bool:
     """Whether the account is stopped; a read that fails is not a stop (logged)."""
-    db = get_db()
-    if db is None or not user_id:
+    coll = users_store.collection()
+    if coll is None or not user_id:
         return False
     try:
-        row = db[_USERS].find_one({"_id": str(user_id)}, {FIELD: 1}) or {}
+        row = coll.find_one({"_id": str(user_id)}, {FIELD: 1}) or {}
     except PyMongoError:
         logger.warning("[stop] could not read whether %s is stopped", user_id, exc_info=True)
         return False
@@ -55,12 +54,12 @@ def stopped(user_id: str) -> bool:
 
 
 def _set(user_id: str, value) -> bool:
-    db = get_db()
-    if db is None or not user_id:
+    coll = users_store.collection()
+    if coll is None or not user_id:
         return False
     change = {"$set": {FIELD: value}} if value else {"$unset": {FIELD: ""}}
     try:
-        return db[_USERS].update_one({"_id": str(user_id)}, change).matched_count == 1
+        return coll.update_one({"_id": str(user_id)}, change).matched_count == 1
     except PyMongoError:
         logger.warning("[stop] could not change %s", user_id, exc_info=True)
         return False

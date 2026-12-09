@@ -43,7 +43,7 @@ def test_chat_path_knows_a_fresh_customer(fresh_customer):
 
     uid, _db = fresh_customer
     with active_user_profile_context({"chat_id": uid}):
-        text = context.build_system(uid, "مرحبا")
+        text = "\n\n".join(context.build_system(uid, "مرحبا"))
     assert "سامي" in text, "his name comes from onboarding"
     assert "جواز" in text, "his facts come from the log"
 

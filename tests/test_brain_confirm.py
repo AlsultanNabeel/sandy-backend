@@ -3,7 +3,7 @@ resolver; one row or a few named ones run at once (tests/test_brain_deletes.py).
 from __future__ import annotations
 
 import pytest
-from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app.blocks import entries, items
 from app.brain import confirm, lang, loop, voice
@@ -78,7 +78,7 @@ def test_a_yes_with_more_runs_it_and_hands_the_rest_to_the_model(gym):
     model = ScriptedModel(tools_reply(call("list_add", list="shopping", text="خبز")))
     state = _turn(model, "اه وضيفي خبز", pending=held)
     assert _gone(gym)
-    assert "حذفت" in model.seen[0][0]["content"]          # told what the yes already did
+    assert "حذفت" in system_of(model.seen[0])          # told what the yes already did
     assert state["final_response"].startswith("حذفت «جيم 0»")
     with active_user_profile_context(A):
         assert [i["text"] for i in items.list_items("shopping")] == ["خبز"]
@@ -88,7 +88,7 @@ def test_a_no_with_more_hands_the_rest_to_the_model(gym):
     held = _ask_delete(gym)["pending_state"]
     model = ScriptedModel(tools_reply(call("list_update", id=gym[0], done=True)))
     state = _turn(model, "لا، بس خلّصيها", pending=held)
-    assert "قال لأ" in model.seen[0][0]["content"]
+    assert "قال لأ" in system_of(model.seen[0])
     assert not state["final_response"].startswith(lang.PHRASES["cancelled"]["ar"])
     with active_user_profile_context(A):
         assert items.get(gym[0])["done"]
@@ -103,7 +103,7 @@ def test_a_new_request_that_opens_with_a_verb_drops_the_hold_and_goes_to_the_mod
     state = _turn(model, request_, pending=held)
     assert _exists(gym)
     assert state["pending_state"] is None
-    assert model.seen and "فانلغى وما انعمل" in model.seen[0][0]["content"]
+    assert model.seen and "فانلغى وما انعمل" in system_of(model.seen[0])
     assert state["final_response"] == f"{confirm.dropped(held['summary'])}\nتمام"
 
 

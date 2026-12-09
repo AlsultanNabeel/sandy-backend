@@ -288,15 +288,14 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
 
 def _forget_profile(user_id: str, result: Dict[str, Any]) -> None:
     """The person on the account row goes; the account stays. Marks `result` partial on failure."""
-    from app.db import get_db
-    from app.features.users_store import fresh_onboarding
+    from app.features import users_store
 
-    db = get_db()
-    if db is None or result.get("error") in ("no_user", "no_store"):
+    users = users_store.collection()
+    if users is None or result.get("error") in ("no_user", "no_store"):
         return
     try:
-        db["sandy_users"].update_one({"_id": user_id}, {
-            "$set": {"onboarding": fresh_onboarding()},
+        users.update_one({"_id": user_id}, {
+            "$set": {"onboarding": users_store.fresh_onboarding()},
             "$unset": {f: "" for f in USER_ROW_FORGOTTEN if f != "onboarding"}})
     except PyMongoError as exc:
         logger.warning("[erase] profile not forgotten for %s: %s", user_id, exc)
@@ -337,12 +336,11 @@ def delete_account(user_id: str) -> Dict[str, Any]:
         return r
     removed: Dict[str, int] = r["removed"]
 
-    from app.db import get_db
-    db = get_db()
+    from app.features import users_store
 
     # Account row last, so a failure above leaves a user who can retry.
     try:
-        db["sandy_users"].delete_one({"_id": user_id})
+        users_store.collection().delete_one({"_id": user_id})
         removed["sandy_users"] = 1
     except PyMongoError as exc:
         logger.warning("[delete] user row failed for %s: %s", user_id, exc)

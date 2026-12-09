@@ -36,7 +36,7 @@ def test_the_prompt_carries_only_this_tenants_memory(brain_db):  # noqa: F811
     _seed_b()
     with active_user_profile_context(A):
         entries.add("fact", "أ اسمه سامي")
-        system = context.build_system("userA", "قهوة بيانات", [])
+        system = "\n\n".join(context.build_system("userA", "قهوة بيانات", []))
     assert "أ اسمه سامي" in system
     assert "ب بحب القهوة" not in system and "سر بيانات ب" not in system
 
@@ -96,7 +96,7 @@ def test_the_prompt_shows_whats_open_with_ids_and_never_ciphertext(brain_db):  #
         entries.add("fact", "يشجع  برشلونة", embed=False)      # the same fact twice
         entries.add("fact", "احكي", embed=False)                 # a one-word scrap
         entries.add("fact", "enc:not-decryptable", embed=False)  # ciphertext with no key
-        system = context.build_system("userA", "غيري وقت تذكير الأكل")
+        system = "\n\n".join(context.build_system("userA", "غيري وقت تذكير الأكل"))
     assert f"#{tid}" in system and f"#{sid}" in system
     assert system.count("برشلونة") == 1
     assert "- احكي" not in system and "enc:" not in system

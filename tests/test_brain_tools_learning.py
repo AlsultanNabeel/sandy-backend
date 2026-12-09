@@ -139,7 +139,7 @@ def test_one_accounts_rules_are_his_alone(brain_db, on):  # noqa: F811
 def _prompt(profile=A, message="hi"):
     from app.brain import context
     with active_user_profile_context(profile):
-        return context.build_system(profile["chat_id"], message)
+        return "\n\n".join(context.build_system(profile["chat_id"], message))
 
 
 def test_rules_reach_the_chat_the_call_the_summary_the_nudge_and_a_tasks_message(brain_db, on, monkeypatch):  # noqa: F811

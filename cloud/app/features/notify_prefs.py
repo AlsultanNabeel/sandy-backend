@@ -12,7 +12,7 @@ import re
 from datetime import datetime, time
 from typing import Any, Dict, Optional, Tuple
 
-from app.db import get_db
+from app.features import users_store
 from app.utils.time import USER_TZ
 
 DEFAULTS: Dict[str, Any] = {"reminders": True, "daily": True, "proactive": True,
@@ -22,15 +22,8 @@ KIND_SWITCH = {"reminder": "reminders", "daily_nudge": "daily", "summary_nudge":
 _CLOCK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
-def _users():
-    db = get_db()
-    return db["sandy_users"] if db is not None else None
-
-
 def get(user_id: str) -> Dict[str, Any]:
-    coll = _users()
-    doc = coll.find_one({"_id": user_id}, {"notifications": 1}) if coll is not None and user_id else None
-    saved = (doc or {}).get("notifications") or {}
+    saved = (users_store.get_user(user_id) or {}).get("notifications") or {}
     return {k: saved.get(k, v) for k, v in DEFAULTS.items()}
 
 
@@ -50,7 +43,7 @@ def clean(body: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def save(user_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
-    coll = _users()
+    coll = users_store.collection()
     if coll is not None and user_id and changes:
         coll.update_one({"_id": user_id},
                         {"$set": {f"notifications.{k}": v for k, v in changes.items()}})

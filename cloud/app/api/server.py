@@ -241,13 +241,16 @@ def create_app(*, mongo_db=None):
         except (binascii.Error, ValueError):
             return None
 
-    def _run_authenticated_agent(claims: dict, body: dict) -> dict:
-        """Run one brain turn for the caller and format the reply.
+    def _run_authenticated_agent(claims: dict, body: dict):
+        """Run one brain turn for the caller and format the reply: (the result, the turn's trace
+        to write once the caller has answered). Its memory and its held confirmation, which the
+        next turn reads, are written before it returns.
 
         Shared by /api/agent and /api/agent/stream (inside its worker thread). Raises on failure.
         """
-        from app.brain import pending
-        from app.brain.loop import run_turn
+        from app.brain import pending, stm
+        from app.brain.loop import Writes, run_turn
+        from app.utils.thread_pool import at_once
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
 
         user_id = claims.get("user_id") or ""
@@ -259,7 +262,9 @@ def create_app(*, mongo_db=None):
         conversation_id = (body.get("conversation_id") or "").strip()
         # Must match run_turn's thread_id so the held action round-trips.
         thread_id = conversation_id or user_id
-        loaded_pending = pending.load(thread_id, user_id, mongo_db)
+        # The held confirmation and the conversation so far, read at once.
+        loaded_pending, (_, history) = (f.result() for f in at_once(
+            lambda: pending.load(thread_id, user_id, mongo_db), lambda: stm.history(thread_id, user_id)))
         from app.features import attachments
         with active_user_profile_context(_profile):
             state = run_turn(
@@ -269,10 +274,16 @@ def create_app(*, mongo_db=None):
                 source="web",
                 conversation_id=conversation_id or None,
                 pending_state=loaded_pending,
+                history=history,
                 attachments=attachments.for_message(body.get("attachments") or []),
                 client_msg_id=str(body.get("client_msg_id") or ""),
+                deferred=True,
             )
-        pending.save(thread_id, user_id, mongo_db, state.get("pending_state"))
+        # A stand-in turn (the tests') hands back nothing to write.
+        writes = state.pop("writes", Writes())
+        for done in at_once(writes.memory,
+                            lambda: pending.save(thread_id, user_id, mongo_db, state.get("pending_state"))):
+            done.result()
         text = state.get("final_response") or ""
         made = state.get("execution_result") or {}
         result = {"reply": text, "role": role}
@@ -303,7 +314,7 @@ def create_app(*, mongo_db=None):
                                                        source="generated")
                 except attachments.AttachmentError:
                     logger.warning("[web_agent] generated image not saved")
-        return result
+        return result, writes.trace
 
     from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn,
                                            release_turn, turn_status, valid_client_id)
@@ -369,7 +380,8 @@ def create_app(*, mongo_db=None):
 
         def _worker():
             try:
-                outcome["result"] = _run_authenticated_agent(claims, body)
+                outcome["result"], trace = _run_authenticated_agent(claims, body)
+                trace()
             except Exception:
                 logger.exception("[web_agent] user pipeline failed")
             try:
@@ -462,22 +474,27 @@ def create_app(*, mongo_db=None):
             set_stream_hooks(on_start=lambda: None, on_chunk=chunk_queue.put,
                              on_step=lambda name, line=None: chunk_queue.put(
                                  {"step": name, **({"line": line} if line else {})}))
+            trace = None
             try:
-                outcome["result"] = _run_authenticated_agent(claims, body)
-                if cmid:
-                    finish_turn(mongo_db, user_id, cmid, outcome["result"], cid=cid)
+                outcome["result"], trace = _run_authenticated_agent(claims, body)
             except Exception:
                 logger.exception("[web_agent_stream] user pipeline failed")
                 outcome["error"] = True
-                if cmid:
-                    finish_turn(mongo_db, user_id, cmid, error=True, cid=cid)
             finally:
                 clear_stream_hooks()
+                # The reply is whole and what the next turn reads is written: done goes out now.
                 chunk_queue.put(None)  # sentinel: no more chunks
+            if trace is not None:
+                trace()
+            if cmid:
+                # Last: a resend of this message waits on the ledger until the turn wrote it all.
+                finish_turn(mongo_db, user_id, cmid, outcome.get("result"),
+                            error=bool(outcome.get("error")), cid=cid)
 
         # Not fire-and-forget (C3b): the request waits on this thread, and a
-        # shared-pool worker per stream would starve background work.
-        threading.Thread(target=_worker, daemon=True).start()
+        # shared-pool worker per stream would starve background work. In a copy of the
+        # request's context, as /api/agent's: the account row it read stays read.
+        threading.Thread(target=contextvars.copy_context().run, args=(_worker,), daemon=True).start()
 
         def _generate():
             while True:
