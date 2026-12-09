@@ -2969,9 +2969,9 @@ From `CONVENTIONS.md` and the owner's standing instructions:
 
 ## 12. Known defects, ranked
 
-Rewritten 25 Aug 2026, re-checked against the code 30 Sep 2026 after phase 5.
-Every item was checked against the source, not carried forward — a ranked list
-nobody re-reads becomes a way of believing things that stopped being true.
+Rewritten 25 Aug 2026. Every item was checked against the source, not carried
+forward: a ranked list nobody re-reads becomes a way of believing things that
+stopped being true.
 **Ranked by whether a customer can feel it.**
 
 ### Reaches a user
@@ -3028,12 +3028,11 @@ nobody re-reads becomes a way of believing things that stopped being true.
    (`before_send_transaction`).
    Without the DSN, failures are still discovered by the owner using the
    product.
-2. **The robot's body no longer reacts to what she does.** The celebrate /
-   acknowledge / focus melodies and faces were called only by the old goal,
-   task, habit and focus tools; the brain never called them, and phase 5 deleted
-   the unused `robot_expression` module. The board side (gestures, melodies,
-   light effects) is intact; wiring it back means the brain's `list_update`
-   (done) and the focus routes calling one small helper.
+2. **The robot's body reacts with its face only.** Since phase nine her face does
+   (`features/face_events.py`, the `face_events` switch, §2.4e): an item done, a task's
+   result, background work running, done or failed. Gestures and melodies are still not
+   driven by anything she does: `face_events` never sends a sound or a light, and the
+   board side (servo gestures, melodies, light effects) waits for a caller.
 3. **A retried chat send: fixed.** The send carries `client_msg_id`, the server answers a
    repeat from its ledger, and `ChatStore` resends under the same id.
 4. **A tool call costs two model calls in series** — the one that picks the tool
@@ -3101,7 +3100,7 @@ nobody re-reads becomes a way of believing things that stopped being true.
    for that long, not for ever. A sizing question, wanting a measurement first.
 ### Hardware, and the owner already knows
 
-9. **Voice status clips are not flashed** — the sentences are in the table, the
+12. **Voice status clips are not flashed.** The sentences are in the table, the
    speaking hook is not written and the partition table has no room reserved. §4.2.
 
 ### Checked and closed since the last version of this list
