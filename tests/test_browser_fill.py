@@ -611,9 +611,51 @@ def test_the_sends_check_knows_a_forms_submit_and_a_button_that_names_a_send():
                                    "Buy now", "Checkout", "Delete", "Publish", "Accept", "Confirm", "Subscribe",
                                    "Pay", "Place order"])
 def test_the_words_of_a_send_are_known_in_both_languages(words):
+    assert _said_by(words) == "send"
+
+
+def _said_by(words):
+    """What `_SENDS_JS` makes of a button's words alone, read with its own patterns."""
     import re
-    found = re.search(r"return /(.+)/\.test\(words\)", browser_job._SENDS_JS)
-    assert re.search(found.group(1), words.lower())
+    js = browser_job._SENDS_JS
+    send = re.search(r'if \(/(.+?)/\.test\(words\)\) return "send"', js).group(1)
+    step = re.search(r'if \(/(.+?)/\.test\(words\)\) return "step"', js).group(1)
+    words = words.lower().strip()
+    return "send" if re.search(send, words) else "step" if re.search(step, words) else ""
+
+
+@pytest.mark.parametrize("words, said", [
+    ("Next", "step"), ("Continue", "step"), ("Next step »", "step"), ("التالي", "step"), ("متابعة", "step"),
+    ("Confirm and continue", "send"), ("Continue to payment and pay", "send"), ("Submit", "send"),
+    ("إرسال", "send"), ("حفظ ومتابعة", "send"), ("Back", "")])
+def test_a_pages_next_is_a_step_and_a_send_word_always_wins(words, said):
+    assert _said_by(words) == said
+
+
+def test_a_pages_next_is_clicked_on_a_site_he_lets_her_send_on_and_asks_nothing(monkeypatch):
+    run, asked, done, client = _tools(monkeypatch, sends="step")
+    assert run(click={"index": 3}) == "done by browser-use" and asked == {} and done == [{"click": {"index": 3}}]
+    assert client.gate.steps == 1 and client.gate.stepping[0] == "s1"
+
+
+def test_on_a_fill_only_site_or_past_the_pages_a_next_is_asked_like_a_send(monkeypatch):
+    from app.brain import browser_gate
+    run, asked, done, client = _tools(monkeypatch, sends="step")
+    client.gate.asks = False
+    assert run(click={"index": 3}).is_done and done == [] and asked["kind"] == "click" and "step" not in asked
+    run, asked, done, client = _tools(monkeypatch, sends="step")
+    client.gate.steps = browser_gate.MAX_PAGES
+    assert run(click={"index": 3}).is_done and done == [] and asked["label"] == "go"
+
+
+def test_the_question_shows_what_he_filled_on_every_page():
+    from app.brain import browser_gate
+    gate = browser_gate.Gate("forms.example.com")
+    gate.step("s1", [{"field": "Name", "value": "Nabeel"}, {"field": "Email", "value": "n@example.com"}])
+    shown = browser_job._every_page(gate, [{"field": "Email", "value": "x@example.com"},
+                                           {"field": "City", "value": "Gaza", "required": True}])
+    assert shown == [{"field": "Name", "value": "Nabeel"}, {"field": "Email", "value": "x@example.com"},
+                     {"field": "City", "value": "Gaza", "required": True}]
 
 
 # ── One yes acts ──
