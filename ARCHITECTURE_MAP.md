@@ -408,9 +408,14 @@ said by the code with «تراجعي» (`lang.with_undo`), the url `sandy://boar
 `ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`); `_undo_offer`
 counts a page made. The same call twice in a turn runs once (`ctx.artifacts["board_calls"]`), and in
 one step `table_create` and `table_change` run before a page that reads them (`loop._FIRST`).
-`honesty.BACKED_BY` counts them. `table_change` names the pages that read a field it drops
-(`boards.using`), and a held `drop_table` question names them too. Not yet on the call:
-`voice_ws` (speaker gate, `session_context`) was left to the phase-eight session.
+`honesty.BACKED_BY` counts them, and «عملت» / "made" are add claims (a question word before it,
+«شو عملت اليوم؟», `honesty._ASK`, makes it his doing, not her claim). `table_change` names the pages that read a field it drops
+(`boards.using`), and a held `drop_table` question names them too. On the call (since 9 Dec 2026)
+as in the chat: the five tools in `declarations(user_id)` through `tools._switched`, `BOARDS_RULE`
+in `voice_ws/memory.session_context` with both switches on (not `boards_block`: she finds a page
+with `board_list`), each done at once and said with «تراجعي», the page's write telling the phone
+(`{"sync": "boards"}`), so the app opens it after the call; on the robot's call `board_delete` and
+`board_restore` wait for the owner's voice (`speaker._is_sensitive_call`); `tests/test_voice_boards.py`.
 
 ### 2.4b The browser — `page_read` (phase seven, session one)
 
@@ -1603,7 +1608,8 @@ never on the app's call (the phone is signed in, and its mic is not the print's)
 closed turn is checked and the persona injected: the owner gets her whole self, anyone
 else a kind, neutral Sandy with nothing private. It also guards the sensitive calls (`speaker._is_sensitive_call`):
 `list_delete`, `log_delete`, `schedule_cancel`, an edit with `all_matching`,
-`schedule` of a `message_to_future_self`, and `confirm` (which only runs a held
+`schedule` of a `message_to_future_self`, the tables' and pages' deletes and step backs
+(`board_delete`, `board_restore`, §2.4), and `confirm` (which only runs a held
 delete or bulk change). With no voiceprint enrolled it allows — it does not lock
 the owner out before enrolment. A voiceprint on record that cannot be read (`SANDY_BIO_KEY` missing or changed) or a
 lookup that failed is not «none» (`speaker_id.has_profile`): the gate stays on and verification says no. When the speaker model is not loaded (a

@@ -32,12 +32,12 @@ def speaker_gate(user_id: str, channel: str) -> bool:
 
 def _is_sensitive_call(name: str, args=None) -> bool:
     """With SANDY_REQUIRE_SPEAKER_AUTH=1 these wait for the owner's voice: deletes,
-    cancels, a skill's delete, undo, bulk changes, future-self messages, `confirm`, which only ever
-    runs a held bulk change or a pick, and listening mode's start and drop: recording the people
-    in the room is the account owner's decision."""
+    cancels, a skill's delete, a page's delete and step back, undo, bulk changes, future-self
+    messages, `confirm`, which only ever runs a held bulk change or a pick, and listening mode's
+    start and drop: recording the people in the room is the account owner's decision."""
     if name in ("confirm", "list_delete", "log_delete", "schedule_cancel", "undo", "skill_delete",
-                "table_rows_delete", "table_change", "table_restore", "listen_start",
-                "listen_discard"):
+                "table_rows_delete", "table_change", "table_restore", "board_delete",
+                "board_restore", "listen_start", "listen_discard"):
         return True
     args = args or {}
     if name in ("list_update", "log_update", "schedule_update"):
