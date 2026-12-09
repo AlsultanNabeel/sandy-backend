@@ -455,6 +455,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
         "files": ctx.artifacts.get("files") or [],
         # A page she made or changed: the app's «open the page» under the reply.
         "boards": ctx.artifacts.get("boards") or [],
+        # Background work it started (`work_later`): the app's job line under the reply.
+        "job": ctx.artifacts.get("job"),
         "error": "brain turn failed" if outcome.get("error") else None,
         "execution_result": {"handled": True, "reply": text,
                              "image_bytes": ctx.artifacts.get("image_bytes"),

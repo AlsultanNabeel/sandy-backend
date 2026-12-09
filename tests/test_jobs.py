@@ -83,6 +83,7 @@ def test_the_tool_answers_at_once_and_the_job_ends_by_itself(on, monkeypatch, la
         assert out["ok"] and out["reply"] == lang.say("job_started")
     row = _wait(out["job"])
     assert row["status"] == jobs.DONE and row["result"] == "السعر 40 بموقع أ"
+    assert jobs.public(row)["told"] is True   # the app fetches the conversation after this
     assert model.asked == ["job_step", "job_step", "job_result"]
     assert on["chat"] and on["chat"][0][1] == "t1" and "السعر 40" in on["chat"][0][2]
     assert on["push"]   # no call open: his phone
@@ -216,3 +217,16 @@ def test_off_without_the_switch(on, monkeypatch):
     monkeypatch.setenv("SANDY_FLAGS", "{}")
     assert "work_later" not in [t["function"]["name"] for t in tools.openai_tools("userA")]
     assert not _start()["ok"]
+
+
+def test_the_turn_names_its_job_for_the_line_under_the_reply(on, monkeypatch):
+    """The chat's reply carries the job it started (`state["job"]`, the stream's `done`), so the app
+    can show the job's line under it and follow it (`GET /api/jobs/<id>`)."""
+    from app.brain import loop
+    monkeypatch.setattr(background, "call", Model())
+    model = ScriptedModel(tools_reply(call("work_later", request="قارنيلي أسعار آيفون", title="المقارنة")),
+                          text_reply("بشتغل عليها وبخبّرك"))
+    with active_user_profile_context(A):
+        state = loop.run_turn("قارنيلي أسعار آيفون بتلات مواقع", user_id="userA", chat_id="userA",
+                              source="web", complete=model)
+    assert state["job"] and _wait(state["job"])["status"] == jobs.DONE
