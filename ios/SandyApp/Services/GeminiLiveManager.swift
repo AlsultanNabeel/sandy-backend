@@ -115,7 +115,12 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         sendText = { _ in }
         mouthOpen = 0
         working = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // The radio plays on (back up from its duck): the session stays, as its own playback.
+        if RadioPlayer.shared.isPlaying {
+            RadioPlayer.shared.keepSession()
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
 
@@ -206,6 +211,9 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             workingLine = (m["line"] as? String) ?? ""
         case "mode":
             listeningMode = (m["mode"] as? String) == "listen"
+        case "radio":
+            // Her radio tool on this call: the phone's player does it.
+            if let cmd = RadioCommand.from(m) { RadioPlayer.shared.apply(cmd) }
         case "listen_cue":
             // Ten quiet minutes: a soft tap and tone, then the server keeps the note and hangs up.
             Haptics.play(.cue)

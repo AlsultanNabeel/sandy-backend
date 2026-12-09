@@ -322,6 +322,7 @@ final class ChatStore: ObservableObject {
                     boards = result.boards
                     job = result.job
                     if let made = result.undo { ChatStep.offerUndo(made, api: api) }
+                    if let radio = result.radio { RadioPlayer.shared.apply(radio) } else { RadioPlayer.shared.heard() }
                 } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty {
                     // كل المحاولات انقطعت بس وصل جزء من الرد: نحتفظ فيه.
                     reply = bestPartial

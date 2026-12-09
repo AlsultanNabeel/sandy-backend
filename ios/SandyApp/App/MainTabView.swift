@@ -45,6 +45,7 @@ struct MainTabView: View {
     @State private var browserSheet: BrowserSheet?
     @State private var boardSheet: BoardSheet?
     @ObservedObject private var call = GeminiLiveManager.shared
+    @ObservedObject private var radio = RadioPlayer.shared
     @ObservedObject private var review = ReviewPrompter.shared
     @Environment(\.requestReview) private var requestReview
 
@@ -66,6 +67,10 @@ struct MainTabView: View {
                 CallBar(live: call) { showLiveCall = true }
                     .padding(.bottom, 6)
             }
+            if state.showsRadio && radio.isPlaying {
+                RadioBar(radio: radio)
+                    .padding(.bottom, 6)
+            }
             if !keyboardUp {
                 FloatingTabBar(selection: selection, select: select)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -73,9 +78,11 @@ struct MainTabView: View {
         }
         .background(SandyBackground())
         .task {
+            RadioPlayer.shared.attach(server: state.api)
             await state.refreshOnboardingIfNeeded()
         }
         .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: call.inCall)
+        .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: radio.isPlaying)
         // A good moment came (tasks finished, a week of conversations): ask, a beat later.
         .onChange(of: review.askNow) { _, ask in
             guard ask else { return }
