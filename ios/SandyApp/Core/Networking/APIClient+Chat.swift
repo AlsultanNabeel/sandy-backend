@@ -28,6 +28,7 @@ private struct ConversationDetailResponse: Decodable {
         let text: String?
         let attachments: [ChatAttachment]?
         let live: ChatLive?
+        let boards: [ChatBoardLink]?
     }
 }
 
@@ -65,9 +66,11 @@ private struct MessageAppend: Encodable {
     let clientMsgId: String?
     /// The fill a reply of Sandy's named, kept for its «خليني أشوف».
     let live: ChatLive?
+    /// The pages a reply of Sandy's made or changed, kept for its «افتح الصفحة».
+    let boards: [ChatBoardLink]?
 
     enum CodingKeys: String, CodingKey {
-        case role, text, attachments, live
+        case role, text, attachments, live, boards
         case clientMsgId = "client_msg_id"
     }
 }
@@ -296,18 +299,20 @@ extension APIClient {
             guard let role = m.role else { return nil }
             let files = m.attachments ?? []
             guard !(m.text ?? "").isEmpty || !files.isEmpty else { return nil }
-            return ChatMessage(role: role, text: m.text ?? "", attachments: files, liveJob: m.live?.job)
+            return ChatMessage(role: role, text: m.text ?? "", attachments: files, liveJob: m.live?.job,
+                               boards: m.boards ?? [])
         }
         return (r.title ?? "", msgs)
     }
 
     func appendMessage(cid: String, role: String, text: String,
                        attachments: [ChatAttachment] = [], clientMsgId: String? = nil,
-                       liveJob: String? = nil) async throws {
+                       liveJob: String? = nil, boards: [ChatBoardLink] = []) async throws {
         try await send("/api/conversations/\(cid)/messages", method: "POST",
                        body: MessageAppend(role: role, text: text,
                                            attachments: attachments.isEmpty ? nil : attachments,
-                                           clientMsgId: clientMsgId, live: liveJob.map(ChatLive.init)))
+                                           clientMsgId: clientMsgId, live: liveJob.map(ChatLive.init),
+                                           boards: boards.isEmpty ? nil : boards))
     }
 
     /// Drops the last reply (and, unless `keepUser`, the line it answered) on the server and
