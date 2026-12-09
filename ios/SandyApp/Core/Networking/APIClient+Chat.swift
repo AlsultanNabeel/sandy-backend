@@ -41,6 +41,8 @@ struct ChatReply {
     var boards: [ChatBoardLink] = []
     /// Background work the reply started (`work_later`).
     var job: String?
+    /// The radio's change (`radio_play`, `radio_control`): the phone's player does it.
+    var radio: RadioCommand?
 }
 
 /// A page a reply made or changed: «open the page» under it.
@@ -226,7 +228,8 @@ extension APIClient {
         }
         // Background work it started: the job's line under the reply (`JobLine`).
         let job = (obj["job"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job)
+        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job,
+                         radio: RadioCommand.from(obj["radio"]))
     }
 
     // MARK: - المرفقات

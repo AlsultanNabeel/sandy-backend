@@ -2347,6 +2347,22 @@ so folders are organisation only.
   words and the item goes), the rest through their own routes; it reads again on `{"sync": "hub"}`
   (`sandyHubChanged`), `sandyBlocksChanged`, back in the front and every 20 s while open
   (`HubFollow`); `SandyAppTests/HubTests.swift`.
+- The radio (phase six, §2.4f) — for an account with `radio` (`RadioAccess`, `state.showsRadio`).
+  `Services/RadioPlayer.swift`, one shared player over `AVPlayer` (`AVRadioEngine`, a stand-in in
+  tests): it takes a `RadioCommand` (`APIClient+Radio`) from a chat reply (`ChatReply.radio`,
+  handed over in `ChatStore`), the call's `{"type":"radio",…}` frame (`GeminiLiveManager`) or the
+  bar; an older `rev` is ignored, `where: robot` stops the phone (one station an account), https
+  links only. A link `.failed` or stalled `stallLimit` (8 s) moves to the station's next backup with a
+  `NoticeCenter` line; with none left `POST /api/radio/event` and the server's next station. Ducked to
+  `duckLevel` (15 %) while a call is on (`GeminiLiveManager.inCall`) or a reply is read
+  (`SpeechManager`, by `player.volume`: `.duckOthers` does not lower the app's own); both give the
+  audio session back to the radio (`keepSession`) instead of deactivating it while it plays. Its
+  sleep timer fades over `sleepFade` (5 s); `quietLimit` (4 h) with no turn of his stops it; while on
+  it asks `/api/radio/now` every `pollEvery` (30 s) and back in the front, and stops when nothing
+  plays there. Lock screen: `MPNowPlayingInfoCenter`, pause and stop. `SessionReset` resets it.
+  `Features/Radio/RadioBar.swift` over the tabs under the call's bar: the name, the sleep timer's
+  minutes, change and stop (`POST /api/radio`). The owner's `RadioHealthView` in Developer
+  (`/api/owner/radio/health`, check now). `SandyAppTests/RadioPlayerTests.swift`.
 - `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
   (`TablesCards` in `LifeHeader`); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
