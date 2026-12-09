@@ -286,6 +286,9 @@ def create_app(*, mongo_db=None):
         if state.get("boards"):
             # A page she made or changed: the app's «open the page» under the reply.
             result["boards"] = state["boards"]
+        if state.get("job"):
+            # Background work it started: the app's job line under the reply (`GET /api/jobs/<id>`).
+            result["job"] = state["job"]
         img_bytes = made.get("image_bytes")
         if img_bytes:
             # Kept as an attachment: the chat shows it, and its history brings it back.

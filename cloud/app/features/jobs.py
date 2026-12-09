@@ -423,4 +423,6 @@ def public(row: Dict[str, Any]) -> Dict[str, Any]:
             "steps": int(row.get("steps") or 0), "line": row.get("line") or "",
             "result": row.get("result") or "" if row.get("status") == DONE else "",
             "reason": row.get("reason"), "seen": bool(row.get("seen")),
+            # Its end was told (chat, call or phone): the app fetches the conversation after it.
+            "told": bool(row.get("told_at")),
             "created_at": at(row.get("created_at")), "ended_at": at(row.get("ended_at"))}
