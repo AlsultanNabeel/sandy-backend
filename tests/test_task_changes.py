@@ -127,6 +127,28 @@ def test_left_out_it_is_guessed_from_his_words(world, words, kind):
     assert tools_tasks.said_changes(words) == kind
 
 
+# 9 Dec 2026: «تابعيلي قائمة التسوق كل ساعة، وبلّغيني إذا انضاف إشي» was made «all» by the model.
+@pytest.mark.parametrize("words, given, kind", [
+    ("تابعيلي قائمة التسوق كل ساعة، وبلّغيني إذا انضاف إشي", "all", "new"),
+    ("watch my shopping list and tell me if anything is added", "all", "new"),
+    ("بلّغيني إذا انضاف إشي أو انشال", "all", "all"),
+    ("tell me if something is added or removed", "all", "all"),
+    ("راقبي سعر هالمنتج", "all", "all"),
+])
+def test_his_words_of_additions_only_make_it_new(words, given, kind):
+    from app.brain import tools_tasks
+    assert tools_tasks._changes({"instructions": words, "changes": given}) == kind
+
+
+@pytest.mark.parametrize("language, words", [("ar", "أبلّغك بس عن اللي بينضاف"), ("en", "only about what's added")])
+def test_a_list_watched_for_additions_says_only_what_is_added(world, language, words):
+    args = {**BASE, "check_tool": "recall", "check_args": {"list": "shopping"},
+            "instructions": "watch my shopping list, tell me if something is added", "changes": "all"}
+    result = _create(args, language)
+    assert result["ok"] and words in result["reply"], result["reply"]
+    assert "removed" not in result["reply"] and "إزالة" not in result["reply"]
+
+
 def test_it_is_kept_with_the_task_and_changed_by_talk(world):
     with active_user_profile_context({**A, "chat_id": "userA"}), lang.using("en"):
         ctx = TurnCtx(user_id="userA", message="watch the newest posts")

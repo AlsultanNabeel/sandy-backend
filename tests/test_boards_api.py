@@ -137,3 +137,20 @@ def test_deleting_the_account_and_a_reset_take_the_boards(c, brain_db, wipe):  #
     (account_delete.delete_account if wipe == "delete" else account_delete.wipe_account_data)("userA")
     for coll in (boards.BOARDS, boards.VERSIONS, boards.PRESSES):
         assert brain_db[coll].count_documents({}) == 0
+
+
+# 9 Dec 2026: «افتح الصفحة» under a reply was lost when the chat was read again from its history.
+def test_a_kept_reply_keeps_its_pages_to_open_and_nothing_else(c):
+    cid = "conv-12345678"
+    page = "a" * 32
+    for sent in ([{"id": page, "title": "المخزون"}, {"id": page, "title": "again"}],
+                 [{"id": "x/../y", "title": "bad"}, {"title": "no id"}], "sandy://board/1",
+                 [{"id": f"{n:032x}", "title": "t" * 200} for n in range(9)]):
+        c.post(f"/api/conversations/{cid}/messages", json={"role": "sandy", "text": "t", "boards": sent},
+               headers=_h())
+    c.post(f"/api/conversations/{cid}/messages", json={"role": "user", "text": "u", "boards": [{"id": page}]},
+           headers=_h())
+    kept = c.get(f"/api/conversations/{cid}", headers=_h()).get_json()["messages"]
+    assert kept[0]["boards"] == [{"id": page, "title": "المخزون"}]
+    assert "boards" not in kept[1] and "boards" not in kept[2] and "boards" not in kept[4]
+    assert len(kept[3]["boards"]) == 5 and all(len(b["title"]) == 80 for b in kept[3]["boards"])

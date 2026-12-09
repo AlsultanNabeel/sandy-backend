@@ -112,6 +112,24 @@ def live_of(value: Any) -> Optional[dict]:
     return {"job": job} if valid_client_id(job) else None
 
 
+# A reply names at most this many pages, each title cut to this many characters.
+_BOARDS_MAX = 5
+_BOARD_TITLE_CHARS = 80
+
+
+def boards_of(value: Any) -> list:
+    """A message's pages to open, as they are kept: ``[{id, title}]`` with well-formed ids, at
+    most `_BOARDS_MAX`, each once; anything else is dropped. Opening one still goes through the
+    pages' own routes, so an id that is not his opens nothing."""
+    out: list = []
+    for page in value if isinstance(value, list) else []:
+        bid = page.get("id") if isinstance(page, dict) else None
+        if valid_client_id(bid) and all(b["id"] != bid for b in out):
+            title = page.get("title")
+            out.append({"id": bid, "title": title[:_BOARD_TITLE_CHARS] if isinstance(title, str) else ""})
+    return out[:_BOARDS_MAX]
+
+
 def say_in(mongo_db, uid: str, cid: str, text: str, live: Optional[dict] = None,
            role: str = "sandy") -> bool:
     """A message of Sandy's in one of his conversations, said on her own (a fill that went on in
@@ -466,6 +484,9 @@ def register_conversations_api(app, mongo_db=None):
         if role == "sandy" and live_of(body.get("live")):
             # The fill her reply named, for its «خليني أشوف» when the chat is opened again.
             message["live"] = live_of(body.get("live"))
+        if role == "sandy" and boards_of(body.get("boards")):
+            # The pages her reply made or changed, for its «افتح الصفحة» when the chat is opened again.
+            message["boards"] = boards_of(body.get("boards"))
         update = {
             "$push": {"messages": message},
             "$set": {"updated_at": _now()},

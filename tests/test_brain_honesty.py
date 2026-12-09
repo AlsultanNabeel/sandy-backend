@@ -42,11 +42,23 @@ def test_what_a_sentence_claims(text, kinds):
 
 
 # «عملت» / "made" claim a thing made (9 Dec 2026: on the call she said she made a page no tool
-# made). Asked of him («شو عملت اليوم؟») it is a question, not her claim.
+# made). Asked of him («شو عملت اليوم؟») it is a question, not her claim; a mistake made, or
+# anything else that is not one of the things she makes, is an ordinary sentence.
 @pytest.mark.parametrize("text, kinds", [
     ("عملتلك صفحة المخزون ✅", {"add"}),
     ("وعملت جدول المصاريف", {"add"}),
+    ("عملت صفحة «المخزون»", {"add"}),
+    ("عملتلك ياها ✅", {"add"}),
+    ("عملت تذكير للدوا الساعة ٩", {"add"}),
     ("I made the stock page for you ✅", {"add"}),
+    ("I made you a reminder for 9 ✅", {"add"}),
+    ("I made it for you ✅", {"add"}),
+    ("عملت غلطة، آسفة", set()),
+    ("عملتلك مشكلة بالحساب، بصلّحها", set()),
+    ("عملت كل اللي بقدر عليه", set()),
+    ("I made a mistake there, sorry.", set()),
+    ("I made sure the numbers add up.", set()),
+    ("That made sense to me.", set()),
     ("ما عملت إشي", set()),
     ("شو عملت اليوم؟", set()),
     ("وين عملت الحجز؟", set()),
@@ -58,6 +70,8 @@ def test_made_is_a_claim_of_a_thing_made(text, kinds):
 
 @pytest.mark.parametrize("claim", ["عملتلك صفحة المخزون ✅", "I made the stock page for you ✅"])
 def test_a_page_said_made_with_no_tool_is_taken_out_and_one_made_stands(claim):
+    # Only the claim goes: a mistake owned in the same reply stays.
+    assert honesty.correct(f"I made a mistake earlier. {claim}", [], []).startswith("I made a mistake earlier.")
     assert honesty.unbacked(claim, []) == {"add"}
     assert honesty.unbacked(claim, ["board_list"]) == {"add"}
     assert honesty.unbacked(claim, ["board_create"]) == set()

@@ -169,7 +169,8 @@ def _run(name, language, **args):
 ])
 def test_the_way_is_said_when_it_is_made_and_kept(brain_db, monkeypatch, language, args, said):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
-    made = _run("task_create", language, **MOSTAQL, **args)
+    # Checked every half hour, so «at most once an hour» says something «how often» does not.
+    made = _run("task_create", language, **{**MOSTAQL, "every_minutes": 30}, **args)
     assert made["ok"] and said in made["reply"]
     with active_user_profile_context(A):
         [row] = tasks.running()
@@ -294,3 +295,18 @@ def test_its_language_is_changed_by_talk(brain_db, monkeypatch, language):  # no
     assert out["ok"] and ("بالإنجليزي" if language == "ar" else "in English") in out["reply"]
     with active_user_profile_context(A):
         assert tasks.running()[0]["payload"]["lang"] == "en"
+
+
+# 9 Dec 2026: «كل ساعة … بالكتير مرة بالساعة»: the way is left out of the start line when it
+# says the period again, and kept when it says more.
+@pytest.mark.parametrize("language, every, hours, said, not_said", [
+    ("ar", 60, None, "كل ساعة، وأبلّغك", "بالكتير مرة بالساعة"),
+    ("en", 60, None, "every hour, and I'll tell you", "at most once an hour"),
+    ("ar", 180, 2, "كل 3 ساعات", "بالكتير مرة كل ساعتين"),
+    ("ar", 60, 3, "بالكتير مرة كل 3 ساعات", "بالكتير مرة بالساعة"),
+])
+def test_the_start_line_says_the_period_once(brain_db, monkeypatch, language, every, hours, said, not_said):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
+    way = {"notify_how": "every", "notify_hours": hours} if hours else {}
+    made = _run("task_create", language, **{**MOSTAQL, "every_minutes": every}, **way)
+    assert made["ok"] and said in made["reply"] and not_said not in made["reply"], made["reply"]

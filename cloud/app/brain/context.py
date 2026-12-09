@@ -85,6 +85,10 @@ TABLES_RULE = """
 - سؤال جوابه بجدول من جداوله تحت (موعد تسليم، زبون، صنف، كمية…) → table_query على هالجدول، مش recall
   ولا الذاكرة: «شو لازم أسلّم هالأسبوع؟» مع جدول مشاريع فيه موعد → table_query بـ where على الموعد.
   A question whose answer lives in one of his tables below → table_query on that table, never recall.
+- صرف أو إشي صار («صرفت ٢٥ بالصيدلية») → صف جديد بلا سؤال، حتى لو في صف قديم بنفس الاسم أو التصنيف؛
+  «نفسه؟» بس لما table_rows_add تقول existing (نفس اليوم وتقريباً نفس المبلغ). Never ask «is it the same
+  one?» otherwise, and never change an old row instead of adding his new one.
+- «ثبّتي عمود التاريخ» → table_change مع pinned؛ «رجّعي الأرقام» pinned=#. أول عمود رقم الصف إلا إذا طلب.
 - «رجّعي النسخة السابقة» → table_restore. كل تغيير بينعمل فوراً وبيرجع بالتراجع؛ بس حذف الجدول كله،
   أو تفضيته، أو أكتر من خمس صفوف مرة وحدة، النظام بيسأله عنهم.
 - قيمة مش رقم لحقل رقم («كتير»، «a lot») → مرّريها متل ما قالها، ما تخترعي رقم؛ الأداة بترفض

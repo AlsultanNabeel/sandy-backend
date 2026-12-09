@@ -375,7 +375,12 @@ on, through `tools._switched`, in the chat and the call alike, with `context.TAB
 prompt and in the call's per-session context; in the chat every turn also lists his tables with
 their fields, `context.tables_block`, so a question about one reads it with `table_query`, not
 `recall`): `table_create`, `table_list`, `table_change`
-(rename, fields added, renamed, dropped, options, key field, or `drop_table`), `table_rows_add`,
+(rename, fields added, renamed, dropped, options, key field, `pinned`, or `drop_table`), `table_rows_add` (a new row
+always, no question; a row named as one already there comes back `existing` only when it is that one,
+`tables.same_one`: rows with a day are things that happened, the same only on the same day (a row's own,
+else the day it was written) with every number within `SAME_AMOUNT` 10%; rows with no day are their name.
+Then she asks «is it the same one?» and `anyway` adds it when he says it is another; owner's rule, 9 Dec
+2026, after «صرفت ٢٥ جنيه» changed yesterday's 75 pharmacy row; `TABLES_RULE` says the same),
 `table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`, a blank one set to 0 first in the same write: the model never adds),
 `table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's,
 thirty rows to the chat, all of them to a task's check: `ctx.whole`), `table_export` (CSV kept as an
@@ -405,11 +410,17 @@ moved), `board_restore` (a step back, or to a version; finds a deleted page too)
 aggregate, a button's tool and named args…) and `from_flat` turns it into the description's own
 shape; nothing is saved but through `boards.clean_spec`. Undoable, so each is done at once and
 said by the code with «تراجعي» (`lang.with_undo`), the url `sandy://boards/<id>` and the page in
-`ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`); `_undo_offer`
+`ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`, and kept with the
+reply in its conversation: the app sends them back with the message it appends, and
+`conversations_api.boards_of` keeps `[{id, title}]` of well-formed ids, five at most, each title 80
+characters, on Sandy's messages only); `_undo_offer`
 counts a page made. The same call twice in a turn runs once (`ctx.artifacts["board_calls"]`), and in
 one step `table_create` and `table_change` run before a page that reads them (`loop._FIRST`).
-`honesty.BACKED_BY` counts them, and «عملت» / "made" are add claims (a question word before it,
-«شو عملت اليوم؟», `honesty._ASK`, makes it his doing, not her claim). `table_change` names the pages that read a field it drops
+`honesty.BACKED_BY` counts them, and «عملت» / "made" are add claims only of a thing she makes
+(`honesty._MADE_THINGS`: a page, table, list, reminder… within four words after it) or made for him
+by a pronoun («عملتلك ياها», "made it for you"); a slip after it («عملت غلطة», "made a mistake",
+"made sure") is an ordinary sentence (`_SLIPS`), and a question word before it, «شو عملت اليوم؟»,
+`honesty._ASK`, makes it his doing, not her claim. `table_change` names the pages that read a field it drops
 (`boards.using`), and a held `drop_table` question names them too. On the call (since 9 Dec 2026)
 as in the chat: the five tools in `declarations(user_id)` through `tools._switched`, `BOARDS_RULE`
 in `voice_ws/memory.session_context` with both switches on (not `boards_block`: she finds a page
@@ -1348,8 +1359,11 @@ Every user feature is a row in one of three collections, reached through
 | `blocks/tasks.py` | `sandy_schedules` (kind `task`), `sandy_task_state` | a task: work she does on her own at its time (its state's copies of his words, the reads, the difference and what it told, kept sealed, `_SEALED`, opened by `state`), every N minutes (`FREQ=MINUTELY;INTERVAL=N`), `status: paused` never due; its payload the user's own words, a `probe` (one read tool), `notify_when`, its tools (`ALLOWED` is `READ_TOOLS`: a task only reads and tells, never a reminder, a write or a device; «remind me two days before» is its own message through its channels, since the review of phase one), language, urgency, `changes` (what change it tells, since 4 Nov 2026: `new` for news and feeds, only rows never
 seen, never one that dropped off or came back, `task_diff.only_new` against `seen_keys` in its state, hashed keys,
 `SEEN_MAX` 500 and `SEEN_DAYS` 30 at most, `task_diff.remember`; `all`, the default, for lists, prices and states;
-proposed by the model, guessed from his words when left out, `tools_tasks.said_changes`, named in the yes before it
-is saved, changed by `task_update`) and `delivery` (how its results are emailed, his words only: `instant` on every change, `daily` a summary at his `at`, `every` at most once each N `hours`; none said is at most once an hour, `tasks.DEFAULT_DELIVERY`, read by `tasks.how`; when the model leaves the field out, the way his own words in the task ask for is read by code, `tools_tasks.said_delivery` («فوراً», «right away», «ملخص … الساعة تسعة بالليل», «at most once every 3 hours»), never guessed; shown in the yes before it is saved and changed by talk through `task_update`), nothing that names a field of work. Made only by its tool after a yes: `schedule` and `POST /api/schedules` refuse the kind. What it last saw is its state row, removed with it |
+proposed by the model, guessed from his words when left out, `tools_tasks.said_changes`; his words asking for
+additions only («بلّغيني إذا انضاف إشي», with nothing of taken away or changed, `tools_tasks.asks_added_only`)
+make it `new` whatever the call said (9 Dec 2026); named in the start line, a list or table's `new` as «only what's
+added» (`task_changes_added`), and its way left out of that line when it says the period again (an hourly
+check is told at most hourly anyway, `tools_tasks._how_after`); changed by `task_update`) and `delivery` (how its results are emailed, his words only: `instant` on every change, `daily` a summary at his `at`, `every` at most once each N `hours`; none said is at most once an hour, `tasks.DEFAULT_DELIVERY`, read by `tasks.how`; when the model leaves the field out, the way his own words in the task ask for is read by code, `tools_tasks.said_delivery` («فوراً», «right away», «ملخص … الساعة تسعة بالليل», «at most once every 3 hours»), never guessed; shown in the yes before it is saved and changed by talk through `task_update`), nothing that names a field of work. Made only by its tool after a yes: `schedule` and `POST /api/schedules` refuse the kind. What it last saw is its state row, removed with it |
 | `notify/__init__.py` | `sandy_task_results` | what a task found, delivered once: `deliver` keeps it under its user, its `body` and `state` sealed (`opened` for the app, the chat and the email) (what the app shows and «صباح الخير» tells, `unseen` / `mark_seen`) and hands it to each of `CHANNELS`; a channel that fails never loses it, and none of it speaks |
 | `notify/mail.py` | `sandy_users.notify_email`, the result row's `email` (`held` / `sent`) | the email channel (its look: every name in «…» isolated, `<bdi>` in the HTML and the Unicode isolates in the plain copy, every line its own block with the language's direction, `_lines_html`; the time as people say it, `lang.day_and_time`, «٣١ تشرين الأول، ٦:٤٥ المسا», «31 Oct, 6:45 PM»; counts in Arabic digits in Arabic, `lang.number`; a list all done is «٢١ تم، وما في شي لسا», `state_all_done`; several rows with the same change one line, `task_diff._grouped`): the address he gives in the app gets a link (`ask_to_confirm`, a second inside five minutes not sent, at most `LINKS_A_DAY` (5) a day per account, counted on `sandy_users.notify_links` so forgetting the address, or a reset (`USER_ROW_KEPT`), does not lift it), and nothing is emailed until its page's button is pressed (opening it only reads, `link_owner`; `confirm`, once, within a day; results from before are never sent); then each task's results go its way (`tasks.how`; held with `held_at`, a daily summary when the oldest held came before its last hour on his clock), what is not due yet held for the next, sent with the next result or by the minute runner, which hands every account with the `tasks` switch and something held to `notify.flush` (`notify.users_with_held`); at most `ACCOUNT_CAP` (20) emails an hour per account, the last of them gathering every result then due; the subject says what is new, the newest result's first line, and how many more («ساندي: انضاف «ليمون» لـ«shopping» وكمان 1», `_subject`); the body is each result's change, its time on his clock and how things are now in a line (`_block`; the result row keeps `state`, `task_diff.describe`, from `notify.deliver(…, state=)`), in his language, each line marked right to left in Arabic (`_rtl`); quotes are «» in the subject and the body (`_guillemets`); each email is plain text and HTML; a watched page's items (`notify.deliver(…, items=, notes=, site=)`, `{op, title,
 url}` from `task_diff.page_items`, sealed on the row) are told by the code, never in the model's words
@@ -1420,8 +1434,12 @@ pending reminders) and the last STM turn ("was up late").
 
 **His tables, the fourth block** (`blocks/tables.py`, phase three, 6 Dec 2026, behind the
 `tables` switch): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
-tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`,
-`next_field`, `version`, `history` (the last `SCHEMA_HISTORY` 20 versions of name and fields),
+tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`, `pinned`
+(the field fixed at the app grid's side, or "" for the row's number; set by his word, «ثبّتي عمود
+التاريخ», through `table_create` / `table_change` `pinned`, `ROW_NUMBER` «#» back to the number; with
+none, the key field when its name is plainly a name or a title, `_NAMING`, `tables._pinned`, also
+read so for a table made before it; a pinned field dropped leaves the number; on the routes and in
+a page's table piece's data, 9 Dec 2026), `next_field`, `version`, `history` (the last `SCHEMA_HISTORY` 20 versions of name and fields),
 `rev`, `rows`, `lang`, `deleted_at`/`expire_at`) and `sandy_table_rows` (`table`, `values`
 `{field id: value}`, `text`/`text_key`: the key field's value, written by the store). Five types
 (text, number, date, choice, rating); every value goes through `clean_value` (Arabic digits,
@@ -2264,14 +2282,16 @@ so folders are organisation only.
 - `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
   (`TablesCards` in `LifeHeader`); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
-  the naming field's column fixed at the leading side while the rest scroll sideways, a header tap
+  a small column of row numbers fixed at the leading side while every field scrolls sideways, or,
+  since 9 Dec 2026, the field the server pinned (`SandyTable.pinned`, `TablesStore.pinned`) in its
+  place; a cell shows only its own value, never another field's (`TableCell`); a header tap
   sorts by that column and again the other way (`TablesStore.sorted`: numbers by value, dates by
   the day, empties last), a cell by its type (`TableCell`, `TablesStore.shown`: a number and its
   unit apart by a no-break space, a date in the app's language, a choice as a badge, a rating as
   stars, a yes as a check), one row height so the halves stay in line, VoiceOver reads a row whole
   from its first cell; «اعرضه بطاقات» in its menu shows a card a row instead (`tables.asCards`);
-  a row whose naming field is empty is titled by the next filled field (`TablesStore.title`), «—»
-  only when none is; search, more pages as it scrolls), `TableRowSheet`
+  a card whose naming field is empty is titled by the next filled field, a choice (the category)
+  before a text, a number or a date (`TablesStore.title`), «—» only when none is; search, more pages as it scrolls), `TableRowSheet`
   (an editor per type; a number read in either digits, a value the server refuses shown in his
   language), `TableSchemaSheet` (make one; rename, add a field, remove one or the table, asked
   first), the CSV through the share sheet, «النسخ السابقة» and a step back asked first.
@@ -2295,7 +2315,8 @@ so folders are organisation only.
   `{"sync": "boards"}` (`sandyBoardsChanged`), back in the front and after a press. Kept on the
   phone (`DiskCache`), it opens offline with its buttons off. `sandy://boards/<id>`
   (`DeepLink.board`) opens it from «افتح الصفحة» under the reply that made it
-  (`ChatReply.boards`, kept for the session only). `SandyAppTests/BoardsTests.swift` decodes and
+  (`ChatReply.boards`, kept with the message in the history and the phone's copy, `ChatMessage.boards`,
+  so it is there again when the chat is opened, since 9 Dec 2026). `SandyAppTests/BoardsTests.swift` decodes and
   draws the server's ten fixtures in both languages.
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.

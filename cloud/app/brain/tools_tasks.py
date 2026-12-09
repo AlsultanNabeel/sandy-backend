@@ -43,9 +43,10 @@ _HOW = {
     "notify_hours": {"type": "integer", "description": "لـ every: كل قديش ساعة"},
     "notify_at": {**_S, "description": "لـ daily: الساعة HH:MM بتوقيته"}}
 _CHANGES = {"changes": {"type": "string", "enum": list(tasks.CHANGES), "description": (
-    "شو التغيير المهم: new لأخبار وخلاصات (بلّغي عن الجديد بس، اللي بينزل عن الصفحة مش خبر)، all "
-    "لقوائم وأسعار وحالات (إضافة وإزالة وتغيير). اقترحيه إنتِ (propose it: new for news and feeds, "
-    "all for lists, prices and states)")}}
+    "شو التغيير المهم: كلامه أول؛ «إذا انضاف إشي»، «لما يزيد إشي جديد» new حتى لقائمة. ما حكى؟ new "
+    "لأخبار وخلاصات (بلّغي عن الجديد بس)، all لقوائم وأسعار وحالات (إضافة وإزالة وتغيير) (his words "
+    "first: «if something is added» is new, even for a list; else new for news and feeds, all for "
+    "lists, prices and states)")}}
 TASK_SCHEMAS: List[Dict[str, Any]] = [
     {"name": "task_create",
      "description": ("اعملي مهمة بتشتغل لحالها كل فترة («كل ساعة شوفي…»، «تابعي… وقلّيلي إذا…»، "
@@ -131,6 +132,22 @@ def _how(delivery: Dict[str, Any]) -> str:
     if delivery["hours"] == 1:
         return lang.say("delivery_hourly")
     return lang.say("delivery_hours", span=_span(delivery["hours"], "hour"))
+
+
+def _what(changes: str, check: str) -> str:
+    """Which changes it tells: what is new on a page or in a search (not what drops off it),
+    what is added to a list or a table."""
+    if changes == tasks.NEW and check not in ("page_read", "web_search"):
+        return lang.say("task_changes_added")
+    return lang.say(f"task_changes_{changes}")
+
+
+def _how_after(delivery: Dict[str, Any], every: int) -> str:
+    """How he is told, after the line's «how often»; nothing when it says that again: a check
+    every hour tells at most once an hour anyway («كل ساعة … بالكتير مرة بالساعة»)."""
+    if delivery["mode"] == tasks.EVERY and delivery["hours"] * 60 <= every:
+        return ""
+    return lang.say("task_how", how=_how(delivery))
 
 
 # The way, read from his own words when the model left the field out: only what he said.
@@ -299,17 +316,38 @@ _NEWS = re.compile(r"(اخبار|خبر|جديد|منشورات|مقالات|خ�
                    r"articles|feed|headlines|\bnew\b)", re.IGNORECASE)
 
 
+# His words that ask for what is added only («بلّغيني إذا انضاف إشي»), and those that ask for
+# more than that (taken away, changed): with only the first, a task tells what is new.
+_ADDED = re.compile(r"(انضاف|ينضاف|بينضاف|تنضاف|بتنضاف|اضافه|اضافات|ضافو|"
+                    r"\badded\b|\banything new\b|\bsomething new\b)", re.IGNORECASE)
+_MORE = re.compile(r"(انشال|بينشال|ينشال|انحذف|انمسح|ازاله|حذف|شال|تغير|تغيير|نقص|خلص|"
+                   r"remov|delet|\bgone\b|chang|\bdrops?\b|\bless\b|\bruns? (?:out|low))", re.IGNORECASE)
+
+
+def _plain(words: str) -> str:
+    return re.sub(r"[ًٌٍَُِّْـ]", "", words or "").replace("أ", "ا").replace("إ", "ا").replace("ة", "ه")
+
+
 def said_changes(words: str) -> str:
     """The kind of change his words watch for, when Sandy left it out: new for news and feeds,
     else every change."""
-    plain = re.sub(r"[ًٌٍَُِّْـ]", "", words or "").replace("أ", "ا").replace("إ", "ا").replace("ة", "ه")
-    return tasks.NEW if _NEWS.search(plain) else tasks.ALL
+    return tasks.NEW if _NEWS.search(_plain(words)) else tasks.ALL
+
+
+def asks_added_only(words: str) -> bool:
+    """His words ask to be told what is added, and nothing about what is taken away or changed."""
+    plain = _plain(words)
+    return bool(_ADDED.search(plain)) and not _MORE.search(plain)
 
 
 def _changes(args: Dict[str, Any]) -> str:
+    """His words first: «إذا انضاف إشي» is new whatever the call said (9 Dec 2026: the model set
+    all for a list watched for additions); else the call's, else a guess from his words."""
+    words = f"{args.get('instructions') or ''} {args.get('notify_when') or ''}"
+    if asks_added_only(words):
+        return tasks.NEW
     given = args.get("changes")
-    return given if given in tasks.CHANGES else said_changes(
-        f"{args.get('instructions') or ''} {args.get('notify_when') or ''}")
+    return given if given in tasks.CHANGES else said_changes(words)
 
 
 def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -355,8 +393,8 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.brain import task_diff, task_runner, tools_skills
     found = task_runner.start(tid, ctx.user_id)
     # Said as she understood it: how often, which changes, and how he is told.
-    said = {"title": title, "every": _every(every), "what": lang.say(f"task_changes_{changes}"),
-            "how": _how(delivery)}
+    said = {"title": title, "every": _every(every), "what": _what(changes, check),
+            "how": _how_after(delivery, every)}
     if found is None:
         reply = lang.say("task_started_blind", **said)
     else:
