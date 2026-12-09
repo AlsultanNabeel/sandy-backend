@@ -4,7 +4,7 @@ without his yes (behind the `browser` switch).
 `sandy_browser_jobs`, one row per fill under its user, kept a day (TTL on `expire_at`):
 
   {site, url, goal, args, status, steel_id, live, action, summary, why, reason, hosts, thread_id,
-   lang, detached, told, his, beat_at, closed_at, created_at, updated_at, expire_at}
+   lang, detached, told, his, changes, changed, beat_at, closed_at, created_at, updated_at, expire_at}
 
 with `live` (Steel's view of the session, which has no protection of its own), `summary` and
 `why` sealed (`ltm_crypto`). `start` opens the session and runs the fill: our own gate goes on
@@ -57,6 +57,10 @@ KEEP = timedelta(days=1)
 RUNNING, HELD, APPROVED, DONE, FAILED, STOPPED, HANDED = (
     "running", "held", "approved", "done", "failed", "stopped", "handed")
 OPEN = (RUNNING, HELD, APPROVED, HANDED)
+# What a held fill's wait answers when he asked to change a field (`change`): made, and it waits again.
+CHANGE = "change"
+# How long «عدّلي كذا» waits for a held fill to make the change and say so.
+CHANGE_S = 15
 # How long the chat waits for a fill before it goes on in the background, and how often a fill
 # in the background writes in his chat where it is (never spoken, never pushed).
 WAIT_S = 20
@@ -929,6 +933,13 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
     # what he filled was read before the click that made it.
     filled = (asked["filled"] if "filled" in asked
               else await browser_cdp.evaluate(client, session, _FILLED_JS)) or []
+    # What he asked to change while she was filling, changed before anything is asked or handed.
+    gate.waiting = True
+    try:
+        filled = await _changed(row, gate, client, session, filled)
+    finally:
+        gate.waiting = False
+    asked["filled"] = filled
     _note("browser_held", {"site": row["site"], "element": asked.get("label", ""),
                            "fields": [f.get("field") for f in filled]})
     from app.features import browser_sites
@@ -958,27 +969,142 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
 
 async def _answer(row, gate, client, session: str, asked: Dict[str, Any], stopped: asyncio.Event,
                   user_id: str) -> Dict[str, Any]:
-    """His answer to the question held: on his yes, the action."""
-    answer = await _first(_answered(row["_id"], user_id), stopped, HOLD_S + 5)
-    if answer != APPROVED:
-        return {"status": answer or STOPPED, **({} if answer else {"reason": "expired"})}
-    return await _act(row, gate, client, session, asked, user_id)
+    """His answer to the question held: on his yes, the action. A field he asks to change
+    meanwhile («عدّلي كذا», `change`) is changed on the page, and the same question waits again,
+    its time from then."""
+    gate.waiting = True
+    try:
+        while True:
+            answer = await _first(_answered(row["_id"], user_id), stopped, HOLD_S + 5)
+            if answer != CHANGE:
+                break
+            filled = asked.get("filled") or await _filled_now(client, session)
+            filled = await _changed(row, gate, client, session, filled)
+            asked["filled"] = filled
+            _save(row["_id"], summary=_summary(_every_page(gate, filled), gate.refused))
+        if answer != APPROVED:
+            return {"status": answer or STOPPED, **({} if answer else {"reason": "expired"})}
+        return await _act(row, gate, client, session, asked, user_id)
+    finally:
+        gate.waiting = False
 
 
 async def _answered(job_id: str, user_id: str) -> Optional[str]:
-    """What became of a held fill: his yes (`APPROVED`), his no or another stop; None when no
-    answer came in time."""
+    """What became of a held fill: his yes (`APPROVED`), his no or another stop, or a change he
+    asked for (`CHANGE`); None when no answer came in time."""
     from app.features import stop_all
     deadline = time.monotonic() + HOLD_S
     while time.monotonic() < deadline:
-        status = (get(job_id) or {}).get("status")
+        now = get(job_id) or {}
+        status = now.get("status")
         if status != HELD:
             return status
+        if now.get("changes"):
+            return CHANGE
         if stop_all.stopped(user_id):
             return STOPPED
         await asyncio.sleep(0.5)
     expired = _expired(job_id)
     return None if expired else (get(job_id) or {}).get("status")
+
+
+def change(job_id: str, field: str, value: str, said: Iterable[str]) -> Optional[str]:
+    """«عدّلي كذا» during a fill: ``field`` to be ``value``, queued on its row (sealed, with his
+    words ``said``, the only values it may write) for the fill to make on its page (`_changed`):
+    before its question when it is still filling, at once when it waits for his yes. The change's
+    id; None when the fill is no longer filling or waiting."""
+    from app.blocks import _base
+    from app.utils.ltm_crypto import encrypt_field
+    coll = _coll()
+    if coll is None:
+        return None
+    change_id = _base.new_id()
+    sealed = encrypt_field(json.dumps({"id": change_id, "field": str(field or ""), "value": str(value or ""),
+                                       "said": [str(m) for m in said if m]}, ensure_ascii=False))
+    try:
+        found = coll.update_one({"_id": str(job_id), "status": {"$in": [RUNNING, HELD]}, "closed_at": None},
+                                {"$push": {"changes": sealed}, "$set": {"updated_at": _now()}})
+    except PyMongoError:
+        logger.warning("[browser] could not queue a change of %s", job_id, exc_info=True)
+        return None
+    return change_id if found.matched_count else None
+
+
+def changed(job_id: str, change_id: str, seconds: float) -> Optional[Dict[str, Any]]:
+    """What came of a change (``{id, ok, field, why}``), once the fill made it; None after
+    ``seconds`` without it (it is still made before anything is sent)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        row = get(job_id) or {}
+        found = next((c for c in row.get("changed") or [] if c.get("id") == change_id), None)
+        if found or time.monotonic() >= deadline or row.get("status") not in (RUNNING, HELD):
+            return found
+        time.sleep(0.25)
+
+
+async def _changed(row: Dict[str, Any], gate, client, session: str,
+                   filled: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The changes he asked for, taken off the row in one write and made on the page as the fast
+    path fills a field (`_put`, the gate told first): each value his (`form_map.checked`), each
+    field one the page shows (`form_map.find`); ``filled`` as it is after them. What came of each
+    is written back (`changed`)."""
+    from app.brain import fill_values, form_map
+    from app.integrations import browser_cdp
+    from app.integrations.browser_cdp import within
+    from app.utils.ltm_crypto import decrypt_field
+    coll = _coll()
+    if coll is None:
+        return filled
+    try:
+        taken = coll.find_one_and_update({"_id": str(row["_id"]), "changes": {"$exists": True, "$ne": []}},
+                                         {"$set": {"changes": []}})
+    except PyMongoError:
+        logger.warning("[browser] could not take the changes of %s", row["_id"], exc_info=True)
+        return filled
+    asked = [json.loads(decrypt_field(c)) for c in (taken or {}).get("changes") or []]
+    if not asked:
+        return filled
+    now = get(row["_id"]) or {}
+    values = json.loads(now.get("values") or "[]")
+    said = json.loads(now.get("said") or "[]")
+    forms = form_map.every_form(str(await browser_cdp.evaluate(client, session, form_map.FIELDS_JS) or ""))
+    results = []
+    for one in asked:
+        values += [v for v in fill_values.his_values(one["said"]) if v not in values]
+        said += [m for m in one["said"] if m not in said]
+        found = form_map.find(forms, one["field"])
+        field = found.get("field")
+        plan = form_map.checked([field], [{"field": field["key"], "value": one["value"]}], values) if field else {}
+        why = ("no_field" if not field else plan["refused"][0]["why"] if plan["refused"]
+               else "" if plan["ops"] else "no_field")
+        label = (field or {}).get("label") or (field or {}).get("key") or one["field"]
+        if not why:
+            the_form = ((await within(client.send.Runtime.evaluate(params={
+                "expression": form_map.form_js(found["form"])}, session_id=session))).get("result") or {}).get("objectId")
+            if the_form:
+                await _put(client, session, gate, the_form, plan["ops"][0], label)
+                filled = _with_value(filled, label, form_map.said(plan["ops"][0]))
+                gate.refused[:] = [r for r in gate.refused if fill_values._norm(r.get("field")) != fill_values._norm(label)]
+            else:
+                why = "no_field"
+        _note("browser_change", {"site": row["site"], "field": label, "why": why}, ok=not why)
+        results.append({"id": one["id"], "ok": not why, "field": label, "why": why})
+    _save(row["_id"], values=json.dumps(values, ensure_ascii=False), said=json.dumps(said, ensure_ascii=False))
+    try:
+        coll.update_one({"_id": str(row["_id"])}, {"$push": {"changed": {"$each": results}}})
+    except PyMongoError:
+        logger.warning("[browser] could not say what came of the changes of %s", row["_id"], exc_info=True)
+    return filled
+
+
+def _with_value(filled: List[Dict[str, Any]], label: str, value: str) -> List[Dict[str, Any]]:
+    """``filled`` with the field ``label`` now ``value`` (added when the page's read-back missed it)."""
+    from app.brain import fill_values
+    def same(f: Dict[str, Any]) -> bool:
+        return fill_values._norm(f.get("field")) == fill_values._norm(label)
+    if not any(same(f) for f in filled):
+        return [*filled, {"field": label, "value": value}]
+    return [dict(f, value=value) if same(f) else f for f in filled]
 
 
 def _expired(job_id: str) -> Optional[Dict[str, Any]]:
