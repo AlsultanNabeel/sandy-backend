@@ -17,8 +17,9 @@ _SOUNDS = {"buzzer", "speaker_test"}
 
 # (file, function, what) → why it is his.
 ALLOWED = {
-    ("api/voice_ws/session.py", "_handle", "send_client_content"):
-        "the honesty correction, on his call, of what she just said",
+    ("api/voice_ws/session.py", "_tell", "send_client_content"):
+        "on his call, after her turn: the honesty correction (answered) and the language note "
+        "(kept for her next turn, no reply of its own)",
     ("api/voice_ws/session.py", "_inbox_loop", "send_client_content"):
         "background work he asked for, said on the call he still has open (spoken_by: job)",
     ("api/voice_ws/session.py", "_stop_listening", "send_client_content"):
