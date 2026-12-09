@@ -108,8 +108,6 @@ static _Atomic int64_t s_last_active_ms;  // last interaction, for the sleep tim
 static _Atomic int64_t s_mood_set_ms;     // when the current expression started
 static volatile bool    s_session_live;   // a voice session is genuinely open
 static volatile bool    s_mood_from_app;  // owner's choice; the watchdog leaves it
-// Every LVGL touch checks this: a failed display init left the objects NULL.
-static volatile bool    s_ready;
 
 // App moods last half an hour.
 #define FACE_APP_MOOD_TTL_MS (30 * 60 * 1000)
@@ -805,7 +803,6 @@ esp_err_t face_init(void) {
     ESP_RETURN_ON_ERROR(_lvgl_init(), TAG, "lvgl");
     if (xSemaphoreTake(s_mutex, portMAX_DELAY)) {
         build_face();
-        s_ready = true;
         xSemaphoreGive(s_mutex);
     }
     // Core 0: core 1 carries the audio (the amp, the mics, the echo cancelling's feed).
