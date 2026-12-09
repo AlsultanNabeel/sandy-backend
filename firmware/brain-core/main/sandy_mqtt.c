@@ -481,7 +481,8 @@ static void _handle_screen_img(const char *val) {
 // the robot on every reconnect), so retained ones are ignored.
 static bool _is_one_shot(const char *out) {
     return !strcmp(out, "factory_reset") || !strcmp(out, "wifi") ||
-           !strcmp(out, "ota") || !strcmp(out, "ir") || !strcmp(out, "pair_code");
+           !strcmp(out, "ota") || !strcmp(out, "ir") || !strcmp(out, "pair_code") ||
+           !strcmp(out, "radio");
 }
 
 #if ENABLE_FACE
@@ -568,6 +569,12 @@ static void _handle_factory_reset(const char *val) {
 #else
 #define FACE_CAPS ""
 #endif
+// The radio's own socket (sandy_voice.c): the server opens it on a board that says so.
+#if SANDY_RADIO
+#define RADIO_CAPS ",\"radio\""
+#else
+#define RADIO_CAPS ""
+#endif
 
 static void _dispatch(const char *out, const char *val, bool retained) {
     if (retained && _is_one_shot(out)) {
@@ -604,6 +611,10 @@ static void _dispatch(const char *out, const char *val, bool retained) {
     else if (!strcmp(out, "autonomous"))
         ESP_LOGI(TAG, "autonomous=%s (TODO)", val);
     else if (!strcmp(out, "wifi"))         _handle_wifi(val);
+#if SANDY_RADIO
+    // "open" only: no station and no link in it, the server decides what plays.
+    else if (!strcmp(out, "radio") && !strcmp(val, "open")) voice_radio_open();
+#endif
 #if ENABLE_IR
     // "learn" arms the receiver; anything else is a code to replay.
     else if (!strcmp(out, "ir"))           ir_handle(val);
@@ -914,7 +925,7 @@ void mqtt_publish_status(void) {
         // قوّة الإشارة: لتشخيص «النت بطيء».
         "\"rssi\":%d,"
         // Exact backend key names (mqtt_ingest ignores anything else).
-        "\"capabilities\":[\"servo\",\"pwm\",\"buzzer\",\"audio\"" FACE_CAPS "],"
+        "\"capabilities\":[\"servo\",\"pwm\",\"buzzer\",\"audio\"" FACE_CAPS RADIO_CAPS "],"
         "\"ip\":\"%s\",\"ssid\":\"%s\",\"board\":\"" SANDY_BOARD_ID "\","
         "\"firmware_version\":\"%s\",%s,\"outputs\":%s}",
         esp_timer_get_time() / 1000000LL,
