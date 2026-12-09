@@ -303,3 +303,35 @@ def test_retries_without_an_id_cannot_pile_up_paid_turns(env, monkeypatch):
         threading.Event().wait(0.05)
     else:
         raise AssertionError("the cap outlived the turns")
+
+
+def test_done_goes_out_after_the_memory_and_before_the_trace_and_the_ledger(env, monkeypatch):
+    """What the next turn reads (memory, the held question) is written before `done`; the trace
+    and the ledger after it, the ledger last, so a resend waits until everything is written."""
+    import threading
+
+    from app.brain import loop
+    c, db, _ = env
+    order, gate = [], threading.Event()
+
+    def turn(message, **kw):
+        assert kw.get("deferred") is True
+        return {"final_response": "تمام", "pending_state": None,
+                "writes": loop.Writes(memory=lambda: order.append("memory"),
+                                      trace=lambda: (gate.wait(5), order.append("trace")))}
+    monkeypatch.setattr(loop, "run_turn", turn)
+    body = {"message": "مرحبا", "client_msg_id": uuid.uuid4().hex}
+    resp = c.post("/api/agent/stream", json=body, headers=_h("u1"), buffered=False)
+    for chunk in resp.response:
+        if b'"done": true' in chunk:
+            order.append("done")
+            # The trace is not written yet: a resend now still waits on «processing».
+            assert db["agent_turns"].find_one({})["status"] == "processing"
+            gate.set()
+    resp.close()
+    for _ in range(100):
+        if db["agent_turns"].find_one({})["status"] == "done":
+            break
+        threading.Event().wait(0.02)
+    assert order == ["memory", "done", "trace"]
+    assert db["agent_turns"].find_one({})["status"] == "done"
