@@ -49,6 +49,8 @@ SCHEMA_HISTORY = 20
 # A deleted table and its rows wait this long for an undo, then the TTL takes them.
 KEEP_DAYS = 7
 RATING_MAX = 5
+# Two amounts this close (a share of the larger) are «about the same» (`same_one`).
+SAME_AMOUNT = 0.1
 YEARS = 10
 READ_MS = 3000
 # A date compared with a period's name is compared with the whole period.
@@ -606,10 +608,46 @@ def by_text(table: Mapping[str, Any], text: str) -> List[Dict[str, Any]]:
     return [_row_out(d) for d in rows.find({"table": table["id"], "text_key": key, "expire_at": None})]
 
 
-def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = None) -> Dict[str, Any]:
+def _day_of(at: Any) -> str:
+    """The day of a time on his clock (now when there is none)."""
+    from app.utils.time import USER_TZ
+    at = at if isinstance(at, datetime) else _now()
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(USER_TZ).date().isoformat()
+
+
+def _about(a: Any, b: Any) -> bool:
+    """Two amounts «about the same»: within `SAME_AMOUNT` of the larger; none on both sides is."""
+    if a is None or b is None:
+        return a is None and b is None
+    if isinstance(a, bool) or isinstance(b, bool) or not all(isinstance(x, (int, float)) for x in (a, b)):
+        return a == b
+    return abs(a - b) <= SAME_AMOUNT * max(abs(a), abs(b))
+
+
+def same_one(table: Mapping[str, Any], values: Mapping[str, Any], there: Mapping[str, Any]) -> bool:
+    """Whether a new row named as one already there is that one. A row with a day in it is a thing
+    that happened (spending, a visit): only one of the same day (a row's own, else the day it was
+    written: today for the new one) with about the same numbers is the same, so a payment at the
+    pharmacy today is not yesterday's (9 Dec 2026, the owner's rule). Rows with no day on either
+    side (stock, a contact) are their name."""
+    old = there.get("values") or {}
+    days = [f["id"] for f in table.get("fields") or [] if f["type"] == "date"
+            and (old.get(f["id"]) is not None or values.get(f["id"]) is not None)]
+    if not days:
+        return True
+    if any((values.get(fid) or _day_of(None)) != (old.get(fid) or _day_of(there.get("created_at")))
+           for fid in days):
+        return False
+    return all(_about(values.get(f["id"]), old.get(f["id"]))
+               for f in table.get("fields") or [] if f["type"] == "number")
+
+
+def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = None,
+             anyway: bool = False) -> Dict[str, Any]:
     """Add rows ([{field, value}] each), all or none: {added: [row], existing: [row]}. A row
-    named as one already there (its key field) is not added twice; an id the app sent again
-    gives back the row it made."""
+    named as one already there (its key field), and the same one by `same_one`, is not added
+    twice unless ``anyway`` (he said it is another); an id the app sent again gives back the
+    row it made."""
     rows = _coll(ROWS)
     if rows is None:
         raise TableError("busy")
@@ -617,18 +655,21 @@ def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = 
     ids = list(ids or [])
     out: Dict[str, List[Dict[str, Any]]] = {"added": [], "existing": []}
     new: List[Dict[str, Any]] = []
-    seen: set = set()
     for n, values in enumerate(cleaned):
         given = str(ids[n]) if n < len(ids) and ids[n] else ""
         again = row(table, given) if given else None
         text = _text_of(values, table["key_field"])
         key = match_key(text)
-        there = again or (by_text(table, text)[:1] or [None])[0] if key else again
-        if there is not None or (key and key in seen):
+        if again is not None:
+            out["existing"].append(again)
+            continue
+        if key and not anyway:
+            there = next((r for r in by_text(table, text) if same_one(table, values, r)), None)
             if there is not None:
                 out["existing"].append(there)
-            continue
-        seen.add(key)
+                continue
+            if any(d["text_key"] == key and same_one(table, values, d) for d in new):
+                continue
         now = _now()
         new.append({"_id": given or _base.new_id(), "table": table["id"], "values": values,
                     "text": text, "text_key": key, "created_at": now, "updated_at": now})

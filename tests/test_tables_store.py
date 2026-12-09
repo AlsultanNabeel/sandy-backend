@@ -186,6 +186,41 @@ def test_the_same_row_is_not_added_twice(mine):
     assert tables.get(t["id"])["rows"] == 1
 
 
+SPEND = [{"name": "البيان", "type": "text"}, {"name": "المبلغ", "type": "number", "unit": "جنيه"},
+         {"name": "التاريخ", "type": "date"}]
+
+
+def _spent(note, amount, day):
+    return [{"field": "البيان", "value": note}, {"field": "المبلغ", "value": amount},
+            {"field": "التاريخ", "value": day}]
+
+
+# 9 Dec 2026, the owner's rule: «صرفت ٢٥ جنيه» at the pharmacy is a new row, not yesterday's 75
+# changed. Only a row of the same day and about the same amount is «the same one».
+def test_a_spending_row_is_the_same_only_on_the_same_day_with_about_the_same_amount(mine):
+    t = tables.create("المصاريف", SPEND)
+    tables.add_rows(t, [_spent("صيدلية", "75", "yesterday")])
+    other_day = tables.add_rows(t, [_spent("صيدلية", "75", "today")])
+    other_amount = tables.add_rows(t, [_spent("صيدلية", "25", "today")])
+    no_day = tables.add_rows(t, [[{"field": "البيان", "value": "صيدلية"}, {"field": "المبلغ", "value": "40"}]])
+    assert len(other_day["added"]) == 1 and len(other_amount["added"]) == 1 and len(no_day["added"]) == 1
+    same = tables.add_rows(t, [_spent("صيدلية", "26", "today")])
+    assert same["added"] == [] and same["existing"][0]["values"]["f2"] == 25
+    # Left without a day, the new row is today's.
+    today = tables.add_rows(t, [[{"field": "البيان", "value": "صيدلية"}, {"field": "المبلغ", "value": "75"}]])
+    assert today["added"] == [] and today["existing"][0]["values"]["f3"] == other_day["added"][0]["values"]["f3"]
+    # He said it is another one.
+    assert len(tables.add_rows(t, [_spent("صيدلية", "25", "today")], anyway=True)["added"]) == 1
+    assert tables.get(t["id"])["rows"] == 5
+
+
+def test_two_rows_of_one_call_are_one_only_when_they_are_the_same(mine):
+    t = tables.create("المصاريف", SPEND)
+    two = tables.add_rows(t, [_spent("قهوة", "10", "today"), _spent("قهوة", "30", "today")])
+    one = tables.add_rows(t, [_spent("شاي", "5", "today"), _spent("شاي", "5", "today")])
+    assert len(two["added"]) == 2 and len(one["added"]) == 1
+
+
 def test_the_limits_refuse_before_writing(mine, monkeypatch):
     monkeypatch.setattr(config, "TABLES_MAX", 2)
     monkeypatch.setattr(config, "TABLE_FIELDS_MAX", 3)

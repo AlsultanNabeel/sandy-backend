@@ -41,7 +41,8 @@ def test_twenty_cases_give_their_known_results(brain_db):  # noqa: F811
         assert t["key_field"] == "f1" and t["rows"] == 2
         # 4–6: an add, the same row again, fifty at once.
         tables.add_rows(t, [_row("رامي", "٣٠٠", _day(5), "مفتوح", "⭐⭐", 300)])
-        assert tables.add_rows(t, [_row("رامي", 1, _day(0), "مفتوح", 1, 1)])["added"] == []
+        # The same one: its day and about its numbers (a row of another day or amount is a new one).
+        assert tables.add_rows(t, [_row("رامي", 300, _day(5), "مفتوح", 1, 310)])["added"] == []
         many = tables.add_rows(t, [[{"field": "الاسم", "value": f"ز{n}"}] for n in range(50)])
         assert len(many["added"]) == 50 and tables.get(t["id"])["rows"] == 53
         # 7–8: set and add.
