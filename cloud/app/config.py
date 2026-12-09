@@ -63,15 +63,8 @@ AZURE_OPENAI_EMBEDDING_DEPLOYMENT = os.getenv(
 ).strip()
 
 
-# Images: Azure FLUX (primary), with a fallback
-AZURE_FLUX_ENDPOINT = os.getenv("AZURE_FLUX_ENDPOINT", "https://sandy-ai-azure.services.ai.azure.com").strip()
-AZURE_FLUX_DEPLOYMENT = os.getenv("AZURE_FLUX_DEPLOYMENT", "sandy-flux").strip()
-
 # TTS, primary: Gemini Flash
 GEMINI_TTS_VOICE = os.getenv("GEMINI_TTS_VOICE", "Aoede").strip()
-
-# Google services
-GOOGLE_PLACES_API_KEY = os.getenv("GOOGLE_PLACES_API_KEY", "").strip()
 
 # Research
 EXA_API_KEY = os.getenv("EXA_API_KEY", "").strip()
