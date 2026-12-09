@@ -1,0 +1,88 @@
+{
+  "id": "<id>",
+  "title": "مصاريف البيت",
+  "icon": "dollarsign.circle",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "stat",
+      "title": "هالشهر",
+      "source": {
+        "spending": true,
+        "period": "month"
+      },
+      "unit": "جنيه",
+      "data": {
+        "value": 175,
+        "unit": "جنيه",
+        "alert": false
+      }
+    },
+    {
+      "id": "p2",
+      "type": "chart",
+      "title": "حسب الصنف",
+      "source": {
+        "spending": true,
+        "period": "month",
+        "by": "category"
+      },
+      "style": "bar",
+      "data": {
+        "style": "bar",
+        "x": {
+          "name": "الصنف",
+          "type": "choice"
+        },
+        "y": {
+          "name": "المصروف"
+        },
+        "points": [
+          {
+            "x": "فواتير",
+            "y": 120
+          },
+          {
+            "x": "أكل",
+            "y": 15
+          },
+          {
+            "x": "مواصلات",
+            "y": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "p3",
+      "type": "chart",
+      "title": "حسب اليوم",
+      "source": {
+        "spending": true,
+        "period": "month",
+        "by": "day"
+      },
+      "style": "line",
+      "data": {
+        "style": "line",
+        "x": {
+          "name": "اليوم",
+          "type": "date"
+        },
+        "y": {
+          "name": "المصروف"
+        },
+        "points": [
+          {
+            "x": "2026-12-09",
+            "y": 175
+          }
+        ]
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

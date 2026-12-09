@@ -1,0 +1,173 @@
+{
+  "id": "<id>",
+  "title": "المخزون",
+  "icon": "shippingbox",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "stat",
+      "title": "كل الكمية",
+      "source": {
+        "table": "المخزون",
+        "aggregate": {
+          "op": "sum",
+          "field": "الكمية"
+        }
+      },
+      "unit": "كيلو",
+      "alert": {
+        "op": "lt",
+        "value": 10
+      },
+      "data": {
+        "value": 16,
+        "unit": "كيلو",
+        "alert": false
+      }
+    },
+    {
+      "id": "p2",
+      "type": "table",
+      "title": "الأصناف",
+      "source": {
+        "table": "المخزون",
+        "sort": [
+          {
+            "field": "الكمية",
+            "desc": true
+          }
+        ],
+        "columns": [
+          "الكمية",
+          "الحد الأدنى"
+        ]
+      },
+      "data": {
+        "columns": [
+          {
+            "id": "f1",
+            "name": "الصنف",
+            "type": "text"
+          },
+          {
+            "id": "f2",
+            "name": "الكمية",
+            "type": "number",
+            "unit": "كيلو"
+          },
+          {
+            "id": "f3",
+            "name": "الحد الأدنى",
+            "type": "number"
+          }
+        ],
+        "rows": [
+          {
+            "id": "<id>",
+            "text": "برازيلي",
+            "values": {
+              "f1": "برازيلي",
+              "f2": 12,
+              "f3": 5
+            }
+          },
+          {
+            "id": "<id>",
+            "text": "حبشي",
+            "values": {
+              "f1": "حبشي",
+              "f2": 3,
+              "f3": 4
+            }
+          },
+          {
+            "id": "<id>",
+            "text": "كولومبي",
+            "values": {
+              "f1": "كولومبي",
+              "f2": 1,
+              "f3": 2
+            }
+          }
+        ],
+        "count": 3,
+        "more": 0
+      }
+    },
+    {
+      "id": "p3",
+      "type": "list",
+      "title": "قرب يخلص",
+      "source": {
+        "table": "المخزون",
+        "where": [
+          {
+            "field": "الكمية",
+            "op": "lte",
+            "than_field": "الحد الأدنى"
+          }
+        ]
+      },
+      "detail": "الكمية",
+      "tone": "warning",
+      "empty": "ولا صنف قرب يخلص",
+      "data": {
+        "items": [
+          {
+            "id": "<id>",
+            "title": "حبشي",
+            "detail": "٣ كيلو"
+          },
+          {
+            "id": "<id>",
+            "title": "كولومبي",
+            "detail": "١ كيلو"
+          }
+        ],
+        "count": 2,
+        "more": 0
+      }
+    },
+    {
+      "id": "p4",
+      "type": "chart",
+      "title": "الكميات",
+      "source": {
+        "table": "المخزون",
+        "x": "الصنف",
+        "op": "sum",
+        "y": "الكمية"
+      },
+      "style": "bar",
+      "data": {
+        "style": "bar",
+        "x": {
+          "name": "الصنف",
+          "type": "text"
+        },
+        "y": {
+          "name": "الكمية",
+          "unit": "كيلو"
+        },
+        "points": [
+          {
+            "x": "برازيلي",
+            "y": 12
+          },
+          {
+            "x": "حبشي",
+            "y": 3
+          },
+          {
+            "x": "كولومبي",
+            "y": 1
+          }
+        ]
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

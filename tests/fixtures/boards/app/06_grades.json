@@ -1,0 +1,64 @@
+{
+  "id": "<id>",
+  "title": "My grades",
+  "icon": "chart.line.uptrend.xyaxis",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "chart",
+      "title": "Over time",
+      "source": {
+        "table": "Grades",
+        "x": "Date",
+        "op": "none",
+        "y": "Grade"
+      },
+      "style": "line",
+      "data": {
+        "style": "line",
+        "x": {
+          "name": "Date",
+          "type": "date"
+        },
+        "y": {
+          "name": "Grade"
+        },
+        "points": [
+          {
+            "x": "2026-10-01",
+            "y": 78
+          },
+          {
+            "x": "2026-10-15",
+            "y": 85
+          },
+          {
+            "x": "2026-11-20",
+            "y": 91
+          }
+        ]
+      }
+    },
+    {
+      "id": "p2",
+      "type": "stat",
+      "title": "Average",
+      "source": {
+        "table": "Grades",
+        "aggregate": {
+          "op": "avg",
+          "field": "Grade"
+        }
+      },
+      "data": {
+        "value": 84.666667,
+        "unit": null,
+        "alert": false
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

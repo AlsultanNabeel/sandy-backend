@@ -43,6 +43,7 @@ struct MainTabView: View {
     @ObservedObject private var spotlight = SpotlightRouter.shared
     @State private var showLiveCall = false
     @State private var browserSheet: BrowserSheet?
+    @State private var boardSheet: BoardSheet?
     @ObservedObject private var call = GeminiLiveManager.shared
     @ObservedObject private var review = ReviewPrompter.shared
     @Environment(\.requestReview) private var requestReview
@@ -135,6 +136,13 @@ struct MainTabView: View {
             .environment(\.layoutDirection, lang.lang.layoutDirection)
             .environment(\.locale, AppLocale.locale(for: lang.lang))
         }
+        .sheet(item: $boardSheet) { sheet in
+            NavigationStack { BoardView(boardID: sheet.id) }
+                .environmentObject(state)
+                .environmentObject(lang)
+                .environment(\.layoutDirection, lang.lang.layoutDirection)
+                .environment(\.locale, AppLocale.locale(for: lang.lang))
+        }
         .sheet(isPresented: $showLiveCall) {
             LiveVoiceView()
                 .environmentObject(state)
@@ -184,6 +192,8 @@ struct MainTabView: View {
             if state.showsBrowser { browserSheet = .live(job) }
         case .browserSite(let site):
             if state.showsBrowser { browserSheet = .site(site) }
+        case .board(let id):
+            if state.showsBoards { boardSheet = BoardSheet(id: id) }
         }
     }
 
@@ -299,6 +309,11 @@ private struct SandyOrb: View {
 }
 
 /// A browser screen a link in Sandy's reply opens over the tabs.
+/// A page opened from a link (`sandy://boards/<id>`).
+struct BoardSheet: Identifiable {
+    let id: String
+}
+
 enum BrowserSheet: Identifiable {
     case login(URL)
     case live(String)

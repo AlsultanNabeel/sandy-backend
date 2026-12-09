@@ -1,0 +1,103 @@
+{
+  "setup": {
+    "tables": [
+      {
+        "name": "Clients",
+        "fields": [
+          {
+            "name": "Name",
+            "type": "text"
+          },
+          {
+            "name": "Project",
+            "type": "text"
+          },
+          {
+            "name": "Amount",
+            "type": "number",
+            "unit": "USD"
+          },
+          {
+            "name": "Status",
+            "type": "choice",
+            "options": [
+              "open",
+              "paid"
+            ]
+          },
+          {
+            "name": "Rating",
+            "type": "rating"
+          }
+        ],
+        "rows": [
+          [
+            "Huda",
+            "Logo",
+            200,
+            "open",
+            5
+          ],
+          [
+            "Omar",
+            "Site",
+            900,
+            "paid",
+            4
+          ],
+          [
+            "Lina",
+            "App",
+            1500,
+            "open",
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  "spec": {
+    "schema": 1,
+    "title": "Clients",
+    "icon": "briefcase",
+    "pieces": [
+      {
+        "type": "stat",
+        "title": "Open total",
+        "source": {
+          "table": "Clients",
+          "where": [
+            {
+              "field": "Status",
+              "op": "eq",
+              "value": "open"
+            }
+          ],
+          "aggregate": {
+            "op": "sum",
+            "field": "Amount"
+          }
+        }
+      },
+      {
+        "type": "chart",
+        "title": "By status",
+        "style": "bar",
+        "source": {
+          "table": "Clients",
+          "x": "Status",
+          "y": "Amount",
+          "op": "sum"
+        }
+      },
+      {
+        "type": "rating",
+        "title": "Average rating",
+        "source": {
+          "table": "Clients",
+          "field": "Rating"
+        }
+      }
+    ]
+  }
+}

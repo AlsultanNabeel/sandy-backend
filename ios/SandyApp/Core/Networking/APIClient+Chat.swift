@@ -32,12 +32,19 @@ private struct ConversationDetailResponse: Decodable {
 }
 
 /// What a streamed reply came to: its words, what Sandy made (a picture she drew, a file such as
-/// a table's CSV), what «تراجع» takes back, and the fill it named.
+/// a table's CSV), what «تراجع» takes back, the fill it named, and the pages she made or changed.
 struct ChatReply {
     let reply: String
     let made: [ChatAttachment]
     let undo: ChatUndo?
     let liveJob: String?
+    var boards: [ChatBoardLink] = []
+}
+
+/// A page a reply made or changed: «open the page» under it.
+struct ChatBoardLink: Codable, Hashable {
+    let id: String
+    let title: String
 }
 
 /// The fill a reply names (`{job}`), as the server sends and keeps it.
@@ -153,6 +160,7 @@ extension APIClient {
         var made: [ChatAttachment] = []
         var undo: ChatUndo?
         var liveJob: String?
+        var boards: [ChatBoardLink] = []
         do {
             for try await line in bytes.lines {
                 guard line.hasPrefix("data: "),
@@ -184,6 +192,12 @@ extension APIClient {
                     if let live = obj["live"] as? [String: Any], let job = live["job"] as? String, !job.isEmpty {
                         liveJob = job
                     }
+                    // A page she made or changed: «open the page» under the reply.
+                    for page in obj["boards"] as? [[String: Any]] ?? [] {
+                        if let id = page["id"] as? String, !id.isEmpty {
+                            boards.append(ChatBoardLink(id: id, title: page["title"] as? String ?? ""))
+                        }
+                    }
                     sawDone = true
                     break
                 }
@@ -202,7 +216,7 @@ extension APIClient {
         if !sawDone {
             throw APIError(message: L10nErrors.s("replyCut"), kind: .connection)
         }
-        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob)
+        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards)
     }
 
     // MARK: - المرفقات

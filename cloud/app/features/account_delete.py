@@ -88,6 +88,8 @@ _BY_USER: List[str] = [
     "sandy_suggestions",
     # His tables and their rows (`blocks/tables.py`).
     "sandy_tables", "sandy_table_rows",
+    # His pages, their versions and his presses of their buttons (`blocks/boards.py`).
+    "sandy_boards", "sandy_board_versions", "sandy_board_presses",
     # What she heard in listening mode, as text (`features/listen_store.py`).
     "sandy_listen",
     # Chat attachments and the images Sandy drew (bytes inline).

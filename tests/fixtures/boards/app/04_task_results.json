@@ -1,0 +1,62 @@
+{
+  "id": "<id>",
+  "title": "نتايج مستقل",
+  "icon": "list.bullet",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "heading",
+      "text": "آخر المشاريع",
+      "level": 1,
+      "data": {}
+    },
+    {
+      "id": "p2",
+      "type": "list",
+      "title": "النتايج",
+      "source": {
+        "task": "مستقل",
+        "show": "recent",
+        "limit": 10
+      },
+      "data": {
+        "items": [
+          {
+            "title": "تصميم شعار لمطعم",
+            "at": "<at>",
+            "url": "https://mostaql.com/p/1"
+          },
+          {
+            "title": "موقع ووردبريس",
+            "at": "<at>",
+            "url": "https://mostaql.com/p/2"
+          },
+          {
+            "title": "مستقل",
+            "detail": "ولا جديد مهم",
+            "at": "<at>"
+          }
+        ],
+        "count": 3,
+        "more": 0
+      }
+    },
+    {
+      "id": "p3",
+      "type": "text",
+      "title": "آخر وحدة",
+      "source": {
+        "task": "مستقل",
+        "show": "last"
+      },
+      "data": {
+        "text": "مشروعين جداد",
+        "at": "<at>"
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

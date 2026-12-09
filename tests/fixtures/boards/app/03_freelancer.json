@@ -1,0 +1,82 @@
+{
+  "id": "<id>",
+  "title": "Clients",
+  "icon": "briefcase",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "stat",
+      "title": "Open total",
+      "source": {
+        "table": "Clients",
+        "where": [
+          {
+            "field": "Status",
+            "op": "eq",
+            "value": "open"
+          }
+        ],
+        "aggregate": {
+          "op": "sum",
+          "field": "Amount"
+        }
+      },
+      "data": {
+        "value": 1700,
+        "unit": "USD",
+        "alert": false
+      }
+    },
+    {
+      "id": "p2",
+      "type": "chart",
+      "title": "By status",
+      "source": {
+        "table": "Clients",
+        "x": "Status",
+        "op": "sum",
+        "y": "Amount"
+      },
+      "style": "bar",
+      "data": {
+        "style": "bar",
+        "x": {
+          "name": "Status",
+          "type": "choice"
+        },
+        "y": {
+          "name": "Amount",
+          "unit": "USD"
+        },
+        "points": [
+          {
+            "x": "open",
+            "y": 1700
+          },
+          {
+            "x": "paid",
+            "y": 900
+          }
+        ]
+      }
+    },
+    {
+      "id": "p3",
+      "type": "rating",
+      "title": "Average rating",
+      "source": {
+        "table": "Clients",
+        "field": "Rating"
+      },
+      "data": {
+        "value": 4.0,
+        "max": 5,
+        "count": 3
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

@@ -1,0 +1,84 @@
+{
+  "setup": {
+    "tables": [
+      {
+        "name": "المخزون",
+        "fields": [
+          {
+            "name": "الصنف",
+            "type": "text"
+          },
+          {
+            "name": "الكمية",
+            "type": "number",
+            "unit": "كيلو"
+          },
+          {
+            "name": "الحد الأدنى",
+            "type": "number"
+          },
+          {
+            "name": "السعر",
+            "type": "number",
+            "unit": "جنيه"
+          }
+        ],
+        "rows": [
+          [
+            "برازيلي",
+            12,
+            5,
+            300
+          ],
+          [
+            "حبشي",
+            3,
+            4,
+            450
+          ],
+          [
+            "كولومبي",
+            1,
+            2,
+            380
+          ]
+        ]
+      }
+    ],
+    "drop_field": {
+      "table": "المخزون",
+      "field": "السعر"
+    }
+  },
+  "spec": {
+    "schema": 1,
+    "title": "الأسعار",
+    "icon": "tag",
+    "pieces": [
+      {
+        "type": "table",
+        "title": "الأسعار",
+        "source": {
+          "table": "المخزون",
+          "columns": [
+            "السعر"
+          ]
+        }
+      },
+      {
+        "type": "stat",
+        "title": "كل الكمية",
+        "source": {
+          "table": "المخزون",
+          "aggregate": {
+            "op": "sum",
+            "field": "الكمية"
+          }
+        }
+      }
+    ]
+  },
+  "broken": [
+    "p1"
+  ]
+}

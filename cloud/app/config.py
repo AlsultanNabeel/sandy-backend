@@ -188,6 +188,20 @@ TABLE_OPTIONS_MAX = 30         # the options of a choice field
 TABLE_NAME_CHARS = 60          # a table's or a field's name
 TABLE_ROWS_SHOWN = 30          # rows handed to the model; the rest are counted
 
+# His pages (phase four, `blocks/boards.py`): every piece is a read, so a page stays small.
+BOARDS_MAX = 20                # pages (one deleted and waiting its seven days is not counted)
+BOARD_PIECES_MAX = 20          # pieces on a page: each is a read, a page opens in under a second
+BOARD_BUTTONS_MAX = 8          # buttons on a page, a row's button counted once
+BOARD_SPEC_BYTES = 16 * 1024   # a page's description, as JSON
+BOARD_SOURCES_MAX = 5          # different tables, tasks and his spending on a page: each a whole read
+BOARD_TABLE_ROWS = 50          # a table piece's rows; the rest open the table
+BOARD_LIST_ITEMS = 20          # a list piece's lines
+BOARD_CHART_POINTS = 60        # a chart's points
+BOARD_TITLE_CHARS = 60         # a page's or a piece's title
+BOARD_LABEL_CHARS = 30         # a button's label
+BOARD_TEXT_CHARS = 1000        # a text piece's own words
+BOARD_VERSIONS_MAX = 30        # versions kept a page (the oldest go, never the current)
+
 
 # ── Which build is running (served on /health), resolved once at import ─────
 def _resolve_release() -> str:

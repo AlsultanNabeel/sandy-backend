@@ -911,13 +911,14 @@ def _aggregate(op: str, values: List[Any]) -> Any:
 
 
 def select(table: Mapping[str, Any], spec: Optional[Mapping[str, Any]], *,
-           clean: bool = False) -> Dict[str, Any]:
+           clean: bool = False, rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The rows the query asks for, filtered, sorted and cut, or the number it asks for, worked
     out here: {rows, count} or {aggregate, value} or {aggregate, groups: [{key, value, count}]}.
-    ``clean`` when ``spec`` already went through `clean_query`."""
+    ``clean`` when ``spec`` already went through `clean_query`; ``rows`` the table already read
+    whole (`_read_all`), so a page's pieces on one table read it once."""
     q = dict(spec or {}) if clean else clean_query(table, spec)
     fields = {f["id"]: f for f in table.get("fields") or []}
-    rows = [r for r in _read_all(table)
+    rows = [r for r in (_read_all(table) if rows is None else rows)
             if all(_holds(c, r.get("values") or {}, fields) for c in q.get("where") or [])]
     agg = q.get("aggregate")
     if agg:

@@ -1,0 +1,116 @@
+{
+  "setup": {
+    "tables": [
+      {
+        "name": "المخزون",
+        "fields": [
+          {
+            "name": "الصنف",
+            "type": "text"
+          },
+          {
+            "name": "الكمية",
+            "type": "number",
+            "unit": "كيلو"
+          },
+          {
+            "name": "الحد الأدنى",
+            "type": "number"
+          },
+          {
+            "name": "السعر",
+            "type": "number",
+            "unit": "جنيه"
+          }
+        ],
+        "rows": [
+          [
+            "برازيلي",
+            12,
+            5,
+            300
+          ],
+          [
+            "حبشي",
+            3,
+            4,
+            450
+          ],
+          [
+            "كولومبي",
+            1,
+            2,
+            380
+          ]
+        ]
+      }
+    ]
+  },
+  "spec": {
+    "schema": 1,
+    "title": "أزرار المحل",
+    "icon": "cart",
+    "pieces": [
+      {
+        "type": "table",
+        "title": "بيع",
+        "source": {
+          "table": "المخزون",
+          "columns": [
+            "الكمية"
+          ]
+        },
+        "row_button": {
+          "label": "بعت واحد",
+          "tool": "table_rows_update",
+          "args": [
+            {
+              "name": "id",
+              "value": "{row}"
+            },
+            {
+              "name": "add",
+              "value": [
+                {
+                  "field": "الكمية",
+                  "value": "-1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "type": "button",
+        "label": "زيد حليب",
+        "tool": "list_add",
+        "args": [
+          {
+            "name": "list",
+            "value": "shopping"
+          },
+          {
+            "name": "text",
+            "value": "حليب"
+          }
+        ]
+      },
+      {
+        "type": "button",
+        "label": "طفّي المكيف",
+        "tool": "device_control",
+        "style": "prominent",
+        "args": [
+          {
+            "name": "device",
+            "value": "المكيف"
+          },
+          {
+            "name": "action",
+            "value": "off"
+          }
+        ]
+      }
+    ]
+  }
+}

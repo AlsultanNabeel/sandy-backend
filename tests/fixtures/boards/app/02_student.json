@@ -1,0 +1,149 @@
+{
+  "id": "<id>",
+  "title": "مشاريعي",
+  "icon": "graduationcap",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "heading",
+      "text": "هالأسبوع",
+      "level": 1,
+      "data": {}
+    },
+    {
+      "id": "p2",
+      "type": "list",
+      "title": "تسليمه هالأسبوع",
+      "source": {
+        "table": "مشاريعي",
+        "where": [
+          {
+            "field": "التسليم",
+            "op": "eq",
+            "value": "week"
+          }
+        ]
+      },
+      "detail": "التسليم",
+      "empty": "ولا تسليم هالأسبوع",
+      "data": {
+        "items": [
+          {
+            "id": "<id>",
+            "title": "تقرير المختبر",
+            "detail": "2026-12-09"
+          }
+        ],
+        "count": 1,
+        "more": 0
+      }
+    },
+    {
+      "id": "p3",
+      "type": "stat",
+      "title": "لسا ما خلص",
+      "source": {
+        "table": "مشاريعي",
+        "where": [
+          {
+            "field": "الحالة",
+            "op": "eq",
+            "value": "لسا"
+          }
+        ],
+        "aggregate": {
+          "op": "count"
+        }
+      },
+      "data": {
+        "value": 2,
+        "unit": null,
+        "alert": false
+      }
+    },
+    {
+      "id": "p4",
+      "type": "table",
+      "title": "كل المشاريع",
+      "source": {
+        "table": "مشاريعي",
+        "sort": [
+          {
+            "field": "التسليم",
+            "desc": false
+          }
+        ]
+      },
+      "data": {
+        "columns": [
+          {
+            "id": "f1",
+            "name": "المشروع",
+            "type": "text"
+          },
+          {
+            "id": "f2",
+            "name": "المادة",
+            "type": "choice",
+            "options": [
+              "رياضيات",
+              "فيزياء"
+            ]
+          },
+          {
+            "id": "f3",
+            "name": "التسليم",
+            "type": "date"
+          },
+          {
+            "id": "f4",
+            "name": "الحالة",
+            "type": "choice",
+            "options": [
+              "لسا",
+              "خلص"
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "id": "<id>",
+            "text": "مشروع الدوائر",
+            "values": {
+              "f1": "مشروع الدوائر",
+              "f2": "فيزياء",
+              "f3": "2020-01-01",
+              "f4": "خلص"
+            }
+          },
+          {
+            "id": "<id>",
+            "text": "تقرير المختبر",
+            "values": {
+              "f1": "تقرير المختبر",
+              "f2": "فيزياء",
+              "f3": "2026-12-09",
+              "f4": "لسا"
+            }
+          },
+          {
+            "id": "<id>",
+            "text": "واجب التكامل",
+            "values": {
+              "f1": "واجب التكامل",
+              "f2": "رياضيات",
+              "f3": "2030-01-10",
+              "f4": "لسا"
+            }
+          }
+        ],
+        "count": 3,
+        "more": 0
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

@@ -1,0 +1,91 @@
+{
+  "id": "<id>",
+  "title": "أزرار المحل",
+  "icon": "cart",
+  "schema": 1,
+  "version": 1,
+  "updated_at": "<at>",
+  "pieces": [
+    {
+      "id": "p1",
+      "type": "table",
+      "title": "بيع",
+      "source": {
+        "table": "المخزون",
+        "columns": [
+          "الكمية"
+        ]
+      },
+      "row_button": {
+        "label": "بعت واحد",
+        "tool": "table_rows_update"
+      },
+      "data": {
+        "columns": [
+          {
+            "id": "f1",
+            "name": "الصنف",
+            "type": "text"
+          },
+          {
+            "id": "f2",
+            "name": "الكمية",
+            "type": "number",
+            "unit": "كيلو"
+          }
+        ],
+        "rows": [
+          {
+            "id": "<id>",
+            "text": "برازيلي",
+            "values": {
+              "f1": "برازيلي",
+              "f2": 12
+            }
+          },
+          {
+            "id": "<id>",
+            "text": "حبشي",
+            "values": {
+              "f1": "حبشي",
+              "f2": 3
+            }
+          },
+          {
+            "id": "<id>",
+            "text": "كولومبي",
+            "values": {
+              "f1": "كولومبي",
+              "f2": 1
+            }
+          }
+        ],
+        "count": 3,
+        "more": 0,
+        "button": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": "p2",
+      "type": "button",
+      "label": "زيد حليب",
+      "tool": "list_add",
+      "data": {
+        "enabled": true
+      }
+    },
+    {
+      "id": "p3",
+      "type": "button",
+      "label": "طفّي المكيف",
+      "style": "prominent",
+      "tool": "device_control",
+      "data": {
+        "enabled": true
+      }
+    }
+  ],
+  "stamp": "<id>"
+}

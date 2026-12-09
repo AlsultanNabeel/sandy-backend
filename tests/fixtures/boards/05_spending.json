@@ -1,0 +1,55 @@
+{
+  "setup": {
+    "expenses": [
+      [
+        "قهوة",
+        15,
+        "food"
+      ],
+      [
+        "تكسي",
+        40,
+        "transport"
+      ],
+      [
+        "كهربا",
+        120,
+        "bills"
+      ]
+    ]
+  },
+  "spec": {
+    "schema": 1,
+    "title": "مصاريف البيت",
+    "icon": "dollarsign.circle",
+    "pieces": [
+      {
+        "type": "stat",
+        "title": "هالشهر",
+        "source": {
+          "spending": true,
+          "period": "month"
+        },
+        "unit": "جنيه"
+      },
+      {
+        "type": "chart",
+        "title": "حسب الصنف",
+        "style": "bar",
+        "source": {
+          "spending": true,
+          "by": "category"
+        }
+      },
+      {
+        "type": "chart",
+        "title": "حسب اليوم",
+        "style": "line",
+        "source": {
+          "spending": true,
+          "by": "day"
+        }
+      }
+    ]
+  }
+}
