@@ -2343,8 +2343,8 @@ the esp-sr front end's (`sandy_voice.c`, input "MMR").
 
 The camera board and the room node (the light servo and the DFPlayer) were removed on 14 Oct
 2026, firmware, server and app; the tag `before-remove-cam-room` holds them. The brain's local
-command words that published to the room node (light, fan, music, all off) went with it; the
-ones left only open a call.
+command words that published to the room node (light, fan, music, all off) went with it, and the
+ones left, which only opened a call, went on 9 Dec 2026 (§4.1).
 
 The Arabic display font is done: `main/fonts/` now carries the typeface at
 twenty-four and thirty-two pixels alongside LVGL's built-in sixteen, which is
