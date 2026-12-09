@@ -33,7 +33,7 @@ def _level(site, user="userA"):
 def test_he_adds_a_site_by_its_name_and_its_level_is_kept(client):  # noqa: F811
     r = client.patch("/api/browser/sites/httpbin.org", headers=_h(), json={"level": "fill"})
     assert r.status_code == 200 and r.get_json()["site"] == {
-        "site": "httpbin.org", "level": "fill", "signed_in": False, "trusted": [], "session_at": None}
+        "site": "httpbin.org", "level": "fill", "signed_in": False, "trusted": [], "refused": [], "session_at": None}
     assert [s["site"] for s in client.get("/api/browser/sites", headers=_h()).get_json()["sites"]] == ["httpbin.org"]
 
 
