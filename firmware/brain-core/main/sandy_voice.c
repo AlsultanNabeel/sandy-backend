@@ -323,9 +323,13 @@ static int64_t s_radio_open_ms;               // when this socket opened
 static _Atomic int64_t s_radio_since_ms;      // asked for, or last talked to (RADIO_MAX_MS)
 static int64_t s_radio_retry_at;              // a dropped socket opens again at this time
 static int     s_radio_tries;                 // drops in a row: 3, 10, 30 s, then it stops
+static bool s_call_over_radio;               // this call opened while the radio was wanted
 #define RADIO_SOCKET() (s_radio_active)
+// How long a quiet call stays open: shorter or longer over the radio (RADIO_CALL_IDLE_MS).
+#define CALL_IDLE_MS() (s_call_over_radio ? RADIO_CALL_IDLE_MS : VOICE_SESSION_IDLE_MS)
 #else
 #define RADIO_SOCKET() (false)
+#define CALL_IDLE_MS() (VOICE_SESSION_IDLE_MS)
 #endif
 // ── This board's own voice key ──
 // Right after pairing, the server answers a shared-key hello with "device_key";
@@ -2744,6 +2748,9 @@ static void voice_task(void *arg) {
                     s_session_open_ms = now_ms();
                     s_link_lost_ms = 0;
                     s_session_active = true;
+#if SANDY_RADIO
+                    s_call_over_radio = s_radio_want;   // its quiet end goes back to the radio
+#endif
                     // The cushion is the last call's: starting each call at the smallest one
                     // made her first reply stop and start again until it had grown.
                     s_calm_replies = 0;
@@ -2811,7 +2818,7 @@ static void voice_task(void *arg) {
             ESP_LOGW(TAG, "%d s of talk with no reply from her, closing", VOICE_NO_REPLY_MS / 1000);
             session_heap_report();
             session_end();
-        } else if ((now_ms() - s_session_voice_ms) > VOICE_SESSION_IDLE_MS && !s_playing) {
+        } else if ((now_ms() - s_session_voice_ms) > CALL_IDLE_MS() && !s_playing) {
             ESP_LOGI(TAG, "session idle, closing");
             session_heap_report();
             session_end();
