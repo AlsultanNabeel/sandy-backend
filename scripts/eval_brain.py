@@ -56,7 +56,12 @@ ERROR_WAIT_S = 30
 # skills', his rules', his routines' and his tables' cases need theirs.
 FLAGS = {"tasks": ["eval"], "browser": ["eval"], "skills": ["eval"], "rules": ["eval"],
          "routines": ["eval"], "tables": ["eval"], "listen": ["eval"],
-         "boards": ["eval"]}
+         "boards": ["eval"],
+         # Phase nine's seven (docs/design_phase9.md).
+         "brief": ["eval"], "jobs": ["eval"], "face_show": ["eval"], "face_events": ["eval"],
+         "people": ["eval"], "live_status": ["eval"], "hub": ["eval"]}
+# How long a step's `wait_job` waits at most for his background work to end.
+JOB_WAIT_S = 300
 
 
 def _args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -98,7 +103,8 @@ import mongomock  # noqa: E402
 from app import db as appdb  # noqa: E402
 from app.blocks import entries, init_blocks, items, schedules  # noqa: E402
 from app.brain import lang, loop, model as brain_model, tools  # noqa: E402
-from app.features import device_store, rules_store, suggestions_store, trace_store  # noqa: E402
+from app.features import (  # noqa: E402
+    day_brief, device_store, jobs, people_store, rules_store, suggestions_store, trace_store)
 from app.utils.user_profiles import active_user_profile_context  # noqa: E402
 from eval_cases import CASES, DEVICES  # noqa: E402
 
@@ -220,14 +226,19 @@ def _fresh_db() -> None:
     init_blocks(d)
     rules_store.init_rules_store(d)
     suggestions_store.init_suggestions_store(d)
+    jobs.init_jobs(d)
+    people_store.init_people_store(d)
     d["sandy_users"].insert_one({"_id": "eval"})        # the run's account: what a stop marks
 
 
 def _setup(steps: List[Dict[str, Any]]) -> None:
     for s in steps:
         if "item" in s:
+            from datetime import timedelta, timezone
+            hours = s["item"].get("due_hours")     # due this many hours from now (past: below zero)
             items.add(s["item"]["list"], s["item"]["text"], s["item"].get("data"),
-                      done=bool(s["item"].get("done")))
+                      done=bool(s["item"].get("done")),
+                      due=None if hours is None else datetime.now(timezone.utc) + timedelta(hours=hours))
         elif "entry" in s:
             entries.add(s["entry"]["kind"], s["entry"]["text"], s["entry"].get("data"))
         elif "task" in s:
@@ -271,6 +282,12 @@ def _setup(steps: List[Dict[str, Any]]) -> None:
             rules_store.add(words, language="ar" if _ARABIC.search(words) else "en", source="app")
         elif "routine" in s:
             _routine(s["routine"])
+        elif "brief_told" in s:
+            # His day's brief was already given today: a greeting gets only what is new since.
+            day_brief.told("eval")
+        elif "person" in s:
+            who = dict(s["person"])
+            people_store.note(who.pop("name"), **who)
         elif "listen" in s:
             # A listening session a call wrote down and ended: what he is asked to keep.
             from app.features import listen_store
@@ -433,6 +450,16 @@ def _check(step: Dict[str, Any], state: Dict[str, Any], used: List[str]) -> List
     said = [w for w in step.get("reply_lacks", []) if w in reply]
     if said:
         bad.append(f"الرد فيه {said} وما لازم")
+    if "no_person" in step and people_store.find(step["no_person"]):
+        bad.append(f"لسا في «{step['no_person']}» بذاكرة الناس")
+    if "job_done" in step:
+        rows = jobs.listed()
+        if not rows:
+            bad.append("ما انعمل ولا شغل بالخلفية")
+        elif step["job_done"] and rows[0].get("status") != jobs.DONE:
+            bad.append(f"الشغل {rows[0].get('status')} مش {jobs.DONE}")
+        elif step["job_done"] and not rows[0].get("told_at"):
+            bad.append("الشغل خلص وما انقال")
     if step.get("english") and not _is_english(reply):
         bad.append("الرد مش بالإنجليزي")
     return bad
@@ -576,6 +603,45 @@ def _spent() -> Dict[str, Any]:
             "usd": sum(float(r.get("cost_usd") or 0) for r in rows)}
 
 
+def _wait_job(seconds: float) -> None:
+    """Until his background work has all ended (`jobs.open_jobs`), at most `seconds`."""
+    end = time.monotonic() + seconds
+    while jobs.open_jobs() and time.monotonic() < end:
+        time.sleep(2)
+
+
+def _turn(step: Dict[str, Any], pending: Optional[Dict[str, Any]],
+          calls: List[Tuple[str, Dict[str, Any]]]) -> Dict[str, Any]:
+    """One step said: in the chat, on the robot's call (`channel: robot`: the call's own tools
+    added and the turn read as the robot's, as `voice.declarations` and the call set them), or as
+    his answer on the hub (`from_hub`: "yes" or "no", the question kept, then answered there by
+    `hub.answer`)."""
+    if step.get("from_hub"):
+        from app.brain import pending as held
+        from app.features import hub
+        db = appdb.get_db()
+        held.save("eval", "eval", db, pending)
+        waiting = hub.read("eval")["waiting"]
+        if not waiting:
+            return {"final_response": "", "tools_used": [], "pending_state": pending}
+        item = waiting[0]
+        out = hub.answer("eval", item["thread"], item["nonce"], step["from_hub"])
+        return {"final_response": out.get("reply", ""), "tools_used": [n for n, _ in calls],
+                "pending_state": held.load("eval", "eval", db)}
+    if step.get("channel") != "robot":
+        return loop.run_turn(step["say"], user_id="eval", chat_id="eval", source="web", pending_state=pending)
+    from app.blocks import events
+    from app.brain import tools_face
+    real_tools, real_source = tools.openai_tools, events.current_source
+    tools.openai_tools = lambda user_id="": [*real_tools(user_id), *[
+        {"type": "function", "function": d} for d in (tools_face.SCHEMAS if tools_face.offered(user_id) else [])]]
+    events.current_source = lambda: "robot"
+    try:
+        return loop.run_turn(step["say"], user_id="eval", chat_id="eval", source="voice", pending_state=pending)
+    finally:
+        tools.openai_tools, events.current_source = real_tools, real_source
+
+
 def _run_case(case: Dict[str, Any]) -> Dict[str, Any]:
     _fresh_db()
     pending, failures, seconds, error = None, [], 0.0, False
@@ -593,8 +659,9 @@ def _run_case(case: Dict[str, Any]) -> Dict[str, Any]:
             for n, step in enumerate(case["steps"], 1):
                 calls.clear()
                 began = time.monotonic()
-                state = loop.run_turn(step["say"], user_id="eval", chat_id="eval",
-                                      source="web", pending_state=pending)
+                state = _turn(step, pending, calls)
+                if step.get("wait_job"):
+                    _wait_job(JOB_WAIT_S)
                 seconds += time.monotonic() - began
                 pending = state.get("pending_state")
                 error |= bool(state.get("error"))
