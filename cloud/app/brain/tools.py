@@ -14,6 +14,7 @@ from app.brain import tools_blocks as B
 from app.brain import tools_boards as BD
 from app.brain import tools_brief as BR
 from app.brain import tools_browser as BW
+from app.brain import tools_face as FC
 from app.brain import tools_skills as SK
 from app.brain import tools_jobs as J
 from app.brain import tools_learning as L
@@ -216,6 +217,8 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "weekly_summary_set": L.weekly_summary_set,
     **TB.HANDLERS, **BD.HANDLERS,
     **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS,
+    # Offered on the robot's call alone (`voice.declarations`).
+    **FC.HANDLERS,
 }
 
 

@@ -22,7 +22,7 @@ import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import timedelta
-from typing import Any, Dict, Iterator, List, Mapping, Optional
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional
 
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
@@ -101,6 +101,19 @@ def _next_seq(session) -> int:
     return int(row["n"])
 
 
+# Told of each change once it is written, off the write's own thread (`features/face_events`
+# registers here at boot): (collection, op, the row as it is now).
+listeners: List[Callable[[str, str, Mapping[str, Any]], None]] = []
+
+
+def _tell_listeners(name: str, op: str, row: Mapping[str, Any]) -> None:
+    if not listeners:
+        return
+    from app.utils.thread_pool import submit_background
+    for listener in list(listeners):
+        submit_background(listener, name, op, dict(row), _label="events_listener")
+
+
 def add(name: str, op: str, row_id: str, before: Optional[Mapping[str, Any]],
         after: Optional[Mapping[str, Any]], *, session=None) -> Optional[int]:
     """Write the event of one change, inside its transaction (``session``); its seq. Raises
@@ -129,6 +142,7 @@ def add(name: str, op: str, row_id: str, before: Optional[Mapping[str, Any]],
                      "label": whole.get("text"),
                      "before": old or None, "after": new or None, "source": current_source(),
                      "expire_at": at + timedelta(days=KEEP_DAYS)}, session=session)
+    _tell_listeners(name, what, whole)
     return seq
 
 
