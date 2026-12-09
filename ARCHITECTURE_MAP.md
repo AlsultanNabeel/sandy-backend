@@ -198,7 +198,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    honesty check never shows it and the model's answer says what stands.
    What she says of a fill's state stands on a tool that read it (`honesty.fill_state`, since 4 Nov 2026, when she said «في مشكلة
    بالتعبئة» of a fill that was working): a sentence with a word of the fill and one of its state (`fill_state_talk`, both
-   languages) and no `page_fill` or `fill_status` in the turn is taken out and the real state, read from the rows by the code
+   languages) and no `page_fill`, `fill_change` or `fill_status` in the turn is taken out and the real state, read from the rows by the code
    (`tools_browser.fill_lines`, `browser_job.state_line`: its steps and the field it is on, `progress`; with none open, how his last one ended and why, `browser_job.last_job`, since 13 Nov 2026, when «شو صار بالتعبئة؟» after one closed got «يبدو إنه ما تمّت»), put in its place; a state word is also an end one («تمّت»، «انبعت»، «يبدو», «went through», «sent»). A fill only begun, or a send still answering, is said in the code's words alone (`verbatim` on the tool's answer: «بلّشت أعبّي…», `fill_background`, `fill_sending`; since 13 Nov 2026, when she said «عبّيته يا قلبي» of one just begun), and so is a fill held for his yes, before its question («عبّيت النموذج على …، وبستنى موافقتك», `fill_held`, `tools_browser._outcome`; since 8 Dec 2026, when the model prefaced the question of a filled form with «ما قدرت أعبّي… مستنّي تأكيدك»), and a fill said done («عبّيت»، «خلصت», «filled», «sent»: `_DONE_WORD`) stands only on a tool that says so too (its question to send, or its words).
 3c. **The reply is in its message's language** (`lang.py`, `language_guard.py`). A message
    is Arabic when it has a real Arabic word outside a quoted name («ضيفي Nescafe Gold Blend»;
@@ -539,7 +539,21 @@ a step is asked as a send is. The fast path leaves a form in pages to the agent 
 is, the gate still on it, up to `HOLD_S` (five minutes since 4 Nov 2026, a time of its own, never counted in `RUN_S`; then let go in one write, `_expired`, so a
 yes that came first stands, its page closed, and he is told politely where he was asked, `fill_expired`, nothing sent), beating `beat_at`:
 `held`, a `needs_confirmation` naming what he filled (read back from the page, never a password or
-hidden field). His yes (`submit`, `APPROVED`) makes the real click (`Input.dispatchMouseEvent` on the element's centre in the page's own
+hidden field). *A change he asks for* («عدّلي الإيميل لـ…», "change the phone to …"; since 9 Dec 2026, the owner's
+decision: change it and carry on): his message is no answer to the question (`confirm.read` says `other`), so the
+question stays (`asked_once`) and the model calls `fill_change` {field, value} (`tools_browser.fill_change`, in
+`FILL_STATE_TOOLS`), on his open fill (the conversation's first). The change is queued on the fill's row, sealed with
+his words (`browser_job.change`, `changes`), and the fill makes it on its own page: waiting for his yes at once
+(`_answered` answers `CHANGE`, `_answer` makes it and waits again, its `HOLD_S` from then), still filling just before
+its question (`_hold`). `_changed` takes the queue in one write, finds the field he named among the page's shown fields
+(`form_map.every_form`, `find`: its label or key, a label that holds it, else the one field of the kind it names,
+«الإيميل» for «Email»; two that fit are none), lets the value through `form_map.checked` with his new words added to
+his values (a value he never said is `not_his`, a choice one of its own options), fills it as the fast path does
+(`_put`, the gate told first; what that makes is blocked while his yes is awaited, `Gate.waiting`, never held as a
+second question), and writes back `changed` ({id, ok, field, why}); the tool waits `CHANGE_S` (15 s) for it and says
+«غيّرت …» and the same question with what the form now says (`fill_changed`), or why not (`fill_change_no_field`,
+`fill_change_not_his`, `fill_change_wrong`), or, still filling, that it will (`fill_change_queued`). Never a new fill,
+never the fill dropped; his yes still sends once. His yes (`submit`, `APPROVED`) makes the real click (`Input.dispatchMouseEvent` on the element's centre in the page's own
 coordinates though it lie in a frame of the site, `DOM.getContentQuads`; refused, «moved», unless
 the element `DOM.getNodeForLocation` finds under that point, asked in the page's coordinates as
 scrolled, `Page.getLayoutMetrics`, is that very one or inside it) or Enter on that same

@@ -156,6 +156,36 @@ def read(markup: str) -> Dict[str, Any]:
     return {"form": index, "fields": fields, "hard": why}
 
 
+def every_form(markup: str) -> List[Dict[str, Any]]:
+    """Every form of the page as it is shown, ``{form, fields}``, whatever the fast path makes of
+    it: where a field he names is looked for (`find`)."""
+    soup = BeautifulSoup(markup or "", "html.parser")
+    return [{"form": i, "fields": _fields(soup, f)} for i, f in enumerate(soup.find_all("form"))]
+
+
+def find(forms: List[Dict[str, Any]], name: str) -> Dict[str, Any]:
+    """The one shown field ``name`` names (``{form, field}``): by its label or key as the page
+    says it, else the one whose label holds it or is held in it, else the one field of the kind it
+    names («الإيميل» for «Email»). Empty when none is surely it."""
+    said = fill_values._norm(name)
+    every = [{"form": f["form"], "field": field} for f in forms for field in f["fields"]]
+    if not said:
+        return {}
+    tries = (
+        lambda f: said in (fill_values._norm(f["label"]), fill_values._norm(f["key"])),
+        lambda f: bool(fill_values._norm(f["label"])) and (said in fill_values._norm(f["label"])
+                                                           or fill_values._norm(f["label"]) in said),
+        lambda f: fill_values.TEXT != fill_values._field_kind({"label": name})
+        == fill_values._field_kind({"type": f["kind"], "label": f["label"], "name": f["key"]}))
+    for matches in tries:
+        found = [m for m in every if matches(m["field"])]
+        if len(found) == 1:
+            return found[0]
+        if found:
+            return {}
+    return {}
+
+
 MAP_PROMPT = (
     "You put the user's own values into a web form's fields. You get the form's fields (key, label, kind, "
     "options, required) and the user's own words. Answer with JSON only: {\"fill\": [{\"field\": <key>, "

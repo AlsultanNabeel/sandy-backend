@@ -272,6 +272,9 @@ class Gate:
         self.last_field = ""
         self.at = ""
         self.on_hold: Optional[Callable[[Dict[str, Any]], None]] = None
+        # Whether his yes is already asked for (`browser_job._answer`): what a change he asked for
+        # makes is blocked, never held for a second question.
+        self.waiting = False
         # The tab and frame whose one send his yes lets through, until it goes (`approve`).
         self.armed: Optional[Tuple[str, str]] = None
         # The request he was asked about ({method, address}), when it was one: his yes is for it alone.
@@ -364,8 +367,9 @@ class Gate:
 
     def _hold(self, method: str, url: str, session: str, request: str) -> str:
         """A request the agent's click or key made: held for him, the first one (answered with
-        nothing, the action that made it kept); any after it while he is asked is blocked."""
-        if self.asked is not None or not request:
+        nothing, the action that made it kept); any after it, or while he is asked (`waiting`), is
+        blocked."""
+        if self.asked is not None or self.waiting or not request:
             self.blocked.append((method, url))
             return BLOCK
         self.asked = {"session": str(session or ""), "request": str(request), "method": method, "url": url,
