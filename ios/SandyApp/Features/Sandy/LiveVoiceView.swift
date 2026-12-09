@@ -81,6 +81,8 @@ struct LiveVoiceView: View {
             .animation(Animation.easeInOut(duration: 0.2).reduced, value: live.phase)
             .animation(Animation.easeInOut(duration: 0.2).reduced, value: live.listeningMode)
             .animation(Animation.easeInOut(duration: 0.2).reduced, value: live.working)
+            .animation(Animation.easeInOut(duration: 0.2).reduced, value: live.workingLine)
+            .onChange(of: live.workingLine) { _, line in Announce.say(line) }
     }
 
     // MARK: - تلميح / خطأ
@@ -168,8 +170,9 @@ struct LiveVoiceView: View {
         if live.listeningMode, live.phase != .idle { return lang.s("chat.liveListenMode") }
         switch live.phase {
         case .idle, .connecting: return lang.s("chat.liveConnecting")
-        case .listening:         return live.working ? lang.s("chat.liveThinking")
-                                                     : lang.s("chat.liveListening")
+        case .listening:
+            guard live.working else { return lang.s("chat.liveListening") }
+            return live.workingLine.isEmpty ? lang.s("chat.liveThinking") : live.workingLine
         case .speaking:          return lang.s("chat.liveSpeaking")
         }
     }
