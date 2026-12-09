@@ -226,6 +226,17 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    of the reply by the code, never shown to the model, and marked `sent` only when the reply
    went out whole (not an error, not stopped).
 5. The turn is written to short-term memory (`stm.save`, with `via`).
+6. **What the next turn reads is written before the reply goes out; the rest after.** The chat
+   routes run the turn with `run_turn(deferred=True)`, which hands back its last writes
+   (`loop.Writes`, each in the turn's context) instead of making them: the memory and the held
+   confirmation (`pending.save`) are written side by side before the stream's `done` (a quick «اه» or
+   follow-up reads both), then `done` goes out, then the trace and last the send ledger
+   (`finish_turn`), so a resend of the message keeps waiting on «processing» until the turn wrote
+   everything and is answered from the ledger, never run again (and a rewind waits on it too,
+   `turn_running`). Memory stays before `done` on purpose: the next message can land on the other
+   gunicorn worker, and only a ledger read on every turn could make it wait there. A caller
+   without `deferred` (the eval, the tests) has everything written inside `run_turn`, as before;
+   `/api/agent` answers once the trace and the ledger are written, as before.
 
 **A turn that wrote is never raised.** The app sends a message again under the same
 `client_msg_id` when the stream is cut, and the send ledger runs a turn again only when

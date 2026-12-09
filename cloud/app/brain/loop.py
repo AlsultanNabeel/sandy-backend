@@ -15,7 +15,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from app import notify
 from app.blocks import _base as blocks_base
@@ -294,9 +294,13 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
              conversation_id: Optional[str] = None,
              attachments: Optional[List[Dict[str, Any]]] = None,
              complete: Optional[Callable] = None, client_msg_id: str = "",
-             history: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+             history: Optional[List[Dict[str, Any]]] = None,
+             deferred: bool = False) -> Dict[str, Any]:
     """``history`` is what the prompt sees of the conversation (`stm.history`'s second part)
-    when the caller read it already, side by side with the held confirmation."""
+    when the caller read it already, side by side with the held confirmation.
+
+    With ``deferred`` the turn's last writes are not made here but handed back as
+    ``state["writes"]`` (`Writes`), for a caller that answers between them."""
     trace = trace_store.Trace(user_id, "voice" if source == "voice" else "chat",
                               thread_id=str(conversation_id or chat_id))
     state = None
@@ -313,9 +317,29 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
             if state is None:
                 # The turn raised: it is kept as one that broke, and the error goes on up.
                 trace.finish(request=message, routed_by="brain", error="turn raised")
-    trace.finish(request=message, reply=state["final_response"], routed_by=state["routed_by"],
-                 error=state["error"])
+    kept = _in_this_context(lambda: trace.finish(
+        request=message, reply=state["final_response"], routed_by=state["routed_by"],
+        error=state["error"]))
+    if deferred:
+        state["writes"] = state["writes"]._replace(trace=kept)
+    else:
+        state.pop("writes").memory()
+        kept()
     return state
+
+
+class Writes(NamedTuple):
+    """A turn's last writes, once its reply is whole (`run_turn(deferred=True)`): its memory
+    (`stm.save`), which the next turn reads, so it is made before the reply goes out, and its
+    trace, which nothing reads at once, so it can wait until after."""
+    memory: Callable[[], None] = lambda: None
+    trace: Callable[[], None] = lambda: None
+
+
+def _in_this_context(write: Callable[[], None]) -> Callable[[], None]:
+    """``write`` to run later in the turn's context as it is now (its tenant)."""
+    here = contextvars.copy_context()
+    return lambda: here.run(write)
 
 
 def _without(question: str, text: str) -> str:
@@ -430,10 +454,12 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     logger.info("[turn] %.0fms total — brain%s tools=%s",
                 (time.perf_counter() - t0) * 1000, " (fast)" if outcome.get("fast") else "",
                 outcome["tools"])
-    stm.save(thread_id, user_id, _remembered_line(message, attachments), remembered,
-             via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
-             effects=effects, msg_id=client_msg_id)
+    memory = _in_this_context(lambda: stm.save(
+        thread_id, user_id, _remembered_line(message, attachments), remembered,
+        via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
+        effects=effects, msg_id=client_msg_id))
     return {
+        "writes": Writes(memory),
         "message": message, "user_id": user_id, "chat_id": chat_id,
         "final_response": text,
         "undo": _undo_offer(ctx.turn_id),
