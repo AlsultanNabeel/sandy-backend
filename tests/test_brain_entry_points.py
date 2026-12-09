@@ -68,6 +68,46 @@ def test_stream_route_streams_the_brain_answer(monkeypatch, brain_db):  # noqa: 
     assert events[-1]["done"] is True and events[-1]["reply"] == "أهلين فيك"
 
 
+class _Streaming:
+    """Streams its first answer word by word (cumulative), then answers the rewrite."""
+
+    def __init__(self, first, rewrite):
+        self.replies = [first, rewrite]
+
+    def __call__(self, messages, tools, on_text=None):
+        from app.brain.model import Reply
+        text = self.replies.pop(0)
+        if on_text:
+            words = text.split()
+            for n in range(1, len(words) + 1):
+                on_text(" ".join(words[:n]))
+        return Reply(text=text)
+
+
+# Map defect 10: a reply in the wrong language was streamed, then swapped by the rewrite.
+@pytest.mark.parametrize("message, first, rewrite", [
+    ("what's on my list?", "Sure! عندك حليب وخبز", "Sure! You have milk and bread"),
+    ("شو عندي بالقائمة؟", "You have milk and bread", "عندك حليب وخبز"),
+])
+def test_a_wrong_language_reply_is_never_streamed(monkeypatch, brain_db, message, first,  # noqa: F811
+                                                  rewrite):
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    from app.api.server import create_app
+    from app.brain import language_guard, model
+    from app.features import usage_store
+
+    monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
+    monkeypatch.setattr(model, "complete", _Streaming(first, rewrite))
+    c = create_app(mongo_db=brain_db).test_client()
+    s = c.post("/api/agent/stream", json={"message": message}, headers=_h())
+    events = [json.loads(line[6:]) for line in s.get_data(as_text=True).splitlines()
+              if line.startswith("data: ")]
+    language = "en" if message.isascii() else "ar"
+    shown = [e["text"] for e in events if "text" in e]
+    assert not any(language_guard.wrong_language(t, language) for t in shown), shown
+    assert events[-1]["done"] is True and events[-1]["reply"] == rewrite
+
+
 class _Types:
     class Tool:
         def __init__(self, function_declarations):

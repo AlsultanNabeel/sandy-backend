@@ -214,7 +214,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    `language_guard.names_of`, and links, numbers and
    Capitalised names in an Arabic reply) is translated once by the model (handed over as text
    to translate: asked to «rewrite» it, the model answered in Arabic), and the rewrite goes
-   through the honesty check again (3b); if the rewrite fails the reply goes out as it was. Outside a reply (pushes, the daily nudge, limits, a route's own message)
+   through the honesty check again (3b); if the rewrite fails the reply goes out as it was. The stream is held to it as it grows (`language_guard.streamed`, wrapped around the route's `on_chunk`): a cumulative piece in the wrong language, his message's own other-script words aside, is not sent, so he never sees it; the `done` event carries the rewrite. Outside a reply (pushes, the daily nudge, limits, a route's own message)
    the user's own language is used: `sandy_users.language`, which the app sends as `X-Lang`
    (`lang.note` in `require_auth`; a guest's `X-Lang` as it is). Every route's message and
    error, a row's own words (a sealed message, a new chat's title) and the call's own lines
@@ -2996,9 +2996,10 @@ nobody re-reads becomes a way of believing things that stopped being true.
    (`--api responses --model gpt-6-luna --reasoning low --repeat 2`), and check its price on
    the first Azure bill.
 
-10. **A streamed reply in the wrong language shows, then is swapped.** The model's words
-   stream as they come; the language check (§2.3 3c) runs after, and the final event
-   replaces the text. Low: the right reply lands, but the wrong one is seen first. Later.
+10. **A streamed reply in the wrong language: fixed (9 Dec 2026).** Each streamed piece is read
+   by the same check as the reply (`language_guard.streamed`, set by `/api/agent/stream`), and
+   one in the wrong language is never sent: the screen keeps the last right piece until the
+   final event brings the rewrite. No model call is added.
 
 ### Real, but nobody hits it today
 
