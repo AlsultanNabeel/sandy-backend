@@ -229,7 +229,7 @@ def test_a_task_by_talk_is_made_in_the_turn_with_nothing_waiting(brain_db, monke
     assert ("كل ساعة" if language == "ar" else "every hour") in model.seen[1][-1]["content"]
 
 
-# «وقّفيها» went to the delete tool on the real model (eval, 30 Oct): a task is deleted only
+# «وقّفيها» went to the delete tool on the real model (30 Oct): a task is deleted only
 # when his words ask for a delete.
 @pytest.mark.parametrize("language, message, deletes", [
     ("ar", "وقّفيها", False), ("en", "pause it", False),

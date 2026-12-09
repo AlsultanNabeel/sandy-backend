@@ -110,7 +110,7 @@ def test_a_step_she_may_not_do_is_said_when_it_is_saved(brain_db, on, language):
 
 
 def test_the_model_is_told_to_keep_a_step_she_may_not_do_in_his_words():
-    """Dropped, the step would never be shown to him or stop her later (eval, 6 Dec)."""
+    """Dropped, the step would never be shown to him or stop her later (real model, 6 Dec)."""
     (write,) = [s for s in SK.SKILL_SCHEMAS if s["name"] == "skill_write"]
     said = write["parameters"]["properties"]["steps"]["description"]
     assert "قدّمي" in said and "submit" in said
