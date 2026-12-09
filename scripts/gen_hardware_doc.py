@@ -33,17 +33,50 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_H = ROOT / "firmware/brain-core/main/include/config.h"
 MQTT_C = ROOT / "firmware/brain-core/main/sandy_mqtt.c"
-PROVISION_PY = ROOT / "cloud/app/features/node_provision.py"
 OUT = ROOT / "firmware/brain-core/HARDWARE.md"
 
 
-def read_flags() -> list[tuple[str, bool, str]]:
-    """(name, enabled, trailing comment) for every ENABLE_* in config.h."""
-    out = []
+# The one condition config.h picks a flag on: the sale build, and the dev build.
+_BUILD_SPLIT = "defined(SANDY_RETAIL) && SANDY_RETAIL"
+
+
+def _branch(cond: str, taken: bool) -> str:
+    if cond == _BUILD_SPLIT:
+        return "sale" if taken else "dev"
+    return f"if {cond}" if taken else f"unless {cond}"
+
+
+def read_flags() -> list[tuple[str, str, str]]:
+    """(name, state, trailing comment) for every ENABLE_* in config.h, once each.
+
+    A flag set in both arms of an `#if` is one row whose state names each arm
+    ("off (sale) / on (dev)"); reading the lines alone listed it twice."""
+    flags: dict[str, list[tuple[bool, str, str]]] = {}
+    stack: list[tuple[str, bool]] = []   # (condition, in its true arm)
     for line in CONFIG_H.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"#if\s+(.*?)\s*$", line)
+        if m:
+            stack.append((m.group(1), True))
+            continue
+        if re.match(r"#else\b", line) and stack:
+            stack[-1] = (stack[-1][0], False)
+            continue
+        if re.match(r"#endif\b", line) and stack:
+            stack.pop()
+            continue
         m = re.match(r"#define\s+(ENABLE_\w+)\s+(\d+)\s*(?://\s*(.*))?", line)
         if m:
-            out.append((m.group(1), m.group(2) == "1", (m.group(3) or "").strip()))
+            arm = _branch(*stack[-1]) if stack else ""
+            flags.setdefault(m.group(1), []).append(
+                (m.group(2) == "1", arm, (m.group(3) or "").strip()))
+    out = []
+    for name, defs in flags.items():
+        if len(defs) == 1:
+            state = "on" if defs[0][0] else "off"
+        else:
+            state = " / ".join(f"{'on' if on else 'off'} ({arm})" for on, arm, _ in defs)
+        note = next((n for _, _, n in defs if n), "")
+        out.append((name, state, note))
     return out
 
 
@@ -110,8 +143,8 @@ def build() -> str:
     add("")
     add("| Subsystem | State | Note |")
     add("|---|---|---|")
-    for name, on, note in flags:
-        add(f"| `{name}` | {'on' if on else 'off'} | {note or ''} |")
+    for name, state, note in flags:
+        add(f"| `{name}` | {state} | {note or ''} |")
     add("")
 
     add("## Reachable from the app")

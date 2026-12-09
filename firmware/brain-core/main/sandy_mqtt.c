@@ -3,7 +3,6 @@
 #include "sandy_servo.h"
 #include "sandy_buzzer.h"
 #include "sandy_motors.h"
-#include "sandy_sensor.h"
 #include "sandy_face.h"
 #include "sandy_ota.h"
 #include "sandy_led.h"
@@ -914,7 +913,6 @@ void mqtt_publish_status(void) {
     int n =
     // Live mic levels 0..100, in the heartbeat so the app's meters need no extra topic.
         snprintf(buf, BUF_CAP,
-        // ما في distance: الحسّاس مش مركّب (ENABLE_SENSOR=0).
         "{\"uptime\":%lld,\"heap\":%lu,\"mood\":%d,"
         "\"mic_l\":%d,\"mic_r\":%d,"
         "\"mic_l_gain\":%d,\"mic_r_gain\":%d,"
