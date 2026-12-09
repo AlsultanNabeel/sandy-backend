@@ -86,7 +86,7 @@ def test_the_callers_say_their_priority(monkeypatch):
             "stm_summary": "BACKGROUND", "title": "BACKGROUND", "photo_tags": "BACKGROUND",
             "categorize": "BACKGROUND", "daily_nudge": "BACKGROUND",
             "task": "SCHEDULED", "task_review": "SCHEDULED", "task_check": "DIRECT",
-            "listen_summary": "DIRECT"}
+            "listen_summary": "DIRECT", "job_step": "BACKGROUND", "job_result": "BACKGROUND"}
     root = Path(__file__).resolve().parents[1] / "cloud" / "app"
     found = {}
     for path in root.rglob("*.py"):

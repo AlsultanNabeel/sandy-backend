@@ -7,3 +7,5 @@ dependencies:
   # esp-mqtt moved out of core IDF into the registry in IDF 6.0.
   espressif/mqtt: "~1.0.0"
   espressif/led_strip: "~3.0.3"               # on-board WS2812 status LED
+  # cJSON left core IDF in 6.0; the same version esp-sr already pulls in. Reads a face card.
+  espressif/cjson: "~1.7.19"

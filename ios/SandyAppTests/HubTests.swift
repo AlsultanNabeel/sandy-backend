@@ -1,0 +1,190 @@
+import XCTest
+@testable import SandyApp
+
+/// Phase nine's app side: the hub read with its count, a question answered once (gone when it was
+/// already answered), a delete asked first; the people he talks about; background work's line; and
+/// her live lines, each on screen long enough to read.
+@MainActor
+final class HubTests: XCTestCase {
+    override func tearDown() {
+        StubNetwork.uninstall()
+        super.tearDown()
+    }
+
+    private func paths() -> [String] {
+        StubNetwork.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }
+    }
+
+    private let page = """
+    {"results": [{"kind": "job", "id": "j1", "title": "خلصت: المقارنة", "line": "أرخص بموقع أ",
+                  "at": "2026-12-09T08:00:00.123456+00:00", "actions": ["open", "seen"], "thread": "c1"}],
+     "drafts": [{"kind": "skill", "id": "s1", "title": "مسودة مهارة", "line": "", "at": "",
+                 "actions": ["activate", "delete"]}],
+     "waiting": [{"kind": "question", "id": "c1", "title": "بستنّى جوابك", "line": "أحذف ٣ عناصر؟",
+                  "at": "2026-12-09T08:00:00+00:00", "actions": ["yes", "no"], "thread": "c1",
+                  "nonce": "n1", "expires_at": "2026-12-09T08:10:00+00:00", "destructive": true}],
+     "count": 3}
+    """
+
+    func testTheBellShowsOnlyWithTheSwitch() {
+        XCTAssertTrue(HubAccess.shows(on: ["hub"]))
+        XCTAssertFalse(HubAccess.shows(on: ["jobs"]))
+        XCTAssertTrue(PeopleAccess.shows(on: ["people"]))
+        XCTAssertFalse(PeopleAccess.shows(on: ["hub"]))
+    }
+
+    func testTheHubIsReadWithItsCount() async {
+        StubNetwork.install(json: page)
+        let store = HubStore()
+        await store.load(api: TestClient.make())
+        XCTAssertEqual(store.count, 3)
+        XCTAssertEqual(store.page.waiting.first?.nonce, "n1")
+        XCTAssertEqual(store.page.waiting.first?.destructive, true)
+        XCTAssertNotNil(store.page.results.first?.date)
+        XCTAssertEqual(paths(), ["GET /api/hub"])
+    }
+
+    func testADeleteAsksFirstAndASafeYesDoesNot() async {
+        StubNetwork.install(json: page)
+        let store = HubStore()
+        await store.load(api: TestClient.make())
+        let question = store.page.waiting[0], draft = store.page.drafts[0], job = store.page.results[0]
+        XCTAssertTrue(HubStore.asksFirst(question, action: "yes"))
+        XCTAssertFalse(HubStore.asksFirst(question, action: "no"))
+        XCTAssertTrue(HubStore.asksFirst(draft, action: "delete"))
+        XCTAssertFalse(HubStore.asksFirst(draft, action: "activate"))
+        XCTAssertFalse(HubStore.asksFirst(job, action: "seen"))
+    }
+
+    func testAnAnswerGoesOnceWithItsNonceAndTheItemGoes() async throws {
+        StubNetwork.install(json: page)
+        let api = TestClient.make()
+        let store = HubStore()
+        await store.load(api: api)
+        StubNetwork.install(json: #"{"reply": "حذفتهم", "pending": false}"#)
+        let reply = await store.act(store.page.waiting[0], action: "yes", api: api)
+        XCTAssertEqual(reply, "حذفتهم")
+        XCTAssertEqual(paths(), ["POST /api/hub/answer"])
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: StubNetwork.body(of: StubNetwork.requests[0])) as? [String: String])
+        XCTAssertEqual(sent, ["thread": "c1", "nonce": "n1", "said": "yes"])
+        XCTAssertTrue(store.page.waiting.isEmpty)
+        XCTAssertEqual(store.count, 2)
+    }
+
+    func testAQuestionAlreadyAnsweredSaysSoAndGoes() async {
+        StubNetwork.install(json: page)
+        let api = TestClient.make()
+        let store = HubStore()
+        await store.load(api: api)
+        StubNetwork.install(status: 409, json: #"{"error": "question_gone", "message": "انجاوب قبل"}"#)
+        let reply = await store.act(store.page.waiting[0], action: "yes", api: api)
+        XCTAssertNil(reply)
+        XCTAssertEqual(store.notice, "انجاوب قبل")
+        XCTAssertTrue(store.page.waiting.isEmpty)
+    }
+
+    func testEachActionGoesItsOwnRoute() async {
+        StubNetwork.install(json: page)
+        let api = TestClient.make()
+        let store = HubStore()
+        await store.load(api: api)
+        StubNetwork.install(json: "{}")
+        await store.act(store.page.results[0], action: "seen", api: api)
+        await store.act(store.page.drafts[0], action: "activate", api: api)
+        XCTAssertEqual(paths(), ["POST /api/jobs/j1/seen", "POST /api/skills/s1/activate"])
+        XCTAssertEqual(store.count, 1)
+    }
+
+    func testAHeldQuestionShowsTheTimeItHasLeft() async throws {
+        StubNetwork.install(json: page)
+        let store = HubStore()
+        await store.load(api: TestClient.make())
+        let question = store.page.waiting[0]
+        let end = try XCTUnwrap(question.expires)
+        let lang = LanguageManager.shared
+        let left = try XCTUnwrap(HubStore.timeLeft(question, now: end.addingTimeInterval(-7 * 60 + 5), lang: lang))
+        XCTAssertTrue(left.contains(7.formatted(.number.locale(AppLocale.current))))
+        XCTAssertNil(HubStore.timeLeft(question, now: end, lang: lang))
+        XCTAssertNil(HubStore.timeLeft(store.page.results[0], lang: LanguageManager.shared))
+    }
+
+    // MARK: - The people he talks about
+
+    func testPeopleAreReadAddedAndForgotten() async throws {
+        StubNetwork.install(json: """
+        {"people": [{"id": "p1", "name": "أحمد", "relation": "أخوه", "work": "مدير مشاريع", "notes": [],
+                     "mentions": 2, "updated_at": "", "last": {"at": "", "about": "صار مدير", "via": "chat"}}],
+         "max": 300}
+        """)
+        let api = TestClient.make()
+        let store = PeopleStore()
+        await store.load(api: api)
+        XCTAssertEqual(store.people.map(\.name), ["أحمد"])
+        XCTAssertEqual(store.people[0].line, "أخوه · مدير مشاريع")
+        StubNetwork.install(status: 201, json: #"{"person": {"id": "p2", "name": "سامي"}}"#)
+        let kept = await store.save(PersonChange(name: "سامي", relation: "", work: "", notes: []), id: nil, api: api)
+        XCTAssertTrue(kept)
+        XCTAssertEqual(store.people.first?.id, "p2")
+        StubNetwork.install { _ in (204, Data()) }
+        await store.remove(id: "p1", api: api)
+        XCTAssertEqual(store.people.map(\.id), ["p2"])
+        XCTAssertEqual(paths(), ["DELETE /api/people/p1"])
+    }
+
+    func testARefusedPersonShowsTheServersWords() async {
+        StubNetwork.install(status: 400, json: #"{"error": "too_long", "message": "الاسم طويل"}"#)
+        let store = PeopleStore()
+        let kept = await store.save(PersonChange(name: "x", relation: "", work: "", notes: []), id: "p1",
+                                    api: TestClient.make())
+        XCTAssertFalse(kept)
+        XCTAssertEqual(store.notice, "الاسم طويل")
+        XCTAssertEqual(paths(), ["PATCH /api/people/p1"])
+    }
+
+    // MARK: - Background work and live lines
+
+    func testAJobIsReadAndItsLineSaysTheStep() async throws {
+        StubNetwork.install(json: #"{"job": {"id": "j/1", "title": "المقارنة", "status": "running", "steps": 3, "line": ""}}"#)
+        let job = try await TestClient.make().backgroundJob(id: "j/1")
+        XCTAssertTrue(job.isRunning)
+        XCTAssertFalse(job.settled)
+        XCTAssertEqual(StubNetwork.requests.first?.url?.absoluteString.contains("/api/jobs/j%2F1"), true)
+        XCTAssertNotEqual(JobLine.text(job, lang: LanguageManager.shared), JobLine.text(nil, lang: LanguageManager.shared))
+    }
+
+    func testTheStreamCarriesTheLineAndTheJob() async throws {
+        StubNetwork.install { _ in
+            (200, Data("""
+            data: {"step": "web_search", "line": "عم دوّر على أسعار آيفون…"}
+
+            data: {"step": "list_add"}
+
+            data: {"reply": "بخبّرك", "job": "j1", "done": true}
+
+            """.utf8))
+        }
+        var steps: [String] = []
+        let reply = try await TestClient.make().sendMessageStreaming("قارني", onStep: { step, line in
+            steps.append(ChatStep.text(step, line: line))
+        }) { _ in }
+        XCTAssertEqual(steps.first, "عم دوّر على أسعار آيفون…")
+        XCTAssertEqual(steps.last, ChatStep.label("list_add"))
+        XCTAssertEqual(reply.job, "j1")
+    }
+
+    func testEachLineStaysLongEnoughToRead() async throws {
+        let pacer = StepPacer(hold: .milliseconds(200))
+        var shown: [String] = []
+        pacer.say("one") { shown.append($0) }
+        pacer.say("two") { shown.append($0) }
+        pacer.say("three") { shown.append($0) }
+        XCTAssertEqual(shown, ["one"])
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(shown, ["one", "three"])
+        pacer.say("four") { shown.append($0) }
+        pacer.stop()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(shown, ["one", "three"])
+    }
+}

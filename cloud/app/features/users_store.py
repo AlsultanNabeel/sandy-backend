@@ -476,6 +476,19 @@ def mark_listen_consent(user_id: str) -> None:
     _bump(user_id)
 
 
+def set_brief_told(user_id: str, day: str, at: datetime) -> None:
+    """His day's brief was given on ``day`` (his clock) at ``at`` (`features/day_brief.py`)."""
+    coll = _coll()
+    if coll is None or not user_id:
+        return
+    coll.update_one({"_id": user_id}, {"$set": {"brief_told": {"day": day, "at": at}}})
+
+
+def brief_told(user_id: str) -> Dict[str, Any]:
+    """{day, at} of the last brief given, or {}."""
+    return dict((get_user(user_id) or {}).get("brief_told") or {})
+
+
 def listen_consent_told(user_id: str) -> bool:
     return bool((get_user(user_id) or {}).get("listen_consent_at"))
 

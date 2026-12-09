@@ -1,0 +1,232 @@
+"""Background work (phase nine, `features/jobs`, `brain/job_runner`, `brain/tools_jobs`): the tool
+answers at once and the job goes on by itself, reads only, never his data with a page, is told
+once (chat, an open call's inbox, else his phone), is swept after a restart, stops on his word,
+and is his own. In both languages."""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+
+from app import config
+from app.brain import background, context, lang, tools
+from app.brain.ctx import TurnCtx
+from app.features import jobs
+from app.utils.user_profiles import active_user_profile_context
+
+
+def _msg(text="", calls=()):
+    tool_calls = [SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=n, arguments=json.dumps(a)))
+                  for i, (n, a) in enumerate(calls)]
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text, tool_calls=tool_calls))],
+                           usage=SimpleNamespace(total_tokens=100))
+
+
+class Model:
+    """The job's model: each step's answer in order, then the result."""
+
+    def __init__(self, *steps, result="السعر 40 بموقع أ"):
+        self.steps, self.result, self.asked, self.offered = list(steps), result, [], []
+
+    def __call__(self, what, messages, **kw):
+        self.asked.append(what)
+        self.offered.append(sorted(t["function"]["name"] for t in kw.get("tools") or []))
+        if what == "job_result":
+            return _msg(self.result)
+        return self.steps.pop(0) if self.steps else _msg("found: 40")
+
+
+@pytest.fixture
+def on(monkeypatch, brain_db):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", '{"jobs": ["userA", "userB"]}')
+    jobs.init_jobs(brain_db)
+    for uid in ("userA", "userB"):
+        brain_db.sandy_users.insert_one({"_id": uid})
+    told = {"push": [], "chat": []}
+    monkeypatch.setattr(jobs, "_push", lambda uid, body: told["push"].append((uid, body)) or True)
+    monkeypatch.setattr("app.api.conversations_api.say_in",
+                        lambda db, uid, cid, text, live=None: told["chat"].append((uid, cid, text)) or True)
+    monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: False)
+    monkeypatch.setitem(tools.HANDLERS, "web_search", lambda a, c: {"ok": True, "results": ["40"]})
+    return told
+
+
+def _wait(job_id, profile=A, s=5.0):
+    end = time.monotonic() + s
+    with active_user_profile_context(profile):
+        while time.monotonic() < end:
+            row = jobs.get(job_id)
+            if row and row["status"] != jobs.RUNNING and row.get("told_at"):
+                return row
+            time.sleep(0.02)
+        return jobs.get(job_id)
+
+
+def _start(profile=A, request="قارنيلي أسعار آيفون بتلات مواقع", language="ar"):
+    with active_user_profile_context(profile), lang.using(language):
+        ctx = TurnCtx(user_id=profile["chat_id"], thread_id="t1")
+        return tools.execute("work_later", {"request": request, "title": "المقارنة"}, ctx)
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_the_tool_answers_at_once_and_the_job_ends_by_itself(on, monkeypatch, language):
+    model = Model(_msg(calls=[("web_search", {"query": "iphone price"})]))
+    monkeypatch.setattr(background, "call", model)
+    t0 = time.perf_counter()
+    out = _start(language=language)
+    assert time.perf_counter() - t0 < 1.0
+    with lang.using(language):
+        assert out["ok"] and out["reply"] == lang.say("job_started")
+    row = _wait(out["job"])
+    assert row["status"] == jobs.DONE and row["result"] == "السعر 40 بموقع أ"
+    assert jobs.public(row)["told"] is True   # the app fetches the conversation after this
+    assert model.asked == ["job_step", "job_step", "job_result"]
+    assert on["chat"] and on["chat"][0][1] == "t1" and "السعر 40" in on["chat"][0][2]
+    assert on["push"]   # no call open: his phone
+
+
+def test_it_only_reads_and_a_write_is_refused(on, monkeypatch):
+    from app.blocks import tasks
+    ran = []
+    monkeypatch.setitem(tools.HANDLERS, "list_delete", lambda a, c: ran.append(a) or {"ok": True})
+    model = Model(_msg(calls=[("list_delete", {"list": "shopping", "match_text": "حليب"})]))
+    monkeypatch.setattr(background, "call", model)
+    row = _wait(_start()["job"])
+    assert row["status"] == jobs.DONE and ran == []
+    assert all(set(o) <= set(tasks.ALLOWED) for o in model.offered)
+
+
+def test_a_page_read_takes_his_own_data_away(on, monkeypatch):
+    from app.brain import job_runner
+    monkeypatch.setattr("app.brain.tools_browser.offered", lambda uid: True)
+    assert "page_read" in job_runner._tools_now("userA", [])
+    after_page = job_runner._tools_now("userA", ["page_read"])
+    assert "recall" not in after_page and "table_query" not in after_page
+    assert "page_read" not in job_runner._tools_now("userA", ["recall"])
+
+
+def test_its_end_is_told_once_whoever_comes_first(on):
+    with active_user_profile_context(A):
+        now = datetime.now(timezone.utc)
+        jobs._coll().insert_one({"_id": "j1", "title": "x", "status": jobs.DONE, "result": None,
+                                 "told_at": None, "source": "chat", "thread_id": "t1", "lang": "ar",
+                                 "created_at": now})
+        row = jobs.get("j1")
+        jobs.tell(row)
+        jobs.tell(row)
+    assert len(on["chat"]) == 1
+
+
+def test_an_open_call_gets_it_in_its_inbox_not_the_phone(on, monkeypatch, brain_db):  # noqa: F811
+    from app.api.voice_ws import inbox
+    monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: True)
+    monkeypatch.setattr(inbox, "SAY_S", 60.0)
+    monkeypatch.setattr(background, "call", Model())
+    _wait(_start()["job"])
+    assert on["push"] == []
+    taken = inbox.take("userA")
+    assert taken and "السعر 40" in taken["text"]
+    assert inbox.take("userB") is None
+
+
+def test_unsaid_on_the_call_it_goes_to_his_phone(on, monkeypatch):
+    from app.api.voice_ws import inbox
+    monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: True)
+    monkeypatch.setattr(inbox, "SAY_S", 0.05)
+    monkeypatch.setattr(background, "call", Model())
+    _wait(_start()["job"])
+    time.sleep(0.3)
+    assert on["push"] and inbox.take("userA") is None
+
+
+def test_the_sweep_tells_a_job_a_restart_cut_off(on, brain_db):  # noqa: F811
+    old = datetime.now(timezone.utc) - timedelta(seconds=jobs.STALE_S + 5)
+    brain_db.sandy_jobs.insert_one({"_id": "j9", "user_id": "userA", "title": "المقارنة",
+                                    "status": jobs.RUNNING, "beat_at": old, "told_at": None,
+                                    "source": "chat", "thread_id": "t1", "lang": "ar", "created_at": old})
+    assert jobs.sweep() == 1
+    assert brain_db.sandy_jobs.find_one({"_id": "j9"})["reason"] == "restart"
+    assert on["chat"][0][2] == lang.PHRASES["job_restart"]["ar"].format(title="المقارنة")
+
+
+def test_limits_two_open_and_the_day(on, monkeypatch, brain_db):  # noqa: F811
+    monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
+    assert _start(request="واحد")["ok"] and _start(request="اتنين")["ok"]
+    third = _start(request="تلاتة")
+    assert not third["ok"] and third["reply"] == lang.PHRASES["job_too_many"]["ar"]
+    brain_db.sandy_jobs.update_many({}, {"$set": {"status": jobs.DONE}})
+    monkeypatch.setattr(config, "SANDY_JOBS_DAILY", 2)
+    capped = _start(request="أربعة")
+    assert not capped["ok"] and capped["reply"] == lang.PHRASES["job_daily_cap"]["ar"]
+
+
+def test_the_same_request_in_the_same_minute_is_one_job(on, monkeypatch):
+    monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
+    assert _start()["job"] == _start()["job"]
+
+
+def test_his_stop_stops_it_and_nothing_is_told(on, monkeypatch):
+    monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
+    job = _start()["job"]
+    with active_user_profile_context(A):
+        out = tools.execute("job_stop", {"match_text": "المقارنة"}, TurnCtx(user_id="userA"))
+        assert out["ok"] and jobs.get(job)["status"] == jobs.STOPPED
+    assert on["chat"] == [] and on["push"] == []
+
+
+def test_stop_everything_stops_his_jobs(on, monkeypatch):
+    from app.features import stop_all
+    monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
+    job = _start()["job"]
+    stop_all.stop("userA")
+    with active_user_profile_context(A):
+        assert jobs.get(job)["status"] == jobs.STOPPED
+
+
+def test_a_running_job_is_in_her_state_and_his_only(on, monkeypatch):
+    monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
+    _start()
+    with active_user_profile_context(A):
+        assert "المقارنة" in context.state_block()
+    with active_user_profile_context(B):
+        assert "المقارنة" not in context.state_block()
+
+
+def test_the_api_is_his_own(on, monkeypatch):
+    from flask import Flask
+
+    from app.api import jobs_api
+    monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
+    job = _start()["job"]
+    app = Flask(__name__)
+    monkeypatch.setattr("app.api.jobs_api.require_tenant", lambda f: f)
+    jobs_api.register_jobs_api(app)
+    with app.test_request_context():
+        view = app.view_functions["api_job"]
+        with active_user_profile_context(A):
+            assert view(claims={"user_id": "userA"}, job_id=job)[1] == 200
+        with active_user_profile_context(B):
+            assert view(claims={"user_id": "userB"}, job_id=job)[1] == 404
+
+
+def test_off_without_the_switch(on, monkeypatch):
+    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    assert "work_later" not in [t["function"]["name"] for t in tools.openai_tools("userA")]
+    assert not _start()["ok"]
+
+
+def test_the_turn_names_its_job_for_the_line_under_the_reply(on, monkeypatch):
+    """The chat's reply carries the job it started (`state["job"]`, the stream's `done`), so the app
+    can show the job's line under it and follow it (`GET /api/jobs/<id>`)."""
+    from app.brain import loop
+    monkeypatch.setattr(background, "call", Model())
+    model = ScriptedModel(tools_reply(call("work_later", request="قارنيلي أسعار آيفون", title="المقارنة")),
+                          text_reply("بشتغل عليها وبخبّرك"))
+    with active_user_profile_context(A):
+        state = loop.run_turn("قارنيلي أسعار آيفون بتلات مواقع", user_id="userA", chat_id="userA",
+                              source="web", complete=model)
+    assert state["job"] and _wait(state["job"])["status"] == jobs.DONE

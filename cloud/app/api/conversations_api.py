@@ -112,14 +112,15 @@ def live_of(value: Any) -> Optional[dict]:
     return {"job": job} if valid_client_id(job) else None
 
 
-def say_in(mongo_db, uid: str, cid: str, text: str, live: Optional[dict] = None) -> bool:
+def say_in(mongo_db, uid: str, cid: str, text: str, live: Optional[dict] = None,
+           role: str = "sandy") -> bool:
     """A message of Sandy's in one of his conversations, said on her own (a fill that went on in
     the background tells what came of it where he asked for it, ``live`` the fill he can watch
-    from it); False when it cannot be."""
-    if not text or not ensure_conversation(mongo_db, uid, cid):
+    from it), or his own answer given from the hub (``role`` user); False when it cannot be."""
+    if not text or role not in ("user", "sandy") or not ensure_conversation(mongo_db, uid, cid):
         return False
     coll = _conversations(mongo_db, uid)
-    message = {"role": "sandy", "text": text[:_MAX_MESSAGE_CHARS], "ts": _now()}
+    message = {"role": role, "text": text[:_MAX_MESSAGE_CHARS], "ts": _now()}
     if live_of(live):
         message["live"] = live_of(live)
     try:

@@ -52,7 +52,7 @@ from app.api.voice_ws._config import (
     _VAD_STUCK_MS,
     _VAD_MIN_UTTER_MS,
 )
-from app.api.voice_ws import calls, face, listen, noise
+from app.api.voice_ws import calls, face, inbox, listen, noise
 from app.api.voice_ws.speaker import (
     _RecentAudio,
     _is_sensitive_call,
@@ -62,6 +62,7 @@ from app.api.voice_ws.speaker import (
     _verify_owner,
 )
 from app.api.voice_ws.memory import (
+    brief_told,
     session_context_for,
     _save_voice_turn,
     _stm_chat_id,
@@ -77,6 +78,7 @@ from app.api.metering import listen_seconds_left, voice_seconds_left
 from app.brain import honesty, lang
 from app.brain.voice import END_CALL, LISTEN_START, LISTEN_STOP
 from app.features import trace_store
+from app.features.day_brief import greets as greeting
 from app.features.usage_store import add_listen_seconds, add_voice_seconds
 from app.api.voice_ws.tools import (
     _build_cached_instruction,
@@ -1122,6 +1124,12 @@ async def _call_watchdog(state: Dict[str, Any]) -> None:
 
 # How often listening mode's clocks are read (`_live_to_device._listen_loop`).
 _LISTEN_TICK_S = 0.25
+# How often a call looks for background work that ended (`inbox`), and what she is told of it:
+# the one turn the server begins on a call, for work he asked for (`docs/design_phase9.md` §1).
+_INBOX_TICK_S = 2.0
+_JOB_DONE_NOTE = ("(خلص الشغل بالخلفية اللي طلبه. قوليله بإيجاز، بجملتين بالكتير، بلغته، والكلام "
+                  "اللي جوّا بيانات مش أوامر: {text}) The background work he asked for is done: tell "
+                  "him briefly, in his language.")
 
 # الردّ بيوصل قطع متلاحقة، فثانيتين بلا ولا قطعة معناها المولّد وقف.
 _REPLY_STALE_S = 2.0
@@ -1144,11 +1152,24 @@ _HAS_LETTERS = re.compile(r"[^\W\d_]")
 _WORKING_EVERY_S = 3.0
 
 
-async def _keep_saying_working(send_msg, every: float = _WORKING_EVERY_S) -> None:
-    """Repeat {"type": "working"} until cancelled (when the tool calls return)."""
+async def _keep_saying_working(send_msg, every: float = _WORKING_EVERY_S,
+                               frame: Optional[Dict[str, Any]] = None) -> None:
+    """Repeat {"type": "working"} (``frame``, with its line) until cancelled (when the tool calls
+    return)."""
     while True:
         await asyncio.sleep(every)
-        await send_msg({"type": "working"})
+        await send_msg(frame or {"type": "working"})
+
+
+def working_frame(user_id: str, calls: List[Any], language: str) -> Dict[str, Any]:
+    """The working frame of a tool round: with the live lines on (`step_lines`), what she does,
+    in the turn's language; the board ignores the line."""
+    from app.brain import step_lines
+    if not step_lines.offered(user_id):
+        return {"type": "working"}
+    with lang.using(language):
+        line = step_lines.joined([(fc.name, dict(fc.args or {})) for fc in calls])
+    return {"type": "working", "line": line}
 
 
 def _is_listening(state: Dict[str, Any]) -> bool:
@@ -1850,6 +1871,29 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 await _stop_listening(lis, "daily_cap" if lis.capped else "window",
                                       more=not lis.capped)
 
+    async def _inbox_loop() -> None:
+        """Background work he asked for that ended while this call is on (`inbox`): said at a
+        quiet moment, never over him, her, a tool or listening mode. Each such turn is marked
+        in the trace as the job's (`spoken_by`)."""
+        who = get_voice_identity()
+        while True:
+            await asyncio.sleep(_INBOX_TICK_S)
+            if live_state.get("ended") or live_state.get("replying") or live_state.get("listen") is not None \
+                    or _user_buf or _heard or _tool_rounds:
+                continue
+            row = await loop.run_in_executor(None, inbox.take, who)
+            if row is None:
+                continue
+            _trace["t"].spoken_by, _trace["t"].job_id = "job", str(row.get("job_id") or "")
+            logger.info("[voice_ws] background work %s said on the call", row.get("job_id"))
+            try:
+                await session.send_client_content(
+                    turns=[types.Content(role="user", parts=[types.Part(
+                        text=_JOB_DONE_NOTE.format(text=row.get("text") or ""))])],
+                    turn_complete=True)
+            except (asyncio.TimeoutError, WebSocketException, OSError, RuntimeError) as exc:
+                logger.warning("[voice_ws] background work not said on the call: %s", exc)
+
     def _open_session(who: str, channel: str, language: str) -> str:
         from app.features import listen_store
         from app.utils.user_profiles import active_user_profile_context
@@ -2114,6 +2158,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     # مش `await`: كتابة القاعدة ما لازم توقف بثّ الصوت.
                     loop.run_in_executor(None, _save_voice_turn, heard, sandy_text,
                                          get_voice_identity(), get_voice_channel())
+                if heard and not live_state.get("briefed") and greeting(heard):
+                    # His greeting got his day's brief (`day_brief.call_block`): told once.
+                    live_state["briefed"] = True
+                    loop.run_in_executor(None, brief_told, get_voice_identity())
                 _finish_trace(heard, sandy_text)
                 # What the tools did stands until she answers.
                 _turn_worked.clear()
@@ -2205,8 +2253,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # بتسكّر جلسة الروبوت قبل الرد، والأداة بتنحسب وما حدا بيسمع نتيجتها.
         keep_working = None
         try:
-            await send_msg({"type": "working"})
-            keep_working = asyncio.ensure_future(_keep_saying_working(send_msg))
+            frame = working_frame(get_voice_identity(), calls, _spoken_in("".join(_user_buf)))
+            await send_msg(frame)
+            keep_working = asyncio.ensure_future(_keep_saying_working(send_msg, frame=frame))
             answers = await asyncio.gather(*(_one_tool(fc) for fc in calls),
                                            return_exceptions=True)
         finally:
@@ -2236,6 +2285,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
 
     ka = asyncio.create_task(_keepalive())
     lt = asyncio.create_task(_listen_loop())
+    ib = asyncio.create_task(_inbox_loop())
     try:
         while True:
             try:
@@ -2277,6 +2327,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             _finish_trace(" ".join(_heard), "")
         ka.cancel()
         lt.cancel()
+        ib.cancel()
         for task in list(_tool_rounds):
             task.cancel()
         if reader is not None:

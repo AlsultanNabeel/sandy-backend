@@ -4,6 +4,8 @@ from __future__ import annotations
 import contextvars
 from typing import Any, Dict, List, Optional
 
+from pymongo.errors import PyMongoError
+
 from app.api.voice_ws._config import logger
 from app.brain import stm
 from app.brain.context import RECENT_TURNS
@@ -107,11 +109,14 @@ def _load_stm_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
 
 def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     """Fresh per-session context: the clock, time since the last message, his devices, the
-    tasks', the browser's, the skills', the tables' and the pages' rules with their switches on (and his skills), and recent turns (never cached). The devices are here, not in the cached instruction: a
+    tasks', the browser's, the skills', the tables', the pages' and background work's rules with
+    their switches on (and his skills, and his day's brief), and recent turns (never cached). The devices are here, not in the cached instruction: a
     device added or renamed moves no tenant version, and «شغّلي الضو» must land on its name."""
-    from app.brain import tools_boards, tools_browser, tools_learning, tools_skills, tools_tables, tools_tasks
-    from app.brain.context import (BOARDS_RULE, BROWSER_RULE, LEARNING_RULE, SKILLS_RULE, TABLES_RULE,
-                                   TASKS_RULE, devices_line, skills_block)
+    from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_people,
+                           tools_skills, tools_tables, tools_tasks)
+    from app.brain.context import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
+                                   SKILLS_RULE, TABLES_RULE, TASKS_RULE, devices_line, skills_block)
+    from app.features import day_brief
     from app.features.rules_store import rules_block
     from app.utils.time_awareness import time_awareness_block
 
@@ -122,14 +127,27 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
     who = get_voice_identity()
     switched = ((TASKS_RULE, tools_tasks.offered), (BROWSER_RULE, tools_browser.offered),
                 (SKILLS_RULE, tools_skills.offered), (LEARNING_RULE, tools_learning.offered),
-                (TABLES_RULE, tools_tables.offered), (BOARDS_RULE, tools_boards.offered))
+                (TABLES_RULE, tools_tables.offered), (BOARDS_RULE, tools_boards.offered),
+                (JOBS_RULE, tools_jobs.offered), (PEOPLE_RULE, tools_people.offered))
     mine = rules_block(who) if who else ""
     # His skills too: a skill changed moves no tenant version either.
+    # His day's brief, said only when he greets her or asks about his day (`day_brief.call_block`).
     rule = "\n".join([*(r.strip() for r, on in switched if who and on(who)),
-                       *(t for t in (skills_block(who) if who else "", mine) if t)])
+                       *(t for t in (skills_block(who) if who else "", mine,
+                                     day_brief.call_block(who) if who else "",
+                                     _people_names(who)) if t)])
     return ("\n" + _channel_line() + "\n" + time_awareness_block(history)
             + "\n(هاد وقت بداية المكالمة.)" + (f"\n{devices}" if devices else "")
             + (f"\n{rule}" if rule else "") + _load_stm_context(history))
+
+
+def _people_names(who: str) -> str:
+    """The names of the people he talks about, for a call: their details are `person_recall`'s."""
+    from app.features import people_store
+    if not who or not people_store.offered(who):
+        return ""
+    found = people_store.names()
+    return ("ناس بيعرفهم (تفاصيلهم بـ person_recall): " + "، ".join(found)) if found else ""
 
 
 def session_context_for(user_id: str, channel: str, label: str,
@@ -147,6 +165,23 @@ def session_context_for(user_id: str, channel: str, label: str,
     set_voice_speaker_label(label)
     with active_user_profile_context(_voice_profile(user_id) if user_id else None):
         return session_context(history)
+
+
+def brief_told(user_id: str) -> None:
+    """He greeted her on the call, which carries his day's brief: it is told, and what it held
+    seen (`day_brief`), in his own profile (a pool thread)."""
+    from app.api.voice_ws.tools import _voice_profile
+    from app.features import day_brief
+    from app.utils.user_profiles import active_user_profile_context
+
+    if not user_id or not day_brief.offered(user_id):
+        return
+    with active_user_profile_context(_voice_profile(user_id)):
+        try:
+            day_brief.seen(day_brief.compose(user_id))
+            day_brief.told(user_id)
+        except PyMongoError:  # a pool thread: logged, never raised
+            logger.exception("[brief] the call's brief was not marked told")
 
 
 # Ending the call: only a tool hangs up, so she never says it is done unless it ran.

@@ -20,7 +20,9 @@ APP_DIR = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
 # 417 -> 169 on 30 Sep 2026: phase 5 deleted the old agent and stores.
 # 169 -> 170 on 28 Oct 2026: the turn trace's one write (`trace_store.Trace.finish`) — a
 # trace must never break the turn it records, whatever the database or the encoder raise.
-BROAD_EXCEPT_BASELINE = 170
+# 170 -> 171 on 9 Dec 2026: a background job's run (`brain/job_runner.run`) — its thread must
+# end the job and tell him whatever its model, tools or database raise, never die silently.
+BROAD_EXCEPT_BASELINE = 171
 
 
 def test_subtypes_have_expected_status_and_code():

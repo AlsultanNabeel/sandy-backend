@@ -13,6 +13,7 @@ struct TodayView: View {
     @StateObject private var nudge = DailyNudgeStore()
     @StateObject private var weather = WeatherStore()
     @StateObject private var expenses = LogStore(kind: "expense")
+    @StateObject private var hub = HubStore()
     @State private var showProfile = false
     /// A robot is linked (a board that speaks): its button shows next to the home one.
     @AppStorage("today.hasRobot") private var hasRobot = false
@@ -274,6 +275,7 @@ struct TodayView: View {
     @ViewBuilder
     private var buttons: some View {
         HStack(spacing: Theme.Spacing.md) {
+            if state.showsHub { HubBell(store: hub) }
             // Focus drives the lock-screen Live Activity; home is the devices.
             NavigationLink { FocusView() } label: { Image(systemName: "target") }
                 .accessibilityLabel(lang.s("today.focus"))

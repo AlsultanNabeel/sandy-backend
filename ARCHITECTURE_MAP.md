@@ -770,6 +770,95 @@ silent in quiet hours). Only once one of them took it are its suggestions marked
 `failed` on the row's `last_error`, the row on to next week. A week with nothing in it, or the
 switch off, is settled with no model call and nothing sent. Never voice.
 
+### 2.4e Phase nine — her day's brief, background work, her face, his people, live lines, the hub
+
+Seven switches, each its own (`flags.on`): `brief`, `jobs`, `face_show`, `face_events`, `people`,
+`live_status`, `hub`. **She never speaks aloud on her own**: `tests/test_never_speaks_alone.py`
+walks the code for every send to a robot's `speaker`/`buzzer`/`speaker_test` and every audio
+frame of the call, and allows only the named places (the call's `_handle`, `_inbox_loop` and
+`_stop_listening`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
+buzzer, and the names the part catalogue and scenes keep for the buzzer and the speaker test);
+anything new that makes a sound fails it.
+
+**His day's brief** (`features/day_brief.py`, `brief`). A greeting (`day_brief.GREETING`, both
+languages) in the chat reads, with no model call, today on his clock (open items due today,
+pending reminders), what is late (an open item past its `due`, a reminder `failed`), what his
+tasks found and his background work ended with (`notify.unseen`, `jobs.unseen`), and one routine
+from `suggestions_store` when `may_offer` lets it (`compose`, `ROWS` 5 a part); the turn's system
+prompt gets it as data (`brief_block`, three sentences at most) in place of the results block, and
+afterwards what was told is marked seen and `sandy_users.brief_told {day, at}` is set
+(`users_store.set_brief_told`): a later greeting that day gets only rows made since. The
+suggestion rides only on a greeting's brief then (`loop._with_suggestion`, channel `summary`). On a
+call (`voice_ws/memory.session_context`) the brief is in the per-session context with one pointer
+line to a waiting suggestion, never its question; the first greeting turn marks it told
+(`session._handle`, `live_state["briefed"]`). The tool `day_brief` reads the whole day on «شو
+عندي اليوم؟». The trace carries `brief_ms`.
+
+**Background work** (`features/jobs.py`, `brain/job_runner.py`, `brain/tools_jobs.py`, `jobs`).
+`work_later {request, title}` answers at once (`job_started`) and starts a job on a small pool
+(`config.SANDY_JOBS`, two an account open, `SANDY_JOBS_DAILY` ten a day, `Busy` with
+`job_too_many` / `job_daily_cap`; the same request within a minute is the same job, `match_key`).
+A job reads only: `tasks.ALLOWED`, with `page_read` only with the browser switch, and a page read
+drops his own data's reads (`PRIVATE_READS`) and the other way round, so a page's words never meet
+his rows. It runs `JOB_STEPS` (8) model steps (`background.call("job_step")`), `JOB_RUN_S` (240 s),
+`JOB_TOKENS` (24000), then writes the result (`job_result`, his rules and persona, the read rows as
+data), every step a beat (`beat_at`); `sandy_jobs` keeps sealed `request`/`result`. **Told once**
+(`jobs.tell`, a claim on `told_at`): into the conversation it came from (`say_in`; a voice job into
+the call's memory), then an open call's inbox (`voice_ws/inbox.py`, `sandy_call_inbox`, said by
+the call between his turns, `_inbox_loop`, else after `SAY_S` 30 s a push), else a push (`kind`
+`job`, silent in his quiet hours; not stopped by «تنبيهات ساندي», he asked for it), and
+`{"sync": "hub"}`. `job_stop`, «وقّفي كل شي» (`stop_all.stop` → `jobs.stop_for`) stop it with
+nothing told; a job whose process died is failed as `restart` by the minute runner's sweep
+(`schedule_runner._sweep_jobs`, `STALE_S`) and told. Its running line is in her state block
+(`context._jobs_lines`) so «شو صار؟» never says done early (`JOBS_RULE`). The chat's turn returns
+the job's id (`state["job"]`, the stream's `done` `job`) for the app's line under the reply; the
+trace carries `spoken_by` and `job_id`.
+
+**Her face on the robot's call** (`features/face_cards.py`, `brain/tools_face.py`, `face_show`).
+`face_show {kind: number|table|list|image, title?, value?, unit?, rows?, image_id?}`, offered only
+in the robot call's declarations (`voice.declarations` with `end_call`) and refused anywhere else
+(`events.current_source()` must be `robot`); `check` is strict (title 24, value 12, unit 8, a cell
+16, a table four rows of two, a list five lines, an unknown field refused, a picture one of his own
+attachments) and the card is `card:<json>` of at most 900 bytes on his online robots' `screen`
+(`device_store.devices_on_output`), a board without the `screen_card` capability getting one
+`text:` line instead, a picture the screen's image path. It says nothing: she answers as she would.
+
+**Her face for what happens** (`features/face_events.py`, `face_events`). One place decides,
+`face_events.on(user_id, event)`: an item done anywhere but the open robot call (a listener on
+`blocks/events.listeners`) → `proud` 4 s; an urgent task result or the month's spending past its
+budget → `worried` 8 s; a task result → `curious` 4 s; background work running → `thinking`, sent
+again each minute; done → `big_happy`; failed → `sad`. At most one face a minute a user
+(`WINDOW_S`), the strongest kept (`RANK`); never in his quiet hours, Focus, with «تنبيهات ساندي» off,
+or while a call is open. Sent as `<mood>:<ms>` on the robot's `mood` output only to a board that
+reports `mood_hold`; never a sound or a light.
+
+**His people** (`features/people_store.py`, `brain/tools_people.py`, `people`). `sandy_people`, one
+row a person: the name, who they are to him, their work, his notes and the last thing he said of
+them sealed; `key` (the name normalised, «أحمد» = «احمد») and `aka` plain for the lookup; at most
+`MAX_PEOPLE` (300). `person_note` keeps what he tells at once, like `remember` (the same name is the
+same row; two of a name → `needs_choice` with both); `person_recall` reads one; `person_forget` takes
+one out at once with undo (the owner's word, 9 Dec 2026: no question), through `blocks/_base.noted`
+(the collection is in `KEPT_ELSEWHERE`). A name in his message brings that person's line into the
+prompt (`context.people_block`, `mentioned`, three at most, `PEOPLE_RULE`); the call's context
+carries the names only. Words from a page or a task result never keep a person.
+
+**Live lines** (`brain/step_lines.py`, `live_status`). Each tool about to run has a line in his
+language («عم دوّر على أسعار آيفون…», cut at `CUT` 40, never a fill's values, an unknown tool the
+generic one), side-by-side tools joined, and `THINK` before the next model call; the chat stream
+sends `{"step": name, "line": …}` (without the switch only `step`, as before), and the call's
+`working` frame carries `line` (`session.working_frame`; the board ignores it).
+
+**The hub** (`features/hub.py`, `api/hub_api.py`, `hub`). `read` gathers, in his tenant and
+language: what came in (unseen task results with the `tasks` switch, ended background work), what
+is drafted (a skill draft, a fill held or handed over), and what waits for his answer (every live
+held question, `pending.waiting`, with its nonce, `expires_at` and `destructive` when its yes takes
+something away or sends it out; open routine suggestions), `SECTION_MAX` each, and `count`.
+`answer(thread, nonce, yes|no)` claims the question once by its nonce (`Gone` → 409
+`question_gone`) and runs it as his answer in that chat (`loop.run_turn(answer=…)`, the same
+`_resolve_pending` as a typed «اه»), saves what is held next, writes his line («اه» / «لا»,
+`hub_said_yes|no`) and her reply into that conversation, and sends `{"sync": "hub"}`. The rest is
+acted on through its own routes.
+
 ### 2.5 Memory
 
 | Layer | Module | Store |
@@ -779,7 +868,7 @@ switch off, is settled with no model call and nothing sent. Never voice.
 | What is open now | `brain/context.py::state_block` | open items per list (the soonest due and the newest, so a long list hides neither), pending reminders and today's log (not facts, moods, habit ticks or summaries), reminders that rang in the last two hours, with their ids and times in the user's zone, so a vague mention is resolved by the model and edited by id (messages to future self stay out) |
 | Related past | `brain/context.py::similar_entries` | nothing for a message under three words; else the 8 nearest entries that are not facts, chat summaries or habit ticks, from the Atlas vector index `entries_vector` (tenant in its filter); text search when there is no vector or no hit |
 | Conversation summaries | `brain/stm.py::_summarize` | one `summary` entry (`data.thread_id`) per conversation, in the background: when a message comes after a 30-minute pause, or when a thread passes 24 messages and drops to its newest 12; turns are marked `summarized` so none is summarised twice. The chat prompt carries them (`context.conversation_block`): this thread's newest two, oldest first, and the two other conversations closest to the message (same embedding as the related entries, three words or more) |
-| Held actions | `brain/pending.py` | `sandy_pending_state`, keyed `<chat_id>:<thread_id>`, TTL 1 hour |
+| Held actions | `brain/pending.py` | `sandy_pending_state`, keyed `<chat_id>:<thread_id>`, TTL 10 minutes (`pending.TTL_MINUTES`); the hub lists the live ones (`pending.waiting`) and answers one by its nonce (`pending.claim`, once) |
 | What was changed | `blocks/changes.py` | `sandy_changes`, TTL seven days on `at`: every delete, from anywhere (the app's screens too), keeps the row as it was, so a delete is soft: the row leaves its list at once and waits there, marked deleted, until the TTL takes it; while Sandy's turn runs (`changes.recording(ctx.turn_id)`, chat per reply, a call per Gemini turn) her adds and edits are kept with it. What `undo` reads; `_base.noted` writes it |
 
 **One memory across every channel.** App chat (`/api/agent`), the robot's voice
@@ -1086,6 +1175,16 @@ Who calls what:
   (`_app_piece`); a refusal is `{error, message}` (missing 404, busy 503, a title taken or a
   button changed since the version he saw 409, the 409 carrying the page now); another user's page
   or press is 404; `tests/test_boards_api.py`, `tests/test_boards_isolation.py`),
+  phase nine (§2.4e), each 404 without its switch and the caller's own: his background work
+  (`api/jobs_api.py`, `jobs`): `GET /api/jobs`, `GET /<id>` (`{id, title, status, steps, line,
+  result (done only), reason, seen, told, created_at, ended_at}`), `POST /<id>/stop` (409
+  `not_running`), `POST /<id>/seen`; his people (`api/people_api.py`, `people`): `GET /api/people`
+  (`{people, max}`), `POST` `{name, relation?, work?, note?}` 201, `GET`/`PATCH` `/<id>` (`name`,
+  `relation`, `work`, `notes` as a list), `DELETE /<id>` 204, a refusal `{error, message}`; the hub
+  (`api/hub_api.py`, `hub`): `GET /api/hub` (`{results, drafts, waiting, count}`, each item `{kind,
+  id, title, line, at, actions}` plus `thread`, `nonce`, `expires_at`, `destructive`, `task` where
+  they apply), `POST /api/hub/answer` `{thread, nonce, said: yes|no}` → `{reply, pending}`, 409
+  `question_gone`; `tests/test_jobs.py`, `tests/test_people.py`, `tests/test_hub.py`),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
@@ -1642,7 +1741,7 @@ Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the
 | `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_sensor.c` `sandy_touch.c` `sandy_ears.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
 | `sandy_audio_ctl.c` | mic gain/mute, volume; persisted in NVS (noise is the front end's job now) |
 | `sandy_echo_probe.c` | dev builds only (`ENABLE_REMOTE`, so never the sale build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
-| `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32 |
+| `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32; the server's cards (`screen_show_card`, the 64 px digits font, §4.5) |
 | `sandy_ir.c` | IR learn + replay (§4.5) |
 | `sandy_provision.c` | first-run SoftAP setup (§4.5) |
 
@@ -1842,6 +1941,19 @@ The heartbeat carries `capabilities`, `outputs`, `firmware_version`, live per-mi
 levels, and the current gain/mute/volume/noise settings. **Those three key names
 are the backend's spelling** — `mqtt_ingest` reads them exactly and silently
 ignores anything else.
+
+**Phase nine on the board** (9 Dec 2026, needs a signed flash to reach the robot). With the face
+built, `capabilities` adds `screen_card` and `mood_hold` (`node_store.KNOWN_CAPABILITIES`); the
+server sends neither command to a board without them. `screen` `card:<json>` is a card
+(`sandy_screen.c::screen_show_card`, read with cJSON, refused whole when malformed): a title in the
+24 px font, a big number in the generated 64 px digits font (`fonts/sandy_font_digits_64.c`,
+digits , . - % ₪ only; anything else in the 32 px Arabic font) with its unit, a two-column table
+or a list in the 24 px font, right to left when it holds Arabic; it comes down after
+`CARD_HOLD_MS` (15 s), when the call it came on ends, or with anything else shown, all from
+`screen_lvgl_tick`. `mood` `<name>:<ms>` (`_handle_mood_hold`, at most two minutes) holds a face
+then goes back to idle on its own timer, never over a call, and a plain `mood` from the app stops
+that timer; safe mode drops both before they get here. On the call, a `working` frame shows her
+thinking face while she is not speaking (`sandy_voice.c`).
 
 #### One board, its whole outputs
 
@@ -2131,6 +2243,24 @@ so folders are organisation only.
   (`SuggestionsStore.setWeekly`, `PUT /api/suggestions/weekly`; a refusal keeps what he had and says
   the server's words; a page without `weekly` reads as off). The summary's push (`kind`
   `weekly_summary`) opens this screen (`NotificationManager.route`).
+- **Phase nine in the app** (§2.4e). Her live lines: `sendMessageStreaming`'s `onStep` gets the
+  tool and its `line`; the chat (`ChatStore`) and the ask bar (`AskBar`) show the line, else
+  `ChatStep.label`, each kept at least 600 ms (`StepPacer`, the newest waiting one shown next, said
+  by VoiceOver, faded with Reduce Motion honoured); the app's call shows the `working` frame's
+  `line` (`GeminiLiveManager.workingLine`). A reply that started background work carries `job`
+  (`ChatReply.job`, `ChatMessage.job`): its line under the reply (`JobLine`, `GET /api/jobs/<id>`
+  every five seconds while on screen) until it ended and was told, then `sandyJobEnded` and the
+  chat fetches the conversation. `Features/People/` — «ناسي» in Profile for an account with
+  `people` (`PeopleAccess`, `state.showsPeople`): the list, a sheet to read and change one, «+», a
+  swipe to forget after the system's dialog (`PeopleStore`, `APIClient+People`). `Features/Hub/` —
+  for an account with `hub` (`HubAccess`, `state.showsHub`): a bell with the count on Today's header
+  (`HubBell`, read on each change, no timer), `sandy://hub` → `DeepLink.hub` → the `NotifRoute.hub`
+  sheet (`HubScreen`); `HubView` in three sections with each item's buttons, a held question's time
+  left, a yes that takes something away and a draft's delete asked first with the system's dialog
+  (`HubStore.asksFirst`), an answer through `/api/hub/answer` once by its nonce (gone: the server's
+  words and the item goes), the rest through their own routes; it reads again on `{"sync": "hub"}`
+  (`sandyHubChanged`), `sandyBlocksChanged`, back in the front and every 20 s while open
+  (`HubFollow`); `SandyAppTests/HubTests.swift`.
 - `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
   (`TablesCards` in `LifeHeader`); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
@@ -2405,6 +2535,12 @@ Written today, and what reads it:
   is forgotten by a reset.
 - **Pages (phase four)** — `sandy_boards`, `sandy_board_versions`, `sandy_board_presses`
   (`blocks/boards.py`, §2.12), scoped on `user_id`, erased with the account and with a reset.
+- **Phase nine** (§2.4e) — `sandy_jobs` (background work: sealed request and result, status
+  running | done | failed | stopped, steps, beat, `told_at`, `seen`; `features/jobs.py`),
+  `sandy_call_inbox` (a job's end waiting for an open call; `voice_ws/inbox.py`), `sandy_people`
+  (the people he talks about, sealed words, plain `key`/`aka`; `features/people_store.py`), all
+  scoped on `user_id` and erased with the account (`account_delete`); `sandy_users.brief_told` is
+  forgotten by a reset (`USER_ROW_FORGOTTEN`).
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 

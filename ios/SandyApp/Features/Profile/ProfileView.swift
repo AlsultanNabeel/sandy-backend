@@ -136,6 +136,9 @@ struct ProfileView: View {
                 if state.showsSuggestions {
                     archiveRow(icon: "lightbulb", titleKey: "learning.suggestionsTitle") { SuggestionsView() }
                 }
+                if state.showsPeople {
+                    archiveRow(icon: "person.2", titleKey: "people.title") { PeopleView() }
+                }
                 // ربط الروبوت، وفكّه للبيع، وحذف الحساب.
                 //
                 // بأسفل الملف الشخصي مش مخبّى بإعدادات فرعية: أبل بتشترط إنّ

@@ -69,9 +69,12 @@ LISTEN_STOP_TOOL = {
 def declarations(end_call: bool = False, user_id: str = "",
                  listen: bool = False) -> List[Dict[str, Any]]:
     """The call's tools: the brain's (the task tools with their switch on), `confirm`,
-    `end_call` on the robot, and listening mode's two where the call can hold it."""
+    `end_call` and `face_show` (with its switch) on the robot, and listening mode's two where the
+    call can hold it."""
+    from app.brain import tools_face
     return (tools.declarations(user_id) + [CONFIRM_TOOL]
             + ([END_CALL_TOOL] if end_call else [])
+            + ([*tools_face.SCHEMAS] if end_call and tools_face.offered(user_id) else [])
             + ([LISTEN_START_TOOL, LISTEN_STOP_TOOL] if listen else []))
 
 

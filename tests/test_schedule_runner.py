@@ -485,7 +485,7 @@ def robot(monkeypatch):
 def test_a_reminder_rings_on_the_robot_when_it_is_on(brain_db, robot):  # noqa: F811
     _add(text="الدوا")
     assert _tick()["fired"] == 1
-    assert robot["sent"] == [("sandy/node/n1/buzzer", "alert"), ("sandy/node/n1/screen", "⏰ الدوا")]
+    assert robot["sent"] == [("sandy/node/n1/buzzer", "alert"), ("sandy/node/n1/screen", "text:⏰ الدوا")]
 
 
 def test_a_robot_that_is_off_is_left_alone(brain_db, robot):  # noqa: F811
@@ -500,7 +500,7 @@ def test_the_robot_keeps_the_users_switches(brain_db, robot):  # noqa: F811
     notify_prefs.save("userA", {"quiet_start": "00:00", "quiet_end": "23:59"})
     _add(text="الدوا")
     _tick()
-    assert robot["sent"] == [("sandy/node/n1/screen", "⏰ الدوا")]   # quiet hours: no sound
+    assert robot["sent"] == [("sandy/node/n1/screen", "text:⏰ الدوا")]   # quiet hours: no sound
     robot["sent"].clear()
     notify_prefs.save("userA", {"reminders": False})
     _add(text="المي")

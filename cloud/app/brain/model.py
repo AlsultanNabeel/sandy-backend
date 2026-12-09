@@ -33,7 +33,7 @@ _stream_tls = threading.local()
 
 
 def set_stream_hooks(on_start: Callable[[], None], on_chunk: Callable[[str], None],
-                     on_step: Optional[Callable[[str], None]] = None) -> None:
+                     on_step: Optional[Callable[..., None]] = None) -> None:
     _stream_tls.on_start = on_start
     _stream_tls.on_chunk = on_chunk
     _stream_tls.on_step = on_step
@@ -45,8 +45,9 @@ def clear_stream_hooks() -> None:
     _stream_tls.on_step = None
 
 
-def step_hook() -> Optional[Callable[[str], None]]:
-    """Told each tool's name before it runs, so the screen can say what is happening."""
+def step_hook() -> Optional[Callable[..., None]]:
+    """Told each tool's name before it runs, so the screen can say what is happening; with the
+    live lines on (`step_lines`), its line too (``on_step(name, line)``)."""
     return getattr(_stream_tls, "on_step", None)
 
 
