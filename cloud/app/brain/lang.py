@@ -1330,6 +1330,8 @@ PHRASES.update({
                              "en": "The station directory isn't there right now. I can play one of mine: "
                                    "something calm, news, Quran or tarab."},
     "radio_robot_none": {"ar": "ما عندك روبوت مربوط. بشغّلها عالجوال؟", "en": "You have no robot paired. Play it on the phone?"},
+    "radio_robot_phone_only": {"ar": "«{name}» بتشتغل عالجوال بس. بشغّلها عالجوال؟",
+                               "en": "«{name}» plays on the phone only. Play it on the phone?"},
     "radio_robot_offline": {"ar": "الروبوت مش متّصل. بشغّلها عالجوال؟", "en": "The robot isn't connected. Play it on the phone?"},
     "radio_robot_old": {"ar": "الروبوت لسا ما فيه راديو، بدّه تحديث. بشغّلها عالجوال؟",
                         "en": "The robot can't play the radio until it updates. Play it on the phone?"},
