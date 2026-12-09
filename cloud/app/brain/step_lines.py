@@ -1,5 +1,5 @@
 """What she is doing now, in one line from the tool and its words (phase nine,
-`docs/design_phase9.md` §8): «بدوّر على «أسعار الذهب»»، «بقرا mostaql.com».
+`ARCHITECTURE_MAP.md` §2.4e): «بدوّر على «أسعار الذهب»»، «بقرا mostaql.com».
 
 Each tool has its own sentence (`lang` phrase ``step_<tool>``), in the turn's language, filled only
 from the fields allowed here, each cut to `CUT` characters: never a form's values, a sealed field,

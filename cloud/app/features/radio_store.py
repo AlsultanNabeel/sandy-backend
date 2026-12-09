@@ -1,4 +1,4 @@
-"""The radio (phase six, `docs/design_phase6.md`): his one station, the curated list, the open
+"""The radio (phase six, `ARCHITECTURE_MAP.md` §2.4f): his one station, the curated list, the open
 directory, and the links that are never played.
 
 ``sandy_radio``, one row per account (`ScopedCollection`), the truth between workers::

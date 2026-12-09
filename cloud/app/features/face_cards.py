@@ -1,4 +1,4 @@
-"""A card on her face (phase nine, `docs/design_phase9.md` §5): a big number, a small table, a
+"""A card on her face (phase nine, `ARCHITECTURE_MAP.md` §2.4e): a big number, a small table, a
 list, or one of his pictures, shown beside what she says on the robot's call.
 
 `check` is strict: a field it does not know is refused, and every part has its size (`TITLE`,

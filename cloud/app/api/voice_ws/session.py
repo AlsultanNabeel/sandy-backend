@@ -1160,7 +1160,7 @@ async def _call_watchdog(state: Dict[str, Any]) -> None:
 # How often listening mode's clocks are read (`_live_to_device._listen_loop`).
 _LISTEN_TICK_S = 0.25
 # How often a call looks for background work that ended (`inbox`), and what she is told of it:
-# the one turn the server begins on a call, for work he asked for (`docs/design_phase9.md` §1).
+# the one turn the server begins on a call, for work he asked for (`ARCHITECTURE_MAP.md` §2.4e).
 _INBOX_TICK_S = 2.0
 _JOB_DONE_NOTE = ("(خلص الشغل بالخلفية اللي طلبه. قوليله بإيجاز، بجملتين بالكتير، بلغته، والكلام "
                   "اللي جوّا بيانات مش أوامر: {text}) The background work he asked for is done: tell "

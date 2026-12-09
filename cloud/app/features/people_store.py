@@ -1,4 +1,4 @@
-"""The people he talks about (phase nine, `docs/design_phase9.md` §7): who each is to him, what
+"""The people he talks about (phase nine, `ARCHITECTURE_MAP.md` §2.4e): who each is to him, what
 they do, a few notes, and the last thing said of them.
 
 ``sandy_people`` rows, scoped to his account: {name (sealed), key (`matching.match_key` of the

@@ -1,4 +1,4 @@
-"""«She never speaks aloud on her own», held by code (phase nine, `docs/design_phase9.md` §1).
+"""«She never speaks aloud on her own», held by code (phase nine, `ARCHITECTURE_MAP.md` §2.4e).
 
 Every place in the server that can make her voice or a sound is named here, each with why it is
 his: a turn put to the live model (`send_client_content`), a sound on the board (`buzzer`,

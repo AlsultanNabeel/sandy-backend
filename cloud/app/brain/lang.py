@@ -1221,7 +1221,7 @@ PHRASES.update({
     "table_held_drop_boards": {"ar": "وصفحة {boards} بتفضى منه", "en": "and the {boards} page will lose it"},
 })
 
-# Phase nine (`docs/design_phase9.md`): the day's brief, background work, her face, the people he
+# Phase nine (`ARCHITECTURE_MAP.md` §2.4e): the day's brief, background work, her face, the people he
 # talks about, the chat's live lines and the hub. Every sentence the code says of them is here.
 PHRASES.update({
     "tool_said_day_brief": {"ar": "ملخص يومك", "en": "your day's summary"},
@@ -1314,7 +1314,7 @@ PHRASES.update({
 })
 
 
-# Phase six (`docs/design_phase6.md`): the radio. Every sentence the code says of it is here.
+# Phase six (`ARCHITECTURE_MAP.md` §2.4f): the radio. Every sentence the code says of it is here.
 PHRASES.update({
     "tool_said_radio_play": {"ar": "تشغيل الراديو", "en": "playing the radio"},
     "tool_said_radio_control": {"ar": "التحكّم بالراديو", "en": "controlling the radio"},

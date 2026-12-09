@@ -1,4 +1,4 @@
-"""His day in a few lines, read when he greets her (phase nine, `docs/design_phase9.md` §2).
+"""His day in a few lines, read when he greets her (phase nine, `ARCHITECTURE_MAP.md` §2.4e).
 
 `compose` reads the blocks on his clock (`USER_TZ`) and calls no model:
 
