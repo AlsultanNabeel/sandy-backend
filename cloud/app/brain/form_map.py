@@ -189,12 +189,12 @@ def fingerprint(structure: str) -> str:
 
 def every_form(markup: str) -> List[Dict[str, Any]]:
     """Every form of the page as it is shown, ``{form, fields}``, whatever the fast path makes of
-    it: where a field he names is looked for (`find`)."""
+    it: where a field he names is looked for (`field_named`)."""
     soup = BeautifulSoup(markup or "", "html.parser")
     return [{"form": i, "fields": _fields(soup, f)} for i, f in enumerate(soup.find_all("form"))]
 
 
-def find(forms: List[Dict[str, Any]], name: str) -> Dict[str, Any]:
+def field_named(forms: List[Dict[str, Any]], name: str) -> Dict[str, Any]:
     """The one shown field ``name`` names (``{form, field}``): by its label or key as the page
     says it, else the one whose label holds it or is held in it, else the one field of the kind it
     names («الإيميل» for «Email»). Empty when none is surely it."""

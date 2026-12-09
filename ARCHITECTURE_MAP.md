@@ -546,7 +546,7 @@ question stays (`asked_once`) and the model calls `fill_change` {field, value} (
 his words (`browser_job.change`, `changes`), and the fill makes it on its own page: waiting for his yes at once
 (`_answered` answers `CHANGE`, `_answer` makes it and waits again, its `HOLD_S` from then), still filling just before
 its question (`_hold`). `_changed` takes the queue in one write, finds the field he named among the page's shown fields
-(`form_map.every_form`, `find`: its label or key, a label that holds it, else the one field of the kind it names,
+(`form_map.every_form`, `field_named`: its label or key, a label that holds it, else the one field of the kind it names,
 «الإيميل» for «Email»; two that fit are none), lets the value through `form_map.checked` with his new words added to
 his values (a value he never said is `not_his`, a choice one of its own options), fills it as the fast path does
 (`_put`, the gate told first; what that makes is blocked while his yes is awaited, `Gate.waiting`, never held as a
