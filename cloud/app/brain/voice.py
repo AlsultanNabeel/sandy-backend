@@ -18,6 +18,7 @@ from app.blocks._base import new_id
 from app.brain import confirm, lang, tools
 from app.brain import pending as P
 from app.brain.ctx import TurnCtx
+from app.brain.tools_skills import MAX_OPENED
 from app.db import get_db
 
 logger = logging.getLogger(__name__)
@@ -95,9 +96,28 @@ def _tagged(result: Dict[str, Any]) -> Dict[str, Any]:
             "reply": lang.say("voice_not_done", text=text or _brief(result))}
 
 
+# What the live model is handed of a result with no sentence of its own: an opened skill whole
+# (`tools_skills.MAX_OPENED` already bounds it by whole steps), anything longer cut by whole
+# items and marked `cut`, never in the middle of one.
+BRIEF_MAX = MAX_OPENED
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
 def _brief(result: Dict[str, Any]) -> str:
     keep = {k: v for k, v in result.items() if k not in ("ok", "reply", "broke")}
-    return json.dumps(keep, ensure_ascii=False, default=str)[:1500]
+    text = _dumps(keep)
+    while len(text) > BRIEF_MAX:
+        lists = [k for k, v in keep.items() if isinstance(v, list) and v]
+        if not lists:
+            # One value too long on its own: what fits is handed, and said to be part of it.
+            return _dumps({"cut": True, "part": text[:BRIEF_MAX]})
+        longest = max(lists, key=lambda k: len(_dumps(keep[k])))
+        keep = {**keep, longest: keep[longest][:-1], "cut": True}
+        text = _dumps(keep)
+    return text
 
 
 def _words(text: str) -> str:

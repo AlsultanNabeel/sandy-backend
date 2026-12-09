@@ -325,7 +325,7 @@ is blocked, and the open answers `needs_confirmation` (`skill_blocked`) without 
 time it is opened; his yes opens it with those steps marked `skipped` (`confirm.OPENS`: `run_held`
 gives what it opened as `opened`), and the opened skill goes back to the model, so the turn goes on
 with it (`loop._opened_note`, never a bare «تم»; on the call `confirm` answers the live model
-with the opened skill whole, `voice._answer_held`); opened again in that turn it does not ask twice;
+with the opened skill whole, `voice._answer_held`, and an open with no question answers it whole too: `voice._brief`, which hands the live model a result with no sentence of its own, is capped at the same six thousand and cuts a longer one by whole list items marked `cut`, never mid-word); opened again in that turn it does not ask twice;
 the tools themselves still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
 `ctx.skills`. Every skill change is undone by «تراجعي» or the app's undo (the skill and its
 versions kept in `blocks.changes`, §2.5 undo). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
