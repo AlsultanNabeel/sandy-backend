@@ -313,11 +313,13 @@ class Relay:
         self.gain = int(now.get("gain") or R.GAIN_DEFAULT)
         self._json({"type": "radio", "gain": self.gain})
         self.tried = list(now.get("tried") or [])
-        self._tune(now["station"])
-        why = self._loop()
-        if self.feeder is not None:
-            self.feeder.close()
-            self.cpu_s += self.feeder.cpu_s
+        try:
+            self._tune(now["station"])
+            why = self._loop()
+        finally:  # whatever ends the loop, an error too, the station's thread and stream close
+            if self.feeder is not None:
+                self.feeder.close()
+                self.cpu_s += self.feeder.cpu_s
         if why != "gone":
             try:
                 self._json({"type": "radio_end", "why": why})
