@@ -14,7 +14,7 @@ def test_the_threads_own_summary_is_in_the_prompt(brain_db, monkeypatch):  # noq
     with active_user_profile_context(A):
         entries.add("summary", "اتفقنا إنه السفر بأول الشهر", {"thread_id": "t1"})
         entries.add("summary", "محادثة تانية عن الشغل", {"thread_id": "t2"})
-        system = context.build_system("userA", "مرحبا", [], thread_id="t1")
+        system = "\n\n".join(context.build_system("userA", "مرحبا", [], thread_id="t1"))
     assert "قبل هيك بهالمحادثة" in system and "السفر بأول الشهر" in system
     assert "عن الشغل" not in system
 

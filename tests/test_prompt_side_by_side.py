@@ -17,7 +17,7 @@ def test_the_blocks_keep_their_order(brain_db, monkeypatch):  # noqa: F811
     monkeypatch.setattr(context, "facts_block", lambda: "<facts>")
     with active_user_profile_context(A):
         items.add("tasks", "اشتري خبز")
-        system = context.build_system("userA", "شو عندي اليوم يا ساندي", [])
+        system = "\n\n".join(context.build_system("userA", "شو عندي اليوم يا ساندي", []))
     order = [system.index(m) for m in ("<skills_block>", "<rules>", "<profile_block>", "<facts>",
                                        "اشتري خبز", "الآن")]
     assert order == sorted(order)
@@ -31,7 +31,7 @@ def test_a_failing_block_leaves_it_and_the_rest_out(brain_db, monkeypatch):  # n
     monkeypatch.setattr(context, "facts_block", broken)
     with active_user_profile_context(A):
         items.add("tasks", "اشتري خبز")
-        system = context.build_system("userA", "شو عندي اليوم يا ساندي", [])
+        system = "\n\n".join(context.build_system("userA", "شو عندي اليوم يا ساندي", []))
     assert "<profile>" in system and "اشتري خبز" not in system
     assert "الآن" in system  # the clock and the language are not memory: they always come
 
@@ -41,7 +41,7 @@ def test_what_his_tasks_found_failing_still_fails_the_turn(brain_db, monkeypatch
         raise RuntimeError("results unreadable")
     monkeypatch.setattr(context, "untold_results", broken)
     with active_user_profile_context(A), pytest.raises(RuntimeError):
-        context.build_system("userA", "مرحبا", [])
+        "\n\n".join(context.build_system("userA", "مرحبا", []))
 
 
 def test_each_block_reads_in_the_turns_tenant(brain_db, monkeypatch):  # noqa: F811
@@ -49,6 +49,6 @@ def test_each_block_reads_in_the_turns_tenant(brain_db, monkeypatch):  # noqa: F
     with active_user_profile_context(A):
         entries.add("fact", "بحب القهوة السادة", {})
         items.add("tasks", "اتصل بالبنك")
-        system = context.build_system("userA", "مرحبا", [])
+        system = "\n\n".join(context.build_system("userA", "مرحبا", []))
     assert "القهوة السادة" in system and "اتصل بالبنك" in system
 

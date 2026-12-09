@@ -63,9 +63,9 @@ def test_without_the_switch_no_tool_no_rule_and_404(brain_db, monkeypatch):  # n
     for uid in ("userB", ""):
         assert not {"table_create"} & {s["function"]["name"] for s in tools.openai_tools(uid)}
     with active_user_profile_context(A):
-        assert "table_create" in context.build_system("userA", "hi")
+        assert "table_create" in "\n\n".join(context.build_system("userA", "hi"))
         monkeypatch.setenv("SANDY_FLAGS", "{}")
-        assert "table_create" not in context.build_system("userA", "hi")
+        assert "table_create" not in "\n\n".join(context.build_system("userA", "hi"))
     off = _run("table_create", **STOCK)
     assert not off["ok"] and off["reply"] == lang.PHRASES["table_not_on"]["ar"]
     from app.api.voice_ws import memory
@@ -299,10 +299,10 @@ def test_an_export_in_the_chat_comes_back_as_its_file(brain_db, on, monkeypatch)
 def test_she_knows_his_tables_and_their_fields_every_turn(brain_db, on, monkeypatch, language):  # noqa: F811
     _stock(("رز", 3, 5))
     with active_user_profile_context(A), lang.using(language):
-        said = context.build_system("userA", "شو قرب يخلص؟")
+        said = "\n\n".join(context.build_system("userA", "شو قرب يخلص؟"))
         assert "«المخزون»" in said and "الحد الأدنى" in said and context.tables_block() in said
         monkeypatch.setenv("SANDY_FLAGS", "{}")
-        assert "«المخزون»" not in context.build_system("userA", "شو قرب يخلص؟")
+        assert "«المخزون»" not in "\n\n".join(context.build_system("userA", "شو قرب يخلص؟"))
 
 
 @pytest.mark.parametrize("language, said", [("ar", "وصلت لـ1 جدول"), ("en", "reached 1 tables")])

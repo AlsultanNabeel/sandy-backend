@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -541,9 +541,14 @@ def reply_language(message: str) -> str:
 def build_system(user_id: str, message: str,
                  history: Optional[List[Dict[str, Any]]] = None, *, spoken: bool = False,
                  thread_id: str = "", told: Optional[List[Dict[str, Any]]] = None,
-                 memory: Optional[List[str]] = None) -> str:
-    """Steady parts first, changing parts last: the provider caches an unchanged
-    prefix, so the persona and rules are read once, and the clock never breaks it.
+                 memory: Optional[List[str]] = None) -> Tuple[str, str]:
+    """(the steady part, the changing part) of the prompt. The steady part (the persona, the
+    rules, the channel line, his skills, his rules, the profile and the facts) changes only
+    when he changes one of them; the changing part (what is open now, his tables and pages,
+    what is related, the clock, the results, the language) changes every turn. The turn sends
+    the steady part first and the changing part right before his message, after the
+    conversation (`loop._answer`): the provider caches a prompt only up to the first message
+    that changed, and with the clock in the first one nothing was ever cached across turns.
     The channel line comes after the persona, so it wins over a persona written for voice.
     ``told`` is given what his tasks found that he had not seen and this prompt tells him
     (`untold_results`); ``memory`` what of his memory went in (`tools_browser.remembered`).
@@ -580,29 +585,35 @@ def build_system(user_id: str, message: str,
              LISTEN_RULE if user_id and not spoken and tools_listen.offered(user_id) else "",
              SPOKEN_CHANNEL if spoken else CHAT_CHANNEL]
     remembered = len(parts)
+    # From what is open now on, every block is the changing part.
+    changing: List[str] = []
     try:
         for block in blocks[:4]:
             parts.append(block.result())
         # Here, not on the pool: its own reads go at once, and a job of the pool waiting on
         # the pool could wait forever.
-        parts.append(state_block())
+        changing.append(state_block())
         for block in blocks[4:]:
-            parts.append(block.result())
+            changing.append(block.result())
         found = vector.result() or None
         related, conversation = at_once(
             lambda: [e for e in similar_entries(message, vector=found) if _plain(e)],
             lambda: conversation_block(thread_id, message, found))
         if related.result():
-            parts.append("من سجلّه (ممكن يفيد):\n" + "\n".join(_entry_line(e) for e in related.result()))
-        parts.append(conversation.result())
+            changing.append("من سجلّه (ممكن يفيد):\n" + "\n".join(_entry_line(e) for e in related.result()))
+        changing.append(conversation.result())
     except Exception as exc:  # noqa: BLE001 — memory is never worth a failed reply
         logger.warning("[brain] memory context skipped: %s", exc)
     if memory is not None:
-        memory.extend(parts[remembered:])
-    parts.append(time_awareness_block(history))
+        memory.extend(parts[remembered:] + changing)
+    changing.append(time_awareness_block(history))
     # Last but the language: the clock's greeting rule before it would win otherwise.
-    parts.append(results_block(list(results)))
-    parts.append(reply_language(message))
+    changing.append(results_block(list(results)))
+    changing.append(reply_language(message))
+    return _joined(parts), _joined(changing)
+
+
+def _joined(parts: List[str]) -> str:
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 

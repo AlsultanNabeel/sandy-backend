@@ -3,7 +3,7 @@ told once and then seen; never in a call, never without the switch, never anothe
 from __future__ import annotations
 
 import pytest
-from brain_fakes import A, B, ScriptedModel, brain_db, text_reply  # noqa: F401
+from brain_fakes import A, B, ScriptedModel, brain_db, system_of, text_reply  # noqa: F401
 
 from app import notify
 from app.brain import loop
@@ -27,7 +27,7 @@ def _turn(model, message, profile=A, source="web"):
 
 
 def _system(model):
-    return model.seen[0][0]["content"]
+    return system_of(model.seen[0])
 
 
 def _unseen(profile=A):
