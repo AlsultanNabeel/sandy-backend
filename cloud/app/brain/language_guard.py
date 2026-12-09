@@ -5,6 +5,10 @@ Arabic to an English message now and then (and the other way round). So the repl
 here: an English turn's reply may hold no Arabic word, an Arabic turn's may not be mostly
 English words; names (quoted, the message's own, the tools' and their phrases'), links and numbers aside. One that breaks it is rewritten once by the model in the
 right language; if that fails, the reply goes out as it was.
+
+The streamed reply is read the same way as it grows (`streamed`): a piece in the wrong
+language is never sent, so the screen keeps the last right one until the final reply, the
+rewrite, takes its place. No model call: the same reading, on each piece.
 """
 
 from __future__ import annotations
@@ -88,3 +92,16 @@ def ensure(text: str, complete: Callable, names: Iterable[str] = ()) -> str:
         return text
     logger.info("[language] reply rewritten in %s", language)
     return out
+
+
+def streamed(on_chunk: Callable[[str], None], message: str) -> Callable[[str], None]:
+    """``on_chunk`` for the stream of a turn on ``message``, given only the pieces (cumulative)
+    in the turn's language, read when each arrives (the turn sets it, `lang.using`); his
+    message's own words in the other script are names. A wrong one is held back: the reply
+    the turn ends with, rewritten in his language, is what shows next."""
+    names = names_of(message, [])
+
+    def gate(text: str) -> None:
+        if not wrong_language(text, lang.current(), names):
+            on_chunk(text)
+    return gate
