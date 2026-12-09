@@ -1046,7 +1046,7 @@ async def _changed(row: Dict[str, Any], gate, client, session: str,
                    filled: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The changes he asked for, taken off the row in one write and made on the page as the fast
     path fills a field (`_put`, the gate told first): each value his (`form_map.checked`), each
-    field one the page shows (`form_map.find`); ``filled`` as it is after them. What came of each
+    field one the page shows (`form_map.field_named`); ``filled`` as it is after them. What came of each
     is written back (`changed`)."""
     from app.brain import fill_values, form_map
     from app.integrations import browser_cdp
@@ -1072,7 +1072,7 @@ async def _changed(row: Dict[str, Any], gate, client, session: str,
     for one in asked:
         values += [v for v in fill_values.his_values(one["said"]) if v not in values]
         said += [m for m in one["said"] if m not in said]
-        found = form_map.find(forms, one["field"])
+        found = form_map.field_named(forms, one["field"])
         field = found.get("field")
         plan = form_map.checked([field], [{"field": field["key"], "value": one["value"]}], values) if field else {}
         why = ("no_field" if not field else plan["refused"][0]["why"] if plan["refused"]
