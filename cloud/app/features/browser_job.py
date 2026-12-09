@@ -142,9 +142,11 @@ _FIELD_JS = """function () {
   return {tag: el.tagName.toLowerCase(), type: (el.type || "").toLowerCase(), label: name(el), name: el.name || "",
           id: el.id || "", autocomplete: el.autocomplete || "", checked: !!el.checked, choices};
 }""" % {"name": _NAME_JS}
-# What a click on this element does: «send» (a form's submit, a button in a form, one that
-# names a send), «step» (one that names only the next page of a form in pages: Next, Continue,
-# التالي, متابعة; a send word always wins), or "" (neither).
+# What a click on this element does: «send» (one that names a send, or anything that submits a
+# form whatever its words: an input submit or image, a button in a form that is not type button
+# or reset, one with formaction), «step» (one that submits nothing and names only the next page
+# of a form in pages, a script's Next: Next, Continue, التالي, متابعة), or "" (neither). A submit
+# labelled Continue or Next is a send, so a form whose server makes the pages asks at each page.
 _SENDS_JS = r"""function () {
   const el = this.nodeType === 1 ? this : this.parentElement;
   if (!el) return "";
@@ -152,10 +154,10 @@ _SENDS_JS = r"""function () {
   const tag = c.tagName.toLowerCase(), type = (c.getAttribute("type") || "").toLowerCase();
   const words = (c.innerText || c.value || c.getAttribute("aria-label") || "").toLowerCase().trim();
   if (/send|submit|apply|register|sign ?up|confirm|order|book|pay|post|subscribe|finish|done|save|buy|purchase|check ?out|delete|remove|publish|accept|agree|إرسال|ارسال|أرسل|ارسل|ابعت|سج[ّ]?ل|تسجيل|تأكيد|أك[ّ]?د|اطلب|احجز|ادفع|دفع|اشترك|اشتراك|إنهاء|انهاء|حفظ|تقديم|قد[ّ]?م|شراء|اشتر|حذف|احذف|نشر|انشر|موافق|وافق/.test(words)) return "send";
-  if (/^\W*(next|continue|proceed)\b|^\W*(التالي|التالى|متابعة|استمرار|استمر|الخطوة التالية)/.test(words)) return "step";
   if (tag === "input" && ["submit", "image"].includes(type)) return "send";
   if (tag === "button" && !["button", "reset"].includes(type) && c.form) return "send";
   if (c.hasAttribute("formaction")) return "send";
+  if (/^\W*(next|continue|proceed)\b|^\W*(التالي|التالى|متابعة|استمرار|استمر|الخطوة التالية)/.test(words)) return "step";
   return "";
 }"""
 # The field an Enter would go to, unless Enter there only starts a new line.

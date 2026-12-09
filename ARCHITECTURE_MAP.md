@@ -538,9 +538,12 @@ submit, a button in a form, one that names a send in either language: send, subm
 delete, publish, accept, confirm, subscribe, pay, order and their kin, إرسال، تقديم، شراء، حذف، نشر،
 موافق، اشترك، ادفع and theirs) or an Enter in a field is
 not done; a line break typed and a click by place are refused. *A form in pages* (since 9 Dec 2026, the owner's
-decision: one question, before the final send): a button that names only the next page (Next, Continue, Proceed,
-التالي، متابعة، استمر; a send word always wins, «Confirm and continue» is a send) is a step (`_SENDS_JS` answers
-`step`); on a `submit` site, with pages left (`Gate.can_step`: `asks`, not his, under `browser_gate.MAX_PAGES` 8),
+decision: one question, before the final send): what submits nothing and names only the next page, a script's
+Next (Next, Continue, Proceed, التالي، متابعة، استمر; a send word always wins, «Confirm and continue» is a send), is
+a step (`_SENDS_JS` answers `step`); anything that submits a form is a send whatever its words (an input submit or
+image, a button in a form not type button or reset, one with formaction; since 9 Dec 2026, when a submit labelled
+Continue was stepped through and the final send went without his yes), so a form whose server makes the pages asks
+at each page; on a `submit` site, with pages left (`Gate.can_step`: `asks`, not his, under `browser_gate.MAX_PAGES` 8),
 the agent's click on it is made, and the gate lets that page's own sends go (`Gate.step`, `_steps_through`: from
 that tab, to the site or a host he trusts, `STEP_SENDS` 3 within `ACTED_S`, a read too, anything else blocked and
 nothing held; a value of his to any other site still stops the fill), until the agent's next action, a value

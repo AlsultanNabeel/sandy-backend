@@ -632,6 +632,46 @@ def test_a_pages_next_is_a_step_and_a_send_word_always_wins(words, said):
     assert _said_by(words) == said
 
 
+_ELEMENT_JS = """const [fn, el] = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const node = {nodeType: 1, tagName: el.tag, innerText: el.text || "", value: el.value || "",
+  form: el.in_form ? {} : null, closest() { return this; },
+  getAttribute(name) { return name in el.attrs ? el.attrs[name] : null; },
+  hasAttribute(name) { return name in el.attrs; }};
+process.stdout.write(JSON.stringify(eval("(" + fn + ")").call(node)));"""
+
+
+def _clicked(tag, text="", value="", in_form=False, **attrs):
+    """What `_SENDS_JS` itself, run by node, makes of a click on an element like this."""
+    import shutil
+    import subprocess  # nosec B404 - node runs our own fixed script, no shell
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    element = {"tag": tag.upper(), "text": text, "value": value, "in_form": in_form, "attrs": attrs}
+    out = subprocess.run([node, "-e", _ELEMENT_JS], input=json.dumps([browser_job._SENDS_JS, element]),  # nosec B603
+                         capture_output=True, text=True, check=True, timeout=20)
+    return json.loads(out.stdout)
+
+
+@pytest.mark.parametrize("element, said", [
+    ({"tag": "input", "value": "Continue", "type": "submit"}, "send"),
+    ({"tag": "input", "value": "Next", "type": "image"}, "send"),
+    ({"tag": "button", "text": "Next", "type": "submit", "in_form": True}, "send"),
+    ({"tag": "button", "text": "التالي", "in_form": True}, "send"),
+    ({"tag": "a", "text": "Continue", "formaction": "/apply/2"}, "send"),
+    ({"tag": "button", "text": "Next", "type": "button", "in_form": True}, "step"),
+    ({"tag": "div", "text": "التالي", "role": "button"}, "step"),
+    ({"tag": "button", "text": "Confirm and continue", "type": "button", "in_form": True}, "send"),
+    ({"tag": "div", "text": "إرسال", "role": "button"}, "send"),
+    ({"tag": "button", "text": "Back", "type": "button", "in_form": True}, ""),
+])
+def test_what_submits_a_form_is_a_send_whatever_its_words(element, said):
+    """A submit labelled Continue or Next sends the form: it is asked, never stepped through."""
+    element = dict(element)
+    assert _clicked(element.pop("tag"), element.pop("text", ""), element.pop("value", ""),
+                    element.pop("in_form", False), **element) == said
+
+
 def test_a_pages_next_is_clicked_on_a_site_he_lets_her_send_on_and_asks_nothing(monkeypatch):
     run, asked, done, client = _tools(monkeypatch, sends="step")
     assert run(click={"index": 3}) == "done by browser-use" and asked == {} and done == [{"click": {"index": 3}}]
