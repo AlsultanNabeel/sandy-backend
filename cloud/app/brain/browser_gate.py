@@ -19,6 +19,10 @@ before the page's own), websockets blocked (`Network.setBlockedURLs`) and watche
     that carries a value of hers, whatever made it (a script, a choice in a list) and whatever it
     is, a read or an image too, held the same way, or failed on a site she only fills (`asks`);
     any other send is failed and logged;
+    on a site he lets her send on (`asks`), a step of a form in pages (`step`: the click on a
+    page's Next, never a button that names a send) lets that page's own sends go, `STEP_SENDS` at
+    most within `ACTED_S`, from that tab alone, until the agent's next action (`end_step`), and
+    `MAX_PAGES` steps a fill: only the final send waits for his yes;
   * another site: what a page loads goes (a script, a style, a font, an image, media, by GET);
     anything that sends (a fetch, a beacon, a form, a frame, any method but GET) is failed and
     logged, and a host a script of the page called (XHR, Fetch) is kept (`backends`): what he
@@ -65,6 +69,10 @@ CALLS = ("XHR", "Fetch")
 SENDING = ("click", "enter", "keys")
 # What a click or a key made comes this soon after it; a request later is not its.
 ACTED_S = 10
+# A form in pages: the click on a page's Next (`step`) lets that page's own sends go, at most these
+# many, within `ACTED_S`; and at most `MAX_PAGES` such steps a fill. Only the final send asks him.
+STEP_SENDS = 3
+MAX_PAGES = 8
 # A typed value shorter than this is too common to tell a leak by («1», «ok»).
 MIN_TYPED = 3
 # A value is watched word by word too, each word this long or more («Nabeel» of «Nabeel Alsultan»;
@@ -264,6 +272,9 @@ class Gate:
         self.last_field = ""
         self.at = ""
         self.on_hold: Optional[Callable[[Dict[str, Any]], None]] = None
+        # Whether his yes is already asked for (`browser_job._answer`): what a change he asked for
+        # makes is blocked, never held for a second question.
+        self.waiting = False
         # The tab and frame whose one send his yes lets through, until it goes (`approve`).
         self.armed: Optional[Tuple[str, str]] = None
         # The request he was asked about ({method, address}), when it was one: his yes is for it alone.
@@ -278,6 +289,12 @@ class Gate:
         self.sent_status: Optional[int] = None
         # Each page's own session on our connection, by its target (the real click is made there).
         self.sessions: Dict[str, str] = {}
+        # A form in pages: the tab and moment of the last step's click, its sends so far, the steps
+        # taken, and what he filled on each page before it (`browser_job._hold` shows them all).
+        self.stepping: Optional[Tuple[str, float]] = None
+        self.step_sends = 0
+        self.steps = 0
+        self.pages: List[List[Dict[str, Any]]] = []
 
     def acted(self, kind: str, text: str = "", *, target: str = "", node: Optional[int] = None) -> None:
         """What the model just did on the page: «click», «enter», «keys», «type» or «select» (with
@@ -286,6 +303,7 @@ class Gate:
         if node is not None:
             self.action = {"kind": kind, "target": str(target or ""), "node": node}
         if kind in ("type", "select"):
+            self.end_step()
             self.wrote = True
             self.watch(text)
 
@@ -300,9 +318,41 @@ class Gate:
         """His yes, made as the click is: the first send to its own site from this tab
         (``session``) and frame goes, and none after it (`shut`). When he was asked about a request
         (``request``: its method and address), only that very one goes."""
+        self.end_step()
         self.armed = (str(session or ""), str(frame or ""))
         self.armed_for = (str(request[0]).upper(), _no_fragment(request[1])) if request else None
         self.last = None
+
+    def can_step(self) -> bool:
+        """Whether a page's Next may go without asking: a site he lets her send on, steps left."""
+        return self.asks and not self.his and self.steps < MAX_PAGES
+
+    def step(self, session: str, filled: List[Dict[str, Any]]) -> None:
+        """The click on a page's Next of a form in pages, from the tab ``session``: that page's own
+        sends go for a while (`_steps_through`); ``filled`` is what he filled on the page left."""
+        self.stepping = (str(session or ""), time.monotonic())
+        self.step_sends = 0
+        self.steps += 1
+        self.pages.append(list(filled or []))
+
+    def end_step(self) -> None:
+        """The step's moment is over: the agent's next action, a value typed, or his yes."""
+        self.stepping = None
+
+    def _steps_through(self, method: str, resource_type: str, session: str) -> Optional[str]:
+        """A request of a step just made: its page's own send goes (`STEP_SENDS` at most), a read
+        goes, anything else is blocked, never held for him. None when no step is under way."""
+        if self.stepping is None:
+            return None
+        where, at = self.stepping
+        if where != str(session or "") or time.monotonic() - at >= ACTED_S:
+            return None
+        if method in READS:
+            return GO
+        if resource_type in SENDS and self.step_sends < STEP_SENDS:
+            self.step_sends += 1
+            return GO
+        return BLOCK
 
     def shut(self) -> None:
         """The moment of his yes is over, whether its send went or not."""
@@ -317,8 +367,9 @@ class Gate:
 
     def _hold(self, method: str, url: str, session: str, request: str) -> str:
         """A request the agent's click or key made: held for him, the first one (answered with
-        nothing, the action that made it kept); any after it while he is asked is blocked."""
-        if self.asked is not None or not request:
+        nothing, the action that made it kept); any after it, or while he is asked (`waiting`), is
+        blocked."""
+        if self.asked is not None or self.waiting or not request:
             self.blocked.append((method, url))
             return BLOCK
         self.asked = {"session": str(session or ""), "request": str(request), "method": method, "url": url,
@@ -364,9 +415,14 @@ class Gate:
             return STOP
         if (own or backend) and self.his:
             return GO
+        stepped = self._steps_through(method, resource_type, session) if own or backend else None
+        if stepped == BLOCK:
+            self.blocked.append((method, url))
         if backend:
             if self._his_send(method, url, resource_type, session, frame):
                 return GO
+            if stepped:
+                return stepped
             if self.wrote and self._carries(url, body):
                 # A value of hers on its way to the site's backend: as to the site itself.
                 if not self.asks:
@@ -377,6 +433,8 @@ class Gate:
         if own:
             if self._his_send(method, url, resource_type, session, frame):
                 return GO
+            if stepped:
+                return stepped
             loads = method == "GET" and resource_type in LOADS
             just = self.last in SENDING and time.monotonic() - self.acted_at < ACTED_S
             if just and not loads and (method not in READS or self.wrote):

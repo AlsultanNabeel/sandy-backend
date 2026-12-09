@@ -78,10 +78,20 @@ STATUS_SCHEMA: Dict[str, Any] = {
                     "it ended without reading it here, and never guess)."),
     "parameters": {"type": "object", "properties": {}, "required": []},
 }
+CHANGE_SCHEMA: Dict[str, Any] = {
+    "name": "fill_change",
+    "description": ("غيّري خانة بالتعبئة المفتوحة وكمّلي («عدّلي الإيميل لـ…»، «غيّري الرقم…»، «change the phone "
+                    "to …»): بتتغيّر عالصفحة وبيضل السؤال قبل الإرسال زي ما هو. ما تبدي التعبئة من جديد ولا "
+                    "توقفيها (change one field of the open fill and carry on; never start it again or drop it)."),
+    "parameters": {"type": "object", "properties": {
+        "field": {"type": "string", "description": "اسم الخانة زي ما انذكرت بالسؤال (the field as the question named it)"},
+        "value": {"type": "string", "description": "القيمة الجديدة بكلامه بالضبط (his new value, exactly as he said it)"}},
+        "required": ["field", "value"]},
+}
 # Every tool behind the switch, as offered.
-SCHEMAS = [SCHEMA, FILL_SCHEMA, STATUS_SCHEMA, *STOP_SCHEMAS]
+SCHEMAS = [SCHEMA, FILL_SCHEMA, CHANGE_SCHEMA, STATUS_SCHEMA, *STOP_SCHEMAS]
 # The tools whose answer is a fill's real state: what she says of one stands on them.
-FILL_STATE_TOOLS = ("page_fill", "fill_status")
+FILL_STATE_TOOLS = ("page_fill", "fill_change", "fill_status")
 # The phrases that name the site.
 _NAMES_SITE = ("blocked", "not_page", "unreachable", "empty", "missing", "refused", "no_session")
 # Tools whose answers are not his data; what any other tool gave back is (`saw`).
@@ -356,6 +366,53 @@ def page_fill(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return _with_source(ctx, _outcome(ctx, _begin(ctx, args)))
 
 
+# Why a change he asked for was not made, as told to him.
+_UNCHANGED = {"no_field": "fill_change_no_field", "not_his": "fill_change_not_his"}
+
+
+def fill_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """«عدّلي كذا» during a fill: the field changed on its page, and the fill goes on (still filling,
+    the change is made before its question; waiting for his yes, made now and the same question
+    asked with what the form now says). Never a new fill, never the fill dropped."""
+    from app.brain import confirm
+    from app.features import browser_job
+
+    if not offered(ctx.user_id):
+        return refused("the browser is not on for this account")
+    if stop_all.stopped(ctx.user_id):
+        return _no(lang.say("browser_stopped"))
+    field, value = str(args.get("field") or "").strip(), str(args.get("value") or "").strip()
+    jobs = browser_job.open_jobs()
+    mine = [j for j in jobs if j.get("thread") == ctx.thread_id] or jobs
+    row = browser_job.get(mine[0]["id"]) if mine else None
+    if not row:
+        return _no(lang.say("fill_change_none"))
+    site, job = row.get("site", ""), row["id"]
+    if row.get("status") == browser_job.HANDED:
+        return _no(lang.say("fill_change_his", site=site))
+    if row.get("status") == browser_job.APPROVED:
+        return _no(lang.say("fill_taken", site=site))
+    if not field or not value:
+        return _no(lang.say("fill_change_not_his", field=field or "؟"))
+    change_id = browser_job.change(job, field, value, _his_words(ctx))
+    if change_id is None:
+        return _no(lang.say("fill_gone"))
+    _watched(ctx, job)
+    made = (browser_job.changed(job, change_id, browser_job.CHANGE_S)
+            if row.get("status") == browser_job.HELD else None)
+    if made is None:
+        # Still filling (or slow to make it): made before anything is asked or sent.
+        return {"ok": True, "job": job, "verbatim": True,
+                "reply": lang.say("fill_change_queued", field=field, value=value)}
+    if not made.get("ok"):
+        key = _UNCHANGED.get(made.get("why"), "fill_change_wrong")
+        return _no(lang.say(key, field=made.get("field") or field, value=value, site=site))
+    now = browser_job.get(job) or row
+    asked = confirm.question(lang.say("fill_summary", site=site, fields=now.get("summary") or ""))
+    return {"ok": True, "job": job, "verbatim": True,
+            "reply": "\n".join([lang.say("fill_changed", field=made.get("field") or field, value=value), asked])}
+
+
 def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
     """A fill of ``args`` begun, as it is after `WAIT_S`; a refusal's own answer (``refused``)."""
     from app.features import browser_job, browser_sites, web_page
@@ -411,6 +468,13 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
     if row.get("reason") == browser_job.TRUST and row.get("hosts"):
         # It ended on other hosts the site talks to: one yes keeps them for this site.
         return needs_confirmation(browser_job.trust_question(row), ids=[browser_job.TRUST_ID + job])
+    if row.get("reason") == browser_job.UNTRUSTED:
+        # Hosts he said no to: why, and where to change his mind, whatever the model writes.
+        said = browser_job.told(row)
+        notices = ctx.artifacts.setdefault("notices", [])
+        if said not in notices:
+            notices.append(said)
+        return _no(said)
     return _no(browser_job.told(row))
 
 
@@ -472,3 +536,15 @@ def page_fill_let_go(step: Dict[str, Any]) -> None:
     from app.features import browser_job
     for job in step.get("ids") or []:
         browser_job.let_go(str(job))
+
+
+def page_fill_refused(step: Dict[str, Any], message: str) -> None:
+    """His «no» to the question about the other hosts a site talks to (`confirm.refused`): kept for
+    that site, so she does not ask about them there again (the app forgets it, `browser_sites.forget`)."""
+    from app.features import browser_job, browser_sites
+    for held in step.get("ids") or []:
+        if not str(held).startswith(browser_job.TRUST_ID):
+            continue
+        row = browser_job.get(str(held).removeprefix(browser_job.TRUST_ID))
+        if row and row.get("reason") == browser_job.TRUST and row.get("hosts"):
+            browser_sites.refuse(row["site"], row["hosts"])

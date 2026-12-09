@@ -107,7 +107,7 @@ def test_signing_out_forgets_the_sign_in_and_keeps_the_level(on):
         assert [s["signed_in"] for s in S.sites()] == [True]
         assert S.sign_out("app.example.com")
         assert S.session("app.example.com") is None
-        assert S.sites() == [{"site": "app.example.com", "level": S.FILL, "signed_in": False, "trusted": [],
+        assert S.sites() == [{"site": "app.example.com", "level": S.FILL, "signed_in": False, "trusted": [], "refused": [],
                                "session_at": None}]
 
 
@@ -176,23 +176,40 @@ def test_the_hosts_he_trusts_for_a_site_are_his_alone_exact_and_a_few(on):
         assert S.trusted("shop.example.com") == [] and S.sites() == []
 
 
-def test_he_takes_back_a_host_he_trusted(on):
+def test_he_forgets_a_host_he_trusted(on):
     with _as("A"):
         S.trust("shop.example.com", ["firestore.googleapis.com", "api.other.net"])
-        assert S.distrust("shop.example.com", "FIRESTORE.googleapis.com")
+        assert S.forget("shop.example.com", "FIRESTORE.googleapis.com")
         assert S.trusted("shop.example.com") == ["api.other.net"]
     with _as("B"):
-        S.distrust("shop.example.com", "api.other.net")
+        S.forget("shop.example.com", "api.other.net")
     with _as("A"):
         assert S.trusted("shop.example.com") == ["api.other.net"]
 
 
-def test_the_sites_screen_shows_the_hosts_he_trusted_and_takes_one_back(client, on):
+def test_his_no_about_a_host_is_kept_apart_from_his_yes_and_forgotten_too(on):
+    with _as("A"):
+        S.trust("shop.example.com", ["api.other.net"])
+        assert S.refuse("shop.example.com", ["API.other.net", "firestore.googleapis.com", "*.evil.net"])
+        # A no takes back a yes about the same host, and the other way round.
+        assert S.trusted("shop.example.com") == []
+        assert S.refused("shop.example.com") == ["api.other.net", "firestore.googleapis.com"]
+        S.trust("shop.example.com", ["firestore.googleapis.com"])
+        assert S.refused("shop.example.com") == ["api.other.net"]
+        assert S.forget("shop.example.com", "api.other.net") and S.refused("shop.example.com") == []
+    with _as("B"):
+        assert S.refused("shop.example.com") == []
+
+
+def test_the_sites_screen_shows_his_answers_about_hosts_and_forgets_one(client, on):
     with _as("A"):
         S.trust("shop.example.com", ["firestore.googleapis.com", "api.other.net"])
+        S.refuse("shop.example.com", ["cdn.third.org"])
     [row] = client.get("/api/browser/sites", headers=_h()).get_json()["sites"]
-    assert row["trusted"] == ["firestore.googleapis.com", "api.other.net"]
-    assert client.delete("/api/browser/sites/shop.example.com/trusted/api.other.net",
+    assert row["trusted"] == ["firestore.googleapis.com", "api.other.net"] and row["refused"] == ["cdn.third.org"]
+    assert client.delete("/api/browser/sites/shop.example.com/hosts/api.other.net",
                          headers=_h("userB")).get_json()["site"]["trusted"] == []
-    r = client.delete("/api/browser/sites/shop.example.com/trusted/api.other.net", headers=_h())
+    r = client.delete("/api/browser/sites/shop.example.com/hosts/api.other.net", headers=_h())
     assert r.status_code == 200 and r.get_json()["site"]["trusted"] == ["firestore.googleapis.com"]
+    r = client.delete("/api/browser/sites/shop.example.com/hosts/cdn.third.org", headers=_h())
+    assert r.get_json()["site"]["refused"] == []

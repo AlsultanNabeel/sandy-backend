@@ -208,7 +208,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "undo": B.undo, "log_update": B.log_update, "room_restore": X.room_restore,
     "task_create": T.task_create, "task_list": T.task_list, "task_update": T.task_update,
     "task_cancel": T.task_cancel, "page_read": BW.page_read,
-    "page_fill": BW.page_fill, "fill_status": BW.fill_status, "stop_everything": BW.stop_everything, "resume_everything": BW.resume_everything,
+    "page_fill": BW.page_fill, "fill_change": BW.fill_change, "fill_status": BW.fill_status, "stop_everything": BW.stop_everything, "resume_everything": BW.resume_everything,
     "skill_list": SK.skill_list, "skill_open": SK.skill_open, "skill_write": SK.skill_write,
     "skill_update": SK.skill_update, "skill_rollback": SK.skill_rollback, "skill_delete": SK.skill_delete,
     "rule_save": L.rule_save, "rule_list": L.rule_list, "rule_update": L.rule_update,
@@ -227,8 +227,10 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
 LET_GO: Dict[str, Callable[[Dict[str, Any]], None]] = {"page_fill": BW.page_fill_let_go,
                                                        "suggestion_accept": L.suggestion_let_go}
 # What a held action does with his «no» itself, apart from letting go (`confirm.refused`): an
-# offer counts it as a refusal, an unanswered one does not.
-REFUSED: Dict[str, Callable[[Dict[str, Any], str], None]] = {"suggestion_accept": L.suggestion_refused}
+# offer counts it as a refusal, an unanswered one does not; a fill's question about another host
+# keeps his no for that site.
+REFUSED: Dict[str, Callable[[Dict[str, Any], str], None]] = {"suggestion_accept": L.suggestion_refused,
+                                                             "page_fill": BW.page_fill_refused}
 
 
 def _free_form(schema: Dict[str, Any]) -> bool:

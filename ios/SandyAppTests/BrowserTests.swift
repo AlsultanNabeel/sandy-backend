@@ -44,6 +44,18 @@ final class BrowserTests: XCTestCase {
         XCTAssertEqual(paths(), ["DELETE /api/browser/sites/forms.example.com/session", "POST /api/stop"])
     }
 
+    func testHisAnswersAboutOtherAddressesAreReadAndForgottenByTheirRoute() async throws {
+        let api = TestClient.make()
+        StubNetwork.install(json: """
+        {"site": {"site": "shop.example.com", "level": "submit", "signed_in": false, "session_at": null,
+          "trusted": ["firestore.googleapis.com"], "refused": []}}
+        """)
+        let saved = try await api.forgetBrowserHost(site: "shop.example.com", host: "cdn.third.org")
+        XCTAssertEqual(saved.trusted, ["firestore.googleapis.com"])
+        XCTAssertEqual(saved.refused, [])
+        XCTAssertEqual(paths(), ["DELETE /api/browser/sites/shop.example.com/hosts/cdn.third.org"])
+    }
+
     func testTheLinksInHerRepliesOpenTheBrowsersScreens() {
         let router = DeepLinkRouter.shared
         XCTAssertTrue(router.handle(URL(string: "sandy://browser/login?url=https%3A%2F%2Fshop.example%2Forders")!))

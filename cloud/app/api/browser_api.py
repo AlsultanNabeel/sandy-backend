@@ -3,12 +3,13 @@
   GET    /api/stop          {stopped}: the emergency stop (`features/stop_all`)
   POST   /api/stop          {stopped: true}: every task and browser job stops now
   DELETE /api/stop          {stopped: false}: it all goes on again
-  GET    /api/browser/sites                       {sites: [{site, level, signed_in, session_at}]}
+  GET    /api/browser/sites                       {sites: [{site, level, signed_in, session_at, trusted, refused}]}
   PATCH  /api/browser/sites/<site>                {level: read | fill | submit}: {site}; a site not
                                                   listed yet is added (his alone: `browser_sites.Hand`)
   POST   /api/browser/sites/<site>/session        {cookies, storage}: his sign-in, sealed: {site}
   DELETE /api/browser/sites/<site>/session        «طلّعها»: the sign-in forgotten: {site}
-  DELETE /api/browser/sites/<site>/trusted/<host> a host he let the site talk to, taken back: {site}
+  DELETE /api/browser/sites/<site>/hosts/<host>   his yes or no about a host the site talks to,
+                                                  forgotten (she asks again): {site}
   GET    /api/browser/jobs                        {jobs: [{id, site, status, thread, created_at}]}: his open fills
   GET    /api/browser/jobs/<id>                   {id, site, status, open, thread, ask}: the question it waits on
   GET    /api/browser/jobs/<id>/live              {url}: «متصفح ساندي», to watch only
@@ -112,10 +113,10 @@ def register_browser_api(app) -> None:
             return jsonify({"error": "unavailable", "message": lang.say("stop_failed")}), 503
         return jsonify({"site": browser_sites.shown(site)})
 
-    @app.route("/api/browser/sites/<site>/trusted/<host>", methods=["DELETE"])
+    @app.route("/api/browser/sites/<site>/hosts/<host>", methods=["DELETE"])
     @_switched
-    def browser_site_distrust(site, host, claims):
-        if not browser_sites.distrust(site, host):
+    def browser_site_forget_host(site, host, claims):
+        if not browser_sites.forget(site, host):
             return jsonify({"error": "unavailable", "message": lang.say("stop_failed")}), 503
         return jsonify({"site": browser_sites.shown(site)})
 

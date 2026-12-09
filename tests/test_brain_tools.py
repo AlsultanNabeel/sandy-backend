@@ -37,7 +37,7 @@ def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"]}')
     skills = {"skill_list", "skill_open", "skill_write", "skill_update", "skill_rollback", "skill_delete"}
     rules = {"rule_save", "rule_list", "rule_update", "rule_delete"}
-    browser = {"page_read", "page_fill", "fill_status", "stop_everything", "resume_everything"}
+    browser = {"page_read", "page_fill", "fill_change", "fill_status", "stop_everything", "resume_everything"}
     tables_tools = {n for n in tools.HANDLERS if n.startswith("table_")}
     # A suggestion's yes is never the model's to call: only an offer's question or the app's button.
     never = {"suggestion_accept"}
