@@ -142,12 +142,12 @@ def _what(changes: str, check: str) -> str:
     return lang.say(f"task_changes_{changes}")
 
 
-def _how_after(delivery: Dict[str, Any], every: int) -> str:
+def _how_after(delivery: Dict[str, Any], every: int, phrase: str = "task_how") -> str:
     """How he is told, after the line's «how often»; nothing when it says that again: a check
     every hour tells at most once an hour anyway («كل ساعة … بالكتير مرة بالساعة»)."""
     if delivery["mode"] == tasks.EVERY and delivery["hours"] * 60 <= every:
         return ""
-    return lang.say("task_how", how=_how(delivery))
+    return lang.say(phrase, how=_how(delivery))
 
 
 # The way, read from his own words when the model left the field out: only what he said.
@@ -427,7 +427,9 @@ def task_list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     listed = [{"id": r["id"], "title": r.get("text", ""), "every_minutes": tasks.every_minutes(r),
                "paused": r.get("status") == "paused", "delivery": tasks.how(r)} for r in rows]
     lines = [lang.say("task_row_paused" if t["paused"] else "task_row", title=t["title"],
-                      every=_every(t["every_minutes"] or 1), how=_how(t["delivery"])) for t in listed]
+                      every=_every(t["every_minutes"] or 1),
+                      how=_how_after(t["delivery"], t["every_minutes"] or 1, "task_row_how"))
+             for t in listed]
     return {"ok": True, "tasks": listed, "reply": "\n".join(lines)}
 
 
