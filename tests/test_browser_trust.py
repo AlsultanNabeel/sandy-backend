@@ -117,7 +117,7 @@ def test_a_new_request_instead_of_an_answer_keeps_no_answer(shop):
 
 def test_a_fill_past_its_time_on_such_a_site_asks_too(shop, monkeypatch):
     _level("submit")
-    monkeypatch.setattr(browser_job, "RUN_S", 0.5)
+    monkeypatch.setattr(browser_job, "AGENT_RUN_S", 0.5)
 
     async def agent(row, gate, client, tab, user_id, asked):
         client.handlers["Fetch.requestPaused"]({"requestId": "x1", "resourceType": "Fetch", "frameId": "f1",

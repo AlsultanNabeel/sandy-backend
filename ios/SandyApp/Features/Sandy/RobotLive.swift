@@ -24,6 +24,23 @@ struct RobotLiveNode: Equatable {
     let volume: Int?
     /// Brownouts in a row: her supply cannot carry her (the board's `power_weak`).
     var powerWeak = false
+    /// What her heartbeat says stands in the way of a call, that the app can explain
+    /// (`RobotFault`), most pressing first.
+    var faults: [String] = []
+}
+
+/// The heartbeat's `faults`: each of her parts not OK, by name, to its status name
+/// (`sandy_status.c`). The ones about a call or her key, which he can act on, get a line each
+/// (`robot.fault.<name>`); the rest have their own places (power) or none.
+enum RobotFault {
+    static let shown = ["rekey_needed", "no_minutes", "call_busy", "server_busy"]
+
+    static func read(_ raw: Any?) -> [String] {
+        let names = Set((raw as? [String: Any] ?? [:]).values.compactMap { $0 as? String })
+        return shown.filter(names.contains)
+    }
+
+    static func lineKey(_ fault: String) -> String { "robot.fault." + fault }
 }
 
 /// كتالوج جسم ساندي — بنفس أسماء الفيرموير حرفيًا (node_provision.py). احتياط
@@ -80,7 +97,8 @@ extension APIClient {
                 ssid: (ssid?.isEmpty ?? true) ? nil : ssid,
                 uptimeSec: int("uptime"),
                 volume: int("volume"),
-                powerWeak: t["power_weak"] as? Bool ?? false)
+                powerWeak: t["power_weak"] as? Bool ?? false,
+                faults: RobotFault.read(t["faults"]))
         }
         return (nodes, r["demo"] as? Bool ?? false)
     }
