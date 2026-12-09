@@ -1263,6 +1263,9 @@ PHRASES.update({
     "person_full": {"ar": "صرت بعرف {n} شخص، وهاد الحد هلّق.", "en": "I know {n} people now, the limit for now."},
     "person_empty": {"ar": "شو اسمه؟", "en": "What's their name?"},
     "person_too_long": {"ar": "«{part}» طويل كتير.", "en": "«{part}» is too long."},
+    # The People screen's add of a name two of his people have: he edits the one he means.
+    "person_ambiguous": {"ar": "بعرف أكتر من حدا بهالاسم. افتح اللي بتقصده وعدّل عليه.",
+                         "en": "I know more than one person by that name. Open the one you mean and edit it."},
     "person_busy": {"ar": "ما قدرت أوصل لذاكرة الناس هلّق. جرّب كمان شوي؟",
                     "en": "I couldn't reach the people I remember just now. Try again in a bit?"},
     "person_off": {"ar": "ذاكرة الناس مش شغّالة لحسابك لسا.", "en": "Remembering people isn't on for your account yet."},
