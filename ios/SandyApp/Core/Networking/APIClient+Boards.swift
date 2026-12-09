@@ -86,6 +86,8 @@ struct BoardPieceData: Codable, Equatable {
     var max: Int?
     // table and list
     var columns: [TableField]?
+    /// A table's pinned column, when the piece shows it (`SandyTable.pinned`).
+    var pinned: String?
     var rows: [TableRow]?
     var items: [BoardItem]?
     var count: Int?

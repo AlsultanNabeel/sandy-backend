@@ -71,7 +71,7 @@ def test_a_table_made_twice_by_its_id_is_one_table(c):
     assert again.status_code == 201 and again.get_json()["table"]["id"] == first["id"] == TID
     listed = c.get("/api/tables", headers=_h()).get_json()["tables"]
     assert [t["name"] for t in listed] == ["المخزون"]
-    assert set(listed[0]) == {"id", "name", "fields", "key_field", "rows", "rev", "version", "updated_at"}
+    assert set(listed[0]) == {"id", "name", "fields", "key_field", "pinned", "rows", "rev", "version", "updated_at"}
 
 
 def test_a_row_sent_twice_by_its_id_is_one_row_and_bumps_the_rev(c):

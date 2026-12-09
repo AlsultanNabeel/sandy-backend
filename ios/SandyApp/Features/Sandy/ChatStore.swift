@@ -91,11 +91,12 @@ final class ChatStore: ObservableObject {
         let text: String
         var attachments: [ChatAttachment]?
         var liveJob: String?
+        var boards: [ChatBoardLink]?
     }
 
     private func saveLines(_ api: APIClient, id: String) {
         DiskCache.save(messages.map { Line(role: $0.role, text: $0.text, attachments: $0.attachments,
-                                           liveJob: $0.liveJob) },
+                                           liveJob: $0.liveJob, boards: $0.boards) },
                        key: "chat." + id, userId: api.currentUserId)
     }
 
@@ -108,7 +109,7 @@ final class ChatStore: ObservableObject {
             saveLines(api, id: id)
         } else if let lines = DiskCache.load([Line].self, key: "chat." + id, userId: api.currentUserId) {
             messages = lines.map { ChatMessage(role: $0.role, text: $0.text, attachments: $0.attachments ?? [],
-                                               liveJob: $0.liveJob) }
+                                               liveJob: $0.liveJob, boards: $0.boards ?? []) }
         } else {
             return
         }
@@ -345,7 +346,7 @@ final class ChatStore: ObservableObject {
                 Task {
                     _ = await saveUser.value
                     try? await api.appendMessage(cid: cid, role: "sandy", text: reply, attachments: drawn,
-                                                 liveJob: liveJob)
+                                                 liveJob: liveJob, boards: boards)
                     await self.loadList(api: api)
                 }
                 Announce.say(String(format: LanguageManager.shared.s("a11y.replyArrived"), reply))

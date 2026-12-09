@@ -186,6 +186,67 @@ def test_the_same_row_is_not_added_twice(mine):
     assert tables.get(t["id"])["rows"] == 1
 
 
+SPEND = [{"name": "البيان", "type": "text"}, {"name": "المبلغ", "type": "number", "unit": "جنيه"},
+         {"name": "التاريخ", "type": "date"}]
+
+
+def _spent(note, amount, day):
+    return [{"field": "البيان", "value": note}, {"field": "المبلغ", "value": amount},
+            {"field": "التاريخ", "value": day}]
+
+
+# 9 Dec 2026, the owner's rule: «صرفت ٢٥ جنيه» at the pharmacy is a new row, not yesterday's 75
+# changed. Only a row of the same day and about the same amount is «the same one».
+def test_a_spending_row_is_the_same_only_on_the_same_day_with_about_the_same_amount(mine):
+    t = tables.create("المصاريف", SPEND)
+    tables.add_rows(t, [_spent("صيدلية", "75", "yesterday")])
+    other_day = tables.add_rows(t, [_spent("صيدلية", "75", "today")])
+    other_amount = tables.add_rows(t, [_spent("صيدلية", "25", "today")])
+    no_day = tables.add_rows(t, [[{"field": "البيان", "value": "صيدلية"}, {"field": "المبلغ", "value": "40"}]])
+    assert len(other_day["added"]) == 1 and len(other_amount["added"]) == 1 and len(no_day["added"]) == 1
+    same = tables.add_rows(t, [_spent("صيدلية", "26", "today")])
+    assert same["added"] == [] and same["existing"][0]["values"]["f2"] == 25
+    # Left without a day, the new row is today's.
+    today = tables.add_rows(t, [[{"field": "البيان", "value": "صيدلية"}, {"field": "المبلغ", "value": "75"}]])
+    assert today["added"] == [] and today["existing"][0]["values"]["f3"] == other_day["added"][0]["values"]["f3"]
+    # He said it is another one.
+    assert len(tables.add_rows(t, [_spent("صيدلية", "25", "today")], anyway=True)["added"]) == 1
+    assert tables.get(t["id"])["rows"] == 5
+
+
+def test_two_rows_of_one_call_are_one_only_when_they_are_the_same(mine):
+    t = tables.create("المصاريف", SPEND)
+    two = tables.add_rows(t, [_spent("قهوة", "10", "today"), _spent("قهوة", "30", "today")])
+    one = tables.add_rows(t, [_spent("شاي", "5", "today"), _spent("شاي", "5", "today")])
+    assert len(two["added"]) == 2 and len(one["added"]) == 1
+
+
+# 9 Dec 2026, the owner: the grid's fixed column is the row's number unless he pins a field, or the
+# naming field is plainly the row's name or title.
+def test_the_pinned_column_is_the_row_number_unless_a_name_or_his_word(mine):
+    spend = tables.create("المصاريف", SPEND)
+    people = tables.create("الزبائن", [{"name": "الاسم", "type": "text"}, {"name": "الهاتف", "type": "text"}])
+    books = tables.create("Books", [{"name": "Title", "type": "text"}, {"name": "Pages", "type": "number"}])
+    assert (spend["pinned"], people["pinned"], books["pinned"]) == ("", "f1", "f1")
+    assert tables.create("المشاريع", SPEND, pinned="التاريخ")["pinned"] == "f3"
+    after = tables.change(spend["id"], pinned="التاريخ")
+    assert after["pinned"] == "f3" and tables.get(spend["id"])["pinned"] == "f3"
+    assert tables.change(spend["id"], pinned=tables.ROW_NUMBER)["pinned"] == ""
+    tables.change(spend["id"], pinned="المبلغ")
+    # A pinned field dropped leaves the row's number; another change keeps what he pinned.
+    assert tables.change(spend["id"], rename="مصاريفي")["pinned"] == "f2"
+    assert tables.change(spend["id"], drop_fields=["المبلغ"])["pinned"] == ""
+    with pytest.raises(TableError):
+        tables.change(people["id"], pinned="العمر")
+
+
+def test_a_table_made_before_the_pin_reads_it_from_its_naming_field(mine):
+    people = tables.create("الزبائن", [{"name": "الاسم", "type": "text"}])
+    spend = tables.create("المصاريف", SPEND)
+    mine[tables.TABLES].update_many({}, {"$unset": {"pinned": ""}})
+    assert tables.get(people["id"])["pinned"] == "f1" and tables.get(spend["id"])["pinned"] == ""
+
+
 def test_the_limits_refuse_before_writing(mine, monkeypatch):
     monkeypatch.setattr(config, "TABLES_MAX", 2)
     monkeypatch.setattr(config, "TABLE_FIELDS_MAX", 3)

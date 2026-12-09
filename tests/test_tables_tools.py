@@ -320,3 +320,44 @@ def test_her_undo_past_his_limit_says_so_and_puts_nothing_back(brain_db, on, mon
     assert out["ok"] is False and said in out["reply"]
     with active_user_profile_context(A):
         assert tables.get(t["id"]) is None and changes.of_turn("turn-1")
+
+
+# 9 Dec 2026: a new spending row is added without a question; only the same day and about the
+# same amount is asked about, and «another one» adds it.
+def test_a_new_spending_row_is_added_and_the_same_one_is_asked_about(brain_db, on):  # noqa: F811
+    spend = [{"name": "البيان", "type": "text"}, {"name": "المبلغ", "type": "number"},
+             {"name": "التاريخ", "type": "date"}]
+    _run("table_create", name="المصاريف", fields=spend)
+
+    def row(amount, day):
+        return [[{"field": "البيان", "value": "صيدلية"}, {"field": "المبلغ", "value": amount},
+                 {"field": "التاريخ", "value": day}]]
+
+    assert _run("table_rows_add", table="المصاريف", rows=row("75", "yesterday"))["ok"]
+    added = _run("table_rows_add", table="المصاريف", rows=row("25", "today"))
+    assert added["ok"] and not added.get("existing")
+    again = _run("table_rows_add", table="المصاريف", rows=row("25", "today"))
+    assert not again["ok"] and again["existing"] and "anyway" in again["error"]
+    another = _run("table_rows_add", table="المصاريف", rows=row("25", "today"), anyway=True)
+    assert another["ok"] and len(_rows_all()) == 3
+
+
+@pytest.mark.parametrize("language, pinned, unpinned", [
+    ("ar", "صار «التاريخ» العمود الثابت أول الجدول", "صار أول عمود رقم الصف"),
+    ("en", "«التاريخ» is now the pinned first column", "the first column is now the row's number")])
+def test_he_pins_a_column_by_talk_and_takes_it_back(brain_db, on, language, pinned, unpinned):  # noqa: F811
+    spend = [{"name": "البيان", "type": "text"}, {"name": "المبلغ", "type": "number"},
+             {"name": "التاريخ", "type": "date"}]
+    _run("table_create", language, name="المصاريف", fields=spend)
+    put = _run("table_change", language, table="المصاريف", pinned="التاريخ")
+    assert put["ok"] and pinned in put["reply"]
+    back = _run("table_change", language, table="المصاريف", pinned="#")
+    assert back["ok"] and unpinned in back["reply"]
+    with active_user_profile_context(A):
+        assert tables.all_tables()[0]["pinned"] == ""
+
+
+def _rows_all():
+    with active_user_profile_context(A):
+        t = tables.all_tables()[0]
+        return tables.select(t, {})["rows"]
