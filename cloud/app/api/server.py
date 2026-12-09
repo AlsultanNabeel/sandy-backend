@@ -12,7 +12,7 @@ import time
 from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 
-from app.brain import lang
+from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
 
 logger = logging.getLogger(__name__)
@@ -471,7 +471,9 @@ def create_app(*, mongo_db=None):
 
         def _worker():
             # Stream hooks and the profile are thread-local: set them in this thread.
-            set_stream_hooks(on_start=lambda: None, on_chunk=chunk_queue.put,
+            # A piece in the wrong language is never sent (`language_guard.streamed`).
+            set_stream_hooks(on_start=lambda: None,
+                             on_chunk=language_guard.streamed(chunk_queue.put, message),
                              on_step=lambda name, line=None: chunk_queue.put(
                                  {"step": name, **({"line": line} if line else {})}))
             trace = None

@@ -86,6 +86,29 @@ def test_his_yes_on_the_call_gives_the_live_model_the_opened_steps(on, brain_db,
     assert out["ok"] and '"skipped": true' in out["reply"] and "آخر خطوة: لخّصيهم" in out["reply"]
 
 
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_skill_opened_on_the_call_reaches_the_live_model_whole(on, brain_db, language):  # noqa: F811
+    import json
+    with active_user_profile_context(A), lang.using(language):
+        # Past the old 1 500-character cut, which lost the steps after it mid-word.
+        steps = [{"text": f"خطوة {i}: " + "اقري كل مصدر وقارني بينهم " * 6} for i in range(8)]
+        S.add({**NEWS, "steps": [*steps, {"text": "آخر خطوة: لخّصيهم", "tool": "web_search"}]},
+              activate=True, lang="ar")
+        out = voice.dispatch("skill_open", {"name": "ملخص الأخبار"}, "userA")
+    opened = json.loads(out["reply"])
+    assert out["ok"] and len(out["reply"]) > 1500 and "cut" not in opened
+    assert opened["steps"][-1]["text"] == "آخر خطوة: لخّصيهم"
+
+
+def test_a_long_answer_on_the_call_is_cut_by_whole_items_and_says_so():
+    import json
+    rows = [{"text": "سطر " * 40, "n": i} for i in range(200)]
+    out = json.loads(voice._brief({"ok": True, "rows": rows}))
+    assert out["cut"] is True and 0 < len(out["rows"]) < 200
+    assert out["rows"] == rows[:len(out["rows"])]
+    assert len(voice._brief({"ok": True, "rows": rows})) <= voice.BRIEF_MAX
+
+
 @pytest.mark.parametrize("heard", ["", "وقّفي مهارة ملخص الأخبار"])
 def test_on_the_call_a_skill_is_deleted_only_on_his_heard_words(on, brain_db, heard):  # noqa: F811
     with active_user_profile_context(A):

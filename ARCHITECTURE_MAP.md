@@ -214,7 +214,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    `language_guard.names_of`, and links, numbers and
    Capitalised names in an Arabic reply) is translated once by the model (handed over as text
    to translate: asked to «rewrite» it, the model answered in Arabic), and the rewrite goes
-   through the honesty check again (3b); if the rewrite fails the reply goes out as it was. Outside a reply (pushes, the daily nudge, limits, a route's own message)
+   through the honesty check again (3b); if the rewrite fails the reply goes out as it was. The stream is held to it as it grows (`language_guard.streamed`, wrapped around the route's `on_chunk`): a cumulative piece in the wrong language, his message's own other-script words aside, is not sent, so he never sees it; the `done` event carries the rewrite. Outside a reply (pushes, the daily nudge, limits, a route's own message)
    the user's own language is used: `sandy_users.language`, which the app sends as `X-Lang`
    (`lang.note` in `require_auth`; a guest's `X-Lang` as it is). Every route's message and
    error, a row's own words (a sealed message, a new chat's title) and the call's own lines
@@ -307,7 +307,7 @@ embeddings are not counted yet.
 
 ### 2.4 Tools
 
-Nineteen (`tools.py`); `listen_save`, `listen_discard`, `listen_tasks_add` for an account with the `listen` switch on (`tools_listen.py`, §3.3); `page_read`, `page_fill`, `stop_everything` and `resume_everything` for an account with the `browser` switch on (`tools_browser.py`, §2.4b); and four more for an account with the `tasks` switch on (`tools_tasks.py`: `task_create`, which makes the task at once and says what she understood with «تراجعي» offered (a task is a schedule row, so undo takes it back; how often said as people say it, «كل دقيقة», «كل ساعتين», «كل 3 ساعات», «every minute», `tools_tasks._span`), refusing a check that does not read and a tool outside `tasks.ALLOWED` (reads only: that list is the guard); words that ask to pay, transfer, send in his name, publish or delete (`_asks_to_act`) do not refuse, they make what she says add that a task never does them (`task_reads_only`); `task_list`, `task_update` for pause, resume, a new interval and a new way of telling (`notify_how`, `notify_hours`, `notify_at`, on `task_create` too, set only from his words), all at once, and new words (`title`, `instructions`, a new `check_tool`/`check_args` that must read), put at once and undone by «تراجعي» (the Tasks screen shows `edit_summary` before his button), all through `tasks.edit`, the one change of a task (new words or a new check forget what it saw); the robot's call has them as the app's, `task_cancel`, which deletes only when his own words ask for it (`_DELETE`: on the real model «وقّفيها» once went to it; refused and sent back to `task_update` pause); `openai_tools(user_id)`, and on the call too, `declarations(user_id)` from the session's caller, the check's free-form arguments spelled out as the read tools' own fields since Gemini refuses an object with none (`tools._spoken_task`), the yes held and answered by `confirm` as any other, and the tasks' rule in the call's per-session context, not the cached instruction, since the switch moves no tenant version; for those accounts the prompt carries `context.TASKS_RULE`: «track…», «every hour check…», «tell me if…» is a task made at once on a best guess, a list named for what is tracked («المخزون», «Inventory») its check, and one clear question only when nothing can be checked), voice adds `confirm` (no arguments: the answer is read from his own words heard since the question, `TurnCtx.heard` past the words kept on the hold as it was asked, `voice._since`, never from what the live model passes; with no new word of his nothing runs and the question still waits, `voice_not_answered`: on 8 Dec 2026 the live model called a held `drop_table` again and then `confirm` for him one second after the question, and the table went), and the robot's call `end_call` (`brain/voice.END_CALL`, handled by the session, not the brain: the call closes once her goodbye has played, `_GOODBYE_MAX_S` at most, and the board reads the clean close as the end; the app has its own end button and is told to point to it; the per-call channel line says only the tool ends a call, «سكّري» alone means it, with a list item it is the list's, unclear she asks). The extra fields are named (`LOG_DATA`,
+Nineteen (`tools.py`); `listen_save`, `listen_discard`, `listen_tasks_add` for an account with the `listen` switch on (`tools_listen.py`, §3.3); `page_read`, `page_fill`, `stop_everything` and `resume_everything` for an account with the `browser` switch on (`tools_browser.py`, §2.4b); and four more for an account with the `tasks` switch on (`tools_tasks.py`: `task_create`, which makes the task at once and says what she understood with «تراجعي» offered (a task is a schedule row, so undo takes it back; how often said as people say it, «كل دقيقة», «كل ساعتين», «كل 3 ساعات», «every minute», `tools_tasks._span`), refusing a check that does not read and a tool outside `tasks.ALLOWED` (reads only: that list is the guard); words that ask to pay, transfer, send in his name, publish or delete (`_asks_to_act`) do not refuse, they make what she says add that a task never does them (`task_reads_only`); `task_list`, `task_update` for pause, resume, a new interval and a new way of telling (`notify_how`, `notify_hours`, `notify_at`, on `task_create` too, set only from his words), all at once, and new words (`title`, `instructions`, a new `check_tool`/`check_args` that must read), put at once and undone by «تراجعي» (the Tasks screen shows `edit_summary` before his button), all through `tasks.edit`, the one change of a task (new words or a new check forget what it saw); the robot's call has them as the app's, `task_cancel`, which deletes only when his own words ask for it (on the call his words heard, `TurnCtx.heard`; with no words of his at all, never) (`_DELETE`: on the real model «وقّفيها» once went to it; refused and sent back to `task_update` pause); `openai_tools(user_id)`, and on the call too, `declarations(user_id)` from the session's caller, the check's free-form arguments spelled out as the read tools' own fields since Gemini refuses an object with none (`tools._spoken_task`), the yes held and answered by `confirm` as any other, and the tasks' rule in the call's per-session context, not the cached instruction, since the switch moves no tenant version; for those accounts the prompt carries `context.TASKS_RULE`: «track…», «every hour check…», «tell me if…» is a task made at once on a best guess, a list named for what is tracked («المخزون», «Inventory») its check, and one clear question only when nothing can be checked), voice adds `confirm` (no arguments: the answer is read from his own words heard since the question, `TurnCtx.heard` past the words kept on the hold as it was asked, `voice._since`, never from what the live model passes; with no new word of his nothing runs and the question still waits, `voice_not_answered`: on 8 Dec 2026 the live model called a held `drop_table` again and then `confirm` for him one second after the question, and the table went), and the robot's call `end_call` (`brain/voice.END_CALL`, handled by the session, not the brain: the call closes once her goodbye has played, `_GOODBYE_MAX_S` at most, and the board reads the clean close as the end; the app has its own end button and is told to point to it; the per-call channel line says only the tool ends a call, «سكّري» alone means it, with a list item it is the list's, unclear she asks). The extra fields are named (`LOG_DATA`,
 `LIST_DATA`: amount, category, mood, habit days and time, repeat, qty…), never a
 free-form object, which the voice model drops. Enums come from `kinds.KINDS`, so a new
 kind needs no tool change. A field the kind does not have («time» on a task) is set aside quietly
@@ -336,7 +336,7 @@ is blocked, and the open answers `needs_confirmation` (`skill_blocked`) without 
 time it is opened; his yes opens it with those steps marked `skipped` (`confirm.OPENS`: `run_held`
 gives what it opened as `opened`), and the opened skill goes back to the model, so the turn goes on
 with it (`loop._opened_note`, never a bare «تم»; on the call `confirm` answers the live model
-with the opened skill whole, `voice._answer_held`); opened again in that turn it does not ask twice;
+with the opened skill whole, `voice._answer_held`, and an open with no question answers it whole too: `voice._brief`, which hands the live model a result with no sentence of its own, is capped at the same six thousand and cuts a longer one by whole list items marked `cut`, never mid-word); opened again in that turn it does not ask twice;
 the tools themselves still refuse. It records the skill on the trace (`note_skill`, via open), its `last_used_at`, and
 `ctx.skills`. Every skill change is undone by «تراجعي» or the app's undo (the skill and its
 versions kept in `blocks.changes`, §2.5 undo). `honesty.BACKED_BY` names the skill tools (add: `skill_write`, edit:
@@ -919,11 +919,15 @@ in the code.
 **Where a station comes from.** A mood (`radio_store.MOODS`: `arabic_calm`, `arabic_upbeat`,
 `tarab`, `focus`, `sleep`, `quran`, `news`) plays from the curated file
 `cloud/app/data/radio_stations.json` (five a mood, each with its own backup station: 70 links, all
-https). A name tries the curated names and aliases first (`find_name`), then the Radio Browser
+https), and its `phone_only` stations (`radio_store.phone_only`), found by name alone, whose own
+link is plain http: Monte Carlo Doualiya (its https link its backup). Owner's decision of 9 Dec
+2026: the phone plays http, the robot https only. A name tries the curated names and aliases first (`find_name`), then the Radio Browser
 directory (`radio_store.search`, `SandyRadio/1.0`, MP3/AAC only, no HLS, cached an hour); a
 country or a genre goes to the directory. Directory results are probed in parallel
-(`radio_stream.probe`, three at once, 3 s) and the first that plays is taken; the phone gets https
-links only. Every hop of every link goes through `web_page.check_url` + `_public`: a private
+(`radio_stream.probe`, three at once, 3 s) and the first that plays is taken; the robot gets https
+links only (`radio_store.for_robot`: filtered from the directory in `_candidates`, and in
+`tools_radio._play` a robot station keeps only its https links, none left is `radio_robot_phone_only`,
+his favourite too), the phone http and https. Every hop of every link goes through `web_page.check_url` + `_public`: a private
 address, a port other than 80/443, HLS (`.m3u8`, `#EXT-X-`), or anything not `audio/*` /
 `application/ogg` is refused; a `.pls`/`.m3u` is read once (`MAX_PLAYLIST`).
 
@@ -958,7 +962,7 @@ today). The wake word closes the radio socket and the call runs its old path unt
 counts a dead link (`radio_health.note_phone_dead`) and moves on.
 
 **Health** (`features/radio_health.py`). `check_all` every `SANDY_RADIO_CHECK_HOURS` (6) on the
-elected scheduler probes all 70 curated links (six at once); a failure tries the directory's fresh
+elected scheduler probes all 72 curated links (six at once; the http one through the same URL checks); a failure tries the directory's fresh
 link for that uuid and keeps the link that played as `url_now` (never a redirect target, which
 carries an expiring token); two failures in a row bench a station (`fails_in_row`, `benched`) and
 `playable` then serves its backup. `sandy_radio_health` is shared, not a user's (`_id` = uuid).
@@ -1499,7 +1503,7 @@ seen, never one that dropped off or came back, `task_diff.only_new` against `see
 proposed by the model, guessed from his words when left out, `tools_tasks.said_changes`; his words asking for
 additions only («بلّغيني إذا انضاف إشي», with nothing of taken away or changed, `tools_tasks.asks_added_only`)
 make it `new` whatever the call said (9 Dec 2026); named in the start line, a list or table's `new` as «only what's
-added» (`task_changes_added`), and its way left out of that line when it says the period again (an hourly
+added» (`task_changes_added`), and its way left out of that line, and of its line in `task_list`, when it says the period again (an hourly
 check is told at most hourly anyway, `tools_tasks._how_after`); changed by `task_update`) and `delivery` (how its results are emailed, his words only: `instant` on every change, `daily` a summary at his `at`, `every` at most once each N `hours`; none said is at most once an hour, `tasks.DEFAULT_DELIVERY`, read by `tasks.how`; when the model leaves the field out, the way his own words in the task ask for is read by code, `tools_tasks.said_delivery` («فوراً», «right away», «ملخص … الساعة تسعة بالليل», «at most once every 3 hours»), never guessed; shown in the yes before it is saved and changed by talk through `task_update`), nothing that names a field of work. Made only by its tool after a yes: `schedule` and `POST /api/schedules` refuse the kind. What it last saw is its state row, removed with it |
 | `notify/__init__.py` | `sandy_task_results` | what a task found, delivered once: `deliver` keeps it under its user, its `body` and `state` sealed (`opened` for the app, the chat and the email) (what the app shows and «صباح الخير» tells, `unseen` / `mark_seen`) and hands it to each of `CHANNELS`; a channel that fails never loses it, and none of it speaks |
 | `notify/mail.py` | `sandy_users.notify_email`, the result row's `email` (`held` / `sent`) | the email channel (its look: every name in «…» isolated, `<bdi>` in the HTML and the Unicode isolates in the plain copy, every line its own block with the language's direction, `_lines_html`; the time as people say it, `lang.day_and_time`, «٣١ تشرين الأول، ٦:٤٥ المسا», «31 Oct, 6:45 PM»; counts in Arabic digits in Arabic, `lang.number`; a list all done is «٢١ تم، وما في شي لسا», `state_all_done`; several rows with the same change one line, `task_diff._grouped`): the address he gives in the app gets a link (`ask_to_confirm`, a second inside five minutes not sent, at most `LINKS_A_DAY` (5) a day per account, counted on `sandy_users.notify_links` so forgetting the address, or a reset (`USER_ROW_KEPT`), does not lift it), and nothing is emailed until its page's button is pressed (opening it only reads, `link_owner`; `confirm`, once, within a day; results from before are never sent); then each task's results go its way (`tasks.how`; held with `held_at`, a daily summary when the oldest held came before its last hour on his clock), what is not due yet held for the next, sent with the next result or by the minute runner, which hands every account with the `tasks` switch and something held to `notify.flush` (`notify.users_with_held`); at most `ACCOUNT_CAP` (20) emails an hour per account, the last of them gathering every result then due; the subject says what is new, the newest result's first line, and how many more («ساندي: انضاف «ليمون» لـ«shopping» وكمان 1», `_subject`); the body is each result's change, its time on his clock and how things are now in a line (`_block`; the result row keeps `state`, `task_diff.describe`, from `notify.deliver(…, state=)`), in his language, each line marked right to left in Arabic (`_rtl`); quotes are «» in the subject and the body (`_guillemets`); each email is plain text and HTML; a watched page's items (`notify.deliver(…, items=, notes=, site=)`, `{op, title,
@@ -2069,7 +2073,7 @@ left.** The robot is the only board on it: the camera's `cam/` branch and the ro
 `room/` branch went with those boards on 14 Oct 2026.
 
 ```
-sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · autonomous · focus · ota
+sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · focus · ota
                      · wifi · factory_reset · screen · screen_size · screen_img
 sandy/node/<node_id>/mic_l · mic_r                 mute (payload "on" = unmuted)
 sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
@@ -2083,6 +2087,10 @@ The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/lear
 `mqtt_ingest._handle_message` reads a heartbeat only from `sandy/node/<id>/status`. A camera
 or room board still flashed with the old firmware publishes under `cam/` and `room/`, which
 `+` never matches: it is never heard, and its uploads and update checks are refused (§2.9).
+
+`autonomous` is gone (9 Dec 2026): the board only logged it as a TODO, nothing on the
+server ever sent it, and what it would do was never decided; it now reads as an unknown output.
+A self-driven mode, if wanted, is a new topic with its contract written here first.
 
 `factory_reset` takes only `erase:<unix ms>:<hmac>`, signed by `node_store._erase_command`
 with the board's own voice key (the shared key while it has none; both, each in its own message, while its own
@@ -2458,8 +2466,9 @@ so folders are organisation only.
   `Services/RadioPlayer.swift`, one shared player over `AVPlayer` (`AVRadioEngine`, a stand-in in
   tests): it takes a `RadioCommand` (`APIClient+Radio`) from a chat reply (`ChatReply.radio`,
   handed over in `ChatStore`), the call's `{"type":"radio",…}` frame (`GeminiLiveManager`) or the
-  bar; an older `rev` is ignored, `where: robot` stops the phone (one station an account), https
-  links only. A link `.failed` or stalled `stallLimit` (8 s) moves to the station's next backup with a
+  bar; an older `rev` is ignored, `where: robot` stops the phone (one station an account), http
+  and https links only (no other scheme; http through `NSAllowsArbitraryLoadsForMedia` in
+  `Info.plist`, AVFoundation media alone, every other request still https). A link `.failed` or stalled `stallLimit` (8 s) moves to the station's next backup with a
   `NoticeCenter` line; with none left `POST /api/radio/event` and the server's next station. Ducked to
   `duckLevel` (15 %) while a call is on (`GeminiLiveManager.inCall`) or a reply is read
   (`SpeechManager`, by `player.volume`: `.duckOthers` does not lower the app's own); both give the
@@ -3062,9 +3071,10 @@ nobody re-reads becomes a way of believing things that stopped being true.
    (`--api responses --model gpt-6-luna --reasoning low --repeat 2`), and check its price on
    the first Azure bill.
 
-10. **A streamed reply in the wrong language shows, then is swapped.** The model's words
-   stream as they come; the language check (§2.3 3c) runs after, and the final event
-   replaces the text. Low: the right reply lands, but the wrong one is seen first. Later.
+10. **A streamed reply in the wrong language: fixed (9 Dec 2026).** Each streamed piece is read
+   by the same check as the reply (`language_guard.streamed`, set by `/api/agent/stream`), and
+   one in the wrong language is never sent: the screen keeps the last right piece until the
+   final event brings the rewrite. No model call is added.
 
 11. **On a call, one reply in a third language can still be heard.** The native-audio Live
    models ignore `speech_config.language_code` and pick their language from what they heard

@@ -144,8 +144,8 @@ def _candidates(args: Dict[str, Any], where: str) -> Tuple[List[Dict[str, Any]],
     if not any(query.values()):
         return [], False
     stations = [{**s, "name": _clean(s["name"]), "backups": [], "query": query} for s in R.search(**query)]
-    if where == R.PHONE:
-        stations = [s for s in stations if s["url"].startswith("https://")]
+    if where == R.ROBOT:
+        stations = [s for s in stations if R.for_robot(s["url"])]
     return stations, True
 
 
@@ -167,6 +167,13 @@ def _play(station: Dict[str, Any], where: str, ctx: TurnCtx, *, node_id: str = "
           tried: Optional[List[str]] = None, action: str = "play") -> Dict[str, Any]:
     """``station`` plays now: the row, the robot told when it is not this robot's own call."""
     from app.utils.thread_pool import submit_background
+    if where == R.ROBOT:
+        # The robot plays https only: a station with none (his favourite, a phone-only one) stays
+        # on the phone, said so.
+        links = [u for u in (station["url"], *station.get("backups", [])) if R.for_robot(u)]
+        if not links:
+            return refused("robot https only", reply=lang.say("radio_robot_phone_only", name=station["name"]))
+        station = {**station, "url": links[0], "backups": links[1:]}
     row = R.start(station, where, node_id=node_id, tried=[*(tried or []), station["uuid"]])
     if not row:
         return refused("not kept", reply=lang.say("radio_busy"))

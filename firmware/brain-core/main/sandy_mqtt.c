@@ -608,8 +608,6 @@ static void _dispatch(const char *out, const char *val, bool retained) {
     else if (!strcmp(out, "screen_size"))  _handle_screen_size(val);
     else if (!strcmp(out, "screen_img"))   _handle_screen_img(val);
 #endif
-    else if (!strcmp(out, "autonomous"))
-        ESP_LOGI(TAG, "autonomous=%s (TODO)", val);
     else if (!strcmp(out, "wifi"))         _handle_wifi(val);
 #if SANDY_RADIO
     // "open" only: no station and no link in it, the server decides what plays.

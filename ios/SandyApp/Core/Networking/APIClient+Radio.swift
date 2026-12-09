@@ -27,8 +27,13 @@ struct RadioStation: Codable, Equatable {
         backups = try c.decodeIfPresent([String].self, forKey: .backups) ?? []
     }
 
-    /// Every link to try, the main one first.
-    var links: [URL] { ([url] + backups).compactMap { URL(string: $0) }.filter { $0.scheme == "https" } }
+    /// Every link to try, the main one first: https, and plain http too (the owner's decision,
+    /// 9 Dec 2026: stations such as Monte Carlo Doualiya), which Info.plist lets through for media
+    /// only (`NSAllowsArbitraryLoadsForMedia`). No other scheme is ever played.
+    var links: [URL] {
+        ([url] + backups).compactMap { URL(string: $0) }
+            .filter { ["https", "http"].contains($0.scheme?.lowercased() ?? "") }
+    }
 }
 
 /// What the phone does (`tools_radio.payload`): play, next, stop, gain or sleep, where, the row's

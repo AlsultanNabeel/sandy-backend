@@ -455,9 +455,10 @@ PHRASES = {
     "task_reads_only": {"ar": "والمهمة بس بتقرا وبتخبرك: ما بتدفع ولا بتحوّل ولا بتبعت باسمك ولا بتنشر ولا بتحذف.",
                         "en": "A task only reads and tells you: it never pays, transfers, sends in your name, posts or deletes."},
     "task_none": {"ar": "ما في مهام شغّالة.", "en": "No tasks are running."},
-    "task_row": {"ar": "«{title}» {every}، التبليغ {how}", "en": "«{title}» {every}, telling you {how}"},
-    "task_row_paused": {"ar": "«{title}» {every}، التبليغ {how} (موقّفة)",
-                        "en": "«{title}» {every}, telling you {how} (paused)"},
+    # {how} carries its own «، التبليغ» (`tools_tasks._how_after`): empty when it would say {every} again.
+    "task_row": {"ar": "«{title}» {every}{how}", "en": "«{title}» {every}{how}"},
+    "task_row_paused": {"ar": "«{title}» {every}{how} (موقّفة)", "en": "«{title}» {every}{how} (paused)"},
+    "task_row_how": {"ar": "، التبليغ {how}", "en": ", telling you {how}"},
     "task_paused": {"ar": "وقّفت «{title}» ⏸", "en": "Paused «{title}» ⏸"},
     "task_resumed": {"ar": "رجّعت «{title}» ▶️", "en": "«{title}» is running again ▶️"},
     "task_every": {"ar": "صارت «{title}» {every}", "en": "«{title}» now runs {every}"},
@@ -1329,6 +1330,8 @@ PHRASES.update({
                              "en": "The station directory isn't there right now. I can play one of mine: "
                                    "something calm, news, Quran or tarab."},
     "radio_robot_none": {"ar": "ما عندك روبوت مربوط. بشغّلها عالجوال؟", "en": "You have no robot paired. Play it on the phone?"},
+    "radio_robot_phone_only": {"ar": "«{name}» بتشتغل عالجوال بس. بشغّلها عالجوال؟",
+                               "en": "«{name}» plays on the phone only. Play it on the phone?"},
     "radio_robot_offline": {"ar": "الروبوت مش متّصل. بشغّلها عالجوال؟", "en": "The robot isn't connected. Play it on the phone?"},
     "radio_robot_old": {"ar": "الروبوت لسا ما فيه راديو، بدّه تحديث. بشغّلها عالجوال؟",
                         "en": "The robot can't play the radio until it updates. Play it on the phone?"},
