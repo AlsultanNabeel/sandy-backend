@@ -1921,7 +1921,7 @@ where the difficulty lives.
 Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the 20 KB store), `faults` (each part not OK, `{}` when none, so the server's merge clears old ones) and `stacks` (each task's least headroom in bytes); `node_store._TELEMETRY_KEYS` keeps them, the two maps capped at 24 short members. **Stacks:** `CONFIG_COMPILER_STACK_CHECK_MODE_NORM` (compiler canaries) on top of FreeRTOS's end-of-stack canary; the monitor logs once any task under `HEALTH_STACK_EDGE` (512 bytes) of headroom |
 | `sandy_mqtt.c` | command subscriptions + status publish |
 | `sandy_wifi.c` | association; power save is explicitly **off** (`WIFI_PS_NONE`) for real-time audio, transmit power set to the full 20 dBm |
-| `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_sensor.c` `sandy_touch.c` `sandy_ears.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
+| `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_touch.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
 | `sandy_audio_ctl.c` | mic gain/mute, volume; persisted in NVS (noise is the front end's job now) |
 | `sandy_echo_probe.c` | dev builds only (`ENABLE_REMOTE`, so never the sale build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
 | `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32; the server's cards (`screen_show_card`, the 64 px digits font, §4.5) |
@@ -2328,7 +2328,6 @@ was named here twice and does not exist; the generator has never written it.)
 | Neck servo | Yes | **Not physically wired yet** |
 | Base motors | Topic exists | `ENABLE_MOTORS = 0` |
 | Buzzer | Yes — 17 melodies | Yes — passive piezo on GPIO 17 |
-| Distance sensor | No | Dropped; `ENABLE_SENSOR = 0` |
 | IR remote | Yes — learn and replay (`ir`, `ir/learned`), in scenes too | Written, not yet tried on hardware |
 
 "Mute the left mic, speak, and watch only the right meter move" now works end to

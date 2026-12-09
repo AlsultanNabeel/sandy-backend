@@ -6,11 +6,9 @@
 #define ENABLE_FACE     1   // ST7789 display
 #define ENABLE_SERVO    1
 #define ENABLE_BUZZER   1   // بيزو سلبي بمخرجين: GPIO 17 + GND
-#define ENABLE_SENSOR   0
 #define ENABLE_MOTORS   0
 #define ENABLE_TOUCH    0
 #define ENABLE_MIC      0   // MAX9814 clap mic
-#define ENABLE_EARS     0   // stereo sound direction (off for now)
 #define ENABLE_OTA      1   // needs WIFI — signed releases from the server
 #define ENABLE_MQTT     1   // needs WIFI — cloud body control
 #define ENABLE_VOICE    1   // needs WIFI
@@ -37,11 +35,8 @@
 #define ENABLE_LED      1   // on-board WS2812 status LED
 #define ENABLE_RADIO    1   // needs VOICE + WAKEWORD — a station from the server on her speaker
 
-// The ears and the speaker test open the very I2S ports the voice holds (the mics, the
-// amp): beside it they failed at boot. They are bench tools for a board without voice.
-#if ENABLE_EARS && ENABLE_VOICE
-#error "ENABLE_EARS uses the mics' I2S port the voice holds: turn one of them off"
-#endif
+// The speaker test opens the very I2S port the voice holds (the amp): beside it, it
+// failed at boot. It is a bench tool for a board without voice.
 #if ENABLE_SPK_TEST && ENABLE_VOICE
 #error "ENABLE_SPK_TEST uses the speaker's I2S port the voice holds: turn one of them off"
 #endif
@@ -54,10 +49,6 @@
 
 // Servo (neck) — SG90 via LEDC PWM
 #define PIN_SERVO               16
-
-// HC-SR04 ultrasonic distance sensor
-#define PIN_SENSOR_TRIG         15
-#define PIN_SENSOR_ECHO         13
 
 // Buzzer — LEDC PWM
 #define PIN_BUZZER              17
@@ -110,11 +101,6 @@
 // Stop pulses after the neck rests: a held servo hums and draws current; gearing holds it.
 #define SERVO_RELAX_MS          700
 #define SERVO_DEFAULT_POS       90
-
-// ─── HC-SR04 ───
-#define SENSOR_TIMEOUT_US       6000            // ~1 m max
-#define SENSOR_MEDIAN_N         3
-#define SENSOR_POLL_MS          200
 
 // ─── Buzzer ───
 #define BUZZER_RESOLUTION       LEDC_TIMER_10_BIT
