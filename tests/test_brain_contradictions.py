@@ -1,4 +1,4 @@
-"""One turn does not undo what it just did (eval, 29 Oct 2026, on the real model): «no, I meant
+"""One turn does not undo what it just did (seen on the real model, 29 Oct 2026): «no, I meant
 60 not 50» updated the expense and deleted it in the same step, and «turn off the AC in an
 hour» scheduled it and turned it off at once. The second call is refused (`brain.takeback`)
 and the first stands; the refusal is the model's to read, and the user reads its answer."""

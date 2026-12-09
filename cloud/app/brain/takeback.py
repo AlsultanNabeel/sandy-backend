@@ -1,4 +1,4 @@
-"""A turn does not take back what it just did (eval, 29 Oct 2026, on the real model).
+"""A turn does not take back what it just did (seen on the real model, 29 Oct 2026).
 
 «no, I meant 60 not 50» corrected the expense and then deleted it in the same step; «turn off
 the AC in an hour» set it for later and then turned it off now. What a turn corrected and set

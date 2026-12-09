@@ -130,7 +130,7 @@ def test_undoing_an_edit_still_says_it_was_put_back(tenant):
 
 # «لا غلط ارجعي عنه» right after an add is an undo, not a delete (review of phase one): the
 # prompt and the undo tool carry the example in both languages, and say an add is taken back
-# by undo, not by list_delete. The real model is scored by the eval's «undo» cases.
+# by undo, not by list_delete.
 def test_the_prompt_sends_taking_back_an_add_to_undo_in_both_languages(tenant):
     from app.brain import context
     system = "\n\n".join(context.build_system("userA", "لا غلط ارجعي عنه"))

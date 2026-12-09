@@ -51,7 +51,7 @@ firmware/             every board's program, one folder each:
   brain-core/         ESP32-S3 robot brain (ESP-IDF, C) — voice, face, servo, IR, MQTT
 ios/SandyApp/         SwiftUI iPhone client
 tests/                backend tests (pytest + mongomock)
-scripts/              voice-WS probe, board provisioning, vector-index setup, evals,
+scripts/              voice-WS probe, board provisioning, vector-index setup,
                       firmware keygen/publish, hardware-doc generator, C checks
 docs/                 NOT IN GIT — see §11
 ```
@@ -235,7 +235,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    everything and is answered from the ledger, never run again (and a rewind waits on it too,
    `turn_running`). Memory stays before `done` on purpose: the next message can land on the other
    gunicorn worker, and only a ledger read on every turn could make it wait there. A caller
-   without `deferred` (the eval, the tests) has everything written inside `run_turn`, as before;
+   without `deferred` (the tests) has everything written inside `run_turn`, as before;
    `/api/agent` answers once the trace and the ledger are written, as before.
 
 **A turn that wrote is never raised.** The app sends a message again under the same
@@ -2811,7 +2811,7 @@ cross-channel read from scanning every conversation on the server.
 
 ## 9. Tests and CI
 
-263 test files, pytest + mongomock, no hardware and no live credentials needed.
+266 test files, pytest + mongomock, no hardware and no live credentials needed.
 `tests/test_voice_ws_integration.py` is the one local integration set: it starts the real
 app on a local port and talks to `/voice` over a real WebSocket, with only Gemini faked
 (handshake, replay, oversized frames, relay order, barge-in, a hanging tool, a hanging
@@ -2832,66 +2832,6 @@ descriptions, none saved), `test_boards_resolve.py`, `test_boards_tools.py`,
 `test_boards_buttons.py`, `test_boards_api.py` and `test_boards_isolation.py`, over the ten shared
 fixtures in `tests/fixtures/boards/` (`board_fixtures.py`); the app's copies in `app/` are written
 by `SANDY_WRITE_BOARD_FIXTURES=1` and read by the iPhone tests.
-
-**The real model is scored apart from the tests** (`scripts/eval_brain.py`, cases in
-`scripts/eval_cases.py`): real sentences through `loop.run_turn` on the real chat
-deployment (`--model` picks another), on an in-memory database, with the outside tools
-(devices, scenes, search, weather, images) as recording stand-ins (the device stand-in keeps the turn's own guards, `takeback`, and the devices are switches the timer path reads, so «device later» is scored on a saved timer, `timer`). Each case checks what
-was done (tools called, rows left behind, a held yes), not the wording, and the run
-prints a pass rate, the seconds per message and what the run cost (tokens and dollars from
-the turn traces, `features/pricing.py`). A step may also check a tool's arguments (`args`:
-one call of that tool carries the values; a word of text is found inside the call's text).
-The run's account has the `tasks`, `browser`, `rules` and `routines` switches on (`FLAGS`). Phase
-five adds a setup rule (`{"rule": {text}}`) and routine (`{"routine": {tool, args, said, days, at,
-every}}`: old chat turns of his, sealed under a memory key the run makes when there is none, then
-`routines.scan`), and the checks `rule`/`no_rule`, `max_words`, `suggested` (the turn
-holds a `suggestion_accept` question) and `suggestion` (a row in that state).
-`--repeat N` runs every case N times and names those whose outcome differed; `--save` writes
-`scripts/eval_results/<when>.json`, the first saved becomes `baseline.json`, and every later
-saved run says what fell and rose against it; a saved run that passes becomes the baseline
-(`_promote`, since 30 Oct). More than five percent of the cases moved between repeats, or fell
-against the baseline (`ALLOWED_SHARE`, `_fell`: what rose is no failure, since 30 Oct; two
-cases until 29 Oct), fails the run, as do a language under ninety percent (`PASS_SHARE`) and English more than `LANGUAGE_GAP`
-points behind Arabic (`_verdict`); nothing else does: a case that fell on its own, or got no
-answer, is printed as a warning. `--temperature` runs the brain at another `model.TEMPERATURE`. `--api responses --model <deployment>
---reasoning <effort>` runs it on the Responses API path, its switch on for the run's account,
-and the cost line counts the reasoning tokens. Imported (by `tests/test_eval_report.py`) it reads no
-command line and no `.env`. It costs model calls, so it runs by hand before a model or
-prompt change, never in CI. First run on `gpt-4.1` (4 Oct 2026): 31/34;
-the misses were «خلص الحليب» and «لازم أخلص التقرير» answered without adding, and
-«ذكريني كل يوم» made a habit instead of a reminder. Baseline of 28 Oct 2026
-(`eval_results/baseline.json`, forty cases): 36/40 on the `sandy-chat` deployment, which is
-`gpt-4o-mini`; the run after it moved five cases (delete one item answered with
-`list_update`, «جهزي الغرفة» with `room_restore`, and three that rose), so two runs still
-differed by more than the two cases then allowed. After the delete and scene rules (29 Oct, forty-two
-cases): `sandy-chat` 38/42 then 41/42, three cases apart, about $0.044 a run and 1.9 s a
-message; the `gpt-4.1` deployment (`--model gpt-4.1`) 40/42 once, about $0.52 a run and
-3.2 s a message. Since 29 Oct every Arabic case has an English sister (`<name> · en`,
-`EN_CASES`) with the same checks and its reply checked to be English (no Arabic word but a
-«quoted» name or a device label); each language is scored on its own and English may not
-trail Arabic by more than `LANGUAGE_GAP` (5) points. Baseline: ar 40/41, en 40/42. After the independent review's fixes (29 Oct, `eval_results/2026-10-29T1142.json`,
-two runs at temperature 0.5): ar 41/41, en 41/42, one case of 83 moved (1.2%), about $0.19
-for both. At 0.2 the score was no better (79/83, three moved), so 0.5 stays. After the second
-review's ten fixes (29 Oct, `eval_results/2026-10-29T1409.json`, one run): ar 40/41, en 41/42,
-about $0.09; against the baseline «bulk delete asks then goes» fell, «fact» and «weather · en» rose. After the
-traces' six fixes (`eval_results/2026-10-29T1548.json`): ar 41/41, en 41/42, nothing fell. The
-lists' Arabic labels are on `list_add` only (`tools._list_enum`), about a hundred tokens a call
-less, at the same score (82/83 before and after); taking the rules that the tools' fields also
-say out of `_RULES` (190 tokens) fell to 79/83 (`2026-10-29T16*`) and was put back.
-The three models, two runs each (29 Oct): `gpt-6-luna` on the Responses API at low reasoning
-ar 38/41, en 40/42, two cases moved, $0.11, 3.3 s a message, 398 reasoning tokens in all
-(`2026-10-29T1735`); `gpt-4.1` ar 39/41, en 37/42, five moved, $2.28, 3.2 s (`T1746`);
-`sandy-chat` ar 40/41, en 41/42, two moved, $0.18, 2.0 s (`T1752`). With the tasks' twelve cases
-(phase one, session A; their switch on for the run's account): ar 46/47, en 45/48, $0.13, 1.8 s
-(`2026-10-29T2031`); the task cases 10/12, «shop stock» asked which stock instead of making the
-task, in both languages. Session B of phase one (`2026-10-29T2156`, two runs, the morning's case added in both languages): ar 45/48, en 47/49, four cases moved between the runs (4.1%), $0.25; against the baseline «empty a list asks first», «reminder before another» and «undo» fell, none of them touched by it. After the review of phase one's fixes (`2026-10-29T2327`, two runs): ar 48/48, en 47/49, one case moved (1.0%), $0.26, 1.6 s a message; every task case passed in both languages and both runs; «shopping implied · en» missed once and «apply a scene is not a restore · en» twice (it answered without a tool), neither touched by the fixes. The undo cases alone, five runs each after «لا غلط ارجعي عنه» was added to the prompt: ar 5/5, en 5/5. After the ways of telling and the edits from everywhere (`2026-10-30T0031`, one run, 99 cases): ar 48/49, en 48/50, $0.15, 1.6 s; the run fails its verdict only on the old baseline (28 Oct), two fell and three rose of 83 (6%); «device later» fell (two of three in Arabic, one of three in English on a rerun): the model schedules the AC with no `value`, the schedule is refused, and it switches the AC off at once instead, a defect of the timed device command, not of this round; «shop stock · en» is the known one that asks instead of making the task. After the computed difference, the start on his yes and the email's look (`2026-10-30T0926`, one run): ar 48/49, en 48/49 (one case unanswered by the model), nothing fell against `T0135`, and it is the baseline now; on the way the real model sent «وقّفيها» and «delete the gym task» to `task_cancel`, both closed (`_DELETE`, its description). After the event log and the done items (`2026-10-30T1139`, one run, 103 cases): ar 49/51, en 51/52, the new cases «clear the done ones» and «what did I buy» passing in both languages; «an edit that changes nothing» fell once and passed three of three on a rerun. After the review of the event log was fixed (`2026-11-01T2205`, one run, 103 cases): ar 49/51, en 50/52, $0.19, 2.0 s, the baseline now; «what did I buy» passed in both languages with `done` and `period=month`; «bulk delete asks then goes» moved (two of three on a rerun); «empty a list asks first» fails in Arabic three of three, the same on the commit before the fixes (likely «فضّيلي» read as «فضّي اللي تمّ»), on the later list. After the bulk delete gate (`2026-11-01T2234`, one run): ar 51/51, en 51/52, $0.18, 1.6 s, the baseline now; «empty a list asks first» and «clear the done ones» five of five in both languages; «device later · en» fell, the known timed device defect. With the browser's twelve cases (phase seven, session one, `2026-11-02T0003`, one run,
-115 cases): ar 56/57, en 56/58, $0.21, 1.6 s, the baseline now; every page case passed in both
-languages. A first version of `BROWSER_RULE`, eight lines, sent «شو اشتريت هالشهر؟» to `summarize`
-(one of five against three of five on the commit before); two lines and a sentence on
-`summarize` (what he bought is `recall`) brought it to five of five. The run after it
-(`2026-11-02T0008`): ar 53/57, en 55/58, six fell («delete one item», «no put it back», «shopping
-bought», «device later»), each of them swinging the same way on the commit before when run three
-times each. After the browser review's fixes (`2026-11-02T1835`, one run, 123 cases): ar 59/61, en 61/62, $0.24, 2.4 s, the baseline now; every page, fill and stop case passed in both languages; «an edit that changes nothing», «delete one item» and «shopping implied · en» fell, none touched by the browser.
 
 The app's unit tests run from the terminal with `scripts/run_ios_tests.sh`, which keeps every
 run's log, result bundle and failed tests by name in `ios/test-results/` (not in git). The test
@@ -3055,8 +2995,8 @@ stopped being true.
    token rate limit» at about 240 000 tokens a minute, and OpenAI direct, the fallback,
    answered 429 «no credits remaining». The user sees `loop.ERROR_REPLY`. The fix is a
    higher token quota on the deployment, or credit on the fallback.
-   The deployment itself retires on 14 Apr 2027: the chat must move to another model,
-   measured with the eval, well before then, and to Azure's `/v1/responses` with it:
+   The deployment itself retires on 14 Apr 2027: the chat must move to another model
+   well before then, and to Azure's `/v1/responses` with it:
    `gpt-6-luna` refuses reasoning with tools on `/v1/chat/completions`. Its price in
    `pricing.py` is from an outside page (`pricing.UNCONFIRMED`), to check on the first bill;
    a cost counted from it is a warning in the log, once a process. The live voice model
@@ -3066,11 +3006,9 @@ stopped being true.
    `gpt-4.1` as its Azure fallback). `gpt-6-luna` on the Responses API is the one to replace
    it before the April retirement, decided before January 2027. Its path is built and off
    (`responses.py`; `SANDY_FLAGS` holds `"responses_api": []`, `SANDY_RESPONSES_DEPLOYMENT` is
-   set). Before the move: fix the two cases it fails every run, a fact about him to remember
-   (`fact`, both languages) and items understood from talk without an explicit ask
-   (`shopping implied`); then run the comparison again, two runs each against `sandy-chat`
-   (`--api responses --model gpt-6-luna --reasoning low --repeat 2`), and check its price on
-   the first Azure bill.
+   set). Before the move: check that it remembers a fact about him
+   and adds items understood from talk without an explicit ask, in both languages, and check
+   its price on the first Azure bill.
 
 10. **A streamed reply in the wrong language: fixed (9 Dec 2026).** Each streamed piece is read
    by the same check as the reply (`language_guard.streamed`, set by `/api/agent/stream`), and
