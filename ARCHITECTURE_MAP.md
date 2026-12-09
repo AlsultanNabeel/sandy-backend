@@ -51,7 +51,7 @@ firmware/             every board's program, one folder each:
   brain-core/         ESP32-S3 robot brain (ESP-IDF, C) — voice, face, servo, IR, MQTT
 ios/SandyApp/         SwiftUI iPhone client
 tests/                backend tests (pytest + mongomock)
-scripts/              migration into the blocks, voice-WS probe, board provisioning,
+scripts/              voice-WS probe, board provisioning, vector-index setup, evals,
                       firmware keygen/publish, hardware-doc generator, C checks
 docs/                 NOT IN GIT — see §11
 ```
@@ -1506,9 +1506,9 @@ Every user feature is a row in one of three collections, reached through
 
 | Module | Collection | Holds |
 |---|---|---|
-| `blocks/entries.py` | `sandy_entries` | LOG — what happened or what Sandy learned: `{kind, text, data, at, source, embedding, migrated_from}` |
-| `blocks/items.py` | `sandy_items` | LISTS — anything ticked off: `{list, text, done, due, priority, data, created_at, done_at, migrated_from}` |
-| `blocks/schedules.py` | `sandy_schedules` | SCHEDULES — anything that fires: `{kind, text, fire_at, recurrence (RRULE), series_start, payload, status, migrated_from}` |
+| `blocks/entries.py` | `sandy_entries` | LOG — what happened or what Sandy learned: `{kind, text, data, at, source, embedding}` |
+| `blocks/items.py` | `sandy_items` | LISTS — anything ticked off: `{list, text, done, due, priority, data, created_at, done_at}` |
+| `blocks/schedules.py` | `sandy_schedules` | SCHEDULES — anything that fires: `{kind, text, fire_at, recurrence (RRULE), series_start, payload, status}` |
 | `blocks/tasks.py` | `sandy_schedules` (kind `task`), `sandy_task_state` | a task: work she does on her own at its time (its state's copies of his words, the reads, the difference and what it told, kept sealed, `_SEALED`, opened by `state`), every N minutes (`FREQ=MINUTELY;INTERVAL=N`), `status: paused` never due; its payload the user's own words, a `probe` (one read tool), `notify_when`, its tools (`ALLOWED` is `READ_TOOLS`: a task only reads and tells, never a reminder, a write or a device; «remind me two days before» is its own message through its channels, since the review of phase one), language, urgency, `changes` (what change it tells, since 4 Nov 2026: `new` for news and feeds, only rows never
 seen, never one that dropped off or came back, `task_diff.only_new` against `seen_keys` in its state, hashed keys,
 `SEEN_MAX` 500 and `SEEN_DAYS` 30 at most, `task_diff.remember`; `all`, the default, for lists, prices and states;
@@ -1523,7 +1523,7 @@ url}` from `task_diff.page_items`, sealed on the row) are told by the code, neve
 (`task_diff.page_body`; the model's review only says whether they are worth telling; since 8 Dec 2026 never one run-on line: a short opening line naming the site, how often it is checked and whether only the new is told, `watch_head_new` / `watch_head_all`, then one «• title» a line, under a short line for its kind of change only when there are several, `page_op_*`, each title cut at a word past `TITLE_MAX` 70, `task_diff.short`, then «and N more» and the source line; the email keeps that opening line, its body's first, and that layout, `_head`, `_groups`; the chat is given each result with its lines kept and told to keep them, `context.results_block`, `RESULT_LINES` 20; a task that starts says so in lines too, `task_started`: what it watches, how often and new only or any change (`task_tells_*`), how things are now with its names one a line, `task_diff.describe(…, lines=True)`, then how he will be told; a fill's progress line names its field short), and the email builds each one
 as `<a href dir="auto"><bdi>title</bdi></a>` from them, every word escaped, only a web address a link, at most
 `MAX_ITEMS` (15) then «و… كمان» linking the task; a model's Markdown never reaches the email (`_unmarked`), since 4 Nov 2026 with a simple HTML copy beside it (`_html`: Sandy's blue, a card per result, `dir`/`lang` his, every word escaped; `_post(…, html)`, multipart/alternative); each result carries two signed links for its task and account (`task_link_token`, HMAC with `JWT_SECRET`; none without it): «افتح المهمة», `/api/notify/task/open`, a page that opens `sandy://tasks/<id>` (the app's Tasks screen, `DeepLink.scheduledTasks`), and «وقّف التنبيهات», `/api/notify/task/stop`, a page whose button pauses the task (opening it pauses nothing); a failed send stays held; a task's emails are wholly in the language it was asked in (the result row's `lang`, the task's `payload.lang`; changed by talk, `task_update` `language`, or from the screen, `PATCH` `lang`), a gathered email of tasks in two languages in his saved one (`_email`; since 30 Oct: his emails came in Arabic though his app is English, the task having been asked in Arabic). The weekly summary goes through the same channel (`mail.weekly`, the same page and cards, `_page`/`_card`; §2.4d). How it leaves is settings only (`SANDY_SMTP_HOST`, `_PORT` 587 STARTTLS or 465 TLS, `_USER`, `_PASSWORD`, `SANDY_EMAIL_FROM`, `SANDY_PUBLIC_URL`): Gmail with an app password now, a sending service on a domain later; without them nothing is asked or sent |
-| `blocks/events.py` | `sandy_events`, `sandy_event_seq` | the log of what happened to his data: one event per change of an item, an entry or a schedule (`op` added, removed, done, reopened, edited; `before` and `after`, the changed fields of an edit, sealed words as kept; `from_list`, the list an item moved away from, so a task on that list sees it go and says where, `list_moved`; `source`; his own `seq`), written in the same transaction as the change by `_base.write`, its `source` set where the change came in (`events.using_source`: «chat» in `loop.run_turn`, «voice» and «robot» by the call's channel through `_dispatch_tool(…, channel)` and `voice.dispatch(…, source)`, «app» for every HTTP request, `server.create_app`'s request hooks, «system» for anything else), the one way a block row changes (production's Atlas is a replica set; the tests' mongomock has no transactions, so `tests/test_events_transaction.py` runs on a real single-node replica set from `SANDY_TEST_MONGO_URI`, in CI a `mongo:7.0` container, and an event that fails leaves the change undone); an undo writes through it too (`journal=False`, so it is not undone again), and `tests/test_events.py` pins that nothing else changes those rows but the bookkeeping it names (arming, firing, a delivered message to himself, a scene's reverts, erasure); a copied-in row (`migrated_from`) is no event; ninety days (`KEEP_DAYS`, TTL on `expire_at`), erased with the account and a reset |
+| `blocks/events.py` | `sandy_events`, `sandy_event_seq` | the log of what happened to his data: one event per change of an item, an entry or a schedule (`op` added, removed, done, reopened, edited; `before` and `after`, the changed fields of an edit, sealed words as kept; `from_list`, the list an item moved away from, so a task on that list sees it go and says where, `list_moved`; `source`; his own `seq`), written in the same transaction as the change by `_base.write`, its `source` set where the change came in (`events.using_source`: «chat» in `loop.run_turn`, «voice» and «robot» by the call's channel through `_dispatch_tool(…, channel)` and `voice.dispatch(…, source)`, «app» for every HTTP request, `server.create_app`'s request hooks, «system» for anything else), the one way a block row changes (production's Atlas is a replica set; the tests' mongomock has no transactions, so `tests/test_events_transaction.py` runs on a real single-node replica set from `SANDY_TEST_MONGO_URI`, in CI a `mongo:7.0` container, and an event that fails leaves the change undone); an undo writes through it too (`journal=False`, so it is not undone again), and `tests/test_events.py` pins that nothing else changes those rows but the bookkeeping it names (arming, firing, a delivered message to himself, a scene's reverts, erasure); ninety days (`KEEP_DAYS`, TTL on `expire_at`), erased with the account and a reset |
 | `blocks/kinds.py` | — | The kinds table: every log kind, list and schedule kind with labels, SF Symbol, the words a user says for it (`aliases`) and typed `data` fields. `validate()` refuses an unknown kind or an undeclared/mistyped field. A `project:` row matches any `project:<name>` list. |
 
 Each module is add / get / update / delete / list with filters (kind or list,
@@ -1533,13 +1533,8 @@ embedding (`integrations/embeddings.py`), so no key → `null`.
 **Adding a feature is adding a row to `kinds.KINDS`.** The brain's tool enums, the
 REST validation and the app's screens (`/api/kinds`) all follow it.
 
-`scripts/migrate_to_blocks.py` copied the old stores in: dry run by default
-(counts per source and per target, three sample docs per source), `--apply` to
-write, `--user <id>` for one tenant. Every written doc has `migrated_from:
-{collection, id}` and an `_id` derived from it, so a re-run skips what is
-already there. It only reads the old collections, which are left in place until
-the owner drops them (§8). The mapping table is in its `SOURCES`; its docstring
-lists what is deliberately not migrated.
+The old pre-blocks stores were copied in once and dropped on 9 Dec 2026 (§8); rows
+copied in still carry a `migrated_from: {collection, id}` field, which nothing reads.
 
 **The schedule runner** (`services/schedule_runner.py`) is the one job that fires
 anything, on the leader-elected scheduler (§2.1), once a minute. A due row
@@ -1573,10 +1568,7 @@ back or taken away by an undo, sends the user's phones a silent background push
 reminder made away from the phone is scheduled there (the app's `remote-notification` background mode; `AppDelegate` reloads the reminders through `SchedulesStore.reloadReminders`, which schedules them and arms them). The app also reloads them each time it comes back to the front, and the end of its own call posts `sandyBlocksChanged`. Idle without push keys. Apple may hold a
 silent push and never wakes an app the user swiped away; the visible fallback for that is below.
 
-A recurring row that fails stays armed for its next time with `last_error`. A
-migrated row more than 15 minutes late is settled without firing: its old store
-already fired it, and the migrated scene timers in particular were never marked,
-so replaying them would switch lights hours later.
+A recurring row that fails stays armed for its next time with `last_error`.
 
 The daily nudge push itself still runs on its own scheduler
 (`services/nudge_scheduler.py`: every quarter hour, to each user whose own clock is in the
@@ -2780,19 +2772,10 @@ Written today, and what reads it:
 - **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
-**Left in place, no longer written** — the pre-blocks stores, copied into the
-blocks by `scripts/migrate_to_blocks.py` and kept until the owner drops them by
-hand: `sandy_tasks`, `sandy_reminders`, `sandy_goals`, `sandy_brainstorms`,
-`sandy_bs_pending`, `sandy_shopping`, `sandy_habits`, `sandy_habit_log`,
-`sandy_expenses`, `sandy_journal`, `sandy_books`, `sandy_reading_sessions`,
-`sandy_reading_meta`, `sandy_focus_meta`, `sandy_future_messages`, `sandy_gifts`,
-`sandy_shared_content`, `sandy_scene_timers`, `sandy_facts`, `sandy_memories`,
-`memory`, `sandy_session_state`, `sandy_activity`, `sandy_evals`,
-`sandy_conversations`, `sandy_context_metadata`, `web_chat_history`, and
-`guest_usage` (keyed on a guest token's `jti`, not a person). Account deletion
-(`features/account_delete.py`) still erases a person's rows in every one of the
-others — most by `user_id` or `chat_id`, `web_chat_history` and `sandy_voice_enroll` by
-`_id`, `turn_stops` by its `<user>:` prefix — so a deleted account leaves nothing behind.
+The pre-blocks stores (`sandy_tasks`, `sandy_facts`, `web_chat_history`, `guest_usage` and
+the rest of the old per-feature collections) were dropped on 9 Dec 2026. Account deletion
+(`features/account_delete.py`) erases a person's rows in every collection above:
+most by `user_id` or `chat_id`, `sandy_voice_enroll` by `_id`, `turn_stops` by its `<user>:` prefix — so a deleted account leaves nothing behind.
 Every collection the code opens is either erased there or named in
 `account_delete.NOT_ERASED` with its reason (hardware keys, TTL'd nonces, firmware);
 `tests/test_every_collection_is_erased_or_excused.py` reads the code (`db[...]`, `scoped(db, …)`,

@@ -112,22 +112,12 @@ def test_unpairing_one_robot_leaves_another_tenants_devices_alone(db):
 
 def test_deleting_an_account_leaves_nothing_behind(db):
     """Nine collections survived, four of them because they key on `chat_id`
-    and the erase only ever filtered on `user_id`.
-
-    The pre-blocks collections are on the list too: nothing writes them any more,
-    but until the owner drops them they still hold this person's rows."""
+    and the erase only ever filtered on `user_id`."""
     from app.features.account_delete import delete_account
 
-    for coll in ("sandy_facts", "sandy_conversations", "sandy_memories",
-                 "sandy_activity", "sandy_context_metadata", "sandy_goals",
-                 "sandy_brainstorms", "sandy_future_messages", "sandy_shared_content",
-                 "sandy_session_state", "memory"):
+    for coll in ("sandy_photos", "sandy_focus", "sandy_pending_state", "conversations"):
         db[coll].insert_one({"chat_id": U, "text": "شي"})
-    for coll in ("sandy_books", "sandy_photos", "sandy_habit_log", "sandy_gifts",
-                 "sandy_reading_sessions", "sandy_reading_meta", "sandy_evals",
-                 "sandy_focus_meta", "sandy_bs_pending", "sandy_usage_daily",
-                 "sandy_tasks", "sandy_journal", "sandy_reminders", "sandy_shopping",
-                 "sandy_habits", "sandy_expenses", "sandy_scene_timers",
+    for coll in ("sandy_photos", "sandy_usage_daily", "sandy_traces", "sandy_prompt_cache",
                  "sandy_entries", "sandy_items", "sandy_schedules"):
         db[coll].insert_one({"user_id": U, "text": "شي"})
 
@@ -203,9 +193,9 @@ def test_a_legacy_numeric_id_does_not_survive_the_delete(db):
 
     numeric = "628544372"
     db["sandy_users"].insert_one({"_id": numeric, "user_id": numeric})
-    db["sandy_brainstorms"].insert_one({"chat_id": int(numeric), "topic": "قديم"})
+    db["sandy_focus"].insert_one({"chat_id": int(numeric), "topic": "قديم"})
     db["sandy_photos"].insert_one({"chat_id": int(numeric), "cap": "صورة قديمة"})
-    db["sandy_tasks"].insert_one({"user_id": numeric, "text": "جديد"})
+    db["sandy_items"].insert_one({"user_id": numeric, "text": "جديد"})
 
     delete_account(numeric)
 

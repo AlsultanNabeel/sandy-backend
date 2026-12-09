@@ -26,10 +26,6 @@ ever. What firing means per kind:
   task             work Sandy does on her own (`brain/task_runner.py`): its run's failures are
                    its own, and it never rings; the row moves to its next time.
   message_to_future_self  not here: delivered into the next chat reply (`brain/future.py`).
-
-A row copied in by scripts/migrate_to_blocks.py that is more than LOOKBACK_MIN
-late is settled without firing: its old store already fired it, and replaying a
-scene revert hours later would switch someone's lights for no reason.
 """
 
 from __future__ import annotations
@@ -208,8 +204,6 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
     kind, text = doc["kind"], str(doc.get("text") or "")
     data = {"kind": kind, "schedule_id": doc["_id"]}
     late = _aware(doc["fire_at"]) < now - timedelta(minutes=LOOKBACK_MIN)
-    if doc.get("migrated_from") and late:
-        return True, ""
     if kind == "task":
         # Its own work, and its own failures (`brain/task_runner.py`): the row moves on.
         from app.brain import task_runner

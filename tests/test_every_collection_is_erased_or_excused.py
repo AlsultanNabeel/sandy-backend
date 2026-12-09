@@ -14,10 +14,10 @@ from app.features import account_delete as ad
 
 
 def erased_collections():
-    """Every collection an account deletion clears, however it is keyed (`_erase`, the STM
-    and web history, the account row, its cache stamps, its photos' bytes)."""
+    """Every collection an account deletion clears, however it is keyed (`_erase`, the STM,
+    the account row, its cache stamps, its photos' bytes)."""
     return (ad._BY_USER + ad._BY_ID + ad._BY_ID_PREFIX
-            + [ad._STM, "web_chat_history", "sandy_users", "sandy_cache_stamps",
+            + [ad._STM, "sandy_users", "sandy_cache_stamps",
                f"{ad._PHOTO_BUCKET}.files", f"{ad._PHOTO_BUCKET}.chunks"])
 
 APP = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
