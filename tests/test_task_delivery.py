@@ -310,3 +310,18 @@ def test_the_start_line_says_the_period_once(brain_db, monkeypatch, language, ev
     way = {"notify_how": "every", "notify_hours": hours} if hours else {}
     made = _run("task_create", language, **{**MOSTAQL, "every_minutes": every}, **way)
     assert made["ok"] and said in made["reply"] and not_said not in made["reply"], made["reply"]
+
+
+# The list's line too: «كل ساعة، التبليغ بالكتير مرة بالساعة» says the period twice.
+@pytest.mark.parametrize("language, every, hours, said, not_said", [
+    ("ar", 60, None, "» كل ساعة", "التبليغ"),
+    ("en", 60, None, "» every hour", "telling you"),
+    ("ar", 60, 3, "كل ساعة، التبليغ بالكتير مرة كل 3 ساعات", "بالكتير مرة بالساعة"),
+    ("en", 30, None, "every 30 minutes, telling you at most once an hour", "every hour"),
+])
+def test_the_list_line_says_the_period_once(brain_db, monkeypatch, language, every, hours, said, not_said):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA"]}')
+    way = {"notify_how": "every", "notify_hours": hours} if hours else {}
+    _run("task_create", language, **{**MOSTAQL, "every_minutes": every}, **way)
+    listed = _run("task_list", language)["reply"]
+    assert said in listed and not_said not in listed, listed

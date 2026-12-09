@@ -131,7 +131,10 @@ def test_it_is_run_by_talk(brain_db, on, language):  # noqa: F811
     with active_user_profile_context(A):
         row = schedules.get(tid)
     assert row["status"] == "pending" and row["recurrence"].endswith("INTERVAL=120")
-    assert _run("task_cancel", language, match_text="مستقل")["ok"]
+    with active_user_profile_context(A), lang.using(language):
+        asked = {"ar": "احذفي مهمة مستقل", "en": "delete the Mostaql task"}[language]
+        assert tools.execute("task_cancel", {"match_text": "مستقل"},
+                             TurnCtx(user_id="userA", message=asked))["ok"]
     with active_user_profile_context(A):
         assert tasks.running() == []
     assert _run("task_list", language)["reply"] == lang.PHRASES["task_none"][language]

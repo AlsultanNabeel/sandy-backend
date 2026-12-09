@@ -51,11 +51,11 @@ def test_a_moved_station_plays_from_its_new_link_and_the_file_stays(on):
     assert R.playable(station, R.health_rows(["st1", "b1"]), "en")["url"] == new
 
 
-def test_check_all_covers_seventy_and_the_report_shows_them(on, monkeypatch):
+def test_check_all_covers_seventy_two_and_the_report_shows_them(on, monkeypatch):
     monkeypatch.setattr(S, "probe", lambda url, *a, **k: {"ok": True, "url_now": url, "ms_first_audio": 5})
-    assert H.check_all(moved=lambda uuid: "") == {"checked": 70, "ok": 70, "benched": 0}
+    assert H.check_all(moved=lambda uuid: "") == {"checked": 72, "ok": 72, "benched": 0}
     report = H.report()
-    assert len(report) == 35 and all(r["ok"] and r["backup"]["ok"] for r in report)
+    assert len(report) == 36 and all(r["ok"] and r["backup"]["ok"] for r in report)
 
 
 class _Raw(io.BytesIO):
@@ -191,7 +191,7 @@ def test_the_owners_pages_are_his_alone(on, monkeypatch):
             assert app.view_functions["api_owner_radio_health"](claims={"user_id": "userB"})[1] == 404
             assert app.view_functions["api_owner_radio_kill"](claims={"user_id": "userB"})[1] == 404
         with active_user_profile_context(A):
-            assert len(app.view_functions["api_owner_radio_health"](claims={"user_id": "userA"})[0].json["stations"]) == 35
+            assert len(app.view_functions["api_owner_radio_health"](claims={"user_id": "userA"})[0].json["stations"]) == 36
             R.start({"uuid": "u", "name": "One", "url": "https://one.example/"}, R.ROBOT, node_id="n1")
             assert app.view_functions["api_owner_radio_kill"](claims={"user_id": "userA"})[1] == 200
             assert R.playing()["kill"] == 1

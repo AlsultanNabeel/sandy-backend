@@ -517,5 +517,23 @@
     "backup_url": "https://video.news.sky.com/snr/news/snrnews.mp3"
    }
   ]
- }
+ },
+ "phone_only": [
+  {
+   "uuid": "0ac0ea32-4b07-519e-a0e0-aaa12890fd99",
+   "name_ar": "مونت كارلو الدولية",
+   "name_en": "Monte Carlo Doualiya",
+   "aliases": [
+    "مونت كارلو",
+    "مونتي كارلو",
+    "Monte Carlo"
+   ],
+   "country": "FR",
+   "url": "http://montecarlodoualiya128k.ice.infomaniak.ch/mc-doualiya.mp3",
+   "backup_uuid": "4e172524-8554-463a-bb5d-668720a7fec6",
+   "backup_name_ar": "مونت كارلو الدولية",
+   "backup_name_en": "MC Doualiya",
+   "backup_url": "https://montecarlodoualiya128k.ice.infomaniak.ch/mc-doualiya.mp3"
+  }
+ ]
 }

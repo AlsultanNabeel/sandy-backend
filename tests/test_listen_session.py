@@ -49,12 +49,13 @@ class _Room:
         if now >= self.hangup:
             raise ConnectionError("hung up")
         for i, (start, end, what) in enumerate(self.script):
-            if start <= now < end:
-                if what == "voice":
-                    return VOICE
-                if i not in self._texts_sent:
-                    self._texts_sent.add(i)
-                    return what
+            # A text frame the device sent waits until it is read, as on a real socket: a
+            # server slow to read in its window (a busy suite) used to lose it.
+            if what != "voice" and start <= now and i not in self._texts_sent:
+                self._texts_sent.add(i)
+                return what
+            if what == "voice" and start <= now < end:
+                return VOICE
         return QUIET
 
     def send(self, data):

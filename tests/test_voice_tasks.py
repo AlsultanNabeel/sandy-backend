@@ -73,3 +73,21 @@ def test_a_task_that_asks_to_pay_says_it_never_pays_in_a_call_too(on, brain_db):
         out = voice.dispatch("task_create", {"title": "دفع", "instructions": "ادفعي الفاتورة كل شهر",
                                              "every_minutes": 1440, "check_tool": "recall"}, "userA")
         assert out["ok"] and lang.PHRASES["task_reads_only"]["ar"] in out["reply"]
+
+
+# On the call there is no text turn: the delete is read from his words heard, and with none
+# heard nothing is deleted.
+@pytest.mark.parametrize("language, heard, deletes", [
+    ("ar", "احذفي مهمة الدهب", True), ("en", "delete the gold task", True),
+    ("ar", "وقّفيها", False), ("en", "pause it", False), ("ar", "", False), ("en", "", False),
+])
+def test_a_task_is_deleted_in_a_call_only_on_his_heard_words(on, brain_db, language,  # noqa: F811
+                                                            heard, deletes):
+    args = {"title": "Gold", "instructions": "check the gold price", "every_minutes": 60,
+            "check_tool": "web_search", "check_args": {"query": "gold price"}}
+    with active_user_profile_context(A), lang.using(language):
+        voice.dispatch("task_create", args, "userA")
+        [row] = tasks.running()
+        out = voice.dispatch("task_cancel", {"id": row["id"]}, "userA", heard=heard)
+        assert bool(out["ok"]) is deletes
+        assert (tasks.get(row["id"]) is None) is deletes
