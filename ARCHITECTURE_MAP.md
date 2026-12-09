@@ -526,7 +526,16 @@ to send, as the fill's end (`needs`, `fill_values.asked`); a form's required fie
 submit, a button in a form, one that names a send in either language: send, submit, buy, checkout,
 delete, publish, accept, confirm, subscribe, pay, order and their kin, إرسال، تقديم، شراء، حذف، نشر،
 موافق، اشترك، ادفع and theirs) or an Enter in a field is
-not done; a line break typed and a click by place are refused. The fill then holds the page as it
+not done; a line break typed and a click by place are refused. *A form in pages* (since 9 Dec 2026, the owner's
+decision: one question, before the final send): a button that names only the next page (Next, Continue, Proceed,
+التالي، متابعة، استمر; a send word always wins, «Confirm and continue» is a send) is a step (`_SENDS_JS` answers
+`step`); on a `submit` site, with pages left (`Gate.can_step`: `asks`, not his, under `browser_gate.MAX_PAGES` 8),
+the agent's click on it is made, and the gate lets that page's own sends go (`Gate.step`, `_steps_through`: from
+that tab, to the site or a host he trusts, `STEP_SENDS` 3 within `ACTED_S`, a read too, anything else blocked and
+nothing held; a value of his to any other site still stops the fill), until the agent's next action, a value
+typed or his yes (`end_step`); what he filled on each page is kept (`gate.pages`) and the one question shows every
+page's fields (`_every_page`), the required empty asked of the page it is on. On a `fill` site, or past the pages,
+a step is asked as a send is. The fast path leaves a form in pages to the agent (`form_map.read`'s `steps`). The fill then holds the page as it
 is, the gate still on it, up to `HOLD_S` (five minutes since 4 Nov 2026, a time of its own, never counted in `RUN_S`; then let go in one write, `_expired`, so a
 yes that came first stands, its page closed, and he is told politely where he was asked, `fill_expired`, nothing sent), beating `beat_at`:
 `held`, a `needs_confirmation` naming what he filled (read back from the page, never a password or

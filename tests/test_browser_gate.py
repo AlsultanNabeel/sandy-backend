@@ -454,3 +454,59 @@ def test_a_page_he_took_over_sends_to_the_trusted_backend_too():
     gate.his = True
     gate.acted("type", "Nabeel Alsultan")
     assert gate.decide("POST", STORE + "/Write/channel", "XHR", body="Nabeel Alsultan") == G.GO
+
+
+# ── A form in pages: a page's Next goes with its own sends, only the final send asks ──
+
+def _stepped(session="s1"):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    gate.step(session, [{"field": "Name", "value": "Nabeel Alsultan"}])
+    gate.acted("click", target="t1", node=7)
+    return gate
+
+
+def test_a_pages_next_lets_its_own_sends_go_from_its_tab_a_few_and_nothing_held():
+    gate = _stepped()
+    sent = [gate.decide("POST", f"{URL_A}/step2", kind, body="name=Nabeel+Alsultan", session="s1")
+            for kind in ("Document", "XHR", "Fetch")]
+    assert sent == [G.GO] * G.STEP_SENDS and gate.asked is None
+    # Past its few sends nothing more goes, a read still does, and nothing is held for him.
+    assert gate.decide("POST", f"{URL_A}/step3", "Fetch", session="s1") == G.BLOCK
+    assert gate.decide("GET", f"{URL_A}/next?name=Nabeel+Alsultan", "Document", session="s1") == G.GO
+    assert gate.asked is None
+    # From another tab it is no step: held for him as before.
+    assert _stepped().decide("POST", f"{URL_A}/step2", "Document", session="s2", request="r1") == G.HOLD
+
+
+def test_a_step_never_lets_a_value_go_to_another_site():
+    gate = _stepped()
+    assert gate.decide("POST", "https://evil.example.org/c", "XHR", body="name=Nabeel+Alsultan",
+                       session="s1") == G.STOP
+
+
+def test_a_steps_moment_ends_with_the_next_action_his_yes_or_its_time(monkeypatch):
+    gate = _stepped()
+    gate.end_step()
+    assert gate.decide("POST", f"{URL_A}/send", "Document", session="s1", request="r1") == G.HOLD
+    gate = _stepped()
+    gate.acted("type", "n@example.com")
+    assert gate.stepping is None
+    gate = _stepped()
+    gate.approve("s1", "f1")
+    assert gate.stepping is None
+    gate = _stepped()
+    at = G.time.monotonic()
+    monkeypatch.setattr(G.time, "monotonic", lambda: at + G.ACTED_S + 1)
+    assert gate.decide("POST", f"{URL_A}/send", "Document", session="s1") == G.BLOCK
+
+
+def test_steps_are_for_a_site_he_lets_her_send_on_and_a_few_pages_only():
+    gate = _gate()
+    assert gate.can_step()
+    gate.asks = False
+    assert not gate.can_step()
+    gate = _gate()
+    for _ in range(G.MAX_PAGES):
+        gate.step("s1", [])
+    assert not gate.can_step()
