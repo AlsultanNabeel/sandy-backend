@@ -59,9 +59,9 @@ struct TableCard: View {
     }
 }
 
-/// One table: its rows in columns, the naming field first and fixed while the rest scroll
-/// sideways, a column's header sorts by it (again: the other way), a search; or, his choice,
-/// a card a row. Its row sheet, fields, file and versions.
+/// One table: its rows in columns, the row's number (or the field he pinned) fixed while the
+/// rest scroll sideways, a column's header sorts by it (again: the other way), a search; or, his
+/// choice, a card a row. Its row sheet, fields, file and versions.
 struct TableView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -231,11 +231,13 @@ struct TableView: View {
     }
 }
 
-/// The rows in columns: the naming field's column stays put at the leading side (the right in
-/// Arabic) while the others scroll sideways under it; a tap on a header sorts by that column,
-/// a tap on a row opens it, a long press offers its delete. Every row has one height, so the
-/// two halves stay in line. VoiceOver reads a row whole from its first cell. A page's table
-/// piece draws its rows with it too (`BoardTablePiece`).
+/// The rows in columns: a small column of row numbers (1, 2, 3…) stays put at the leading side
+/// (the right in Arabic) while every field scrolls sideways beside it; the field the server
+/// pinned (`SandyTable.pinned`: his word, or a plain name or title) takes that place instead. A tap
+/// on a header sorts by that column, a tap on a row opens it, a long press offers its delete.
+/// Every row has one height, so the two halves stay in line, and a cell shows only its own value.
+/// VoiceOver reads a row whole from its first cell. A page's table piece draws its rows with it
+/// too (`BoardTablePiece`).
 struct TableGrid: View {
     @EnvironmentObject var lang: LanguageManager
     let table: SandyTable
@@ -251,8 +253,9 @@ struct TableGrid: View {
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
-    private var first: TableField? { table.fields.first { $0.id == table.keyField } ?? table.fields.first }
+    private var first: TableField? { TablesStore.pinned(in: table) }
     private var rest: [TableField] { table.fields.filter { $0.id != first?.id } }
+    private var numberWidth: CGFloat { 44 * scale }
 
     private func width(_ f: TableField) -> CGFloat {
         let base: CGFloat
@@ -268,35 +271,15 @@ struct TableGrid: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            if let first {
-                LazyVStack(spacing: 0) {
-                    header(first)
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                        Button { open(row) } label: {
-                            TableCell(field: first, value: row.values[first.id],
-                                      title: TablesStore.title(row, in: table).text)
-                                .font(Theme.Typography.callout.weight(.semibold))
-                                .frame(width: width(first), height: rowHeight, alignment: .leading)
-                                .background(stripe(i))
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu { delete(row) }
-                        .accessibilityLabel(spoken(row))
-                    }
-                    if hasMore {
-                        ProgressView().frame(height: rowHeight).task { await more() }
-                    }
-                }
-                .frame(width: width(first))
-                Rectangle().fill(Theme.Colors.hairline).frame(width: 1)
-            }
+            fixed
+            Rectangle().fill(Theme.Colors.hairline).frame(width: 1)
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) { ForEach(rest) { header($0) } }
                     ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                         HStack(spacing: 0) {
                             ForEach(rest) { f in
-                                TableCell(field: f, value: row.values[f.id], title: nil)
+                                TableCell(field: f, value: row.values[f.id])
                                     .font(Theme.Typography.callout)
                                     .frame(width: width(f), height: rowHeight,
                                            alignment: f.type == "number" ? .trailing : .leading)
@@ -312,6 +295,46 @@ struct TableGrid: View {
                 .accessibilityHidden(true)
             }
         }
+    }
+
+    /// The column that stays put: the pinned field's cells, else each row's number.
+    private var fixed: some View {
+        LazyVStack(spacing: 0) {
+            if let first {
+                header(first)
+            } else {
+                Text(verbatim: "#")
+                    .font(Theme.Typography.caption.weight(.semibold))
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .frame(width: numberWidth, height: rowHeight)
+                    .background(Theme.Colors.surface)
+                    .accessibilityLabel(lang.s("tables.rowNumber"))
+            }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                Button { open(row) } label: {
+                    Group {
+                        if let first {
+                            TableCell(field: first, value: row.values[first.id])
+                                .font(Theme.Typography.callout.weight(.semibold))
+                                .frame(width: width(first), height: rowHeight, alignment: .leading)
+                        } else {
+                            Text(verbatim: AppLocale.number(i + 1))
+                                .font(Theme.Typography.caption).monospacedDigit()
+                                .foregroundColor(Theme.Colors.secondaryText)
+                                .frame(width: numberWidth, height: rowHeight)
+                        }
+                    }
+                    .background(stripe(i))
+                }
+                .buttonStyle(.plain)
+                .contextMenu { delete(row) }
+                .accessibilityLabel(spoken(row))
+            }
+            if hasMore {
+                ProgressView().frame(height: rowHeight).task { await more() }
+            }
+        }
+        .frame(width: first.map { width($0) } ?? numberWidth)
     }
 
     private func header(_ f: TableField) -> some View {
@@ -360,18 +383,15 @@ struct TableGrid: View {
 }
 
 /// One cell by its field's type: a number with its unit in even digits, a date in the app's
-/// language, a choice as a badge, a rating as stars, a yes as a check, text on one line.
-/// `title` stands in for the naming field's own value (the fallback when it is empty).
+/// language, a choice as a badge, a rating as stars, a yes as a check, text on one line. Only
+/// its own value: an empty cell stays empty (9 Dec 2026: the date showed twice in a row).
 private struct TableCell: View {
     let field: TableField
     let value: JSONValue?
-    let title: String?
 
     var body: some View {
         Group {
-            if let title {
-                Text(title).foregroundColor(Theme.Colors.primaryText)
-            } else if let value, value != .null {
+            if let value, value != .null {
                 switch (field.type, value) {
                 case (_, .bool(let yes)):
                     Image(systemName: yes ? "checkmark" : "minus")

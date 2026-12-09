@@ -44,6 +44,7 @@ enum L10nTables {
             "sortedUp": .text("مرتّب من الأصغر"),
             "sortedDown": .text("مرتّب من الأكبر"),
             "sortHint": .text("اضغط لترتّب حسب هالعمود، ومرة تانية بالعكس."),
+            "rowNumber": .text("رقم الصف"),
         ],
         en: [
             "new": .text("New table"),
@@ -84,6 +85,7 @@ enum L10nTables {
             "sortedUp": .text("sorted smallest first"),
             "sortedDown": .text("sorted largest first"),
             "sortHint": .text("Tap to sort by this column, again for the other way."),
+            "rowNumber": .text("Row number"),
         ]
     )
 }

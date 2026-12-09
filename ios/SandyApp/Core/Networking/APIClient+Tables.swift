@@ -29,9 +29,12 @@ struct SandyTable: Decodable, Identifiable, Hashable {
     var rows: Int
     let rev: Int
     let version: Int
+    /// The field fixed at the grid's side; nil or empty: the row's number is (the server's
+    /// `pinned`: set when he asks, or for a naming field that is plainly a name or a title).
+    var pinned: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, fields, rows, rev, version
+        case id, name, fields, rows, rev, version, pinned
         case keyField = "key_field"
     }
 }

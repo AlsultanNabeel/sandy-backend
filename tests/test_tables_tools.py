@@ -342,6 +342,21 @@ def test_a_new_spending_row_is_added_and_the_same_one_is_asked_about(brain_db, o
     assert another["ok"] and len(_rows_all()) == 3
 
 
+@pytest.mark.parametrize("language, pinned, unpinned", [
+    ("ar", "صار «التاريخ» العمود الثابت أول الجدول", "صار أول عمود رقم الصف"),
+    ("en", "«التاريخ» is now the pinned first column", "the first column is now the row's number")])
+def test_he_pins_a_column_by_talk_and_takes_it_back(brain_db, on, language, pinned, unpinned):  # noqa: F811
+    spend = [{"name": "البيان", "type": "text"}, {"name": "المبلغ", "type": "number"},
+             {"name": "التاريخ", "type": "date"}]
+    _run("table_create", language, name="المصاريف", fields=spend)
+    put = _run("table_change", language, table="المصاريف", pinned="التاريخ")
+    assert put["ok"] and pinned in put["reply"]
+    back = _run("table_change", language, table="المصاريف", pinned="#")
+    assert back["ok"] and unpinned in back["reply"]
+    with active_user_profile_context(A):
+        assert tables.all_tables()[0]["pinned"] == ""
+
+
 def _rows_all():
     with active_user_profile_context(A):
         t = tables.all_tables()[0]

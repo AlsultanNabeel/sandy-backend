@@ -186,16 +186,27 @@ final class TablesStore: LoadableStore {
         }
     }
 
-    /// A row's title: its naming field, or, when that is empty, the first filled field after it,
-    /// with the field it came from (so the card does not show it twice); «—» when none is filled.
+    /// A card's title: its naming field, or, when that is empty, the first filled field after it,
+    /// a choice (the category) before a text, a number or a date, with the field it came from (so
+    /// the card does not show it twice); «—» when none is filled. A grid's cell never borrows it.
     static func title(_ row: TableRow, in table: SandyTable) -> (text: String, field: String?) {
         let named = row.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !named.isEmpty { return (named, table.keyField) }
-        for f in table.fields where f.id != table.keyField && f.type != "rating" {
+        let others = ["choice", "text", "number", "date"].flatMap { type in
+            table.fields.filter { $0.id != table.keyField && $0.type == type }
+        }
+        for f in others {
             let text = row.values[f.id].map { shown($0, field: f) } ?? ""
             if !text.trimmingCharacters(in: .whitespaces).isEmpty { return (text, f.id) }
         }
         return ("—", nil)
+    }
+
+    /// The field fixed at the grid's side: the one the server pinned, if the table has it; nil
+    /// when the row's number is.
+    static func pinned(in table: SandyTable) -> TableField? {
+        guard let id = table.pinned, !id.isEmpty else { return nil }
+        return table.fields.first { $0.id == id }
     }
 
     /// The rows in a field's order, up or down; a row with no value there is always last.

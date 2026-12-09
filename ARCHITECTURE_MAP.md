@@ -375,7 +375,7 @@ on, through `tools._switched`, in the chat and the call alike, with `context.TAB
 prompt and in the call's per-session context; in the chat every turn also lists his tables with
 their fields, `context.tables_block`, so a question about one reads it with `table_query`, not
 `recall`): `table_create`, `table_list`, `table_change`
-(rename, fields added, renamed, dropped, options, key field, or `drop_table`), `table_rows_add` (a new row
+(rename, fields added, renamed, dropped, options, key field, `pinned`, or `drop_table`), `table_rows_add` (a new row
 always, no question; a row named as one already there comes back `existing` only when it is that one,
 `tables.same_one`: rows with a day are things that happened, the same only on the same day (a row's own,
 else the day it was written) with every number within `SAME_AMOUNT` 10%; rows with no day are their name.
@@ -1434,8 +1434,12 @@ pending reminders) and the last STM turn ("was up late").
 
 **His tables, the fourth block** (`blocks/tables.py`, phase three, 6 Dec 2026, behind the
 `tables` switch): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
-tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`,
-`next_field`, `version`, `history` (the last `SCHEMA_HISTORY` 20 versions of name and fields),
+tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`, `pinned`
+(the field fixed at the app grid's side, or "" for the row's number; set by his word, «ثبّتي عمود
+التاريخ», through `table_create` / `table_change` `pinned`, `ROW_NUMBER` «#» back to the number; with
+none, the key field when its name is plainly a name or a title, `_NAMING`, `tables._pinned`, also
+read so for a table made before it; a pinned field dropped leaves the number; on the routes and in
+a page's table piece's data, 9 Dec 2026), `next_field`, `version`, `history` (the last `SCHEMA_HISTORY` 20 versions of name and fields),
 `rev`, `rows`, `lang`, `deleted_at`/`expire_at`) and `sandy_table_rows` (`table`, `values`
 `{field id: value}`, `text`/`text_key`: the key field's value, written by the store). Five types
 (text, number, date, choice, rating); every value goes through `clean_value` (Arabic digits,
@@ -2278,14 +2282,16 @@ so folders are organisation only.
 - `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
   (`TablesCards` in `LifeHeader`); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
-  the naming field's column fixed at the leading side while the rest scroll sideways, a header tap
+  a small column of row numbers fixed at the leading side while every field scrolls sideways, or,
+  since 9 Dec 2026, the field the server pinned (`SandyTable.pinned`, `TablesStore.pinned`) in its
+  place; a cell shows only its own value, never another field's (`TableCell`); a header tap
   sorts by that column and again the other way (`TablesStore.sorted`: numbers by value, dates by
   the day, empties last), a cell by its type (`TableCell`, `TablesStore.shown`: a number and its
   unit apart by a no-break space, a date in the app's language, a choice as a badge, a rating as
   stars, a yes as a check), one row height so the halves stay in line, VoiceOver reads a row whole
   from its first cell; «اعرضه بطاقات» in its menu shows a card a row instead (`tables.asCards`);
-  a row whose naming field is empty is titled by the next filled field (`TablesStore.title`), «—»
-  only when none is; search, more pages as it scrolls), `TableRowSheet`
+  a card whose naming field is empty is titled by the next filled field, a choice (the category)
+  before a text, a number or a date (`TablesStore.title`), «—» only when none is; search, more pages as it scrolls), `TableRowSheet`
   (an editor per type; a number read in either digits, a value the server refuses shown in his
   language), `TableSchemaSheet` (make one; rename, add a field, remove one or the table, asked
   first), the CSV through the share sheet, «النسخ السابقة» and a step back asked first.

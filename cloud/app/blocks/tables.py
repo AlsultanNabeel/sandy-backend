@@ -3,8 +3,8 @@ fields his words, its rows his data. Nothing here names a field of work: a shop'
 freelancer's clients and a student's projects are the same code with other names.
 
   sandy_tables      {_id, user_id, name, name_key, fields: [{id, name, type, options?, unit?,
-                     max?, required?}], key_field, next_field, version, history: [{version, name,
-                     fields, key_field, at}], rev, rows, lang, created_at, updated_at,
+                     max?, required?}], key_field, pinned, next_field, version, history: [{version,
+                     name, fields, key_field, at}], rev, rows, lang, created_at, updated_at,
                      deleted_at, expire_at}
   sandy_table_rows  {_id, user_id, table, values: {field id: value}, text, text_key,
                      created_at, updated_at, expire_at}
@@ -49,6 +49,10 @@ SCHEMA_HISTORY = 20
 # A deleted table and its rows wait this long for an undo, then the TTL takes them.
 KEEP_DAYS = 7
 RATING_MAX = 5
+# His word for the grid's fixed column going back to the row's number (`pinned`).
+ROW_NUMBER = "#"
+# A key field named so is the row's name or title, and is pinned with no word of his (`_pinned`).
+_NAMING = {"اسم", "عنوان", "name", "title"}
 # Two amounts this close (a share of the larger) are «about the same» (`same_one`).
 SAME_AMOUNT = 0.1
 YEARS = 10
@@ -303,7 +307,8 @@ def _public(doc: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
         return None
     keep = ("name", "fields", "key_field", "version", "rev", "rows", "lang", "created_at",
             "updated_at", "history")
-    return {"id": doc["_id"], **{k: doc.get(k) for k in keep}}
+    pinned = doc["pinned"] if "pinned" in doc else _pinned(doc.get("fields") or [], doc.get("key_field"))
+    return {"id": doc["_id"], **{k: doc.get(k) for k in keep}, "pinned": pinned}
 
 
 def all_tables() -> List[Dict[str, Any]]:
@@ -378,6 +383,20 @@ def _key_field(fields: List[Dict[str, Any]], said: Any) -> str:
     return first["id"]
 
 
+def _pinned(fields: List[Dict[str, Any]], key_field: Any, said: Any = None) -> str:
+    """The field fixed at the grid's side, or "" for the row's number (the owner, 9 Dec 2026): his
+    choice (a field, or `ROW_NUMBER`); with none, the key field when it is plainly the row's name or
+    title («الاسم», «العنوان», "Name"); else the number."""
+    if said == ROW_NUMBER:
+        return ""
+    if said:
+        return field_of({"fields": fields}, said)["id"]
+    key = next((f for f in fields if f["id"] == key_field), None)
+    if key and key["type"] == "text" and set(match_key(key["name"]).split()) & _NAMING:
+        return key["id"]
+    return ""
+
+
 def _unique_names(fields: List[Dict[str, Any]]) -> None:
     seen: Dict[str, str] = {}
     for f in fields:
@@ -394,7 +413,7 @@ def _live_name_taken(name: str, but: str = "") -> Optional[Dict[str, Any]]:
     return _public(doc)
 
 
-def plan_create(name: Any, fields: Any, key_field: Any = None) -> Dict[str, Any]:
+def plan_create(name: Any, fields: Any, key_field: Any = None, pinned: Any = None) -> Dict[str, Any]:
     """The table a create would make, checked, without writing: what the question shows."""
     clean_name = _name(name)
     specs = [f for f in fields or [] if isinstance(f, Mapping)]
@@ -409,11 +428,12 @@ def plan_create(name: Any, fields: Any, key_field: Any = None) -> Dict[str, Any]
     coll = _coll(TABLES)
     if coll is not None and coll.count_documents({"deleted_at": None}) >= config.TABLES_MAX:
         raise TableError("limit_tables", n=config.TABLES_MAX)
-    return {"name": clean_name, "fields": built, "key_field": _key_field(built, key_field)}
+    key = _key_field(built, key_field)
+    return {"name": clean_name, "fields": built, "key_field": key, "pinned": _pinned(built, key, pinned)}
 
 
 def create(name: Any, fields: Any, key_field: Any = None, *, rows: Any = None,
-           doc_id: Optional[str] = None, language: str = "ar") -> Dict[str, Any]:
+           doc_id: Optional[str] = None, language: str = "ar", pinned: Any = None) -> Dict[str, Any]:
     """Make his table (and its first rows, all or none), or TableError. The same id again
     (the app's resend) gives back the table it made."""
     coll = _coll(TABLES)
@@ -423,10 +443,10 @@ def create(name: Any, fields: Any, key_field: Any = None, *, rows: Any = None,
         made = get(doc_id)
         if made is not None:
             return made
-    plan = plan_create(name, fields, key_field)
+    plan = plan_create(name, fields, key_field, pinned)
     now = _now()
     doc = {"_id": doc_id or _base.new_id(), "name": plan["name"], "name_key": match_key(plan["name"]),
-           "fields": plan["fields"], "key_field": plan["key_field"],
+           "fields": plan["fields"], "key_field": plan["key_field"], "pinned": plan["pinned"],
            "next_field": len(plan["fields"]) + 1, "version": 1, "history": [], "rev": 1, "rows": 0,
            "lang": language, "created_at": now, "updated_at": now, "deleted_at": None}
     first = list(rows or [])
@@ -453,9 +473,10 @@ def _snapshot(doc: Mapping[str, Any]) -> Dict[str, Any]:
 
 def plan_change(table: Mapping[str, Any], *, rename: Any = None, add_fields: Any = None,
                 rename_fields: Any = None, drop_fields: Any = None, options: Any = None,
-                key_field: Any = None) -> Dict[str, Any]:
+                key_field: Any = None, pinned: Any = None) -> Dict[str, Any]:
     """What a change of the fields or the name would make it, checked, without writing:
-    {name, fields, key_field, dropped: [field], added: [field], renamed: [(old, new)]}."""
+    {name, fields, key_field, pinned, dropped: [field], added: [field], renamed: [(old, new)]}.
+    A pinned field dropped leaves the row's number pinned."""
     fields = [dict(f) for f in table.get("fields") or []]
     out: Dict[str, Any] = {"name": table["name"], "dropped": [], "added": [], "renamed": []}
     if rename:
@@ -492,6 +513,9 @@ def plan_change(table: Mapping[str, Any], *, rename: Any = None, add_fields: Any
     _unique_names(fields)
     out.update(fields=fields, next_field=n,
                key_field=_key_field(fields, key_field) if key_field else table.get("key_field"))
+    kept = table.get("pinned") or ""
+    out["pinned"] = (_pinned(fields, out["key_field"], pinned) if pinned else
+                     kept if any(f["id"] == kept for f in fields) else "")
     return out
 
 
@@ -504,7 +528,7 @@ def change(table_id: str, **change_args: Any) -> Dict[str, Any]:
     plan = plan_change(_public(doc) | {"next_field": doc.get("next_field")}, **change_args)
     history = ([*(doc.get("history") or []), _snapshot(doc)])[-SCHEMA_HISTORY:]
     sets = {"name": plan["name"], "name_key": match_key(plan["name"]), "fields": plan["fields"],
-            "key_field": plan["key_field"], "next_field": plan["next_field"],
+            "key_field": plan["key_field"], "pinned": plan["pinned"], "next_field": plan["next_field"],
             "version": int(doc.get("version") or 1) + 1, "history": history, "updated_at": _now()}
     # Only over the version it was planned on: two changes at once never hand out one field id.
     _write_table(coll, table_id, sets, plan["name"], since={"version": doc.get("version"), "deleted_at": None})
@@ -1076,7 +1100,7 @@ def versions(table: Mapping[str, Any], limit: int = 20) -> Dict[str, Any]:
 
 
 # What a step back sets again on the table's own row: what he sees of it.
-_TABLE_KEYS = ("name", "fields", "key_field", "deleted_at", "expire_at")
+_TABLE_KEYS = ("name", "fields", "key_field", "pinned", "deleted_at", "expire_at")
 
 
 def restore_plan(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:

@@ -117,7 +117,7 @@ private struct BoardTablePiece: View {
     private var table: SandyTable {
         let columns = piece.data?.columns ?? []
         return SandyTable(id: piece.id, name: piece.title ?? "", fields: columns, keyField: columns.first?.id,
-                          rows: piece.data?.count ?? 0, rev: 0, version: 0)
+                          rows: piece.data?.count ?? 0, rev: 0, version: 0, pinned: piece.data?.pinned)
     }
 
     private var rows: [TableRow] {

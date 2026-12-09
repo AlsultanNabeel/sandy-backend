@@ -91,6 +91,34 @@ final class TablesTests: XCTestCase {
         XCTAssertNil(TablesStore.title(empty, in: expenses).field)
     }
 
+    /// 9 Dec: the card's title falls back to the category before the date, whatever the order
+    /// of the fields.
+    func testACardTitleTakesTheCategoryBeforeTheDate() {
+        let dayFirst = SandyTable(
+            id: "t3", name: "المصاريف",
+            fields: [TableField(id: "day", name: "اليوم", type: "date"),
+                     TableField(id: "note", name: "ملاحظة", type: "text"),
+                     TableField(id: "cat", name: "الفئة", type: "choice", options: ["صحة"])],
+            keyField: "note", rows: 1, rev: 1, version: 1)
+        let row = TableRow(id: "r", text: "", values: ["day": .string("2026-12-09"), "cat": .string("صحة")])
+        XCTAssertEqual(TablesStore.title(row, in: dayFirst).field, "cat")
+    }
+
+    /// 9 Dec: the grid's fixed column is the row's number unless the server pinned a field the
+    /// table has.
+    func testTheFixedColumnIsTheRowNumberUnlessAFieldIsPinned() throws {
+        XCTAssertNil(TablesStore.pinned(in: expenses))
+        var pinned = expenses
+        pinned.pinned = "day"
+        XCTAssertEqual(TablesStore.pinned(in: pinned)?.id, "day")
+        pinned.pinned = "gone"
+        XCTAssertNil(TablesStore.pinned(in: pinned))
+        pinned.pinned = ""
+        XCTAssertNil(TablesStore.pinned(in: pinned))
+        let data = Data(#"{"id": "t", "name": "n", "fields": [], "key_field": "f1", "pinned": "f1", "rows": 0, "rev": 1, "version": 1}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(SandyTable.self, from: data).pinned, "f1")
+    }
+
     /// A column's header sorts by it: numbers by value (not as text: 9 before 75), dates by the
     /// day, text as people read it; the other way on a second tap; a row with no value last
     /// either way.

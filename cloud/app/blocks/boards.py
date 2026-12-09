@@ -1095,7 +1095,9 @@ def _table_data(p: Mapping[str, Any], reads: _Reads) -> Dict[str, Any]:
                 **{k: fields[fid][k] for k in ("unit", "options", "max") if k in fields[fid]}}
                for fid in order if fid in fields]
     cut = rows[:config.BOARD_TABLE_ROWS]
-    return {"data": {"columns": columns, "rows": [
+    # The table's pinned column, when the piece shows it; else the row's number is.
+    pinned = t.get("pinned") if any(c["id"] == t.get("pinned") for c in columns) else ""
+    return {"data": {"columns": columns, "pinned": pinned, "rows": [
         {"id": r["id"], "text": r["text"], "values": {c["id"]: r["values"].get(c["id"]) for c in columns}}
         for r in cut], "count": found["count"], "more": max(0, found["count"] - len(cut))}}
 
