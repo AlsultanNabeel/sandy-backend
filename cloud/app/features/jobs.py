@@ -1,4 +1,4 @@
-"""Background work (phase nine, `docs/design_phase9.md` §4): a long request («قارنيلي بين…»,
+"""Background work (phase nine, `ARCHITECTURE_MAP.md` §2.4e): a long request («قارنيلي بين…»,
 «لخّصيلي هالمواقع») she answers at once with «بشتغل عليها وبخبّرك لما أخلص», runs on a pool of
 its own, and tells when it ends.
 

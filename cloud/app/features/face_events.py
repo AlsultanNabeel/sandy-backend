@@ -1,4 +1,4 @@
-"""Her face answering what happens, with no sound at all (phase nine, `docs/design_phase9.md` §6).
+"""Her face answering what happens, with no sound at all (phase nine, `ARCHITECTURE_MAP.md` §2.4e).
 
 One table (`EVENTS`) says which face each event gets and for how long; `on(user_id, event)` is the
 one place that decides. At most one face a minute reaches his robot: what comes inside the minute

@@ -1,4 +1,4 @@
-"""The hub (phase nine, `docs/design_phase9.md` §9): one screen of what came in, what is drafted,
+"""The hub (phase nine, `ARCHITECTURE_MAP.md` §2.4e): one screen of what came in, what is drafted,
 and everything that waits for his answer, read from the stores that already hold them, each
 section only with its own switch on. Nothing new is kept here.
 

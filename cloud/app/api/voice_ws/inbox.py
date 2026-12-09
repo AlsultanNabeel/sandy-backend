@@ -1,7 +1,7 @@
 """What waits to be said on a call he has open (phase nine): a background job he asked for that
 ended while the call is still on (`features/jobs.tell`).
 
-The one place the server begins a turn of hers on a call (`docs/design_phase9.md` §1): the
+The one place the server begins a turn of hers on a call (`ARCHITECTURE_MAP.md` §2.4e): the
 call's bridge takes a row at a quiet moment (not replying, not listening, no turn of his open)
 and has her say it (`session._live_to_device._inbox_loop`). A row not taken within `SAY_S` is
 told on his phone instead; whichever comes first claims it, so it is never both.
