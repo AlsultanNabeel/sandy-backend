@@ -168,8 +168,9 @@
 
 // ─── Wake word (ESP-SR WakeNet) ───
 // Gates the cloud session (model set in sdkconfig.defaults).
-// Close the session after this long with no speech.
-#define VOICE_SESSION_IDLE_MS      8000
+// Close the session after this long with no speech (the owner's choice, 12 Dec 2026:
+// eight seconds cut him off while he was still thinking).
+#define VOICE_SESSION_IDLE_MS      15000
 // A call never outlives this, whatever the room says.
 #define VOICE_SESSION_MAX_MS       (20 * 60 * 1000)
 // A tool the server is running (it says "working") keeps the call open this long at most.

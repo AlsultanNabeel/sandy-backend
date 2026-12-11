@@ -46,7 +46,7 @@ def test_the_switch_and_its_limits():
 def test_a_quiet_call_over_the_radio_goes_back_to_it_after_ten_seconds():
     # The owner's choice (9 Dec 2026): ten seconds, a named constant; other calls keep theirs.
     assert _define("RADIO_CALL_IDLE_MS") == "10000"
-    assert _define("VOICE_SESSION_IDLE_MS") == "8000"
+    assert _define("VOICE_SESSION_IDLE_MS") == "15000"   # the owner's choice, 12 Dec 2026
     v = _src("sandy_voice.c")
     assert "#define CALL_IDLE_MS() (s_call_over_radio ? RADIO_CALL_IDLE_MS : VOICE_SESSION_IDLE_MS)" in v
     assert "#define CALL_IDLE_MS() (VOICE_SESSION_IDLE_MS)" in v            # no radio: as before
