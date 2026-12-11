@@ -36,7 +36,7 @@ def test_working_repeats_until_the_tools_return():
 
 
 def test_the_interval_is_well_inside_the_robots_idle_limit():
-    # VOICE_SESSION_IDLE_MS on the board is 8 s.
+    # VOICE_SESSION_IDLE_MS on the board is 15 s; working keeps well inside it.
     assert session._WORKING_EVERY_S <= 4.0
 
 
