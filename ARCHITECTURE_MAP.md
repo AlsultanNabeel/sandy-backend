@@ -346,6 +346,9 @@ What the model reads: `context.SKILLS_RULE` (open a matching skill first; «عل
 skills only, at most sixty, the most recently used first, name and short description for the
 first thirty, names alone after) first in `build_system`'s memory part, before the profile; on
 the call both go in `voice_ws/memory.session_context` (a skill changed moves no tenant version).
+`session_context` reads its pieces (devices, switches, skills, rules, brief, people, recent
+turns) side by side with `thread_pool.at_once` and logs `call context:` with each one's time:
+the robot waits on them before Gemini is dialled (12 Dec 2026, they ran one after another).
 A draft's trial (chat only): a turn that opened a draft and went clean (no error, every tool ok, no
 step blocked) puts it on trial (`tools_skills.after_turn`, in `loop._answer`); his next message in
 that conversation counts it (`before_turn`, at the start of `loop._run_turn`): a «no» or a
@@ -1939,7 +1942,7 @@ The paid cloud link is open **only** between a wake word and the silence after i
    words are gone (9 Dec 2026): they only opened a call, which the wake word does, and their
    ~70 KB of internal RAM was what TLS needed. The 4 MB model partition was sized for them
    and stays as it is, since changing the partition table needs a wired flash.
-3. Silence for `VOICE_SESSION_IDLE_MS` (8 s) → close, back to idle. A `working` frame (a tool running on the server) counts as activity for up to
+3. Silence for `VOICE_SESSION_IDLE_MS` (15 s, was 8 s until 12 Dec 2026) → close, back to idle. A `working` frame (a tool running on the server) counts as activity for up to
    `VOICE_WORKING_MAX_MS`.
 4. Link lost mid-call → `VOICE_RECONNECT_GRACE_MS` (15 s) of grace before hanging
    up, so a blip does not end a sentence.

@@ -125,7 +125,6 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
     from app.utils.time_awareness import time_awareness_block
 
     history = _load_stm_history() if history is None else history
-    devices = devices_line()
     # Here, not in the cached instruction: turning the switch moves no tenant version, nor does
     # a rule he saves.
     who = get_voice_identity()
@@ -134,19 +133,53 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
                 (TABLES_RULE, tools_tables.offered), (BOARDS_RULE, tools_boards.offered),
                 (JOBS_RULE, tools_jobs.offered), (PEOPLE_RULE, tools_people.offered),
                 (RADIO_RULE, tools_radio.offered))
-    mine = rules_block(who) if who else ""
     # His skills too: a skill changed moves no tenant version either.
     # His day's brief, said only when he greets her or asks about his day (`day_brief.call_block`).
-    brief = day_brief.call_brief(who) if who else None
+    # The robot waits on these before Gemini is dialled: read side by side, each one timed.
+    got = _timed_at_once({
+        "devices": devices_line,
+        "switches": lambda: [r.strip() for r, on in switched if who and on(who)],
+        "skills": lambda: skills_block(who) if who else "",
+        "rules": lambda: rules_block(who) if who else "",
+        "brief": lambda: day_brief.call_brief(who) if who else None,
+        "people": lambda: _people_names(who),
+        "turns": lambda: _load_stm_context(history),
+    })
+    devices, brief = got["devices"], got["brief"]
     if live is not None:
         live["brief"] = brief
-    rule = "\n".join([*(r.strip() for r, on in switched if who and on(who)),
-                       *(t for t in (skills_block(who) if who else "", mine,
-                                     day_brief.call_block(brief),
-                                     _people_names(who)) if t)])
+    rule = "\n".join([*got["switches"],
+                      *(t for t in (got["skills"], got["rules"], day_brief.call_block(brief),
+                                    got["people"]) if t)])
     return ("\n" + _channel_line() + "\n" + time_awareness_block(history)
             + "\n(هاد وقت بداية المكالمة.)" + (f"\n{devices}" if devices else "")
-            + (f"\n{rule}" if rule else "") + _load_stm_context(history))
+            + (f"\n{rule}" if rule else "") + got["turns"])
+
+
+def _timed_at_once(reads: Dict[str, Any]) -> Dict[str, Any]:
+    """Run the reads side by side (`thread_pool.at_once`), log how long each took in one
+    line, and return their results by name. A read that raises raises here, as before."""
+    import time
+
+    from app.utils.thread_pool import at_once
+
+    took: Dict[str, float] = {}
+
+    def timed(name, fn):
+        def run():
+            t = time.monotonic()
+            try:
+                return fn()
+            finally:
+                took[name] = (time.monotonic() - t) * 1000
+        return run
+
+    t0 = time.monotonic()
+    futures = at_once(*(timed(n, f) for n, f in reads.items()))
+    out = {n: f.result() for n, f in zip(reads, futures)}
+    logger.info("[voice_ws] call context: %.0fms (%s)", (time.monotonic() - t0) * 1000,
+                " ".join(f"{n}={ms:.0f}" for n, ms in took.items()))
+    return out
 
 
 def _people_names(who: str) -> str:
