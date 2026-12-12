@@ -71,7 +71,14 @@ idf_component_register(
 #   idf.py -B build-dev -DSANDY_DEV=1 build
 # -DSANDY_RETAIL=1 (publish_firmware.py's build-retail) forces the sale build either way.
 if(SANDY_DEV AND NOT SANDY_RETAIL)
-    message(STATUS "Sandy brain: DEV build (signed LAN upload, LAN log, main/secrets.h)")
+    if(SANDY_NO_SECRETS)
+        # The owner's dev build sent through the server (publish_firmware.py --dev-to): the
+        # image can be fetched by anyone, so it carries the placeholder, not secrets.h.
+        message(STATUS "Sandy brain: DEV build without secrets (signed LAN upload, LAN log)")
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE SANDY_NO_SECRETS=1)
+    else()
+        message(STATUS "Sandy brain: DEV build (signed LAN upload, LAN log, main/secrets.h)")
+    endif()
 else()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SANDY_RETAIL=1)
 endif()
