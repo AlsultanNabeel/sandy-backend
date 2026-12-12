@@ -848,7 +848,11 @@ line to a waiting suggestion, never its question; the first greeting turn marks 
 (`day_brief.call_brief`, kept in `live_state["brief"]`, `call_block` writes it) and that same
 dict is what `memory.brief_told` marks seen, so a result that came during the call stays unseen
 for the next brief (since 9 Dec 2026; it was composed again at the greeting and marked unsaid
-results seen). The tool `day_brief` reads the whole day on «شو
+results seen). `compose` reads its seven pieces (when it was told, today's reminders and items, results,
+jobs, the late items and failed reminders) side by side on `thread_pool.at_once_inner`, a pool of
+its own because the call's brief already runs on `at_once`'s; the suggestion after them (reading
+it may mark a lapsed offer), and `call_brief` reads `may_offer` alongside (12 Dec 2026: one after
+another they held the call two seconds). The tool `day_brief` reads the whole day on «شو
 عندي اليوم؟». The trace carries `brief_ms`.
 
 **Background work** (`features/jobs.py`, `brain/job_runner.py`, `brain/tools_jobs.py`, `jobs`).
