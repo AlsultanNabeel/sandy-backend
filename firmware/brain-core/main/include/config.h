@@ -140,7 +140,7 @@
 #define HEALTH_STACK_EDGE          512
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.2"
+#define SANDY_FW_VERSION "0.13.3"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
