@@ -341,3 +341,18 @@ def test_voice_a_tools_answer_says_the_language_he_just_spoke(monkeypatch, brain
     gemini = _ToolAnswers(("list_add", {"list": "shopping", "text": "lemon"}), heard, said)
     _call(monkeypatch, gemini)
     assert [a.get("answer_in") for a in gemini.answers] == [language]
+
+
+def test_every_claim_kind_has_its_words_in_both_languages():
+    # «شغّلت» with no tool behind it raised KeyError('said_switch') and dropped the call.
+    for kind in honesty.BACKED_BY:
+        for language in ("ar", "en"):
+            with lang.using(language):
+                assert lang.say(f"said_{kind}") != f"said_{kind}"
+    with lang.using("ar"):
+        assert honesty.voice_correction("شغلت الضو", []) is not None
+
+
+def test_the_radio_backs_she_turned_it_on():
+    assert not honesty.unbacked("شغلت الراديو", ["radio_play"])
+    assert not honesty.unbacked("طفيت الراديو", ["radio_control"])
