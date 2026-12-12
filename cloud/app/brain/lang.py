@@ -340,6 +340,7 @@ PHRASES = {
     "said_edit": {"ar": "عدّلتي", "en": "changed it"},
     "said_add": {"ar": "ضفتي", "en": "added it"},
     "said_done": {"ar": "خلّصتي", "en": "did it"},
+    "said_switch": {"ar": "شغّلتي أو طفّيتي", "en": "switched it"},
     # A route's own words (`api/`), and a row's: in the user's language (`require_auth`).
     "file_missing": {"ar": "ما وصلني الملف.", "en": "The file didn't reach me."},
     "file_too_big_image": {"ar": "الصورة أكبر من ثمانية ميغا. صغّرها أو اختار وحدة تانية.",
