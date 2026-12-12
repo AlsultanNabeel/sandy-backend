@@ -526,6 +526,12 @@ def _send(ctx: TurnCtx, job: str) -> Dict[str, Any]:
         browser_job.detach(job)
         _watched(ctx, job)
         return {"ok": True, "reply": lang.say("fill_sending", site=row["site"]), "job": job, "verbatim": True}
+    if row.get("status") in (browser_job.RUNNING, browser_job.HELD):
+        # His yes only opened the next page of the order: she goes on, and its send is asked of
+        # him again in his chat (this yes never covers it).
+        browser_job.detach(job)
+        _watched(ctx, job)
+        return {"ok": True, "reply": lang.say("fill_next_page", site=row["site"]), "job": job, "verbatim": True}
     if row.get("status") == browser_job.DONE:
         return {"ok": True, "reply": browser_job.told(row), "source": row.get("url", "")}
     return _no(browser_job.told(row))

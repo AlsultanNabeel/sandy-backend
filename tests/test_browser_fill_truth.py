@@ -38,6 +38,7 @@ def _yes(language):
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_sent_is_said_of_a_send_the_site_answered_well(world, language):  # noqa: F811
     done = _yes(language)
+    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] and "✅" in done["reply"]
 
 
@@ -45,6 +46,7 @@ def test_sent_is_said_of_a_send_the_site_answered_well(world, language):  # noqa
 def test_a_site_that_refuses_the_send_is_not_told_as_sent(world, language, words):  # noqa: F811
     world.answered = 500
     done = _yes(language)
+    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and words in done["reply"] and "✅" not in done["reply"]
     assert _job(_last_job())["status"] == browser_job.FAILED
 
@@ -53,6 +55,7 @@ def test_a_site_that_refuses_the_send_is_not_told_as_sent(world, language, words
 def test_a_send_with_no_answer_is_not_told_as_sent(world, language, words):  # noqa: F811
     world.answered = None
     done = _yes(language)
+    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and words in done["reply"] and "✅" not in done["reply"]
 
 
@@ -233,6 +236,7 @@ def test_a_technical_page_is_said_in_a_sentence_never_pasted(world, monkeypatch,
     world.result = ECHO
     seen = _judge(monkeypatch, '{"accepted": true, "reason": ""}')
     done = _yes(language)
+    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] and "✅" in done["reply"] and words in done["reply"]
     assert '"headers"' not in done["reply"] and "httpbin.org" not in done["reply"].replace("forms.example.com", "")
     assert seen[0][0] == "fill_result" and not _job(_last_job()).get("result")
@@ -242,6 +246,7 @@ def test_a_technical_page_is_said_in_a_sentence_never_pasted(world, monkeypatch,
 def test_a_page_that_refuses_is_said_with_its_reason_and_not_as_sent(world, monkeypatch, language):  # noqa: F811
     _judge(monkeypatch, '{"accepted": false, "reason": "رقم الهاتف غير صحيح"}')
     done = _yes(language)
+    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and "رقم الهاتف غير صحيح" in done["reply"] and "✅" not in done["reply"]
     assert _job(_last_job())["status"] == browser_job.FAILED
 
@@ -274,3 +279,36 @@ def test_a_reading_asked_as_json_and_written_around_with_marks_is_still_read(wor
     done = _yes("en")
     assert done["ok"] is False and "the slot is taken" in done["reply"]
     assert seen[0]["response_format"] == {"type": "json_object"}
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_yes_that_only_opens_the_next_page_of_the_order_goes_on_and_asks_again(world, monkeypatch, language):  # noqa: F811
+    # His shop, 11 Dec 2026: «إتمام الطلب» opened the delivery details and she said it was sent.
+    _judge(monkeypatch, '{"accepted": true, "more": true, "reason": ""}')
+    done = _yes(language)
+    assert "✅" not in done["reply"] and not done.get("needs_confirmation")
+    with lang.using(language):
+        assert done["reply"] == lang.say("fill_next_page", site="forms.example.com")
+    # The next page's send is asked of him again, in his chat, never taken by the yes before.
+    assert _wait_status(browser_job.HELD) and len(world.pressed) == 3
+
+
+def _wait_status(status, seconds=10.0):
+    import time
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if _job(_last_job())["status"] == status:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_the_next_page_goes_on_at_most_a_few_times(world, monkeypatch):  # noqa: F811
+    _judge(monkeypatch, '{"accepted": true, "more": true, "reason": ""}')
+    _level("submit")
+    job = _fill("en")["ids"][0]
+    for _ in range(browser_job.MORE_PAGES + 1):
+        assert _wait_status(browser_job.HELD)
+        _fill("en", confirmed_job=job)
+    assert _wait_status(browser_job.FAILED)
+    assert _job(_last_job())["reason"] == "more"
