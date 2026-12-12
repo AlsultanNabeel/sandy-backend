@@ -920,6 +920,11 @@ PHRASES = {
                             "en": "That sign-in isn't for this site, or has something odd in it. Try signing in again."},
     "browser_not_kept": {"ar": "ما قدرت أحفظ دخولك بأمان هلّق.", "en": "I couldn't keep your sign-in safely right now."},
     # A page read (`features/web_page`, `brain/tools_browser`).
+    "fill_which_page": {"ar": "أي نموذج؟ ما في صفحة مفتوحة عندي. ابعتلي رابط صفحة الحجز وأنا بعبّيها باللي قلتلي ياه.",
+                        "en": "Which form? I don't have a page open. Send me the booking page's link and I'll fill "
+                              "it with what you told me."},
+    "fill_which_page_last": {"ar": "أي نموذج؟ تقصد اللي على {site} متل آخر مرة؟ ولا ابعتلي رابط الصفحة.",
+                             "en": "Which form? The one on {site}, like last time? Or send me the page's link."},
     "page_no_url": {"ar": "أي صفحة؟ ابعتلي الرابط.", "en": "Which page? Send me the link."},
     "page_bad_url": {"ar": "هاد مش رابط صفحة بقدر أفتحه.", "en": "That isn't a page link I can open."},
     "page_blocked": {"ar": "ما عندي إذن أفتح {site}: هاي صفحة دفع، وصفحات الدفع ما بفتحها أبداً.",

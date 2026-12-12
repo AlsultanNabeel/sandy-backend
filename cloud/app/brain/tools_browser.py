@@ -55,7 +55,9 @@ FILL_SCHEMA: Dict[str, Any] = {
                     "and waits. Nothing is sent without his yes; never a password, a card, a captcha or a "
                     "payment.)"),
     "parameters": {"type": "object", "properties": {
-        "url": {"type": "string", "description": "رابط الصفحة زي ما بعته"},
+        "url": {"type": "string", "description": ("رابط الصفحة زي ما بعته، أو رابط بالمحادثة؛ ما في رابط؟ "
+                                                  "خلّيه فاضي وما تألّفي واحد (none given: leave it empty, "
+                                                  "never make one up)")},
         "goal": {"type": "string", "description": "شو بدّه، بكلامه"},
         "details": {"type": "string", "description": ("معلوماته اللي بتنكتب بالنموذج، من كلامه أو من اللي "
                                                       "بتعرفيه عنه («الاسم: …، الإيميل: …»)")}},
@@ -417,6 +419,10 @@ def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
     """A fill of ``args`` begun, as it is after `WAIT_S`; a refusal's own answer (``refused``)."""
     from app.features import browser_job, browser_sites, web_page
     from app.integrations.steel_client import SteelError
+    if not str(args.get("url") or "").strip():
+        # «عبّيلي نموذج الحجز» with no page (his report, 10 Dec 2026): which one is asked, never
+        # guessed; the form of his last fill here is offered by its site.
+        return {"refused": _no(_which_page(ctx))}
     try:
         url = web_page.check_url(str(args.get("url") or ""), session=True)
     except web_page.PageError as exc:
@@ -434,6 +440,15 @@ def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
     except (SteelError, RuntimeError):
         return {"refused": _no(lang.say("page_unreachable", site=site))}
     return browser_job.wait(job, browser_job.WAIT_S) or {}
+
+
+def _which_page(ctx: TurnCtx) -> str:
+    """Which form, asked: the site of his last fill in this chat named, when there is one."""
+    from app.features import browser_job
+    last = browser_job.last_job()
+    if last and last.get("thread_id") == ctx.thread_id and last.get("site"):
+        return lang.say("fill_which_page_last", site=last["site"])
+    return lang.say("fill_which_page")
 
 
 def _with_source(ctx: TurnCtx, result: Dict[str, Any]) -> Dict[str, Any]:
