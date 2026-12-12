@@ -84,6 +84,11 @@ HANDED_S = 5 * 60
 # many times in one fill.
 MORE_PAGES = 2
 BEAT_S = 5
+# Steel closes the session at its own limit (`steel_client.SESSION_MS`, 15 minutes on our plan, no
+# way to extend it), and a fill's parts can add up past it (six minutes of work, five waiting for
+# his yes, five handed to him). Every wait is cut to what the session has left, less this margin,
+# so the fill ends itself, told plainly, before the page dies under it.
+SESSION_MARGIN_S = 60
 MAX_STEPS = 15
 LOAD_S = 20
 # A fill that ended so, while the page's scripts called other hosts the gate blocked, asks him
@@ -783,7 +788,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             _note("browser_orders", {"site": row["site"]}, ok=False)
             outcome = {"status": FAILED, "reason": "orders"}
             return outcome
-        left = float(AGENT_RUN_S)
+        left = float(min(AGENT_RUN_S, _session_left(row)))
         waiting, fast, more = False, True, 0
         while True:
             if not waiting:
@@ -843,12 +848,14 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                 # Its next question is told again, though the first was (`_tell` tells a state once).
                 _save(row["_id"], status=RUNNING, action="", told=None)
                 _note("browser_next_page", {"site": row["site"], "page": more})
+                left = min(left, _session_left(row))
                 asked.clear()
                 stopped.clear()
                 continue
             if outcome.get("status") != RUNNING:
                 return _trusting(row, gate, outcome)
             # He gave the page back (`give_back`): she goes on from where it is.
+            left = min(left, _session_left(row))
             if left <= 0:
                 return _trusting(row, gate, {"status": FAILED, "reason": "slow", "limit_s": AGENT_RUN_S})
             _note("browser_given_back", {"site": row["site"]})
@@ -936,7 +943,7 @@ async def _handing(row: Dict[str, Any], gate, stopped: asyncio.Event, user_id: s
     site goes; nothing of his ever goes to another."""
     from app.features import stop_all
     stopped.clear()
-    deadline = time.monotonic() + HANDED_S
+    deadline = time.monotonic() + max(0.0, min(float(HANDED_S), _session_left(row)))
     while time.monotonic() < deadline and not stopped.is_set():
         now = get(row["_id"]) or {}
         if now.get("status") in (RUNNING, HELD, APPROVED) and not now.get("closed_at") and not stop_all.stopped(user_id):
@@ -1007,7 +1014,7 @@ async def _answer(row, gate, client, session: str, asked: Dict[str, Any], stoppe
     gate.waiting = True
     try:
         while True:
-            answer = await _first(_answered(row["_id"], user_id), stopped, HOLD_S + 5)
+            answer = await _first(_answered(row["_id"], user_id, _hold_s(row)), stopped, HOLD_S + 5)
             if answer != CHANGE:
                 break
             filled = asked.get("filled") or await _filled_now(client, session)
@@ -1021,11 +1028,16 @@ async def _answer(row, gate, client, session: str, asked: Dict[str, Any], stoppe
         gate.waiting = False
 
 
-async def _answered(job_id: str, user_id: str) -> Optional[str]:
+def _hold_s(row: Dict[str, Any]) -> float:
+    """How long his yes is waited for: `HOLD_S`, or less when the session ends sooner."""
+    return max(0.0, min(float(HOLD_S), _session_left(row)))
+
+
+async def _answered(job_id: str, user_id: str, seconds: float = HOLD_S) -> Optional[str]:
     """What became of a held fill: his yes (`APPROVED`), his no or another stop, or a change he
-    asked for (`CHANGE`); None when no answer came in time."""
+    asked for (`CHANGE`); None when no answer came in time (``seconds``)."""
     from app.features import stop_all
-    deadline = time.monotonic() + HOLD_S
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         now = get(job_id) or {}
         status = now.get("status")
@@ -1036,7 +1048,7 @@ async def _answered(job_id: str, user_id: str) -> Optional[str]:
         if stop_all.stopped(user_id):
             return STOPPED
         await asyncio.sleep(0.5)
-    expired = _expired(job_id)
+    expired = _expired(job_id, seconds)
     return None if expired else (get(job_id) or {}).get("status")
 
 
@@ -1139,7 +1151,7 @@ def _with_value(filled: List[Dict[str, Any]], label: str, value: str) -> List[Di
     return [dict(f, value=value) if same(f) else f for f in filled]
 
 
-def _expired(job_id: str) -> Optional[Dict[str, Any]]:
+def _expired(job_id: str, waited_s: float = HOLD_S) -> Optional[Dict[str, Any]]:
     """His question let go once its time is up, in one write: a yes that came first stands
     (None then)."""
     coll = _coll()
@@ -1147,7 +1159,8 @@ def _expired(job_id: str) -> Optional[Dict[str, Any]]:
         return None
     try:
         return coll.find_one_and_update({"_id": str(job_id), "status": HELD},
-                                        {"$set": {"status": STOPPED, "reason": "expired", "updated_at": _now()}})
+                                        {"$set": {"status": STOPPED, "reason": "expired", "waited_s": int(waited_s),
+                                                  "updated_at": _now()}})
     except PyMongoError:
         logger.warning("[browser] could not let go of %s", job_id, exc_info=True)
         return None
@@ -1757,6 +1770,15 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
     return {"status": DONE}
 
 
+def _session_left(row: Dict[str, Any]) -> float:
+    """Seconds the fill's Steel session has left before `SESSION_MARGIN_S`, from when the fill began."""
+    from app.integrations import steel_client
+    began = _aware(row.get("created_at"))
+    if began is None:
+        return float(steel_client.SESSION_MS / 1000 - SESSION_MARGIN_S)
+    return steel_client.SESSION_MS / 1000 - SESSION_MARGIN_S - (_now() - began).total_seconds()
+
+
 def _spent(row: Dict[str, Any]) -> float:
     """What the fill has cost so far: its model calls and fees on its trace, and its Steel time."""
     from app.features import pricing, trace_store
@@ -2021,7 +2043,9 @@ def told(row: Dict[str, Any]) -> str:
         # The page he took over closed (his stop, the gate's, or its time).
         return lang.say("fill_his_closed", site=site)
     if status == STOPPED and row.get("reason") == "expired":
-        return lang.say("fill_expired", site=site, minutes=lang.number(HOLD_S // 60))
+        # As long as it waited: less than `HOLD_S` when the session was ending (`_hold_s`).
+        waited = int(row.get("waited_s") or HOLD_S)
+        return lang.say("fill_expired", site=site, minutes=lang.number(max(1, round(waited / 60))))
     if status == STOPPED:
         return lang.say("fill_stopped", site=site)
     if status == HANDED and row.get("summary"):
