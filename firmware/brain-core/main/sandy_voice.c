@@ -306,9 +306,6 @@ static _Atomic int64_t s_radio_since_ms;      // asked for, or last talked to (R
 static int64_t s_radio_retry_at;              // a dropped socket opens again at this time
 static int     s_radio_tries;                 // drops in a row: 3, 10, 30 s, then it stops
 static bool s_call_over_radio;               // this call opened while the radio was wanted
-// The wake word counts over the radio from this moment (RADIO_WAKE_AFTER_MS): INT64_MAX while
-// its socket connects, auth_ok + the hold once it is up, 0 with no radio socket.
-static _Atomic int64_t s_radio_wake_from_ms;
 #define RADIO_SOCKET() (s_radio_active)
 // How long a quiet call stays open: shorter or longer over the radio (RADIO_CALL_IDLE_MS).
 #define CALL_IDLE_MS() (s_call_over_radio ? RADIO_CALL_IDLE_MS : VOICE_SESSION_IDLE_MS)
@@ -457,9 +454,6 @@ static int build_hello(char *out, size_t out_len) {
 // Mic DMA buffers the reader was too late for (the driver overwrote them): each one is 10 ms
 // heard by nobody, and a slip in the echo reference's pairing until ref_measure moves it.
 static volatile uint32_t s_mic_overruns;
-// Mic blocks (100 ms each) the echo cancelling's feed fell too far behind to take, since boot.
-// The warning says so once in five seconds; the diag line has them all.
-static volatile uint32_t s_mic_drops;
 
 static bool IRAM_ATTR on_mic_overrun(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx) {
     (void)h; (void)e; (void)ctx;
@@ -805,9 +799,6 @@ static void on_ws_text(const char *msg, int len) {
         status_set(SANDY_PART_IDENTITY, SANDY_ST_OK);   // paired since the last "not_paired"
         if (RADIO_SOCKET()) {
             ESP_LOGI(TAG, "auth ok, the radio plays");   // nobody is listened to: no face, no mic
-#if SANDY_RADIO
-            s_radio_wake_from_ms = now_ms() + RADIO_WAKE_AFTER_MS;
-#endif
         } else {
             s_call_authed = true;
             s_preroll_due = true;       // the words said while we were connecting
@@ -1849,7 +1840,6 @@ static void mic_task(void *arg) {
             // The feeder fell half a second behind (core 1 too busy): this block is lost,
             // mic and reference together, so the pairing holds.
             static int64_t s_drop_logged;
-            s_mic_drops++;
             if (now_ms() - s_drop_logged > 5000) {
                 s_drop_logged = now_ms();
                 ESP_LOGW(TAG, "echo cancelling fell behind — a mic block dropped");
@@ -1903,15 +1893,7 @@ static void proc_task(void *arg) {
         }
         int frames = res->data_size / (int)sizeof(int16_t);
         if (frames > chunk) frames = chunk;
-        bool wake = res->wakeup_state == WAKENET_DETECTED;
-#if SANDY_RADIO
-        if (wake && !s_session_active && now_ms() < s_radio_wake_from_ms) {
-            // The radio's socket is connecting or just up: what woke her is the handshake, not
-            // him (RADIO_WAKE_AFTER_MS). It does not set his loudness either.
-            ESP_LOGI(TAG, "wake word ignored: the radio is still connecting");
-            wake = false;
-        }
-#endif
+        const bool wake = res->wakeup_state == WAKENET_DETECTED;
         int avg = apply_gain(res->data, out, frames);
         levels[level_at] = avg;
         level_at = (level_at + 1) % LEVEL_SLOTS;
@@ -2061,10 +2043,10 @@ static void proc_task(void *arg) {
         if (t - last_diag > 1500) {
             last_diag = t;
             ESP_LOGI(TAG, "diag mic=%d vad=%d near=%d bar=%d session=%d authed=%d talking=%d "
-                     "afe_free=%.2f mic_ovf=%u mic_drop=%u int=%u psram=%u",
+                     "afe_free=%.2f mic_ovf=%u int=%u psram=%u",
                      avg, (int)vad, (int)speech, near_level, (int)s_session_active,
                      (int)s_authed, (int)sandy_talking, res->ringbuff_free_pct,
-                     (unsigned)s_mic_overruns, (unsigned)s_mic_drops,
+                     (unsigned)s_mic_overruns,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         }
@@ -2177,7 +2159,6 @@ static void radio_close(void) {
     ws_close();
     health_watch();
     s_radio_active = false;   // after the close: a late frame still goes to its own buffer
-    s_radio_wake_from_ms = 0;   // no radio socket: the wake word opens a call as always
     net_release(NET_OWNER_RADIO);
     if (s_radio_drop_bytes) {
         ESP_LOGW(TAG, "radio dropped %u bytes (its buffer was full)", (unsigned)s_radio_drop_bytes);
@@ -2210,13 +2191,11 @@ static void radio_open(void) {
     s_radio_end = RADIO_END_NONE;
     s_radio_has_carry = false;
     s_radio_active = true;   // before the socket: its hello says "mode":"radio"
-    s_radio_wake_from_ms = INT64_MAX;   // held until auth_ok + RADIO_WAKE_AFTER_MS
     health_unwatch();
     const bool opened = ws_open();
     health_watch();
     if (!opened) {
         s_radio_active = false;
-        s_radio_wake_from_ms = 0;
         net_release(NET_OWNER_RADIO);
         radio_retry("did not open");
         return;
@@ -2410,12 +2389,9 @@ static void voice_task(void *arg) {
         ESP_LOGE(TAG, "audio task voice_mic create FAILED");
     }
     // The echo cancelling runs inside feed(): about two thirds of a core. Core 1, where the
-    // front end's reader, the face and the uplink are not. Priority 6, over every task free to
-    // run on either core (the session manager, the broker and the buzzer are at 5, the rest
-    // lower): at 4 they took core 1 from it whenever core 0 was full, which is while she
-    // talks, and mic blocks were lost. It waits on the mic queue every 64 ms, so they still
-    // get core 1 then, and core 0 always. Under the amp, the mics and the front end's worker.
-    if (xTaskCreatePinnedToCore(feed_task, "voice_feed", 5120, NULL, 6, NULL, 1) != pdPASS) {
+    // front end's reader is not, and below the face (5) and the uplink (6): it takes what they
+    // leave, the half-second queue covers its slow moments, and they never starve behind it.
+    if (xTaskCreatePinnedToCore(feed_task, "voice_feed", 5120, NULL, 4, NULL, 1) != pdPASS) {
         audio_task_fail++;
         ESP_LOGE(TAG, "audio task voice_feed create FAILED");
     }

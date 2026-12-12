@@ -115,28 +115,3 @@ def test_the_frames_and_the_broker_command():
     assert '!strcmp(out, "radio") && !strcmp(val, "open")) voice_radio_open();' in m
     assert '!strcmp(out, "radio");' in _fn(m, "static bool _is_one_shot(")    # never retained
     assert '#define RADIO_CAPS ",\\"radio\\""' in m and 'FACE_CAPS RADIO_CAPS "]' in m
-
-
-def test_the_wake_word_waits_out_the_radio_s_handshake():
-    """12 Dec 2026: four times in a row she woke 0.1 to 0.6 s after the radio's auth_ok, in a
-    quiet room, before any station audio had come, and the radio closed for a call nobody
-    asked for. The wake word now counts over the radio only RADIO_WAKE_AFTER_MS after its
-    auth_ok; once it plays he can still say it to talk."""
-    v = _src("sandy_voice.c")
-    assert int(_define("RADIO_WAKE_AFTER_MS")) >= 1600   # the front end's 1.6 s buffer
-    opener = _fn(v, "static void radio_open(void)")
-    held = opener.index("s_radio_wake_from_ms = INT64_MAX")
-    assert held < opener.index("ws_open()")                       # held while it connects
-    assert "s_radio_wake_from_ms = 0" in opener[opener.index("if (!opened)"):]
-    auth = v[v.index('"auth ok, the radio plays"'):v.index('"auth ok, streaming"')]
-    assert "s_radio_wake_from_ms = now_ms() + RADIO_WAKE_AFTER_MS" in auth
-    assert "s_radio_wake_from_ms = 0" in _fn(v, "static void radio_close(void)")
-    proc = _fn(v, "static void proc_task(void *arg)")
-    guard = proc.index("now_ms() < s_radio_wake_from_ms")
-    assert "wake = false" in proc[guard:guard + 400]
-    # Before the wake sets his loudness or asks for a call, and only with no call open.
-    assert guard < proc.index("if (wake) {") < proc.index("s_wake_req = true")
-    assert "!s_session_active && now_ms() < s_radio_wake_from_ms" in proc
-    # Once it plays, the wake word still closes it for the call (the owner's way to talk).
-    tick = _fn(v, "static void radio_tick(void)")
-    assert 'if (s_wake_req) {' in tick
