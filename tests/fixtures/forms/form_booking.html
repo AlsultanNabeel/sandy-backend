@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head></head><body>
+<!-- A booking form as a page that draws its own radios and boxes serves it: each input hidden
+     (marked by the browser), its label shown in its place. -->
+  <form method="post" action="/book">
+    <label for="who">Full name</label> <input id="who" name="fullname" required>
+    <label for="at">Time</label> <input id="at" name="slot_time" type="time" required>
+    <fieldset>
+      <legend>Session</legend>
+      <input type="radio" id="s1" name="session" value="am" data-sandy-hidden="1">
+      <label for="s1">Morning session</label>
+      <input type="radio" id="s2" name="session" value="pm" data-sandy-hidden="1">
+      <label for="s2">Evening session</label>
+    </fieldset>
+    <fieldset>
+      <legend>Guests</legend>
+      <label><input type="radio" name="guests" value="1" data-sandy-hidden="1"><span>1</span></label>
+      <label><input type="radio" name="guests" value="2" data-sandy-hidden="1"><span>2</span></label>
+      <label><input type="radio" name="guests" value="3" data-sandy-hidden="1"><span>3</span></label>
+    </fieldset>
+    <input type="checkbox" id="terms" name="terms" required data-sandy-hidden="1">
+    <label for="terms">I agree to the terms and conditions</label>
+    <div data-sandy-hidden="1">
+      <input type="checkbox" id="vip" name="vip" data-sandy-hidden="1">
+      <label for="vip" data-sandy-hidden="1">VIP lounge</label>
+    </div>
+    <button type="submit">Book</button>
+  </form>
+</body></html>
