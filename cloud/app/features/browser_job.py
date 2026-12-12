@@ -189,7 +189,7 @@ _TASK = (
     "site. A form in several pages: fill each page and press its Next (or Continue) to go on; ask "
     "nothing between pages. A shop, when he wants items: for each item, set its quantity to exactly "
     "what he said (type the number in its quantity field, or press its + only until the shown quantity "
-    "equals his), then press that item's own add to cart button (Add, أضف, إضافة للسلة) once, and check "
+    "equals his), then press that item's own add to cart button (in the site's language) once, and check "
     "the cart shows it with his quantity before going on; pressing add again adds it again. Then go to "
     "the cart and its checkout to fill his details. Never press copy, share or similar buttons: they "
     "fill nothing. When every field he gave is filled, click the form's final send button once "
