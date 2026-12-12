@@ -808,6 +808,9 @@ PHRASES = {
                               "بدها موافقتك أو لما توقف.",
                         "en": "I've started filling the form on {site}; it isn't done yet. I'm carrying on in the "
                               "background and will tell you here when it needs your yes or stops."},
+    "fill_next_page": {"ar": "على {site} انفتحت صفحة تانية للطلب بتطلب تفاصيل. عم كمّل عليها، وما ببعت شي قبل ما أسألك.",
+                       "en": "On {site} that opened the next page of the order, asking for details. I'm going on "
+                             "there, and nothing is sent before I ask you."},
     "fill_sending": {"ar": "ضغطت إرسال على {site} ولسا ناطرة رد الموقع. ببعتلك هون شو قال.",
                      "en": "I pressed send on {site} and I'm still waiting for the site's answer. I'll tell you "
                            "here what it said."},
@@ -879,6 +882,9 @@ PHRASES = {
     "fill_loop": {"ar": "وقّفت التعبئة على {site}: علقت أكبس على نفس الزر وما عم يتغيّر شي، وما انبعت شي.",
                   "en": "I stopped filling the form on {site}: I kept pressing the same button and nothing "
                         "changed, and nothing was sent."},
+    "fill_more": {"ar": "على {site} كل ما أكبس بيفتح صفحة جديدة بتطلب تفاصيل، فوقّفت. الطلب لسا ما انبعت نهائياً.",
+                  "en": "On {site} each press opened another page asking for details, so I stopped. The order "
+                        "isn't final yet."},
     "fill_steps": {"ar": "وقّفت التعبئة على {site}: خلصت الخطوات المسموحة، وما انبعت شي.",
                    "en": "I stopped filling the form on {site}: it used all the steps it may take, and nothing "
                          "was sent."},

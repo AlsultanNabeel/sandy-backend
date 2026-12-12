@@ -354,6 +354,14 @@ class Gate:
             return GO
         return BLOCK
 
+    def next_page(self) -> None:
+        """His yes only opened the next page of the order: what it sent is behind, and the page's
+        own final send is asked of him again, judged on its own."""
+        self.shut()
+        self.sent = []
+        self.sent_id = ""
+        self.sent_status = None
+
     def shut(self) -> None:
         """The moment of his yes is over, whether its send went or not."""
         self.armed = self.armed_for = None
