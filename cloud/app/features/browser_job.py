@@ -1397,6 +1397,35 @@ AGENT_LIMITS = {"max_actions_per_step": MAX_ACTIONS, "max_failures": 3}
 # How often a choice may show new fields before the form is left to the agent.
 FAST_ROUNDS = 3
 
+# The same element clicked again with nothing on the page changed (the fields read back the same):
+# on his shop, 11 Dec 2026, the agent clicked InstaPay's «نسخ» for minutes. Twice is let through (a
+# quantity's «+» may need it); from `REPEAT_REFUSED` the click is refused and the agent told why,
+# and at `REPEAT_STOP` the fill stops with nothing sent.
+REPEAT_REFUSED = 3
+REPEAT_STOP = 5
+REPEAT_RESULT = {"extracted_content": ("Not done: you already clicked this element and nothing on the page "
+                                       "changed. Clicking it again only repeats it (copies again, adds again). "
+                                       "Do not click it again; pick another element, or stop and say what is "
+                                       "missing."),
+                 "include_in_memory": True}
+
+
+class Repeats:
+    """The agent's clicks on one element while the page stays the same: how many in a row."""
+
+    def __init__(self) -> None:
+        self._counts: Dict[Any, int] = {}
+
+    def click(self, element: Any, page: Any) -> str:
+        """``ok``, ``refuse`` (the click is not done) or ``stop`` (the fill ends)."""
+        key = (element, json.dumps(page, sort_keys=True, ensure_ascii=False, default=str))
+        n = self._counts[key] = self._counts.get(key, 0) + 1
+        if n >= REPEAT_STOP:
+            return "stop"
+        return "refuse" if n >= REPEAT_REFUSED else "ok"
+
+
+
 
 async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The form read once and filled at once (`brain/form_map`): its fields read by the code, the
@@ -1573,6 +1602,17 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
                 if name in ("click", "send_keys"):
                     # What he filled, read before the page answers (`_hold`).
                     gate.filled = await _filled_now(client, tab)
+                if name == "click":
+                    node = await browser_session.get_element_by_index(int(params["index"]))
+                    seen = repeats.click(getattr(node, "backend_node_id", params["index"]), gate.filled)
+                    if seen == "stop":
+                        reason.update(status=FAILED, reason="loop")
+                        _note("browser_loop", {"site": site, "element": _label(node)}, ok=False)
+                        return ActionResult(is_done=True, success=False,
+                                            extracted_content="Stopped: the same click again and again.")
+                    if seen == "refuse":
+                        _note("browser_repeat", {"site": site, "element": _label(node)}, ok=False)
+                        return ActionResult(**REPEAT_RESULT)
                 if name == "send_keys":
                     # The field the keys go to: what his yes would tell the change of again.
                     focus.clear()
@@ -1593,6 +1633,7 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
             return await super().act(action, browser_session, *args, **kwargs)
 
     focus: Dict[str, Any] = {}
+    repeats = Repeats()
 
     def on_click(event):
         gate.acted("click", target=event.node.target_id, node=event.node.backend_node_id)
@@ -1939,7 +1980,7 @@ def _push(uid: str, body: str) -> None:
 # Why a fill stopped, by the gate or at his yes, as told to him.
 _TOLD = {"leak": "fill_leak", "socket": "fill_leak", "uncovered": "fill_leak",
          "moved": "fill_moved", "unsent": "fill_unsent", "orders": "fill_orders", "cost": "fill_cost",
-         "steps": "fill_steps", "unfinished": "fill_unfinished", "no_answer": "fill_no_answer"}
+         "steps": "fill_steps", "loop": "fill_loop", "unfinished": "fill_unfinished", "no_answer": "fill_no_answer"}
 
 
 def told(row: Dict[str, Any]) -> str:

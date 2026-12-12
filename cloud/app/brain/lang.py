@@ -876,6 +876,9 @@ PHRASES = {
                              "الصفحة. ما انبعت شي.",
                        "en": "I didn't finish the form on {site}: a step got stuck for more than {seconds} "
                              "seconds, so I stopped and closed the page. Nothing was sent."},
+    "fill_loop": {"ar": "وقّفت التعبئة على {site}: علقت أكبس على نفس الزر وما عم يتغيّر شي، وما انبعت شي.",
+                  "en": "I stopped filling the form on {site}: I kept pressing the same button and nothing "
+                        "changed, and nothing was sent."},
     "fill_steps": {"ar": "وقّفت التعبئة على {site}: خلصت الخطوات المسموحة، وما انبعت شي.",
                    "en": "I stopped filling the form on {site}: it used all the steps it may take, and nothing "
                          "was sent."},
