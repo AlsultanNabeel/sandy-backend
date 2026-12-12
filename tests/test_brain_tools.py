@@ -260,3 +260,15 @@ def test_a_raising_tool_is_a_result_not_a_crash(tenant_a, monkeypatch):
     out = _run("recall", query="x")
     assert out["ok"] is False and out["broke"] is True
     assert _run("nope")["ok"] is False
+
+
+def test_a_device_command_logs_what_it_asked_and_how_it_ended(monkeypatch, caplog):
+    # «لفّي راسك لـ ٩٠» ran eight times and the neck moved once; the log said only arg names.
+    import logging
+    monkeypatch.setitem(tools.HANDLERS, "device_control",
+                        lambda args, ctx: {"ok": False, "error": "out_of_range"})
+    caplog.set_level(logging.INFO, logger=tools.logger.name)
+    _run("device_control", action="set", device="sandy_neck", value=200)
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "device=sandy_neck" in text and "value=200" in text
+    assert "ok=False" in text and "out_of_range" in text

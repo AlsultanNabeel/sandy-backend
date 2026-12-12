@@ -307,6 +307,13 @@ def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     finally:
         IN_TOOL.reset(running)
     trace_store.note_tool(name, dict(args or {}), result, ms=(time.perf_counter() - t0) * 1000)
+    if name == "device_control":
+        # A device command's own values are no secret, and without them a «turn your head»
+        # that did nothing can't be told from a misheard number.
+        a = args or {}
+        logger.info("[brain] device_control device=%s action=%s value=%s → ok=%s %s",
+                    a.get("device"), a.get("action"), a.get("value"), bool(result.get("ok")),
+                    result.get("error") or "")
     ctx.results.append((name, result))
     BW.saw(name, result, ctx)
     if result.get("ok"):
