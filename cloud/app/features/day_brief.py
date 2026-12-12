@@ -92,43 +92,56 @@ def told(user_id: str, now: Optional[datetime] = None) -> None:
     users_store.set_brief_told(user_id, _day(now), now)
 
 
-def _today(now: datetime, since: Optional[datetime]) -> List[Dict[str, Any]]:
-    from app.blocks import items, schedules
-    end = _end_of_day(now)
-    rows = [{"at": _aware(r["fire_at"]), "text": r.get("text") or "", "kind": "reminder",
+def _due_reminders(now: datetime) -> List[Dict[str, Any]]:
+    from app.blocks import schedules
+    return [{"at": _aware(r["fire_at"]), "text": r.get("text") or "", "kind": "reminder",
              "created_at": _aware(r.get("created_at"))}
-            for r in schedules.list_schedules("reminder", status="pending", since=now, until=end,
-                                              limit=TODAY_MAX * 2)]
-    rows += [{"at": _aware(r["due"]), "text": r.get("text") or "", "kind": "item",
-              "created_at": _aware(r.get("created_at"))}
-             for r in items.list_items(done=False, due_after=now, due_before=end, order="due",
-                                       limit=TODAY_MAX * 2)]
+            for r in schedules.list_schedules("reminder", status="pending", since=now,
+                                              until=_end_of_day(now), limit=TODAY_MAX * 2)]
+
+
+def _due_items(now: datetime) -> List[Dict[str, Any]]:
+    from app.blocks import items
+    return [{"at": _aware(r["due"]), "text": r.get("text") or "", "kind": "item",
+             "created_at": _aware(r.get("created_at"))}
+            for r in items.list_items(done=False, due_after=now, due_before=_end_of_day(now),
+                                      order="due", limit=TODAY_MAX * 2)]
+
+
+def _today_of(rows: List[Dict[str, Any]], since: Optional[datetime]) -> List[Dict[str, Any]]:
+    """Today's reminders and items, the soonest first; after a brief today only those made since."""
     if since is not None:
         rows = [r for r in rows if r["created_at"] is not None and r["created_at"] >= since]
-    rows.sort(key=lambda r: r["at"])
+    rows = sorted(rows, key=lambda r: r["at"])
     return [{"at": r["at"], "text": r["text"], "kind": r["kind"]} for r in rows[:TODAY_MAX]]
 
 
-def _forgotten(now: datetime) -> List[Dict[str, Any]]:
-    from app.blocks import items, schedules
-    late = [{"at": _aware(r["due"]), "text": r.get("text") or "", "kind": "item"}
+def _late_items(now: datetime) -> List[Dict[str, Any]]:
+    from app.blocks import items
+    return [{"at": _aware(r["due"]), "text": r.get("text") or "", "kind": "item"}
             for r in items.list_items(done=False, due_before=now, order="due", limit=FORGOTTEN_MAX)]
-    failed = [{"at": _aware(r["fire_at"]), "text": r.get("text") or "", "kind": "reminder"}
-              for r in schedules.list_schedules("reminder", status="failed",
-                                                since=now - timedelta(hours=24), until=now,
-                                                limit=FORGOTTEN_MAX)]
-    return (late + failed)[:FORGOTTEN_MAX]
 
 
-def _changed(user_id: str) -> List[Dict[str, Any]]:
+def _failed_reminders(now: datetime) -> List[Dict[str, Any]]:
+    from app.blocks import schedules
+    return [{"at": _aware(r["fire_at"]), "text": r.get("text") or "", "kind": "reminder"}
+            for r in schedules.list_schedules("reminder", status="failed",
+                                              since=now - timedelta(hours=24), until=now,
+                                              limit=FORGOTTEN_MAX)]
+
+
+def _results() -> List[Dict[str, Any]]:
     from app import notify
-    from app.features import jobs
-    rows = [{"id": r["id"], "title": r.get("title") or "", "body": r.get("body") or "",
+    return [{"id": r["id"], "title": r.get("title") or "", "body": r.get("body") or "",
              "kind": "result"} for r in notify.unseen(limit=CHANGED_MAX)]
-    if jobs.offered(user_id):
-        rows += [{"id": j["id"], "title": j.get("title") or "", "body": j.get("result") or "",
-                  "kind": "job"} for j in jobs.unseen(limit=CHANGED_MAX)]
-    return rows[:CHANGED_MAX]
+
+
+def _jobs_ended(user_id: str) -> List[Dict[str, Any]]:
+    from app.features import jobs
+    if not jobs.offered(user_id):
+        return []
+    return [{"id": j["id"], "title": j.get("title") or "", "body": j.get("result") or "",
+             "kind": "job"} for j in jobs.unseen(limit=CHANGED_MAX)]
 
 
 def _suggestion(user_id: str) -> Optional[Dict[str, Any]]:
@@ -143,10 +156,18 @@ def compose(user_id: str, now: Optional[datetime] = None, *, whole: bool = False
     """His day, read from his blocks on his clock; no model is called. A later greeting the
     same day gets only what is new since the first (``again``); ``whole`` (he asked for it)
     gets all of it."""
+    from app.utils.thread_pool import at_once_inner
     now = now or datetime.now(timezone.utc)
-    since = None if whole else _told(user_id)
-    brief = {"today": _today(now, since), "changed": _changed(user_id),
-             "forgotten": [] if since else _forgotten(now),
+    # Each of these is a round trip to the database (a quarter second from Heroku): read side
+    # by side, not one after another (the call waited two seconds on them, 12 Dec 2026). The
+    # overdue ones are read even on a later greeting and then dropped: a read, nothing changes.
+    since, reminders, due, results, ended, late, failed = (f.result() for f in at_once_inner(
+        lambda: None if whole else _told(user_id), lambda: _due_reminders(now),
+        lambda: _due_items(now), _results, lambda: _jobs_ended(user_id),
+        lambda: _late_items(now), lambda: _failed_reminders(now)))
+    # The suggestion only after: reading it may mark a lapsed offer, as it did before.
+    brief = {"today": _today_of(reminders + due, since), "changed": (results + ended)[:CHANGED_MAX],
+             "forgotten": [] if since else (late + failed)[:FORGOTTEN_MAX],
              "suggestion": None if since else _suggestion(user_id), "again": since is not None}
     return brief
 
@@ -211,14 +232,17 @@ def call_brief(user_id: str) -> Optional[Dict[str, Any]]:
     A suggestion only when `may_offer` lets it: never in quiet hours, Focus, or with «تنبيهات
     ساندي» off."""
     from app.features import suggestions_store
+    from app.utils.thread_pool import at_once_inner
     if not offered(user_id):
         return None
+    # Whether a suggestion may be offered is read alongside the brief, not after it.
+    may = at_once_inner(lambda: suggestions_store.may_offer(user_id))[0]
     try:
         brief = compose(user_id)
     except (PyMongoError, ValueError):  # the call opens without it
         logger.exception("[brief] the call's brief could not be read")
         return None
-    if brief.get("suggestion") and not suggestions_store.may_offer(user_id):
+    if brief.get("suggestion") and not may.result():
         brief = {**brief, "suggestion": None}
     return brief
 
