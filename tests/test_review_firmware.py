@@ -198,6 +198,27 @@ def test_the_publisher_refuses_a_dev_stale_or_secret_brain_image():
     assert "not an ESP32" in pf.brain_image_refused(b"\x00" + good, "0.11.4", [])
 
 
+def test_a_dev_image_goes_to_one_named_robot_only_and_never_with_secrets():
+    # The owner's robot gets a dev build (LAN log) through the server, without a cable:
+    # one device by name, rollout 0, and still no value from secrets.h inside it.
+    import importlib.util
+    from pathlib import Path
+    from types import SimpleNamespace as NS
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("pf", root / "scripts" / "publish_firmware.py")
+    pf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pf)
+    good = b"\xe9" + b"x" * 64 + b"0.11.4\x00" + b"y" * 64
+    dev = good + pf.BRAIN_DEV_MARKERS[0]
+    assert pf.brain_image_refused(dev, "0.11.4", [], dev_ok=True) == ""
+    assert "secrets.h" in pf.brain_image_refused(dev + b"SANDY-8421", "0.11.4", [b"SANDY-8421"],
+                                                 dev_ok=True)
+    assert pf.dev_publish_refused(NS(dev_to="8421", rollout=0, canary="")) == ""
+    assert "rollout" in pf.dev_publish_refused(NS(dev_to="8421", rollout=5, canary=""))
+    assert "one robot" in pf.dev_publish_refused(NS(dev_to="8421,9000", rollout=0, canary=""))
+    assert "canary" in pf.dev_publish_refused(NS(dev_to="8421", rollout=0, canary="9000"))
+
+
 def test_a_held_canary_does_not_hide_the_stable_release(db):
     """Only the newest release was looked at: a canary published at 0 % left every board
     that was behind on the stable one where it was, for as long as the canary stayed held."""

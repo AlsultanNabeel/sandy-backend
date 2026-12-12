@@ -9,7 +9,7 @@
 #include "nvs_flash.h"
 
 // The retail (OTA) build compiles the placeholder example, never real secrets.
-#if SANDY_RETAIL
+#if SANDY_RETAIL || defined(SANDY_NO_SECRETS)
 #include "secrets.example.h"
 #else
 #include "secrets.h"

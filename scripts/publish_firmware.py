@@ -45,6 +45,9 @@ FW = REPO / "firmware" / "brain-core"
 IMAGE = FW / "build-retail" / "sandy-brain-s3.bin"
 # The owner's dev build (-DSANDY_DEV=1): flashed over the LAN with --flash-lan, never published.
 DEV_IMAGE = FW / "build-dev" / "sandy-brain-s3.bin"
+# The owner's dev build without secrets.h, for --dev-to (its LAN log, through the server):
+#   idf.py -B build-devota -DSANDY_DEV=1 -DSANDY_NO_SECRETS=1 build
+DEVOTA_IMAGE = FW / "build-devota" / "sandy-brain-s3.bin"
 BOARD_ID = "board-id: sandy-brain-s3"
 CONFIG_H = FW / "main" / "include" / "config.h"
 PUBLIC = FW / "main" / "fw_pubkey.pem"
@@ -76,14 +79,15 @@ def _secret_values(sketch: pathlib.Path) -> list:
 BRAIN_DEV_MARKERS = (b"logsrv\x00", b"http_up\x00", b"Sandy brain-core &middot;")
 
 
-def brain_image_refused(image: bytes, version: str, secrets: list) -> str:
-    """Why this brain image must not be published, or "" when it may."""
+def brain_image_refused(image: bytes, version: str, secrets: list, dev_ok: bool = False) -> str:
+    """Why this brain image must not be published, or "" when it may. ``dev_ok`` is --dev-to's:
+    a dev image for one named robot, still never with a secret inside."""
     if image[:1] != b"\xe9":
         return "not an ESP32 app image"
     # The sale build compiles ENABLE_REMOTE out; a dev image would hand every sold
     # robot an unauthenticated flash port and its log on the LAN.
     for marker in BRAIN_DEV_MARKERS:
-        if marker in image:
+        if marker in image and not dev_ok:
             return (f"a dev build ({marker.rstrip(bytes(1)).decode()!r} is inside: LAN upload "
                     "or remote log) — build with: idf.py -B build-retail -DSANDY_RETAIL=1 build")
     # A stale build-retail labelled with today's version would install, report the
@@ -97,6 +101,17 @@ def brain_image_refused(image: bytes, version: str, secrets: list) -> str:
         if secret in image:
             return ("it contains a value from main/secrets.h — it would be public and "
                     "every robot would take this one's identity. Rebuild build-retail clean.")
+    return ""
+
+
+def dev_publish_refused(a) -> str:
+    """Why --dev-to may not go, or "": one robot by name, rollout 0, no other canary."""
+    if not a.dev_to or "," in a.dev_to or not a.dev_to.strip():
+        return "--dev-to takes one robot's id, only one robot"
+    if a.rollout:
+        return "a dev build never goes out by rollout: --rollout must be 0"
+    if a.canary and a.canary != a.dev_to:
+        return "--dev-to is the canary: drop --canary"
     return ""
 
 
@@ -146,6 +161,8 @@ def main() -> int:
     ap.add_argument("--flash-lan", metavar="ROBOT_IP",
                     help="sign build-dev (or --image) and flash it to the robot on the LAN")
     ap.add_argument("--image", help=f"the image for --flash-lan (default {DEV_IMAGE})")
+    ap.add_argument("--dev-to", metavar="DEVICE_ID",
+                    help=f"publish {DEVOTA_IMAGE.parent.name} (dev, no secrets) to this one robot")
     a = ap.parse_args()
 
     if a.flash_lan:
@@ -172,10 +189,17 @@ def main() -> int:
     if not (pathlib.Path(a.key).expanduser() if a.key else DEFAULT_KEY).exists():
         sys.exit(f"no signing key at {a.key or DEFAULT_KEY} — pass --key")
     version = _version()
-    image = IMAGE.read_bytes()
-    refused = brain_image_refused(image, version, _secret_values(FW / "main"))
+    path, dev_ok = IMAGE, False
+    if a.dev_to:
+        refused = dev_publish_refused(a)
+        if refused:
+            sys.exit(refused)
+        path, dev_ok, a.canary = DEVOTA_IMAGE, True, a.dev_to
+        a.notes = f"DEV build for {a.dev_to} only, never widen. {a.notes}".strip()
+    image = path.read_bytes()
+    refused = brain_image_refused(image, version, _secret_values(FW / "main"), dev_ok)
     if refused:
-        sys.exit(f"{IMAGE}: {refused}")
+        sys.exit(f"{path}: {refused}")
     return _sign_and_upload(a, base, token, version, image)
 
 

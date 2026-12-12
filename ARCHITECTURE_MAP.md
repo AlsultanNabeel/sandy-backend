@@ -2965,6 +2965,10 @@ stopped being true.
    are always the sale build, which since 6 Dec 2026 is also the plain `idf.py build`
    (the dev build is opt-in, `idf.py -B build-dev -DSANDY_DEV=1`, and its LAN `/update`
    takes only images carrying the release signature: `publish_firmware.py --flash-lan`).
+   One exception, the owner's own robot with no cable or shared network: `--dev-to <device>`
+   publishes `build-devota` (`-DSANDY_DEV=1 -DSANDY_NO_SECRETS=1`: dev features, the
+   placeholder secrets, since anyone can fetch a published image) to that one device,
+   rollout 0; it still refuses any value from secrets.h (12 Dec 2026, 0.13.1).
    The sale build compiles `ENABLE_REMOTE` (LAN upload + log on 3333) out; the publish script
    refuses an image that still contains it (`brain_image_refused`: the log task, the upload
    task or its page), one whose version string is not this source's (a stale build-retail
