@@ -105,3 +105,10 @@ CONFIG_LV_USE_QRCODE=y
 # The audio front end (two mics, echo cancelling, separation, wake word) needs the full
 # 240 MHz: at 160 the mic task fell behind and lost ~14% of the mic samples.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# lwIP's own task on core 0, with Wi-Fi and the socket task. Left free (the default) it took
+# core 1 whenever core 0 was full, which is every time she talks (her audio coming in and
+# decrypted, the face's mouth), and at priority 18 it pushed the echo cancelling's feed out
+# until a mic block was lost ("echo cancelling fell behind", 27 times in a 10 min talk on
+# 12 Dec 2026). Needs a fresh sdkconfig.
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
