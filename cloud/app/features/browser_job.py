@@ -900,11 +900,13 @@ def trust_question(row: Dict[str, Any]) -> str:
 
 
 async def _progressing(job_id: str) -> None:
-    """While a fill in the background works: about every `PROGRESS_S` a short line in the chat
-    he asked from, where it is (`state_line`); written only, never spoken nor pushed."""
+    """While a fill in the background works: one short line in the chat he asked from, where it
+    is (`state_line`), looked at about every `PROGRESS_S` and rewritten in place only when it
+    changed, until its end is told (`_tell`); written only, never spoken nor pushed."""
     from app.api.conversations_api import say_in
     from app.brain import lang
     await asyncio.sleep(WAIT_S)               # the reply that said it goes on is the first word
+    said = ""
     while True:
         await asyncio.sleep(PROGRESS_S)
         now = get(job_id) or {}
@@ -912,9 +914,10 @@ async def _progressing(job_id: str) -> None:
             return
         if now.get("detached") and now.get("thread_id"):
             with lang.using(now.get("lang") or lang.AR):
-                say_in(get_db(), str(now.get("user_id") or ""), now["thread_id"],
-                       lang.say("fill_progress", site=now.get("site", ""), where=_where(now)),
-                       live={"job": job_id})
+                line = lang.say("fill_progress", site=now.get("site", ""), where=_where(now))
+            if line != said and say_in(get_db(), str(now.get("user_id") or ""), now["thread_id"], line,
+                                       live={"job": job_id}, progress=job_id):
+                said = line
 
 
 def _where(row: Dict[str, Any]) -> str:
@@ -1981,7 +1984,7 @@ def _tell_as(user_id: str, job_id: str) -> None:
 def _tell(row: Dict[str, Any]) -> None:
     """A detached fill tells him what came of it in the chat he asked from (its question there,
     which his next message answers, or its result) and on his phone; never as a task's result."""
-    from app.api.conversations_api import say_in
+    from app.api.conversations_api import drop_progress, say_in
     from app.brain import confirm, lang, pending
     uid, thread = str(row.get("user_id") or ""), str(row.get("thread_id") or "")
     coll = _coll()
@@ -2010,8 +2013,11 @@ def _tell(row: Dict[str, Any]) -> None:
             body = told(row)
         if thread:
             # A page still open is his to watch: the app's button under her message.
-            watch = {"job": str(row.get("_id") or row.get("id"))} if row["status"] in (HELD, HANDED) else None
+            job = str(row.get("_id") or row.get("id"))
+            watch = {"job": job} if row["status"] in (HELD, HANDED) else None
             say_in(get_db(), uid, thread, body, live=watch)
+            # Its progress line has said all it could: what came of it stands in its place.
+            drop_progress(get_db(), uid, thread, job)
         _push(uid, body)
 
 
