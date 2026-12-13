@@ -577,6 +577,25 @@ def test_a_reply_that_deleted_offers_its_undo_and_the_button_puts_it_back(c, mon
                   headers=_h("userB")).status_code == 404
 
 
+def test_the_undo_answer_carries_its_line_in_his_language(c):
+    # The app shows `said` under the message the button put right (design review, 13 Dec 2026).
+    from app.blocks import changes
+    me = {"chat_id": "userA", "relation": "user"}
+    with active_user_profile_context(me):
+        milk = items.add("shopping", "حليب")
+        with changes.recording("turn-delete-1"):
+            items.delete(milk)
+        with changes.recording("turn-added-1"):
+            items.add("shopping", "خبز")
+    r = c.post("/api/undo", json={"turn": "turn-delete-1"}, headers=_h())
+    assert r.status_code == 200 and r.get_json()["said"] == "رجّعته"
+    assert r.get_json()["ok"] is True and r.get_json()["undone"] == 1
+    # Another account's turn is nothing of his.
+    assert c.post("/api/undo", json={"turn": "turn-added-1"}, headers=_h("userB")).status_code == 404
+    r = c.post("/api/undo", json={"turn": "turn-added-1"}, headers={**_h(), "X-Lang": "en"})
+    assert r.get_json()["said"] == "Took it out"
+
+
 def test_a_reply_that_only_added_or_read_offers_no_undo(c, monkeypatch):
     from brain_fakes import ScriptedModel, call, tools_reply
 

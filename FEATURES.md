@@ -75,7 +75,8 @@ How you use it, by talking:
 
 **Undo.** «تراجعي» / "undo" takes back her last change, however much you said since: a deleted
 row comes back exactly as it was, an edit gets its old values, an add goes. «رجّعي الحليب» brings
-back one row by name. Undo reaches back seven days. Device switches can't be undone.
+back one row by name. Undo reaches back seven days. Device switches can't be undone. The app's
+«تراجع» button gets a short line back for under the message («رجّعته» / "Brought it back").
 
 **Short-term memory** is the last 24 messages of each conversation, and every channel sees the
 others' last turns. Older conversations are summarised so she can still find them.

@@ -34,6 +34,7 @@ from app.blocks import _base, changes, entries, habits, items, schedules, tasks
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, KindError, get_kind
 from app.blocks.tables import TableError
 from app.brain import summary
+from app.brain.lang import say
 from app.config import ROUTE_BUDGET_S
 from app.brain.categorize import categorize_later
 from app.brain import when as W
@@ -332,7 +333,11 @@ def register_blocks_api(app, mongo_db=None):
         picked = changes.of_turn(turn)
         if not picked:
             raise _Invalid("nothing_to_undo", 404)
-        return jsonify({"ok": True, "undone": changes.undo(picked)}), 200
+        # `said`: the line the app shows under the message, in his language: what was taken
+        # out is back, or (when the turn only added) what it added is gone.
+        only_added = all(c.get("op") == "created" for c in picked)
+        return jsonify({"ok": True, "undone": changes.undo(picked),
+                        "said": say("undo_said_removed" if only_added else "undo_said_back")}), 200
 
     @app.route("/api/budget", methods=["POST"])
     @require_tenant
