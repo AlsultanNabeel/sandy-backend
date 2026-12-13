@@ -2230,7 +2230,13 @@ moment the network is back; neither way needs a restart. The scan holds the save
 reconnects (`wifi_sandy_hold`) — a connect in progress made it fail — and lists names
 strongest first, once each; a field takes a hidden network's name. The page and its answers are in
 English and Arabic. The chosen credentials go through `wifi_sandy_switch`, which proves them
-before saving and reverts on failure, so a typo cannot leave a board booting onto
+before saving and reverts on failure. Up to `WIFI_NETS_MAX` (5) networks are kept (13 Dec 2026;
+it used to be one, a new one replacing the old): a proven switch puts its network first (the
+same name again takes the new password), the oldest falls off. Slot 0 is the old `ssid`/`pass`
+keys, so a stored network carried over as it was; the others are `ssid1`.. `ssid4`. `_retry_task`
+retries the same network once after a drop, then each saved one in turn (`nets_next`; in setup
+mode every half minute too), and the one that joins goes first (`nets_promote_current`, not
+during a switch). With several saved, an absent one no longer clears the refused-password count, so a typo cannot leave a board booting onto
 a network that does not exist. Proving them is an address within `WIFI_TRY_WINDOW_MS` (25 s)
 and then Sandy's server answering through it within `WIFI_REACH_WINDOW_MS` (20 s):
 `sandy_reach.c::reach_probe`, `GET /health` over TLS against the server's real certificate
