@@ -21,18 +21,18 @@ struct FocusView: View {
                 ScrollView {
                     VStack(spacing: Theme.Spacing.md) {
                         switch sub {
-                        case .timer:  TimerSection(scenes: robot.scenes)
+                        case .timer:  TimerSection(scenes: state.showsScenes ? robot.scenes : [])
                         case .stats:  StatsSection()
                         }
                     }
                     .padding(Theme.Spacing.md)
                     .padding(.bottom, Theme.Spacing.xxl + Theme.Spacing.xl)
                 }
-                .pullToRefresh { await robot.load(api: state.api) }
+                .pullToRefresh { if state.showsScenes { await robot.load(api: state.api) } }
             }
         }
         .navigationTitle(lang.s("tabs.focus"))
-        .task { await robot.load(api: state.api) }
+        .task(id: state.showsScenes) { if state.showsScenes { await robot.load(api: state.api) } }
     }
 
     private var subPicker: some View {
@@ -168,8 +168,11 @@ private struct TimerSection: View {
                     numField(lang.s("focus.timer.cycles"), $cycles)
                 }
 
-                sceneMenu(lang.s("focus.timer.scene"), $startScene)
-                sceneMenu(lang.s("focus.timer.endScene"), $endScene)
+                // Only with the scenes switch on (`ScenesAccess`); off, the session has none.
+                if !scenes.isEmpty {
+                    sceneMenu(lang.s("focus.timer.scene"), $startScene)
+                    sceneMenu(lang.s("focus.timer.endScene"), $endScene)
+                }
 
                 SandyButton(title: lang.s("focus.timer.start"),
                             systemImage: "play.fill", isLoading: busy, fillWidth: true) {
