@@ -33,6 +33,10 @@ struct ChatView: View {
     /// Bumped to put a fresh, empty field in place: a send while dictating ends the dictation
     /// with the old field, so nothing it still holds lands in the new one.
     @State private var fieldID = 0
+    /// While he types, the screen around the chat steps aside (the title bar here, the mode
+    /// picker above), so the last reply and the line before it stay in view (11 Dec).
+    var typing: Binding<Bool> = .constant(false)
+    @State private var chromeHidden = false
 
     /// محرّك الصوت — مكالمة حيّة + قراءة ردود الكتابة بصوت ساندي.
     @StateObject private var speech = SpeechManager()
@@ -95,6 +99,13 @@ struct ChatView: View {
                 .accessibilityLabel(lang.s(voiceReplies ? "chat.speakerOn" : "chat.speakerOff"))
             }
         }
+        .toolbar(chromeHidden ? .hidden : .automatic, for: .navigationBar)
+        .onChange(of: inputFocused) { _, focused in
+            withAnimation(Animation.easeInOut(duration: 0.25).reduced) {
+                chromeHidden = focused
+                typing.wrappedValue = focused
+            }
+        }
         .task { await store.bootstrap(api: state.api) }
         // What a fill asked from here writes on its own shows while the chat is open: one look
         // when a conversation where a fill was started opens, then every five seconds only while
@@ -120,7 +131,10 @@ struct ChatView: View {
         // An edit ended by opening another conversation takes its line out of the field too.
         .onChange(of: store.editingLast) { _, editing in if !editing { input = "" } }
         // نوقف صوت ساندي عند مغادرة الشاشة.
-        .onDisappear { speech.stopSpeaking() }
+        .onDisappear {
+            speech.stopSpeaking()
+            typing.wrappedValue = false
+        }
         .sheet(item: $selecting) { m in
             SelectTextSheet(text: m.text).environmentObject(lang)
         }
