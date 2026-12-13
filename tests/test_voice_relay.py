@@ -162,6 +162,37 @@ def test_a_cancelled_call_s_answer_is_never_sent(tools):
     assert gemini.answers == [], "Gemini was answered for a call it took back"
 
 
+def test_a_call_taken_back_after_it_ran_is_told_to_her_not_lost(tools):
+    """A task made, then Gemini took the call back when his turn opened: she is told it ran
+    (no reply of its own), so she neither says nothing nor makes it twice."""
+    told = []
+
+    class _G(_Gemini):
+        async def send_client_content(self, turns, turn_complete=True):
+            told.append((turns[0].parts[0].text, turn_complete))
+
+    gemini = _G([_calls(("7", "task_create")),
+                 _msg(tool_call_cancellation=NS(ids=["7"])),
+                 lambda g: asyncio.sleep(0.6), _content(turn_complete=True)])
+    _, state = _relay(gemini)
+    assert gemini.answers == []
+    assert told and "task_create: task_create done" in told[0][0] and told[0][1] is False
+    assert not state.get("tools_out")
+
+
+def test_a_tool_round_is_out_while_it_runs(tools):
+    seen = []
+
+    def watch(g):
+        seen.append(g.state.get("tools_out"))
+    gemini = _Gemini([_calls(("1", "quick")), lambda g: asyncio.sleep(0.1), watch,
+                      lambda g: g.answered.wait(), _content(turn_complete=True)])
+    state: dict = {}
+    gemini.state = state
+    _relay(gemini, state)
+    assert seen == [1] and state["tools_out"] == 0
+
+
 # ── Gemini's side breaking ──
 
 def test_a_receive_failure_is_handed_to_the_bridge():
