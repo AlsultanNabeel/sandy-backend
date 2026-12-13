@@ -163,12 +163,15 @@ def world(monkeypatch, brain_db):  # noqa: F811
             running.remove(job_id)
     monkeypatch.setattr(browser_job, "_run", run)
     yield w
-    # A fill still held waits for an answer: it is let go, and gone before the next test.
+    # A fill still held waits for an answer: it is let go, and gone before the next test. One
+    # that outlives its test runs on into the next with that test's fakes (its Steel, its slot):
+    # it failed `…pools_are_shut_closes_its_session…` in the full suite, never alone. Said here.
     brain_db[browser_job.COLLECTION].update_many({"status": {"$in": list(browser_job.OPEN)}},
                                                  {"$set": {"status": browser_job.STOPPED}})
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 15
     while running and time.monotonic() < deadline:
         time.sleep(0.05)
+    assert not running, f"a fill outlived its test: {running}"
 
 
 def _level(level):
@@ -1164,11 +1167,14 @@ def test_a_no_that_comes_as_the_yes_is_taken_changes_nothing(world, monkeypatch,
     job = _fill("en")["ids"][0]
     seen = _job(job)                                    # the no read it waiting...
     brain_db[browser_job.COLLECTION].update_one({"_id": job}, {"$set": {"status": browser_job.APPROVED}})
-    monkeypatch.setattr(browser_job, "get", lambda job_id: seen)   # ...and the yes took it meanwhile
-    with active_user_profile_context(A):
-        browser_job.let_go(job)
-    assert brain_db[browser_job.COLLECTION].find_one({"_id": job})["status"] == browser_job.APPROVED
-    assert world.released == []
+    # Only for this test's own reads: left on, the fill's thread read the held row for ever and
+    # ran on into the tests after it.
+    with monkeypatch.context() as m:
+        m.setattr(browser_job, "get", lambda job_id: seen)   # ...and the yes took it meanwhile
+        with active_user_profile_context(A):
+            browser_job.let_go(job)
+        assert brain_db[browser_job.COLLECTION].find_one({"_id": job})["status"] == browser_job.APPROVED
+        assert world.released == []
 
 
 def test_a_yes_that_comes_after_the_no_took_it_is_none(world):
