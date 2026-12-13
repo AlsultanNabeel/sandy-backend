@@ -27,7 +27,7 @@ from app.brain import (confirm, context, future, honesty, lang, language_guard, 
                        step_lines, stm, stops, tools, tools_browser, tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
-from app.features import day_brief, trace_store
+from app.features import day_brief, jobs, trace_store
 from app.utils.tenant_version import turn_scope
 
 logger = logging.getLogger(__name__)
@@ -663,7 +663,8 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
                 outcome["pending"] = {**outcome["pending"], "request": message}
             tools_skills.after_turn(ctx, outcome)
             if told and not outcome.get("error") and not outcome.get("stopped"):
-                notify.mark_seen([r["id"] for r in told])
+                notify.mark_seen([r["id"] for r in told if r.get("kind") != "job"])
+                jobs.seen([r["id"] for r in told if r.get("kind") == "job"])
             if brief and not outcome.get("error") and not outcome.get("stopped"):
                 day_brief.seen(brief)
                 day_brief.told(user_id)
