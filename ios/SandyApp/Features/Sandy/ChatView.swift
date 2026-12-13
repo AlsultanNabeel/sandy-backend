@@ -37,6 +37,10 @@ struct ChatView: View {
     /// picker above), so the last reply and the line before it stay in view (11 Dec).
     var typing: Binding<Bool> = .constant(false)
     @State private var chromeHidden = false
+    /// The list shows its end (or near it).
+    @State private var atBottom = true
+    /// It did as the keyboard began to move: it is put at the end again once it has.
+    @State private var keepBottom = false
 
     /// محرّك الصوت — مكالمة حيّة + قراءة ردود الكتابة بصوت ساندي.
     @StateObject private var speech = SpeechManager()
@@ -175,7 +179,6 @@ struct ChatView: View {
                     // حيوية: مؤشّر "ساندي تكتب…" بنقاط متحرّكة أثناء الانتظار.
                     if store.sending {
                         TypingIndicator(activity: store.activity)
-                            .id(Self.typingAnchorID)
                             .transition(.scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity))
                     }
 
@@ -184,12 +187,37 @@ struct ChatView: View {
                         SandyNotice(store.errorMessage, kind: .gentleWarning)
                             .transition(.opacity)
                     }
+
+                    // The very end of the chat, whatever is last: where «to the bottom» goes.
+                    Color.clear.frame(height: 1).id(Self.bottomID)
                 }
                 .padding(Theme.Spacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             // إصلاح (1): سحب القائمة يخفي الكيبورد بسلاسة.
             .scrollDismissesKeyboard(.interactively)
+            // The keyboard coming and going resizes the list: what was at its bottom stays there.
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.visibleRect.maxY >= g.contentSize.height - Self.bottomSlack
+            } action: { _, bottom in
+                atBottom = bottom
+            }
+            // 11 Dec: the last message stayed under the keyboard, and once it closed half the
+            // screen was empty. At the bottom when it moves, the chat is put at the bottom again
+            // once it has (and after it closes also when the list was left past its end).
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keepBottom = atBottom
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keepBottom = atBottom
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                if keepBottom { scrollToBottom(proxy) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                if keepBottom || atBottom { scrollToBottom(proxy) }
+            }
             // حيوية: حركة نابضة عند تغيّر عدد الرسائل أو ظهور مؤشّر الكتابة.
             .animation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced, value: store.messages.count)
             .animation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced, value: store.sending)
@@ -203,8 +231,8 @@ struct ChatView: View {
             // Keep the streaming bubble in view as it grows. No animation: this
             // fires per chunk, and stacked springs would lag behind the text.
             .onChange(of: store.messages.last?.text) {
-                if !store.sending, let last = store.messages.last {
-                    proxy.scrollTo(last.id, anchor: .bottom)
+                if !store.sending, atBottom {
+                    proxy.scrollTo(Self.bottomID, anchor: .bottom)
                 }
             }
             .onChange(of: store.sending) { _, isSending in
@@ -217,11 +245,7 @@ struct ChatView: View {
     /// ينزّل العرض لآخر عنصر (مؤشّر الكتابة لو شغّال، وإلا آخر رسالة).
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced) {
-            if store.sending {
-                proxy.scrollTo(Self.typingAnchorID, anchor: .bottom)
-            } else if let last = store.messages.last {
-                proxy.scrollTo(last.id, anchor: .bottom)
-            }
+            proxy.scrollTo(Self.bottomID, anchor: .bottom)
         }
     }
 
@@ -516,8 +540,10 @@ struct ChatView: View {
         }
     }
 
-    // ثابت مرساة لمؤشّر الكتابة (للتمرير إليه).
-    private static let typingAnchorID = "sandy-typing-indicator"
+    /// The chat's end, for scrolling to it.
+    private static let bottomID = "sandy-chat-bottom"
+    /// How near the end still counts as at the bottom.
+    private static let bottomSlack: CGFloat = 80
 }
 
 // MARK: - صف الرسالة (فقاعة)
