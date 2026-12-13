@@ -20,6 +20,13 @@ CASES = [
     ("list_add", {"text": "حليب"}, "step_list_add", {"text": "حليب"}),
     ("summarize", {}, "step_summarize", {}),
     ("made_up_tool", {"secret": "x"}, "step_other", {}),
+    # A task asked for says it is a task, not «working on it» (10 Dec 2026).
+    ("task_create", {"title": "سعر الذهب", "check_tool": "web_search"}, "step_task_create",
+     {"title": "سعر الذهب"}),
+    ("task_create", {}, "step_task_any", {}),
+    ("task_list", {}, "step_task_list", {}),
+    ("task_update", {"pause": True}, "step_task_update", {}),
+    ("task_cancel", {"id": "x"}, "step_task_cancel", {}),
 ]
 
 
