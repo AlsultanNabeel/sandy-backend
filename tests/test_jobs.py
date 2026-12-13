@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, B, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app import config
 from app.brain import background, context, lang, tools
@@ -245,3 +245,46 @@ def test_the_turn_names_its_job_for_the_line_under_the_reply(on, monkeypatch):
         state = loop.run_turn("قارنيلي أسعار آيفون بتلات مواقع", user_id="userA", chat_id="userA",
                               source="web", complete=model)
     assert state["job"] and _wait(state["job"])["status"] == jobs.DONE
+
+
+
+def _ended(job_id, *, thread="t1", told=True, result="السعر 40 بموقع أ"):
+    now = datetime.now(timezone.utc)
+    jobs._coll().insert_one({"_id": job_id, "title": "المقارنة", "status": jobs.DONE, "result": result,
+                             "told_at": now if told else None, "source": "chat", "thread_id": thread,
+                             "lang": "ar", "seen": False, "created_at": now, "ended_at": now})
+
+
+def _turn(message, thread):
+    from app.brain import loop
+    model = ScriptedModel(text_reply("ok"))
+    loop.run_turn(message, user_id="userA", chat_id="userA", source="web", conversation_id=thread,
+                  complete=model)
+    return system_of(model.seen[0])
+
+
+@pytest.mark.parametrize("message", ["شو في جديد؟", "what's new?"])
+def test_a_new_chat_is_told_how_the_job_ended_once(on, message):
+    """A job's end was said only in the chat it came from: a new chat (no greeting) never heard
+    of it. Its next turn is given it, and it is seen after."""
+    with active_user_profile_context(A):
+        _ended("j1")
+        assert "السعر 40 بموقع أ" in _turn(message, "t2")
+        assert jobs.get("j1")["seen"] is True
+        assert "السعر 40 بموقع أ" not in _turn(message, "t3")
+
+
+def test_the_chat_it_was_said_in_is_not_told_it_again(on):
+    with active_user_profile_context(A):
+        _ended("j1")
+        assert "السعر 40 بموقع أ" not in _turn("تمام", "t1")
+        assert jobs.get("j1")["seen"] is True
+
+
+def test_another_accounts_job_is_never_told(on):
+    with active_user_profile_context(B):
+        _ended("jb")
+    with active_user_profile_context(A):
+        assert "السعر 40" not in _turn("شو في جديد؟", "t2")
+    with active_user_profile_context(B):
+        assert jobs.get("jb")["seen"] is False

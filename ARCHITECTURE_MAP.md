@@ -864,7 +864,9 @@ data), every step a beat (`beat_at`); `sandy_jobs` keeps sealed `request`/`resul
 the call's memory), then an open call's inbox (`voice_ws/inbox.py`, `sandy_call_inbox`, said by
 the call between his turns, `_inbox_loop`, else after `SAY_S` 30 s a push), else a push (`kind`
 `job`, silent in his quiet hours; not stopped by «تنبيهات ساندي», he asked for it), and
-`{"sync": "hub"}`. `job_stop`, «وقّفي كل شي» (`stop_all.stop` → `jobs.stop_for`) stop it with
+`{"sync": "hub"}`. Until he has seen it, any chat turn is given it with his tasks' results
+(`context.untold_results`, `kind` job; in the chat it was said in only marked seen, `here`) and it
+is marked seen after the reply (`jobs.seen`), so a new chat hears of it too (13 Dec 2026). `job_stop`, «وقّفي كل شي» (`stop_all.stop` → `jobs.stop_for`) stop it with
 nothing told; a job whose process died is failed as `restart` by the minute runner's sweep
 (`schedule_runner._sweep_jobs`, `STALE_S`) and told. Its running line is in her state block
 (`context._jobs_lines`) so «شو صار؟» never says done early (`JOBS_RULE`). The chat's turn returns
