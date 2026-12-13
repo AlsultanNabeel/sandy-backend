@@ -21,7 +21,8 @@ enum Theme {
 
         static let primaryText = Color(light: 0x0B1A26, dark: 0xF0FAFF)
         static let secondaryText = Color(light: 0x45586A, dark: 0x9DB2C6)
-        static let tertiaryText = Color(light: 0x627485, dark: 0x70838F)
+        /// 0x8296A6 on the card colour is about 5.6:1 (0x70838F was 4.1, under 4.5).
+        static let tertiaryText = Color(light: 0x5A6B7C, dark: 0x8296A6)
         static let onAccent = Color(light: 0xFFFFFF, dark: 0x02121C)
 
         static let border = accent.opacity(0.18)
@@ -73,7 +74,8 @@ enum Theme {
     }
 
     enum Radius {
-        static var card: CGFloat { 16 * DisplaySettings.shared.elementScale }
+        /// Three radii only: control 12, card 20, pill.
+        static var card: CGFloat { 20 * DisplaySettings.shared.elementScale }
         static var bubble: CGFloat { 18 * DisplaySettings.shared.elementScale }
         static var control: CGFloat { 12 * DisplaySettings.shared.elementScale }
         static let pill: CGFloat = 999
