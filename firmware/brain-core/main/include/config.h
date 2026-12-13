@@ -239,6 +239,12 @@
 #define RADIO_MAX_MS         (255 * 60 * 1000)
 // A radio socket with no auth_ok this long is a dropped one.
 #define RADIO_AUTH_WAIT_MS   15000
+// The wake word does not close the radio while its socket connects, nor this long after its
+// auth_ok. That handshake is the only one the wake word listens through (a call's comes after
+// its wake word), and on 12 Dec 2026 it woke her four times in a row 0.1 to 0.6 s after
+// auth_ok in a quiet room, before any station audio had come. The front end can hand a
+// detection over up to 1.6 s late (its 50 chunk buffer), so the hold covers that too.
+#define RADIO_WAKE_AFTER_MS  2000
 // A call opened over the radio where he then says nothing ends this long after his last word
 // (the owner's choice, 9 Dec 2026), and the radio comes back; other calls keep
 // VOICE_SESSION_IDLE_MS.
