@@ -651,7 +651,7 @@ one word or tap resumes. Typed in the chat as a message of its own (`stop_all.as
 nothing else, either language, «وقّفي» or «توقّفي», with or without her name, an emoji or a mark
 around it), the loop stops it by the code before
 any held question or model, and lets the question go. The app's Profile › Browser (`Features/Browser/`) holds the stop, the open
-fills and the sites; links in Sandy's replies are tappable (`DesignSystem/Linked.swift`), and
+fills and the sites; links in Sandy's replies are tappable (`DesignSystem/Linked.swift`; since 13 Dec 2026 a reply is read from its Markdown by `Features/Sandy/ChatMarkdown.swift`, our own block reader, with no bubble; copy and share give its plain words), and
 `sandy://browser/login` and `/live` open their sheets (`DeepLinkRouter`). *Proven on Steel* (2 Nov 2026, `scripts/steel_live_check.py --fill`, 17/17): what the browser draws
 hidden (rules put in by script, off the page, near white on white, of no size, in a transparent
 box) is never read; a script's form submit is
