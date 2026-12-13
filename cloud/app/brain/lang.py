@@ -113,7 +113,18 @@ def say(key: str, **slots: object) -> str:
     named = _named.get()
     if named is not None:
         named += [v for k, v in slots.items() if isinstance(v, str) and k not in _MODEL_WORDS]
-    return PHRASES[key][_current.get()].format(**slots)
+    language = _current.get()
+    text = PHRASES[key][language].format(**slots)
+    return _joined_prefix(text) if language == AR else text
+
+
+# A one-letter prefix written with a tatweel before a slot («لـ{list}», «بـ{city}») meets the
+# word as Arabic writes it: «لـالتسوق» is «للتسوق», «بـالرياض» «بالرياض» (13 Dec 2026).
+_PREFIX_AL = re.compile(r"(?<![\w\u0600-\u06FF])([لبك])ـ(ال)")
+
+
+def _joined_prefix(text: str) -> str:
+    return _PREFIX_AL.sub(lambda m: "لل" if m.group(1) == "ل" else m.group(1) + m.group(2), text)
 
 
 _AR_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")

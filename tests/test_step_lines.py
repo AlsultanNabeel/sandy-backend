@@ -35,6 +35,17 @@ def test_a_list_add_names_its_list_in_the_turns_language():
         assert step_lines.line("list_add", {"text": "milk", "list": "shopping"}) == "Adding «milk» to Shopping"
 
 
+def test_a_prefix_meets_a_word_with_al_as_arabic_writes_it():
+    """«بضيف «حليب» لـالتسوق» showed the prefix glued to «ال»: it is «للتسوق», «بالرياض»."""
+    with lang.using("ar"):
+        assert step_lines.line("list_add", {"text": "حليب", "list": "shopping"}) == "بضيف «حليب» للتسوق"
+        assert lang.say("step_weather", city="الرياض") == "بشوف الطقس بالرياض"
+        assert lang.say("step_weather", city="عمّان") == "بشوف الطقس بـعمّان"
+        assert lang.say("edited_to", names="«x»", time="الخميس") == "عدّلت «x» للخميس ✅"
+    with lang.using("en"):
+        assert lang.say("step_weather", city="الرياض") == "Checking the weather in الرياض"
+
+
 def test_values_are_cut_to_forty():
     with lang.using("en"):
         out = step_lines.line("web_search", {"query": "x" * 100})
