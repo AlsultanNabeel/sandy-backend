@@ -134,6 +134,13 @@ struct ItemsView: View {
                     .font(Theme.Typography.body)
                     .foregroundColor(checked ? Theme.Colors.secondaryText : Theme.Colors.primaryText)
                     .strikethrough(item.done)
+                if let qty = item.quantity {
+                    Label(String(format: lang.s("blocks.quantity"),
+                                 [AppLocale.number(qty), item.unit].compactMap { $0 }.joined(separator: " ")),
+                          systemImage: "number")
+                        .font(Theme.Typography.caption)
+                        .foregroundColor(Theme.Colors.secondaryText)
+                }
                 if item.done, let at = BlockDate.text(item.doneAt) {
                     Label(String(format: lang.s("blocks.doneOn"), at), systemImage: "checkmark")
                         .font(Theme.Typography.caption)
@@ -668,6 +675,10 @@ enum A11yText {
     static func item(_ item: ListItem) -> String {
         let lang = LanguageManager.shared
         var parts = [item.text]
+        if let qty = item.quantity {
+            parts.append(String(format: lang.s("blocks.quantity"),
+                                [AppLocale.number(qty), item.unit].compactMap { $0 }.joined(separator: " ")))
+        }
         if let due = BlockDate.text(item.due) { parts.append(due) }
         if item.repeatRule != nil { parts.append(lang.s("a11y.repeats")) }
         if item.priority == "high" { parts.append(lang.s("a11y.important")) }
