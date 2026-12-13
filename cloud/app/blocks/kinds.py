@@ -49,8 +49,9 @@ KINDS: Tuple[Kind, ...] = (
         "pages": _I, "paused_total_sec": _I, "state": _S, "ended_at": _T},
         ("قراءه", "قريت", "قرات")),
     # category: food | transport | shopping | bills | fun | health | other
+    # item_ids: the list items this purchase ticked (`tools_blocks._bought`), reopened with it.
     Kind("expense", LOG, "مصروف", "Expense", "creditcard", {
-        "amount": _F, "category": _S, "note": _S},
+        "amount": _F, "category": _S, "note": _S, "item_ids": _L},
         ("مصروف", "مصاريف", "مصروفات", "صرفت", "صرفيات", "دفعت")),
     Kind("habit", LOG, "عادة", "Habit check-in", "checkmark.circle", {
         "habit_item_id": _S, "date": _S}),

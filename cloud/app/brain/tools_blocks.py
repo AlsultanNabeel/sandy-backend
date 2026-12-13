@@ -101,9 +101,14 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("text is empty")
     if kind == "mood":
         return _mood(args, ctx)
+    data = _known_data(LOG, kind, args.get("data"))
+    if kind == "expense":
+        data.pop("item_ids", None)  # only the code links a purchase to its items
+        bought = [r["id"] for r in _just_ticked() if _alike(text, r.get("text", ""))]
+        if bought:
+            data["item_ids"] = bought
     try:
-        eid = entries.add(kind, text, _known_data(LOG, kind, args.get("data")) or None,
-                          source=ctx.source)
+        eid = entries.add(kind, text, data or None, source=ctx.source)
     except KindError as exc:
         return refused(str(exc))
     if not eid:
@@ -142,6 +147,71 @@ def budget_note(user_id: str, spending: Optional[Tuple[float, float]] = None) ->
     return f"{state}: صرف {spent:g} من {budget:g}. نبّهيه بلطف."
 
 
+# An expense and the list item it paid for are one purchase («اشتريت خبز بخمسة»: a tick and
+# an expense, in either order): ticked within this long of each other and named alike, the
+# expense keeps the item's id (`item_ids`), so taking the expense back reopens that very item,
+# never any «خبز» of two, and never asks which.
+LINK_WINDOW = timedelta(minutes=10)
+
+
+def _alike(a: str, b: str) -> bool:
+    """One's words all in the other's («خبز» and «خبز عربي»), not a near spelling."""
+    ka, kb = set(match_key(a).split()), set(match_key(b).split())
+    return bool(ka and kb) and (ka <= kb or kb <= ka)
+
+
+def _just_ticked() -> List[Dict[str, Any]]:
+    since = _base.now() - LINK_WINDOW
+    return [r for r in items.list_items(done=True, done_after=since, limit=50)
+            if r.get("list") != "habits"]
+
+
+def _bought(rows: List[Dict[str, Any]]) -> None:
+    """Items just ticked: an expense logged a moment ago for the same thing keeps their ids."""
+    since = _base.now() - LINK_WINDOW
+    for e in entries.list_entries("expense", since=since, limit=20):
+        data = dict(e.get("data") or {})
+        have = list(data.get("item_ids") or [])
+        text = decrypt_field(e.get("text") or "")
+        new = [r["id"] for r in rows if r["id"] not in have and _alike(text, r.get("text", ""))]
+        if new:
+            data["item_ids"] = have + new
+            entries.update(e["id"], data=data, embed=False)
+
+
+def _reopen_bought(expenses: List[Optional[Dict[str, Any]]], ctx: TurnCtx) -> str:
+    """The items the expenses taken back had ticked, open again; the sentence that says so."""
+    ids = list(dict.fromkeys(i for e in expenses if e and e.get("kind") == "expense"
+                             for i in ((e.get("data") or {}).get("item_ids") or [])))
+    back = []
+    for i in ids:
+        row = items.get(i)
+        if row and row.get("done") and items.update(i, done=False):
+            back.append(row)
+    if not back:
+        return ""
+    ctx.artifacts.setdefault("reopened", []).extend(r["id"] for r in back)
+    return lang.say("bought_reopened", names=_names(back))
+
+
+def _with_purchase(picked: List[Dict[str, Any]], recent: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A purchase is one change: an expense or the tick it is linked to, taken back alone,
+    takes the other of the same turn with it (newest first, as `recent` gives them)."""
+    turns = {c.get("turn") for c in picked}
+    rows = {c["row"] for c in picked}
+    linked: set = set()
+    for c in recent:
+        if c.get("turn") in turns and c.get("coll") == _base.ENTRIES:
+            ids = set(((entries.get(c["row"]) or {}).get("data") or {}).get("item_ids") or [])
+            if ids and (rows & ids or c["row"] in rows):
+                linked |= ids | {c["row"]}
+    if not linked:
+        return picked
+    have = {c["_id"] for c in picked}
+    return [c for c in recent if c["_id"] in have
+            or (c.get("turn") in turns and c["row"] in linked)]
+
+
 def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """«تراجعي»، «لا رجّعيه»، «غلطت رجّعيها»، «رجّعي الحليب»، «رجّعي آخر تلاتة»: what was
     deleted comes back as it was, what was changed gets its old values, what was added
@@ -163,6 +233,12 @@ def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         picked = recent[:count]
     else:
         picked = [c for c in recent if c.get("turn") == recent[0].get("turn")]
+    picked = _with_purchase(picked, recent)
+    # An expense taken away takes its tick with it: the item it bought, by id.
+    taken = [entries.get(c["row"]) for c in picked
+             if c.get("op") == "created" and c.get("coll") == _base.ENTRIES]
+    ticked = [c["row"] for c in picked if c.get("coll") == _base.ITEMS
+              and (items.get(c["row"]) or {}).get("done")]
     try:
         done = changes.undo(picked)
     except TableError as exc:  # it would pass his tables' limits: nothing put back
@@ -170,10 +246,15 @@ def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     names = list(dict.fromkeys(decrypt_field(c.get("label") or "") for c in picked))
     if not done:
         return refused("nothing put back", reply=lang.say("undo_failed"))
+    # What this undo reopened, so a «reopen the bread» beside it reopens no other «خبز».
+    ctx.artifacts.setdefault("reopened", []).extend(
+        i for i in ticked if not (items.get(i) or {"done": True}).get("done"))
+    reopened = _reopen_bought(taken, ctx)
     # Taking back an add removes it, and says so («شلت «جبنة»»); anything else was put back.
     phrase = "undo_removed" if all(c.get("op") == "created" for c in picked) else "undo_done"
+    reply = lang.say(phrase, names=lang.say("sep").join(f"«{n}»" for n in names[:3] if n))
     return {"ok": True, "undone": done, "items": names,
-            "reply": lang.say(phrase, names=lang.say("sep").join(f"«{n}»" for n in names[:3] if n))}
+            "reply": f"{reply} {reopened}".strip()}
 
 
 def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -518,6 +599,31 @@ def _pick(args: Dict[str, Any], rows: List[Dict[str, Any]], getter) -> Dict[str,
     return _not_found(said) if m["status"] == "not_found" else refused("say which one")
 
 
+def _which_to_reopen(args: Dict[str, Any], pool: List[Dict[str, Any]],
+                     ctx: TurnCtx) -> Optional[Dict[str, Any]]:
+    """«رجّعي الخبز» with two «خبز»: the one this turn's taken-back expense already reopened
+    (``already``), else the one done of them, else the one the newest expense bought. None
+    when the name is not two of a kind, or nothing tells them apart (then it asks)."""
+    said = str(args.get("match_text") or "").strip()
+    if args.get("id") or args.get("ids") or not said:
+        return None
+    m = match_rows(said, pool)
+    if m["status"] != "ambiguous" or m["tier"] == "fuzzy":
+        return None
+    rows = m["matches"]
+    just = set(ctx.artifacts.get("reopened") or ())
+    if just & {r["id"] for r in rows}:
+        return {"already": [r for r in rows if r["id"] in just]}
+    done = [r for r in rows if r.get("done")]
+    if len(done) == 1:
+        return {"rows": done}
+    for e in entries.list_entries("expense", limit=50):
+        bought = [r for r in done if r["id"] in ((e.get("data") or {}).get("item_ids") or [])]
+        if bought:
+            return {"rows": bought}
+    return None
+
+
 def _named(args: Dict[str, Any], rows: List[Dict[str, Any]], getter) -> Dict[str, Any]:
     """`_pick`, and several rows named at once by `ids`; an id that is not there is counted
     (`missing`), and none there at all is «ما لقيت»."""
@@ -588,7 +694,11 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                 "reply": lang.say("list_hid_done", n=n, list=shown_name(name))}
     # Open items only, unless the ask is to reopen a done one.
     pool = items.match_pool(name, done=None if args.get("done") is False else False)
-    picked = _named(args, pool, items.get)
+    reopen = _which_to_reopen(args, pool, ctx) if args.get("done") is False else None
+    if reopen is not None and "already" in reopen:
+        return {"ok": True, "changed": 0,
+                "reply": lang.say("bought_reopened", names=_names(reopen["already"]))}
+    picked = reopen or _named(args, pool, items.get)
     if "rows" not in picked:
         return picked
     rows = picked["rows"]
@@ -621,6 +731,8 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not replies and _same([b for b in before if b], items.get):
         return refused("nothing changed", reply=lang.say("nothing_changed"))
     takeback.corrected(ctx, rows)
+    if args.get("done"):
+        _bought(rows)
     said = lang.say("finished" if args.get("done") else "edited", names=_names(rows))
     return {"ok": True, "changed": len(rows), "reply": "\n".join([*replies, said])}
 
@@ -898,7 +1010,13 @@ def log_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     picked = _held_rows(ctx, getter) or (
         {"rows": pool} if everything else _log_targets(args, ctx, kind, pool, getter))
     picked = takeback.not_corrected("log_delete", picked, ctx)
-    return _remove(picked, ctx, "held_delete", "deleted", entries.delete, everything)
+    out = _remove(picked, ctx, "held_delete", "deleted", entries.delete, everything)
+    if out.get("ok"):
+        # A purchase deleted reopens the very item it ticked («خبز» of two).
+        reopened = _reopen_bought(picked.get("rows") or [], ctx)
+        if reopened:
+            out["reply"] = f"{out['reply']} {reopened}"
+    return out
 
 
 def schedule_cancel(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
