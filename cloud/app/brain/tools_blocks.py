@@ -120,6 +120,8 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         note = budget_note(ctx.user_id, spending)
         if note:
             out["budget"] = note
+            # The same numbers for the app's warning under the reply (`parts`), not the model's.
+            ctx.artifacts["budget"] = {"spent": spending[0], "limit": spending[1]}
         if spending and spending[0] >= spending[1]:
             # Past his month's limit: her face is worried, with no sound (`face_events`).
             from app.features import face_events
