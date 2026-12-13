@@ -14,6 +14,8 @@ final class LifeStatsStore: ObservableObject {
     private var countedAt = Date.distantPast
     /// Set on the phone and not counted by the server yet.
     @Published private var localBudget: Double?
+    /// The lists Sandy keeps from chat («project:<name>»), read with My Life's numbers.
+    @Published private(set) var projects: [String] = []
 
     var stats: LifeStats {
         var out = (counted ?? LifeStats(days: Array(repeating: 0, count: 30), spent: 0, habits: 0,
@@ -28,6 +30,7 @@ final class LifeStatsStore: ObservableObject {
         counted = nil
         countedAt = .distantPast
         localBudget = nil
+        projects = []
     }
 
     func setBudget(api: APIClient, _ amount: Double) {
@@ -51,55 +54,95 @@ final class LifeStatsStore: ObservableObject {
         }
     }
 
-    func load(api: APIClient) async {
+    /// `withProjects`: My Life also shows the project lists. What comes back mid-pull goes
+    /// on screen only once the pull is over (`LoadableStore.whenNotPulling`).
+    func load(api: APIClient, withProjects: Bool = false) async {
         if counted == nil, let cached = DiskCache.load(LifeStats.self, key: "life.stats",
                                                        userId: api.currentUserId) {
             counted = cached
         }
         let session = AccountSession.generation
-        guard Outbox.shared.isEmpty, let fresh = try? await api.stats(),
-              session == AccountSession.generation else { return }
-        countedAt = Date()
-        counted = fresh
-        localBudget = nil
-        DiskCache.save(fresh, key: "life.stats", userId: api.currentUserId)
+        async let listsCall = withProjects ? try? await api.projectLists() : nil
+        let fresh = Outbox.shared.isEmpty ? try? await api.stats() : nil
+        let lists = await listsCall
+        guard session == AccountSession.generation else { return }
+        LoadableStore.whenNotPulling { [self] in
+            guard session == AccountSession.generation else { return }
+            if let lists, lists != projects { projects = lists }
+            guard let fresh else { return }
+            countedAt = Date()
+            counted = fresh
+            localBudget = nil
+            DiskCache.save(fresh, key: "life.stats", userId: api.currentUserId)
+        }
+    }
+}
+
+/// Where a tile on top of My Life goes. The tiles sit side by side in one row, so they are
+/// buttons that set this and the screen pushes it (`navigationDestination`): four
+/// NavigationLinks in one list row are one tap target, and one tap pushed all of them.
+enum LifeRoute: Hashable {
+    case list(BlockKind)
+    case reminders
+    case expenses
+
+    @ViewBuilder var destination: some View {
+        switch self {
+        case .list(let kind): ItemsView(kind: kind)
+        case .reminders: SchedulesView()
+        case .expenses: LogView(kind: "expense")
+        }
     }
 }
 
 /// Top of My Life: thirty days as lit squares (how much you logged each day), the month in
 /// three numbers, the four places he opens most, then one list of everything else. The log
-/// follows under it.
+/// follows under it. Each piece is its own list row (the body is a Group, which a List
+/// splits into rows), so a row is one tap target and a change in one does not re-lay the rest.
 struct LifeHeader: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var kinds = KindsStore.shared
     let stats: LifeStats
+    let projects: [String]
     /// The day picked on the strip; the log below shows only it.
     @Binding var day: Date?
+    /// The tile tapped, pushed by the screen.
+    @Binding var route: LifeRoute?
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var projects: [String] = []
     /// Opens the spending sheet (presented by the screen, not from inside a list row).
     let openSpending: () -> Void
 
     private var perDay: [Int] { stats.days }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            OneTimeTip(tip: LifeDayTip())
-            monthStrip
-            monthNumbers
-            often
-            everything
-            sectionTitle(lang.s("life.log"))
+        Group {
+            OneTimeTip(tip: LifeDayTip()).blockRow()
+            monthStrip.blockRow()
+            monthNumbers.blockRow()
+            often.blockRow()
+            sectionTitle(lang.s("life.everything")).blockRow()
+            link(lang.s("life.lists"), "list.bullet", Theme.Kinds.shopping,
+                 count: kinds.lists.count + projects.count) {
+                ListsIndexView(projects: projects)
+            }
+            link(lang.s("blocks.reminders"), "bell.fill", Theme.Kinds.reminders) { SchedulesView() }
+            link(lang.s("blocks.future"), "envelope.fill", Theme.Kinds.quiet) {
+                SchedulesView(kind: "message_to_future_self")
+            }
+            if state.showsTables || state.showsBoards {
+                link(lang.s("life.tablesPages"), "tablecells", Theme.Kinds.money) { TablesIndexView() }
+            }
+            link(lang.s("life.people"), "person.fill", Theme.Kinds.people) { PeopleView() }
+            sectionTitle(lang.s("life.log")).blockRow()
         }
-        .padding(.vertical, Theme.Spacing.sm)
-        .task { projects = (try? await state.api.projectLists()) ?? projects }
     }
 
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .scaledFont(13, weight: .semibold)
             .foregroundColor(Theme.Colors.tertiaryText)
+            .padding(.top, Theme.Spacing.sm)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -109,7 +152,7 @@ struct LifeHeader: View {
         let title: String
         let symbol: String
         let color: Color
-        let destination: AnyView
+        let route: LifeRoute
         var id: String { title }
     }
 
@@ -118,16 +161,16 @@ struct LifeHeader: View {
         var out: [Tile] = []
         if let k = kinds.lists.first(where: { $0.name == "shopping" }) {
             out.append(Tile(title: k.label(lang.lang), symbol: k.icon, color: Theme.Kinds.shopping,
-                            destination: AnyView(ItemsView(kind: k))))
+                            route: .list(k)))
         }
         out.append(Tile(title: lang.s("blocks.reminders"), symbol: "bell.fill", color: Theme.Kinds.reminders,
-                        destination: AnyView(SchedulesView())))
+                        route: .reminders))
         if let k = kinds.lists.first(where: { $0.name == "tasks" }) {
             out.append(Tile(title: k.label(lang.lang), symbol: k.icon, color: Theme.Kinds.doing,
-                            destination: AnyView(ItemsView(kind: k))))
+                            route: .list(k)))
         }
         out.append(Tile(title: lang.s("life.expenses"), symbol: "creditcard.fill", color: Theme.Kinds.money,
-                        destination: AnyView(LogView(kind: "expense"))))
+                        route: .expenses))
         return out
     }
 
@@ -136,7 +179,7 @@ struct LifeHeader: View {
             sectionTitle(lang.s("life.often"))
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
                 ForEach(tiles) { tile in
-                    NavigationLink { tile.destination } label: {
+                    Button { route = tile.route } label: {
                         VStack(spacing: 6) {
                             KindIcon(symbol: tile.symbol, color: tile.color,
                                      size: 52 * DisplaySettings.shared.elementScale)
@@ -146,10 +189,11 @@ struct LifeHeader: View {
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    // Borderless: each button in the row takes its own taps.
+                    .buttonStyle(.borderless)
                     .accessibilityLabel(tile.title)
                 }
             }
@@ -158,37 +202,9 @@ struct LifeHeader: View {
 
     // MARK: Everything
 
-    private var everything: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            sectionTitle(lang.s("life.everything"))
-            VStack(spacing: 0) {
-                row(lang.s("life.lists"), "list.bullet", Theme.Kinds.shopping,
-                    count: kinds.lists.count + projects.count) {
-                    ListsIndexView(projects: projects)
-                }
-                divider
-                row(lang.s("blocks.reminders"), "bell.fill", Theme.Kinds.reminders) { SchedulesView() }
-                divider
-                row(lang.s("blocks.future"), "envelope.fill", Theme.Kinds.quiet) {
-                    SchedulesView(kind: "message_to_future_self")
-                }
-                if state.showsTables || state.showsBoards {
-                    divider
-                    row(lang.s("life.tablesPages"), "tablecells", Theme.Kinds.money) { TablesIndexView() }
-                }
-                divider
-                row(lang.s("life.people"), "person.fill", Theme.Kinds.people) { PeopleView() }
-            }
-            .padding(.horizontal, Theme.Spacing.md)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .fill(Theme.Colors.card))
-        }
-    }
-
-    private var divider: some View { Rectangle().fill(Theme.Colors.hairline).frame(height: 1) }
-
-    private func row<Destination: View>(_ title: String, _ symbol: String, _ color: Color, count: Int? = nil,
-                                        @ViewBuilder to destination: @escaping () -> Destination) -> some View {
+    /// One row, one link: the list draws its own chevron.
+    private func link<Destination: View>(_ title: String, _ symbol: String, _ color: Color, count: Int? = nil,
+                                         @ViewBuilder to destination: @escaping () -> Destination) -> some View {
         NavigationLink { destination() } label: {
             HStack(spacing: Theme.Spacing.md) {
                 KindIcon(symbol: symbol, color: color)
@@ -201,15 +217,13 @@ struct LifeHeader: View {
                         .font(Theme.Typography.subheadline.monospacedDigit())
                         .foregroundColor(Theme.Colors.tertiaryText)
                 }
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundColor(Theme.Colors.tertiaryText)
-                    .accessibilityHidden(true)
             }
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
+            .frame(minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .listRowBackground(Theme.Colors.card)
+        .listRowSeparatorTint(Theme.Colors.hairline)
+        .listRowInsets(EdgeInsets(top: Theme.Spacing.xs, leading: Theme.Spacing.md,
+                                  bottom: Theme.Spacing.xs, trailing: Theme.Spacing.md))
     }
 
     private var monthStrip: some View {
@@ -251,7 +265,9 @@ struct LifeHeader: View {
                         .foregroundColor(Theme.Colors.primaryText)
                     Button { withAnimation { self.day = nil } } label: {
                         Image(systemName: "xmark.circle.fill").foregroundColor(Theme.Colors.tertiaryText)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
+                    .buttonStyle(.borderless)
                     .accessibilityLabel(lang.s("life.showAll"))
                 }
                 .transition(.opacity)
@@ -274,7 +290,7 @@ struct LifeHeader: View {
                 stat(value: AppLocale.number(Int(stats.spent.rounded())), key: "life.stat.spent",
                      progress: budgetShare)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
             stat(value: AppLocale.number(stats.habits), key: "life.stat.habits")
             stat(value: AppLocale.number(stats.logged), key: "life.stat.logged")
         }

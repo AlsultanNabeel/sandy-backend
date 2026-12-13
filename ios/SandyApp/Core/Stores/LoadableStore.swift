@@ -34,6 +34,14 @@ class LoadableStore: ObservableObject {
     /// state out, a skeleton or spinner in) under his finger, and the content jumped.
     private static var pulls = 0
     private static var held: [LoadableStore] = []
+    /// Changes held until the pull on its way has ended and its spinner has gone back up.
+    private static var afterPull: [() -> Void] = []
+
+    /// Runs `apply` now, or once the pull on its way is over: numbers that landed mid-pull
+    /// re-laid the top of My Life while the spinner was still under his finger.
+    static func whenNotPulling(_ apply: @escaping () -> Void) {
+        if pulls == 0 && afterPull.isEmpty { apply() } else { afterPull.append(apply) }
+    }
 
     /// Runs `refresh` as a pull: every load begun meanwhile is quiet (see `pulls`).
     static func pulled(_ refresh: () async -> Void) async {
@@ -44,6 +52,13 @@ class LoadableStore: ObservableObject {
         let stores = held
         held = []
         for store in stores { store.releaseClear() }
+        guard !afterPull.isEmpty else { return }
+        // The system's spinner takes a moment to go back up after the refresh returns.
+        try? await Task.sleep(for: .milliseconds(450))
+        guard pulls == 0 else { return }
+        let held = afterPull
+        afterPull = []
+        for apply in held { apply() }
     }
 
     private func releaseClear() {

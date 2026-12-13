@@ -2625,11 +2625,17 @@ so folders are organisation only.
   and is edited in its sheet; habits check in per day as `habit` log
   entries instead of being "done"), one schedules screen (`SchedulesView`, reminders and
   messages to future self) and the log (`LogView`, the My Life tab, with the on-demand
-  summary, search, a thirty-day activity strip and a card per list on top). The search's
+  summary, search, a thirty-day activity strip and a card per list on top). The top of My Life
+  (`LifeHeader`) is a group of list rows, one tap target each: the four tiles side by side are
+  borderless buttons that set a `LifeRoute` the screen pushes (`navigationDestination`), and each
+  «everything» row is its own `NavigationLink` with the list's chevron (until 14 Dec it was one row
+  with nine links in it, and one tap pushed all of them). The project lists load with the numbers. The search's
   server hits live on the store (`LogStore.found`), so an entry found there — older than the
   newest rows the phone holds — is edited and deleted like any other, and the hits follow.
   `KindsStore` loads `/api/kinds` once; My Life builds a card per list from it, so a new
   list needs no app change. **Offline first:** every block change is applied on the
+  What is not a list store waits too: `LoadableStore.whenNotPulling` holds a change until the pull
+  is over and its spinner back up (My Life's numbers and project lists, `LifeStatsStore.load`).
   phone, saved to `DiskCache` and reaches every copy of the same rows (the stores on
   screen, else the file on disk), then goes through `Core/Cache/Outbox.swift`, a
   per-account queue on disk sent in order now, on reconnect, or on return to the front.
