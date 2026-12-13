@@ -903,7 +903,7 @@ async def _progressing(job_id: str) -> None:
     """While a fill in the background works: one short line in the chat he asked from, where it
     is (`state_line`), looked at about every `PROGRESS_S` and rewritten in place only when it
     changed, until its end is told (`_tell`); written only, never spoken nor pushed."""
-    from app.api.conversations_api import say_in
+    from app.api.conversations_api import drop_progress, say_in
     from app.brain import lang
     await asyncio.sleep(WAIT_S)               # the reply that said it goes on is the first word
     said = ""
@@ -918,6 +918,10 @@ async def _progressing(job_id: str) -> None:
             if line != said and say_in(get_db(), str(now.get("user_id") or ""), now["thread_id"], line,
                                        live={"job": job_id}, progress=job_id):
                 said = line
+                if (get(job_id) or {}).get("status") != RUNNING:
+                    # It ended while this was written: its end is told, so the line goes again.
+                    drop_progress(get_db(), str(now.get("user_id") or ""), now["thread_id"], job_id)
+                    return
 
 
 def _where(row: Dict[str, Any]) -> str:

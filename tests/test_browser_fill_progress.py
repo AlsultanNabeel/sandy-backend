@@ -92,3 +92,29 @@ def test_its_end_told_takes_the_progress_line_out(brain_db, monkeypatch, languag
     said = _said(brain_db)
     assert len(said) == 1 and words in said[0]
     assert "progress" not in brain_db["conversations"].find_one({"_id": C7})["messages"][0]
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_line_written_as_the_fill_ends_is_taken_out_again(brain_db, monkeypatch, language):  # noqa: F811
+    """The look read it running, the end was told and its line taken out, then the look wrote:
+    the line it wrote after the end goes, so no «still filling» stays under the result."""
+    _running(brain_db, language)
+    monkeypatch.setattr(browser_job, "WAIT_S", 0)
+    monkeypatch.setattr(browser_job, "PROGRESS_S", 0.01)
+    real = conversations_api.say_in
+
+    def ends_first(*a, **k):
+        # The fill ends (and its end is told) between the look's read and its write.
+        brain_db[browser_job.COLLECTION].update_one({"_id": JOB}, {"$set": {"status": browser_job.DONE}})
+        real(brain_db, "userA", C7, "the result")
+        drop_progress(brain_db, "userA", C7, JOB)
+        return real(*a, **k)
+
+    monkeypatch.setattr(conversations_api, "say_in", ends_first)
+
+    async def run():
+        await asyncio.wait_for(browser_job._progressing(JOB), 2)
+
+    with active_user_profile_context({"chat_id": "userA", "permissions": "all", "relation": "user"}):
+        asyncio.run(run())
+    assert _said(brain_db) == ["the result"]
