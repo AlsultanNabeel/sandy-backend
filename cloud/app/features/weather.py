@@ -19,8 +19,22 @@ _RETRY_DELAY = 1.0
 
 # Only successful answers are cached.
 _CACHE_TTL_S = 600
+# Any city anyone types is a key: each write drops the expired ones, and past this many the
+# oldest go, so the dict never grows with the life of the worker.
+_CACHE_MAX = 256
 _cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _cache_lock = threading.Lock()
+
+
+def _keep(key: str, result: Dict[str, Any]) -> None:
+    """Caller holds `_cache_lock`."""
+    now = time.monotonic()
+    for k in [k for k, (at, _) in _cache.items() if now - at >= _CACHE_TTL_S]:
+        del _cache[k]
+    _cache.pop(key, None)
+    while len(_cache) >= _CACHE_MAX:
+        del _cache[next(iter(_cache))]   # insertion order: the oldest first
+    _cache[key] = (now, result)
 
 
 def _fetch_weather(url: str) -> Dict[str, Any]:
@@ -48,7 +62,7 @@ def get_weather(city: str, **kwargs) -> Optional[Dict[str, Any]]:
     result = _get_weather_uncached(city)
     if result:
         with _cache_lock:
-            _cache[key] = (time.monotonic(), dict(result))
+            _keep(key, dict(result))
     return result
 
 
