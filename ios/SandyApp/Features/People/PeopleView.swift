@@ -72,8 +72,9 @@ struct PeopleView: View {
                     .font(Theme.Typography.caption)
                     .foregroundColor(Theme.Colors.secondaryText)
             }
-            if let about = person.last?.about, !about.isEmpty {
-                Text(about)
+            // His newest note, from the same notes his file shows: nothing here that the file lacks.
+            if let note = person.notes.last {
+                Text(note)
                     .font(Theme.Typography.caption)
                     .foregroundColor(Theme.Colors.tertiaryText)
                     .lineLimit(2)
@@ -133,6 +134,11 @@ private struct PersonEditSheet: View {
                         .onDelete { notes.remove(atOffsets: $0) }
                         TextField(lang.s("people.addNote"), text: $newNote)
                             .onSubmit(addNote)
+                    }
+                    if case .edit(let person) = sheet, let about = person.last?.about, !about.isEmpty {
+                        Section(lang.s("people.lastTalked")) {
+                            Text(about).foregroundColor(Theme.Colors.secondaryText)
+                        }
                     }
                 }
             }
