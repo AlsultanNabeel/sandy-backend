@@ -49,7 +49,7 @@ def on(monkeypatch, brain_db):  # noqa: F811
     told = {"push": [], "chat": []}
     monkeypatch.setattr(jobs, "_push", lambda uid, body: told["push"].append((uid, body)) or True)
     monkeypatch.setattr("app.api.conversations_api.say_in",
-                        lambda db, uid, cid, text, live=None: told["chat"].append((uid, cid, text)) or True)
+                        lambda db, uid, cid, text, live=None, reply_parts=None: told["chat"].append((uid, cid, text)) or True)
     monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: False)
     monkeypatch.setitem(tools.HANDLERS, "web_search", lambda a, c: {"ok": True, "results": ["40"]})
     return told

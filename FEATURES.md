@@ -282,6 +282,9 @@ once it's done: in the same chat, on your open call between your turns, or by pu
 
 Switch: `jobs`. In the map: §2.4e.
 
+- A comparison comes back as one summary line, a table and its sources, and the app shows it as
+  a comparison card in the chat and the hub (with `chat_parts` on). The same in a normal chat
+  reply when you ask «قارني» / "compare". Every cell is from what she read, never made up.
 ---
 
 ## People

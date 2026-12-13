@@ -871,8 +871,8 @@ drops his own data's reads (`PRIVATE_READS`) and the other way round, so a page'
 his rows. It runs `JOB_STEPS` (8) model steps (`background.call("job_step")`), `JOB_RUN_S` (240 s),
 `JOB_TOKENS` (24000), then writes the result (`job_result`, his rules and persona, the read rows as
 data), every step a beat (`beat_at`); `sandy_jobs` keeps sealed `request`/`result`. **Told once**
-(`jobs.tell`, a claim on `told_at`): into the conversation it came from (`say_in`; a voice job into
-the call's memory), then an open call's inbox (`voice_ws/inbox.py`, `sandy_call_inbox`, said by
+(`jobs.tell`, a claim on `told_at`): into the conversation it came from (`say_in`, with its
+comparison and links as `parts`, §2.9 «A reply's parts»; a voice job into the call's memory), then an open call's inbox (`voice_ws/inbox.py`, `sandy_call_inbox`, said by
 the call between his turns, `_inbox_loop`, else after `SAY_S` 30 s a push), else a push (`kind`
 `job`, silent in his quiet hours; not stopped by «تنبيهات ساندي», he asked for it), and
 `{"sync": "hub"}`. Until he has seen it, any chat turn is given it with his tasks' results
@@ -1348,8 +1348,8 @@ Who calls what:
   `ambiguous`, `person_ambiguous`: open the one he means and edit it; until 9 Dec 2026 it was a 500,
   the chat's choice question asked without its rows); the hub
   (`api/hub_api.py`, `hub`): `GET /api/hub` (`{results, drafts, waiting, count}`, each item `{kind,
-  id, title, line, at, actions}` plus `thread`, `nonce`, `expires_at`, `destructive`, `task` where
-  they apply), `POST /api/hub/answer` `{thread, nonce, said: yes|no}` → `{reply, pending}`, 409
+  id, title, line, at, actions}` plus `thread`, `nonce`, `expires_at`, `destructive`, `task`, `parts`
+  (a job's comparison and links) where they apply), `POST /api/hub/answer` `{thread, nonce, said: yes|no}` → `{reply, pending}`, 409
   `question_gone`; `tests/test_jobs.py`, `tests/test_people.py`, `tests/test_hub.py`), the
   radio (`api/radio_api.py`, `radio`, 404 without it, §2.4f): `GET /api/radio/now` (`{now, favorite}`:
   the payload with `state`, or null), `POST /api/radio` `{action, value?, minutes?}` (the bar's actions, 400
@@ -1396,9 +1396,22 @@ Markdown, site its host), `action` only `undo` (mirrors `undo`, `POST /api/undo`
 yes/no question's «اه»/«لا», sent as his message and read by `confirm.read`; none for a pick).
 Shapes: `{type: callout, tone: info|warn|done, text}`, `{type: chart, kind: bar|line, title,
 unit?, points: [{label, value}]}` (2 to 12 points), `{type: link, url, title?, site?}`,
-`{type: action, do: undo, label, turn}` / `{type: action, do: send, label, text}`. `parts.clean`
+`{type: action, do: undo, label, turn}` / `{type: action, do: send, label, text}`, and since 14 Dec
+2026 `{type: compare, title, summary?, items: [2 to 4], rows: [{label, values (one per item),
+best?}] (1 to 10), sources?: [{url, site?}] (6 at most)}`: the first Markdown table of the reply
+when his message asked to compare (`_COMPARE_ASKED`: «قارن», «الفرق», «معيار», «compare», «vs»…),
+its header the items, its first column the labels, its cells as written (links' words, no marks),
+a row's lone bold cell its `best`, the last heading above it the title (else the items joined by
+« · »), the prose's first sentence the summary, the reply's https links the sources, which are then
+not links again; a row with a cell missing or too many is no compare at all. `COMPARE_RULE` asks
+the chat (never a call) for that table, with the switch on. `parts.clean`
 keeps only these keys, caps every string and count (8 parts; 2 callouts, 2 charts, 3 links, 3
-actions) and drops a bad part whole; its sentences are `part_*` phrases. A reply's parts are kept
+actions, 1 compare; a title 80, summary 280, item and label 40, cell 120) and drops a bad part
+whole; its sentences are `part_*` phrases. A background job's result has its parts too
+(`parts.from_text`, `jobs.parts_of`: a done chat job, the switch on): kept with the message `tell`
+writes into his conversation (`say_in(reply_parts=)`) and on the hub's job item (`parts`), absent
+when there are none; the job's result prompt asks for the table (`job_runner._RESULT_COMPARE`).
+`tests/test_compare_part.py`. A reply's parts are kept
 with it in the conversation (`POST /api/conversations/<cid>/messages` takes `parts` on a sandy line,
 through `parts.clean`) without its actions: an old «yes» or undo never comes back. `tests/test_chat_parts.py`.
 

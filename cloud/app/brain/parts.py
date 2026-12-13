@@ -12,6 +12,11 @@ model call or a fetch:
   its own note (`ctx.artifacts["budget"]`). Said by the code, in the turn's language.
 - link: every https link in the final reply, its title only when the reply's own Markdown
   gave one, its site its host. No page is fetched.
+- compare: a Markdown table in the final reply (or a background job's result) when he asked to
+  compare («قارن»، «الفرق»، «compare», «vs»): its header the items, its first column the rows'
+  labels, its cells as written (a lone bold cell in a row is that row's `best`), the prose's
+  first sentence the summary, the reply's https links the sources. Read, never made up: a table
+  that does not fit the shape gives no compare part. Its sources are not links again.
 - action: only what the app can already do. «تراجع» mirrors `undo` (`POST /api/undo`), and a
   held yes/no question gets two buttons that send «اه» / «لا» as his message, read by the
   same `confirm.read` as typed words. A pick of rows gets none: the question lists them.
@@ -35,7 +40,7 @@ from app.utils import flags
 SWITCH = "chat_parts"
 
 MAX_PARTS = 8
-MAX_OF = {"callout": 2, "chart": 2, "link": 3, "action": 3}
+MAX_OF = {"callout": 2, "chart": 2, "link": 3, "action": 3, "compare": 1}
 MAX_POINTS = 12
 MIN_POINTS = 2
 TEXT_MAX = 280
@@ -46,6 +51,11 @@ URL_MAX = 2048
 LINK_TITLE_MAX = 120
 SITE_MAX = 80
 SEND_MAX = 20
+SUMMARY_MAX = 280
+CELL_MAX = 120
+MIN_ITEMS, MAX_ITEMS = 2, 4
+MAX_ROWS = 10
+MAX_SOURCES = 6
 
 TONES = ("info", "warn", "done")
 CHART_KINDS = ("bar", "line")
@@ -55,6 +65,14 @@ _TURN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _MD_LINK = re.compile(r"\[([^\]\n]{1,200})\]\((https://[^\s)]+)\)")
 _BARE = re.compile(r"https://[^\s<>()\[\]«»\"']+")
 _TRAILING = ".,،؛;:!?؟'\""
+# He asked to compare (or to add a criterion to one): only then is a table read as a comparison.
+_COMPARE_ASKED = re.compile(r"قارن|الفرق|فرق بين|معيار|معايير|مقابل|\bvs\b|\bversus\b|\bcompar|"
+                            r"\bdifference|\bcriteri", re.IGNORECASE)
+_TABLE_SEP = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$")
+_BOLD = re.compile(r"^(\*\*|__)(.+)\1$")
+_SENTENCE_END = re.compile(r"(?<=[.!?؟])\s")
+# What a table cell is written in that is not its words: links (their words kept), marks.
+_MD_MARKS = re.compile(r"\*\*|__|`|<br\s*/?>", re.IGNORECASE)
 # What a `table_query` grouped with, whose numbers mean something on a chart.
 _CHART_OPS = ("sum", "count", "avg", "min", "max")
 
@@ -70,9 +88,26 @@ def build(ctx: TurnCtx, text: str, *, pending: Optional[Dict[str, Any]] = None,
     raw: List[Dict[str, Any]] = []
     raw += _callouts(ctx)
     raw += _charts(ctx.results)
-    raw += _links(text)
+    raw += _with_compare(text, ctx.message)
     raw += _actions(pending, undo)
     return clean(raw)
+
+
+def from_text(text: str, asked: str) -> List[Dict[str, Any]]:
+    """The parts of words written away from a turn (a background job's result, ``asked`` its
+    request): its comparison and its links, cleaned."""
+    return clean(_with_compare(text, asked))
+
+
+def _with_compare(text: str, asked: str) -> List[Dict[str, Any]]:
+    """The reply's comparison when it has one, then its links, those the comparison names as
+    its sources left out."""
+    links = _links(text)
+    compare = _compare_from(text, asked)
+    if compare is None:
+        return links
+    named = {s["url"] for s in compare.get("sources", [])}
+    return [compare] + [p for p in links if p["url"] not in named]
 
 
 # ── what the tools handed back ───────────────────────────────────────────────
@@ -158,6 +193,81 @@ def _links(text: str) -> List[Dict[str, Any]]:
         host = urlsplit(part["url"]).hostname or ""
         if host:
             part["site"] = host[4:] if host.startswith("www.") else host
+    return out
+
+
+def _cells(line: str) -> List[str]:
+    row = line.strip().replace("\\|", "\x00")
+    if row.startswith("|"):
+        row = row[1:]
+    if row.endswith("|"):
+        row = row[:-1]
+    return [c.replace("\x00", "|").strip() for c in row.split("|")]
+
+
+def _plain(cell: str) -> str:
+    """A cell's words: a link's words without its address, no bold or code marks."""
+    cell = _MD_LINK.sub(lambda m: m.group(1), cell)
+    return " ".join(_MD_MARKS.sub(" ", cell).split())
+
+
+def _table(lines: List[str]) -> Optional[Tuple[int, int]]:
+    """The first Markdown table's lines, [start, end), or None."""
+    for i in range(len(lines) - 1):
+        if "|" in lines[i] and _TABLE_SEP.match(lines[i + 1].strip()) \
+                and len(_cells(lines[i + 1])) == len(_cells(lines[i])):
+            end = i + 2
+            while end < len(lines) and "|" in lines[end] and lines[end].strip():
+                end += 1
+            return i, end
+    return None
+
+
+def _first_sentence(lines: List[str]) -> str:
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "|" in line:
+            continue
+        line = _plain(line.lstrip("-*• ").strip())
+        if line:
+            return _SENTENCE_END.split(line, maxsplit=1)[0].strip()
+    return ""
+
+
+def _compare_from(text: str, asked: str) -> Optional[Dict[str, Any]]:
+    """His comparison as the reply's own table wrote it, or None (`clean` checks the shape)."""
+    if not text or not _COMPARE_ASKED.search(asked or ""):
+        return None
+    lines = text.split("\n")
+    found = _table(lines)
+    if found is None:
+        return None
+    start, end = found
+    header = [_plain(c) for c in _cells(lines[start])]
+    items = header[1:]
+    rows = []
+    for line in lines[start + 2:end]:
+        cells = _cells(line)
+        if len(cells) != len(header):
+            # A row with a cell missing or one too many: a guess either way, so no comparison.
+            return None
+        row: Dict[str, Any] = {"label": _plain(cells[0]), "values": [_plain(c) for c in cells[1:]]}
+        bold = [i for i, c in enumerate(cells[1:]) if _BOLD.match(c.strip())]
+        if len(bold) == 1:
+            row["best"] = bold[0]
+        rows.append(row)
+    above = [ln.strip() for ln in lines[:start] if ln.strip()]
+    headings = [ln for ln in above if ln.startswith("#")]
+    title = _plain(headings[-1].lstrip("#").strip()) if headings else ""
+    out: Dict[str, Any] = {"type": "compare", "title": title or " · ".join(items),
+                           "items": items, "rows": rows[:MAX_ROWS]}
+    summary = _first_sentence(lines[:start]) or _first_sentence(lines[end:])
+    if summary:
+        out["summary"] = summary
+    sources = [{"url": p["url"], **({"site": p["site"]} if p.get("site") else {})}
+               for p in _links(text)][:MAX_SOURCES]
+    if sources:
+        out["sources"] = sources
     return out
 
 
@@ -285,7 +395,46 @@ def _action(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"type": "action", "do": "send", "label": label, "text": said}
 
 
-_CHECKS = {"callout": _callout, "chart": _chart, "link": _link, "action": _action}
+def _compare(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    title = _text(p.get("title"), TITLE_MAX)
+    items, rows = p.get("items"), p.get("rows")
+    if not title or not isinstance(items, list) or not isinstance(rows, list):
+        return None
+    if not MIN_ITEMS <= len(items) <= MAX_ITEMS or not 1 <= len(rows) <= MAX_ROWS:
+        return None
+    names = [_text(i, LABEL_MAX) for i in items]
+    if not all(names):
+        return None
+    kept_rows = []
+    for r in rows:
+        label = _text(r.get("label"), LABEL_MAX) if isinstance(r, dict) else None
+        values = r.get("values") if isinstance(r, dict) else None
+        if not label or not isinstance(values, list) or len(values) != len(names) \
+                or not all(isinstance(v, str) for v in values):
+            return None
+        row: Dict[str, Any] = {"label": label, "values": [v.strip()[:CELL_MAX] for v in values]}
+        best = r.get("best")
+        if isinstance(best, int) and not isinstance(best, bool) and 0 <= best < len(names):
+            row["best"] = best
+        kept_rows.append(row)
+    out: Dict[str, Any] = {"type": "compare", "title": title, "items": names, "rows": kept_rows}
+    summary = _text(p.get("summary"), SUMMARY_MAX)
+    if summary:
+        out["summary"] = summary
+    sources = []
+    given = p.get("sources")
+    for src in given if isinstance(given, list) else []:
+        url = _safe_url(src.get("url")) if isinstance(src, dict) else None
+        if url:
+            site = _text(src.get("site"), SITE_MAX)
+            sources.append({"url": url, **({"site": site} if site else {})})
+    if sources:
+        out["sources"] = sources[:MAX_SOURCES]
+    return out
+
+
+_CHECKS = {"callout": _callout, "chart": _chart, "link": _link, "action": _action,
+           "compare": _compare}
 
 
 def _category(key: str) -> str:
