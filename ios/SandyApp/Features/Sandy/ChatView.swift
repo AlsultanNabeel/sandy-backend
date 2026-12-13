@@ -28,6 +28,11 @@ struct ChatView: View {
 
     /// التحكم بتركيز حقل الإدخال — لإخفاء/إظهار الكيبورد برمجيًا.
     @FocusState private var inputFocused: Bool
+    /// The line just sent: the field putting it back (dictation committing late) is taken out.
+    @State private var sentEcho: SentEcho?
+    /// Bumped to put a fresh, empty field in place: a send while dictating ends the dictation
+    /// with the old field, so nothing it still holds lands in the new one.
+    @State private var fieldID = 0
 
     /// محرّك الصوت — مكالمة حيّة + قراءة ردود الكتابة بصوت ساندي.
     @StateObject private var speech = SpeechManager()
@@ -261,6 +266,10 @@ struct ChatView: View {
                 // إصلاح (2): Return (submit) ما يضيف سطر فاضي ولا يرسل لو النص فاضي —
                 // نطمّن أولًا ثم نرسل فقط لو في نص فعلي.
                 .onSubmit { handleReturn() }
+                .id(fieldID)
+                .onChange(of: input) { _, value in
+                    if sentEcho?.isEcho(value) == true { input = "" }
+                }
 
             if store.replying {
                 stopButton
@@ -305,6 +314,7 @@ struct ChatView: View {
         if !store.replying, !store.stopping, m.role == "user",
            m.id == store.messages.last(where: { $0.role == "user" })?.id {
             Button {
+                sentEcho = nil              // the line he edits is no echo
                 input = m.text
                 store.editingLast = true
                 inputFocused = true
@@ -446,6 +456,7 @@ struct ChatView: View {
     /// فمستحيل توصل رسالة فاضية للباك-إند. الستور يملك الإرسال + الحفظ التلقائي،
     /// والـView يتكفّل بصوت ساندي (لأنه يملك محرّك الصوت).
     private func send() {
+        let dictating = finishComposing()
         let text = trimmedInput
         let attachments = composer.ready
         guard !text.isEmpty || !attachments.isEmpty, !store.sending, !composer.busy else {
@@ -453,7 +464,7 @@ struct ChatView: View {
             return
         }
 
-        input = ""
+        clearField(sent: text, dictating: dictating)
         composer.clear()
         speech.stopSpeaking()               // لو عم تقرأ رد قديم، تسكت
 
@@ -463,6 +474,31 @@ struct ChatView: View {
             speak { await store.editLast(api: state.api, to: text) }
         } else {
             speak { await store.send(api: state.api, text: text, attachments: attachments) }
+        }
+    }
+
+    /// What the keyboard still holds as marked text is committed, so the line sent is all of it.
+    /// Says whether dictation is running in the field.
+    private func finishComposing() -> Bool {
+        guard let field = UIResponder.current as? (UIResponder & UITextInput) else { return false }
+        if field.textInputMode?.primaryLanguage == "dictation" { return true }
+        if field.markedTextRange != nil { field.unmarkText() }
+        return false
+    }
+
+    /// Empties the field after a send. 11 Dec: the line sent sometimes stayed in it, mostly
+    /// after dictation, whose text committed after the field was cleared. While dictating the
+    /// field is replaced by a fresh one (dictation ends with the old one); and for a short while
+    /// the line coming back is taken out, now and once more on the next pass.
+    private func clearField(sent: String, dictating: Bool) {
+        sentEcho = SentEcho(text: sent)
+        if dictating {
+            inputFocused = false
+            fieldID += 1
+        }
+        input = ""
+        DispatchQueue.main.async {
+            if sentEcho?.isEcho(input) == true { input = "" }
         }
     }
 
@@ -479,6 +515,35 @@ private enum ChatMetrics {
     static let avatar: CGFloat = 28
     /// Minimum empty space beside a bubble, so it never spans the full width.
     static let bubbleGutter: CGFloat = 40
+}
+
+/// The line just sent, for a short while after the send: the text field can put it back after
+/// it was cleared (dictation's text committing late, a correction landing on its last word).
+struct SentEcho {
+    let text: String
+    var at = Date()
+    static let window: TimeInterval = 2
+
+    /// The field's new value is the line sent, or a piece of it, coming back. One letter is
+    /// never an echo: it is his next line starting.
+    func isEcho(_ value: String, now: Date = Date()) -> Bool {
+        let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !v.isEmpty, now.timeIntervalSince(at) < Self.window else { return false }
+        return v == text || (v.count > 1 && text.contains(v))
+    }
+}
+
+extension UIResponder {
+    private static weak var found: UIResponder?
+
+    /// The first responder now (the field being typed in), found by sending it an action.
+    @MainActor static var current: UIResponder? {
+        found = nil
+        UIApplication.shared.sendAction(#selector(foundFirstResponder), to: nil, from: nil, for: nil)
+        return found
+    }
+
+    @objc private func foundFirstResponder() { UIResponder.found = self }
 }
 
 /// One bubble. Equatable on its inputs so SwiftUI skips unchanged rows while a
