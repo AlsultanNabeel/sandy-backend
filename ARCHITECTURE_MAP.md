@@ -94,7 +94,8 @@ staging `apns.is_configured()` is false whatever is set, and every Sentry event 
 web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 16 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
-Two workers × eight threads = sixteen concurrent requests. **There is no worker
+Two workers × sixteen threads (eight until 6 Dec 2026) = thirty-two concurrent requests.
+Each call holds a thread for its whole length. **There is no worker
 dyno and no job queue.** Long work — a chat turn with tools, image generation — runs
 inside the request under a 120-second cap. If you add anything slower than that,
 you are adding a queue first.
@@ -1909,6 +1910,9 @@ seconds or more are its clips (`sandy_voice_enroll`, deleted once the print is b
 fifteen-minute window, after which a TTL index on `until` removes them even if the robot
 never speaks again; account deletion and reset remove them too); she says so in her reply. It is stored only encrypted
 (`SANDY_BIO_KEY`). The older `/voice/enroll` socket (the laptop script) still records one.
+The model (about 30 MB a worker) is warmed at boot only when verification is on
+(`speaker_id._warm_if_on`: `SANDY_REQUIRE_SPEAKER_AUTH=1`, or any voiceprint on record);
+otherwise it loads on first use (since 13 Dec 2026, to save memory while it is paused).
 
 ---
 

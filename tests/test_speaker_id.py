@@ -190,3 +190,44 @@ def test_without_the_model_she_cannot_tell_rather_than_calls_the_owner_a_strange
         assert "ما قدرتي تتأكدي" in note
     finally:
         appdb.reset()
+
+
+class _NowThread:
+    """Runs the warm-up at once, so the test sees what it did."""
+
+    def __init__(self, target, args=(), daemon=None):
+        self._run = lambda: target(*args)
+
+    def start(self):
+        self._run()
+
+
+def _boot(monkeypatch, db):
+    from app import db as app_db
+    calls = []
+    monkeypatch.setattr(sid, "is_available", lambda: True)
+    monkeypatch.setattr(sid, "_get_extractor", lambda: calls.append(1))
+    monkeypatch.setattr(sid.threading, "Thread", _NowThread)
+    monkeypatch.setattr(app_db, "_mongo_db", app_db._mongo_db)
+    sid.init_speaker_store(db)
+    return calls
+
+
+def test_the_model_is_not_warmed_while_verification_is_off(monkeypatch):
+    import mongomock
+    monkeypatch.delenv("SANDY_REQUIRE_SPEAKER_AUTH", raising=False)
+    assert _boot(monkeypatch, mongomock.MongoClient().db) == []
+
+
+def test_the_model_is_warmed_once_a_voiceprint_is_on_record(monkeypatch):
+    import mongomock
+    monkeypatch.delenv("SANDY_REQUIRE_SPEAKER_AUTH", raising=False)
+    db = mongomock.MongoClient().db
+    db[sid._COLLECTION].insert_one({"_id": "u1", "profile": "enc:x"})
+    assert _boot(monkeypatch, db) == [1]
+
+
+def test_the_model_is_warmed_when_verification_is_forced(monkeypatch):
+    import mongomock
+    monkeypatch.setenv("SANDY_REQUIRE_SPEAKER_AUTH", "1")
+    assert _boot(monkeypatch, mongomock.MongoClient().db) == [1]

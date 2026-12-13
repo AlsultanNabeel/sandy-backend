@@ -40,3 +40,10 @@ def test_the_boot_ping_is_tried_again_before_it_gives_up(monkeypatch):
     _connect(monkeypatch, mongodb_store._BOOT_PINGS)
     with pytest.raises(ServerSelectionTimeoutError):
         mongodb_store._connect_mongo("mongodb://x")
+
+
+def test_a_few_connections_are_kept_open(monkeypatch):
+    """A call's first read used to open a new TLS connection (1.6 s) with only one kept warm."""
+    made = _connect(monkeypatch, 0)
+    mongodb_store._connect_mongo("mongodb://x")
+    assert made[0].kw["minPoolSize"] == 4

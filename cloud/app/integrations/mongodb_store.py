@@ -38,10 +38,14 @@ def _connect_mongo(uri: str) -> Any:
         "connectTimeoutMS": 20000,
         "socketTimeoutMS": 20000,
         "retryWrites": True,
-        # Per worker: 8 gunicorn threads + 10 shared executor + the fills' pool + MQTT
+        # Per worker: 16 gunicorn threads + 10 shared executor + the fills' pool + MQTT
         # ingest + the schedulers + each SSE turn's own thread.
         "maxPoolSize": 50,
-        "minPoolSize": 1,
+        # Kept open so a call's first reads (several side by side) do not each wait on a new
+        # TLS handshake (1.6 s seen with 1). The cost: the pool is per server, so 4 x each
+        # replica-set member x 2 workers stay open, each a socket and its TLS buffers (well
+        # under 1 MB together a worker), and they count against the cluster's connection cap.
+        "minPoolSize": 4,
         "appname": "sandy-heroku-agent",
     }
     client = MongoClient(uri, tls=True, tlsCAFile=certifi.where(), **base_kwargs)
