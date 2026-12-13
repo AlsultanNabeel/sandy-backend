@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// إصلاحات الأخطاء (طلب المالك):
 ///  1) لوحة المفاتيح ما كانت تنزل — صار فيها: سحب لإخفائها، نقر بأي مكان يخفيها،
-///     وزر "تم" بشريط فوق الكيبورد.
+///     وزر بشريط الإدخال نفسه يخفيها أثناء الكتابة.
 ///  2) زر Return كان يضيف سطر فاضي ويرسل — صار نطمّن (trim) قبل أي إرسال،
 ///     وما نضيف سطر فاضي ولا نرسل لو النص فاضي.
 ///  3) رسائل فاضية كانت توصل الباك-إند — صار الإرسال مستحيل لو النص فاضي:
@@ -61,14 +61,9 @@ struct ChatView: View {
         // الخلفية موحّدة على مستوى MainTabView — لا نكرّرها هون (طبقة مهدورة).
         .navigationTitle(lang.s("chat.title"))
         .navigationBarTitleDisplayMode(.inline)
-        // إصلاح (1): شريط فوق الكيبورد فيه زر "تم" لإخفائها يدويًا.
+        // No bar over the keyboard: its «تم» sometimes sat on top of the send button (11 Dec).
+        // The input row has its own button to put the keyboard away while typing.
         .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(lang.s("common.done")) { dismissKeyboard() }
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.accent)
-            }
             // سجل المحادثات — يفتح قائمة السيشنات السابقة + بحث.
             ToolbarItem(placement: .navigationBarLeading) {
                 Button { showHistory = true } label: {
@@ -249,7 +244,7 @@ struct ChatView: View {
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
             AttachButton(composer: composer)
-            liveCallButton
+            if inputFocused { hideKeyboardButton } else { liveCallButton }
 
             TextField(lang.s("chat.placeholder"), text: $input, axis: .vertical)
                 .focused($inputFocused)
@@ -384,6 +379,24 @@ struct ChatView: View {
         .accessibilityLabel(lang.s("chat.liveCall"))
     }
 
+    /// While typing, in the live call's place: puts the keyboard away.
+    private var hideKeyboardButton: some View {
+        Button(action: dismissKeyboard) {
+            ZStack {
+                Circle()
+                    .fill(Theme.Colors.surface)
+                    .frame(width: ChatMetrics.control, height: ChatMetrics.control)
+                    .overlay(Circle().stroke(Theme.Colors.border, lineWidth: 1))
+
+                Image(systemName: "keyboard.chevron.compact.down")
+                    .scaledFont(Theme.Icon.sm, weight: .semibold)
+                    .foregroundColor(Theme.Colors.accent)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(lang.s("common.done"))
+    }
+
     private var sendButton: some View {
         Button(action: send) {
             ZStack {
@@ -411,7 +424,7 @@ struct ChatView: View {
 
     // MARK: - الأفعال
 
-    /// يخفي لوحة المفاتيح (نقر بالخلفية / زر "تم").
+    /// يخفي لوحة المفاتيح (نقر بالخلفية / زر إخفاء الكيبورد).
     private func dismissKeyboard() {
         inputFocused = false
         UIApplication.shared.sendAction(
