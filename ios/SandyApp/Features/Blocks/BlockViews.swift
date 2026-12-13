@@ -386,6 +386,7 @@ struct LogView: View {
     @State private var search = ""
     @ObservedObject private var lifeStats = LifeStatsStore.shared
     @State private var showSpending = false
+    @State private var route: LifeRoute?
     /// My Life's search also looks in lists, reminders, people and tables.
     @StateObject private var lifeSearch = LifeSearchStore()
 
@@ -429,7 +430,8 @@ struct LogView: View {
         List {
             if isLife {
                 if query.isEmpty {
-                    LifeHeader(stats: lifeStats.stats, day: $day) { showSpending = true }.blockRow()
+                    LifeHeader(stats: lifeStats.stats, projects: lifeStats.projects, day: $day,
+                               route: $route) { showSpending = true }
                 } else {
                     LifeSearchResults(found: lifeSearch.found).blockRow()
                 }
@@ -459,6 +461,7 @@ struct LogView: View {
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: lang.s(isLife ? "life.search" : "blocks.search"))
         .sheet(isPresented: $showSpending) { SpendingSheet(stats: lifeStats.stats) }
+        .navigationDestination(item: $route) { $0.destination }
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) { summaryMenu }
@@ -469,11 +472,11 @@ struct LogView: View {
         .task {
             await kinds.load(api: state.api)
             await store.load(api: state.api)
-            if isLife { await lifeStats.load(api: state.api) }
+            if isLife { await lifeStats.load(api: state.api, withProjects: true) }
         }
         .pullToRefresh {
             async let rows: Void = store.load(api: state.api)
-            async let numbers: Void = isLife ? lifeStats.load(api: state.api) : ()
+            async let numbers: Void = isLife ? lifeStats.load(api: state.api, withProjects: true) : ()
             _ = await (rows, numbers)
         }
         .onChange(of: store.kind) { Task { await store.load(api: state.api) } }

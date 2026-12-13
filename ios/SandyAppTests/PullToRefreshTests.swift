@@ -55,4 +55,18 @@ final class PullToRefreshTests: XCTestCase {
         await LoadableStore.pulled { await store.load(api: api) }
         XCTAssertEqual(store.notice, failed, "a pull that failed again lost its notice")
     }
+
+    /// My Life's numbers and project lists landing mid-pull re-laid the header under his
+    /// finger: they wait for the pull to end.
+    func testWhatLandsMidPullWaitsForTheEnd() async {
+        var applied = false
+        await LoadableStore.pulled {
+            LoadableStore.whenNotPulling { applied = true }
+            XCTAssertFalse(applied, "a change was put on screen during the pull")
+        }
+        XCTAssertTrue(applied, "a change held by a pull never came")
+        var now = false
+        LoadableStore.whenNotPulling { now = true }
+        XCTAssertTrue(now, "outside a pull a change waited")
+    }
 }
