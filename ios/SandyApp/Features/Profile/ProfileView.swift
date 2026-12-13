@@ -41,20 +41,25 @@ struct ProfileView: View {
                         interestsCard
                         editButton
 
+                        sectionTitle("profile.forYou")
+                        forYouCard
+                        sectionTitle("settings.sectionSandy")
+                        sandyCard
+                        sectionTitle("profile.advanced")
+                        advancedCard
+
                         sectionTitle("settings.sectionApp")
                         languageCard
                         DisplayCard()
                         notificationsCard
                         permissionsCard
 
-                        sectionTitle("settings.sectionSandy")
-                        archiveCard
-
                         sectionTitle("settings.sectionHelp")
                         helpCard
 
                         signOutButton
-                        Text(String(format: lang.s("settings.version"), AppInfo.version))
+                        // Isolated, so «1.0 (1)» keeps its order inside the Arabic line.
+                        Text(String(format: lang.s("settings.version"), "\u{2068}" + AppInfo.version + "\u{2069}"))
                             .font(Theme.Typography.caption)
                             .foregroundColor(Theme.Colors.tertiaryText)
                             .padding(.top, Theme.Spacing.xs)
@@ -107,42 +112,53 @@ struct ProfileView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - بطاقة الأدوات والأرشيف
+    // MARK: - Tools, split by who they are for
 
-    /// أرشيف ساندي — الذاكرة + إعدادات الروبوت. نقلناهن من
-    /// الشريط السفلي لهون حتى يبقى التنقّل أربعة تبويبات نظيفة، وهاي أدوات نوصلها وقت الحاجة.
-    private var archiveCard: some View {
+    /// What he uses himself: Sandy's tasks, his people, his album, the weather.
+    private var forYouCard: some View {
         SandyCard {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("profile.archive"))
-                // What Sandy knows about you is the log's `fact` kind.
-                archiveRow(icon: "brain", titleKey: "tabs.memory") { LogView(kind: "fact") }
-                archiveRow(icon: "av.remote.fill", titleKey: "tabs.robot") { RobotView() }
-                archiveRow(icon: "photo.stack.fill", titleKey: "sandy.photos") { PhotosView() }
-                archiveRow(icon: "cloud.sun.fill", titleKey: "weather.title") { WeatherView() }
-                archiveRow(icon: "sparkles", titleKey: "persona.title") { PersonaView() }
                 if state.showsTasks {
                     archiveRow(icon: "checklist", titleKey: "tasks.title") { ScheduledTasksView() }
-                }
-                if state.showsSkills {
-                    archiveRow(icon: "book.pages", titleKey: "skills.title") { SkillsView() }
-                }
-                if state.showsBrowser {
-                    archiveRow(icon: "safari", titleKey: "browser.title") { BrowserView() }
-                }
-                if state.showsRules {
-                    archiveRow(icon: "text.badge.checkmark", titleKey: "learning.rulesTitle") { RulesView() }
-                }
-                if state.showsSuggestions {
-                    archiveRow(icon: "lightbulb", titleKey: "learning.suggestionsTitle") { SuggestionsView() }
                 }
                 if state.showsPeople {
                     archiveRow(icon: "person.2", titleKey: "people.title") { PeopleView() }
                 }
-                // ربط الروبوت، وفكّه للبيع، وحذف الحساب.
-                //
-                // بأسفل الملف الشخصي مش مخبّى بإعدادات فرعية: أبل بتشترط إنّ
-                // حذف الحساب يكون **سهل الوصول**، وبترفض التطبيق لو كان مدفونًا.
+                archiveRow(icon: "photo.stack.fill", titleKey: "sandy.photos") { PhotosView() }
+                archiveRow(icon: "cloud.sun.fill", titleKey: "weather.title") { WeatherView() }
+            }
+        }
+    }
+
+    /// Sandy herself: what she knows (the log's `fact` kind), who she is, her skills and
+    /// rules, and the robot.
+    private var sandyCard: some View {
+        SandyCard {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                archiveRow(icon: "brain", titleKey: "tabs.memory") { LogView(kind: "fact") }
+                archiveRow(icon: "sparkles", titleKey: "persona.title") { PersonaView() }
+                if state.showsSkills {
+                    archiveRow(icon: "book.pages", titleKey: "skills.title") { SkillsView() }
+                }
+                if state.showsRules {
+                    archiveRow(icon: "text.badge.checkmark", titleKey: "learning.rulesTitle") { RulesView() }
+                }
+                archiveRow(icon: "av.remote.fill", titleKey: "tabs.robot") { RobotView() }
+            }
+        }
+    }
+
+    /// The rest: the browser, suggestions, the account (linking the robot, deleting the
+    /// account: Apple wants deletion easy to reach, so it stays on this screen), developer.
+    private var advancedCard: some View {
+        SandyCard {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                if state.showsBrowser {
+                    archiveRow(icon: "safari", titleKey: "browser.title") { BrowserView() }
+                }
+                if state.showsSuggestions {
+                    archiveRow(icon: "lightbulb", titleKey: "learning.suggestionsTitle") { SuggestionsView() }
+                }
                 archiveRow(icon: "person.crop.circle.badge.xmark",
                            titleKey: "account.title") { AccountView() }
                 if state.showsDeveloper {

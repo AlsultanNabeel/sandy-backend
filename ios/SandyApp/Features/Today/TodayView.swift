@@ -26,9 +26,8 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 header
-                controls
                 Text(briefing)
-                    .scaledFont(26, weight: .bold, design: .rounded, relativeTo: .largeTitle)
+                    .scaledFont(20, weight: .semibold, design: .rounded, relativeTo: .title2)
                     .foregroundColor(Theme.Colors.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
@@ -209,93 +208,68 @@ struct TodayView: View {
 
     // MARK: - Pieces
 
-    /// Greeting and date on one side; the weather sits in the corner as plain information,
-    /// like the clock on the lock screen, and the avatar opens your profile.
-    /// Side by side; at the largest text sizes the greeting goes under the buttons.
+    /// Greeting, date and weather on one side; on the other, small round buttons: the hub's
+    /// bell, focus, home, the robot when one is linked, and the avatar that opens Profile.
+    /// At the largest text sizes the buttons go above the greeting.
     private var header: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
             : AnyLayout(HStackLayout(alignment: .top))
         return layout {
+            if typeSize.isAccessibilitySize { buttons }
             VStack(alignment: .leading, spacing: 2) {
                 Text(greeting)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .scaledFont(28, weight: .bold, design: .rounded, relativeTo: .largeTitle)
+                    .foregroundColor(Theme.Colors.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(Date().formatted(Date.FormatStyle(date: .complete, time: .omitted)
-                    .locale(AppLocale.current)))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
+                Text(dateLine)
+                    .font(Theme.Typography.subheadline)
+                    .foregroundColor(Theme.Colors.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
-            if !typeSize.isAccessibilitySize { Spacer() }
-            HStack(alignment: .top, spacing: Theme.Spacing.md) { buttons }
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: Theme.Spacing.sm)
+                buttons
+            }
         }
         .padding(.top, Theme.Spacing.sm)
     }
 
-    /// Home control, big, and the robot's beside it when one is linked; under them, the
-    /// reminder that saying it to Sandy works too.
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: Theme.Spacing.sm) {
-                NavigationLink { ControlView() } label: { controlLabel("house.fill", "tips.home") }
-                if hasRobot {
-                    NavigationLink { RobotView() } label: { controlLabel("face.smiling.inverse", "tips.robot") }
-                }
-            }
-            .buttonStyle(.plain)
-            Text(lang.s("tips.orAsk"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.tertiaryText)
-                .padding(.horizontal, Theme.Spacing.xs)
-        }
+    /// «الأحد 13 ديسمبر · 18°», the weather plain information like the lock screen's.
+    private var dateLine: String {
+        let date = Date().formatted(Date.FormatStyle().weekday(.wide).day().month(.wide)
+            .locale(AppLocale.current))
+        guard let w = weather.snapshot else { return date }
+        return w.tempC.isEmpty ? date : date + " · " + w.tempC + "°"
     }
 
-    private func controlLabel(_ icon: String, _ key: String) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: icon)
-                .scaledFont(Theme.Icon.lg, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
-            Text(lang.s(key))
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.md)
-        .frame(maxWidth: .infinity)
-        .liquidGlass(cornerRadius: Theme.Radius.card, tint: 0.08)
-    }
-
-    /// Focus, the weather in the corner, and the avatar that opens Profile.
-    @ViewBuilder
     private var buttons: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            if state.showsHub { HubBell(store: hub) }
-            // Focus drives the lock-screen Live Activity; home is the devices.
-            NavigationLink { FocusView() } label: { Image(systemName: "target") }
+        HStack(spacing: Theme.Spacing.sm) {
+            if state.showsHub { round { HubBell(store: hub) } }
+            // Focus drives the lock-screen Live Activity.
+            NavigationLink { FocusView() } label: { round { Image(systemName: "target") } }
                 .accessibilityLabel(lang.s("today.focus"))
-        }
-        .scaledFont(17, weight: .semibold)
-        .foregroundColor(Theme.Colors.accent)
-        .padding(.top, 2)
-        if let w = weather.snapshot {
-            HStack(spacing: 4) {
-                Image(systemName: w.symbol)
-                Text("\(w.tempC)°")
+            NavigationLink { ControlView() } label: { round { Image(systemName: "house") } }
+                .accessibilityLabel(lang.s("tips.home"))
+            if hasRobot {
+                NavigationLink { RobotView() } label: { round { Image(systemName: "face.smiling") } }
+                    .accessibilityLabel(lang.s("tips.robot"))
             }
-            .scaledFont(15, weight: .semibold, design: .rounded)
-            .foregroundColor(Theme.Colors.secondaryText)
-            .padding(.top, 2)
-            .accessibilityElement(children: .combine)
+            Button { showProfile = true } label: { SandyAvatar(size: 40, mood: .happy) }
+                .accessibilityLabel(lang.s("today.profile"))
         }
-        Button { showProfile = true } label: { SandyAvatar(size: 34, mood: .happy) }
-            .buttonStyle(.plain)
-            .accessibilityLabel(lang.s("today.profile"))
+        .buttonStyle(.plain)
+    }
+
+    /// A round icon button, 44 points to touch.
+    private func round<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
+        label()
+            .scaledFont(17, weight: .semibold)
+            .foregroundColor(Theme.Colors.secondaryText)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(Theme.Colors.card))
+            .overlay(Circle().stroke(Theme.Colors.hairline, lineWidth: 1))
     }
 
     private var greeting: String {
@@ -329,7 +303,8 @@ struct TodayView: View {
             Button { withAnimation { tasks.toggle(api: state.api, item) } } label: {
                 Image(systemName: "circle")
                     .scaledFont(Theme.Icon.md)
-                    .foregroundColor(Theme.Colors.accent)
+                    .foregroundColor(Theme.Kinds.doing)
+                    .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
             Text(item.text)
@@ -340,10 +315,10 @@ struct TodayView: View {
                 Image(systemName: "flag.fill").foregroundColor(Theme.Colors.warn)
             }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.Colors.surface.opacity(0.45)))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .padding(.vertical, 2)
+        .padding(.horizontal, Theme.Spacing.sm)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.Colors.card))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
         .onTapGesture { editingTask = item }
         .contextMenu {
             Button { editingTask = item } label: { Label(lang.s("blocks.edit"), systemImage: "pencil") }
