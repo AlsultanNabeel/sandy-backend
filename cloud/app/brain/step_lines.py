@@ -48,13 +48,19 @@ def _list_add(args: Mapping[str, Any]) -> str:
     return lang.say("step_list_add_to", text=text, list=where) if where else lang.say("step_list_add", text=text)
 
 
+def _ours(words: str) -> str:
+    """The model's own words (a search, a query) only when they are in the turn's language: an
+    Arabic search in an English turn made the whole line read Arabic (13 Dec 2026)."""
+    return words if words and lang.of(words, fallback=lang.current()) == lang.current() else ""
+
+
 def _web_search(args: Mapping[str, Any]) -> str:
-    query = _cut(args.get("query"))
-    return lang.say("step_web_search", query=query) if query else lang.say("step_other")
+    query = _ours(_cut(args.get("query")))
+    return lang.say("step_web_search", query=query) if query else lang.say("step_web_search_any")
 
 
 def _recall(args: Mapping[str, Any]) -> str:
-    q = _cut(args.get("query"))
+    q = _ours(_cut(args.get("query")))
     return lang.say("step_recall", q=q) if q else lang.say("step_recall_period")
 
 
@@ -99,8 +105,25 @@ _PLAIN = {"list_update": "step_list_update", "list_delete": "step_list_delete",
           "summarize": "step_summarize", "remember": "step_remember", "schedule": "step_schedule",
           "device_control": "step_device_control", "device_state": "step_device_state",
           "image": "step_image", "work_later": "step_work_later", "day_brief": "step_day_brief",
-          "radio_play": "step_radio_play", "task_list": "step_task_list",
-          "task_update": "step_task_update", "task_cancel": "step_task_cancel", THINK: "step_think"}
+          "radio_play": "step_radio_play", THINK: "step_think",
+          # His tables, tasks and pages: each its own short line, never «عم اشتغل…».
+          "table_create": "step_table_create",
+          "table_list": "step_table_list",
+          "table_change": "step_table_change",
+          "table_rows_add": "step_table_rows_add",
+          "table_rows_update": "step_table_rows_update",
+          "table_rows_delete": "step_table_rows_delete",
+          "table_export": "step_table_export",
+          "table_restore": "step_table_restore",
+          "task_create": "step_task_create",
+          "task_list": "step_task_list",
+          "task_update": "step_task_update",
+          "task_cancel": "step_task_cancel",
+          "board_create": "step_board_create",
+          "board_list": "step_board_list",
+          "board_change": "step_board_change",
+          "board_delete": "step_board_delete",
+          "board_restore": "step_board_restore"}
 
 
 def line(name: str, args: Mapping[str, Any] = None) -> str:

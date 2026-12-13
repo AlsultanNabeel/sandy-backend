@@ -23,8 +23,10 @@ SCHEMAS: List[Dict[str, Any]] = [
          "name": _NAME,
          "relation": {**_S, "description": "مين هو إله («أخوه»، «زميله»)"},
          "work": {**_S, "description": "شو بيشتغل"},
-         "note": {**_S, "description": "ملاحظة قصيرة عنه"},
-         "talked_about": {**_S, "description": "شو حكى عنه أو معه هالمرة"}},
+         "note": {**_S, "description": ("ملاحظة قصيرة بتضل صحيحة عنه («عيد ميلاده ٣ أيار»، "
+                                        "«بيحب القهوة»)؛ بتنحفظ مرة وحدة")},
+         "talked_about": {**_S, "description": ("شو حكى عنه أو معه هالمرة بس، مش معلومة ثابتة "
+                                                "(what was said this time, not a lasting fact)")}},
          "required": ["name"]}},
     {"name": "person_recall",
      "description": "شو بتعرفي عن شخص بيعرفه («مين أحمد؟»، «who is Sara?»).",

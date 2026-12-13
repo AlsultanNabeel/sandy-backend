@@ -367,7 +367,7 @@ will not do (`task_skill_cannot`).
 
 | Tool | Does |
 |---|---|
-| `remember` | `entries.add(kind, text, data)`; `kind=mood` keeps a significant mood with the user's words sealed (`ltm_crypto`), once per turn |
+| `remember` | `entries.add(kind, text, data)`; `kind=mood` keeps a significant mood with the user's words sealed (`ltm_crypto`), once per turn. A purchase is one change: an expense and a list item ticked within `LINK_WINDOW` (10 min) of each other, in either order, and named alike (one's words all in the other's, `_alike`) are linked by the code, the expense keeping `data.item_ids` (the model's own is dropped); taking the expense back (`undo` takes the tick of the same turn with it, `_with_purchase`; `log_delete` reopens it) reopens that very item, and a «reopen the bread» of two «خبز» picks the one already reopened, the one done, or the one the newest expense bought, never asking (`_which_to_reopen`; since 13 Dec 2026) |
 | `recall` | entries + items + the user's own pending schedules (reminders, and messages to future self shown sealed until delivered; nudges and scene timers left out), filtered by kind / list / since / until / query words (an alias like «مهامي» becomes the filter); compact rows. Expense rows come with `spending` (total, count, per category over every matching expense of the range, read whole by `entries.each_in_range` rather than the capped rows shown, so the model never adds up); `rang` returns the reminders that already rang (the last day unless a range is given) |
 | `list_add` | `items.add`; `due` parsed like `when`; the same open item again is not added: `qty` adds to its quantity («كمان حليب»), a `due` moves it, with neither it is reported |
 | `list_update` | by `id` or `match_text` (`matching.match_rows` over the whole list, `items.match_pool`, not one capped page: exact, contained, fuzzy ≥ 0.72; a fuzzy match is only a guess and is never acted on: the tool answers «ما لقيت «X»؛ أقرب إشي «Y»» and the model asks, in `log_update` and `schedule_update` too; a row by no name or id is «ما لقيت», `tools_blocks._not_found`): done / text / due / `no_due` (takes the due off) / priority / `data` merged (habit days and time, qty, repeat) / `move_to` another list. Done on a habit ticks today (a `habit` entry, once a day) and keeps the habit open |
@@ -869,7 +869,9 @@ data), every step a beat (`beat_at`); `sandy_jobs` keeps sealed `request`/`resul
 the call's memory), then an open call's inbox (`voice_ws/inbox.py`, `sandy_call_inbox`, said by
 the call between his turns, `_inbox_loop`, else after `SAY_S` 30 s a push), else a push (`kind`
 `job`, silent in his quiet hours; not stopped by «تنبيهات ساندي», he asked for it), and
-`{"sync": "hub"}`. `job_stop`, «وقّفي كل شي» (`stop_all.stop` → `jobs.stop_for`) stop it with
+`{"sync": "hub"}`. Until he has seen it, any chat turn is given it with his tasks' results
+(`context.untold_results`, `kind` job; in the chat it was said in only marked seen, `here`) and it
+is marked seen after the reply (`jobs.seen`), so a new chat hears of it too (13 Dec 2026). `job_stop`, «وقّفي كل شي» (`stop_all.stop` → `jobs.stop_for`) stop it with
 nothing told; a job whose process died is failed as `restart` by the minute runner's sweep
 (`schedule_runner._sweep_jobs`, `STALE_S`) and told. Its running line is in her state block
 (`context._jobs_lines`) so «شو صار؟» never says done early (`JOBS_RULE`). The chat's turn returns
@@ -898,7 +900,10 @@ reports `mood_hold`; never a sound or a light.
 row a person: the name, who they are to him, their work, his notes and the last thing he said of
 them sealed; `key` (the name normalised, «أحمد» = «احمد») and `aka` plain for the lookup; at most
 `MAX_PEOPLE` (300). `person_note` keeps what he tells at once, like `remember` (the same name is the
-same row; two of a name → `needs_choice` with both); `person_recall` reads one; `person_forget` takes
+same row; two of a name → `needs_choice` with both; a note already there, the same but for spelling
+or spaces, is not kept again, and the read gives each note once, `people_store._distinct`, since 13 Dec
+2026 when a birthday showed three times; the People list's line under a name is his newest note, the
+same notes his file shows, and the file shows the last thing said of them too); `person_recall` reads one; `person_forget` takes
 one out at once with undo (the owner's word, 9 Dec 2026: no question), through `blocks/_base.noted`
 (the collection is in `KEPT_ELSEWHERE`). A name in his message brings that person's line into the
 prompt (`context.people_block`, `mentioned`, three at most, `PEOPLE_RULE`); the call's context
@@ -906,7 +911,8 @@ carries the names only. Words from a page or a task result never keep a person.
 
 **Live lines** (`brain/step_lines.py`, `live_status`). Each tool about to run has a line in his
 language («عم دوّر على أسعار آيفون…», cut at `CUT` 40, never a fill's values, an unknown tool the
-generic one; the task tools say it is a task, «بعمل المهمة «…»», since 13 Dec 2026), side-by-side tools joined, and `THINK` before the next model call; the chat stream
+generic one; the task tools say it is a task, «بعمل المهمة «…»», since 13 Dec 2026, and every table, task and page tool has its own line; the model's own words, a search or a query, only when they are in the turn's language,
+else the line without them, `_ours`, since an Arabic search made an English turn's line read Arabic), side-by-side tools joined, and `THINK` before the next model call; the chat stream
 sends `{"step": name, "line": …}` (without the switch only `step`, as before), and the call's
 `working` frame carries `line` (`session.working_frame`; the board ignores it).
 

@@ -72,6 +72,32 @@ def test_his_own_only(on):
         assert context.people_block("بدي أحكي مع أحمد") == ""
 
 
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_note_said_again_is_kept_once(on, language):
+    """A birthday told three times showed three times in his file: one note, on write and on
+    read, the same note the file, the list, the prompt and person_recall all read."""
+    for said in ("عيد ميلاده ٣ أيار", "عيد ميلاده 3 أيار", " عيد  ميلاده ٣ أيار "):
+        assert _run("person_note", language=language, name="أحمد", note=said)["ok"]
+    _run("person_note", language=language, name="أحمد", note="بيحب القهوة")
+    assert len(on.sandy_people.find_one()["notes"]) == 2
+    with active_user_profile_context(A):
+        assert P.listed()[0]["notes"] == ["عيد ميلاده ٣ أيار", "بيحب القهوة"]
+    recalled = _run("person_recall", language=language, name="أحمد")["person"]["notes"]
+    assert recalled == ["عيد ميلاده ٣ أيار", "بيحب القهوة"]
+
+
+def test_notes_kept_twice_before_read_once_and_cleaned_by_an_edit(on):
+    """A row from before the fix, with the note three times: read once, and his edit keeps it once."""
+    _run("person_note", name="أحمد")
+    on.sandy_people.update_one({}, {"$set": {"notes": [P._seal("عيد ميلاده ٣ أيار")] * 3}})
+    with active_user_profile_context(A):
+        person = P.listed()[0]
+        assert person["notes"] == ["عيد ميلاده ٣ أيار"]
+        assert P.edit(person["id"], {"notes": ["عيد ميلاده ٣ أيار"] * 2 + ["جديد"]})["notes"] == [
+            "عيد ميلاده ٣ أيار", "جديد"]
+    assert len(on.sandy_people.find_one()["notes"]) == 2
+
+
 def test_the_block_only_when_named(on):
     _run("person_note", name="أحمد", relation="أخوه", talked_about="الشغل الجديد")
     with active_user_profile_context(A):

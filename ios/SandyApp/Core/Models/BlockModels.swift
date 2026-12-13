@@ -152,6 +152,18 @@ struct ListItem: Codable, Identifiable, Hashable {
         return days.compactMap { $0.number.map(Int.init) }
     }
 
+    /// How many of it, when more than one («كمان حليب» adds to it), else nil.
+    var quantity: Double? {
+        guard let n = data?["qty"]?.number, n > 1 else { return nil }
+        return n
+    }
+
+    /// The unit the quantity is in («كيلو»), when one was said.
+    var unit: String? {
+        if case .string(let u)? = data?["unit"], !u.isEmpty { return u }
+        return nil
+    }
+
     /// Habits: "HH:MM", when the phone reminds of it.
     var habitTime: String? {
         if case .string(let t)? = data?["time"], !t.isEmpty { return t }
