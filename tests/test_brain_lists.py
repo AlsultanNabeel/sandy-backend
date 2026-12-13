@@ -146,3 +146,74 @@ def test_an_alarm_reminder_is_marked_and_can_be_unmarked(tenant):
     _run("schedule_update", id=out["id"], important=False, confirmed=True)
     assert schedules.get(out["id"])["payload"]["important"] is False
 
+
+def _bought_last_week(db, item_id):
+    items.update(item_id, done=True)
+    db["sandy_items"].update_one({"_id": item_id}, {"$set": {
+        "done_at": datetime.now(timezone.utc) - timedelta(days=7)}})
+
+
+def _turn(turn, name, language="ar", **args):
+    from app.blocks import changes
+    from app.brain import lang
+    ctx = TurnCtx(user_id="userA", turn_id=turn)
+    with changes.recording(turn), lang.using(language):
+        return tools.execute(name, args, ctx), ctx
+
+
+@pytest.mark.parametrize("named", [{}, {"match_text": "خبز"}])
+@pytest.mark.parametrize("order", ["tick_first", "expense_first"])
+def test_an_expense_taken_back_reopens_the_very_item_it_ticked(tenant, named, order):
+    """Two «خبز» on the list, the second bought: undoing that purchase, named or not, takes
+    the expense and that very tick back, and a «reopen the bread» beside it never asks which
+    nor reopens the other."""
+    first, second = items.add("shopping", "خبز"), items.add("shopping", "خبز")
+    _bought_last_week(tenant, first)
+    steps = [("list_update", {"id": second, "done": True}),
+             ("remember", {"kind": "expense", "text": "خبز", "data": {"amount": 5}})]
+    for name, args in (steps if order == "tick_first" else steps[::-1]):
+        assert _turn("buy", name, **args)[0]["ok"]
+    assert entries.list_entries("expense")[0]["data"]["item_ids"] == [second]
+    out, ctx = _turn("back", "undo", **named)
+    assert out["ok"], out
+    assert entries.list_entries("expense") == []
+    assert not items.get(second)["done"] and items.get(first)["done"]
+    again = tools.execute("list_update", {"match_text": "خبز", "done": False}, ctx)
+    assert again["ok"] and not again.get("needs_choice"), again
+    assert items.get(first)["done"]
+
+
+@pytest.mark.parametrize("language, back", [("ar", "ورجّعت «خبز» عالقائمة"),
+                                            ("en", "«خبز» is back on the list")])
+def test_deleting_the_expense_reopens_its_item_and_a_reopen_first_picks_it(tenant, language, back):
+    first, second = items.add("shopping", "خبز"), items.add("shopping", "خبز")
+    _bought_last_week(tenant, first)
+    _turn("buy", "list_update", id=second, done=True)
+    _turn("buy", "remember", kind="expense", text="خبز", data={"amount": 5})
+    # The reopen named before the delete in the same reply: the bought one, never asked.
+    out, _ = _turn("back", "list_update", match_text="خبز", done=False)
+    assert out["ok"] and not items.get(second)["done"] and items.get(first)["done"], out
+    items.update(second, done=True)
+    gone, _ = _turn("back2", "log_delete", language, kind="expense", match_text="خبز")
+    assert gone["ok"] and back in gone["reply"], gone
+    assert not items.get(second)["done"] and items.get(first)["done"]
+
+
+def test_an_expense_for_something_else_links_nothing(tenant):
+    bread = items.add("shopping", "خبز")
+    _turn("buy", "list_update", id=bread, done=True)
+    _turn("buy", "remember", kind="expense", text="فاتورة الكهربا", data={"amount": 50})
+    assert "item_ids" not in (entries.list_entries("expense")[0].get("data") or {})
+    assert _turn("x", "remember", kind="expense", text="خبز",
+                 data={"amount": 1, "item_ids": ["forged"]})[0]["ok"]
+    assert entries.list_entries("expense")[0]["data"]["item_ids"] == [bread]
+
+
+def test_a_purchase_never_links_another_accounts_item(tenant):
+    from brain_fakes import B
+    bread = items.add("shopping", "خبز")
+    _turn("buy", "list_update", id=bread, done=True)
+    with active_user_profile_context(B):
+        _turn("b", "remember", kind="expense", text="خبز", data={"amount": 5})
+        assert "item_ids" not in (entries.list_entries("expense")[0].get("data") or {})
+

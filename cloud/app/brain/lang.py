@@ -113,7 +113,18 @@ def say(key: str, **slots: object) -> str:
     named = _named.get()
     if named is not None:
         named += [v for k, v in slots.items() if isinstance(v, str) and k not in _MODEL_WORDS]
-    return PHRASES[key][_current.get()].format(**slots)
+    language = _current.get()
+    text = PHRASES[key][language].format(**slots)
+    return _joined_prefix(text) if language == AR else text
+
+
+# A one-letter prefix written with a tatweel before a slot («لـ{list}», «بـ{city}») meets the
+# word as Arabic writes it: «لـالتسوق» is «للتسوق», «بـالرياض» «بالرياض» (13 Dec 2026).
+_PREFIX_AL = re.compile(r"(?<![\w\u0600-\u06FF])([لبك])ـ(ال)")
+
+
+def _joined_prefix(text: str) -> str:
+    return _PREFIX_AL.sub(lambda m: "لل" if m.group(1) == "ل" else m.group(1) + m.group(2), text)
 
 
 _AR_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
@@ -194,6 +205,7 @@ PHRASES = {
     "edited_to": {"ar": "عدّلت {names} لـ{time} ✅", "en": "Moved {names} to {time} ✅"},
     "finished": {"ar": "خلّصت {names} ✅", "en": "Marked {names} done ✅"},
     "deleted": {"ar": "حذفت {names} ✅", "en": "Deleted {names} ✅"},
+    "bought_reopened": {"ar": "ورجّعت {names} عالقائمة.", "en": "{names} is back on the list."},
     "cancelled_rows": {"ar": "لغيت {names} ✅", "en": "Cancelled {names} ✅"},
     "missing": {"ar": " (وفي {n} ما لقيتهم)", "en": " ({n} I couldn't find)"},
     "nothing_changed": {"ar": "ما تغيّر شي: ما في حقل جديد يتغيّر، والعنصر زي ما هو.",
@@ -1296,6 +1308,7 @@ PHRASES.update({
     "person_off": {"ar": "ذاكرة الناس مش شغّالة لحسابك لسا.", "en": "Remembering people isn't on for your account yet."},
     # The chat's live lines (`brain/step_lines.py`): what she is doing now, from the tool and its words.
     "step_web_search": {"ar": "بدوّر على «{query}»", "en": "Looking up «{query}»"},
+    "step_web_search_any": {"ar": "بدوّر عالإنترنت", "en": "Searching the web"},
     "step_page_read": {"ar": "بقرا {site}", "en": "Reading {site}"},
     "step_page_fill": {"ar": "بعبّي النموذج على {site}", "en": "Filling the form on {site}"},
     "step_weather": {"ar": "بشوف الطقس بـ{city}", "en": "Checking the weather in {city}"},
@@ -1324,6 +1337,19 @@ PHRASES.update({
     "step_task_update": {"ar": "بعدّل المهمة", "en": "Changing the task"},
     "step_task_cancel": {"ar": "بشيل المهمة", "en": "Removing the task"},
     "step_think": {"ar": "بجمع اللي لقيته", "en": "Putting together what I found"},
+    "step_table_create": {"ar": "بعمل الجدول", "en": "Making the table"},
+    "step_table_list": {"ar": "بشوف جداولك", "en": "Looking at your tables"},
+    "step_table_change": {"ar": "بعدّل الجدول", "en": "Changing the table"},
+    "step_table_rows_add": {"ar": "بضيف عالجدول", "en": "Adding to the table"},
+    "step_table_rows_update": {"ar": "بعدّل بالجدول", "en": "Updating the table"},
+    "step_table_rows_delete": {"ar": "بشيل من الجدول", "en": "Removing from the table"},
+    "step_table_export": {"ar": "بطلّع الجدول بملف", "en": "Exporting the table"},
+    "step_table_restore": {"ar": "برجّع الجدول لقبل", "en": "Restoring the table"},
+    "step_board_create": {"ar": "بعمل الصفحة", "en": "Making the page"},
+    "step_board_list": {"ar": "بشوف صفحاتك", "en": "Looking at your pages"},
+    "step_board_change": {"ar": "بعدّل الصفحة", "en": "Changing the page"},
+    "step_board_delete": {"ar": "بحذف الصفحة", "en": "Deleting the page"},
+    "step_board_restore": {"ar": "برجّع الصفحة لقبل", "en": "Restoring the page"},
     "step_other": {"ar": "عم اشتغل…", "en": "Working on it…"},
     "step_and": {"ar": "{a} و{b}", "en": "{a} and {b}"},
     # The hub (`features/hub.py`, `api/hub_api.py`).

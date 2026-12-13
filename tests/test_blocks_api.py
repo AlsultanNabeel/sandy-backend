@@ -163,6 +163,20 @@ def test_encrypted_entry_is_shown_decrypted_and_resealed_on_edit(c, monkeypatch)
 
 # ── items ────────────────────────────────────────────────────────────────────
 
+def test_the_list_route_gives_the_quantity_more_of_it_made(c):
+    """«كمان حليب» in the chat bumps the item's quantity; the list screen reads it from here."""
+    from app.brain import tools
+    from app.brain.ctx import TurnCtx
+    from brain_fakes import A
+    with active_user_profile_context(A):
+        milk = items.add("shopping", "حليب")
+        out = tools.execute("list_add", {"list": "shopping", "text": "حليب", "qty": 1},
+                            TurnCtx(user_id="userA"))
+    assert out["updated"]
+    rows = c.get("/api/items?list=shopping", headers=_h()).get_json()["items"]
+    assert [(r["id"], r["data"]["qty"]) for r in rows] == [(milk, 2)]
+
+
 def test_items_crud_and_filters(c):
     milk = c.post("/api/items", json={"list": "shopping", "text": "حليب",
                                       "data": {"qty": 2}}, headers=_h()).get_json()["id"]
