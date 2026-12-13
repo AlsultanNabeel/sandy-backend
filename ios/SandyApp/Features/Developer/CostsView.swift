@@ -47,7 +47,7 @@ struct CostsView: View {
         .navigationTitle(lang.s("developer.costs"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.loadCosts(api: state.api) }
-        .refreshable { await store.loadCosts(api: state.api) }
+        .pullToRefresh { await store.loadCosts(api: state.api) }
     }
 
     private func turns(_ n: Int) -> String {

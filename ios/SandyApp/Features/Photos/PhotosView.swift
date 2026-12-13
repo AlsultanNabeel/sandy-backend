@@ -43,7 +43,7 @@ struct PhotosView: View {
         .animation(Animation.spring(response: 0.45, dampingFraction: 0.8).reduced, value: store.photos.map(\.id))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
         .task { await store.load(api: state.api) }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
         .fullScreenCover(isPresented: $showAdd) {
             PhotoAddSheet { jpeg, name, album in
                 await store.add(api: state.api, jpeg: jpeg, name: name, album: album)

@@ -35,7 +35,7 @@ struct ScheduledTasksView: View {
         .navigationTitle(lang.s("tasks.title"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load(api: state.api) }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
         .modifier(TasksFollow(store: store))
     }
 
@@ -177,7 +177,7 @@ struct ScheduledTaskView: View {
             store.results = []
             await store.open(taskId, api: state.api)
         }
-        .refreshable { await store.open(taskId, api: state.api) }
+        .pullToRefresh { await store.open(taskId, api: state.api) }
     }
 }
 

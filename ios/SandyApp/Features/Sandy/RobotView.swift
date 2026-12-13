@@ -45,7 +45,7 @@ struct RobotView: View {
         .navigationTitle(lang.s("tabs.robot"))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
         .task { await devices.load(api: state.api) }
-        .refreshable {
+        .pullToRefresh {
             await store.refreshLive(api: state.api)
             await devices.load(api: state.api)
         }

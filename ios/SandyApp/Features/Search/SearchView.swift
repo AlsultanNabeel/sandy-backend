@@ -105,7 +105,7 @@ struct SearchView: View {
             .padding(Theme.Spacing.md)
             .padding(.bottom, Theme.Spacing.xxl + Theme.Spacing.xl)
         }
-        .refreshable { await store.search(api: state.api, q: trimmed, kind: kind) }
+        .pullToRefresh { await store.search(api: state.api, q: trimmed, kind: kind) }
     }
 
     private var hintView: some View {

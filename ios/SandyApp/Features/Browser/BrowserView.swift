@@ -81,7 +81,7 @@ struct BrowserView: View {
         .overlay { if store.loading && store.sites.isEmpty { ProgressView() } }
         .navigationTitle(lang.s("browser.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
     }
 }
 

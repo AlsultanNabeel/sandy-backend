@@ -39,7 +39,7 @@ struct SkillsView: View {
         .navigationTitle(lang.s("skills.title"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load(api: state.api) }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
         .modifier(SkillsFollow(store: store))
     }
 

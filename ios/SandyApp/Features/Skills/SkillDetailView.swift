@@ -49,7 +49,7 @@ struct SkillDetailView: View {
         .navigationTitle(detail?.skill.name ?? lang.s("skills.title"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.open(skillId, api: state.api) }
-        .refreshable { await store.open(skillId, api: state.api) }
+        .pullToRefresh { await store.open(skillId, api: state.api) }
     }
 
     @ViewBuilder

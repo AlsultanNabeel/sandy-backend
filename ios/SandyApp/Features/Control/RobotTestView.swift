@@ -64,7 +64,7 @@ struct RobotTestView: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
     }
 
     // ── المايكات ─────────────────────────────────────────────────────────────

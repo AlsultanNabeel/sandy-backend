@@ -135,7 +135,7 @@ final class RobotStore: LoadableStore {
         rekeying = false
     }
 
-    /// جلب مملوك للستور وينتظره — يصلح للـ `.task` و`.refreshable` معاً.
+    /// جلب مملوك للستور وينتظره — يصلح للـ `.task` و`.pullToRefresh` معاً.
     func load(api: APIClient) async {
         loadTask?.cancel()
         let gen = beginLoad()

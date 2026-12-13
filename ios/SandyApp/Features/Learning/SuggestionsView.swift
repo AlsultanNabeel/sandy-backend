@@ -45,7 +45,7 @@ struct SuggestionsView: View {
         .navigationTitle(lang.s("learning.suggestionsTitle"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load(api: state.api) }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
     }
 
     private func card(_ s: Suggestion) -> some View {

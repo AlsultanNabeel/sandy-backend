@@ -37,7 +37,7 @@ struct RadioHealthView: View {
         .navigationTitle(lang.s("radio.health"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
     }
 
     /// The moods in the order the curated file gives them.
