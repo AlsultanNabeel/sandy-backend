@@ -205,7 +205,21 @@ _SEARCH_KEPT_S = 3600.0
 _servers: List[str] = []
 _servers_at = 0.0
 _searches: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+# Any name anyone asks for is a key: each write drops the expired ones, and past this many
+# the oldest go, so the dict never grows with the life of the worker.
+_SEARCHES_MAX = 256
 _dir_lock = threading.Lock()
+
+
+def _keep_search(key: str, found: List[Dict[str, Any]]) -> None:
+    """Caller holds `_dir_lock`."""
+    now = time.monotonic()
+    for k in [k for k, (at, _) in _searches.items() if now - at >= _SEARCH_KEPT_S]:
+        del _searches[k]
+    _searches.pop(key, None)
+    while len(_searches) >= _SEARCHES_MAX:
+        del _searches[next(iter(_searches))]   # insertion order: the oldest first
+    _searches[key] = (now, found)
 
 
 class DirectoryDown(Exception):
@@ -272,7 +286,7 @@ def search(name: str = "", country: str = "", genre: str = "") -> List[Dict[str,
     rows = directory("/json/stations/search", params)
     found = [s for s in (_station(r) for r in rows if isinstance(r, dict)) if s and s["uuid"]][:10]
     with _dir_lock:
-        _searches[key] = (time.monotonic(), found)
+        _keep_search(key, found)
     return list(found)
 
 
