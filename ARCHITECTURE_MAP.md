@@ -1905,6 +1905,9 @@ seconds or more are its clips (`sandy_voice_enroll`, deleted once the print is b
 fifteen-minute window, after which a TTL index on `until` removes them even if the robot
 never speaks again; account deletion and reset remove them too); she says so in her reply. It is stored only encrypted
 (`SANDY_BIO_KEY`). The older `/voice/enroll` socket (the laptop script) still records one.
+The model (about 30 MB a worker) is warmed at boot only when verification is on
+(`speaker_id._warm_if_on`: `SANDY_REQUIRE_SPEAKER_AUTH=1`, or any voiceprint on record);
+otherwise it loads on first use (since 13 Dec 2026, to save memory while it is paused).
 
 ---
 

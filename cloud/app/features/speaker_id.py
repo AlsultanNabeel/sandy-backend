@@ -57,9 +57,30 @@ def init_speaker_store(mongo_db) -> None:
             mongo_db[_COLLECTION].create_index([("chat_id", 1)], background=True)
         except Exception as e:  # noqa: BLE001
             logger.debug("[speaker_id] index create skipped: %s", e)
-    # تسخين النموذج بالخلفية (خيط مفرد طويل العمر، C3b).
+    # The model is warmed in the background (one long-lived thread, C3b), and only when
+    # verification is on: it is about 30 MB a worker, kept for nothing while it is paused.
     if is_available():
-        threading.Thread(target=_get_extractor, daemon=True).start()
+        threading.Thread(target=_warm_if_on, args=(mongo_db,), daemon=True).start()
+
+
+def _verification_on(mongo_db) -> bool:
+    """Whether any call can need the model: forced by SANDY_REQUIRE_SPEAKER_AUTH, or a
+    voiceprint is on record (the gate's own rule, `voice_ws.speaker.speaker_gate`)."""
+    if os.getenv("SANDY_REQUIRE_SPEAKER_AUTH", "0").strip().lower() in {"1", "true", "on", "yes"}:
+        return True
+    if mongo_db is None:
+        return False
+    try:
+        return mongo_db[_COLLECTION].find_one({"profile": {"$exists": True}}, {"_id": 1}) is not None
+    except PyMongoError as e:
+        logger.debug("[speaker_id] voiceprint check skipped: %s", e)
+        return True   # not knowing is not «off»: warm as before
+
+
+def _warm_if_on(mongo_db) -> None:
+    """Boot warm-up. Off, the model still loads on first use (`can_verify`, enrolment)."""
+    if _verification_on(mongo_db):
+        _get_extractor()
 
 
 def is_available() -> bool:
