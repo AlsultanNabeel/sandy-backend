@@ -63,6 +63,17 @@ def test_a_prefix_meets_a_word_with_al_as_arabic_writes_it():
         assert lang.say("step_weather", city="الرياض") == "Checking the weather in الرياض"
 
 
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_tables_tasks_and_pages_each_have_their_own_line(language):
+    """«عم اشتغل…» for every table, task and page tool: each has its own short line."""
+    from app.brain import tools_boards, tools_tables, tools_tasks
+    names = [*tools_tables.HANDLERS, *(s["name"] for s in tools_tasks.TASK_SCHEMAS), *tools_boards.HANDLERS]
+    with lang.using(language):
+        said = {n: step_lines.line(n, {}) for n in names}
+        assert all(v != lang.say("step_other") and lang.of(v) == language for v in said.values()), said
+        assert all(len(v) <= 30 for v in said.values()), said
+
+
 def test_values_are_cut_to_forty():
     with lang.using("en"):
         out = step_lines.line("web_search", {"query": "x" * 100})

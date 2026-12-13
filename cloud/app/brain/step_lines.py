@@ -100,7 +100,25 @@ _PLAIN = {"list_update": "step_list_update", "list_delete": "step_list_delete",
           "summarize": "step_summarize", "remember": "step_remember", "schedule": "step_schedule",
           "device_control": "step_device_control", "device_state": "step_device_state",
           "image": "step_image", "work_later": "step_work_later", "day_brief": "step_day_brief",
-          "radio_play": "step_radio_play", THINK: "step_think"}
+          "radio_play": "step_radio_play", THINK: "step_think",
+          # His tables, tasks and pages: each its own short line, never «عم اشتغل…».
+          "table_create": "step_table_create",
+          "table_list": "step_table_list",
+          "table_change": "step_table_change",
+          "table_rows_add": "step_table_rows_add",
+          "table_rows_update": "step_table_rows_update",
+          "table_rows_delete": "step_table_rows_delete",
+          "table_export": "step_table_export",
+          "table_restore": "step_table_restore",
+          "task_create": "step_task_create",
+          "task_list": "step_task_list",
+          "task_update": "step_task_update",
+          "task_cancel": "step_task_cancel",
+          "board_create": "step_board_create",
+          "board_list": "step_board_list",
+          "board_change": "step_board_change",
+          "board_delete": "step_board_delete",
+          "board_restore": "step_board_restore"}
 
 
 def line(name: str, args: Mapping[str, Any] = None) -> str:
