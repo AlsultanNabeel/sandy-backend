@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// إصلاحات الأخطاء (طلب المالك):
 ///  1) لوحة المفاتيح ما كانت تنزل — صار فيها: سحب لإخفائها، نقر بأي مكان يخفيها،
-///     وزر "تم" بشريط فوق الكيبورد.
+///     وزر بشريط الإدخال نفسه يخفيها أثناء الكتابة.
 ///  2) زر Return كان يضيف سطر فاضي ويرسل — صار نطمّن (trim) قبل أي إرسال،
 ///     وما نضيف سطر فاضي ولا نرسل لو النص فاضي.
 ///  3) رسائل فاضية كانت توصل الباك-إند — صار الإرسال مستحيل لو النص فاضي:
@@ -28,6 +28,19 @@ struct ChatView: View {
 
     /// التحكم بتركيز حقل الإدخال — لإخفاء/إظهار الكيبورد برمجيًا.
     @FocusState private var inputFocused: Bool
+    /// The line just sent: the field putting it back (dictation committing late) is taken out.
+    @State private var sentEcho: SentEcho?
+    /// Bumped to put a fresh, empty field in place: a send while dictating ends the dictation
+    /// with the old field, so nothing it still holds lands in the new one.
+    @State private var fieldID = 0
+    /// While he types, the screen around the chat steps aside (the title bar here, the mode
+    /// picker above), so the last reply and the line before it stay in view (11 Dec).
+    var typing: Binding<Bool> = .constant(false)
+    @State private var chromeHidden = false
+    /// The list shows its end (or near it).
+    @State private var atBottom = true
+    /// It did as the keyboard began to move: it is put at the end again once it has.
+    @State private var keepBottom = false
 
     /// محرّك الصوت — مكالمة حيّة + قراءة ردود الكتابة بصوت ساندي.
     @StateObject private var speech = SpeechManager()
@@ -61,14 +74,9 @@ struct ChatView: View {
         // الخلفية موحّدة على مستوى MainTabView — لا نكرّرها هون (طبقة مهدورة).
         .navigationTitle(lang.s("chat.title"))
         .navigationBarTitleDisplayMode(.inline)
-        // إصلاح (1): شريط فوق الكيبورد فيه زر "تم" لإخفائها يدويًا.
+        // No bar over the keyboard: its «تم» sometimes sat on top of the send button (11 Dec).
+        // The input row has its own button to put the keyboard away while typing.
         .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(lang.s("common.done")) { dismissKeyboard() }
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.accent)
-            }
             // سجل المحادثات — يفتح قائمة السيشنات السابقة + بحث.
             ToolbarItem(placement: .navigationBarLeading) {
                 Button { showHistory = true } label: {
@@ -93,6 +101,13 @@ struct ChatView: View {
                         .foregroundColor(Theme.Colors.accent)
                 }
                 .accessibilityLabel(lang.s(voiceReplies ? "chat.speakerOn" : "chat.speakerOff"))
+            }
+        }
+        .toolbar(chromeHidden ? .hidden : .automatic, for: .navigationBar)
+        .onChange(of: inputFocused) { _, focused in
+            withAnimation(Animation.easeInOut(duration: 0.25).reduced) {
+                chromeHidden = focused
+                typing.wrappedValue = focused
             }
         }
         .task { await store.bootstrap(api: state.api) }
@@ -120,7 +135,10 @@ struct ChatView: View {
         // An edit ended by opening another conversation takes its line out of the field too.
         .onChange(of: store.editingLast) { _, editing in if !editing { input = "" } }
         // نوقف صوت ساندي عند مغادرة الشاشة.
-        .onDisappear { speech.stopSpeaking() }
+        .onDisappear {
+            speech.stopSpeaking()
+            typing.wrappedValue = false
+        }
         .sheet(item: $selecting) { m in
             SelectTextSheet(text: m.text).environmentObject(lang)
         }
@@ -161,7 +179,6 @@ struct ChatView: View {
                     // حيوية: مؤشّر "ساندي تكتب…" بنقاط متحرّكة أثناء الانتظار.
                     if store.sending {
                         TypingIndicator(activity: store.activity)
-                            .id(Self.typingAnchorID)
                             .transition(.scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity))
                     }
 
@@ -170,12 +187,39 @@ struct ChatView: View {
                         SandyNotice(store.errorMessage, kind: .gentleWarning)
                             .transition(.opacity)
                     }
+
+                    // The very end of the chat, whatever is last: where «to the bottom» goes.
+                    Color.clear.frame(height: 1).id(Self.bottomID)
                 }
                 .padding(Theme.Spacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // Pulling down fetches what was written here meanwhile (her lines from a job, a fill).
+            .refreshable { await store.refresh(api: state.api) }
             // إصلاح (1): سحب القائمة يخفي الكيبورد بسلاسة.
             .scrollDismissesKeyboard(.interactively)
+            // The keyboard coming and going resizes the list: what was at its bottom stays there.
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.visibleRect.maxY >= g.contentSize.height - Self.bottomSlack
+            } action: { _, bottom in
+                atBottom = bottom
+            }
+            // 11 Dec: the last message stayed under the keyboard, and once it closed half the
+            // screen was empty. At the bottom when it moves, the chat is put at the bottom again
+            // once it has (and after it closes also when the list was left past its end).
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keepBottom = atBottom
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keepBottom = atBottom
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                if keepBottom { scrollToBottom(proxy) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                if keepBottom || atBottom { scrollToBottom(proxy) }
+            }
             // حيوية: حركة نابضة عند تغيّر عدد الرسائل أو ظهور مؤشّر الكتابة.
             .animation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced, value: store.messages.count)
             .animation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced, value: store.sending)
@@ -183,14 +227,18 @@ struct ChatView: View {
             // إصلاح (1): نقر بأي مكان بالخلفية/القائمة يخفي الكيبورد.
             .contentShape(Rectangle())
             .onTapGesture { dismissKeyboard() }
+            // A line of his goes to the end; what else arrives only while he is there, so a
+            // refresh while he reads further up never yanks the list down under his finger.
             .onChange(of: store.messages.count) {
-                scrollToBottom(proxy)
+                if atBottom || store.messages.last?.role == "user" { scrollToBottom(proxy) }
             }
+            // Another conversation opened: it shows from its end.
+            .onChange(of: store.currentID) { scrollToBottom(proxy) }
             // Keep the streaming bubble in view as it grows. No animation: this
             // fires per chunk, and stacked springs would lag behind the text.
             .onChange(of: store.messages.last?.text) {
-                if !store.sending, let last = store.messages.last {
-                    proxy.scrollTo(last.id, anchor: .bottom)
+                if !store.sending, atBottom {
+                    proxy.scrollTo(Self.bottomID, anchor: .bottom)
                 }
             }
             .onChange(of: store.sending) { _, isSending in
@@ -203,11 +251,7 @@ struct ChatView: View {
     /// ينزّل العرض لآخر عنصر (مؤشّر الكتابة لو شغّال، وإلا آخر رسالة).
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced) {
-            if store.sending {
-                proxy.scrollTo(Self.typingAnchorID, anchor: .bottom)
-            } else if let last = store.messages.last {
-                proxy.scrollTo(last.id, anchor: .bottom)
-            }
+            proxy.scrollTo(Self.bottomID, anchor: .bottom)
         }
     }
 
@@ -249,7 +293,7 @@ struct ChatView: View {
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
             AttachButton(composer: composer)
-            liveCallButton
+            if inputFocused { hideKeyboardButton } else { liveCallButton }
 
             TextField(lang.s("chat.placeholder"), text: $input, axis: .vertical)
                 .focused($inputFocused)
@@ -266,6 +310,10 @@ struct ChatView: View {
                 // إصلاح (2): Return (submit) ما يضيف سطر فاضي ولا يرسل لو النص فاضي —
                 // نطمّن أولًا ثم نرسل فقط لو في نص فعلي.
                 .onSubmit { handleReturn() }
+                .id(fieldID)
+                .onChange(of: input) { _, value in
+                    if sentEcho?.isEcho(value) == true { input = "" }
+                }
 
             if store.replying {
                 stopButton
@@ -310,6 +358,7 @@ struct ChatView: View {
         if !store.replying, !store.stopping, m.role == "user",
            m.id == store.messages.last(where: { $0.role == "user" })?.id {
             Button {
+                sentEcho = nil              // the line he edits is no echo
                 input = m.text
                 store.editingLast = true
                 inputFocused = true
@@ -384,6 +433,24 @@ struct ChatView: View {
         .accessibilityLabel(lang.s("chat.liveCall"))
     }
 
+    /// While typing, in the live call's place: puts the keyboard away.
+    private var hideKeyboardButton: some View {
+        Button(action: dismissKeyboard) {
+            ZStack {
+                Circle()
+                    .fill(Theme.Colors.surface)
+                    .frame(width: ChatMetrics.control, height: ChatMetrics.control)
+                    .overlay(Circle().stroke(Theme.Colors.border, lineWidth: 1))
+
+                Image(systemName: "keyboard.chevron.compact.down")
+                    .scaledFont(Theme.Icon.sm, weight: .semibold)
+                    .foregroundColor(Theme.Colors.accent)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(lang.s("common.done"))
+    }
+
     private var sendButton: some View {
         Button(action: send) {
             ZStack {
@@ -411,7 +478,7 @@ struct ChatView: View {
 
     // MARK: - الأفعال
 
-    /// يخفي لوحة المفاتيح (نقر بالخلفية / زر "تم").
+    /// يخفي لوحة المفاتيح (نقر بالخلفية / زر إخفاء الكيبورد).
     private func dismissKeyboard() {
         inputFocused = false
         UIApplication.shared.sendAction(
@@ -433,6 +500,7 @@ struct ChatView: View {
     /// فمستحيل توصل رسالة فاضية للباك-إند. الستور يملك الإرسال + الحفظ التلقائي،
     /// والـView يتكفّل بصوت ساندي (لأنه يملك محرّك الصوت).
     private func send() {
+        let dictating = finishComposing()
         let text = trimmedInput
         let attachments = composer.ready
         guard !text.isEmpty || !attachments.isEmpty, !store.sending, !composer.busy else {
@@ -440,7 +508,7 @@ struct ChatView: View {
             return
         }
 
-        input = ""
+        clearField(sent: text, dictating: dictating)
         composer.clear()
         speech.stopSpeaking()               // لو عم تقرأ رد قديم، تسكت
 
@@ -453,8 +521,35 @@ struct ChatView: View {
         }
     }
 
-    // ثابت مرساة لمؤشّر الكتابة (للتمرير إليه).
-    private static let typingAnchorID = "sandy-typing-indicator"
+    /// What the keyboard still holds as marked text is committed, so the line sent is all of it.
+    /// Says whether dictation is running in the field.
+    private func finishComposing() -> Bool {
+        guard let field = UIResponder.current as? (UIResponder & UITextInput) else { return false }
+        if field.textInputMode?.primaryLanguage == "dictation" { return true }
+        if field.markedTextRange != nil { field.unmarkText() }
+        return false
+    }
+
+    /// Empties the field after a send. 11 Dec: the line sent sometimes stayed in it, mostly
+    /// after dictation, whose text committed after the field was cleared. While dictating the
+    /// field is replaced by a fresh one (dictation ends with the old one); and for a short while
+    /// the line coming back is taken out, now and once more on the next pass.
+    private func clearField(sent: String, dictating: Bool) {
+        sentEcho = SentEcho(text: sent)
+        if dictating {
+            inputFocused = false
+            fieldID += 1
+        }
+        input = ""
+        DispatchQueue.main.async {
+            if sentEcho?.isEcho(input) == true { input = "" }
+        }
+    }
+
+    /// The chat's end, for scrolling to it.
+    private static let bottomID = "sandy-chat-bottom"
+    /// How near the end still counts as at the bottom.
+    private static let bottomSlack: CGFloat = 80
 }
 
 // MARK: - صف الرسالة (فقاعة)
@@ -466,6 +561,35 @@ private enum ChatMetrics {
     static let avatar: CGFloat = 28
     /// Minimum empty space beside a bubble, so it never spans the full width.
     static let bubbleGutter: CGFloat = 40
+}
+
+/// The line just sent, for a short while after the send: the text field can put it back after
+/// it was cleared (dictation's text committing late, a correction landing on its last word).
+struct SentEcho {
+    let text: String
+    var at = Date()
+    static let window: TimeInterval = 2
+
+    /// The field's new value is the line sent, or a piece of it, coming back. One letter is
+    /// never an echo: it is his next line starting.
+    func isEcho(_ value: String, now: Date = Date()) -> Bool {
+        let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !v.isEmpty, now.timeIntervalSince(at) < Self.window else { return false }
+        return v == text || (v.count > 1 && text.contains(v))
+    }
+}
+
+extension UIResponder {
+    private static weak var found: UIResponder?
+
+    /// The first responder now (the field being typed in), found by sending it an action.
+    @MainActor static var current: UIResponder? {
+        found = nil
+        UIApplication.shared.sendAction(#selector(foundFirstResponder), to: nil, from: nil, for: nil)
+        return found
+    }
+
+    @objc private func foundFirstResponder() { UIResponder.found = self }
 }
 
 /// One bubble. Equatable on its inputs so SwiftUI skips unchanged rows while a
