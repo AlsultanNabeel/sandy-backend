@@ -43,6 +43,8 @@ ROBOT_LED = [
 # output id -> how to present it. `name` is the device slug, unique per tenant.
 # `levels_only`: a dimmer the board takes only a number for (an angle, a gain, a volume);
 # «on»/«off» there is refused rather than sent, and the app draws no switch.
+# `unit`: what a level counts, for the app to write beside it in his language (`deg` an
+# angle, `percent` a share of the most); a code, never words.
 PART_CATALOGUE: Dict[str, Dict[str, Any]] = {
     "mood": {
         "name": "sandy_face", "label": "وش ساندي", "label_en": "Sandy's face", "control_type": "enum",
@@ -57,7 +59,7 @@ PART_CATALOGUE: Dict[str, Dict[str, Any]] = {
     "servo": {
         "name": "sandy_head", "label": "رقبة ساندي", "label_en": "Sandy's neck", "control_type": "dimmer",
         # Degrees: 90 is centre.
-        "meta": {"min": 0, "max": 180, "levels_only": True},
+        "meta": {"min": 0, "max": 180, "levels_only": True, "unit": "deg"},
     },
     "led": {
         "name": "sandy_led", "label": "إضاءة ساندي", "label_en": "Sandy's light", "control_type": "enum",
@@ -87,15 +89,15 @@ PART_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "name": "sandy_mic_left_gain", "label": "مكسب المايك الشمال", "label_en": "Left mic gain",
         "control_type": "dimmer",
         # 100 is unity; the firmware also clamps at 300.
-        "meta": {"min": 0, "max": 300, "levels_only": True},
+        "meta": {"min": 0, "max": 300, "levels_only": True, "unit": "percent"},
     },
     "mic_r_gain": {
         "name": "sandy_mic_right_gain", "label": "مكسب المايك اليمين", "label_en": "Right mic gain",
-        "control_type": "dimmer", "meta": {"min": 0, "max": 300, "levels_only": True},
+        "control_type": "dimmer", "meta": {"min": 0, "max": 300, "levels_only": True, "unit": "percent"},
     },
     "volume": {
         "name": "sandy_volume", "label": "صوت ساندي", "label_en": "Sandy's volume", "control_type": "dimmer",
-        "meta": {"min": 0, "max": 100, "levels_only": True},
+        "meta": {"min": 0, "max": 100, "levels_only": True, "unit": "percent"},
     },
     "speaker_test": {
         "name": "sandy_speaker_test", "label": "أصوات السماعة", "label_en": "Speaker sounds", "control_type": "enum",

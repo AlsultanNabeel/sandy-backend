@@ -349,6 +349,8 @@ back after a time. «رجّعي الغرفة» puts the room back to how it was 
 (switch `scenes`, off by default, 14 Dec 2026): the old scenes were for boards that are gone, so
 she isn't offered them, and the app hides them. The code and your saved scenes stay for when
 there are real devices again.
+- The neck and the volume say what their number means: the neck in degrees, the volume and the
+  mic gains in percent (`meta.unit`).
 
 **Focus.** Pomodoro sessions from the app, which can start and end a scene (only with scenes on).
 

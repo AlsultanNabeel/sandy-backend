@@ -728,3 +728,28 @@ def test_correcting_the_widget_leaves_the_owners_own_words_alone(db):
         assert after["room"] == "غرفتي"
 
 
+
+
+def test_the_neck_and_the_volume_say_what_their_number_counts(db):
+    """Design review (13 Dec 2026): the neck showed a bare 167 and a bulb. Each level part
+    carries its unit as a code (`deg`, `percent`) for the app to write in his language, and a
+    row made before it gets it at the next heartbeat; the owner's label stays his."""
+    from app.features.node_provision import provision_from_outputs
+
+    with as_tenant("owner"):
+        node_store.pair_node("sandybrain01", "ساندي")
+        device_store.add_device(
+            name="sandy_head", label="راسها", control_type="dimmer",
+            transport={"kind": "node", "node_id": "sandybrain01", "output": "servo"},
+            room="ساندي", meta={"min": 0, "max": 180, "levels_only": True})
+        provision_from_outputs("sandybrain01", [{"id": "servo", "kind": "pwm"},
+                                                {"id": "volume", "kind": "audio"},
+                                                {"id": "mic_l_gain", "kind": "audio"}])
+        shown = {d["name"]: d for d in device_store.list_devices()}
+        assert shown["sandy_head"]["meta"]["unit"] == "deg"
+        assert shown["sandy_head"]["label"] == "راسها"
+        assert shown["sandy_volume"]["meta"]["unit"] == "percent"
+        assert shown["sandy_mic_left_gain"]["meta"]["unit"] == "percent"
+    # Another account sees none of it.
+    with as_tenant("someone_else"):
+        assert device_store.list_devices() == []
