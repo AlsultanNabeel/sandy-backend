@@ -16,9 +16,9 @@ struct HubView: View {
                 SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
             }
             if store.isEmpty && !store.loading {
-                Text(lang.s("hub.empty"))
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                HubEmpty()
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             section("hub.waiting", store.page.waiting)
             section("hub.results", store.page.results)
@@ -179,5 +179,32 @@ struct HubFollow: ViewModifier {
                     if phase == .active { await store.refresh(api: state.api) }
                 }
             }
+    }
+}
+
+/// Nothing in the hub: a calm word that all is answered, and what will show here when it is not.
+private struct HubEmpty: View {
+    @EnvironmentObject var lang: LanguageManager
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            Image(systemName: "tray")
+                .font(.system(size: Theme.Icon.lg, weight: .medium))
+                .foregroundColor(Theme.Colors.accent)
+                .frame(width: Theme.Icon.xl * 1.6, height: Theme.Icon.xl * 1.6)
+                .background(Theme.Colors.accent.opacity(0.12), in: Circle())
+                .accessibilityHidden(true)
+            Text(lang.s("hub.empty"))
+                .font(Theme.Typography.headline)
+                .foregroundColor(Theme.Colors.primaryText)
+            Text(lang.s("hub.emptyHint"))
+                .font(Theme.Typography.subheadline)
+                .foregroundColor(Theme.Colors.secondaryText)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Spacing.xl)
+        .accessibilityElement(children: .combine)
     }
 }
