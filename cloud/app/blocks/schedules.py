@@ -13,7 +13,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
-from app.blocks import _base
+from app.blocks import _base, events
 from app.blocks.kinds import SCHEDULE, validate
 from app.utils.time import USER_TZ
 
@@ -79,6 +79,8 @@ def add(kind: str, text: str, fire_at: datetime, payload: Optional[Mapping[str, 
         "payload": clean,
         "status": status,
         "created_at": created_at or _base.now(),
+        # Where it came in (chat, voice, robot, app, system): the app's «where it came from».
+        "source": events.current_source(),
     }
     if doc["recurrence"]:
         doc["series_start"] = series_start(fire_at)

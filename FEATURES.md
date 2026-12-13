@@ -78,6 +78,9 @@ row comes back exactly as it was, an edit gets its old values, an add goes. «ر
 back one row by name. Undo reaches back seven days. Device switches can't be undone. The app's
 «تراجع» button gets a short line back for under the message («رجّعته» / "Brought it back").
 
+A new list item or reminder remembers where it came in (the chat, a call, the robot, the app), so
+its detail can say where it came from. A log entry always did.
+
 **Short-term memory** is the last 24 messages of each conversation, and every channel sees the
 others' last turns. Older conversations are summarised so she can still find them.
 

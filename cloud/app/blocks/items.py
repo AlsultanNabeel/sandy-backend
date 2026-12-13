@@ -9,7 +9,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from app.blocks import _base
+from app.blocks import _base, events
 from app.blocks.kinds import LIST, validate
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,8 @@ def add(list_name: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         "data": clean,
         "created_at": created_at or _base.now(),
         "done_at": (done_at or _base.now()) if done else None,
+        # Where it came in (chat, voice, robot, app, system): the app's «where it came from».
+        "source": events.current_source(),
     }
     _base.write("created", _base.ITEMS, doc["_id"], coll,
                 lambda s: coll.insert_one(doc, session=s), created=doc, text=doc["text"])

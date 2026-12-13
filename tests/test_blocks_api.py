@@ -577,6 +577,27 @@ def test_a_reply_that_deleted_offers_its_undo_and_the_button_puts_it_back(c, mon
                   headers=_h("userB")).status_code == 404
 
 
+def test_a_new_row_says_where_it_came_in(c, monkeypatch):
+    # The detail sheet's «where it came from» (design review, 13 Dec 2026): what the app adds is
+    # «app», what she adds in the chat «chat»; a row from before has no `source` at all.
+    from brain_fakes import ScriptedModel, call, tools_reply
+
+    from app.brain import model
+
+    r = c.post("/api/items", json={"list": "shopping", "text": "حليب"}, headers=_h())
+    assert r.get_json()["item"]["source"] == "app"
+    r = c.post("/api/schedules", json={"kind": "reminder", "text": "دوا", "fire_at": _iso(1)},
+               headers=_h())
+    assert r.get_json()["item"]["source"] == "app"
+    monkeypatch.setattr(model, "complete", ScriptedModel(
+        tools_reply(call("list_add", list="shopping", text="خبز")), text_reply("ضفت الخبز")))
+    c.post("/api/agent", json={"message": "ضيفي خبز"}, headers=_h())
+    rows = c.get("/api/items?list=shopping", headers=_h()).get_json()["items"]
+    assert {r["text"]: r["source"] for r in rows} == {"حليب": "app", "خبز": "chat"}
+    # Another account sees none of them.
+    assert c.get("/api/items?list=shopping", headers=_h("userB")).get_json()["items"] == []
+
+
 def test_the_undo_answer_carries_its_line_in_his_language(c):
     # The app shows `said` under the message the button put right (design review, 13 Dec 2026).
     from app.blocks import changes
