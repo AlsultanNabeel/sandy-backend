@@ -306,6 +306,9 @@ static _Atomic int64_t s_radio_since_ms;      // asked for, or last talked to (R
 static int64_t s_radio_retry_at;              // a dropped socket opens again at this time
 static int     s_radio_tries;                 // drops in a row: 3, 10, 30 s, then it stops
 static bool s_call_over_radio;               // this call opened while the radio was wanted
+// The wake word counts over the radio from this moment (RADIO_WAKE_AFTER_MS): INT64_MAX while
+// its socket connects, auth_ok + the hold once it is up, 0 with no radio socket.
+static _Atomic int64_t s_radio_wake_from_ms;
 #define RADIO_SOCKET() (s_radio_active)
 // How long a quiet call stays open: shorter or longer over the radio (RADIO_CALL_IDLE_MS).
 #define CALL_IDLE_MS() (s_call_over_radio ? RADIO_CALL_IDLE_MS : VOICE_SESSION_IDLE_MS)
@@ -799,6 +802,9 @@ static void on_ws_text(const char *msg, int len) {
         status_set(SANDY_PART_IDENTITY, SANDY_ST_OK);   // paired since the last "not_paired"
         if (RADIO_SOCKET()) {
             ESP_LOGI(TAG, "auth ok, the radio plays");   // nobody is listened to: no face, no mic
+#if SANDY_RADIO
+            s_radio_wake_from_ms = now_ms() + RADIO_WAKE_AFTER_MS;
+#endif
         } else {
             s_call_authed = true;
             s_preroll_due = true;       // the words said while we were connecting
@@ -1893,7 +1899,15 @@ static void proc_task(void *arg) {
         }
         int frames = res->data_size / (int)sizeof(int16_t);
         if (frames > chunk) frames = chunk;
-        const bool wake = res->wakeup_state == WAKENET_DETECTED;
+        bool wake = res->wakeup_state == WAKENET_DETECTED;
+#if SANDY_RADIO
+        if (wake && !s_session_active && now_ms() < s_radio_wake_from_ms) {
+            // The radio's socket is connecting or just up: what woke her is the handshake, not
+            // him (RADIO_WAKE_AFTER_MS). It does not set his loudness either.
+            ESP_LOGI(TAG, "wake word ignored: the radio is still connecting");
+            wake = false;
+        }
+#endif
         int avg = apply_gain(res->data, out, frames);
         levels[level_at] = avg;
         level_at = (level_at + 1) % LEVEL_SLOTS;
@@ -2159,6 +2173,7 @@ static void radio_close(void) {
     ws_close();
     health_watch();
     s_radio_active = false;   // after the close: a late frame still goes to its own buffer
+    s_radio_wake_from_ms = 0;   // no radio socket: the wake word opens a call as always
     net_release(NET_OWNER_RADIO);
     if (s_radio_drop_bytes) {
         ESP_LOGW(TAG, "radio dropped %u bytes (its buffer was full)", (unsigned)s_radio_drop_bytes);
@@ -2191,11 +2206,13 @@ static void radio_open(void) {
     s_radio_end = RADIO_END_NONE;
     s_radio_has_carry = false;
     s_radio_active = true;   // before the socket: its hello says "mode":"radio"
+    s_radio_wake_from_ms = INT64_MAX;   // held until auth_ok + RADIO_WAKE_AFTER_MS
     health_unwatch();
     const bool opened = ws_open();
     health_watch();
     if (!opened) {
         s_radio_active = false;
+        s_radio_wake_from_ms = 0;
         net_release(NET_OWNER_RADIO);
         radio_retry("did not open");
         return;
