@@ -1081,6 +1081,11 @@ PHRASES.update({
     "voice_listen_stopped": {"ar": "خلص الاستماع. اسأليه بجملة وحدة: بدك ملخص؟ أحفظها؟ في مهام منها؟",
                              "en": "Listening is over. Ask him in one sentence: want a summary? Save it? Any tasks from it?"},
     "voice_listen_not_now": {"ar": "[ما في وضع استماع شغّال هلّق.]", "en": "[No listening session is running now.]"},
+    "voice_listen_not_asked": {"ar": "[ما بلّش الاستماع: كلامه ما طلب تسمعي وانتي ساكتة. ما تقولي إنك عم تسمعي. "
+                                     "اعملي اللي طلبه هو بأداته، ولو مش واضح اسأليه بجملة.]",
+                               "en": "[Listening did not start: his words did not ask you to listen in silence. "
+                                     "Do not say you are listening. Do what he asked with its own tool, or ask "
+                                     "him in one sentence if it is unclear.]"},
     "listen_daily_cap": {"ar": "خلص وقت الاستماع لليوم. بكرا برجع بسمع، أو احكيلي هلّق وبكتب.",
                          "en": "Today's listening time is used up. I can listen again tomorrow; or tell me now and I'll write it."},
     "listen_segment_lost": {"ar": "[مقطع ما انكتب]", "en": "[a part that could not be written down]"},

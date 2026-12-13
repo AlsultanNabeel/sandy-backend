@@ -84,10 +84,13 @@ def _speech(text):
 
 
 class _Gemini:
-    """Calls `listen_start` (with `args`), says her word, and answers each text it is sent."""
+    """Hears him ask (`words`), calls `listen_start` (with `args`), says her word, and answers
+    each text it is sent (`again`: by calling `listen_start` once more on its own)."""
 
-    def __init__(self, args=None):
+    def __init__(self, args=None, words="اسمعي وانتي ساكتة", again=False):
         self.args = args or {}
+        self.words = words
+        self.again = again
         self.sends = []          # (time, kind)
         self.texts = []          # (time, text)
         self.tool_answers = []
@@ -111,6 +114,8 @@ class _Gemini:
             self._told = asyncio.Event()
         if self._first:
             self._first = False
+            if self.words:
+                yield _content(input_transcription=NS(text=self.words))
             yield NS(server_content=None, go_away=None, session_resumption_update=None,
                      tool_call=NS(function_calls=[NS(id="1", name="listen_start", args=self.args)]))
             await self._answered.wait()
@@ -119,6 +124,16 @@ class _Gemini:
             return
         await self._told.wait()
         self._told.clear()
+        if self.again:
+            # The live model's own call after «done», with no word of his: the loop of 10 Dec.
+            self._answered.clear()
+            yield NS(server_content=None, go_away=None, session_resumption_update=None,
+                     tool_call=NS(function_calls=[NS(id=f"again{len(self.texts)}",
+                                                     name="listen_start", args={})]))
+            await self._answered.wait()
+            for r in _speech("ماشي، بسمعك"):
+                yield r
+            return
         for r in _speech("بدك ملخص؟"):
             yield r
 
@@ -223,6 +238,43 @@ def test_nothing_reaches_live_while_listening_and_khalast_ends_it(call):
     from app.features import listen_store
     assert listen_store.lines(rows[0]) == ["ساندي شو رأيك بهالشي؟", "خلصت"]
     assert state["listened_s"] > 2
+
+
+def test_after_the_button_her_own_listen_start_opens_no_new_session(call):
+    """10 Dec 2026: he tapped «done», she was told to ask what to keep, called `listen_start`
+    herself and went silent again; every tap said nothing was heard and started over."""
+    call.heard[:] = ["حكي"]
+    room = _Room([(1.0, 1.5, "voice"), (3.0, 3.2, '{"type":"listen_end","by":"button"}')],
+                 hangup=7.0)
+    gemini = _Gemini(again=True)
+    call.run(room, gemini)
+    assert len(room.at(type="mode", mode="listen")) == 1, room.frames()
+    assert len(room.at(type="mode", mode="talk")) == 1
+    refused = gemini.tool_answers[-1].response["output"]
+    assert refused.startswith("[ما بلّش الاستماع")
+    assert len(_rows(call.db)) == 1
+
+
+@pytest.mark.parametrize("words", [
+    "تابعيلي أسعار الذهب كل ساعة وخبريني إذا نزل", "keep an eye on gold prices every hour", ""])
+def test_a_request_that_is_not_to_listen_never_opens_it(call, words):
+    room = _Room([], hangup=3.0)
+    gemini = _Gemini(words=words)
+    call.run(room, gemini)
+    assert not room.at(type="mode", mode="listen")
+    assert not _rows(call.db)
+    out = gemini.tool_answers[0].response["output"]
+    assert "Listening did not start" in out or "ما بلّش الاستماع" in out
+
+
+@pytest.mark.parametrize("words", ["اسمعي وانتي ساكتة", "بدي أحكي مع صاحبي، اسمعي بلا ما تردي",
+                                   "just listen", "Sandy, listen without replying",
+                                   "take notes of this meeting"])
+def test_his_words_asking_for_it_open_it(words):
+    from app.api.voice_ws.listen import asks_to_listen
+    assert asks_to_listen(words)
+    assert not asks_to_listen("ذكريني بكرا الساعة ٥")
+    assert asks_to_listen("اه كمّلي", go_on=True) and not asks_to_listen("اه كمّلي")
 
 
 def test_the_calls_own_limits_wait_while_listening_and_move_on_after(call, monkeypatch):
@@ -377,3 +429,31 @@ def test_outside_listening_the_same_room_opens_turns_as_before():
     asyncio.run(_device_to_live(_Reader(talk), session, _RecentAudio(), verify=False,
                                 live_state={}))
     assert session.sent.count("activity_start") == 1 and session.sent.count("activity_end") == 1
+
+
+def test_khalast_said_over_her_one_word_reaches_the_transcriber(monkeypatch):
+    """He spoke over «ماشي، بسمعك»: his turn opened for Live, listening began under it, and
+    her answer to it was never played. Its words go to the transcriber, so «خلصت» said then
+    still ends listening."""
+    from app.api.voice_ws import listen
+    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.speaker import _RecentAudio
+
+    got = []
+    lis = listen.Listening("u1", "s1", "ar", now=time.monotonic())
+    monkeypatch.setattr(lis, "utterance", lambda pcm, ms, now: got.append(len(pcm)))
+    state = {"listen": lis}
+
+    class _Begins(_Reader):
+        async def frames(self):
+            for i, c in enumerate(self._chunks):
+                if i == 12:
+                    lis.begin(time.monotonic())   # her word ended mid-turn
+                yield c
+
+    session = _Session()
+    talk = [QUIET] * 6 + [VOICE] * 20 + [QUIET] * 30
+    asyncio.run(_device_to_live(_Begins(talk), session, _RecentAudio(), verify=False,
+                                live_state=state))
+    assert session.sent.count("activity_start") == 1
+    assert got and got[0] > 0, "the words said over her word reached no one"
