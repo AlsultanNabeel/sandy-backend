@@ -18,6 +18,8 @@ from app.utils.user_profiles import active_user_profile_context
 @pytest.fixture
 def scenes(brain_db, monkeypatch):  # noqa: F811
     applied = []
+    # Scenes are behind their switch since 14 Dec 2026 (`scene_store.offered`).
+    monkeypatch.setenv("SANDY_FLAGS", '{"scenes": "all"}')
     monkeypatch.setattr(scene_store, "apply_scene", lambda name: applied.append(name) or {})
     with active_user_profile_context(A):
         yield applied

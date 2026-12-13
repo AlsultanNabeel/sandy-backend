@@ -378,7 +378,7 @@ will not do (`task_skill_cannot`).
 | `summarize` | the period's entries, items (`items.touched_between`: added or done in it, matched in the database) and schedules as rows; the model writes the summary, nothing is stored; expenses come with `spending`. `week`, `month` and `year` are calendar ones (the week runs Saturday to Friday; the 1st; January) up to today's end |
 | `device_control` | a registered device by slug or label, several (`devices`), or every device of a `room`; `by` moves a dimmer from its current level; `command_payload` validates, `send_to_topic` checks the topic is the caller's; an unknown device or action is refused with what is available; a device whose board is gone (`board_gone`, §2.8) is not sent and is told apart as «مش متّصل», and a send the broker refused is «ما اشتغل» |
 | `device_state` | reads each device's last sent state, whether it is connected and when it was last heard; changes nothing. The state block lists the devices by name and room |
-| `scene_apply` | `scene_store.apply_scene` (keeps the devices' state first, actuates, schedules the reverts, §2.12); a device whose board is gone is passed over, the rest still go, and the reply names it (`offline`), as does `/api/life/scenes/apply` for the app |
+| `scene_apply` | Offered (chat and call) only with the `scenes` switch (`scene_store.offered`, since 14 Dec 2026, off by default: the seven scenes were left from boards that are gone); off, it and `room_restore` are not offered, refuse when called, the prompt's scene lines (`context.SCENES_RULE`, the call's `_SCENE_RULES`) are left out, and a focus session starts and ends no scene (`focus_store._apply_scene`); the code, the routes and the stored scenes stay. `scene_store.apply_scene` (keeps the devices' state first, actuates, schedules the reverts, §2.12); a device whose board is gone is passed over, the rest still go, and the reply names it (`offline`), as does `/api/life/scenes/apply` for the app |
 | `room_restore` | `scene_store.restore_room`: the devices the last scene changed get the state kept before it (`device_store.before_scene`; IR and screen text are not replayed), its timers are cancelled; once per scene. A device already as the scene sets it keeps what was kept before (`keep_before_scene`), so the same scene twice still puts the room back |
 | `web_search` | `features/research.web_answer`: Exa snippets summarised in one model call, with sources |
 | `weather` | `features/weather` (the city as itself, nothing appended); with no city, `home_city`: the city the app last showed weather for (`/api/weather` keeps it on `sandy_users.city`); with none saved she asks which city (no default, no guess from the zone; the route answers 400 `city_required`) |
@@ -1358,7 +1358,7 @@ Who calls what:
   /api/owner/radio/kill` (with `dev_tools`, 409 when nothing plays),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
-  `/api/items`. `/api/features` answers `{hidden, on}`: what the owner hid app-wide
+  `/api/items`. `/api/features` answers `{hidden, on}` (`"scenes"` in `on` is the app's sign to show scenes, §2.4): what the owner hid app-wide
   (`SANDY_HIDDEN_FEATURES`) and the feature switches on for the caller (`utils/flags.py`:
   `SANDY_FLAGS`, a JSON object, `"all"` or a list of account ids per switch; missing or
   unreadable is off; `flags.on(name, user_id)` is the one way the code asks). The owner's

@@ -267,6 +267,13 @@ def _one_line(text: Any) -> str:
     return " ".join(str(text or "").split())[:600]
 
 
+# Room scenes, only with the `scenes` switch on (`scene_store.offered`): off, the tools are
+# not offered and the prompt does not name them.
+SCENES_RULE = """
+- «جهّزي الغرفة لـ…»، «بدي أنام جهّزي الغرفة»، «طبّقي مشهد…» («set up the room for…»، «apply the movie scene») → scene_apply. هاد تجهيز جديد، مش رجوع.
+  room_restore بس لما يطلب صراحة يرجّع الغرفة زي ما كانت قبل آخر مشهد.
+"""
+
 _RULES = "".join(("""
 كيف تشتغلي:
 - افهمي المقصود، مش الكلمات. الطلب الملفوف أو الناقص افهميه من السياق ومن «وضعه هلأ» تحت،
@@ -313,8 +320,6 @@ _RULES = "".join(("""
 - «احذفي»، «شيلي»، «امسحي» («delete»، «remove»، «clear») دايماً بأداة الحذف، ولا مرة بالتعديل: ما بتعلّمي العنصر خالص ولا
   بتغيّري نصه بدل ما تحذفيه.
   «ارجعي عنه»، «تراجعي»، «غلط» عن إشي لسا عملتيه مش حذف: هاد undo دايماً.
-- «جهّزي الغرفة لـ…»، «بدي أنام جهّزي الغرفة»، «طبّقي مشهد…» («set up the room for…»، «apply the movie scene») → scene_apply. هاد تجهيز جديد، مش رجوع.
-  room_restore بس لما يطلب صراحة يرجّع الغرفة زي ما كانت قبل آخر مشهد.
 - «ذكّريني قبل الاجتماع بربع ساعة» → schedule مع before_id (id الموعد من «وضعه هلأ») و before_minutes.
 - تذكير بيتكرر: غيّري تكراره بـ recurrence، وقّفيه بـ stop_repeat، و«اليوم بس لا» → skip_next.
 - «أجّليه» بعد ما رنّ → schedule_update بالـ id من «رنّ قبل شوي» مع shift_minutes.
@@ -639,6 +644,7 @@ def build_system(user_id: str, message: str,
     before, the first block that fails leaves it and the blocks after it out."""
     from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_listen,
                            tools_people, tools_radio, tools_skills, tools_tables, tools_tasks)
+    from app.features import scene_store
     from app.features.rules_store import rules_block
 
     looked_up = _worth_looking_up(message)
@@ -658,6 +664,7 @@ def build_system(user_id: str, message: str,
     if told is not None:
         told.extend(results)
     parts = [build_effective_persona(user_id or None), address_instruction(), _RULES,
+             SCENES_RULE if scene_store.offered(user_id) else "",
              TASKS_RULE if user_id and tools_tasks.offered(user_id) else "",
              BROWSER_RULE if user_id and tools_browser.offered(user_id) else "",
              SKILLS_RULE if user_id and tools_skills.offered(user_id) else "",

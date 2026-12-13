@@ -4,6 +4,12 @@ apply_scene sends each action to the owner's registered devices and also returns
 list. An action names a device of the registry, or the one word scenes were written in
 before devices were rows that still has a board (`_LEGACY`), read as the device on that
 output. The room board's old words (light, music, fan...) are plain unknown names now.
+
+Behind the `scenes` switch (14 Dec 2026, the owner's word: off until there are real devices
+again). Off, nothing offers or starts a scene: the chat's and the call's `scene_apply` and
+`room_restore` are not offered and refuse, the focus session starts and ends none, and
+`/api/features` leaves `scenes` out of `on` so the app hides them. The code and the stored
+scenes stay.
 """
 
 from __future__ import annotations
@@ -15,9 +21,18 @@ from typing import Any, Dict, List, Optional
 
 from app.blocks import _base, schedules
 from app.db import configure, get_db
+from app.utils import flags
 from app.utils.tenant_db import scoped
 
 logger = logging.getLogger(__name__)
+
+SWITCH = "scenes"
+# The tools that start a scene or take one back: offered only with the switch on.
+TOOLS = ("scene_apply", "room_restore")
+
+
+def offered(user_id: str) -> bool:
+    return bool(user_id) and flags.on(SWITCH, str(user_id))
 
 # The word scenes saved before devices were rows still use: the output it means and what
 # to call it when it is passed over.

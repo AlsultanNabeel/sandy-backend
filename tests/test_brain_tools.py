@@ -35,9 +35,10 @@ def tenant_a(brain_db, monkeypatch):  # noqa: F811
         yield brain_db
 
 
-def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
+def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     specs = tools.openai_tools()
-    assert len(specs) == 19
+    # Nineteen with the two scene tools, behind the `scenes` switch since 14 Dec 2026.
+    assert len(specs) == 17
     # The task tools, the skills notebook's and the browser's are offered only behind their switches, and handled
     # like the rest.
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"]}')
@@ -57,13 +58,14 @@ def test_nineteen_tools_and_every_one_has_a_handler(monkeypatch):
     nine |= six
     robot = {"face_show"}
     never |= robot
+    nine |= {"scene_apply", "room_restore"}
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - listening - pages - never - nine
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - listening - pages - never - nine
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - pages - never - nine
     # His pages need their own switch and the tables' too.
-    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"], "brief": ["u1"], "jobs": ["u1"], "people": ["u1"], "face_show": ["u1"], "radio": ["u1"]}')
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"], "brief": ["u1"], "jobs": ["u1"], "people": ["u1"], "face_show": ["u1"], "radio": ["u1"], "scenes": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - never
     assert not never & {d["name"] for d in tools.declarations("u1")}
 

@@ -253,6 +253,14 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
     return {**d, "parameters": {**d["parameters"], "properties": {**props, "check_args": check}}}
 
 
+def _offered_core(user_id: str) -> List[Dict[str, Any]]:
+    """The tools every account has, but the scene ones only with the `scenes` switch on."""
+    from app.features import scene_store
+    if scene_store.offered(user_id):
+        return _schemas()
+    return [d for d in _schemas() if d["name"] not in scene_store.TOOLS]
+
+
 def _switched(user_id: str) -> List[Dict[str, Any]]:
     """The tools of the switches on for this account: the browser's, the skills', the rules', his
     weekly summary's, his tables', his listening sessions', his pages', his day's brief, his
@@ -279,7 +287,7 @@ def declarations(user_id: str = "") -> List[Dict[str, Any]]:
     extra = [_spoken_task(d) for d in SK.task_field(T.TASK_SCHEMAS, user_id)] if user_id and T.offered(user_id) else []
     extra += _switched(user_id)
     out = []
-    for d in [*_schemas(), *extra]:
+    for d in [*_offered_core(user_id), *extra]:
         props = {k: v for k, v in d["parameters"]["properties"].items() if not _free_form(v)}
         out.append({**d, "parameters": {**d["parameters"], "properties": props}})
     return out
@@ -289,7 +297,7 @@ def openai_tools(user_id: str = "") -> List[Dict[str, Any]]:
     """The chat's tools; the task tools and the browser's too for an account with their switch on."""
     extra = [*(SK.task_field(T.TASK_SCHEMAS, user_id) if user_id and T.offered(user_id) else []),
              *_switched(user_id)]
-    return [{"type": "function", "function": d} for d in [*_schemas(), *extra]]
+    return [{"type": "function", "function": d} for d in [*_offered_core(user_id), *extra]]
 
 
 def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:

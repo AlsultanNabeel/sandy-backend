@@ -344,9 +344,12 @@ in the app once.
   apart ("not connected").
 
 **Scenes.** A saved set of device states. «جهّزي جو الدراسة» applies one, and can switch things
-back after a time. «رجّعي الغرفة» puts the room back to how it was before the scene.
+back after a time. «رجّعي الغرفة» puts the room back to how it was before the scene. Off for now
+(switch `scenes`, off by default, 14 Dec 2026): the old scenes were for boards that are gone, so
+she isn't offered them, and the app hides them. The code and your saved scenes stay for when
+there are real devices again.
 
-**Focus.** Pomodoro sessions from the app, which can start and end a scene.
+**Focus.** Pomodoro sessions from the app, which can start and end a scene (only with scenes on).
 
 One robot per account. Pairing is done in the app with the code on the robot's screen.
 

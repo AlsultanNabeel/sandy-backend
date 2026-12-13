@@ -23,6 +23,16 @@ _COLL = "sandy_focus"
 END_SCENE_LATE = timedelta(minutes=2)
 
 
+def _apply_scene(name: str) -> Optional[Dict[str, Any]]:
+    """A focus session's scene, only with the `scenes` switch on for him (`scene_store.offered`):
+    off, the name stays on the session and nothing is switched."""
+    from app.features import scene_store
+    from app.utils.user_profiles import current_user_id
+    if not name or not scene_store.offered(str(current_user_id() or "")):
+        return None
+    return scene_store.apply_scene(name)
+
+
 def init_focus_store(mongo_db) -> None:
     configure(mongo_db)
     if mongo_db is not None:
@@ -108,8 +118,7 @@ def start_focus(focus_min: int = 25, label: str = "", break_min: int = 0,
     scene_result = None
     if scene:
         try:
-            from app.features.scene_store import apply_scene
-            scene_result = apply_scene(scene)
+            scene_result = _apply_scene(scene)
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[FocusStore] scene apply failed: {e}")
     return {
@@ -158,8 +167,7 @@ def stop_focus(completed: bool = True, end_scene: bool = True) -> Dict[str, Any]
     )
     if completed and end_scene and s.get("end_scene"):
         try:
-            from app.features.scene_store import apply_scene
-            apply_scene(s["end_scene"])
+            _apply_scene(s["end_scene"])
         except Exception:
             logger.debug("ignoring non-critical error", exc_info=True)
 
@@ -216,8 +224,7 @@ def advance_focus_phase() -> Optional[Dict[str, Any]]:
     # Re-apply the scene only for a phase running now, not ones skipped while catching up.
     if s.get("scene") and new_end > now:
         try:
-            from app.features.scene_store import apply_scene
-            apply_scene(s["scene"])
+            _apply_scene(s["scene"])
         except Exception:
             logger.debug("ignoring non-critical error", exc_info=True)
     return {"event": "focus", "cycle_idx": cycle_idx, "cycles": cycles,

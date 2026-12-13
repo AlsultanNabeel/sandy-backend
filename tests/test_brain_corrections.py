@@ -73,6 +73,8 @@ def test_undo_brings_back_a_cancelled_reminder(tenant):
 
 
 def test_the_room_goes_back_to_how_it_was_before_the_scene(tenant, monkeypatch):
+    # Scenes are behind their switch since 14 Dec 2026 (`scene_store.offered`).
+    monkeypatch.setenv("SANDY_FLAGS", '{"scenes": "all"}')
     from app.features import device_store, scene_store
 
     sent = []

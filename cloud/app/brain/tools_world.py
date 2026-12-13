@@ -181,8 +181,20 @@ def device_state(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             "note": "state هي آخر حالة انبعتت للجهاز؛ connected إذا هو متّصل هلأ."}
 
 
+def _scenes_off(ctx: TurnCtx) -> Optional[Dict[str, Any]]:
+    """Scenes are off for him (`scene_store.offered`): the tool is not his, as if unknown."""
+    from app.features import scene_store
+    if scene_store.offered(ctx.user_id):
+        return None
+    return {"ok": False, "error": "scenes_off"}
+
+
 def scene_apply(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features.scene_store import apply_scene
+
+    off = _scenes_off(ctx)
+    if off:
+        return off
 
     # apply_scene sends each action once; it reports how many reached their device.
     r = apply_scene(str(args.get("name", "")))
@@ -210,6 +222,10 @@ def _passed_over(r: Dict[str, Any]) -> str:
 
 def room_restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features.scene_store import restore_room
+
+    off = _scenes_off(ctx)
+    if off:
+        return off
 
     r = restore_room()
     if not r.get("ok"):
