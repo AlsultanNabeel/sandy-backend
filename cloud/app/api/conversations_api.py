@@ -35,7 +35,7 @@ from app.api.auth_handlers import require_auth
 from app.utils.tenant_db import ScopedCollection, scoped
 from app.utils.user_profiles import active_user_profile_context
 from app.utils.text_query import contains
-from app.brain import lang
+from app.brain import lang, parts
 
 logger = logging.getLogger(__name__)
 
@@ -488,6 +488,11 @@ def register_conversations_api(app, mongo_db=None):
         if role == "sandy" and boards_of(body.get("boards")):
             # The pages her reply made or changed, for its «افتح الصفحة» when the chat is opened again.
             message["boards"] = boards_of(body.get("boards"))
+        kept_parts = [p for p in parts.clean(body.get("parts")) if p["type"] != "action"]
+        if role == "sandy" and kept_parts:
+            # Its notes, charts and links, for when the chat is opened again. Never its buttons:
+            # a «yes» or an undo from days ago must not come back.
+            message["parts"] = kept_parts
         update = {
             "$push": {"messages": message},
             "$set": {"updated_at": _now()},

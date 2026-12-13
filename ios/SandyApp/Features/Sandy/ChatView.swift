@@ -383,6 +383,14 @@ struct ChatView: View {
             .contextMenu { menu(for: m) }
             .accessibilityAction(named: lang.s("chat.copy")) { UIPasteboard.general.string = words(m) }
             .id(m.id)
+        if m.role == "sandy", !m.parts.isEmpty {
+            // Under the words, in line with them (past the avatar).
+            ChatPartsView(parts: m.parts, enabled: !store.replying && !store.stopping) { part in
+                if case .send = part { speech.stopSpeaking() }
+                speak { await store.act(api: state.api, part, on: m.id) }
+            }
+            .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
+        }
         if m.failed { retryButton(m) }
     }
 

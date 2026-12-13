@@ -193,3 +193,30 @@ def test_the_route_carries_the_parts_on_the_last_event(app, monkeypatch):
     assert app.post("/api/agent", json={"message": "hi"}, headers=_h()).get_json()["parts"] == made
     last = _last_event(app)
     assert last["done"] and last["parts"] == made and last["reply"] == "ok"
+
+
+# 13 Dec 2026: a reply's chart and links were gone when the chat was read again from its history.
+def test_a_kept_reply_keeps_its_parts_but_never_its_buttons(brain_db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    from app.api.auth_handlers import make_token
+    from app.api.server import create_app
+    from app.features import usage_store
+    monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
+    c = create_app(mongo_db=brain_db).test_client()
+    h = {"Authorization": f"Bearer {make_token('user', user_id='userA')}"}
+    cid = "conv-12345678"
+    sent = [{"type": "callout", "tone": "warn", "text": "قربت", "extra": 1},
+            {"type": "chart", "kind": "bar", "title": "t", "points": [{"label": "a", "value": 1}]},
+            {"type": "link", "url": "http://x.com"},
+            {"type": "link", "url": "https://x.com/a", "site": "x.com"},
+            {"type": "action", "do": "undo", "label": "تراجع", "turn": "t" * 16},
+            {"type": "action", "do": "send", "label": "اه", "text": "اه"}]
+    c.post(f"/api/conversations/{cid}/messages", json={"role": "sandy", "text": "t", "parts": sent}, headers=h)
+    c.post(f"/api/conversations/{cid}/messages", json={"role": "user", "text": "u", "parts": sent}, headers=h)
+    c.post(f"/api/conversations/{cid}/messages", json={"role": "sandy", "text": "t", "parts": "x"}, headers=h)
+    kept = c.get(f"/api/conversations/{cid}", headers=h).get_json()["messages"]
+    assert kept[0]["parts"] == [{"type": "callout", "tone": "warn", "text": "قربت"},
+                                {"type": "link", "url": "https://x.com/a", "site": "x.com"}]
+    assert "parts" not in kept[1] and "parts" not in kept[2]
+    other = {"Authorization": f"Bearer {make_token('user', user_id='userB')}"}
+    assert c.get(f"/api/conversations/{cid}", headers=other).status_code == 404
