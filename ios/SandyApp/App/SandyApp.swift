@@ -84,25 +84,38 @@ struct SandyApp: App {
 
     init() { Guidance.configure() }
 
+    /// The unit tests run inside this app. A session kept on the simulator put the real
+    /// screens up meanwhile: they reloaded on the tests' changes and drained the outbox
+    /// through the tests' stub network, so a test saw requests it never made.
+    private static let underTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(state)
-                .environmentObject(lang)
-                .environment(\.layoutDirection, lang.lang.layoutDirection)
-                .environment(\.locale, AppLocale.locale(for: lang.lang))
-                // Text size, element size and light / dark from Profile › Display.
-                .sandyDisplay()
-                .onOpenURL { url in
-                    if DeepLinkRouter.shared.handle(url) { return }
-                    #if canImport(GoogleSignIn)
-                    GIDSignIn.sharedInstance.handle(url)
-                    #endif
-                }
-                .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                    SpotlightRouter.shared.handle(activity)
-                }
+            if Self.underTests {
+                Color.clear
+            } else {
+                app
+            }
         }
+    }
+
+    private var app: some View {
+        RootView()
+            .environmentObject(state)
+            .environmentObject(lang)
+            .environment(\.layoutDirection, lang.lang.layoutDirection)
+            .environment(\.locale, AppLocale.locale(for: lang.lang))
+            // Text size, element size and light / dark from Profile › Display.
+            .sandyDisplay()
+            .onOpenURL { url in
+                if DeepLinkRouter.shared.handle(url) { return }
+                #if canImport(GoogleSignIn)
+                GIDSignIn.sharedInstance.handle(url)
+                #endif
+            }
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                SpotlightRouter.shared.handle(activity)
+            }
     }
 }
 
