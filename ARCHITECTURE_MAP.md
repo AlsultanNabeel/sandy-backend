@@ -1204,7 +1204,7 @@ Now:
 > Devices are **data, not code**. Each tenant owns a list. Adding a device is a
 > row, never new code per device.
 
-- Control types: `switch`, `dimmer`, `enum`, `media`, `cover`, `ir`, `text` (free text for her screen, limited by `meta.max_bytes`, default 255). A dimmer with `meta.levels_only` (every catalogued one: the neck, the gains, the volume) takes a number only; «on»/«off» is refused with its range and the app draws no switch.
+- Control types: `switch`, `dimmer`, `enum`, `media`, `cover`, `ir`, `text` (free text for her screen, limited by `meta.max_bytes`, default 255). A dimmer with `meta.levels_only` (every catalogued one: the neck, the gains, the volume) takes a number only; «on»/«off» is refused with its range and the app draws no switch. Its `meta.unit` (since 14 Dec 2026, from the catalogue, so a row made before gets it at the next heartbeat) says what the number counts as a code, `deg` (the neck) or `percent` (the volume, the gains), for the app to write in his language; the label stays the owner's.
 - `command_payload(device, action, value)` is the **only** validator. It returns
   the payload or refuses with the list of allowed values so Sandy asks instead of
   guessing. This is what ends "turn the light on → applied the off scene".
