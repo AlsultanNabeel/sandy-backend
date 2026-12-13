@@ -9,12 +9,12 @@ enum L10nPhotos {
     static let table = L10nTable(
         ar: [
             "title":        .text("الألبوم"),
-            "intro":        .text("صورك المحفوظة عند ساندي — بتوصفها وبتوسمها لحالها عشان تلاقيها بسهولة."),
-            "empty":        .text("لا توجد صور محفوظة بعد — أضف أول صورة."),
-            "errorLoad":    .text("تعذّر تحميل الصور. اسحب للتحديث."),
-            "errorAdd":     .text("تعذّر حفظ الصورة. أعد المحاولة."),
+            "intro":        .text("صورك المحفوظة عند ساندي. بتوصفها وبتوسمها لحالها عشان تلاقيها بسهولة."),
+            "empty":        .text("لسا ما في صور محفوظة. ضيف أول صورة."),
+            "errorLoad":    .text("ما قدرت أجيب الصور. اسحب لتحت وجرّب كمان مرة."),
+            "errorAdd":     .text("ما قدرت أحفظ الصورة. جرّب كمان مرة."),
             "errorPick":    .text("ما قدرت أفتح هالصورة. لو هي على آي كلاود، تأكد من النت وجرّب كمان مرة."),
-            "errorDelete":  .text("تعذّر حذف الصورة. أعد المحاولة."),
+            "errorDelete":  .text("ما قدرت أحذف الصورة. جرّب كمان مرة."),
 
             // أزرار وإجراءات
             "add":          .text("إضافة صورة"),
@@ -24,8 +24,8 @@ enum L10nPhotos {
 
             // ورقة الإضافة
             "addTitle":     .text("صورة جديدة"),
-            "pick":         .text("اختر صورة"),
-            "pickAgain":    .text("اختر صورة ثانية"),
+            "pick":         .text("اختار صورة"),
+            "pickAgain":    .text("اختار صورة تانية"),
             "namePrompt":   .text("سمِّ الصورة (اختياري)"),
             "namePlaceholder": .text("مثلاً: رحلة العقبة"),
             "albumPrompt":  .text("ألبوم (اختياري)"),
@@ -34,8 +34,8 @@ enum L10nPhotos {
         ],
         en: [
             "title":        .text("Album"),
-            "intro":        .text("Your photos saved with Sandy — she captions and tags them so you find them easily."),
-            "empty":        .text("No saved photos yet — add your first one."),
+            "intro":        .text("Your photos saved with Sandy. She captions and tags them so you find them easily."),
+            "empty":        .text("No saved photos yet. Add your first one."),
             "errorLoad":    .text("Couldn't load your photos. Pull to refresh."),
             "errorAdd":     .text("Couldn't save the photo. Try again."),
             "errorPick":    .text("Couldn't open that photo. If it's in iCloud, check your connection and try again."),

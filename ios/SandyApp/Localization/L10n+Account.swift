@@ -31,7 +31,7 @@ enum L10nAccount {
 
             "reset":            .text("صفّر كل البيانات"),
             "reset.confirm":    .text("تمسح كل بياناتك؟"),
-            "reset.warn":       .text("بيمسح المحادثات والذاكرة والمهام واليوميات والصور وبصمة صوتك — وبيخلّي حسابك وروبوتك زي ما هنّ. للبداية من جديد."),
+            "reset.warn":       .text("بيمسح المحادثات والذاكرة والمهام واليوميات والصور وبصمة صوتك، وبيخلّي حسابك وروبوتك زي ما هنّ. للبداية من جديد."),
             "reset.done":       .text("انمسح كل إشي. صفحة بيضا."),
             "reset.failed":     .text("ما قدرت أمسح. جرّب كمان مرّة."),
             "reset.partial":    .text("ما انمسح كل شي، في جزء ضل. جرّب كمان مرّة وبكمّل من وين وقفت."),
@@ -65,7 +65,7 @@ enum L10nAccount {
 
             "reset":            .text("Erase all data"),
             "reset.confirm":    .text("Erase all your data?"),
-            "reset.warn":       .text("Clears conversations, memory, tasks, journal, photos and your voiceprint — and leaves your account and robot as they are. For starting over."),
+            "reset.warn":       .text("Clears conversations, memory, tasks, journal, photos and your voiceprint, and leaves your account and robot as they are. For starting over."),
             "reset.done":       .text("Everything cleared. Clean slate."),
             "reset.failed":     .text("Couldn't erase it. Try again."),
             "reset.partial":    .text("Not everything was erased; some is left. Try again and it carries on from where it stopped."),

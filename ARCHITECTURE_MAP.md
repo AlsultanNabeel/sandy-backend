@@ -2750,7 +2750,10 @@ so folders are organisation only.
   the same screen (`RobotPartsSection`: neck, screen text and image, sound and mics,
   any part the app has no place for), the parts test, her board's Wi-Fi (`NodeWiFiView`, the
   robot only), «why isn't a part showing?»
-  (`DiagnoseView`, `GET /api/diagnose` in plain words) and linking/unlinking. Scenes
+  (`DiagnoseView`, `GET /api/diagnose` in plain words) and linking/unlinking. A dimmer card says
+  what its number is from `meta.unit` (`DeviceItem.dimmerUnit`): the neck an angle in degrees, the
+  volume and gains a level in percent, only a plain dimmer «الإضاءة» with a bulb. Her screen's
+  text has a real «رجّعي الوش» button (sends `dismiss`). Scenes
   (`ScenesSection`, `DeviceScene`) are in home control; the scene editor offers the account's own
   devices and the values each takes. Project lists Sandy made from chat
   («project:<name>») get a card each in My Life.

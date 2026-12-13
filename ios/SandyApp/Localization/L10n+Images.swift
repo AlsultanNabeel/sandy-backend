@@ -19,11 +19,11 @@ enum L10nImages {
             "edit":     .text("عدّل الصورة"),
             "describe": .text("صِف الصورة"),
 
-            "pick":      .text("اختر صورة"),
-            "pickAgain": .text("اختر صورة ثانية"),
+            "pick":      .text("اختار صورة"),
+            "pickAgain": .text("اختار صورة تانية"),
             "share":     .text("مشاركة"),
 
-            "error": .text("تعذّر إكمال العملية. أعد المحاولة."),
+            "error": .text("ما زبطت. جرّب كمان مرة."),
         ],
         en: [
             "mode.generate": .text("Generate"),

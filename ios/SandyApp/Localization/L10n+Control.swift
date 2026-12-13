@@ -23,22 +23,22 @@ enum L10nControl {
             "section.nodes":    .text("وحدات ساندي"),
 
             // ── Loading / empty / offline ──
-            "loading":          .text("جارٍ تحميل أجهزتك…"),
-            "devices.empty.title": .text("لا توجد أجهزة بعد"),
-            "devices.empty.hint":  .text("اقترن بوحدة ساندي وأضف أول جهاز."),
-            "nodes.empty.title":   .text("لا توجد وحدات مقترنة"),
-            "nodes.empty.hint":    .text("أدخل الكود المطبوع على الوحدة لاقترانها."),
+            "loading":          .text("بجيب أجهزتك…"),
+            "devices.empty.title": .text("لسا ما في أجهزة"),
+            "devices.empty.hint":  .text("اربط وحدة ساندي وضيف أول جهاز."),
+            "nodes.empty.title":   .text("لسا ما في وحدات مربوطة"),
+            "nodes.empty.hint":    .text("اكتب الكود المطبوع على الوحدة عشان تربطها."),
             "offline":          .text("مفصولة"),
             "online":           .text("متّصلة"),
             "noRoom":           .text("بدون غرفة"),
 
             // ── Generic notices (Sandy voice) ──
-            "loadFailed":   .text("تعذّر تحميل أجهزتك. اسحب للتحديث."),
-            "controlFailed":.text("تعذّر تنفيذ الأمر. أعد المحاولة بعد قليل."),
+            "loadFailed":   .text("ما قدرت أجيب أجهزتك. اسحب لتحت وجرّب كمان مرة."),
+            "controlFailed":.text("ما زبط الأمر. جرّب كمان شوي."),
             "notReached":   .text("الأمر ما وصل للجهاز. جرّب كمان شوي."),
             "notConnected": .text("الجهاز مش متّصل هلّق، فما بعتّله الأمر. تأكّد إنه شغّال وعلى الشبكة."),
-            "saveFailed":   .text("تعذّر الحفظ. أعد المحاولة بعد قليل."),
-            "deleteFailed": .text("تعذّر الحذف. أعد المحاولة."),
+            "saveFailed":   .text("ما قدرت أحفظ. جرّب كمان شوي."),
+            "deleteFailed": .text("ما قدرت أحذف. جرّب كمان مرة."),
 
             // ── Control widget labels ──
             "action.on":     .text("شغّل"),
@@ -49,6 +49,8 @@ enum L10nControl {
             "action.pause":  .text("ثبّت"),
             "action.play":   .text("شغّل"),
             "dimmer.level":  .text("الإضاءة"),
+            "dimmer.angle":  .text("الزاوية"),
+            "dimmer.percent": .text("المستوى"),
 
             // ── Add / edit device sheet ──
             "device.add":        .text("إضافة جهاز"),
@@ -77,8 +79,8 @@ enum L10nControl {
             "type.ir":      .text("ريموت"),
 
             // Transport picker
-            "transport.pickNode":.text("اختر الوحدة"),
-            "transport.pickOutput":.text("اختر المخرج"),
+            "transport.pickNode":.text("اختار الوحدة"),
+            "transport.pickOutput":.text("اختار المخرج"),
             "transport.needNode":.text("اربط وحدة ساندي أول حتى تقدر توصل الجهاز فيها."),
 
             // Type-specific meta
@@ -90,15 +92,15 @@ enum L10nControl {
             // IR learn
             "ir.buttons":        .text("أزرار الريموت"),
             "ir.learnPlaceholder":.text("اسم الزر (مثلاً: تشغيل)"),
-            "ir.learnHint":      .text("اكتب اسم الزر وأنا أحفظه — التقاط الكود بيجي مع تحديث الوحدة لاحقًا."),
-            "ir.noButtons":      .text("لا توجد أزرار محفوظة."),
+            "ir.learnHint":      .text("اكتب اسم الزر وأنا بحفظه. التقاط الكود بيجي مع تحديث الوحدة بعدين."),
+            "ir.noButtons":      .text("لسا ما في أزرار محفوظة."),
             "ir.learnNew":       .text("علّم زر جديد"),
             "ir.learnStart":     .text("ابدأ"),
             "ir.learning":       .text("وجّه الريموت للوحدة واضغط الزر…"),
             "ir.learnAlertHint": .text("اكتب اسم الزر، وبعد ما تضغط ابدأ وجّه ريموتك للوحدة واضغط الزر المطلوب."),
             "ir.needNode":       .text("اربط الجهاز بوحدة أول عشان أتعلّم الأشعة."),
-            "ir.learnTimeout":   .text("ما وصلتني إشارة — جرّب ثانية وقرّب الريموت."),
-            "ir.learnFailed":    .text("تعذّر التعلّم. أعد المحاولة."),
+            "ir.learnTimeout":   .text("ما وصلتني إشارة. قرّب الريموت وجرّب كمان مرة."),
+            "ir.learnFailed":    .text("ما قدرت أتعلّمه. جرّب كمان مرة."),
 
             // ── Pair / rename / unpair node sheet ──
             "node.pair":         .text("ربط وحدة"),
@@ -109,8 +111,8 @@ enum L10nControl {
             "node.labelField":   .text("اسم الوحدة (اختياري)"),
             "node.labelPlaceholder":.text("مثلاً: ساندي الصالة"),
             "node.pairSubmit":   .text("اربط"),
-            "node.already":      .text("الوحدة مربوطة عندك من قبل — حدّثتلك بياناتها."),
-            "node.pairFailed":   .text("الكود غير صحيح. تحقّق منه وأعد المحاولة."),
+            "node.already":      .text("الوحدة مربوطة عندك من قبل، وحدّثتلك بياناتها."),
+            "node.pairFailed":   .text("الكود مش صح. تأكّد منه وجرّب كمان مرة."),
             "node.presenceHeader": .text("بعرض رمز من ستّ أرقام ع شاشتي. اكتبه هون."),
             "node.presenceField":  .text("الرمز اللي ع شاشتي"),
             "node.presenceSubmit": .text("تأكيد"),
@@ -119,11 +121,11 @@ enum L10nControl {
             "node.presenceNotSent": .text("ما قدرت أوصل للوحدة. تأكد إنها شغّالة وع الواي فاي، وبعدين ابعت رمز جديد."),
             "node.presenceWrong":  .text("الرمز مش مطابق. قارنه باللي ع شاشتي."),
             "node.presenceExpired": .text("الرمز انتهى. ابعت رمز جديد."),
-            "node.alreadyClaimed": .text("هاي الوحدة مربوطة بحساب تاني. لازم تنعمل إعادة ضبط المصنع أول."),
+            "node.alreadyClaimed": .text("هاي الوحدة مربوطة بحساب تاني. لازم ترجّعها لضبط المصنع أول."),
             "node.notConnected": .text("الروبوت مش متصل هلّق، فما بعتتله الرمز. شغّله وتأكد إنه على شبكة البيت، واستنى دقيقة وجرّب كمان مرة."),
             "node.oneRobot":    .text("حسابك مربوط بروبوت تاني. الحساب إله روبوت واحد، ففك ربط الأول من شاشة الروبوت، وبعدين اربط هاد."),
             "node.tooMany":        .text("محاولات كتير. استنّى شوي وجرّب."),
-            "node.rename":       .text("إعادة تسمية"),
+            "node.rename":       .text("غيّر الاسم"),
             "node.renameTitle":  .text("تعديل اسم الوحدة"),
             "node.unpair":       .text("فكّ الربط"),
             "node.unpairConfirm": .text("بدك تفكّ ربط هاللوح؟ أجهزته بتنحذف، ولو هو شغّال بتنمسح شبكته منه."),
@@ -131,9 +133,9 @@ enum L10nControl {
             "node.outputs":      .text("%@ مخارج"),
 
             // common
-            "save":     .text("حفظ"),
-            "text.send": .text("إرسال"),
-            "text.dismiss": .text("شيله عن الشاشة"),
+            "save":     .text("احفظ"),
+            "text.send": .text("ابعت"),
+            "text.dismiss": .text("رجّعي الوش"),
             "unknownType": .text("نوع تحكّم (%@) ما بيعرفه هاد الإصدار من التطبيق. حدّثه."),
         ],
         en: [
@@ -171,6 +173,8 @@ enum L10nControl {
             "action.pause":  .text("Pause"),
             "action.play":   .text("Play"),
             "dimmer.level":  .text("Brightness"),
+            "dimmer.angle":  .text("Angle"),
+            "dimmer.percent": .text("Level"),
 
             // ── Add / edit device sheet ──
             "device.add":        .text("Add device"),
@@ -212,14 +216,14 @@ enum L10nControl {
             // IR learn
             "ir.buttons":        .text("Remote buttons"),
             "ir.learnPlaceholder":.text("Button name (e.g. Power)"),
-            "ir.learnHint":      .text("Type the button name and I'll save it — code capture comes with a node update later."),
+            "ir.learnHint":      .text("Type the button name and I'll save it. Code capture comes with a node update later."),
             "ir.noButtons":      .text("No saved buttons."),
             "ir.learnNew":       .text("Learn a new button"),
             "ir.learnStart":     .text("Start"),
             "ir.learning":       .text("Point the remote at the node and press the button…"),
             "ir.learnAlertHint": .text("Name the button, then after you tap Start point your remote at the node and press it."),
             "ir.needNode":       .text("Bind this device to a node first so I can learn IR."),
-            "ir.learnTimeout":   .text("No signal received — try again, closer."),
+            "ir.learnTimeout":   .text("No signal came through. Bring the remote closer and try again."),
             "ir.learnFailed":    .text("Couldn't learn it. Try again."),
 
             // ── Pair / rename / unpair node sheet ──
@@ -231,7 +235,7 @@ enum L10nControl {
             "node.labelField":   .text("Node name (optional)"),
             "node.labelPlaceholder":.text("e.g. Living room Sandy"),
             "node.pairSubmit":   .text("Pair"),
-            "node.already":      .text("This node was already paired — I refreshed its details for you."),
+            "node.already":      .text("This node was already paired, so I refreshed its details."),
             "node.pairFailed":   .text("That code isn't valid. Check it and try again."),
             "node.presenceHeader": .text("I'm showing a six-digit code on my screen. Type it here."),
             "node.presenceField":  .text("The code on my screen"),
@@ -255,7 +259,7 @@ enum L10nControl {
             // common
             "save":     .text("Save"),
             "text.send": .text("Send"),
-            "text.dismiss": .text("Take it off the screen"),
+            "text.dismiss": .text("Bring her face back"),
             "unknownType": .text("A control type (%@) this version of the app does not know. Update it."),
         ]
     )

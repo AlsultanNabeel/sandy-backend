@@ -28,8 +28,10 @@ user. Setup and test commands are in [`README.md`](README.md).
   model to copy.
 - **Language.** Docs, comments and commit messages in English. The app's own text lives in
   `ios/SandyApp/Localization/` and nowhere else, never a literal string in a view. Interface
-  text (buttons, labels, errors, empty states) is Modern Standard Arabic so every Arabic
-  speaker reads it clearly; Sandy's own replies keep her dialect. Every sentence the server
+  text (buttons, labels, errors, empty states) is in one voice with Sandy's: plain
+  Palestinian conversational Arabic («لسا ما في»، «بجيب»، «ما قدرت»), never the formal
+  «لا توجد»، «جارٍ»، «تعذّر», no em-dashes and no English inside an Arabic line. The English
+  side is plain and says the same thing. Every sentence the server
   says itself is a phrase in both languages (`brain/lang.py`).
 
 ## C1. Error handling: make problems louder, not quieter

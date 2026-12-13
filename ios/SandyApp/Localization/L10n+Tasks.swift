@@ -34,7 +34,7 @@ enum L10nTasks {
             "results": .text("النتائج"),
             "noResults": .text("لسا ما لقت إشي يستاهل تبليغ."),
             "instructions": .text("المطلوب"),
-            "lastError": .text("آخر خطأ"),
+            "lastError": .text("آخر غلطة"),
             "email": .text("الإيميل"),
             "emailNote": .text("نتائج المهام بتوصلك عالإيميل بعد ما تأكّده، كل مهمة متل ما اخترت لتبليغها، ومرة بالساعة بالكتير إذا ما اخترت."),
             "emailPlaceholder": .text("name@example.com"),

@@ -204,7 +204,7 @@ struct DeviceCard: View {
             }
 
             HStack(spacing: Theme.Spacing.sm) {
-                Text(lang.s("control.dimmer.level"))
+                Text(lang.s(dimmerLabelKey))
                     .font(Theme.Typography.caption)
                     .foregroundColor(Theme.Colors.tertiaryText)
                 Slider(value: $sliderValue,
@@ -220,11 +220,12 @@ struct DeviceCard: View {
                        })
                     .tint(Theme.Colors.accent)
                     .disabled(store.demo)
-                Text(AppLocale.number(Int(sliderValue)))
+                Text(dimmerValueText)
                     .font(Theme.Typography.caption)
                     .foregroundColor(Theme.Colors.secondaryText)
                     .monospacedDigit()
-                    .frame(width: 34, alignment: .trailing)
+                    .contentTransition(.numericText())
+                    .frame(minWidth: 44, alignment: .trailing)
             }
         }
     }
@@ -362,13 +363,18 @@ struct DeviceCard: View {
             }
 
             HStack(spacing: Theme.Spacing.md) {
-                Button(lang.s("control.text.dismiss")) {
+                Button {
                     draftText = ""
+                    Haptics.play(.selection)
                     store.control(api: state.api, device: device,
                                   action: "set", value: "dismiss")
+                } label: {
+                    Label(lang.s("control.text.dismiss"), systemImage: "face.smiling")
+                        .font(Theme.Typography.callout)
+                        .frame(minHeight: 44)
                 }
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+                .buttonStyle(.bordered)
+                .tint(Theme.Colors.accent)
                 .disabled(store.demo)
 
                 Spacer(minLength: 0)
@@ -496,10 +502,34 @@ struct DeviceCard: View {
         .disabled(store.demo)
     }
 
+    /// A dimmer says what its number is: the neck an angle, a volume a level, only a light
+    /// its brightness (every dimmer said «brightness» with a bulb, the neck and volume too).
+    private var dimmerLabelKey: String {
+        switch device.dimmerUnit {
+        case "deg": return "control.dimmer.angle"
+        case "percent": return "control.dimmer.percent"
+        default: return "control.dimmer.level"
+        }
+    }
+
+    private var dimmerValueText: String {
+        let n = AppLocale.number(Int(sliderValue))
+        switch device.dimmerUnit {
+        case "deg": return n + "°"
+        case "percent": return n + (lang.lang == .ar ? "٪" : "%")
+        default: return n
+        }
+    }
+
     private func iconForType(_ type: String) -> String {
         switch type {
         case "switch": return "power"
-        case "dimmer": return "lightbulb.fill"
+        case "dimmer":
+            switch device.dimmerUnit {
+            case "deg": return "arrow.left.and.right.circle"
+            case "percent": return "speaker.wave.2.fill"
+            default: return "lightbulb.fill"
+            }
         case "cover":  return "blinds.horizontal.closed"
         case "media":  return "music.note"
         case "enum":   return "slider.horizontal.3"
