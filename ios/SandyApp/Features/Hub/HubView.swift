@@ -37,7 +37,7 @@ struct HubView: View {
             Text(ask.item.line.isEmpty ? ask.item.title : ask.item.line)
         }
         .task { await store.load(api: state.api) }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
         .modifier(HubFollow(store: store))
     }
 

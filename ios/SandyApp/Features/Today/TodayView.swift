@@ -106,7 +106,7 @@ struct TodayView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await reload() }
         .task { await weather.load(api: state.api) }
-        .refreshable { await reload() }
+        .pullToRefresh { await reload() }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             Task { await reload() }
         }

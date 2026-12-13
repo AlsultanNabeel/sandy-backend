@@ -83,7 +83,7 @@ struct ControlView: View {
             .environmentObject(lang)
         }
         .task { await store.load(api: state.api) }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
         .animation(Animation.spring(response: 0.45, dampingFraction: 0.82).reduced, value: store.devices.map(\.id))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
     }

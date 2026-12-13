@@ -30,7 +30,7 @@ struct DiagnoseView: View {
         .background(SandyBackground())
         .navigationTitle(lang.s("robot.hub.diagnose"))
         .task { await load() }
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
     }
 
     private func load() async {

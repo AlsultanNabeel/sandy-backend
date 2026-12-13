@@ -21,7 +21,7 @@ struct TracesView: View {
         .navigationTitle(lang.s("developer.traces"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.loadTraces(api: state.api) }
-        .refreshable { await store.loadTraces(api: state.api) }
+        .pullToRefresh { await store.loadTraces(api: state.api) }
     }
 }
 

@@ -13,7 +13,7 @@ final class SearchStore: LoadableStore {
         kind == .web ? web.isEmpty : places.isEmpty
     }
 
-    /// بحث مملوك للستور وينتظره — يصلح للإرسال والـ `.refreshable` معاً.
+    /// بحث مملوك للستور وينتظره — يصلح للإرسال والـ `.pullToRefresh` معاً.
     func search(api: APIClient, q: String, kind: SearchKind) async {
         guard !q.isEmpty else { return }
         searchTask?.cancel()

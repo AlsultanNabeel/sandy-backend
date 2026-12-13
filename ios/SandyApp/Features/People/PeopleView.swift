@@ -59,7 +59,7 @@ struct PeopleView: View {
                 .environmentObject(lang)
         }
         .task { await store.load(api: state.api) }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
     }
 
     private func row(_ person: Person) -> some View {

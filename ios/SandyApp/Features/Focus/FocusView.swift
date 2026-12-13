@@ -28,7 +28,7 @@ struct FocusView: View {
                     .padding(Theme.Spacing.md)
                     .padding(.bottom, Theme.Spacing.xxl + Theme.Spacing.xl)
                 }
-                .refreshable { await robot.load(api: state.api) }
+                .pullToRefresh { await robot.load(api: state.api) }
             }
         }
         .navigationTitle(lang.s("tabs.focus"))

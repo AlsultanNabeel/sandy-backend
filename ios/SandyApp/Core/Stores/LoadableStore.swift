@@ -5,7 +5,7 @@ import SwiftUI
 class LoadableStore: ObservableObject {
     @Published var loading = false
     /// Sandy-voiced message for the UI (empty = nothing to show).
-    @Published var notice = ""
+    @Published var notice = "" { didSet { noticeSets &+= 1 } }
     /// Placeholder data because the user is signed out / has no data.
     @Published var demo = false
     /// آخر جلب فشل بالاتصال والشاشة بتعرض النسخة المحفوظة.
@@ -23,16 +23,43 @@ class LoadableStore: ObservableObject {
     /// dropped when it lands (its rows are older than what the screen shows).
     private(set) var localEdits = 0
     private var applyingLoad = false
+    /// Bumped on every `notice` set: a clear held back by a pull is dropped when a new one came.
+    private var noticeSets = 0
+    /// `noticeSets` when a pull asked to clear the notice; done when the pull ends.
+    private var heldClear: Int?
+
+    /// Pulls to refresh on their way (`View.pullToRefresh`). While one is, the system's
+    /// spinner is the only sign: `loading` is not raised and a notice stays where it is
+    /// until the answer is in. Raising it there swapped what the screen showed (the empty
+    /// state out, a skeleton or spinner in) under his finger, and the content jumped.
+    private static var pulls = 0
+    private static var held: [LoadableStore] = []
+
+    /// Runs `refresh` as a pull: every load begun meanwhile is quiet (see `pulls`).
+    static func pulled(_ refresh: () async -> Void) async {
+        pulls += 1
+        await refresh()
+        pulls -= 1
+        guard pulls == 0 else { return }
+        let stores = held
+        held = []
+        for store in stores { store.releaseClear() }
+    }
+
+    private func releaseClear() {
+        if heldClear == noticeSets { notice = "" }
+        heldClear = nil
+    }
 
     /// Still the session this store was made in: after a sign-out or a switch it saves and
     /// publishes nothing (its rows are the account that left).
     var inItsSession: Bool { rowsSession == AccountSession.generation }
 
-    /// Bumps the generation, shows the spinner, returns the load's token.
+    /// Bumps the generation, shows the spinner (not during a pull), returns the load's token.
     func beginLoad() -> Int {
         loadGeneration += 1
         loadSession = AccountSession.generation
-        loading = true
+        if !loading && Self.pulls == 0 { loading = true }
         return loadGeneration
     }
 
@@ -56,7 +83,7 @@ class LoadableStore: ObservableObject {
 
     /// Clears `loading` only if no newer load has started.
     func endLoad(_ generation: Int) {
-        if generation == loadGeneration { loading = false }
+        if generation == loadGeneration && loading { loading = false }
     }
 
     func notify(_ key: String) {
@@ -65,7 +92,13 @@ class LoadableStore: ObservableObject {
         ReviewPrompter.shared.noteError()
     }
 
-    func clearNotice() { notice = "" }
+    /// Mid-pull the notice goes only when the pull ends with no new one (see `pulls`).
+    func clearNotice() {
+        guard !notice.isEmpty else { return }
+        guard Self.pulls > 0 else { notice = ""; return }
+        if heldClear == nil { Self.held.append(self) }
+        heldClear = noticeSets
+    }
 
 
     static func isConnectionError(_ error: Error) -> Bool {
@@ -85,7 +118,7 @@ class LoadableStore: ObservableObject {
 
     func markLoaded() {
         hasSnapshot = true
-        offline = false
+        if offline { offline = false }
     }
 
     /// الإلغاء والجلب القديم بيتجاهلوا؛ انقطاع ومعنا محتوى → `offline`؛ غير هيك → `fallback`.
@@ -94,7 +127,7 @@ class LoadableStore: ObservableObject {
         if hasSnapshot && Self.isConnectionError(error) {
             offline = true
         } else {
-            offline = false
+            if offline { offline = false }
             fallback()
         }
     }
@@ -130,5 +163,13 @@ class LoadableStore: ObservableObject {
             rollback()
             notify(noticeKey)
         }
+    }
+}
+
+extension View {
+    /// Pull to refresh for every screen: `refresh` runs as `LoadableStore.pulled`, so the
+    /// stores it loads keep what is on screen still while the system's spinner shows.
+    func pullToRefresh(_ refresh: @escaping @Sendable () async -> Void) -> some View {
+        refreshable { await LoadableStore.pulled(refresh) }
     }
 }

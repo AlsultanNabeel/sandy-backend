@@ -67,7 +67,7 @@ struct BoardView: View {
         .navigationTitle(store.board?.title ?? "")
         .toolbar { ToolbarItem(placement: .navigationBarTrailing) { menu } }
         .task { await store.open(boardID, api: state.api) }
-        .refreshable { await store.refresh(api: state.api, quiet: false) }
+        .pullToRefresh { await store.refresh(api: state.api, quiet: false) }
         .modifier(BoardFollow(store: store))
         .confirmationDialog(store.question?.text ?? "", isPresented: Binding(
             get: { store.question != nil }, set: { if !$0 && store.question != nil { answer(false) } }),

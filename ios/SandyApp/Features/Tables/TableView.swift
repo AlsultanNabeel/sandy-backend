@@ -107,7 +107,7 @@ struct TableView: View {
             ToolbarItem(placement: .navigationBarLeading) { menu }
         }
         .task { await store.open(tableID, api: state.api) }
-        .refreshable { await store.open(tableID, api: state.api) }
+        .pullToRefresh { await store.open(tableID, api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyTablesChanged)) { _ in
             Task { await store.open(tableID, api: state.api) }
         }

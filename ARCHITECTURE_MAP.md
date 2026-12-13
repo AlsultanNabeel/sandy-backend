@@ -2577,7 +2577,10 @@ so folders are organisation only.
   so it is there again when the chat is opened, since 9 Dec 2026). `SandyAppTests/BoardsTests.swift` decodes and
   draws the server's ten fixtures in both languages.
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
-- `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine.
+- `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine. Every screen
+  pulls to refresh with `.pullToRefresh` (its own `refreshable`, since 13 Dec 2026): a load begun
+  during a pull does not raise `loading` and a notice stays until the pull ends, so nothing on the
+  screen swaps under his finger (the empty state out, a spinner or skeleton in made it jump).
 - `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
   (`ItemsView`, any list in the kinds table; a habit keeps `data.days` (1 = Sunday … 7) and
   `data.time` and shows on Today only on its days, its streak skipping the others; a task

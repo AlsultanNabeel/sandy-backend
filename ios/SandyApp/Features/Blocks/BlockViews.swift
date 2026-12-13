@@ -111,7 +111,7 @@ struct ItemsView: View {
             await kinds.load(api: state.api)
             await store.load(api: state.api)
         }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             Task { await store.load(api: state.api) }
         }
@@ -291,7 +291,7 @@ struct SchedulesView: View {
             await kinds.load(api: state.api)
             await store.load(api: state.api)
         }
-        .refreshable { await store.load(api: state.api) }
+        .pullToRefresh { await store.load(api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             Task { await store.load(api: state.api) }
         }
@@ -471,7 +471,7 @@ struct LogView: View {
             await store.load(api: state.api)
             if isLife { await lifeStats.load(api: state.api) }
         }
-        .refreshable {
+        .pullToRefresh {
             async let rows: Void = store.load(api: state.api)
             async let numbers: Void = isLife ? lifeStats.load(api: state.api) : ()
             _ = await (rows, numbers)
