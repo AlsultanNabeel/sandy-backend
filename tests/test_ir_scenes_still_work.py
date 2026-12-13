@@ -58,7 +58,9 @@ def test_a_learned_button_is_sent_as_its_code(robot):
     assert robot.sent == [(f"sandy/node/{NODE}/ir", CODE)]
 
 
-def test_a_scene_with_an_ir_button_sends_it(robot):
+def test_a_scene_with_an_ir_button_sends_it(robot, monkeypatch):
+    # Scenes are behind their switch since 14 Dec 2026 (`scene_store.offered`).
+    monkeypatch.setenv("SANDY_FLAGS", '{"scenes": "all"}')
     scene_store.add_scene("movie", actions=[{"device": "sandy_ir", "value": "tv_power"},
                                             {"device": "sandy_volume", "value": "30"}])
     out = tools.execute("scene_apply", {"name": "movie"}, TurnCtx(user_id="userA"))

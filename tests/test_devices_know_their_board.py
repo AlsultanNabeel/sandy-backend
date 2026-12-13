@@ -137,9 +137,11 @@ def test_a_gone_board_is_not_sent_and_she_says_not_connected(robot, broker):
     assert device_store.get_device("sandy_buzzer")["state"] == "happy"
 
 
-def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, broker):
+def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, broker, monkeypatch):
     """A scene saved with the room board's «light» still runs the rest and says what it
     did not reach, instead of failing whole."""
+    # Scenes are behind their switch since 14 Dec 2026 (`scene_store.offered`).
+    monkeypatch.setenv("SANDY_FLAGS", '{"scenes": "all"}')
     from app.brain import tools
     from app.brain.ctx import TurnCtx
     from app.features import scene_store

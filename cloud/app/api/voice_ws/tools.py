@@ -273,10 +273,12 @@ def clear_instruction_cache() -> None:
         _INSTRUCTION_CACHE.clear()
 
 
-# Device vs scene: the one choice voice gets wrong without being told.
-_DEVICE_SCENE_RULES = """\
-⚠️ جهاز مفرد مقابل مشهد (أخطاء شائعة — انتبه):
-  • أمر على **جهاز مفرد** ('ضوّي/نوري الضو'، 'طفّي المروحة'، 'افتح الستارة', 'المكيف ٢٢') → device_control. «ضوّي/نوري»=on، «طفّي»=off. device لازم من الأجهزة المسجّلة بالبرومبت؛ ما في جهاز مطابق → استدعِ device_control برضه (بترجّع القائمة وتسأل)، لا تخترع اسم.
+# Device vs scene: the one choice voice gets wrong without being told. The scene half only
+# with the `scenes` switch on (`scene_store.offered`), whose tools are offered then alone.
+_DEVICE_RULES = """\
+⚠️ أوامر الأجهزة (أخطاء شائعة — انتبه):
+  • أمر على **جهاز مفرد** ('ضوّي/نوري الضو'، 'طفّي المروحة'، 'افتح الستارة', 'المكيف ٢٢') → device_control. «ضوّي/نوري»=on، «طفّي»=off. device لازم من الأجهزة المسجّلة بالبرومبت؛ ما في جهاز مطابق → استدعِ device_control برضه (بترجّع القائمة وتسأل)، لا تخترع اسم."""
+_SCENE_RULES = """
   • 'شغّلي وضع/جو X (دراسة/فيلم/راحة...)' = مشهد كامل متعدّد الأجهزة → scene_apply.
   ❌ ممنوع scene_apply لأمر جهاز مفرد، وممنوع تطبيق مشهد عكس الطلب (إطفاء لمّا يطلب تشغيل)."""
 
@@ -313,7 +315,8 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
     # line as a live request. Recent turns are inserted before it, uncached.
     parts.append(_PAST_RECORD_NOTE)
 
-    parts.append("\n" + _DEVICE_SCENE_RULES)
+    from app.features import scene_store
+    parts.append("\n" + _DEVICE_RULES + (_SCENE_RULES if scene_store.offered(chat_id) else ""))
 
     # The chat's rule: a tool gets his words as he said them, in his language.
     parts.append("\n" + TOOL_WORDS_RULE.strip() + "\n"

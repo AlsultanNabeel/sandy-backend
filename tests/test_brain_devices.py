@@ -104,7 +104,9 @@ def test_voice_asks_which_one_and_takes_the_answer(brain_db):  # noqa: F811
         assert items.get(b) is None
 
 
-def test_a_scene_with_the_room_offline_says_so(room):
+def test_a_scene_with_the_room_offline_says_so(room, monkeypatch):
+    # Scenes are behind their switch since 14 Dec 2026 (`scene_store.offered`).
+    monkeypatch.setenv("SANDY_FLAGS", '{"scenes": "all"}')
     room.up = False
     scene_store.add_scene("calm", actions=[{"device": "lamp", "value": "20"}])
     out = tools.execute("scene_apply", {"name": "calm"}, TurnCtx(user_id="userA"))
