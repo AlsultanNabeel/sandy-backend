@@ -41,6 +41,10 @@ enum L10nFocus {
             "stats.noHistory":    .text("ما في جلسات بعد."),
             "stats.min":          .text("دقيقة"),
             "stats.cancelled":    .text("ملغاة"),
+            "stats.week":         .text("هذا الأسبوع"),
+            "stats.weekMinutes":  .text("دقيقة تركيز"),
+            "stats.weekDone":     .text("جلسة مكتملة"),
+            "stats.weekChart":    .text("دقائق التركيز في كل يوم"),
 
             "loadError": .text("تعذّر تحميل جلسات التركيز. اسحب للتحديث."),
         ],
@@ -74,6 +78,10 @@ enum L10nFocus {
             "stats.noHistory":    .text("No sessions yet."),
             "stats.min":          .text("min"),
             "stats.cancelled":    .text("cancelled"),
+            "stats.week":         .text("This week"),
+            "stats.weekMinutes":  .text("focus minutes"),
+            "stats.weekDone":     .text("sessions done"),
+            "stats.weekChart":    .text("Focus minutes each day"),
 
             "loadError": .text("Couldn't load your focus sessions. Pull to refresh."),
         ]

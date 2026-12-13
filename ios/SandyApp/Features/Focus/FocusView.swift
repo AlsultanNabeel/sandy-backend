@@ -277,8 +277,15 @@ private struct StatsSection: View {
     @State private var history: [FocusSession] = []
     @State private var loaded = false
 
+    /// The rows listed; the week above is worked out from everything fetched.
+    private static let listed = 30
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            if !history.isEmpty {
+                FocusWeekSummary(week: FocusWeek.make(history))
+                    .padding(.bottom, Theme.Spacing.sm)
+            }
             Text(lang.s("focus.stats.historyTitle"))
                 .font(Theme.Typography.headline)
                 .foregroundColor(Theme.Colors.primaryText)
@@ -288,7 +295,7 @@ private struct StatsSection: View {
                     .font(Theme.Typography.subheadline)
                     .foregroundColor(Theme.Colors.secondaryText)
             }
-            ForEach(history) { h in
+            ForEach(history.prefix(Self.listed)) { h in
                 SandyCard {
                     HStack(spacing: Theme.Spacing.md) {
                         Image(systemName: h.completed ? "checkmark.circle.fill" : "stop.circle")
@@ -313,7 +320,8 @@ private struct StatsSection: View {
             }
         }
         .task {
-            history = (try? await state.api.getFocusHistory()) ?? []
+            // The server's most (200), so a busy week is counted whole.
+            history = (try? await state.api.getFocusHistory(limit: 200)) ?? []
             loaded = true
         }
     }
