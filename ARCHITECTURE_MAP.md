@@ -1968,7 +1968,12 @@ it. Its PCM goes to `s_radio_stream` (512 KB PSRAM, `RADIO_PREBUF_BYTES` cushion
 `s_spk_stream`, and `spk_task` plays it where silence was and under her voice (`radio_chunk`: its
 `gain`, ducked to `RADIO_DUCK_PCT` 15 from the wake word to the call's end), never moving
 `s_playing`, `s_played_ms` or `s_out_level`, and into the echo reference like every sample. The
-wake word closes the socket (the buffer plays on, low) and the call opens its old way; a call
+wake word closes the socket (the buffer plays on, low) and the call opens its old way, except
+while the socket connects and for `RADIO_WAKE_AFTER_MS` (2 s) after its `auth_ok`
+(`s_radio_wake_from_ms`, "wake word ignored: the radio is still connecting"): that handshake
+woke her 0.1 to 0.6 s after `auth_ok` in a quiet room and closed the radio for an empty call.
+Only the hold came back (13 Dec 2026), not the task priority and lwIP changes that were
+reverted with it in `03b645d`; a call
 opened over the radio (`s_call_over_radio`) that goes quiet ends after `RADIO_CALL_IDLE_MS` (10 s,
 the owner's choice) instead of `VOICE_SESSION_IDLE_MS`, and the radio opens again. `radio_end`:
 `restart` reopens after 3 s, `sleep` fades over `RADIO_SLEEP_FADE_MS`, anything else stops and
