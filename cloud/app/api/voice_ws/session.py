@@ -799,10 +799,31 @@ async def _open_live_session(client, config):
     return None, None, "", last_error
 
 
+_live_client_lock = threading.Lock()
+_live_client_kept: tuple = (None, None, None)   # (factory, key, client)
+
+
+def _live_client(api_key: str):
+    """One genai client a worker, shared by every call. It holds only the key: each call's
+    config goes to its own `live.connect`, which opens its own socket, and `models.list`
+    uses the client's thread-safe sync transport. A client a call was a new pair of HTTP
+    pools and TLS contexts (a few MB) for the life of the call. A changed key (or a
+    test's fake `genai.Client`) builds a new one."""
+    global _live_client_kept
+    from google import genai
+
+    factory = genai.Client
+    with _live_client_lock:
+        kept_factory, kept_key, client = _live_client_kept
+        if client is None or kept_factory is not factory or kept_key != api_key:
+            client = factory(api_key=api_key)
+            _live_client_kept = (factory, api_key, client)
+        return client
+
+
 async def _live_session(ws, remote: str) -> None:
     """Open a Gemini Live speech-to-speech session and bridge it to the device WS."""
     try:
-        from google import genai
         from google.genai import types
     except ImportError:
         logger.error("[voice_ws] google-genai not installed")
@@ -939,7 +960,7 @@ async def _live_session(ws, remote: str) -> None:
         live_state["call_deadline"] = live_state["call_started"] + min(_CALL_MAX_S, _left)
         if _left < _CALL_MAX_S:
             live_state["deadline_reason"] = "call_minutes_exceeded"
-        client = genai.Client(api_key=GEMINI_API_KEY)
+        client = _live_client(GEMINI_API_KEY)
 
         while True:
             config_kwargs["session_resumption"] = types.SessionResumptionConfig(
