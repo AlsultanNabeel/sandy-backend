@@ -1864,6 +1864,15 @@ static void mic_task(void *arg) {
     }
 }
 
+// The bar his speech must clear: VOICE_NEAR_PCT of how loud he is, between VOICE_NEAR_MIN
+// and VOICE_NEAR_MAX (a loud close wake word left his normal voice under it all call).
+static int near_bar(int caller_level) {
+    int bar = caller_level * VOICE_NEAR_PCT / 100;
+    if (bar < VOICE_NEAR_MIN) bar = VOICE_NEAR_MIN;
+    if (bar > VOICE_NEAR_MAX) bar = VOICE_NEAR_MAX;
+    return bar;
+}
+
 // Reads the front end: one clean voice, whether it is speech, and the wake word. Opens
 // the session on the wake word, sends speech up, and while she talks a voice over her
 // (her own echo is already removed here) stops her at once.
@@ -1917,8 +1926,7 @@ static void proc_task(void *arg) {
             int peak = 0;
             for (int i = 0; i < LEVEL_SLOTS; i++) if (levels[i] > peak) peak = levels[i];
             caller_level = peak;
-            near_level = caller_level * VOICE_NEAR_PCT / 100;
-            if (near_level < VOICE_NEAR_MIN) near_level = VOICE_NEAR_MIN;
+            near_level = near_bar(caller_level);
             ESP_LOGI(TAG, "wake level %d -> near bar %d", peak, near_level);
         }
         // Speech, and from the caller: another room's voices stay below the bar.
@@ -1931,8 +1939,7 @@ static void proc_task(void *arg) {
         if (speech && caller_level) {
             // Follow the caller as they move: only their own speech (above the bar) moves it.
             caller_level = (caller_level * 15 + avg) / 16;
-            near_level = caller_level * VOICE_NEAR_PCT / 100;
-            if (near_level < VOICE_NEAR_MIN) near_level = VOICE_NEAR_MIN;
+            near_level = near_bar(caller_level);
         }
         // Only over her audible playing, and only unbroken: a chunk under the bar starts it
         // again. Counted from before her reply, or across gaps, it stopped her as soon as she

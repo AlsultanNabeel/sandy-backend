@@ -140,7 +140,7 @@
 #define HEALTH_STACK_EDGE          512
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.4"
+#define SANDY_FW_VERSION "0.13.5"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
@@ -211,6 +211,12 @@
 #define VOICE_NEAR_PCT             30
 // Floor for that bar, so a whispered wake word does not open the room.
 #define VOICE_NEAR_MIN             600
+// Ceiling for that bar. A wake word said loud and close (4195) put it at 1258, and his
+// normal speech at the same spot stayed under it for the whole call: nothing was heard.
+// 850 is just over the floor: a normal voice near her clears it, another room's voices
+// (well under the 600 floor already) still don't, and the follow-the-caller update can then
+// bring his level down to his real one.
+#define VOICE_NEAR_MAX             850
 
 // Idle this long → MOOD_SLEEPY; any interaction wakes her.
 #define FACE_SLEEP_AFTER_MS     (5 * 60 * 1000)
