@@ -8,7 +8,7 @@ section only with its own switch on. Nothing new is kept here.
 - waiting: every live held question of his conversations (`pending.waiting`), and his routine
   suggestions not yet answered (`suggestions_store`).
 
-Each item: {kind, id, title, line, at, actions, thread?, nonce?, expires_at?}, its words in his
+Each item: {kind, id, title, line, at, actions, thread?, nonce?, expires_at?, parts?}, its words in his
 language, at most `SECTION_MAX` a section. A held question is answered with `answer` (the app's
 yes or no): the same way as his answer in the chat (`loop.run_turn(answer=…)`), once.
 """
@@ -69,7 +69,9 @@ def _results(user_id: str) -> List[Dict[str, Any]]:
             out.append(_item("job", j["id"], lang.say("hub_job_done" if done else "hub_job_failed",
                                                       title=j.get("title") or ""),
                              j.get("result") or "" if done else jobs.told_text(j), j.get("ended_at"),
-                             ["open", "seen"], thread=j.get("thread_id")))
+                             ["open", "seen"], thread=j.get("thread_id"),
+                             # Its comparison and links, as the chat shows them (`chat_parts`).
+                             parts=jobs.parts_of(user_id, j)))
     return sorted(out, key=lambda i: i["at"], reverse=True)[:SECTION_MAX]
 
 

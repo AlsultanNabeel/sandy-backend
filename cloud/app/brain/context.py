@@ -136,6 +136,16 @@ RADIO_RULE = """
 
 # With background work's switch on (`tools_jobs`): a long request runs on its own, and its state
 # is read from «وضعه هلأ», never guessed.
+# In the chat with the `chat_parts` switch (`parts.py`): a comparison written as a table, which
+# the app shows as its own card (`parts._compare_from`). Never on a call: a table is not heard.
+COMPARE_RULE = """
+المقارنة (comparisons): لما يطلب يقارن («قارني بين…»، «شو الفرق بين…»، «compare…»، «X vs Y»):
+- أول سطر جملة خلاصة وحدة (one summary sentence first)، بعدها جدول Markdown: أول عمود المعايير،
+  وعمود لكل خيار (2 to 4 options)، والخانة الأقوى بكل صف بـ **bold**، وبعده المصادر كروابط https.
+- كل خانة من اللي قريتيه أو بتعرفيه أكيد؛ خانة ما بتعرفيها اكتبي «—» ولا تخترعي. Never invent a cell.
+- اسم الخيار زي ما هو بلغته (ChatGPT، Claude)، نفس الاسم بكل الرد.
+"""
+
 JOBS_RULE = """
 الشغل بالخلفية (background work):
 - طلب طويل بدّه كذا مصدر أو كذا صفحة («قارنيلي بين…»، «لخّصيلي هالمواقع التلاتة»)، أو «خبّريني لما تخلصي»
@@ -644,6 +654,7 @@ def build_system(user_id: str, message: str,
     before, the first block that fails leaves it and the blocks after it out."""
     from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_listen,
                            tools_people, tools_radio, tools_skills, tools_tables, tools_tasks)
+    from app.brain import parts
     from app.features import scene_store
     from app.features.rules_store import rules_block
 
@@ -673,6 +684,7 @@ def build_system(user_id: str, message: str,
              BOARDS_RULE if user_id and tools_boards.offered(user_id) else "",
              LISTEN_RULE if user_id and not spoken and tools_listen.offered(user_id) else "",
              JOBS_RULE if user_id and tools_jobs.offered(user_id) else "",
+             COMPARE_RULE if user_id and not spoken and parts.on(user_id) else "",
              PEOPLE_RULE if user_id and tools_people.offered(user_id) else "",
              RADIO_RULE if user_id and tools_radio.offered(user_id) else "",
              SPOKEN_CHANNEL if spoken else CHAT_CHANNEL]

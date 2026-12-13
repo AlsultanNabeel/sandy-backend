@@ -131,12 +131,13 @@ def boards_of(value: Any) -> list:
 
 
 def say_in(mongo_db, uid: str, cid: str, text: str, live: Optional[dict] = None,
-           role: str = "sandy", progress: str = "") -> bool:
+           role: str = "sandy", progress: str = "", reply_parts: Optional[list] = None) -> bool:
     """A message of Sandy's in one of his conversations, said on her own (a fill that went on in
     the background tells what came of it where he asked for it, ``live`` the fill he can watch
     from it), or his own answer given from the hub (``role`` user); False when it cannot be.
     With ``progress`` (a fill's id) it is that fill's one progress line, rewritten in place each
-    time, until `drop_progress` takes it out."""
+    time, until `drop_progress` takes it out. ``reply_parts`` (a background job's comparison and
+    links) are kept with it as a reply's are, through `parts.clean` and never a button."""
     if not text or role not in ("user", "sandy") or not ensure_conversation(mongo_db, uid, cid):
         return False
     coll = _conversations(mongo_db, uid)
@@ -145,6 +146,9 @@ def say_in(mongo_db, uid: str, cid: str, text: str, live: Optional[dict] = None,
         message["live"] = live_of(live)
     if progress:
         message["progress"] = progress
+    kept_parts = [p for p in parts.clean(reply_parts) if p["type"] != "action"]
+    if role == "sandy" and kept_parts:
+        message["parts"] = kept_parts
     try:
         # On 12 Dec 2026 every progress line was a new bubble, and a long fill filled his chat
         # with «لسا بعبّي». The line it wrote before is rewritten instead.

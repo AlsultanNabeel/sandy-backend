@@ -313,7 +313,7 @@ def tell(row: Dict[str, Any]) -> None:
         return
     with lang.using(row.get("lang") or lang.AR):
         body = told_text(row)
-        where = [_in_chat(uid, row, body)]
+        where = [_in_chat(uid, row, body, parts_of(uid, row))]
         where.append("call" if _on_call(uid, job_id, body) else "push" if _push(uid, body) else "")
     _save(job_id, told=[w for w in where if w])
     schedule_sync.changed("hub")
@@ -325,11 +325,25 @@ def _uid() -> str:
     return str(current_user_id() or "")
 
 
-def _in_chat(uid: str, row: Dict[str, Any], body: str) -> str:
+def parts_of(uid: str, row: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """What the app shows under a done job's result (`brain/parts.from_text`: its comparison
+    and links), for a chat job of an account with the `chat_parts` switch; none otherwise."""
+    from app.brain import parts
+    if row.get("status") != DONE or row.get("source") != "chat" or not row.get("result") \
+            or not parts.on(uid):
+        return []
+    try:
+        return parts.from_text(str(row["result"]), str(row.get("request") or ""))
+    except (TypeError, ValueError, KeyError, AttributeError):
+        logger.warning("[jobs] a result's parts could not be read", exc_info=True)
+        return []
+
+
+def _in_chat(uid: str, row: Dict[str, Any], body: str, parts: List[Dict[str, Any]]) -> str:
     from app.api.conversations_api import say_in
     from app.brain import stm
     if row.get("source") == "chat" and row.get("thread_id"):
-        return "chat" if say_in(get_db(), uid, row["thread_id"], body) else ""
+        return "chat" if say_in(get_db(), uid, row["thread_id"], body, reply_parts=parts) else ""
     # Asked on a call: the next call remembers it.
     stm.save(uid, uid, "", body, via="background", source="voice")
     return "chat"
