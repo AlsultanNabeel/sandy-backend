@@ -194,6 +194,8 @@ struct ChatView: View {
                 .padding(Theme.Spacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // Pulling down fetches what was written here meanwhile (her lines from a job, a fill).
+            .refreshable { await store.refresh(api: state.api) }
             // إصلاح (1): سحب القائمة يخفي الكيبورد بسلاسة.
             .scrollDismissesKeyboard(.interactively)
             // The keyboard coming and going resizes the list: what was at its bottom stays there.
@@ -225,9 +227,13 @@ struct ChatView: View {
             // إصلاح (1): نقر بأي مكان بالخلفية/القائمة يخفي الكيبورد.
             .contentShape(Rectangle())
             .onTapGesture { dismissKeyboard() }
+            // A line of his goes to the end; what else arrives only while he is there, so a
+            // refresh while he reads further up never yanks the list down under his finger.
             .onChange(of: store.messages.count) {
-                scrollToBottom(proxy)
+                if atBottom || store.messages.last?.role == "user" { scrollToBottom(proxy) }
             }
+            // Another conversation opened: it shows from its end.
+            .onChange(of: store.currentID) { scrollToBottom(proxy) }
             // Keep the streaming bubble in view as it grows. No animation: this
             // fires per chunk, and stacked springs would lag behind the text.
             .onChange(of: store.messages.last?.text) {

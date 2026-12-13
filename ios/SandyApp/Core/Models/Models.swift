@@ -1,7 +1,8 @@
 import Foundation
 
 struct ChatMessage: Identifiable {
-    let id = UUID()
+    /// var: a refresh hands a row already shown its id back, so it is not built again.
+    var id = UUID()
     let role: String   // "user" | "sandy"
     // var: streaming updates the bubble's text in place.
     var text: String

@@ -157,6 +157,23 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertFalse(store.followingFill, "closed: the chat stops looking")
     }
 
+    /// 11 Dec: pulling the chat to refresh jittered. A refresh rebuilt every row under new ids,
+    /// so each one was taken out and put back; the rows already shown keep theirs.
+    func testARefreshKeepsTheRowsAlreadyShown() async {
+        var said = [#"{"role":"user","text":"مرحبا"}"#, #"{"role":"sandy","text":"أهلين"}"#]
+        StubNetwork.install { _ in
+            (200, Data(#"{"id":"c4","title":"","messages":[\#(said.joined(separator: ","))]}"#.utf8))
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        await store.open(api: api, id: "c4")
+        let before = store.messages.map(\.id)
+        said.append(#"{"role":"sandy","text":"خلصت الشغلة"}"#)
+        await store.refresh(api: api)
+        XCTAssertEqual(store.messages.map(\.text), ["مرحبا", "أهلين", "خلصت الشغلة"])
+        XCTAssertEqual(Array(store.messages.map(\.id).prefix(2)), before, "the rows shown were rebuilt")
+    }
+
     /// 8 Dec: the app asked for his fills every five seconds with none open. A conversation where
     /// no fill was ever started asks nothing; a reply that starts one is followed at once.
     func testAConversationWithNoFillNeverAsksForFills() async {
