@@ -12,6 +12,10 @@ const char *wifi_sandy_ip(void);
 // وإذا فشلت خلال WIFI_TRY_WINDOW_MS بنرجع للقديمة. بيانات التجربة بتنمسح عند الإقلاع.
 
 #define WIFI_TRY_WINDOW_MS 25000
+// Networks kept: each one proven by a switch goes first, the oldest falls off. On boot and
+// after a drop they are tried in that order (last joined first), so a board carried between
+// known places joins whichever is there.
+#define WIFI_NETS_MAX 5
 // After the address, this long for Sandy's server to answer through it: an address alone is
 // also what a phone hotspot with no data gives, and the board would be kept on it.
 #define WIFI_REACH_WINDOW_MS 20000

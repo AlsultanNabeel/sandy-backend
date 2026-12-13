@@ -45,27 +45,44 @@ static lv_color_t             s_buf2[TFT_WIDTH * LCD_BUF_LINES];
 static SemaphoreHandle_t      s_mutex;
 
 // ─── Face geometry (240×240) ───
-#define EYE_W       98           // round eyes (W == H → perfect circle)
-#define EYE_H       98
-#define EYE_CY      92           // vertical centre of the eyes
-#define BROW_BASE_Y (EYE_CY - EYE_H / 2 - 20)
-#define EYE_DX      54           // each eye offset from screen centre
-#define IRIS_D      84           // huge iris, thin sclera rim
-#define PUPIL_D     38
-#define GLOSS_D     18
-#define BROW_W      60
-#define BROW_H      12
+// The app's and the film's Sandy (ios SandyRobot.swift, its 110×172 drawing): the screen is
+// her head (the drawing's 90×76 head, its centre at 55,62), scaled 2.6 times. A dark socket
+// with a glowing cyan ring, a cyan iris that stays put, a dark pupil that looks around under
+// two fixed glints, thin pale brows and a thin cyan mouth.
+#define EYE_W       94           // the socket (drawing r 18)
+#define EYE_H       94
+#define EYE_CY      107          // drawing y 57
+#define EYE_DX      55           // drawing x 34 and 76
+#define EYE_RING    6            // the socket's cyan ring (drawing 2.5)
+#define IRIS_D      78           // drawing r 15
+#define PUPIL_W     52           // drawing 20×18
+#define PUPIL_H     47
+#define GAZE_MAX    21           // the pupil's reach from the centre (drawing 8)
+// A child of the socket is placed from inside its ring (LVGL adds the parent's border).
+#define PUPIL_X0    ((EYE_W - PUPIL_W) / 2 - EYE_RING)
+#define PUPIL_Y0    ((EYE_H - PUPIL_H) / 2 - EYE_RING)
+#define GLOSS_D     29           // drawing r 5.5 at -8,-8 from the socket's centre
+#define GLOSS2_D    9            // drawing r 1.8 at +6,+7
+#define BROW_W      68           // drawing 26×3 at y 33
+#define BROW_H      8
+#define BROW_DX     62
+#define BROW_BASE_Y 45
+#define MOUTH_DY    71           // drawing y 89.5, from the screen's centre
+#define MOUTH_LINE  8            // the mouth's stroke (drawing 3)
+#define HEAD_RADIUS 57           // the head's corners (drawing r 22), drawn on the screen's edge
 
 // ─── Colours ───
-#define C_BG        lv_color_hex(0x000000)
-#define C_SCLERA    lv_color_hex(0xFFFFFF)
-#define C_SCLERA2   lv_color_hex(0xD7E2F2)
-#define C_PUPIL     lv_color_hex(0x05060A)
+#define C_BG        lv_color_hex(0x020810)   // the app's dark head
+#define C_CYAN      lv_color_hex(0x00D4FF)   // the app's accent
+#define C_SOCKET    lv_color_hex(0x000B1C)
+#define C_PUPIL     lv_color_hex(0x000512)
 #define C_GLOSS     lv_color_hex(0xFFFFFF)
+#define C_BROW      lv_color_hex(0xC8F0FF)   // drawn at 65 %
 #define C_WHITE     lv_color_hex(0xFFFFFF)
 #define C_BLUSH     lv_color_hex(0xFF7E9B)
+#define OPA_MOUTH   140                       // the app's 0.55
 
-#define IR_BLUE     0x2A6BFF
+#define IR_BLUE     0x00B4E6   // her resting iris, the app's cyan; other moods tint it
 #define IR_GREEN    0x21D07A
 #define IR_AMBER    0xFFB020
 #define IR_RED      0xFF3B30
@@ -74,12 +91,12 @@ static SemaphoreHandle_t      s_mutex;
 
 // ─── Face objects ───
 static lv_obj_t *s_eye_l, *s_eye_r;          // sclera
-static lv_obj_t *s_iris_l, *s_iris_r;        // iris (carries pupil + gloss)
+static lv_obj_t *s_iris_l, *s_iris_r;        // iris, fixed in the socket
+static lv_obj_t *s_pupil_l, *s_pupil_r;      // the pupil: what looks around
 static lv_obj_t *s_brow_l, *s_brow_r;
 static lv_obj_t *s_mouth_arc;                // smile / frown
 static lv_obj_t *s_mouth_bar;                // neutral / flat
 static lv_obj_t *s_mouth_o;                  // open (surprised) — and her speaking mouth
-static lv_obj_t *s_mouth_o_in;
 static lv_obj_t *s_blush_l, *s_blush_r;
 
 static volatile sandy_mood_t s_mood = MOOD_IDLE;
@@ -204,10 +221,13 @@ static void style_circle(lv_obj_t *o, int d, lv_color_t c) {
     lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
 }
 
-// Solid iris: gradients band badly in RGB565.
+// The app's iris is a radial glow, light at the upper left; LVGL 8 draws only straight
+// gradients, so it is light at the top and deep at the bottom, in the mood's colour.
 static void iris_set_color(lv_obj_t *iris, uint32_t rgb) {
-    lv_obj_set_style_bg_color(iris, lv_color_hex(rgb), 0);
-    lv_obj_set_style_bg_grad_dir(iris, LV_GRAD_DIR_NONE, 0);
+    const lv_color_t c = lv_color_hex(rgb);
+    lv_obj_set_style_bg_color(iris, lv_color_mix(C_WHITE, c, 100), 0);
+    lv_obj_set_style_bg_grad_color(iris, lv_color_mix(lv_color_hex(0x000000), c, 110), 0);
+    lv_obj_set_style_bg_grad_dir(iris, LV_GRAD_DIR_VER, 0);
 }
 
 // ─── Eye blink / openness (height only → partial repaint) ───
@@ -298,21 +318,26 @@ static void anim_axis(lv_obj_t *o, lv_anim_exec_xcb_t cb, int32_t from, int32_t 
 }
 
 static void drift_timer_cb(lv_timer_t *t) {
-    int dx = 5 - (int)(esp_random() % 11);   // -5..+5
-    int dy = 3 - (int)(esp_random() % 7);    // -3..+3
+    // The pupil moves, the iris and the glints stay (the app's way).
+    int dx = 10 - (int)(esp_random() % 21);   // -10..+10
+    int dy = 6 - (int)(esp_random() % 13);    // -6..+6
     // Thinking looks up and aside, and holds longer.
     if (s_mood == MOOD_THINKING) {
-        dx = 5 + (int)(esp_random() % 3);
-        dy = -6 - (int)(esp_random() % 2);
+        dx = 12 + (int)(esp_random() % 5);
+        dy = -14 - (int)(esp_random() % 3);
     }
     // Listening looks straight ahead and stays there.
     if (s_mood == MOOD_LISTENING) dx = dy = 0;
-    int ix = (EYE_W - IRIS_D) / 2 + dx;
-    int iy = (EYE_H - IRIS_D) / 2 + dy;
-    anim_axis(s_iris_l, set_x_cb, lv_obj_get_x(s_iris_l), ix, 380);
-    anim_axis(s_iris_l, set_y_cb, lv_obj_get_y(s_iris_l), iy, 380);
-    anim_axis(s_iris_r, set_x_cb, lv_obj_get_x(s_iris_r), ix, 380);
-    anim_axis(s_iris_r, set_y_cb, lv_obj_get_y(s_iris_r), iy, 380);
+    if (dx > GAZE_MAX) dx = GAZE_MAX;
+    if (dx < -GAZE_MAX) dx = -GAZE_MAX;
+    if (dy > GAZE_MAX) dy = GAZE_MAX;
+    if (dy < -GAZE_MAX) dy = -GAZE_MAX;
+    int px = PUPIL_X0 + dx;
+    int py = PUPIL_Y0 + dy;
+    anim_axis(s_pupil_l, set_x_cb, lv_obj_get_x(s_pupil_l), px, 380);
+    anim_axis(s_pupil_l, set_y_cb, lv_obj_get_y(s_pupil_l), py, 380);
+    anim_axis(s_pupil_r, set_x_cb, lv_obj_get_x(s_pupil_r), px, 380);
+    anim_axis(s_pupil_r, set_y_cb, lv_obj_get_y(s_pupil_r), py, 380);
     lv_timer_set_period(t, 900 + (esp_random() % 1400));
 }
 
@@ -352,44 +377,55 @@ static void show_mouth(mouth_t m) {
     lv_obj_add_flag(s_mouth_bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_mouth_o,   LV_OBJ_FLAG_HIDDEN);
     switch (m) {
+    // The app's smile is a shallow curve 78 px wide dipping 10 px (drawing 40,88 to 70,88
+    // through 55,96): an arc of radius 78 around the screen's centre. Its frown, 68 wide,
+    // is an arc of radius 60 around a point 128 px lower.
     case MO_SMILE:
         lv_obj_clear_flag(s_mouth_arc, LV_OBJ_FLAG_HIDDEN);
-        lv_arc_set_angles(s_mouth_arc, 30, 150);          // bottom arc = smile
-        lv_obj_align(s_mouth_arc, LV_ALIGN_CENTER, 0, 48); // curve lands at the mouth line
+        lv_obj_set_size(s_mouth_arc, 2 * 78 + MOUTH_LINE, 2 * 78 + MOUTH_LINE);
+        lv_arc_set_angles(s_mouth_arc, 60, 120);           // bottom arc = smile
+        lv_obj_align(s_mouth_arc, LV_ALIGN_CENTER, 0, 0);
         break;
     case MO_BIG_SMILE:
         lv_obj_clear_flag(s_mouth_arc, LV_OBJ_FLAG_HIDDEN);
-        lv_arc_set_angles(s_mouth_arc, 15, 165);
-        lv_obj_align(s_mouth_arc, LV_ALIGN_CENTER, 0, 46);
+        lv_obj_set_size(s_mouth_arc, 2 * 78 + MOUTH_LINE, 2 * 78 + MOUTH_LINE);
+        lv_arc_set_angles(s_mouth_arc, 50, 130);
+        lv_obj_align(s_mouth_arc, LV_ALIGN_CENTER, 0, 0);
         break;
     case MO_FROWN:
         lv_obj_clear_flag(s_mouth_arc, LV_OBJ_FLAG_HIDDEN);
-        lv_arc_set_angles(s_mouth_arc, 210, 330);          // top arc = frown
-        lv_obj_align(s_mouth_arc, LV_ALIGN_CENTER, 0, 132); // sits low so the curve is at the mouth
+        lv_obj_set_size(s_mouth_arc, 2 * 60 + MOUTH_LINE, 2 * 60 + MOUTH_LINE);
+        lv_arc_set_angles(s_mouth_arc, 236, 304);          // top arc = frown
+        lv_obj_align(s_mouth_arc, LV_ALIGN_CENTER, 0, 128);
         break;
     case MO_OPEN:
+        lv_obj_set_size(s_mouth_o, 59, 31);                // the app's surprised mouth
+        lv_obj_align(s_mouth_o, LV_ALIGN_CENTER, 0, MOUTH_DY);
         lv_obj_clear_flag(s_mouth_o, LV_OBJ_FLAG_HIDDEN);
         break;
     case MO_SMIRK:
         lv_obj_clear_flag(s_mouth_bar, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_transform_angle(s_mouth_bar, 120, 0);   // 12° tilt
+        lv_obj_set_width(s_mouth_bar, 78);
         break;
     case MO_FLAT:
         lv_obj_clear_flag(s_mouth_bar, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_transform_angle(s_mouth_bar, 0, 0);
-        lv_obj_set_width(s_mouth_bar, 60);
+        lv_obj_set_width(s_mouth_bar, 64);
         break;
     case MO_NEUTRAL:
     default:
         lv_obj_clear_flag(s_mouth_bar, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_transform_angle(s_mouth_bar, 0, 0);
-        lv_obj_set_width(s_mouth_bar, 46);
+        lv_obj_set_width(s_mouth_bar, 78);
         break;
     }
+    lv_obj_align(s_mouth_bar, LV_ALIGN_CENTER, 0, MOUTH_DY);
 }
 
 // ─── Lip sync ───
-// While the speaker plays, the mouth is an oval whose height follows loudness (20 Hz).
+// While the speaker plays, the mouth is the app's: a dark pill with a cyan rim, taller and a
+// little narrower as she gets louder (20 Hz).
 static void lipsync_timer_cb(lv_timer_t *t) {
     (void)t;
 #if ENABLE_VOICE
@@ -400,7 +436,8 @@ static void lipsync_timer_cb(lv_timer_t *t) {
     static bool open;
     static int  shown_h;
     if (lvl > 6) {
-        int h = 10 + lvl * 26 / 100;               // 10..36 px
+        if (lvl > 100) lvl = 100;
+        int h = 8 + lvl * 34 / 100;                // 8..42 px (drawing 3..16)
         if (!open) {
             open = true;
             lv_obj_add_flag(s_mouth_arc, LV_OBJ_FLAG_HIDDEN);
@@ -411,18 +448,12 @@ static void lipsync_timer_cb(lv_timer_t *t) {
         h = shown_h ? (shown_h + h) / 2 : h;
         if (h != shown_h) {
             shown_h = h;
-            lv_obj_set_size(s_mouth_o, 36, h);
-            lv_obj_set_size(s_mouth_o_in, 22, h > 14 ? h - 12 : 2);
-            lv_obj_center(s_mouth_o_in);
-            lv_obj_align(s_mouth_o, LV_ALIGN_CENTER, 0, 90);
+            lv_obj_set_size(s_mouth_o, 68 - (h - 8) * 13 / 34, h);   // 68..55 px wide
+            lv_obj_align(s_mouth_o, LV_ALIGN_CENTER, 0, MOUTH_DY);
         }
     } else if (open) {
         open = false;
         shown_h = 0;
-        lv_obj_set_size(s_mouth_o, 34, 34);
-        lv_obj_set_size(s_mouth_o_in, 20, 20);
-        lv_obj_center(s_mouth_o_in);
-        lv_obj_align(s_mouth_o, LV_ALIGN_CENTER, 0, 90);
         show_mouth(s_look_mouth);
     }
 }
@@ -558,9 +589,17 @@ static lv_obj_t *make_eye(int x) {
     lv_obj_t *eye = lv_obj_create(lv_scr_act());
     lv_obj_set_size(eye, EYE_W, EYE_H);
     lv_obj_set_pos(eye, x, EYE_CY - EYE_H / 2);
-    lv_obj_set_style_radius(eye, LV_RADIUS_CIRCLE, 0);   // round eye
-    lv_obj_set_style_bg_color(eye, C_SCLERA, 0);         // thin white rim behind the iris
-    lv_obj_set_style_border_width(eye, 0, 0);
+    lv_obj_set_style_radius(eye, LV_RADIUS_CIRCLE, 0);   // round socket
+    lv_obj_set_style_bg_color(eye, C_SOCKET, 0);
+    // The app's glowing ring: a cyan rim, and a fainter one outside it for the glow. Shut,
+    // the socket is a cyan bar: the app's closed lid.
+    lv_obj_set_style_border_color(eye, C_CYAN, 0);
+    lv_obj_set_style_border_opa(eye, 224, 0);
+    lv_obj_set_style_border_width(eye, EYE_RING, 0);
+    lv_obj_set_style_outline_color(eye, C_CYAN, 0);
+    lv_obj_set_style_outline_opa(eye, LV_OPA_30, 0);
+    lv_obj_set_style_outline_width(eye, 3, 0);
+    lv_obj_set_style_outline_pad(eye, 0, 0);
     lv_obj_set_style_pad_all(eye, 0, 0);
     lv_obj_clear_flag(eye, LV_OBJ_FLAG_SCROLLABLE);
     return eye;
@@ -572,85 +611,104 @@ static void build_face(void) {
 
     int cx = TFT_WIDTH / 2;
 
+    // Her head's cyan outline along the screen's edge, behind everything (the app's head).
+    lv_obj_t *head = lv_obj_create(lv_scr_act());
+    lv_obj_set_size(head, TFT_WIDTH, TFT_HEIGHT);
+    lv_obj_set_pos(head, 0, 0);
+    lv_obj_set_style_radius(head, HEAD_RADIUS, 0);
+    lv_obj_set_style_bg_opa(head, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(head, C_CYAN, 0);
+    lv_obj_set_style_border_opa(head, LV_OPA_50, 0);
+    lv_obj_set_style_border_width(head, 4, 0);
+    lv_obj_set_style_pad_all(head, 0, 0);
+    lv_obj_clear_flag(head, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
     s_eye_l = make_eye(cx - EYE_DX - EYE_W / 2);
     s_eye_r = make_eye(cx + EYE_DX - EYE_W / 2);
 
-    // Iris (child of the eye) carries pupil + gloss and moves for look-around.
-    int ipos = (EYE_W - IRIS_D) / 2;
-    s_iris_l = lv_obj_create(s_eye_l);
-    style_circle(s_iris_l, IRIS_D, lv_color_hex(IR_BLUE));
-    lv_obj_set_pos(s_iris_l, ipos, ipos);
-    s_iris_r = lv_obj_create(s_eye_r);
-    style_circle(s_iris_r, IRIS_D, lv_color_hex(IR_BLUE));
-    lv_obj_set_pos(s_iris_r, ipos, ipos);
-    iris_set_color(s_iris_l, IR_BLUE);
-    iris_set_color(s_iris_r, IR_BLUE);
-
+    // Inside each socket, in drawing order: the iris (fixed), the pupil (looks around, may
+    // pass the iris's edge onto the socket, as in the app), then the two glints, fixed to the
+    // socket. Positions are from the socket's outer corner (LVGL places children inside the
+    // ring, so the ring's width comes off).
+    const int ipos = (EYE_W - IRIS_D) / 2 - EYE_RING;
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *iris = i ? s_iris_r : s_iris_l;
-        lv_obj_t *pupil = lv_obj_create(iris);
-        style_circle(pupil, PUPIL_D, C_PUPIL);
-        lv_obj_center(pupil);
-        lv_obj_t *gloss = lv_obj_create(iris);
+        lv_obj_t *eye = i ? s_eye_r : s_eye_l;
+        lv_obj_t *iris = lv_obj_create(eye);
+        style_circle(iris, IRIS_D, lv_color_hex(IR_BLUE));
+        lv_obj_set_pos(iris, ipos, ipos);
+        lv_obj_set_style_border_color(iris, C_CYAN, 0);
+        lv_obj_set_style_border_opa(iris, LV_OPA_30, 0);
+        lv_obj_set_style_border_width(iris, 2, 0);
+        iris_set_color(iris, IR_BLUE);
+
+        lv_obj_t *pupil = lv_obj_create(eye);
+        style_circle(pupil, PUPIL_W, C_PUPIL);
+        lv_obj_set_size(pupil, PUPIL_W, PUPIL_H);
+        lv_obj_set_pos(pupil, PUPIL_X0, PUPIL_Y0);
+
+        lv_obj_t *gloss = lv_obj_create(eye);
         style_circle(gloss, GLOSS_D, C_GLOSS);
-        lv_obj_align(gloss, LV_ALIGN_TOP_LEFT, 9, 7);
-        lv_obj_t *gloss2 = lv_obj_create(iris);     // small secondary reflection
-        style_circle(gloss2, 7, C_GLOSS);
-        lv_obj_align(gloss2, LV_ALIGN_BOTTOM_RIGHT, -12, -12);
+        lv_obj_set_style_bg_opa(gloss, 209, 0);   // the app's 0.82
+        lv_obj_set_pos(gloss, EYE_W / 2 - 21 - GLOSS_D / 2 - EYE_RING,
+                       EYE_H / 2 - 21 - GLOSS_D / 2 - EYE_RING);
+        lv_obj_t *gloss2 = lv_obj_create(eye);     // small secondary glint
+        style_circle(gloss2, GLOSS2_D, C_GLOSS);
+        lv_obj_set_style_bg_opa(gloss2, 66, 0);    // the app's 0.26
+        lv_obj_set_pos(gloss2, EYE_W / 2 + 16 - GLOSS2_D / 2 - EYE_RING,
+                       EYE_H / 2 + 18 - GLOSS2_D / 2 - EYE_RING);
+
+        if (i) { s_iris_r = iris; s_pupil_r = pupil; }
+        else   { s_iris_l = iris; s_pupil_l = pupil; }
     }
 
-    int by = EYE_CY - EYE_H / 2 - 22;
-    s_brow_l = lv_obj_create(lv_scr_act());
-    lv_obj_set_size(s_brow_l, BROW_W, BROW_H);
-    lv_obj_set_pos(s_brow_l, cx - EYE_DX - BROW_W / 2, by);
-    lv_obj_set_style_radius(s_brow_l, BROW_H / 2, 0);
-    lv_obj_set_style_bg_color(s_brow_l, C_WHITE, 0);
-    lv_obj_set_style_border_width(s_brow_l, 0, 0);
-    lv_obj_set_style_transform_pivot_x(s_brow_l, BROW_W / 2, 0);
-    lv_obj_set_style_transform_pivot_y(s_brow_l, BROW_H / 2, 0);
-    lv_obj_clear_flag(s_brow_l, LV_OBJ_FLAG_SCROLLABLE);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *brow = lv_obj_create(lv_scr_act());
+        lv_obj_set_size(brow, BROW_W, BROW_H);
+        lv_obj_set_pos(brow, cx + (i ? BROW_DX : -BROW_DX) - BROW_W / 2, BROW_BASE_Y);
+        lv_obj_set_style_radius(brow, BROW_H / 2, 0);
+        lv_obj_set_style_bg_color(brow, C_BROW, 0);
+        lv_obj_set_style_bg_opa(brow, 166, 0);    // the app's 0.65
+        lv_obj_set_style_border_width(brow, 0, 0);
+        lv_obj_set_style_transform_pivot_x(brow, BROW_W / 2, 0);
+        lv_obj_set_style_transform_pivot_y(brow, BROW_H / 2, 0);
+        lv_obj_clear_flag(brow, LV_OBJ_FLAG_SCROLLABLE);
+        if (i) s_brow_r = brow;
+        else   s_brow_l = brow;
+    }
 
-    s_brow_r = lv_obj_create(lv_scr_act());
-    lv_obj_set_size(s_brow_r, BROW_W, BROW_H);
-    lv_obj_set_pos(s_brow_r, cx + EYE_DX - BROW_W / 2, by);
-    lv_obj_set_style_radius(s_brow_r, BROW_H / 2, 0);
-    lv_obj_set_style_bg_color(s_brow_r, C_WHITE, 0);
-    lv_obj_set_style_border_width(s_brow_r, 0, 0);
-    lv_obj_set_style_transform_pivot_x(s_brow_r, BROW_W / 2, 0);
-    lv_obj_set_style_transform_pivot_y(s_brow_r, BROW_H / 2, 0);
-    lv_obj_clear_flag(s_brow_r, LV_OBJ_FLAG_SCROLLABLE);
-
-    // Mouth: arc (smile/frown)
+    // Mouth: arc (smile/frown), sized and placed by show_mouth
     s_mouth_arc = lv_arc_create(lv_scr_act());
-    lv_obj_set_size(s_mouth_arc, 96, 96);
-    lv_obj_align(s_mouth_arc, LV_ALIGN_CENTER, 0, 80);
+    lv_obj_set_size(s_mouth_arc, 2 * 78 + MOUTH_LINE, 2 * 78 + MOUTH_LINE);
+    lv_obj_align(s_mouth_arc, LV_ALIGN_CENTER, 0, 0);
     lv_arc_set_bg_angles(s_mouth_arc, 0, 0);
-    lv_arc_set_angles(s_mouth_arc, 30, 150);
-    lv_obj_set_style_arc_color(s_mouth_arc, C_WHITE, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_width(s_mouth_arc, 12, LV_PART_INDICATOR);
+    lv_arc_set_angles(s_mouth_arc, 60, 120);
+    lv_obj_set_style_arc_color(s_mouth_arc, C_CYAN, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_opa(s_mouth_arc, OPA_MOUTH, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(s_mouth_arc, MOUTH_LINE, LV_PART_INDICATOR);
     lv_obj_set_style_arc_rounded(s_mouth_arc, true, LV_PART_INDICATOR);
     lv_obj_remove_style(s_mouth_arc, NULL, LV_PART_KNOB);
     lv_obj_clear_flag(s_mouth_arc, LV_OBJ_FLAG_CLICKABLE);
 
-    // Mouth: bar (neutral/flat)
+    // Mouth: bar (neutral/flat), the app's thin line
     s_mouth_bar = lv_obj_create(lv_scr_act());
-    lv_obj_set_size(s_mouth_bar, 46, 14);
-    lv_obj_align(s_mouth_bar, LV_ALIGN_CENTER, 0, 90);
-    lv_obj_set_style_radius(s_mouth_bar, 7, 0);
-    lv_obj_set_style_bg_color(s_mouth_bar, C_WHITE, 0);
+    lv_obj_set_size(s_mouth_bar, 78, MOUTH_LINE);
+    lv_obj_align(s_mouth_bar, LV_ALIGN_CENTER, 0, MOUTH_DY);
+    lv_obj_set_style_radius(s_mouth_bar, MOUTH_LINE / 2, 0);
+    lv_obj_set_style_bg_color(s_mouth_bar, C_CYAN, 0);
+    lv_obj_set_style_bg_opa(s_mouth_bar, OPA_MOUTH, 0);
     lv_obj_set_style_border_width(s_mouth_bar, 0, 0);
-    lv_obj_set_style_transform_pivot_x(s_mouth_bar, 23, 0);
-    lv_obj_set_style_transform_pivot_y(s_mouth_bar, 7, 0);
+    lv_obj_set_style_transform_pivot_x(s_mouth_bar, 39, 0);
+    lv_obj_set_style_transform_pivot_y(s_mouth_bar, MOUTH_LINE / 2, 0);
     lv_obj_clear_flag(s_mouth_bar, LV_OBJ_FLAG_SCROLLABLE);
 
-    // Mouth: open circle (surprised)
+    // Mouth: open (surprised, and while she speaks): a dark pill with a cyan rim
     s_mouth_o = lv_obj_create(lv_scr_act());
-    style_circle(s_mouth_o, 34, C_WHITE);
-    lv_obj_align(s_mouth_o, LV_ALIGN_CENTER, 0, 90);
-    lv_obj_t *o_in = lv_obj_create(s_mouth_o);
-    style_circle(o_in, 20, C_BG);
-    lv_obj_center(o_in);
-    s_mouth_o_in = o_in;
+    style_circle(s_mouth_o, 34, C_PUPIL);
+    lv_obj_set_size(s_mouth_o, 59, 31);
+    lv_obj_set_style_border_color(s_mouth_o, C_CYAN, 0);
+    lv_obj_set_style_border_opa(s_mouth_o, OPA_MOUTH, 0);
+    lv_obj_set_style_border_width(s_mouth_o, 6, 0);
+    lv_obj_align(s_mouth_o, LV_ALIGN_CENTER, 0, MOUTH_DY);
 
     s_blush_l = lv_obj_create(lv_scr_act());
     style_circle(s_blush_l, 18, C_BLUSH);

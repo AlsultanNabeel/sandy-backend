@@ -76,7 +76,7 @@ def test_a_switch_is_kept_only_once_sandys_server_answers_through_it():
     switch = _block(_src("sandy_wifi.c"), "wifi_switch_result_t wifi_sandy_switch(")
     got_ip = switch.index("wifi_sandy_ip()[0]")
     probe = switch.index("reach_probe()")
-    save = switch.index("nvs_set_str(h, K_SSID, ssid)")
+    save = switch.index("nets_save(h)")
     assert got_ip < probe < save
     # A fresh connection only: the old network's broker session can look alive a while.
     assert "reach_last_ms()" not in switch
