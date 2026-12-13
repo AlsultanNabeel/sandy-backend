@@ -94,7 +94,8 @@ staging `apns.is_configured()` is false whatever is set, and every Sentry event 
 web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 16 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
-Two workers × eight threads = sixteen concurrent requests. **There is no worker
+Two workers × sixteen threads (eight until 6 Dec 2026) = thirty-two concurrent requests.
+Each call holds a thread for its whole length. **There is no worker
 dyno and no job queue.** Long work — a chat turn with tools, image generation — runs
 inside the request under a 120-second cap. If you add anything slower than that,
 you are adding a queue first.
