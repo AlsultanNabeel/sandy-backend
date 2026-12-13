@@ -14,16 +14,16 @@ enum L10nCommon {
             "sandy": .text("ساندي"),
             "add":     .text("إضافة"),
             "cancel":  .text("إلغاء"),
-            "save":    .text("حفظ"),
+            "save":    .text("احفظ"),
             "delete":  .text("حذف"),
             "edit":    .text("تعديل"),
             "done":    .text("تم"),
-            "loading": .text("...جاري التحميل"),
-            "error":   .text("حدث خطأ. أعد المحاولة."),
-            "retry":   .text("إعادة المحاولة"),
-            "empty":   .text("لا يوجد شيء هنا بعد"),
+            "loading": .text("لحظة…"),
+            "error":   .text("صار إشي غلط. جرّب كمان مرة."),
+            "retry":   .text("جرّب كمان مرة"),
+            "empty":   .text("لسا ما في إشي هون"),
             "language": .text("اللغة"),
-            "offlineBanner": .text("بدون إنترنت — آخر نسخة محفوظة"),
+            "offlineBanner": .text("بدون إنترنت، هاي آخر نسخة"),
         ],
         en: [
             "demoData": .text("Demo data"),
@@ -40,7 +40,7 @@ enum L10nCommon {
             "retry":   .text("Retry"),
             "empty":   .text("Nothing here yet"),
             "language": .text("Language"),
-            "offlineBanner": .text("Offline — showing last saved"),
+            "offlineBanner": .text("Offline, this is the last saved copy"),
         ]
     )
 }

@@ -33,20 +33,20 @@ enum L10nFocus {
             "notif.done":        .text("خلصت جلسة التركيز، عاش"),
             "timer.cycle":       .text("دورة"),
             "timer.alreadyActive": .text("في جلسة شغّالة هلأ."),
-            "timer.startError":  .text("تعذّر بدء الجلسة. أعد المحاولة."),
-            "timer.stopError":   .text("تعذّر إيقاف الجلسة."),
+            "timer.startError":  .text("ما قدرت أبلّش الجلسة. جرّب كمان مرة."),
+            "timer.stopError":   .text("ما قدرت أوقف الجلسة."),
 
             // إحصائيات
             "stats.historyTitle": .text("آخر الجلسات"),
             "stats.noHistory":    .text("ما في جلسات بعد."),
             "stats.min":          .text("دقيقة"),
             "stats.cancelled":    .text("ملغاة"),
-            "stats.week":         .text("هذا الأسبوع"),
+            "stats.week":         .text("هالأسبوع"),
             "stats.weekMinutes":  .text("دقيقة تركيز"),
             "stats.weekDone":     .text("جلسة مكتملة"),
             "stats.weekChart":    .text("دقائق التركيز في كل يوم"),
 
-            "loadError": .text("تعذّر تحميل جلسات التركيز. اسحب للتحديث."),
+            "loadError": .text("ما قدرت أجيب جلسات التركيز. اسحب لتحت وجرّب كمان مرة."),
         ],
         en: [
             "sub.timer":  .text("Timer"),

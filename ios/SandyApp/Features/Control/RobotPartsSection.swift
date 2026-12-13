@@ -54,7 +54,7 @@ struct RobotPartsSection: View {
     @ViewBuilder
     private var screenSection: some View {
         if let screen = store.robotDevices.first(where: { $0.name == Part.screen }) {
-            card("robot.control.screen", icon: "textformat", hint: "robot.control.screen.hint") {
+            card("robot.control.screen", icon: "text.bubble", hint: "robot.control.screen.hint") {
                 DeviceCard(device: screen, store: store)
 
                 // PhotosPicker builds its label off the main actor: resolve first.

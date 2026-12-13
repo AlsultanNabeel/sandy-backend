@@ -69,7 +69,7 @@ enum L10nOnboarding {
             // Page 2 — what she does
             "featuresTitle":     .text("What I do with you"),
             "featChatTitle":     .text("Chat and voice that remember you"),
-            "featChatBody":      .text("Type or talk to me — I keep track of what matters to you."),
+            "featChatBody":      .text("Type or talk to me. I keep track of what matters to you."),
             "featTasksTitle":    .text("Tasks, reminders and focus"),
             "featTasksBody":     .text("I organise your day, remind you on time, and help you focus."),
             "featRobotTitle":    .text("The robot at home"),

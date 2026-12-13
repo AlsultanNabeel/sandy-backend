@@ -84,4 +84,36 @@ final class ScreenSnapshots: XCTestCase {
             try await snap("life", lang, NavigationStack { LifeView() })
         }
     }
+
+    /// Her parts as the server's catalogue makes them (`node_provision.PART_CATALOGUE`).
+    static func robotAnswers(_ request: URLRequest) -> (status: Int, body: Data) {
+        switch request.url?.path ?? "" {
+        case "/api/devices":
+            return (200, Data(#"""
+            {"items": [
+              {"name": "sandy_head", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "head"},
+               "label": "رقبة ساندي", "control_type": "dimmer", "state": "90",
+               "meta": {"min": 0, "max": 180, "levels_only": true, "unit": "deg"}},
+              {"name": "sandy_screen", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "screen"},
+               "label": "شاشة ساندي", "control_type": "text", "state": "",
+               "meta": {"placeholder": "اكتب اللي بدك يظهر ع وشها", "max_bytes": 255}},
+              {"name": "sandy_volume", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "volume"},
+               "label": "صوت ساندي", "control_type": "dimmer", "state": "19",
+               "meta": {"min": 0, "max": 100, "levels_only": true, "unit": "percent"}}]}
+            """#.utf8))
+        case "/api/nodes": return (200, Data(#"{"items": []}"#.utf8))
+        default: return (200, Data("{}".utf8))
+        }
+    }
+
+    func testRobotParts() async throws {
+        for lang in [AppLang.ar, .en] {
+            StubNetwork.install(Self.robotAnswers)
+            let devices = DevicesStore()
+            try await snap("robot-parts", lang, ScrollView {
+                RobotPartsSection(store: devices).padding()
+                    .task { await devices.load(api: TestClient.make()) }
+            })
+        }
+    }
 }

@@ -9,7 +9,7 @@ enum L10nWeather {
     static let table = L10nTable(
         ar: [
             "title":          .text("الطقس"),
-            "intro":          .text("شوف حالة الجو بمدينتك — غيّر المدينة وقت ما بدك."),
+            "intro":          .text("شوف حالة الجو بمدينتك، وغيّر المدينة وقت ما بدك."),
             "cityField":      .text("المدينة"),
             "cityPlaceholder": .text("اكتب اسم مدينتك…"),
             "change":         .text("غيّر المدينة"),
@@ -20,12 +20,12 @@ enum L10nWeather {
             "low":            .text("الصغرى"),
             "sunset":         .text("الغروب"),
             "empty":          .text("اكتب اسم مدينة وبجيبلك حالة الجو فيها."),
-            "errorLoad":      .text("تعذّر تحميل الطقس. أعد المحاولة."),
+            "errorLoad":      .text("ما قدرت أجيب الطقس. جرّب كمان مرة."),
             "retry":          .text("جرّب كمان مرة"),
         ],
         en: [
             "title":          .text("Weather"),
-            "intro":          .text("Check the weather in your city — change the city whenever you like."),
+            "intro":          .text("Check the weather in your city, and change the city whenever you like."),
             "cityField":      .text("City"),
             "cityPlaceholder": .text("Type your city…"),
             "change":         .text("Change city"),

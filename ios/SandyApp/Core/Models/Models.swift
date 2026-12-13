@@ -211,6 +211,9 @@ struct DeviceItem: Identifiable {
         let m = (meta["max"] as? NSNumber)?.intValue ?? 100
         return m > dimmerMin ? m : 100
     }
+    /// What a dimmer's number is (`meta.unit`, from the server's part catalogue): «deg» for
+    /// the neck, «percent» for a volume or a gain; nil for a light.
+    var dimmerUnit: String? { meta["unit"] as? String }
     /// A dimmer the board takes only a number for (`meta.levels_only`): no on/off switch.
     var levelsOnly: Bool { (meta["levels_only"] as? Bool) ?? false }
     var irButtons: [String: String] {
