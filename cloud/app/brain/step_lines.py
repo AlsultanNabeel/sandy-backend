@@ -68,6 +68,11 @@ def _table(args: Mapping[str, Any]) -> str:
     return lang.say("step_table_query", table=table) if table else lang.say("step_table_any")
 
 
+def _task(args: Mapping[str, Any]) -> str:
+    title = _cut(args.get("title"))
+    return lang.say("step_task_create", title=title) if title else lang.say("step_task_any")
+
+
 def _site_line(key: str):
     def line(args: Mapping[str, Any]) -> str:
         site = _site(args.get("url"))
@@ -86,7 +91,7 @@ def _person(key: str):
 _LINES = {
     "web_search": _web_search, "page_read": _site_line("step_page_read"),
     "page_fill": _site_line("step_page_fill"), "weather": _weather, "list_add": _list_add,
-    "recall": _recall, "table_query": _table,
+    "recall": _recall, "table_query": _table, "task_create": _task,
     "person_recall": _person("step_person_recall"), "person_note": _person("step_person_note"),
 }
 # Tools whose line takes none of their words.
@@ -94,7 +99,8 @@ _PLAIN = {"list_update": "step_list_update", "list_delete": "step_list_delete",
           "summarize": "step_summarize", "remember": "step_remember", "schedule": "step_schedule",
           "device_control": "step_device_control", "device_state": "step_device_state",
           "image": "step_image", "work_later": "step_work_later", "day_brief": "step_day_brief",
-          "radio_play": "step_radio_play", THINK: "step_think"}
+          "radio_play": "step_radio_play", "task_list": "step_task_list",
+          "task_update": "step_task_update", "task_cancel": "step_task_cancel", THINK: "step_think"}
 
 
 def line(name: str, args: Mapping[str, Any] = None) -> str:

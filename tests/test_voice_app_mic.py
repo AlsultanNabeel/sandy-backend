@@ -367,3 +367,43 @@ def test_the_robots_barge_in_opens_the_turn_without_our_bar(loop):
 
     assert "start" not in run(False)          # 0.4 s over her: below our own bar
     assert "start" in run(True)               # the robot vouched for it
+
+
+def test_a_scrap_after_his_request_does_not_open_a_turn_over_her_answer(loop):
+    """10 Dec 2026: he asked for a task, a word or a breath after it opened a turn, Gemini took
+    back the tool it had called and said «أنا معاك وعم بسمعك» to the scrap. Her last reply's
+    time, from before his request, no longer makes her «not answering»: the bar after his
+    close is the continuation's, not a bare onset."""
+    import time as _time
+
+    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.speaker import _RecentAudio
+
+    chunks = [_app_frame(30, ms=100)] * 10 + [_app_frame(3000, ms=100)] * 4 + [_pause(100)] * 10
+    now = _time.monotonic()
+    session = _StatefulSession()
+    state = {"replying": True, "turn_closed_at": now - 1, "last_out_at": now - 30}
+    loop.run_until_complete(_device_to_live(_Reader(chunks), session, _RecentAudio(),
+                                            verify=False, live_state=state))
+    assert "start" not in session.order, f"0.4 s after his request cut her answer: {session.order}"
+
+
+def test_while_a_tool_runs_only_real_speech_opens_his_turn(loop):
+    """A tool she called is out (and Gemini ended its turn): a second of talk does not take it
+    back; a long sentence still does."""
+    import time as _time
+
+    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.speaker import _RecentAudio
+
+    def run(voiced):
+        chunks = [_app_frame(30, ms=100)] * 10 + [_app_frame(3000, ms=100)] * voiced + [_pause(100)] * 10
+        session = _StatefulSession()
+        state = {"replying": False, "tools_out": 1, "turn_closed_at": _time.monotonic() - 20,
+                 "last_out_at": _time.monotonic() - 40}
+        loop.run_until_complete(_device_to_live(_Reader(chunks), session, _RecentAudio(),
+                                                verify=False, live_state=state))
+        return session.order
+
+    assert "start" not in run(10), "a second of talk took her tool back"
+    assert "start" in run(20)

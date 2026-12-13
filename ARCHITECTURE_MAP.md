@@ -901,7 +901,7 @@ carries the names only. Words from a page or a task result never keep a person.
 
 **Live lines** (`brain/step_lines.py`, `live_status`). Each tool about to run has a line in his
 language («عم دوّر على أسعار آيفون…», cut at `CUT` 40, never a fill's values, an unknown tool the
-generic one), side-by-side tools joined, and `THINK` before the next model call; the chat stream
+generic one; the task tools say it is a task, «بعمل المهمة «…»», since 13 Dec 2026), side-by-side tools joined, and `THINK` before the next model call; the chat stream
 sends `{"step": name, "line": …}` (without the switch only `step`, as before), and the call's
 `working` frame carries `line` (`session.working_frame`; the board ignores it).
 
@@ -1817,7 +1817,14 @@ refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a
 refuses its thinking setting is dialled again without one (remembered per process); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
 model listing runs off the audio loop. Tools run beside the relay, together when a turn
 asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout answers
-the model «unknown, don't claim it»), and calls Gemini cancels are never answered. A
+the model «unknown, don't claim it»), and calls Gemini cancels are never answered; one that
+ran all the same is told to her as a note with no reply of its own (`voice_ran_unheard`: do not
+run it again). While a round is out (`tools_out`) she counts as answering and only the full
+barge bar (`_BARGE_MIN_MS`, 1.2 s of voice) opens his turn, since opening it makes Gemini take
+the call back; and her audio from before his turn closed no longer cancels the warm-up after it
+(`_she_is_really_answering`; since 13 Dec 2026: on 10 Dec a scrap right after a task request
+opened a turn on the bare 200 ms onset bar, the tool was taken back and she said «أنا معاك وعم
+بسمعك» and nothing happened). A
 board's `barge_in` sends `interrupted` and drops the rest of her reply at once. Her
 audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
 A GoAway finishes the turn first, and never while a tool round is out (up to its
