@@ -109,6 +109,15 @@ struct RobotView: View {
     }
 }
 
+/// Scenes show only for an account with `scenes` in `/api/features`' `on`. Off by default:
+/// the devices the old scenes switched left with the room board on 14 Oct, so a scene's
+/// «play» did nothing real. The code and the data stay for when real devices come back.
+enum ScenesAccess {
+    static let flag = "scenes"
+
+    static func shows(on: Set<String>) -> Bool { on.contains(flag) }
+}
+
 /// المشاهد — بالتحكّم بالبيت: تشغيلها، وإضافتها، وتعديلها، وحذفها. نفس `RobotStore`
 /// اللي بيقرأ منه الفوكس مشاهد البداية والنهاية.
 struct ScenesSection: View {

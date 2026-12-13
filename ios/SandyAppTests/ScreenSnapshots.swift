@@ -53,7 +53,7 @@ final class ScreenSnapshots: XCTestCase {
     }
 
     /// Draws `view` in a phone-sized window after `wait`, and keeps it as `<name>.png`.
-    func snap<V: View>(_ name: String, _ lang: AppLang, wait: Double = 1.5, _ view: V) async throws {
+    func snap<V: View>(_ name: String, _ lang: AppLang, wait: Double = 3, _ view: V) async throws {
         LanguageManager.shared.setLang(lang)
         let state = AppState()
         let root = view
@@ -114,6 +114,23 @@ final class ScreenSnapshots: XCTestCase {
                 RobotPartsSection(store: devices).padding()
                     .task { await devices.load(api: TestClient.make()) }
             })
+        }
+    }
+
+    /// Home control with scenes on the server but the switch off: no scene card shows.
+    func testHomeControlWithoutScenes() async throws {
+        for lang in [AppLang.ar, .en] {
+            StubNetwork.install { request in
+                switch request.url?.path ?? "" {
+                case "/api/life/scenes":
+                    return (200, Data(#"{"items": [{"name": "study", "label": "دراسة", "icon": "📚", "actions": [{"device": "light", "value": "85"}]}]}"#.utf8))
+                case "/api/devices":
+                    return (200, Data(#"{"items": [{"name": "tv", "label": "التلفزيون", "room": "الصالة", "control_type": "switch", "state": "off", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#.utf8))
+                case "/api/nodes": return (200, Data(#"{"items": []}"#.utf8))
+                default: return (200, Data("{}".utf8))
+                }
+            }
+            try await snap("home", lang, NavigationStack { ControlView() })
         }
     }
 }

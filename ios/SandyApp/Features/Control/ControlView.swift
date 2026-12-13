@@ -96,7 +96,7 @@ struct ControlView: View {
         } else if store.devices.isEmpty {
             // ما في إشي يترتّب بعد — الحالة الفاضية بتشرح الخطوة الجاية.
             devicesSection
-            ScenesSection(store: scenes, devices: store.devices)
+            if state.showsScenes { ScenesSection(store: scenes, devices: store.devices) }
             nodesSection
         } else {
             board
@@ -124,8 +124,10 @@ struct ControlView: View {
                     roomBody(group)
                 }
             }
-            BoardCard("scenes", titleKey: "robot.scenes",
-                      icon: "sparkles", defaultSize: .medium) { ScenesSection(store: scenes, devices: store.devices) }
+            if state.showsScenes {
+                BoardCard("scenes", titleKey: "robot.scenes",
+                          icon: "sparkles", defaultSize: .medium) { ScenesSection(store: scenes, devices: store.devices) }
+            }
             BoardCard("nodes", titleKey: "control.section.nodes",
                       icon: "cpu.fill", defaultSize: .medium) { nodesSection }
         }

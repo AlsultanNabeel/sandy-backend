@@ -2754,8 +2754,11 @@ so folders are organisation only.
   what its number is from `meta.unit` (`DeviceItem.dimmerUnit`): the neck an angle in degrees, the
   volume and gains a level in percent, only a plain dimmer «الإضاءة» with a bulb. Her screen's
   text has a real «رجّعي الوش» button (sends `dismiss`). Scenes
-  (`ScenesSection`, `DeviceScene`) are in home control; the scene editor offers the account's own
-  devices and the values each takes. Project lists Sandy made from chat
+  (`ScenesSection`, `DeviceScene`) are in home control, only for an account with `scenes` in
+  `/api/features`' `on` (`ScenesAccess`, `state.showsScenes`, since 14 Dec 2026; a server without
+  the switch reads as off): off, home control shows no scene card in either place and Focus shows
+  no start or end scene and loads none. The code stays for when real devices come back; the
+  scene editor offers the account's own devices and the values each takes. Project lists Sandy made from chat
   («project:<name>») get a card each in My Life.
   Habits: a committed day is one on which every habit due that day was kept; the
   commitment days and the streak (days with nothing due neither count nor break it)
