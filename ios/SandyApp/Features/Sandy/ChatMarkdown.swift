@@ -355,9 +355,16 @@ private struct CodeBlock: View {
 
 /// A light colouring of code that needs no language: comments, strings, numbers, common words.
 enum CodeColors {
+    private static let keywords = [
+        "func", "def", "class", "struct", "enum", "let", "var", "const", "return", "if", "else",
+        "for", "while", "in", "import", "from", "static", "void", "int", "float", "bool",
+        "true", "false", "nil", "null", "None", "True", "False", "async", "await", "try", "catch",
+        "switch", "case", "break", "continue", "public", "private", "self", "this", "new",
+    ].joined(separator: "|")
+
     private static let rules: [(NSRegularExpression?, Color)] = [
         (try? NSRegularExpression(pattern: #"\b(\d+(\.\d+)?)\b"#), Color(light: 0xB4541A, dark: 0xF78C6C)),
-        (try? NSRegularExpression(pattern: #"\b(func|def|class|struct|enum|let|var|const|return|if|else|for|while|in|import|from|static|void|int|float|bool|true|false|nil|null|None|True|False|async|await|try|catch|switch|case|break|continue|public|private|self|this|new)\b"#),
+        (try? NSRegularExpression(pattern: #"\b("# + keywords + #")\b"#),
          Color(light: 0x7C3AED, dark: 0xC792EA)),
         (try? NSRegularExpression(pattern: #""(\\.|[^"\\])*"|'(\\.|[^'\\])*'"#), Color(light: 0x2F7D32, dark: 0xC3E88D)),
         (try? NSRegularExpression(pattern: #"(//|#)[^\n]*"#), Color(light: 0x6B7C8C, dark: 0x6B8094)),

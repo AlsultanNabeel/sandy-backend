@@ -5,7 +5,7 @@ import XCTest
 final class FocusWeekTests: XCTestCase {
     private var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "UTC")!
+        c.timeZone = .gmt
         c.firstWeekday = 1   // Sunday
         return c
     }
