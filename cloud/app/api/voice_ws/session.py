@@ -1180,6 +1180,8 @@ async def _call_watchdog(state: Dict[str, Any]) -> None:
 
 # How often listening mode's clocks are read (`_live_to_device._listen_loop`).
 _LISTEN_TICK_S = 0.25
+# How long a session tool waits for his words' transcript, which may come after the tool call.
+_WORDS_WAIT_S = 1.5
 # How often a call looks for background work that ended (`inbox`), and what she is told of it:
 # the one turn the server begins on a call, for work he asked for (`ARCHITECTURE_MAP.md` §2.4e).
 _INBOX_TICK_S = 2.0
@@ -1272,22 +1274,31 @@ def _barge_bar_ms(state: Dict[str, Any]) -> float:
     """قدّيش لازم يحكي عشان نعتبرها مقاطعة.
 
     الحدّ بينزل (مش بينفتح) طالما ما طلع منها ولا صوت بعد إقفال الدور: وقفة التفكير
-    بنصّ الجملة غالبًا أقصر من الحدّ الكامل، ومقاطعة ردّ ما بلّش أرخص.
+    بنصّ الجملة غالبًا أقصر من الحدّ الكامل، ومقاطعة ردّ ما بلّش أرخص. While a tool she
+    called runs it is the full bar: opening his turn makes Gemini take the call back.
     """
+    if state.get("tools_out"):
+        return _BARGE_MIN_MS
     return _CONTINUE_MIN_MS if _she_has_not_spoken_yet(state) else _BARGE_MIN_MS
 
 
 def _she_is_really_answering(state: Dict[str, Any]) -> bool:
-    """هل هي فعلًا بتردّ هلّق؟ (آخر قطعة صوت بعتناها، أو مهلة التحضير بعد إقفال الدور.)"""
+    """هل هي فعلًا بتردّ هلّق؟ (آخر قطعة صوت بعتناها، أو مهلة التحضير بعد إقفال الدور.)
+
+    A tool round out is her answer on its way. Her audio from a reply before his turn closed
+    is no answer to it: the warm-up counts from the close (10 Dec 2026: with her last reply's
+    time still kept, any 200 ms after his request opened a turn, Gemini took back the tool it
+    had called, and she said «أنا معاك وعم بسمعك» to the scrap)."""
+    if state.get("tools_out"):
+        return True
     now = time.monotonic()
     last_out = state.get("last_out_at")
-    if last_out is not None:
+    closed = state.get("turn_closed_at")
+    if last_out is not None and (closed is None or float(last_out) >= float(closed)):
         if now - float(last_out) <= _REPLY_STALE_S:
             return True
-    else:
-        closed = state.get("turn_closed_at")
-        if closed is not None and now - float(closed) <= _REPLY_WARMUP_S:
-            return True
+    elif closed is not None and now - float(closed) <= _REPLY_WARMUP_S:
+        return True
     state["replying"] = False          # ساكتة من زمان — الدور خلص عمليًا
     state.pop("last_out_at", None)
     state.pop("turn_closed_at", None)
@@ -1465,6 +1476,11 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
             await _verify_and_inject(session, recent.snapshot())
         await session.send_realtime_input(activity_end=types.ActivityEnd())
         state["replying"] = True
+        lis = state.get("listen")
+        if lis is not None and lis.listening:
+            # Opened before listening began (he spoke over her one word): her answer is not
+            # played, so the transcriber gets it too, or «خلصت» said then was heard by no one.
+            lis.utterance(recent.snapshot()[-int(utter_ms * 32):], speech_ms, time.monotonic())
         # Quiet or very short: her reply waits until its transcript is known (`noise`).
         turn_level = noise.level(turn_levels)
         state["turn_suspect"] = noise.suspect(state, turn_level, speech_ms)
@@ -1571,8 +1587,8 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                 # interrupts her) the bar is higher.
                 # The robot's {"type":"barge_in"}: it is sure, so no bar of our own.
                 barged = time.monotonic() - (getattr(reader, "barged_at", None) or -1e9) < _BARGE_TRUST_S
-                answering = (state.get("replying") and _she_is_really_answering(state)
-                             and not barged)
+                answering = ((state.get("replying") or state.get("tools_out"))
+                             and _she_is_really_answering(state) and not barged)
                 held.append(chunk)
                 held_ms += ms
                 if _voiced(samples):
@@ -1799,6 +1815,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     _tool_rounds: set = set()
     _inflight: set = set()
     _cancelled: set = set()
+    # What each call that worked answered, by its id, until its round is over.
+    _ran: Dict[str, str] = {}
     _bad_mime: set = set()
 
     async def _paced_send(data: bytes) -> None:
@@ -1978,17 +1996,34 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         users_store.mark_listen_consent(who)
         return False
 
+    async def _his_words() -> str:
+        """His words of the turn she is answering. Their transcript may come a moment after the
+        live model's call: waited for, `_WORDS_WAIT_S` at most."""
+        deadline = time.monotonic() + _WORDS_WAIT_S
+        while True:
+            said = " ".join([*_heard, "".join(_user_buf)]).strip()
+            if said or time.monotonic() >= deadline:
+                return said
+            await asyncio.sleep(0.1)
+
     async def _listen_start(args: Dict[str, Any]) -> str:
         """`listen_start`: a session opens (or the last one goes on), and listening begins after
         the word her answer asks for."""
         who = get_voice_identity()
-        spoken = _spoken_in("".join(_user_buf))
+        said = await _his_words()
+        spoken = _spoken_in(said)
         with lang.using(spoken):
             if not live_state.get("listen_ok"):
                 return lang.say("voice_tool_failed", name=LISTEN_START)
             cur = live_state.get("listen")
             if cur is not None and cur.phase in (listen.ARMING, listen.LISTENING):
                 return lang.say("voice_listen_start")
+            go_on = bool(args.get("continue")) and cur is not None and cur.phase == listen.ASKING_MORE
+            if not listen.asks_to_listen(said, go_on=go_on):
+                # Only his own words open it: never her own call after «done», nor a task he asked.
+                logger.info("[voice_ws] listen_start refused: his words (%d chars) do not ask for it",
+                            len(said))
+                return lang.say("voice_listen_not_asked")
             left = await loop.run_in_executor(None, listen_seconds_left, who)
             if left <= 0:
                 return lang.say("listen_daily_cap")
@@ -2316,6 +2351,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             return _tool_answer(fc, _TOOL_TIMED_OUT)
         if result.get("ok"):
             _turn_worked.append(fc.name)
+            _ran[fc.id] = str(result.get("reply") or "")
             if result.get("radio"):
                 await _radio_to_device(result["radio"])
         return _tool_answer(fc, result.get("reply", ""))
@@ -2342,6 +2378,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # عليها. بتتكرّر لحد ما ترجع الأدوات، وإلا أداة أبطأ من تمن ثواني (بحث، صورة)
         # بتسكّر جلسة الروبوت قبل الرد، والأداة بتنحسب وما حدا بيسمع نتيجتها.
         keep_working = None
+        # Out while it runs: a word or a noise must not open his turn over it (`_barge_bar_ms`).
+        live_state["tools_out"] = int(live_state.get("tools_out") or 0) + 1
         try:
             frame = working_frame(get_voice_identity(), calls, _spoken_in("".join(_user_buf)))
             await send_msg(frame)
@@ -2349,17 +2387,29 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             answers = await asyncio.gather(*(_one_tool(fc) for fc in calls),
                                            return_exceptions=True)
         finally:
+            live_state["tools_out"] = max(0, int(live_state.get("tools_out") or 0) - 1)
             if keep_working is not None:
                 keep_working.cancel()
             _inflight.difference_update(fc.id for fc in calls)
+        ran = {fc.id: (fc.name, _ran.pop(fc.id)) for fc in calls if fc.id in _ran}
         for fc, answer in zip(calls, answers):
             if isinstance(answer, BaseException):
                 logger.error("[voice_ws] tool %s failed: %r", fc.name, answer)
         wanted = [_failed(fc) if isinstance(a, BaseException) else a
                   for fc, a in zip(calls, answers) if fc.id not in _cancelled]
+        # Taken back by Gemini when his turn opened, but done all the same (a task made, a row
+        # written): she is told, so she neither says nothing of it nor does it twice.
+        unheard = [ran[fc.id] for fc in calls if fc.id in _cancelled and fc.id in ran]
         _cancelled.difference_update(fc.id for fc in calls)
         if wanted:
             await session.send_tool_response(function_responses=wanted)
+        if unheard:
+            logger.info("[voice_ws] %d tool call(s) taken back after they ran: %s",
+                        len(unheard), ", ".join(n for n, _ in unheard))
+            with lang.using(_spoken_in("".join(_user_buf))):
+                note = lang.say("voice_ran_unheard", what="; ".join(
+                    f"{name}: {out}" if out else name for name, out in unheard))
+            await _tell(note, False, "a taken-back tool's result")
 
     # receive() yields one turn then ends, so loop across turns; try/finally so
     # a cancelled task still returns its threads.
