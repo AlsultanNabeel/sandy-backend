@@ -194,6 +194,7 @@ PHRASES = {
     "edited_to": {"ar": "عدّلت {names} لـ{time} ✅", "en": "Moved {names} to {time} ✅"},
     "finished": {"ar": "خلّصت {names} ✅", "en": "Marked {names} done ✅"},
     "deleted": {"ar": "حذفت {names} ✅", "en": "Deleted {names} ✅"},
+    "bought_reopened": {"ar": "ورجّعت {names} عالقائمة.", "en": "{names} is back on the list."},
     "cancelled_rows": {"ar": "لغيت {names} ✅", "en": "Cancelled {names} ✅"},
     "missing": {"ar": " (وفي {n} ما لقيتهم)", "en": " ({n} I couldn't find)"},
     "nothing_changed": {"ar": "ما تغيّر شي: ما في حقل جديد يتغيّر، والعنصر زي ما هو.",
