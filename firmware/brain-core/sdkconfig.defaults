@@ -80,6 +80,9 @@ CONFIG_LV_USE_ARABIC_PERSIAN_CHARS=y
 # ── WebSocket client: one lock per direction ──
 # قفل واحد للإرسال والاستقبال كان يأخّر المايك تلات ثواني وهي بتحكي
 # ("Could not lock ws-client within 400 timeout"). قفل إرسال مستقل بيحلّها.
+# بس هيك القراءة والكتابة بيصيروا مع بعض على نفس جلسة TLS، وهاد ممنوع
+# (-0x7180 وH26 وبينقطع الخط)، فكل نداء للجلسة بياخد دوره بقفل قصير
+# بـ main/sandy_ws_tls.c، والكتابة المستنية قبل القراءة الجاية.
 # امسح `sdkconfig` مرة وحدة عشان الخيار ياخد مفعوله.
 CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y
 CONFIG_ESP_WS_CLIENT_TX_LOCK_TIMEOUT_MS=2000

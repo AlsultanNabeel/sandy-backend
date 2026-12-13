@@ -2011,6 +2011,19 @@ last asked or talked ends it on the board too.
 Every session gets a fresh `esp_websocket_client_init` and ends with a full
 `destroy` — reusing the handle once wedged the link until reboot.
 
+**One TLS session, two tasks (13 Dec 2026, 0.13.5).** `CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK`
+stays on: the client task holds its own lock for a whole frame read plus our `WEBSOCKET_EVENT_DATA`
+handler, and at priority 7 on core 0 it takes that lock back before `voice_tx` (6) ever runs while
+her reply streams in, so one lock made the mic wait ~3 s. But with the separate lock the client
+reads and `voice_tx` writes the same mbedTLS session at once, which mbedTLS does not allow:
+`-0x7180`/`-0x7780` here, H26 "bad TLS record" at Heroku, LINK LOST on a good signal. So the voice
+socket is built by `sandy_ws_tls.c` (`ws_tls_transport_new`, passed as `ext_transport`): the
+library's own TLS + WebSocket chain, with the TLS transport's connect, read, write and close each
+taking one turn lock. A read waits for data before the lock, and a waiting write goes before the
+next read. It reaches the transport's function table through tcp_transport's private header
+(`main/CMakeLists.txt`), so a new ESP-IDF means reading `esp_transport_internal.h` again. The
+transports are freed in `ws_close` after the client (`ws_transports_free`).
+
 ### 4.2 Failure reporting — `sandy_status.c`
 
 Added 14 Aug 2026 because **she had no way to report anything**. No Wi-Fi, an
