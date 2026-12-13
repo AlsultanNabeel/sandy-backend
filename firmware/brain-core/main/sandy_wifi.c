@@ -14,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
+#include "freertos/semphr.h"
 #include "sandy_identity.h"
 #include "sandy_reach.h"
 #include "esp_timer.h"
@@ -42,6 +43,11 @@ static volatile bool s_switching;
 static volatile bool s_hold;      // wifi_sandy_hold: a scan owns the radio
 static volatile int  s_bad_pass_count;
 static volatile bool s_had_ip_this_try;
+
+// The saved networks (WIFI_NETS_MAX), last joined first; defined with the store below.
+static volatile int s_net_count;
+static void nets_next(void);
+static void nets_promote_current(void);
 
 // A handshake that timed out is a wrong password only when the router is heard well;
 // from a weak signal it is just the radio losing frames.
@@ -75,8 +81,10 @@ static void _handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
             const bool refused = reason_is_bad_password(reason, rssi);
             if (refused) {
                 if (s_bad_pass_count < 1000) s_bad_pass_count++;
-            } else if (reason == WIFI_REASON_NO_AP_FOUND) {
-                s_bad_pass_count = 0;   // no router at all is a different answer
+            } else if (reason == WIFI_REASON_NO_AP_FOUND && s_net_count <= 1) {
+                // No router at all is a different answer. With several saved networks the
+                // absent ones are tried between the refusals and neither count nor clear.
+                s_bad_pass_count = 0;
             }
             ESP_LOGW(TAG, "disconnected (reason=%d rssi=%d%s)", reason, rssi,
                      refused ? ", password refused" : "");
@@ -100,6 +108,7 @@ static void _retry_task(void *arg) {
         if (xEventGroupGetBits(s_eg) & WIFI_CONNECTED_BIT) {
             tries = 0;
             wait_ms = WIFI_RETRY_MS;
+            nets_promote_current();   // the one that works goes first, for the next boot
         } else if (s_switching || s_hold) {
             // A credential test owns the radio: reconnecting now would fail it as "wrong password".
             tries = 0;
@@ -107,7 +116,10 @@ static void _retry_task(void *arg) {
         } else if (provision_is_active()) {
             // In setup mode, still try the saved network every half minute.
             wait_ms = WIFI_RETRY_MS;
-            if (++tries % 6 == 0 && wifi_sandy_ssid()[0]) esp_wifi_connect();
+            if (++tries % 6 == 0 && wifi_sandy_ssid()[0]) {
+                nets_next();   // each saved network in turn
+                esp_wifi_connect();
+            }
 #endif
         } else {
             tries++;
@@ -116,10 +128,17 @@ static void _retry_task(void *arg) {
                 ESP_LOGI(TAG, "reconnecting (attempt %lu, next in %lus)",
                          (unsigned long)tries, (unsigned long)(wait_ms / 1000));
             }
+            // The first try after a drop is the same network (a blip); then each saved one
+            // in turn, so a board carried to another known place joins it by itself.
+            if (tries > 1) nets_next();
             esp_wifi_connect();
-            // 5 s while it might be a blip, then back off.
-            if (tries > 6 && wait_ms < WIFI_RETRY_MAX_MS) {
-                wait_ms = wait_ms * 2 > WIFI_RETRY_MAX_MS ? WIFI_RETRY_MAX_MS : wait_ms * 2;
+            // 5 s while it might be a blip, then back off; never so far that one network
+            // waits more than WIFI_RETRY_MAX_MS for its turn.
+            const int n = s_net_count > 1 ? s_net_count : 1;
+            uint32_t cap = WIFI_RETRY_MAX_MS / n;
+            if (cap < WIFI_RETRY_MS) cap = WIFI_RETRY_MS;
+            if (tries > 6 && wait_ms < cap) {
+                wait_ms = wait_ms * 2 > cap ? cap : wait_ms * 2;
             }
         }
         // Woken early by a fresh drop.
@@ -143,11 +162,19 @@ static void _retry_task(void *arg) {
 // ── بيانات الشبكة ──
 
 #define WIFI_NS   "sandy_wifi"
+// Slot 0 keeps the old single network's keys, so a stored network is already the first of
+// the list (nothing to migrate) and an older image rolled back to still joins the last one
+// that worked. Slots 1.. are "ssid1"/"pass1" and on.
 #define K_SSID    "ssid"
 #define K_PASS    "pass"
 #define K_TRYING  "trying"
 
-static char s_ssid[33];
+typedef struct { char ssid[33]; char pass[65]; } wifi_net_t;
+static wifi_net_t s_nets[WIFI_NETS_MAX];   // last joined first
+static volatile int s_net_cur;             // the one being tried or joined
+static SemaphoreHandle_t s_nets_mx;
+
+static char s_ssid[33];   // s_nets[s_net_cur], or the built-in one with nothing saved
 static char s_pass[65];
 
 const char *wifi_sandy_ssid(void) { return s_ssid; }
@@ -171,9 +198,92 @@ static void _nvs_get_str(nvs_handle_t h, const char *key, char *out, size_t cap)
     if (nvs_get_str(h, key, out, &len) != ESP_OK) out[0] = '\0';
 }
 
+static void slot_keys(int i, char *ks, char *kp) {
+    if (i == 0) {
+        strcpy(ks, K_SSID);
+        strcpy(kp, K_PASS);
+    } else {
+        sprintf(ks, K_SSID "%d", i);
+        sprintf(kp, K_PASS "%d", i);
+    }
+}
+
+// Writes the whole list (an unchanged entry costs no flash: NVS skips an equal value) and
+// erases the slots past its end. Called with s_nets_mx held.
+static esp_err_t nets_save(nvs_handle_t h) {
+    esp_err_t e = ESP_OK;
+    for (int i = 0; i < WIFI_NETS_MAX && e == ESP_OK; i++) {
+        char ks[8], kp[8];
+        slot_keys(i, ks, kp);
+        if (i < s_net_count) {
+            e = nvs_set_str(h, ks, s_nets[i].ssid);
+            if (e == ESP_OK) e = nvs_set_str(h, kp, s_nets[i].pass);
+        } else {
+            nvs_erase_key(h, ks);   // ESP_ERR_NVS_NOT_FOUND for a slot never used
+            nvs_erase_key(h, kp);
+        }
+    }
+    return e;
+}
+
+static void nets_lock(void)   { if (s_nets_mx) xSemaphoreTake(s_nets_mx, portMAX_DELAY); }
+static void nets_unlock(void) { if (s_nets_mx) xSemaphoreGive(s_nets_mx); }
+
+// Moves entry i to the front; a new one comes in at i == s_net_count, and the oldest falls
+// off a full list. Called with s_nets_mx held.
+static void nets_to_front(int i, const char *ssid, const char *pass) {
+    wifi_net_t n = { 0 };
+    snprintf(n.ssid, sizeof(n.ssid), "%s", ssid);
+    snprintf(n.pass, sizeof(n.pass), "%s", pass ? pass : "");
+    if (i >= s_net_count) {
+        if (s_net_count < WIFI_NETS_MAX) i = s_net_count++;
+        else i = WIFI_NETS_MAX - 1;
+    }
+    memmove(&s_nets[1], &s_nets[0], (size_t)i * sizeof(wifi_net_t));
+    s_nets[0] = n;
+    s_net_cur = 0;
+}
+
+static void apply_config(const char *ssid, const char *pass);
+
+// The next saved network takes the radio (from the retry task, with the radio free).
+static void nets_next(void) {
+    if (s_net_count < 2) return;
+    nets_lock();
+    s_net_cur = (s_net_cur + 1) % s_net_count;
+    snprintf(s_ssid, sizeof(s_ssid), "%s", s_nets[s_net_cur].ssid);
+    snprintf(s_pass, sizeof(s_pass), "%s", s_nets[s_net_cur].pass);
+    nets_unlock();
+    ESP_LOGI(TAG, "trying saved network '%s' (%d of %d)", s_ssid, s_net_cur + 1, s_net_count);
+    esp_wifi_disconnect();
+    apply_config(s_ssid, s_pass);
+}
+
+// Joined through a saved network that is not first: it goes first, so the next boot and
+// the next drop try it before the others.
+static void nets_promote_current(void) {
+    // Not during a switch: the link up then is the network on trial, not s_net_cur.
+    if (s_switching || s_net_cur == 0 || s_net_cur >= s_net_count) return;
+    nets_lock();
+    const wifi_net_t n = s_nets[s_net_cur];
+    nets_to_front(s_net_cur, n.ssid, n.pass);
+    nvs_handle_t h;
+    esp_err_t e = nvs_open(WIFI_NS, NVS_READWRITE, &h);
+    if (e == ESP_OK) {
+        e = nets_save(h);
+        if (e == ESP_OK) e = nvs_commit(h);
+        nvs_close(h);
+    }
+    nets_unlock();
+    if (e == ESP_OK) ESP_LOGI(TAG, "'%s' joined, first of the saved networks now", n.ssid);
+    else ESP_LOGW(TAG, "could not save the networks' order: %s", esp_err_to_name(e));
+}
+
 static void _load_creds(void) {
     snprintf(s_ssid, sizeof(s_ssid), "%s", identity()->wifi_ssid);
     snprintf(s_pass, sizeof(s_pass), "%s", identity()->wifi_pass);
+    s_net_count = 0;
+    s_net_cur = 0;
 
     nvs_handle_t h;
     if (nvs_open(WIFI_NS, NVS_READWRITE, &h) != ESP_OK) return;
@@ -186,13 +296,20 @@ static void _load_creds(void) {
         nvs_erase_key(h, K_TRYING);
         if (nvs_commit(h) != ESP_OK) ESP_LOGW(TAG, "could not clear the switch marker");
     }
-    char ssid[33], pass[65];
-    _nvs_get_str(h, K_SSID, ssid, sizeof(ssid));
-    _nvs_get_str(h, K_PASS, pass, sizeof(pass));
-    if (ssid[0]) {
-        snprintf(s_ssid, sizeof(s_ssid), "%s", ssid);
-        snprintf(s_pass, sizeof(s_pass), "%s", pass);
-        ESP_LOGI(TAG, "using saved network '%s'", s_ssid);
+    // Slot 0 is the old single network's keys: a board that kept one network reads it as a
+    // list of one. A gap is skipped, not taken as the end.
+    for (int i = 0; i < WIFI_NETS_MAX; i++) {
+        char ks[8], kp[8];
+        slot_keys(i, ks, kp);
+        wifi_net_t *n = &s_nets[s_net_count];
+        _nvs_get_str(h, ks, n->ssid, sizeof(n->ssid));
+        _nvs_get_str(h, kp, n->pass, sizeof(n->pass));
+        if (n->ssid[0]) s_net_count++;
+    }
+    if (s_net_count) {
+        snprintf(s_ssid, sizeof(s_ssid), "%s", s_nets[0].ssid);
+        snprintf(s_pass, sizeof(s_pass), "%s", s_nets[0].pass);
+        ESP_LOGI(TAG, "using saved network '%s' (%d saved)", s_ssid, s_net_count);
     }
     nvs_close(h);
 }
@@ -204,6 +321,16 @@ static void set_wifi_field(uint8_t *dst, size_t cap, const char *src) {
     if (n > cap) n = cap;
     memset(dst, 0, cap);
     if (n) memcpy(dst, src, n);
+}
+
+static void apply_config(const char *ssid, const char *pass) {
+    wifi_config_t cfg = { 0 };
+    set_wifi_field(cfg.sta.ssid, sizeof(cfg.sta.ssid), ssid);
+    set_wifi_field(cfg.sta.password, sizeof(cfg.sta.password), pass ? pass : "");
+    cfg.sta.threshold.authmode = auth_threshold(pass);
+    cfg.sta.pmf_cfg.capable = true;
+    cfg.sta.pmf_cfg.required = false;
+    esp_wifi_set_config(WIFI_IF_STA, &cfg);
 }
 
 wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
@@ -280,8 +407,14 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
     if (nvs_open(WIFI_NS, NVS_READWRITE, &h) == ESP_OK) {
         esp_err_t e = ESP_OK;
         if (ok) {
-            e = nvs_set_str(h, K_SSID, ssid);
-            if (e == ESP_OK) e = nvs_set_str(h, K_PASS, pass ? pass : "");
+            // Kept first of the saved networks (the same name again replaces its old
+            // password); the others stay, up to WIFI_NETS_MAX, the oldest dropped.
+            nets_lock();
+            int at = 0;
+            while (at < s_net_count && strcmp(s_nets[at].ssid, ssid)) at++;
+            nets_to_front(at, ssid, pass);
+            e = nets_save(h);
+            nets_unlock();
         }
         nvs_erase_key(h, K_TRYING);
         if (e == ESP_OK) e = nvs_commit(h);
@@ -293,7 +426,7 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
     if (ok) {
         snprintf(s_ssid, sizeof(s_ssid), "%s", ssid);
         snprintf(s_pass, sizeof(s_pass), "%s", pass ? pass : "");
-        ESP_LOGI(TAG, "switched to '%s' — saved", s_ssid);
+        ESP_LOGI(TAG, "switched to '%s' — saved, %d networks kept", s_ssid, s_net_count);
         s_switching = false;
         return WIFI_SWITCH_OK;
     }
@@ -320,6 +453,8 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
 esp_err_t wifi_sandy_start(void) {
     s_eg = xEventGroupCreate();
     if (!s_eg) return ESP_ERR_NO_MEM;
+    s_nets_mx = xSemaphoreCreateMutex();
+    if (!s_nets_mx) return ESP_ERR_NO_MEM;
 
     WIFI_TRY("netif init", esp_netif_init());
     WIFI_TRY("event loop", esp_event_loop_create_default());
