@@ -43,7 +43,7 @@ private struct NoticeBar: View {
         }
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, 12)
-        .liquidGlass(cornerRadius: 18)
+        .liquidGlass(cornerRadius: Theme.Radius.card)
         .padding(.horizontal, Theme.Spacing.md)
         .transition(.move(edge: .top).combined(with: .opacity))
         .onTapGesture { withAnimation { NoticeCenter.shared.expire(notice.id) } }

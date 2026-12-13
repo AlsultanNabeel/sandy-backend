@@ -98,7 +98,7 @@ private struct UndoToast: View {
         }
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, 12)
-        .liquidGlass(cornerRadius: 18)
+        .liquidGlass(cornerRadius: Theme.Radius.card)
         .padding(.horizontal, Theme.Spacing.md)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .task(id: offer.id) {
