@@ -349,14 +349,14 @@ in the app once.
 - «هل التلفزيون شغال؟» reads the last state without changing anything.
 - She only sends to your own devices on your own robot. A device whose board is offline is told
   apart ("not connected").
+- The neck and the volume say what their number means: the neck in degrees, the volume and the
+  mic gains in percent (`meta.unit`).
 
 **Scenes.** A saved set of device states. «جهّزي جو الدراسة» applies one, and can switch things
 back after a time. «رجّعي الغرفة» puts the room back to how it was before the scene. Off for now
 (switch `scenes`, off by default, 14 Dec 2026): the old scenes were for boards that are gone, so
 she isn't offered them, and the app hides them. The code and your saved scenes stay for when
 there are real devices again.
-- The neck and the volume say what their number means: the neck in degrees, the volume and the
-  mic gains in percent (`meta.unit`).
 
 **Focus.** Pomodoro sessions from the app, which can start and end a scene (only with scenes on).
 
