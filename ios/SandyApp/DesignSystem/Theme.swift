@@ -40,6 +40,30 @@ enum Theme {
         static let onFill = Color.white
     }
 
+    /// One colour per kind of thing, always with its own shape too; five colours, no more.
+    enum Kinds {
+        static let shopping = Color(light: 0xA35F00, dark: 0xF5A524)
+        static let reminders = Color(light: 0x0369A1, dark: 0x38BDF8)
+        /// Things you do: tasks, goals, habits, plans.
+        static let doing = Color(light: 0x047857, dark: 0x34D399)
+        /// Money and tables.
+        static let money = Color(light: 0x6D28D9, dark: 0xA78BFA)
+        static let people = Color(light: 0xBE185D, dark: 0xF472B6)
+        /// The log, messages to the future, projects.
+        static let quiet = Color(light: 0x475569, dark: 0xB4C2D0)
+
+        static func color(_ kind: String) -> Color {
+            switch kind {
+            case "shopping": return shopping
+            case "reminder", "reminders": return reminders
+            case "tasks", "goals", "habits", "plans", "habit": return doing
+            case "expense", "tables": return money
+            case "people": return people
+            default: return quiet
+            }
+        }
+    }
+
     /// Text styles, so every token follows the device's text size (and the app's own step).
     enum Typography {
         static let largeTitle = Font.system(.title, design: .rounded, weight: .bold)
