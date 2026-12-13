@@ -239,6 +239,9 @@ PHRASES = {
                     "en": "I couldn't put it back: it seems to have changed since."},
     "undo_done": {"ar": "رجّعته زي ما كان ✅ {names}", "en": "Put back as it was ✅ {names}"},
     "undo_removed": {"ar": "شلت {names} ✅", "en": "Removed {names} ✅"},
+    # The line under a message the app's «تراجع» put right (`POST /api/undo`, `said`).
+    "undo_said_back": {"ar": "رجّعته", "en": "Brought it back"},
+    "undo_said_removed": {"ar": "شلته", "en": "Took it out"},
     # Devices, scenes and the world (`tools_world`).
     "device_on": {"ar": "شغّلت {label} ✨", "en": "Turned on {label} ✨"},
     "device_off": {"ar": "طفّيت {label}", "en": "Turned off {label}"},
