@@ -23,7 +23,7 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, responses,
+from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, responses,
                        step_lines, stm, stops, tools, tools_browser, tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
@@ -467,6 +467,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     logger.info("[turn] %.0fms total — brain%s tools=%s",
                 (time.perf_counter() - t0) * 1000, " (fast)" if outcome.get("fast") else "",
                 outcome["tools"])
+    undo = _undo_offer(ctx.turn_id)
     memory = _in_this_context(lambda: stm.save(
         thread_id, user_id, _remembered_line(message, attachments), remembered,
         via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
@@ -475,8 +476,10 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
         "writes": Writes(memory),
         "message": message, "user_id": user_id, "chat_id": chat_id,
         "final_response": text,
-        "undo": _undo_offer(ctx.turn_id),
+        "undo": undo,
         "pending_state": outcome["pending"],
+        # Charts, warnings, links and buttons under the reply, from what the tools read.
+        "parts": _parts(ctx, outcome, text, undo, shown is not None),
         "routed_by": "fast_path" if outcome.get("fast") else "brain",
         "tools_used": outcome["tools"],
         "live": ctx.artifacts.get("live"),
@@ -493,6 +496,22 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
                              "image_bytes": ctx.artifacts.get("image_bytes"),
                              "caption": ctx.artifacts.get("caption", "")},
     }
+
+
+def _parts(ctx: TurnCtx, outcome: Dict[str, Any], text: str, undo: Optional[Dict[str, Any]],
+           cut: bool) -> List[Dict[str, Any]]:
+    """The reply's parts (`parts.py`), for a chat account with the switch on; none for a
+    failed, stopped or cut reply, whose words were not all his to see."""
+    if ctx.source == "voice" or outcome.get("error") or outcome.get("stopped") or cut \
+            or not parts.on(ctx.user_id):
+        return []
+    held = outcome.get("pending") if not outcome.get("quiet") else None
+    try:
+        return parts.build(ctx, text, pending=held, undo=undo)
+    except (TypeError, ValueError, KeyError, AttributeError):
+        # The reply is whole without them: a result of an unexpected shape gives no part.
+        logger.exception("[brain] the reply's parts could not be made")
+        return []
 
 
 def _stood(text: str, ctx: TurnCtx, question: str) -> str:

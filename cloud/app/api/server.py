@@ -305,6 +305,10 @@ def create_app(*, mongo_db=None):
         if state.get("job"):
             # Background work it started: the app's job line under the reply (`GET /api/jobs/<id>`).
             result["job"] = state["job"]
+        if state.get("parts"):
+            # Charts, warnings, links and buttons under the reply (`brain/parts.py`, the
+            # `chat_parts` switch); absent otherwise, so an app that does not know them is as before.
+            result["parts"] = state["parts"]
         img_bytes = made.get("image_bytes")
         if img_bytes:
             # Kept as an attachment: the chat shows it, and its history brings it back.

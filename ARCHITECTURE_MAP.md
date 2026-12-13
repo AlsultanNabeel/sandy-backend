@@ -1379,6 +1379,21 @@ Who calls what:
 - `/voice/enroll` (socket) records a voiceprint from the laptop script; the app's
   Robot › «صوتي» screen uses `POST /api/voice/enroll` instead and records on the robot (§3.2).
 
+**A reply's parts** (`brain/parts.py`, since 13 Dec 2026, behind the `chat_parts` switch, off
+by default): `/api/agent` and the stream's last (`done`) event may carry `parts`, a list the app
+shows under the Markdown reply; with the switch off, on the call, or for a failed, stopped or cut
+reply the key is absent. Made by the code from what the turn already holds, never a model call or
+a fetch: `chart` from a `recall`/`summarize` `spending.by_category` or a grouped `table_query`,
+`callout` (warn) from the month's spending past 80% of his limit (`remember` keeps the numbers in
+`ctx.artifacts["budget"]`), `link` for each https link in the final reply (title only from its own
+Markdown, site its host), `action` only `undo` (mirrors `undo`, `POST /api/undo`) and `send` (a held
+yes/no question's «اه»/«لا», sent as his message and read by `confirm.read`; none for a pick).
+Shapes: `{type: callout, tone: info|warn|done, text}`, `{type: chart, kind: bar|line, title,
+unit?, points: [{label, value}]}` (2 to 12 points), `{type: link, url, title?, site?}`,
+`{type: action, do: undo, label, turn}` / `{type: action, do: send, label, text}`. `parts.clean`
+keeps only these keys, caps every string and count (8 parts; 2 callouts, 2 charts, 3 links, 3
+actions) and drops a bad part whole; its sentences are `part_*` phrases. `tests/test_chat_parts.py`.
+
 **The blocks** (`api/blocks_api.py`, §2.12) — every route `require_tenant` except
 `/api/kinds` (`require_auth`), so the block stores' scoped handles do the
 isolation; a bad input is 400 `{"error": <code>, "message": <Arabic>}`, text
