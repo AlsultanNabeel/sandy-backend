@@ -343,11 +343,11 @@ struct ChatView: View {
     /// last line of yours.
     @ViewBuilder
     private func menu(for m: ChatMessage) -> some View {
-        Button { UIPasteboard.general.string = m.text } label: {
+        Button { UIPasteboard.general.string = words(m) } label: {
             Label(lang.s("chat.copy"), systemImage: "doc.on.doc")
         }
-        ShareLink(item: m.text) { Label(lang.s("chat.share"), systemImage: "square.and.arrow.up") }
-        Button { selecting = SelectableMessage(text: m.text) } label: {
+        ShareLink(item: words(m)) { Label(lang.s("chat.share"), systemImage: "square.and.arrow.up") }
+        Button { selecting = SelectableMessage(text: words(m)) } label: {
             Label(lang.s("chat.selectText"), systemImage: "selection.pin.in.out")
         }
         if !store.replying, !store.stopping, m.role == "sandy", m.id == store.messages.last?.id {
@@ -368,6 +368,11 @@ struct ChatView: View {
         }
     }
 
+    /// A message as it reads: Sandy's without its Markdown marks, his as he typed it.
+    private func words(_ m: ChatMessage) -> String {
+        m.role == "user" ? m.text : ChatMarkdown.plain(m.text)
+    }
+
     /// One message: its bubble with the long-press menu, and «أعد المحاولة» under a failed one.
     @ViewBuilder
     private func messageRow(_ m: ChatMessage) -> some View {
@@ -376,7 +381,7 @@ struct ChatView: View {
                       liveJob: m.liveJob, boards: m.boards, job: m.job)
             .equatable()
             .contextMenu { menu(for: m) }
-            .accessibilityAction(named: lang.s("chat.copy")) { UIPasteboard.general.string = m.text }
+            .accessibilityAction(named: lang.s("chat.copy")) { UIPasteboard.general.string = words(m) }
             .id(m.id)
         if m.failed { retryButton(m) }
     }
@@ -607,15 +612,16 @@ private struct ChatBubbleRow: View, Equatable {
     var job: String?
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
-            if isUser {
+        if isUser {
+            HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
                 Spacer(minLength: ChatMetrics.bubbleGutter)
                 content
-            } else {
-                // فقاعة ساندي تجيها أفاتار صغير لها.
+            }
+        } else {
+            // Sandy's reply has no bubble: the whole width, so tables and code have room.
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
                 SandyAvatar(size: ChatMetrics.avatar, mood: .happy)
-                content
-                Spacer(minLength: ChatMetrics.bubbleGutter)
+                content.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -651,16 +657,29 @@ private struct ChatBubbleRow: View, Equatable {
         }
     }
 
+    @ViewBuilder
     private var bubble: some View {
-        // Sandy's links tappable: a site to sign in to, «Sandy's browser», a source.
-        Text(isUser ? AttributedString(text) : Linked.text(text))
+        if isUser { userBubble } else { reply }
+    }
+
+    /// Sandy's words, read from their Markdown (links tappable: a site to sign in to,
+    /// «Sandy's browser», a source).
+    private var reply: some View {
+        MarkdownText(text: text)
+            .padding(.top, 2)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(LanguageManager.shared.s("a11y.fromSandy"))
+            .accessibilityHint(LanguageManager.shared.s("a11y.messageHint"))
+    }
+
+    private var userBubble: some View {
+        Text(AttributedString(text))
             .font(Theme.Typography.body)
             .foregroundColor(Theme.Colors.primaryText)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(Theme.Spacing.md)
-            // فقاعات زجاج سائل — فقاعتك أزرق أوضح، فقاعة ساندي زجاج صافٍ.
-            .liquidGlass(cornerRadius: Theme.Radius.bubble, tint: isUser ? 0.28 : 0.06)
+            .liquidGlass(cornerRadius: Theme.Radius.bubble, tint: 0.28)
             .overlay {
                 if failed {
                     RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
@@ -676,7 +695,7 @@ private struct ChatBubbleRow: View, Equatable {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(LanguageManager.shared.s(isUser ? "a11y.fromYou" : "a11y.fromSandy")
+            .accessibilityLabel(LanguageManager.shared.s("a11y.fromYou")
                                 + LanguageManager.shared.s("common.listSeparator") + text)
             .accessibilityValue(failed ? LanguageManager.shared.s("a11y.failed") : "")
             .accessibilityHint(LanguageManager.shared.s("a11y.messageHint"))

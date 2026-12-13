@@ -6,7 +6,13 @@ enum Linked {
     private static let own = try? NSRegularExpression(pattern: #"sandy://[^\s«»"]+"#)
 
     static func text(_ plain: String) -> AttributedString {
-        var shown = AttributedString(plain)
+        link(AttributedString(plain))
+    }
+
+    /// The bare addresses in `shown` made links. A part already a link (a Markdown link) is kept.
+    static func link(_ shown: AttributedString) -> AttributedString {
+        var shown = shown
+        let plain = String(shown.characters)
         let whole = NSRange(plain.startIndex..., in: plain)
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         var found: [(NSRange, URL)] = (detector?.matches(in: plain, range: whole) ?? [])
@@ -17,9 +23,13 @@ enum Linked {
             found.append((m.range, url))
         }
         for (nsRange, url) in found {
-            guard let range = Range(nsRange, in: plain),
-                  let lower = AttributedString.Index(range.lowerBound, within: shown),
-                  let upper = AttributedString.Index(range.upperBound, within: shown) else { continue }
+            guard let range = Range(nsRange, in: plain) else { continue }
+            // By character count: `plain` is a copy, so its indices don't index `shown`.
+            let lower = shown.characters.index(shown.startIndex,
+                                               offsetBy: plain.distance(from: plain.startIndex, to: range.lowerBound))
+            let upper = shown.characters.index(lower, offsetBy: plain.distance(from: range.lowerBound,
+                                                                                to: range.upperBound))
+            guard !shown[lower..<upper].runs.contains(where: { $0.link != nil }) else { continue }
             shown[lower..<upper].link = url
         }
         return shown
