@@ -24,7 +24,7 @@ def test_only_the_identity_module_reads_secrets():
             continue
         assert '#include "secrets.h"' not in f.read_text(encoding="utf-8"), f.name
     ident = _src("sandy_identity.c")
-    assert '#if SANDY_RETAIL\n#include "secrets.example.h"' in ident
+    assert '#if SANDY_RETAIL || defined(SANDY_NO_SECRETS)\n#include "secrets.example.h"' in ident
     example = _src("secrets.example.h")
     assert '#define SANDY_PAIR_CODE     "SANDY-XXXX"' in example
     assert '"YOUR_' in example
