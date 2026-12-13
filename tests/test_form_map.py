@@ -6,6 +6,9 @@ several forms goes to the agent. Saved forms: httpbin's, an Arabic one, an Engli
 required fields he did not give, one in steps, and one whose choice shows a field."""
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -183,3 +186,87 @@ def test_a_date_he_never_said_is_refused_and_asked_by_its_label():
     out = form_map.checked(fields, [{"field": "pickupdate", "value": "2026-12-21"}], _his("PickUp Date 2026-12-20"))
     assert out["refused"] == [{"field": "PickUp Date", "why": fill_values.NOT_HIS}]
     assert "PickUp Date" in out["missing"] and "Contact number" in out["missing"]
+
+
+# ── A booking form (owner's report, Dec 2026): its time, its radios and its boxes were left
+# empty. The page hides its own radios and boxes and draws them by their labels, the time came
+# as «3 pm» where the field takes 15:00, and an option of two words was never his ──
+
+def test_radios_and_boxes_the_page_draws_by_their_labels_are_read():
+    by = {f["key"]: f for f in _read("form_booking.html")["fields"]}
+    assert by["session"]["options"] == ["Morning session", "Evening session"] and by["session"]["kind"] == "radio"
+    assert by["guests"]["options"] == ["1", "2", "3"] and by["terms"]["required"]
+    assert by["slot_time"]["kind"] == "time"
+    assert "vip" not in by                      # its label is not shown either: he does not see it
+
+
+BOOKING_ROWS = [{"field": "slot_time", "value": "3 pm"}, {"field": "session", "value": "Morning session"},
+                {"field": "guests", "value": "2"}, {"field": "terms", "value": "I agree to the terms and conditions"}]
+
+
+@pytest.mark.parametrize("said", ["احجزلي باسم نبيل الساعة 3 العصر، جلسة Morning، عدد الضيوف 2",
+                                  "book it for Nabeel at 3 pm, morning session, 2 guests"])
+def test_a_booking_fills_its_time_its_choices_and_leaves_the_terms_to_him(said):
+    fields = _read("form_booking.html")["fields"]
+    out = form_map.checked(fields, BOOKING_ROWS, _his(said))
+    ops = {o["key"]: o for o in out["ops"]}
+    assert ops["slot_time"]["text"] == "15:00"
+    assert ops["session"]["values"] == ["am"] and ops["guests"]["values"] == ["2"]
+    assert "terms" not in ops and out["missing"] == ["Full name", "I agree to the terms and conditions"]
+    assert {r["field"] for r in out["refused"]} == {"I agree to the terms and conditions"}
+
+
+def test_the_terms_are_ticked_only_when_he_says_he_agrees_to_them():
+    fields = _read("form_booking.html")["fields"]
+    out = form_map.checked(fields, BOOKING_ROWS[3:], _his("I agree to the terms and conditions"))
+    assert out["ops"] == [{"key": "terms", "kind": "checkbox", "values": ["on"],
+                           "labels": ["I agree to the terms and conditions"]}]
+    out = form_map.checked(fields, BOOKING_ROWS[3:], _his("yes book it"))
+    assert out["ops"] == [] and out["refused"][0]["why"] == fill_values.NOT_HIS
+
+
+@pytest.mark.parametrize("said, written, time", [("الساعة 3", "15:00", "15:00"), ("at 15:30", "15:30", "15:30"),
+                                                  ("3:30 م", "3:30 PM", "15:30")])
+def test_a_time_he_said_fills_the_time_field_as_it_takes_it(said, written, time):
+    fields = _read("form_booking.html")["fields"]
+    out = form_map.checked(fields, [{"field": "slot_time", "value": written}], _his(said))
+    assert out["refused"] == [] and out["ops"] == [{"key": "slot_time", "kind": "time", "text": time}]
+
+
+def test_a_time_never_his_or_not_one_for_sure_is_asked():
+    fields = _read("form_booking.html")["fields"]
+    for said, written in (("at 3 pm", "16:00"), ("الساعة 3", "الساعة 3"), ("book it", "10:00")):
+        out = form_map.checked(fields, [{"field": "slot_time", "value": written}], _his(said))
+        assert out["ops"] == [] and out["refused"] == [{"field": "Time", "why": fill_values.NOT_HIS}]
+        assert "Time" in out["missing"]
+
+
+def test_a_choice_he_named_in_words_that_set_it_apart_is_picked_and_no_other():
+    fields = _read("form_booking.html")["fields"]
+    out = form_map.checked(fields, [{"field": "session", "value": "Evening session"}], _his("morning please"))
+    assert out["ops"] == [] and out["refused"][0]["field"] == "Session"
+
+
+def test_the_model_is_told_the_way_a_time_field_takes_its_time():
+    assert "HH:MM" in form_map.asked_of_model(_read("form_booking.html")["fields"], "book", [])[0]["content"]
+
+
+# A page's own radio (React's) hears a click, never `checked` set: the hidden one is clicked.
+_RUN_SET = """
+const events = [];
+const radio = (value) => ({tagName: "INPUT", value, checked: false,
+  click() { this.checked = true; events.push("click:" + value); },
+  dispatchEvent(e) { events.push(e.type + ":" + value); }});
+const group = [radio("am"), radio("pm")];
+const form = {elements: {namedItem: () => group}};
+const set = %s;
+set.call(form, {key: "session", values: ["pm"]});
+console.log(JSON.stringify({events, checked: group.map((o) => o.checked)}));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node to run the page's script")
+def test_a_radio_the_page_draws_itself_is_ticked_by_a_click():
+    out = subprocess.run(["node", "-e", _RUN_SET % form_map.SET_JS], capture_output=True, text=True, check=True)
+    ran = json.loads(out.stdout)
+    assert ran == {"events": ["click:pm"], "checked": [False, True]}

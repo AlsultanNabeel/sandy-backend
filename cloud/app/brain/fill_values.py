@@ -11,9 +11,13 @@ checked against them: as he said it (a phone by its digits), never one that only
 it («Nabeel» for «نبيل», «Extra Large» for «large»); never a choice of his typed into a text
 field («نبيل لارج», 4 Nov 2026: the size went into the name); never a value of one kind in a
 field of another (an e-mail in the name). A choice may be named in the other script: «لارج»
-picks «Large», by the letters both are said with (`_skeleton`). What is refused is asked of
-him (`asked`), and the question before sending shows every field and which required one is
-empty (`summary`).
+picks «Large», by the letters both are said with (`_skeleton`). An option of several words is
+his when he said each word that sets it apart from the field's other options («morning» picks
+«Morning session»), or every word of it when it is alone (a box to agree to terms stays empty
+until he says those words). A time is his as he said it («3 pm», «الساعة 3 العصر») and is
+written as a time field takes it (`time_of`, HH:MM); a number of his («2 people») picks the
+option «2». What is refused is asked of him (`asked`), and the question before sending shows
+every field and which required one is empty (`summary`).
 """
 
 from __future__ import annotations
@@ -25,13 +29,22 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 from app.brain import lang
 
 NOT_HIS, A_CHOICE, WRONG_FIELD = "not_his", "a_choice", "wrong_field"
-NAME, EMAIL, PHONE, DATE, TEXT = "name", "email", "phone", "date", "text"
+NAME, EMAIL, PHONE, DATE, TIME, NUMBER, TEXT = "name", "email", "phone", "date", "time", "number", "text"
 
 _URL = re.compile(r"https?://\S+|www\.\S+", re.I)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _PHONE = re.compile(r"\+?\d[\d\s\-()]{5,}\d")
 # A day as he writes it: year first (2026-12-20), or the day and month before the year (20/12/2026).
 _DATE = re.compile(r"(?<!\d)(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})|(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}))(?!\d)")
+# A time as he says it: «15:00», «3 pm», «3:30م», «الساعة 3 العصر», «at 3». A bare number is no
+# time («3 people»): it needs its minutes, its half of the day, or «at» / «الساعة» before it.
+_TIME = re.compile(
+    r"(?:(?P<at>\bat|الساعة|الساعه|ساعة|ساعه)\s*)?(?<![\d:/.\-])(?P<h>\d{1,2})(?::(?P<m>[0-5]\d))?(?![\d/.\-]|:\d)"
+    r"(?:\s*(?P<half>a\.?m\.?|p\.?m\.?|صباحا|الصبح|الصباح|صباح|مساء|المساء|مسا|العصر|عصرا|الظهر|ظهرا|بالليل|الليل|ليلا|ص|م)"
+    r"(?!\w))?", re.I)
+_AM = frozenset("am a.m. a.m صباحا الصبح الصباح صباح ص".split())
+_NOON = frozenset("الظهر ظهرا".split())
+_NUMBER = re.compile(r"(?<![\d:/.\-])\d{1,4}(?![\d:/.\-])")
 _CLAUSES = re.compile(r"[،,;\n؛]+")
 _PAIR = re.compile(r"^\s*([^:：=]{1,30}?)\s*[:：=]\s*(.+?)\s*$")
 _KEY = re.compile(
@@ -66,14 +79,21 @@ _LATIN = {"c": "k", "q": "k", "g": "j", "x": "ks", "p": "b", "v": "f", "w": "", 
 
 
 def _skeleton(text: str) -> str:
-    out = []
-    for ch in _norm(text):
-        if ch in _AR:
-            out.append(_AR[ch])
-        elif "a" <= ch <= "z":
-            out.append("" if ch in "aeiou" else _LATIN.get(ch, ch))
-    s = "".join(out).replace("ch", "sh").replace("ck", "k")
-    return re.sub(r"(.)\1+", r"\1", s)
+    """Word by word: «Morning yoga» is two words, never «morning» said with one more letter."""
+    words = []
+    for word in _norm(text).split():
+        out = []
+        for ch in word:
+            if ch in _AR:
+                out.append(_AR[ch])
+            elif "a" <= ch <= "z":
+                out.append("" if ch in "aeiou" else _LATIN.get(ch, ch))
+            elif ch.isdigit():
+                out.append(str(int(ch)))       # «2:00 PM» is not «3:00 PM», nor «pm» alone
+        s = re.sub(r"(.)\1+", r"\1", "".join(out).replace("ch", "sh").replace("ck", "k"))
+        if s:
+            words.append(s)
+    return " ".join(words)
 
 
 def _days(text: str, whole: bool = False) -> Set[str]:
@@ -94,6 +114,38 @@ def _days(text: str, whole: bool = False) -> Set[str]:
     return out
 
 
+def _times(text: str, whole: bool = False) -> Set[str]:
+    """The times ``text`` names (all of it with ``whole``), as HH:MM: both halves of the day for
+    an hour he gave without one («الساعة 3» is 03:00 or 15:00), none that is no time."""
+    text = _TASHKEEL.sub("", text)
+    found = [_TIME.fullmatch(text.strip())] if whole else list(_TIME.finditer(text))
+    out: Set[str] = set()
+    for m in filter(None, found):
+        if not (m.group("at") or m.group("m") or m.group("half")):
+            continue
+        hour, minute = int(m.group("h")), int(m.group("m") or 0)
+        half = (m.group("half") or "").lower()
+        if hour > 23 or (half and not 1 <= hour <= 12):
+            continue
+        if half in _AM:
+            hours = {hour % 12}
+        elif half in _NOON:
+            hours = {hour + 12 if hour < 7 else hour}
+        elif half:
+            hours = {hour % 12 + 12}
+        else:
+            hours = {hour} if hour > 12 or hour == 0 else {hour % 12, hour % 12 + 12}
+        out.update(f"{h:02d}:{minute:02d}" for h in hours)
+    return out
+
+
+def time_of(text: str) -> Optional[str]:
+    """The one time ``text`` names, as a time field takes it (HH:MM); None when it is not one
+    time for sure."""
+    times = _times(text, whole=True)
+    return times.pop() if len(times) == 1 else None
+
+
 def day_of(text: str) -> Optional[str]:
     """The one day ``text`` names, as a date field takes it (YYYY-MM-DD); None when it is not one
     day for sure."""
@@ -106,6 +158,8 @@ def _kind_of_value(text: str, key: str = "") -> str:
         return EMAIL
     if _days(text, whole=True):
         return DATE
+    if _times(text, whole=True):
+        return TIME
     if _PHONE.fullmatch(text.strip()) and sum(c.isdigit() for c in text) >= 7:
         return PHONE
     for kind, words in _FIELD_KINDS:
@@ -116,7 +170,7 @@ def _kind_of_value(text: str, key: str = "") -> str:
 
 def _value(text: str, kind: str) -> Dict[str, str]:
     norm = re.sub(r"\D", "", text) if kind == PHONE else "|".join(sorted(_days(text))) if kind == DATE \
-        else _norm(text)
+        else "|".join(sorted(_times(text))) if kind == TIME else str(int(text)) if kind == NUMBER else _norm(text)
     return {"text": text.strip(), "kind": kind, "norm": norm}
 
 
@@ -138,9 +192,17 @@ def his_values(said: Iterable[str], preferred_name: str = "") -> List[Dict[str, 
         for m in _DATE.finditer(words):
             if _days(m.group(0)):
                 add(m.group(0), DATE)
-        for m in _PHONE.finditer(_DATE.sub(" ", _EMAIL.sub(" ", words))):
+        rest = _DATE.sub(" ", _EMAIL.sub(" ", words))
+        for m in _PHONE.finditer(rest):
             if sum(c.isdigit() for c in m.group(0)) >= 7:
                 add(m.group(0), PHONE)
+                rest = rest.replace(m.group(0), " ")
+        for m in _TIME.finditer(rest):
+            if _times(m.group(0)):
+                add(m.group(0), TIME)
+                rest = rest.replace(m.group(0), " ", 1)
+        for m in _NUMBER.finditer(rest):
+            add(m.group(0), NUMBER)
         for clause in _CLAUSES.split(words):
             pair = _PAIR.match(clause) or _KEY.search(clause)
             if pair:
@@ -166,6 +228,8 @@ def _field_kind(field: Dict[str, Any]) -> str:
         return PHONE
     if kind == "date":
         return DATE
+    if kind == "time":
+        return TIME
     words = " ".join(str(field.get(k) or "") for k in ("label", "name", "id", "autocomplete"))
     for found, pattern in _FIELD_KINDS:
         if pattern.search(words):
@@ -174,8 +238,11 @@ def _field_kind(field: Dict[str, Any]) -> str:
 
 
 def _same(a: str, b: str) -> bool:
-    """One choice: the same words, or the same letters in the other script."""
+    """One choice: the same words, the same letters in the other script, or the same time."""
     if _norm(a) == _norm(b):
+        return True
+    ta = _times(a, whole=True)
+    if len(ta) == 1 and ta == _times(b, whole=True):
         return True
     sa, sb = _skeleton(a), _skeleton(b)
     return len(sa) >= 2 and sa == sb
@@ -185,9 +252,10 @@ def vet_type(values: List[Dict[str, str]], text: str, field: Dict[str, Any]) -> 
     """Why ``text`` may not be typed into ``field`` (None when it may)."""
     if not _norm(text):
         return None                       # clearing a field writes nothing of anyone's
-    digits, days = re.sub(r"\D", "", text), _days(text, whole=True)
+    digits, days, times = re.sub(r"\D", "", text), _days(text, whole=True), _times(text, whole=True)
     matches = [v for v in values if (v["norm"] == digits if v["kind"] == PHONE else
                                      bool(days & set(v["norm"].split("|"))) if v["kind"] == DATE else
+                                     bool(times & set(v["norm"].split("|"))) if v["kind"] == TIME else
                                      v["norm"] == _norm(text))]
     if not matches:
         return NOT_HIS
@@ -195,19 +263,61 @@ def vet_type(values: List[Dict[str, str]], text: str, field: Dict[str, Any]) -> 
     if kind in (TEXT, NAME) and any(_same(text, c) for c in field.get("choices") or []):
         return A_CHOICE
     kinds = {v["kind"] for v in matches}
-    if kind in (EMAIL, PHONE, DATE) and kind not in kinds:
+    if kind in (EMAIL, PHONE, DATE, TIME) and kind not in kinds:
         return WRONG_FIELD
     if kind in (TEXT, NAME) and kinds <= {EMAIL, PHONE, DATE}:
         return WRONG_FIELD
+    if kind == NAME and kinds <= {EMAIL, PHONE, DATE, TIME, NUMBER}:
+        return WRONG_FIELD                # «3 pm» or «2» is no name
     return None
 
 
-def vet_choose(values: List[Dict[str, str]], label: str, checked: bool) -> Optional[str]:
-    """Why the option ``label`` may not be ticked or picked (None when it may). Unticking takes
-    nothing of his."""
+def _bare(word: str) -> str:
+    return word[2:] if word.startswith("ال") and len(word) > 4 else word
+
+
+def _tokens(label: str) -> Set[str]:
+    """What an option says, each a thing he must have said: its words (never a filler word), its
+    numbers, and each time it names (``@`` and its readings)."""
+    text = _TASHKEEL.sub("", label)
+    out = {"@" + "|".join(sorted(_times(m.group(0)))) for m in _TIME.finditer(text) if _times(m.group(0))}
+    text = _TIME.sub(lambda m: " " if _times(m.group(0)) else m.group(0), text)
+    for word in re.split(r"[\s/\-\u2013\u2014()\[\],،؛;:|&+]+", text):
+        word = _norm(word)
+        if word.isdigit():
+            out.add(str(int(word)))
+        elif len(word) >= 2 and word not in _FILLER:
+            out.add(_bare(word))
+    return out
+
+
+def _said(values: List[Dict[str, str]], token: str) -> bool:
+    if token.startswith("@"):
+        return any(v["kind"] == TIME and set(token[1:].split("|")) & set(v["norm"].split("|")) for v in values)
+    if token.isdigit():
+        return any(v["kind"] == NUMBER and v["norm"] == token for v in values)
+    return any(v["kind"] == TEXT and (_same(v["text"], token) or _same(_bare(v["norm"]), token)) for v in values)
+
+
+def vet_choose(values: List[Dict[str, str]], label: str, checked: bool,
+               options: Iterable[str] = ()) -> Optional[str]:
+    """Why the option ``label`` may not be ticked or picked (None when it may): he said it, or
+    each thing it says; or, among the field's ``options``, what he said sets it apart and
+    sets no other apart. Unticking takes nothing of his."""
     if checked:
         return None
-    return None if any(v["kind"] == TEXT and _same(v["text"], label) for v in values) else NOT_HIS
+    if any(v["kind"] == TEXT and _same(v["text"], label) for v in values):
+        return None
+    own = _tokens(label)
+    if own and all(_said(values, t) for t in own):
+        return None
+    every = [_tokens(o) for o in options]
+    if len(every) < 2 or own not in every:
+        return NOT_HIS
+    common = set.intersection(*every)
+    said = {t for tokens in every for t in tokens - common if _said(values, t)}
+    alone = not any(said <= tokens for tokens in every if tokens != own)
+    return None if said and said <= own and alone else NOT_HIS
 
 
 def summary(fields: List[Dict[str, Any]]) -> str:
