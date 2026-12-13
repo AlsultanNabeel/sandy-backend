@@ -26,8 +26,25 @@ CASES = [
 @pytest.mark.parametrize("language", ["ar", "en"])
 @pytest.mark.parametrize("name,args,key,slots", CASES)
 def test_each_tools_line(language, name, args, key, slots):
+    if language == "en" and key in _OTHER_SCRIPT:
+        key, slots = _OTHER_SCRIPT[key], {}
     with lang.using(language):
         assert step_lines.line(name, args) == lang.say(key, **slots)
+
+
+# The model's Arabic words in an English turn: the line without them, all of it in English.
+_OTHER_SCRIPT = {"step_web_search": "step_web_search_any", "step_recall": "step_recall_period"}
+
+
+@pytest.mark.parametrize("language, query, line", [
+    ("en", "أسعار الذهب", "Searching the web"), ("en", "gold prices", "Looking up «gold prices»"),
+    ("ar", "gold prices", "بدوّر عالإنترنت"), ("ar", "أسعار الذهب", "بدوّر على «أسعار الذهب»"),
+    ("en", "2026", "Looking up «2026»")])
+def test_a_line_is_wholly_in_the_turns_language(language, query, line):
+    """A status line came in Arabic for an English message: the search was in Arabic."""
+    with lang.using(language):
+        assert step_lines.line("web_search", {"query": query}) == line
+        assert lang.of(step_lines.line("recall", {"query": query}), fallback=language) == language
 
 
 def test_a_list_add_names_its_list_in_the_turns_language():
@@ -87,6 +104,22 @@ def test_the_stream_carries_lines_with_the_switch(brain_db, monkeypatch):  # noq
     with lang.using("ar"):
         assert events == [("web_search", lang.say("step_web_search", query="الذهب")),
                           ("think", lang.say("step_think"))]
+
+
+def test_an_english_message_gets_english_lines_whatever_the_model_searched(brain_db, monkeypatch):  # noqa: F811
+    monkeypatch.setitem(tools.HANDLERS, "web_search", lambda a, c: {"ok": True})
+    monkeypatch.setenv("SANDY_FLAGS", '{"live_status": ["userA"]}')
+    events = []
+    model.set_stream_hooks(lambda: None, lambda t: None,
+                           on_step=lambda name, line=None: events.append((name, line)))
+    try:
+        with active_user_profile_context(A):
+            loop.run_turn("look up gold prices in Amman", user_id="userA", chat_id="userA", source="web",
+                          complete=ScriptedModel(tools_reply(call("web_search", query="أسعار الذهب عمان")),
+                                                 text_reply("Found them")))
+    finally:
+        model.clear_stream_hooks()
+    assert events == [("web_search", "Searching the web"), ("think", "Putting together what I found")]
 
 
 def test_without_the_switch_the_stream_is_as_it_was(brain_db, monkeypatch):  # noqa: F811
