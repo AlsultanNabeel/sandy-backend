@@ -52,7 +52,7 @@ from app.api.voice_ws._config import (
     _VAD_STUCK_MS,
     _VAD_MIN_UTTER_MS,
 )
-from app.api.voice_ws import calls, face, inbox, listen, noise, speech_lang
+from app.api.voice_ws import calls, face, inbox, listen, noise, resume, speech_lang
 from app.api.voice_ws.speaker import (
     _RecentAudio,
     _is_sensitive_call,
@@ -96,8 +96,8 @@ _SEND_TIMEOUT_S = 10.0
 # Gemini dropping a resumable call: resumed this many times, waiting 0.5, 1, 2 s.
 _RESUME_RETRIES = 3
 _RESUME_BACKOFF_S = 0.5
-# A board's call handle kept this long after it dropped (its grace is 15 s).
-_RESUME_KEPT_S = 60.0
+# Reading or keeping a dropped call's handle (`resume`) may take at most this long.
+_RESUME_STORE_S = 2.0
 # Her audio out: 24 kHz, 16-bit mono.
 _OUT_BYTES_PER_S = 2 * 24000
 # How far ahead of the robot's playback her audio may run (its buffer holds about 21 s).
@@ -468,29 +468,16 @@ def _hello_seen_before(device_id: str, ts: int, token: str) -> bool:
 
 # Gemini Live session
 
-class _ResumeCache:
-    """Each caller's last Gemini session handle, kept a minute after its device dropped, so a
-    board back within its grace takes the call up where it was. This process only: a
-    reconnect served by the other worker opens a fresh session."""
-
-    def __init__(self, kept_s: float):
-        self._kept_s = kept_s
-        self._lock = threading.Lock()
-        self._handles: Dict[str, tuple] = {}
-
-    def put(self, key: str, handle: str) -> None:
-        now = time.monotonic()
-        with self._lock:
-            self._handles = {k: v for k, v in self._handles.items() if v[1] > now}
-            self._handles[key] = (handle, now + self._kept_s)
-
-    def take(self, key: str) -> Optional[str]:
-        with self._lock:
-            handle, until = self._handles.pop(key, (None, 0.0))
-        return handle if until > time.monotonic() else None
-
-
-_resume_cache = _ResumeCache(_RESUME_KEPT_S)
+async def _kept_handle(fn, *args: Any) -> Any:
+    """`resume.take` / `resume.keep` off the call's loop, bounded by `_RESUME_STORE_S`: a slow
+    database costs the call its resume, never its start or its end."""
+    try:
+        return await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(None, fn, *args),
+                                      _RESUME_STORE_S)
+    except asyncio.TimeoutError:
+        logger.warning("[voice_ws] the kept session handle took over %.0f s — going on without it",
+                       _RESUME_STORE_S)
+        return None
 
 
 class _BoundedSession:
@@ -950,8 +937,8 @@ async def _live_session(ws, remote: str) -> None:
             )
         # The session outlives the connection: on GoAway or a drop we reconnect with the
         # resumption handle; a board back within its grace takes up the one it left.
-        call_key = f"{_who}:{_device_var.get() or _channel}"
-        resume_handle: Optional[str] = _resume_cache.take(call_key)
+        call_device = _device_var.get() or _channel
+        resume_handle: Optional[str] = await _kept_handle(resume.take, _who, call_device)
         from_cache = resume_handle is not None
         retries = 0
         bridge_started = time.monotonic()
@@ -997,7 +984,7 @@ async def _live_session(ws, remote: str) -> None:
             live_state["model"] = model_name
             session = _BoundedSession(session)
             failure: Optional[BaseException] = None
-            if time.monotonic() - bridge_started > _RESUME_KEPT_S:
+            if time.monotonic() - bridge_started > resume.KEPT_S:
                 retries = 0          # a while since the last drop: the next one gets all its tries
             bridge_started = time.monotonic()
             try:
@@ -1071,7 +1058,7 @@ async def _live_session(ws, remote: str) -> None:
             if live_state.get("ended") or not device_here:
                 if not device_here and not live_state.get("ended") and resume_handle:
                     # The board dropped: kept a moment, it reconnects within its grace.
-                    _resume_cache.put(call_key, resume_handle)
+                    await _kept_handle(resume.keep, _who, call_device, resume_handle)
                 break
             if live_state.get("goaway") and resume_handle:
                 live_state["goaway"] = False

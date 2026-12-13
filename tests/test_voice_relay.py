@@ -14,6 +14,9 @@ import pytest
 
 pytest.importorskip("google.genai")
 
+import mongomock  # noqa: E402
+
+from app import db as appdb  # noqa: E402
 from app.api.voice_ws import session as sess  # noqa: E402
 from app.api.voice_ws.speaker import _RecentAudio  # noqa: E402
 
@@ -371,7 +374,8 @@ def bridge(monkeypatch):
         monkeypatch.setattr(sess, name, fake)
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 0.8)
     monkeypatch.setattr(sess, "_RESUME_BACKOFF_S", 0.01)
-    monkeypatch.setattr(sess, "_resume_cache", sess._ResumeCache(60))
+    # A dropped call's handle is kept in the database both workers share (`resume`).
+    appdb.configure(mongomock.MongoClient().db)
     forgotten = []
     monkeypatch.setattr(sess, "forget_live_model", forgotten.append)
     sess.set_voice_identity("u1")
@@ -395,6 +399,7 @@ def bridge(monkeypatch):
         return ws, handles, forgotten
     yield run
     sess.set_voice_identity("")
+    appdb.reset()
 
 
 def _blocks():
@@ -448,6 +453,8 @@ def test_a_board_back_within_its_grace_takes_up_the_session_it_left(bridge):
     _, first, _ = bridge([_Gemini([_handle("h9"), lambda g: asyncio.sleep(3600)])],
                          ws=gone, device="8421")
     assert first == [None]
+    # Kept where the other worker finds it too, not in this process.
+    assert appdb.get_db()["sandy_voice_resume"].find_one({"_id": "u1:8421"})["handle"] == "h9"
     ws, again, _ = bridge([_blocks()], device="8421")
     assert again == ["h9"], "the reconnect opened a fresh Gemini session"
     _, other, _ = bridge([_blocks()], device="7777")
@@ -455,7 +462,8 @@ def test_a_board_back_within_its_grace_takes_up_the_session_it_left(bridge):
 
 
 def test_a_stale_kept_handle_falls_back_to_a_fresh_session(bridge, monkeypatch):
-    sess._resume_cache.put("u1:8421", "old")
+    from app.api.voice_ws import resume
+    assert resume.keep("u1", "8421", "old")
     handles = []
 
     async def _open(client, config):
