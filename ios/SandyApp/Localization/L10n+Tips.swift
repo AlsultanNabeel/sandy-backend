@@ -17,7 +17,6 @@ enum L10nTips {
             "messageBody": .text("اضغط مطوّل على أي رسالة: نسخ، مشاركة، تكتبها ساندي من جديد، أو تعدّل رسالتك."),
             "home": .text("التحكم بالبيت"),
             "robot": .text("روبوت ساندي"),
-            "orAsk": .text("أو قولي لساندي شو بدك"),
         ],
         en: [
             "gotIt": .text("Got it"),
@@ -31,7 +30,6 @@ enum L10nTips {
             "messageBody": .text("Hold any message to copy, share, have Sandy write it again, or edit yours."),
             "home": .text("Home control"),
             "robot": .text("Sandy robot"),
-            "orAsk": .text("or just tell Sandy what you want"),
         ]
     )
 }

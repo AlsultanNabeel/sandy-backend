@@ -40,7 +40,8 @@ enum L10nProfile {
             "addInterest":       .text("أضف اهتمام…"),
             "interestsHint":     .text("أضِف اهتمام واحد على الأقل ليعرفك ساندي أكتر."),
             "saveFailed":        .text("تعذّر حفظ التعديلات. أعد المحاولة بعد قليل."),
-            "archive":           .text("أدوات وأرشيف"),
+            "forYou":            .text("إلك"),
+            "advanced":          .text("متقدم"),
         ],
         en: [
             "title":             .text("Account"),
@@ -74,7 +75,8 @@ enum L10nProfile {
             "addInterest":       .text("Add an interest…"),
             "interestsHint":     .text("Add at least one interest so Sandy can get to know you better."),
             "saveFailed":        .text("Couldn't save your changes. Try again shortly."),
-            "archive":           .text("Tools & Archive"),
+            "forYou":            .text("For you"),
+            "advanced":          .text("Advanced"),
         ]
     )
 }
