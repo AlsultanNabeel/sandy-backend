@@ -25,6 +25,7 @@ private struct ConversationDetailResponse: Decodable {
         let attachments: [ChatAttachment]?
         let live: ChatLive?
         let boards: [ChatBoardLink]?
+        let parts: KeptParts?
     }
 }
 
@@ -40,6 +41,12 @@ struct ChatReply {
     var job: String?
     /// The radio's change (`radio_play`, `radio_control`): the phone's player does it.
     var radio: RadioCommand?
+    /// What shows under the words: notes, charts, links and buttons (`parts`).
+    var parts: [ChatPart] = []
+
+    /// The «تراجع» bar for what the reply did, unless a button under it already offers that:
+    /// never two undo buttons for one reply.
+    var undoForBar: ChatUndo? { parts.contains(where: \.isUndo) ? nil : undo }
 }
 
 /// A page a reply made or changed: «open the page» under it.
@@ -66,9 +73,12 @@ private struct MessageAppend: Encodable {
     let live: ChatLive?
     /// The pages a reply of Sandy's made or changed, kept for its «افتح الصفحة».
     let boards: [ChatBoardLink]?
+    /// Its notes, charts and links, kept so they are there again when the chat is opened (its
+    /// buttons are not: an old «yes» or undo must not come back).
+    let parts: [ChatPart]?
 
     enum CodingKeys: String, CodingKey {
-        case role, text, attachments, live, boards
+        case role, text, attachments, live, boards, parts
         case clientMsgId = "client_msg_id"
     }
 }
@@ -195,7 +205,7 @@ extension APIClient {
     }
 
     /// The stream's `done` event as the reply: its text and what it made, can undo, fills or pages.
-    private static func doneReply(_ obj: [String: Any]) -> ChatReply {
+    static func doneReply(_ obj: [String: Any]) -> ChatReply {
         var made: [ChatAttachment] = []
         var undo: ChatUndo?
         var liveJob: String?
@@ -228,7 +238,7 @@ extension APIClient {
         // Background work it started: the job's line under the reply (`JobLine`).
         let job = (obj["job"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job,
-                         radio: RadioCommand.from(obj["radio"]))
+                         radio: RadioCommand.from(obj["radio"]), parts: ChatPart.list(obj["parts"]))
     }
 
     // MARK: - المرفقات
@@ -290,19 +300,22 @@ extension APIClient {
             let files = m.attachments ?? []
             guard !(m.text ?? "").isEmpty || !files.isEmpty else { return nil }
             return ChatMessage(role: role, text: m.text ?? "", attachments: files, liveJob: m.live?.job,
-                               boards: m.boards ?? [])
+                               boards: m.boards ?? [], parts: m.parts?.parts ?? [])
         }
         return (r.title ?? "", msgs)
     }
 
     func appendMessage(cid: String, role: String, text: String,
                        attachments: [ChatAttachment] = [], clientMsgId: String? = nil,
-                       liveJob: String? = nil, boards: [ChatBoardLink] = []) async throws {
+                       liveJob: String? = nil, boards: [ChatBoardLink] = [],
+                       parts: [ChatPart] = []) async throws {
+        let kept = parts.filter { !$0.isAction }
         try await send("/api/conversations/\(cid)/messages", method: "POST",
                        body: MessageAppend(role: role, text: text,
                                            attachments: attachments.isEmpty ? nil : attachments,
                                            clientMsgId: clientMsgId, live: liveJob.map(ChatLive.init),
-                                           boards: boards.isEmpty ? nil : boards))
+                                           boards: boards.isEmpty ? nil : boards,
+                                           parts: kept.isEmpty ? nil : kept))
     }
 
     /// Drops the last reply (and, unless `keepUser`, the line it answered) on the server and

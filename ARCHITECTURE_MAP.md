@@ -1392,7 +1392,9 @@ Shapes: `{type: callout, tone: info|warn|done, text}`, `{type: chart, kind: bar|
 unit?, points: [{label, value}]}` (2 to 12 points), `{type: link, url, title?, site?}`,
 `{type: action, do: undo, label, turn}` / `{type: action, do: send, label, text}`. `parts.clean`
 keeps only these keys, caps every string and count (8 parts; 2 callouts, 2 charts, 3 links, 3
-actions) and drops a bad part whole; its sentences are `part_*` phrases. `tests/test_chat_parts.py`.
+actions) and drops a bad part whole; its sentences are `part_*` phrases. A reply's parts are kept
+with it in the conversation (`POST /api/conversations/<cid>/messages` takes `parts` on a sandy line,
+through `parts.clean`) without its actions: an old «yes» or undo never comes back. `tests/test_chat_parts.py`.
 
 **The blocks** (`api/blocks_api.py`, §2.12) — every route `require_tenant` except
 `/api/kinds` (`require_auth`), so the block stores' scoped handles do the
@@ -2591,6 +2593,16 @@ so folders are organisation only.
   (`ChatReply.boards`, kept with the message in the history and the phone's copy, `ChatMessage.boards`,
   so it is there again when the chat is opened, since 9 Dec 2026). `SandyAppTests/BoardsTests.swift` decodes and
   draws the server's ten fixtures in both languages.
+- **A reply's parts** (§2.9, since 13 Dec 2026): `ChatPart` (`Core/Models/ChatPart.swift`) reads
+  `parts` off the stream's `done` event (`ChatReply.parts`), each part on its own: an unknown type
+  or `do`, a missing key or a link that is not https drops that part alone, and no `parts` is the
+  chat as before. `Features/Sandy/ChatParts.swift` draws them under the reply, past the avatar: a
+  callout tinted by its tone, a chart in Swift Charts (bars or a line, the labels from the right in
+  Arabic, read by VoiceOver as its title and each label with its value), a link card that opens in
+  the browser, and the buttons, 44 pt high. An undo button replaces the «تراجع» bar for that reply
+  (`ChatReply.undoForBar`); a send button sends its words as his message (`ChatStore.act`); a
+  button goes once pressed (a refused undo comes back). `ChatMessage.parts` is kept in the history
+  and the phone's copy without the buttons. `SandyAppTests/ChatPartsTests.swift`.
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine. Every screen
   pulls to refresh with `.pullToRefresh` (its own `refreshable`, since 13 Dec 2026): a load begun

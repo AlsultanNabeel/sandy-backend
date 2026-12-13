@@ -92,11 +92,13 @@ final class ChatStore: ObservableObject {
         var attachments: [ChatAttachment]?
         var liveJob: String?
         var boards: [ChatBoardLink]?
+        var parts: [ChatPart]?
     }
 
     private func saveLines(_ api: APIClient, id: String) {
         DiskCache.save(messages.map { Line(role: $0.role, text: $0.text, attachments: $0.attachments,
-                                           liveJob: $0.liveJob, boards: $0.boards) },
+                                           liveJob: $0.liveJob, boards: $0.boards,
+                                           parts: $0.parts.filter { !$0.isAction }) },
                        key: "chat." + id, userId: api.currentUserId)
     }
 
@@ -109,7 +111,7 @@ final class ChatStore: ObservableObject {
             saveLines(api, id: id)
         } else if let lines = DiskCache.load([Line].self, key: "chat." + id, userId: api.currentUserId) {
             messages = lines.map { ChatMessage(role: $0.role, text: $0.text, attachments: $0.attachments ?? [],
-                                               liveJob: $0.liveJob, boards: $0.boards ?? []) }
+                                               liveJob: $0.liveJob, boards: $0.boards ?? [], parts: $0.parts ?? []) }
         } else {
             return
         }
@@ -151,6 +153,8 @@ final class ChatStore: ObservableObject {
         var fresh = r.messages
         for i in messages.indices where fresh[i].role == messages[i].role {
             fresh[i].id = messages[i].id
+            // Its buttons too: the history keeps none, and an unused «yes» stays usable.
+            fresh[i].parts = messages[i].parts
         }
         messages = fresh
         saveLines(api, id: id)
@@ -279,6 +283,7 @@ final class ChatStore: ObservableObject {
                 var liveJob: String?
                 var boards: [ChatBoardLink] = []
                 var job: String?
+                var parts: [ChatPart] = []
                 do {
                     let result = try await withConnectionRetry(onRetry: {
                         // المحاولة الجديدة بتبدأ الرد من أوله: نشيل الفقاعة
@@ -328,7 +333,8 @@ final class ChatStore: ObservableObject {
                     liveJob = result.liveJob
                     boards = result.boards
                     job = result.job
-                    if let made = result.undo { ChatStep.offerUndo(made, api: api) }
+                    parts = result.parts
+                    if let made = result.undoForBar { ChatStep.offerUndo(made, api: api) }
                     if let radio = result.radio { RadioPlayer.shared.apply(radio) } else { RadioPlayer.shared.heard() }
                 } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty {
                     // كل المحاولات انقطعت بس وصل جزء من الرد: نحتفظ فيه.
@@ -341,9 +347,10 @@ final class ChatStore: ObservableObject {
                     messages[idx].liveJob = liveJob
                     messages[idx].boards = boards
                     messages[idx].job = job
+                    messages[idx].parts = parts
                 } else if sandyID == nil {
                     messages.append(ChatMessage(role: "sandy", text: reply, attachments: drawn, liveJob: liveJob,
-                                                boards: boards, job: job))
+                                                boards: boards, job: job, parts: parts))
                 }
                 // A fill began with this reply: the chat follows it until it closes.
                 if liveJob != nil { followingFill = true }
@@ -353,7 +360,7 @@ final class ChatStore: ObservableObject {
                 Task {
                     _ = await saveUser.value
                     try? await api.appendMessage(cid: cid, role: "sandy", text: reply, attachments: drawn,
-                                                 liveJob: liveJob, boards: boards)
+                                                 liveJob: liveJob, boards: boards, parts: parts)
                     await self.loadList(api: api)
                 }
                 Announce.say(String(format: LanguageManager.shared.s("a11y.replyArrived"), reply))
@@ -423,6 +430,29 @@ final class ChatStore: ObservableObject {
         errorMessage = ""
         return await send(api: api, text: line.text, appendUser: false,
                           resendID: line.clientMsgId ?? Self.newID())
+    }
+
+    /// A button under a reply. «تراجع» takes back what the reply did; a send button says its
+    /// words as his next message. The button goes once pressed, so a «yes» is never sent twice
+    /// and an undo never runs twice; an undo that failed puts its button back.
+    func act(api: APIClient, _ part: ChatPart, on id: UUID) async -> String? {
+        guard !replying, !stopping, let idx = messages.firstIndex(where: { $0.id == id }),
+              let at = messages[idx].parts.firstIndex(of: part) else { return nil }
+        switch part {
+        case .undo(_, let turn):
+            messages[idx].parts.remove(at: at)
+            if await !ChatStep.takeBack(turn: turn, api: api),
+               let i = messages.firstIndex(where: { $0.id == id }) {
+                messages[i].parts.insert(part, at: min(at, messages[i].parts.count))
+            }
+            return nil
+        case .send(_, let text):
+            // The question is answered: its other answers go with it.
+            messages[idx].parts.removeAll { if case .send = $0 { return true } else { return false } }
+            return await send(api: api, text: text)
+        case .callout, .chart, .link:
+            return nil
+        }
     }
 
     /// Sandy's last reply, written again: dropped here and on the server, the same line re-answered.
@@ -546,15 +576,23 @@ enum ChatStep {
         let lang = LanguageManager.shared
         UndoCenter.shared.offer(String(format: lang.s("chat.undo.offer"), made.label),
                                 icon: "arrow.uturn.backward") {
-            Task { @MainActor in
-                do {
-                    try await api.undoReply(turn: made.turn)
-                    NoticeCenter.shared.post(lang.s("chat.undo.done"))
-                } catch {
-                    NoticeCenter.shared.post(lang.s("chat.undo.failed"))
-                }
-                NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil)
-            }
+            Task { @MainActor in await takeBack(turn: made.turn, api: api) }
+        }
+    }
+
+    /// Takes back what a reply did (`POST /api/undo`), says how it went, and the tabs reload
+    /// either way. True when it was taken back.
+    @MainActor @discardableResult
+    static func takeBack(turn: String, api: APIClient) async -> Bool {
+        let lang = LanguageManager.shared
+        defer { NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil) }
+        do {
+            try await api.undoReply(turn: turn)
+            NoticeCenter.shared.post(lang.s("chat.undo.done"))
+            return true
+        } catch {
+            NoticeCenter.shared.post(lang.s("chat.undo.failed"))
+            return false
         }
     }
 }

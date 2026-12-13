@@ -21,6 +21,8 @@ struct ChatMessage: Identifiable {
     var boards: [ChatBoardLink] = []
     /// Background work a reply of Sandy's started: its line under it while it runs (`JobLine`).
     var job: String?
+    /// What shows under a reply of Sandy's: notes, charts, links and buttons (`ChatPart`).
+    var parts: [ChatPart] = []
 }
 
 /// What a reply deleted or changed, for the «تراجع» shown after it (`POST /api/undo`).
