@@ -903,6 +903,13 @@ def clean_query(table: Mapping[str, Any], spec: Optional[Mapping[str, Any]]) -> 
             if op in ("sum", "avg") and f["type"] not in ("number", "rating"):
                 raise TableError("not_a_number_field", field=f["name"])
             clean_agg["field"] = f["id"]
+        if agg.get("times") not in (None, ""):
+            # A total of two of his numbers in each row («the stock's value»): each row's product,
+            # then the op. Worked out here, never by the model.
+            other = field_of(table, agg["times"])
+            if op not in ("sum", "avg", "min", "max") or other["type"] not in ("number", "rating"):
+                raise TableError("not_a_number_field", field=other["name"])
+            clean_agg["times"] = other["id"]
         if agg.get("group_by"):
             clean_agg["group_by"] = field_of(table, agg["group_by"])["id"]
         out["aggregate"] = clean_agg
@@ -958,6 +965,12 @@ def _number_of(values: List[Any]) -> List[float]:
     return [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
 
 
+def _product(a: Any, b: Any) -> Optional[float]:
+    """Two numbers of one row multiplied; None when either is missing (that row adds nothing)."""
+    nums = _number_of([a, b])
+    return nums[0] * nums[1] if len(nums) == 2 else None
+
+
 def _aggregate(op: str, values: List[Any]) -> Any:
     if op == "count":
         return len([v for v in values if v not in (None, "")])
@@ -992,6 +1005,10 @@ def select(table: Mapping[str, Any], spec: Optional[Mapping[str, Any]], *,
         def value_of(group: List[Dict[str, Any]]) -> Any:
             if agg["op"] == "count" and not fid:
                 return len(group)
+            if agg.get("times"):
+                return _aggregate(agg["op"], [_product((r.get("values") or {}).get(fid),
+                                                       (r.get("values") or {}).get(agg["times"]))
+                                              for r in group])
             return _aggregate(agg["op"], [(r.get("values") or {}).get(fid) for r in group])
 
         if not agg.get("group_by"):

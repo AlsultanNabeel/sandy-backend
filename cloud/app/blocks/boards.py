@@ -291,10 +291,10 @@ def _table_source(src: Dict[str, Any], kind: str, piece: str) -> Tuple[Dict[str,
             raise BoardError("bad_value", part="columns", piece=piece)
         kept["columns"] = list(dict.fromkeys(_field_id(t, c, "columns", piece) for c in src["columns"]))
     if kind == "stat":
-        agg = _keys(_need(src, "aggregate", piece), ("op", "field"), ("op", "field"), piece)
+        agg = _keys(_need(src, "aggregate", piece), ("op", "field", "times"), ("op", "field", "times"), piece)
         op = _one_of(_need(agg, "op", piece), tables.AGGREGATES, "op", piece)
-        kept["aggregate"] = {"op": op, **({"field": _field_id(t, agg["field"], "field", piece)}
-                                          if "field" in agg else {})}
+        kept["aggregate"] = {"op": op, **{k: _field_id(t, agg[k], k, piece) for k in ("field", "times")
+                                          if k in agg}}
     if kind == "chart":
         x = tables.field_of(t, _field_id(t, _need(src, "x", piece), "x", piece))
         op = _one_of(_need(src, "op", piece), _CHART_OPS, "op", piece)
@@ -664,8 +664,8 @@ def named(spec: Mapping[str, Any]) -> Dict[str, Any]:
                            **({"than_field": _field_name(t, c["than_field"])} if c.get("than_field") else {})}
                           for c in out[k]]
         if isinstance(out.get("aggregate"), Mapping):
-            out["aggregate"] = {**out["aggregate"], **({"field": _field_name(t, out["aggregate"]["field"])}
-                                                       if out["aggregate"].get("field") else {})}
+            out["aggregate"] = {**out["aggregate"], **{k: _field_name(t, out["aggregate"][k])
+                                                       for k in ("field", "times") if out["aggregate"].get(k)}}
         if src.get("task"):
             out["task"] = (tasks.get(src["task"]) or {}).get("text") or src["task"]
         return out
@@ -1037,7 +1037,7 @@ def _broken_field(t: Mapping[str, Any], src: Mapping[str, Any]) -> Optional[str]
     live = {f["id"] for f in t.get("fields") or []}
     named_ids = [src.get(k) for k in ("x", "y", "field")] + list(src.get("columns") or []) + [
         c.get(k) for c in [*(src.get("where") or []), *(src.get("sort") or [])] for k in ("field", "than_field")]
-    named_ids += [(src.get("aggregate") or {}).get("field")]
+    named_ids += [(src.get("aggregate") or {}).get(k) for k in ("field", "times")]
     for fid in named_ids:
         if isinstance(fid, str) and fid and fid not in live:
             return str(_field_name(t, fid))
