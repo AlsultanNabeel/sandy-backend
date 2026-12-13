@@ -893,7 +893,10 @@ reports `mood_hold`; never a sound or a light.
 row a person: the name, who they are to him, their work, his notes and the last thing he said of
 them sealed; `key` (the name normalised, «أحمد» = «احمد») and `aka` plain for the lookup; at most
 `MAX_PEOPLE` (300). `person_note` keeps what he tells at once, like `remember` (the same name is the
-same row; two of a name → `needs_choice` with both); `person_recall` reads one; `person_forget` takes
+same row; two of a name → `needs_choice` with both; a note already there, the same but for spelling
+or spaces, is not kept again, and the read gives each note once, `people_store._distinct`, since 13 Dec
+2026 when a birthday showed three times; the People list's line under a name is his newest note, the
+same notes his file shows, and the file shows the last thing said of them too); `person_recall` reads one; `person_forget` takes
 one out at once with undo (the owner's word, 9 Dec 2026: no question), through `blocks/_base.noted`
 (the collection is in `KEPT_ELSEWHERE`). A name in his message brings that person's line into the
 prompt (`context.people_block`, `mentioned`, three at most, `PEOPLE_RULE`); the call's context

@@ -76,12 +76,24 @@ def _open(value: Any) -> str:
     return decrypt_field(value) if isinstance(value, str) and value else ""
 
 
+def _distinct(notes: List[str]) -> List[str]:
+    """Each note once («عيد ميلاده ٣ أيار» said three times is one note), the first kept in its
+    place; a note the same but for spelling or spaces is the same note."""
+    seen, out = set(), []
+    for n in notes:
+        key = match_key(n) or n
+        if n and key not in seen:
+            seen.add(key)
+            out.append(n)
+    return out
+
+
 def opened(row: Dict[str, Any]) -> Dict[str, Any]:
     """A row with its words opened, as he and she read it."""
     last = row.get("last") or {}
     return {"id": row["_id"], "name": _open(row.get("name")), "key": row.get("key") or "",
             "relation": _open(row.get("relation")), "work": _open(row.get("work")),
-            "notes": [_open(n) for n in row.get("notes") or []],
+            "notes": _distinct([_open(n) for n in row.get("notes") or []]),
             "last": {"at": last.get("at"), "about": _open(last.get("about")), "via": last.get("via") or ""}
             if last else None,
             "mentions": int(row.get("mentions") or 0),
@@ -164,8 +176,10 @@ def note(name: str, *, relation: str = "", work: str = "", note_text: str = "", 
     if about:
         change["last"] = {"at": now, "about": _seal(about), "via": via}
     update: Dict[str, Any] = {"$set": change, "$inc": {"mentions": 1}}
-    if note_text:
-        update["$push"] = {"notes": {"$each": [_seal(note_text)], "$slice": -MAX_NOTES}}
+    have = _distinct([_open(n) for n in (before or {}).get("notes") or []])
+    if note_text and match_key(note_text) not in {match_key(n) for n in have}:
+        # Sealed words differ each time, so the same note is told apart opened, not by $addToSet.
+        change["notes"] = [_seal(n) for n in (have + [note_text])[-MAX_NOTES:]]
     if match_key(name) != (before or {}).get("key"):
         update["$addToSet"] = {"aka": match_key(name)}
     coll.update_one({"_id": pid}, update)
@@ -189,8 +203,8 @@ def edit(person_id: str, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if part in fields:
             change[part] = _seal(_clean(fields[part], FIELD_CHARS, part))
     if "notes" in fields:
-        notes = [_clean(n, NOTE_CHARS, "note") for n in list(fields["notes"] or [])[:MAX_NOTES]]
-        change["notes"] = [_seal(n) for n in notes if n]
+        notes = [_clean(n, NOTE_CHARS, "note") for n in list(fields["notes"] or [])]
+        change["notes"] = [_seal(n) for n in _distinct(notes)[:MAX_NOTES]]
     coll.update_one({"_id": str(person_id)}, {"$set": change})
     noted("updated", COLLECTION, str(person_id), before=before, text=before.get("key", ""))
     return get(person_id)
