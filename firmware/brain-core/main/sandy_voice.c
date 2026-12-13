@@ -31,6 +31,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_websocket_client.h"
+#include "sandy_ws_tls.h"
 #include "esp_crt_bundle.h"
 #include "esp_netif.h"
 #include "driver/i2s_std.h"
@@ -2075,6 +2076,13 @@ static void tx_stream_drain(void) {
     while (xStreamBufferReceive(s_tx_stream, tmp, sizeof(tmp), 0) > 0) {}
 }
 
+// The voice socket's own transports (sandy_ws_tls.c), freed after the client that used them.
+static esp_transport_list_handle_t s_ws_transports;
+static void ws_transports_free(void) {
+    if (s_ws_transports) esp_transport_list_destroy(s_ws_transports);
+    s_ws_transports = NULL;
+}
+
 // Fresh WS client per session (stop()+start() failed to reconnect); s_ws_mutex
 // keeps mic_send() off a client being torn down.
 static bool ws_open(void) {
@@ -2098,6 +2106,9 @@ static bool ws_open(void) {
     xSemaphoreTake(s_ws_mutex, portMAX_DELAY);
     // A write that raced the last close leaves a few ms behind: not this call's.
     tx_stream_drain();
+    // Our uplink writes while the client task reads: one TLS session, so every call into it
+    // takes a turn (sandy_ws_tls.c). The client does not free a transport it was given.
+    cfg.ext_transport = ws_tls_transport_new(cfg.uri, &s_ws_transports);
     s_client = esp_websocket_client_init(&cfg);
     if (s_client) {
         esp_websocket_register_events(s_client, WEBSOCKET_EVENT_ANY, on_ws_event, NULL);
@@ -2106,6 +2117,7 @@ static bool ws_open(void) {
             s_client = NULL;
         }
     }
+    if (!s_client) ws_transports_free();
     bool ok = s_client != NULL;
     xSemaphoreGive(s_ws_mutex);
     if (!ok) ESP_LOGE(TAG, "ws open failed");
@@ -2124,6 +2136,7 @@ static void ws_close(void) {
         esp_websocket_client_destroy(s_client);
         s_client = NULL;
     }
+    ws_transports_free();   // after the client: its task used them until destroy
     s_tx_protected = 0;
     s_preroll_due = false;
     s_turn_open = false;   // no end_turn will come for a reply cut off with the call

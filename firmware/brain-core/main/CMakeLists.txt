@@ -17,6 +17,7 @@ idf_component_register(
         "sandy_clock.c"
         "sandy_face.c"
         "sandy_voice.c"
+        "sandy_ws_tls.c"
         "sandy_spktest.c"
         "sandy_remote.c"
         "sandy_echo_probe.c"
@@ -59,11 +60,17 @@ idf_component_register(
         esp_lcd
         lvgl
         esp_websocket_client
+        tcp_transport
         esp-tls
         mbedtls
         esp-sr
         cjson
 )
+
+# sandy_ws_tls.c puts a lock around the TLS transport's own calls: their table is in
+# tcp_transport's private header.
+idf_component_get_property(tcp_transport_dir tcp_transport COMPONENT_DIR)
+target_include_directories(${COMPONENT_LIB} PRIVATE "${tcp_transport_dir}/private_include")
 
 # The sale build is the default: no LAN upload or log server (ENABLE_REMOTE), and the
 # placeholder secrets.example.h, never a robot's own secrets.h. The owner's dev build is

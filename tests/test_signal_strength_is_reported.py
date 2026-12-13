@@ -181,18 +181,20 @@ def test_the_uplink_bounds_how_old_its_audio_can_be():
 
 
 def test_the_websocket_client_has_a_lock_per_direction():
-    """The root of "she stops mid-sentence", and the library ships the fix off.
+    """The mic never waits behind her audio, and the TLS session is never used twice at once.
 
-    esp_websocket_client guards the whole client with one recursive mutex, so
-    while Sandy is speaking the receive path holds it — decoding her audio and
-    filling the speaker buffer — and the microphone queues behind it. The proof
-    is that `Could not lock ws-client within 400 timeout` appears only while
-    talking=1: it cannot happen when she is silent.
+    esp_websocket_client's task holds its one client lock for a whole frame read and our
+    data handler, and on the same core it outranks the uplink: while her reply streams in
+    it takes the lock back before the uplink runs, and the mic queued three seconds
+    (`Could not lock ws-client within 400 timeout`, only while talking=1). The component's
+    separate TX lock frees the writer from that lock.
 
-    The component's own Kconfig offers a separate TX lock, described as avoiding
-    "the lock contention when send and receive data at the same time" — which is
-    this exact case, and the permanent case for any two-way voice call. It
-    defaults to off.
+    But with it the client task reads (mbedtls_ssl_read) while our uplink writes
+    (mbedtls_ssl_write) on the same TLS session, which mbedTLS does not allow: records
+    broke both ways on a good signal (-0x7180 here, H26 "bad TLS record" at Heroku, LINK
+    LOST). So every call into the voice socket's TLS session takes one short turn lock
+    (sandy_ws_tls.c): held only inside one TLS read or write, never while waiting for data,
+    and a waiting write goes before the next read.
     """
     defaults = _read("firmware/brain-core/sdkconfig.defaults")
     assert "CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y" in defaults
@@ -205,3 +207,28 @@ def test_the_websocket_client_has_a_lock_per_direction():
         text = generated.read_text(encoding="utf-8")
         assert "# CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK is not set" not in text, (
             "the generated config still disables the separate TX lock")
+
+    # The voice socket is built on our own transport, with the turn lock in it.
+    voice = _read("firmware/brain-core/main/sandy_voice.c")
+    assert "cfg.ext_transport = ws_tls_transport_new(" in voice
+    i_destroy = voice.index("esp_websocket_client_destroy(s_client);\n        s_client = NULL;\n    }\n"
+                            "    ws_transports_free();")
+    assert i_destroy > 0, "the transports must be freed after the client that used them"
+
+    tls = _read("firmware/brain-core/main/sandy_ws_tls.c")
+    # Every call that touches the TLS session goes through the turn.
+    for call in ("_connect", "_read", "_write", "_close"):
+        assert f"tls->{call} = turn{call};" in tls, f"TLS {call} is not behind the turn lock"
+
+    def body(name: str) -> str:
+        start = tls.index(f"static int {name}(")
+        return tls[start:tls.index("\n}\n", start)]
+
+    read = body("turn_read")
+    # Waiting for data happens before the lock, never inside it.
+    assert read.index("esp_transport_poll_read(") < read.index("xSemaphoreTake(s_turn")
+    # A waiting write goes first (the client task outranks the uplink on its core).
+    assert "s_writers" in read and read.index("s_writers") < read.index("xSemaphoreTake(s_turn")
+    write = body("turn_write")
+    assert write.index("atomic_fetch_add(&s_writers") < write.index("xSemaphoreTake(s_turn")
+    assert "xSemaphoreGive(s_write_done)" in write
