@@ -48,13 +48,19 @@ def _list_add(args: Mapping[str, Any]) -> str:
     return lang.say("step_list_add_to", text=text, list=where) if where else lang.say("step_list_add", text=text)
 
 
+def _ours(words: str) -> str:
+    """The model's own words (a search, a query) only when they are in the turn's language: an
+    Arabic search in an English turn made the whole line read Arabic (13 Dec 2026)."""
+    return words if words and lang.of(words, fallback=lang.current()) == lang.current() else ""
+
+
 def _web_search(args: Mapping[str, Any]) -> str:
-    query = _cut(args.get("query"))
-    return lang.say("step_web_search", query=query) if query else lang.say("step_other")
+    query = _ours(_cut(args.get("query")))
+    return lang.say("step_web_search", query=query) if query else lang.say("step_web_search_any")
 
 
 def _recall(args: Mapping[str, Any]) -> str:
-    q = _cut(args.get("query"))
+    q = _ours(_cut(args.get("query")))
     return lang.say("step_recall", q=q) if q else lang.say("step_recall_period")
 
 

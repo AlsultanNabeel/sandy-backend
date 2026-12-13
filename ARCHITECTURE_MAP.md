@@ -906,7 +906,8 @@ carries the names only. Words from a page or a task result never keep a person.
 
 **Live lines** (`brain/step_lines.py`, `live_status`). Each tool about to run has a line in his
 language («عم دوّر على أسعار آيفون…», cut at `CUT` 40, never a fill's values, an unknown tool the
-generic one), side-by-side tools joined, and `THINK` before the next model call; the chat stream
+generic one; the model's own words, a search or a query, only when they are in the turn's language,
+else the line without them, `_ours`, since an Arabic search made an English turn's line read Arabic), side-by-side tools joined, and `THINK` before the next model call; the chat stream
 sends `{"step": name, "line": …}` (without the switch only `step`, as before), and the call's
 `working` frame carries `line` (`session.working_frame`; the board ignores it).
 

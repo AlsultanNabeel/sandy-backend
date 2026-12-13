@@ -1283,6 +1283,7 @@ PHRASES.update({
     "person_off": {"ar": "ذاكرة الناس مش شغّالة لحسابك لسا.", "en": "Remembering people isn't on for your account yet."},
     # The chat's live lines (`brain/step_lines.py`): what she is doing now, from the tool and its words.
     "step_web_search": {"ar": "بدوّر على «{query}»", "en": "Looking up «{query}»"},
+    "step_web_search_any": {"ar": "بدوّر عالإنترنت", "en": "Searching the web"},
     "step_page_read": {"ar": "بقرا {site}", "en": "Reading {site}"},
     "step_page_fill": {"ar": "بعبّي النموذج على {site}", "en": "Filling the form on {site}"},
     "step_weather": {"ar": "بشوف الطقس بـ{city}", "en": "Checking the weather in {city}"},
