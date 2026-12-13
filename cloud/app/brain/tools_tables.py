@@ -94,14 +94,16 @@ SCHEMAS: List[Dict[str, Any]] = [
          "table": _TABLE, **_ROW, "everything": {"type": "boolean"}}, "required": ["table"]}},
     {"name": "table_query",
      "description": ("ابحثي بجدول أو جمّعي: الأرقام من هون، ما تجمعي لحالك («شو قرب يخلص؟»، «قديش "
-                     "المجموع؟»). aggregate: op من count sum avg min max، مع field و group_by."),
+                     "المجموع؟»). aggregate: op من count sum avg min max، مع field و group_by، و times حقل رقم "
+                     "تاني بينضرب بـ field بكل صف قبل الجمع."),
      "parameters": {"type": "object", "properties": {
          "table": _TABLE, "where": _WHERE,
          "sort": {"type": "array", "items": {"type": "object", "properties": {
              "field": _S, "desc": {"type": "boolean"}}, "required": ["field"]}},
          "limit": {"type": "integer"}, "columns": {"type": "array", "items": _S},
          "aggregate": {"type": "object", "properties": {
-             "op": {"type": "string", "enum": list(tables.AGGREGATES)}, "field": _S, "group_by": _S},
+             "op": {"type": "string", "enum": list(tables.AGGREGATES)}, "field": _S, "group_by": _S,
+             "times": _S},
              "required": ["op"]}}, "required": ["table"]}},
     {"name": "table_export", "description": "صدّري جدول لملف CSV.",
      "parameters": {"type": "object", "properties": {"table": _TABLE, "where": _WHERE}, "required": ["table"]}},
@@ -351,7 +353,8 @@ def _shape(t: Dict[str, Any], found: Dict[str, Any], whole: bool) -> Dict[str, A
     if "aggregate" in found:
         agg = found["aggregate"]
         names = {f["id"]: f["name"] for f in t["fields"]}
-        out.update({"op": agg["op"], "field": names.get(agg.get("field", ""), "")})
+        out.update({"op": agg["op"], "field": names.get(agg.get("field", ""), ""),
+                    **({"times": names.get(agg["times"], "")} if agg.get("times") else {})})
         if "groups" in found:
             out["by"] = names.get(agg["group_by"], "")
             out["groups"] = found["groups"]
@@ -467,7 +470,7 @@ def task_check(args: Optional[Dict[str, Any]], ctx: TurnCtx) -> Dict[str, Any]:
         kept["columns"] = [fid(c) for c in spec["columns"]]
     agg = spec.get("aggregate")
     if isinstance(agg, dict) and agg.get("op"):
-        kept["aggregate"] = {**agg, **{k: fid(agg[k]) for k in ("field", "group_by") if agg.get(k)}}
+        kept["aggregate"] = {**agg, **{k: fid(agg[k]) for k in ("field", "group_by", "times") if agg.get(k)}}
     elif kept.get("where") and not kept.get("columns"):
         kept["columns"] = [t["key_field"]]
     return kept

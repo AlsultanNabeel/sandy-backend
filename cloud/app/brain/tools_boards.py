@@ -25,7 +25,7 @@ from app.brain.tools_tables import _WHERE
 _S = {"type": "string"}
 _PIECE = {"type": "object", "description": (
     "قطعة. type: heading (text, level) · text (text، أو task) · stat (table+op+field+where، أو spending؛ "
-    "unit، alert_op+alert_value) · table (table, where, sort, limit, columns؛ زر جنب كل صف: label+tool+args "
+    "times: حقل رقم تاني بينضرب بـ field بكل صف قبل الجمع؛ unit، alert_op+alert_value) · table (table, where, sort, limit, columns؛ زر جنب كل صف: label+tool+args "
     "مع id=\"{row}\") · list (table+where+sort+detail، أو task؛ tone warning، empty) · chart (style line|bar، "
     "table+x+y+op، أو spending+by) · rating (table+field) · button (label, tool, args)."),
     "properties": {
@@ -36,7 +36,7 @@ _PIECE = {"type": "object", "description": (
             "field": _S, "desc": {"type": "boolean"}}, "required": ["field"]}},
         "limit": {"type": "integer"}, "columns": {"type": "array", "items": _S},
         "op": {"type": "string", "enum": ["count", "sum", "avg", "min", "max", "none"]},
-        "field": _S, "x": _S, "y": _S, "style": {"type": "string", "enum": ["line", "bar", "normal", "prominent"]},
+        "field": _S, "times": {**_S, "description": "حقل رقم بينضرب بـ field بكل صف (stat)"}, "x": _S, "y": _S, "style": {"type": "string", "enum": ["line", "bar", "normal", "prominent"]},
         "unit": _S, "alert_op": {"type": "string", "enum": ["lt", "lte", "gt", "gte", "eq", "ne"]},
         "alert_value": {"type": "number"}, "task": {**_S, "description": "اسم المهمة"},
         "show": {"type": "string", "enum": ["last", "recent"]}, "detail": _S,
@@ -105,7 +105,7 @@ def from_flat(flat: Any) -> Any:
     reads = "table" if "table" in left else "task" if "task" in left else "spending" if "spending" in left else ""
     src: Dict[str, Any] = {k: left.pop(k) for k in _SOURCE.get(reads, ()) if k in left}
     if kind == "stat" and reads == "table" and "op" in left:
-        src["aggregate"] = {"op": left.pop("op"), **({"field": left.pop("field")} if "field" in left else {})}
+        src["aggregate"] = {"op": left.pop("op"), **{k: left.pop(k) for k in ("field", "times") if k in left}}
     if kind == "chart":
         src.update({k: left.pop(k) for k in ("x", "y", "op") if k in left})
     if kind == "rating" and "field" in left:

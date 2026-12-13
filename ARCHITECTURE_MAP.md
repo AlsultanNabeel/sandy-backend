@@ -397,7 +397,9 @@ else the day it was written) with every number within `SAME_AMOUNT` 10%; rows wi
 Then she asks «is it the same one?» and `anyway` adds it when he says it is another; owner's rule, 9 Dec
 2026, after «صرفت ٢٥ جنيه» changed yesterday's 75 pharmacy row; `TABLES_RULE` says the same),
 `table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`, a blank one set to 0 first in the same write: the model never adds),
-`table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's,
+`table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's; an
+aggregate's `times`, a second number field, multiplies each row's two numbers before the op, «the
+stock's value», a row missing one adds nothing; a page's stat has the same `times`, since 13 Dec 2026,
 thirty rows to the chat, all of them to a task's check: `ctx.whole`), `table_export` (CSV kept as an
 attachment, `source="export"`, handed to the reply as `files`; on the call, a line pointing to the
 app) and `table_restore` (it finds his dropped tables too, `tables.find(ref, dropped=True)`: live
@@ -479,8 +481,12 @@ before a held question (`loop`, `ctx.artifacts["notices"]`), whatever the model 
 the tool's answer carries it to be said. Once a page was read in a turn, a call (the whole call's, `voice.dispatch(browsed=)`, its model keeps everything till it ends) or a task (its check's page, `tools_browser.task_read`, the task's words as his), the next read goes only to a site read already, a link in his own words, or a link the page has, unchanged (`_followed`, else `page_not_followed`); a link made on a site read already never carries a value of his (`_carries_his`, `page_carries_his`, told at the end of the reply by the code): the memory the model was given (`context.build_system(memory=)`, and his recent turns; on a call or a task his profile and facts), and every tool's answer but a public one (`tools_browser.saw` from `tools.execute`, `_PUBLIC`), watched as the gate watches a typed value (whole up to 80 characters, words from five letters, numbers from four digits, as it is or encoded, `browser_gate._readings`), less what his message itself says. Three pages a turn; Steel calls count a day per account on
 the usage row (`usage_store.take_browser_call`, `SANDY_BROWSER_DAILY`, 100: checked and counted in one write before each call, a read, a signed-in read or a fill, so two at once never both take the last; a count that cannot be read or written refuses, never opens) and are billed on the
 trace. A task's model never has his own data (`tasks.PRIVATE_READS`: recall, summarize, device_state) and a page read in one step (`tasks.step_tools`: a check on his data keeps those and no page, a check on a page or a page among its tools keeps the page and none of them; a call to a tool left out is refused). A task may check a page (`tasks.READ_TOOLS` has `page_read`; only with the switch on,
-`tools_tasks._check_allowed`, and a run with it off fails its check): a listing (five items
-or more) is compared by its items, else by its words, both without the time that moves by itself
+`tools_tasks._check_allowed`, and a run with it off fails its check): a page that states what it
+sells for machines (schema.org Product in JSON-LD or microdata, else Open Graph's price; `web_page._offers`,
+`offers` `[{name, price, currency, availability, url}]`, 20 at most, read before its scripts are dropped,
+handed to the model by `page_read` too) is compared by those, so a watched price is the product's own and
+never one of the products shown beside it (13 Dec 2026, after the film's price job); else a listing (five items
+or more) is compared by its items, else by its words, without the time that moves by itself
 («منذ دقيقتين», «2 hours ago», `web_page.for_compare`), and a result from a page that gives orders
 carries the warning line, and every page read or fill names its source at the end of the reply
 (`sources_line`, by the code, unless the reply already names it; a watched page's result too).
