@@ -233,3 +233,20 @@ struct SandyAvatar: View {
     }
 }
 
+
+/// A kind's shape on its colour's tint: the same everywhere a list, a reminder or a table shows.
+struct KindIcon: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 32
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.48, weight: .semibold))
+            .foregroundColor(color)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+                .fill(color.opacity(0.14)))
+            .accessibilityHidden(true)
+    }
+}

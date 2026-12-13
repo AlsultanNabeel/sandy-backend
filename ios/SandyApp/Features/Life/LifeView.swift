@@ -66,8 +66,9 @@ final class LifeStatsStore: ObservableObject {
     }
 }
 
-/// Top of My Life: thirty days as lit squares (how much you logged each day), then your
-/// reminders, lists and messages to your future self as cards you swipe through.
+/// Top of My Life: thirty days as lit squares (how much you logged each day), the month in
+/// three numbers, the four places he opens most, then one list of everything else. The log
+/// follows under it.
 struct LifeHeader: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -83,46 +84,132 @@ struct LifeHeader: View {
     private var perDay: [Int] { stats.days }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             OneTimeTip(tip: LifeDayTip())
             monthStrip
             monthNumbers
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    NavigationLink { SchedulesView() } label: {
-                        card(icon: "bell.fill", title: lang.s("blocks.reminders"))
-                    }
-                    .buttonStyle(.plain)
-                    ForEach(kinds.lists) { k in
-                        NavigationLink { ItemsView(kind: k) } label: {
-                            card(icon: k.icon, title: k.label(lang.lang))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    // Projects Sandy keeps from chat, a card each (there is no fixed list of them).
-                    ForEach(projects, id: \.self) { list in
-                        let name = String(list.dropFirst("project:".count))
-                        NavigationLink {
-                            ItemsView(kind: BlockKind(name: list, block: .list, labels: ["ar": name, "en": name],
-                                                      icon: "folder.fill", prefix: false))
-                        } label: {
-                            card(icon: "folder.fill", title: name)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    // His tables, a card each, under the lists (behind the `tables` switch).
-                    if state.showsTables { TablesCards() }
-                    // His pages, a card each, under the tables (behind the `boards` switch).
-                    if state.showsBoards { BoardsCards() }
-                    NavigationLink { SchedulesView(kind: "message_to_future_self") } label: {
-                        card(icon: "envelope.fill", title: lang.s("blocks.future"))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            often
+            everything
+            sectionTitle(lang.s("life.log"))
         }
         .padding(.vertical, Theme.Spacing.sm)
         .task { projects = (try? await state.api.projectLists()) ?? projects }
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .scaledFont(13, weight: .semibold)
+            .foregroundColor(Theme.Colors.tertiaryText)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: Most used
+
+    private struct Tile: Identifiable {
+        let title: String
+        let symbol: String
+        let color: Color
+        let destination: AnyView
+        var id: String { title }
+    }
+
+    /// Shopping, reminders, tasks and expenses: the lists among them only if he has them.
+    private var tiles: [Tile] {
+        var out: [Tile] = []
+        if let k = kinds.lists.first(where: { $0.name == "shopping" }) {
+            out.append(Tile(title: k.label(lang.lang), symbol: k.icon, color: Theme.Kinds.shopping,
+                            destination: AnyView(ItemsView(kind: k))))
+        }
+        out.append(Tile(title: lang.s("blocks.reminders"), symbol: "bell.fill", color: Theme.Kinds.reminders,
+                        destination: AnyView(SchedulesView())))
+        if let k = kinds.lists.first(where: { $0.name == "tasks" }) {
+            out.append(Tile(title: k.label(lang.lang), symbol: k.icon, color: Theme.Kinds.doing,
+                            destination: AnyView(ItemsView(kind: k))))
+        }
+        out.append(Tile(title: lang.s("life.expenses"), symbol: "creditcard.fill", color: Theme.Kinds.money,
+                        destination: AnyView(LogView(kind: "expense"))))
+        return out
+    }
+
+    private var often: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            sectionTitle(lang.s("life.often"))
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                ForEach(tiles) { tile in
+                    NavigationLink { tile.destination } label: {
+                        VStack(spacing: 6) {
+                            KindIcon(symbol: tile.symbol, color: tile.color,
+                                     size: 52 * DisplaySettings.shared.elementScale)
+                            Text(tile.title)
+                                .font(Theme.Typography.caption)
+                                .foregroundColor(Theme.Colors.primaryText)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tile.title)
+                }
+            }
+        }
+    }
+
+    // MARK: Everything
+
+    private var everything: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            sectionTitle(lang.s("life.everything"))
+            VStack(spacing: 0) {
+                row(lang.s("life.lists"), "list.bullet", Theme.Kinds.shopping,
+                    count: kinds.lists.count + projects.count) {
+                    ListsIndexView(projects: projects)
+                }
+                divider
+                row(lang.s("blocks.reminders"), "bell.fill", Theme.Kinds.reminders) { SchedulesView() }
+                divider
+                row(lang.s("blocks.future"), "envelope.fill", Theme.Kinds.quiet) {
+                    SchedulesView(kind: "message_to_future_self")
+                }
+                if state.showsTables || state.showsBoards {
+                    divider
+                    row(lang.s("life.tablesPages"), "tablecells", Theme.Kinds.money) { TablesIndexView() }
+                }
+                divider
+                row(lang.s("life.people"), "person.fill", Theme.Kinds.people) { PeopleView() }
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                .fill(Theme.Colors.card))
+        }
+    }
+
+    private var divider: some View { Rectangle().fill(Theme.Colors.hairline).frame(height: 1) }
+
+    private func row<Destination: View>(_ title: String, _ symbol: String, _ color: Color, count: Int? = nil,
+                                        @ViewBuilder to destination: @escaping () -> Destination) -> some View {
+        NavigationLink { destination() } label: {
+            HStack(spacing: Theme.Spacing.md) {
+                KindIcon(symbol: symbol, color: color)
+                Text(title)
+                    .font(Theme.Typography.body)
+                    .foregroundColor(Theme.Colors.primaryText)
+                Spacer(minLength: 0)
+                if let count, count > 0 {
+                    Text(AppLocale.number(count))
+                        .font(Theme.Typography.subheadline.monospacedDigit())
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                }
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(Theme.Colors.tertiaryText)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var monthStrip: some View {
@@ -177,20 +264,23 @@ struct LifeHeader: View {
         return cal.date(byAdding: .day, value: index - 29, to: cal.startOfDay(for: Date())) ?? Date()
     }
 
-    /// This month at a glance: what you spent and how many things you logged.
-    /// Three cards in a row; one under the other at the largest text sizes.
+    /// This month at a glance in one card: spent (tap for the budget), habits kept, things
+    /// logged. One under the other at the largest text sizes.
     private var monthNumbers: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Theme.Spacing.sm))
-                                                  : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
+                                                  : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Spacing.md))
         return layout {
             Button(action: openSpending) {
-                stat(icon: "creditcard.fill", value: AppLocale.number(Int(stats.spent.rounded())),
-                     key: "life.stat.spent", progress: budgetShare)
+                stat(value: AppLocale.number(Int(stats.spent.rounded())), key: "life.stat.spent",
+                     progress: budgetShare)
             }
             .buttonStyle(.plain)
-            stat(icon: "flame.fill", value: AppLocale.number(stats.habits), key: "life.stat.habits")
-            stat(icon: "square.stack.fill", value: AppLocale.number(stats.logged), key: "life.stat.logged")
+            stat(value: AppLocale.number(stats.habits), key: "life.stat.habits")
+            stat(value: AppLocale.number(stats.logged), key: "life.stat.logged")
         }
+        .padding(Theme.Spacing.md)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+            .fill(Theme.Colors.card))
     }
 
     /// This month's spending against the limit, nil when there is none.
@@ -199,40 +289,69 @@ struct LifeHeader: View {
         return stats.spent / budget
     }
 
-    private func stat(icon: String, value: String, key: String, progress: Double? = nil) -> some View {
+    private func stat(value: String, key: String, progress: Double? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Image(systemName: icon)
-                .scaledFont(13, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
             Text(value)
                 .scaledFont(20, weight: .bold, design: .rounded)
+                .monospacedDigit()
                 .foregroundColor(Theme.Colors.primaryText)
             Text(lang.s(key))
                 .font(Theme.Typography.caption)
                 .foregroundColor(Theme.Colors.secondaryText)
-                .lineLimit(1)
+                .lineLimit(2)
             if let progress {
                 BudgetBar(share: progress).padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.sm + 2)
-        .liquidGlass(cornerRadius: 14)
     }
+}
 
-    private func card(icon: String, title: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Image(systemName: icon)
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
-            Text(title)
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.primaryText)
-                .lineLimit(1)
+/// His lists and the projects Sandy keeps from chat, a row each.
+struct ListsIndexView: View {
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var kinds = KindsStore.shared
+    let projects: [String]
+
+    var body: some View {
+        List {
+            ForEach(kinds.lists) { k in
+                NavigationLink { ItemsView(kind: k) } label: {
+                    Label { Text(k.label(lang.lang)) } icon: {
+                        KindIcon(symbol: k.icon, color: Theme.Kinds.color(k.name))
+                    }
+                }
+            }
+            ForEach(projects, id: \.self) { list in
+                let name = String(list.dropFirst("project:".count))
+                NavigationLink {
+                    ItemsView(kind: BlockKind(name: list, block: .list, labels: ["ar": name, "en": name],
+                                              icon: "folder.fill", prefix: false))
+                } label: {
+                    Label { Text(name) } icon: { KindIcon(symbol: "folder.fill", color: Theme.Kinds.quiet) }
+                }
+            }
         }
-        .frame(width: 84 * DisplaySettings.shared.elementScale, alignment: .leading)
-        .padding(Theme.Spacing.sm + 2)
-        .liquidGlass(cornerRadius: 16)
+        .navigationTitle(lang.s("life.lists"))
+    }
+}
+
+/// His tables and pages, as cards.
+struct TablesIndexView: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Theme.Spacing.sm)],
+                      spacing: Theme.Spacing.sm) {
+                if state.showsTables { TablesCards() }
+                if state.showsBoards { BoardsCards() }
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(SandyBackground())
+        .navigationTitle(lang.s("life.tablesPages"))
     }
 }
 

@@ -386,6 +386,8 @@ struct LogView: View {
     @State private var search = ""
     @ObservedObject private var lifeStats = LifeStatsStore.shared
     @State private var showSpending = false
+    /// My Life's search also looks in lists, reminders, people and tables.
+    @StateObject private var lifeSearch = LifeSearchStore()
 
     private var query: String { search.trimmingCharacters(in: .whitespaces) }
 
@@ -426,7 +428,11 @@ struct LogView: View {
     var body: some View {
         List {
             if isLife {
-                LifeHeader(stats: lifeStats.stats, day: $day) { showSpending = true }.blockRow()
+                if query.isEmpty {
+                    LifeHeader(stats: lifeStats.stats, day: $day) { showSpending = true }.blockRow()
+                } else {
+                    LifeSearchResults(found: lifeSearch.found).blockRow()
+                }
                 filters.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
@@ -451,7 +457,7 @@ struct LogView: View {
         // Always shown: a search field that slides in on the same pull as the refresh
         // made the list jump.
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: lang.s("blocks.search"))
+                    prompt: lang.s(isLife ? "life.search" : "blocks.search"))
         .sheet(isPresented: $showSpending) { SpendingSheet(stats: lifeStats.stats) }
         .navigationTitle(title)
         .toolbar {
@@ -472,9 +478,16 @@ struct LogView: View {
         }
         .onChange(of: store.kind) { Task { await store.load(api: state.api) } }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
+            lifeSearch.forget()
             Task { await store.load(api: state.api) }
         }
         .task(id: "\(query)|\(day?.timeIntervalSince1970 ?? 0)|\(store.kind ?? "")") { await lookUp() }
+        .task(id: isLife ? query : "") {
+            guard isLife else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await lifeSearch.search(api: state.api, query, lists: kinds.lists.map(\.name))
+        }
         .sheet(isPresented: $adding) {
             EntryEditSheet(kinds: kinds.logKinds, kind: store.kind ?? "note") { kind, text, amount, category, at in
                 await store.add(api: state.api, kind: kind, text: text, amount: amount, category: category, at: at)

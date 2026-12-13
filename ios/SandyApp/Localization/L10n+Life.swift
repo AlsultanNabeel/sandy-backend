@@ -20,6 +20,14 @@ enum L10nLife {
             "stat.spent": .text("صرفت هالشهر"),
             "stat.habits": .text("مرة التزمت"),
             "stat.logged": .text("إشي سجّلت"),
+            "often": .text("بتفتحهم كتير"),
+            "everything": .text("كل إشي"),
+            "lists": .text("القوائم والمشاريع"),
+            "tablesPages": .text("الجداول والصفحات"),
+            "people": .text("الناس"),
+            "expenses": .text("المصاريف"),
+            "log": .text("السجل"),
+            "search": .text("دوّر بكل إشي: قوائم، ناس، جداول…"),
         ],
         en: [
             "title": .text("My Life"),
@@ -36,6 +44,14 @@ enum L10nLife {
             "stat.spent": .text("Spent this month"),
             "stat.habits": .text("Habits kept"),
             "stat.logged": .text("Things logged"),
+            "often": .text("Most used"),
+            "everything": .text("Everything"),
+            "lists": .text("Lists and projects"),
+            "tablesPages": .text("Tables and pages"),
+            "people": .text("People"),
+            "expenses": .text("Expenses"),
+            "log": .text("Log"),
+            "search": .text("Search everything: lists, people, tables…"),
         ]
     )
 }
