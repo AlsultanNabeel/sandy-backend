@@ -52,11 +52,19 @@ def test_a_stock_noise_phrase_comes_back_empty(model):
     assert lines == ["", "خلصنا"]
 
 
-@pytest.mark.parametrize("answer", ["not json", json.dumps({"a": 1}), json.dumps(["one"])])
+@pytest.mark.parametrize("answer", ["not json", json.dumps({"a": 1})])
 def test_an_answer_of_another_shape_is_refused(model, answer):
     model(answer)
     with pytest.raises(gemini_stt.TranscribeError):
         gemini_stt.transcribe([_PCM, _PCM])
+
+
+def test_a_list_one_line_short_is_kept_with_its_last_line(model):
+    """A short last piece («خلصت») merged into the line before, or left out: the batch used to
+    be lost and the exit with it."""
+    model(json.dumps(["حكينا عن المشروع", "خلصت"]))
+    lines, _ = gemini_stt.transcribe([_PCM, _PCM, _PCM])
+    assert lines == ["حكينا عن المشروع", "خلصت"]
 
 
 def test_its_tokens_go_to_the_current_trace(model):

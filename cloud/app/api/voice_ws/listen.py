@@ -57,12 +57,16 @@ _EXITS = (
     "خلصت", "خلصنا", "خلص", "خلصنا يا ساندي", "خلصت يا ساندي", "ساندي خلصنا", "ساندي خلصت",
     "i'm done", "im done", "i am done", "we're done", "were done", "we are done",
     "done listening", "you can stop listening", "stop listening", "وقفي الاستماع",
+    "وقفي استماع", "بس هيك", "هيك خلصنا", "that's it", "that's all", "that is all",
 )
 _NAMES = ("ساندي", "يا ساندي", "sandy", "hey sandy")
-# Said again or with «خلاص» («خلصت خلصت», «خلاص خلصت يا ساندي»): a sentence of these words only,
-# one of them a done word, ends it too. «خلاص» alone does not («خلاص ماشي» is talk).
-_DONE_WORDS = ("خلصت", "خلصنا", "خلص")
-_FILLER_WORDS = ("خلاص", "ساندي", "يا", "done", "im", "i", "am", "were", "we", "are", "sandy", "hey")
+# A sentence of these words only, one of them a done word, ends it too: said again, with «خلاص»,
+# «تمام», «يلا», «شكراً» around it («خلصت خلصت», «طيب خلصنا يا ساندي», «okay, I'm done, thanks»).
+# «خلاص» alone does not («خلاص ماشي» is talk), nor does a sentence with any other word.
+_DONE_WORDS = ("خلصت", "خلصنا", "خلص", "انتهيت", "انتهينا", "done", "finished")
+_FILLER_WORDS = ("خلاص", "ساندي", "يا", "هيك", "بس", "طيب", "تمام", "اوكي", "اوك", "يلا", "هلق", "شكرا", "ok",
+                 "okay", "alright", "so", "now", "thanks", "im", "i", "am", "were",
+                 "we", "are", "all", "sandy", "hey")
 
 
 def _norm(text: str) -> str:
@@ -88,6 +92,33 @@ def is_exit(text: str) -> bool:
     if words and all(w in _ALL_WORDS for w in words) and any(w in _DONE_SET for w in words):
         return True
     return any(t == " ".join([p] * k) for p in _EXIT_SET for k in (2, 3))
+
+
+def last_said(lines: List[str]) -> str:
+    """The batch's last line with words: an empty line (a piece with no clear speech, a noise
+    phrase taken out) after his «خلصت» is not what he said last."""
+    said = [x for x in lines if x.strip()]
+    return said[-1] if said else ""
+
+
+# What asks her to listen in silence, in his words (`asks_to_listen`): a part of a word, normalised.
+_LISTEN_WORDS = ("سمع", "ساكت", "سكت", "سكوت", "ترد", "تجاوب", "اكتب", "دون", "سجل", "ملاحظ",
+                 "listen", "quiet", "silent", "reply", "answer", "write", "note", "transcri",
+                 "record")
+# «Go on» to her question after two hours (`continue`).
+_GO_ON_WORDS = ("كمل", "اه", "ايوه", "ايوا", "اكيد", "نعم", "يس", "تابع", "yes", "yeah", "sure",
+                "go on", "keep", "continue", "carry on")
+
+
+def asks_to_listen(said: str, go_on: bool = False) -> bool:
+    """His words ask for listening mode (or, `go_on`, to keep at it). The live model once called
+    `listen_start` for a task he asked for, and again on its own after he tapped «done», so
+    it went silent and kept starting over (10 Dec 2026): the call's tool runs only on this."""
+    t = _norm(said)
+    if not t:
+        return False
+    words = _LISTEN_WORDS + (_GO_ON_WORDS if go_on else ())
+    return any(_norm(w) in t for w in words)
 
 
 class Listening:
@@ -168,8 +199,7 @@ class Listening:
         async with self._sem:
             lines = await asyncio.get_running_loop().run_in_executor(
                 None, self._transcribe_and_keep, n, parts)
-        said = [x for x in lines if x.strip()]
-        if said and self.phase == LISTENING and is_exit(said[-1]):
+        if self.phase == LISTENING and is_exit(last_said(lines)):
             self.exit_by = "phrase"
 
     def _transcribe_and_keep(self, n: int, parts: List[bytes]) -> List[str]:

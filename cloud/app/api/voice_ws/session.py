@@ -1159,6 +1159,8 @@ async def _call_watchdog(state: Dict[str, Any]) -> None:
 
 # How often listening mode's clocks are read (`_live_to_device._listen_loop`).
 _LISTEN_TICK_S = 0.25
+# How long a session tool waits for his words' transcript, which may come after the tool call.
+_WORDS_WAIT_S = 1.5
 # How often a call looks for background work that ended (`inbox`), and what she is told of it:
 # the one turn the server begins on a call, for work he asked for (`ARCHITECTURE_MAP.md` §2.4e).
 _INBOX_TICK_S = 2.0
@@ -1444,6 +1446,11 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
             await _verify_and_inject(session, recent.snapshot())
         await session.send_realtime_input(activity_end=types.ActivityEnd())
         state["replying"] = True
+        lis = state.get("listen")
+        if lis is not None and lis.listening:
+            # Opened before listening began (he spoke over her one word): her answer is not
+            # played, so the transcriber gets it too, or «خلصت» said then was heard by no one.
+            lis.utterance(recent.snapshot()[-int(utter_ms * 32):], speech_ms, time.monotonic())
         # Quiet or very short: her reply waits until its transcript is known (`noise`).
         turn_level = noise.level(turn_levels)
         state["turn_suspect"] = noise.suspect(state, turn_level, speech_ms)
@@ -1957,17 +1964,34 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         users_store.mark_listen_consent(who)
         return False
 
+    async def _his_words() -> str:
+        """His words of the turn she is answering. Their transcript may come a moment after the
+        live model's call: waited for, `_WORDS_WAIT_S` at most."""
+        deadline = time.monotonic() + _WORDS_WAIT_S
+        while True:
+            said = " ".join([*_heard, "".join(_user_buf)]).strip()
+            if said or time.monotonic() >= deadline:
+                return said
+            await asyncio.sleep(0.1)
+
     async def _listen_start(args: Dict[str, Any]) -> str:
         """`listen_start`: a session opens (or the last one goes on), and listening begins after
         the word her answer asks for."""
         who = get_voice_identity()
-        spoken = _spoken_in("".join(_user_buf))
+        said = await _his_words()
+        spoken = _spoken_in(said)
         with lang.using(spoken):
             if not live_state.get("listen_ok"):
                 return lang.say("voice_tool_failed", name=LISTEN_START)
             cur = live_state.get("listen")
             if cur is not None and cur.phase in (listen.ARMING, listen.LISTENING):
                 return lang.say("voice_listen_start")
+            go_on = bool(args.get("continue")) and cur is not None and cur.phase == listen.ASKING_MORE
+            if not listen.asks_to_listen(said, go_on=go_on):
+                # Only his own words open it: never her own call after «done», nor a task he asked.
+                logger.info("[voice_ws] listen_start refused: his words (%d chars) do not ask for it",
+                            len(said))
+                return lang.say("voice_listen_not_asked")
             left = await loop.run_in_executor(None, listen_seconds_left, who)
             if left <= 0:
                 return lang.say("listen_daily_cap")

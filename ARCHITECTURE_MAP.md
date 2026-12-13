@@ -1853,12 +1853,19 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
 `listen_*` tools, the chat has none, and no `mode` frame is ever sent.
 
 - **In and out.** Live calls `listen_start` (`brain/voice.LISTEN_START`, owner's voice on the robot,
-  `speaker._is_sensitive_call`; refused at `listen_daily_cap`); she says one word (and the consent
+  `speaker._is_sensitive_call`; refused at `listen_daily_cap`), run only when his own words of the
+  turn ask for it (`listen.asks_to_listen`: «اسمع…», «ساكتة», «بلا ما تردي», "listen", "take notes";
+  for `continue` after the two-hour question any yes; his transcript waited for `_WORDS_WAIT_S`
+  1.5 s), else `voice_listen_not_asked` (since 13 Dec 2026: on 10 Dec the live model called it
+  for a task he asked for, and again by itself after each «done» tap, so the call kept going
+  silent and starting over); she says one word (and the consent
   line the first time, `users_store.mark_listen_consent`), and at that reply's `turn_complete` the
   call is listening (`voice_ws/listen.Listening`, phases arming → listening → asking_more → asked)
   and the device gets `{"type":"mode","mode":"listen"}`. It ends on an exit sentence written down
-  alone (`listen.is_exit`: «خلصت», «خلصنا يا ساندي», «I'm done», «Sandy, we're done»; said twice or with «خلاص», «خلصت خلصت», «خلاص خلصت», but never «خلاص» alone; «خلصت الشغل
-  امبارح» is not one), on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
+  alone (`listen.is_exit`: «خلصت», «خلصنا يا ساندي», «انتهينا», «بس هيك», «I'm done», «Sandy, we're done», "I'm finished", "that's it"; said twice or with «خلاص», «طيب», «تمام», «يلا», «شكراً», "okay", "thanks" around it, «خلصت خلصت», «طيب خلصت», "okay, I'm done", but never «خلاص» alone; «خلصت الشغل
+  امبارح» is not one; read from the batch's last line with words, `listen.last_said`). A turn of his
+  that opened for Live just before listening began (he spoke over her one word) goes to the
+  transcriber too when it closes (`session._close_turn`), so «خلصت» said then is not lost. It also ends on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
   `listen_stop`, or at `SANDY_LISTEN_MAX_MIN` (120; she asks whether to go on, `voice_listen_more`).
   Then the last batches are waited for (`DRAIN_S` 20), the session is ended in the store, the
   device gets `{"type":"mode","mode":"talk"}`, and Live gets one text turn (`voice_listen_ask` /
@@ -1866,7 +1873,7 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
 - **Transcription.** Each turn our detector closes becomes a sentence of PCM; batches of
   `CHUNK_S` (30 s) or after `FLUSH_GAP_S` (2 s) of quiet go to `integrations/gemini_stt.transcribe`
   (`SANDY_LISTEN_STT_MODEL`, default `gemini-3.5-flash-lite` at its least thinking; 2.5-flash-lite is refused to new keys, one WAV part per sentence, a JSON list
-  back, one line each), `PARALLEL` 2 at a time, two tries, then a `listen_segment_lost` line. The far
+  back, one line each; a list of another length is kept as it came, never the batch lost), `PARALLEL` 2 at a time, two tries, then a `listen_segment_lost` line. The far
   filter is lower while listening (`noise.LISTEN_NEAR_FACTOR` 0.2, the board `VOICE_LISTEN_NEAR_PCT`).
 - **Clocks.** While listening the call's own checks wait (`_call_watchdog`); leaving moves
   `call_deadline` on by the time listened and sets `understood_at`. `SANDY_LISTEN_IDLE_MIN` (10) with

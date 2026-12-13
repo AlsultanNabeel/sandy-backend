@@ -3,7 +3,8 @@
 Not Gemini Live: in listening mode no audio reaches the model that talks (phase eight). Each
 sentence our own detector closed is one small WAV in one `generateContent` request, and the
 answer is JSON, a list with one string per piece in order, so the last sentence is known on
-its own (the exit phrase is read from it, `voice_ws/listen.is_exit`). Lines that are a
+its own (the exit phrase is read from it, `voice_ws/listen.is_exit`); a list of another length
+is kept as it came. Lines that are a
 recogniser's stock phrase for noise (`noise.is_invention`) come back empty.
 
 The model is `SANDY_LISTEN_STT_MODEL` (``gemini-3.5-flash-lite``, its thinking at the least: on
@@ -51,7 +52,9 @@ def _lines(text: str, n: int) -> List[str]:
         raise TranscribeError("not a list")
     lines = [" ".join(str(x or "").split()) for x in parsed]
     if len(lines) != n:
-        raise TranscribeError(f"{len(lines)} lines for {n} pieces")
+        # Kept, in order: the words are his all the same, and a short last piece («خلصت») left
+        # out or merged used to lose the whole batch and the exit with it.
+        logger.warning("[listen] %d lines for %d pieces, kept as they came", len(lines), n)
     return ["" if noise.is_invention(line) else line for line in lines]
 
 
