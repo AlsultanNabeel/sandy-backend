@@ -158,7 +158,6 @@ def server(monkeypatch):
                        ("live_model_candidates", lambda: ("fake-live", "fake-2", "fake-3")),
                        ("pinned_live_model", lambda: "fake-live")):
         monkeypatch.setattr(sess, name, fake)
-    monkeypatch.setattr(sess, "_resume_cache", sess._ResumeCache(60))
 
     db["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "u1"})
     db["sandy_nodes"].insert_one({"node_id": "8422", "user_id": "u2"})

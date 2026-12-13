@@ -137,6 +137,8 @@ NOT_ERASED: Dict[str, str] = {
                           "window then TTL; no person in it",
     "sandy_voice_calls": "an account's live call lease, renewed by the call's heartbeat and "
                          "gone by TTL within 30 s of the call ending",
+    "sandy_voice_resume": "a dropped call's Gemini handle, keyed by account and board, taken "
+                          "by the reconnect or gone by TTL within a minute",
     "sandy_radio_health": "whether each curated radio station plays, keyed by station; public "
                           "stations' health, nobody's data",
 }

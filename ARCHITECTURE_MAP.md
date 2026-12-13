@@ -1863,8 +1863,11 @@ board's `barge_in` sends `interrupted` and drops the rest of her reply at once. 
 audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
 A GoAway finishes the turn first, and never while a tool round is out (up to its
 tool timeout), so the resumed session gets its answer. A drop with a resume handle reconnects (3 tries,
-backoff, a reconnect dial that fails counting as one); a board back within 60 s takes up its session (a per-process cache, so a
-reconnect landing on the other worker starts fresh). One call per account across both
+backoff, a reconnect dial that fails counting as one); a board back within 60 s takes up its session
+on either worker (`voice_ws/resume.py`, since 13 Dec 2026: `sandy_voice_resume`, one row per account and
+device holding only the handle and `until`, a TTL index, taken once and only by its own account, a handle
+over 2048 characters not kept; read and written off the call's loop within `_RESUME_STORE_S` 2 s, a slow or
+failing database a fresh session, never a held call). One call per account across both
 workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
 again replaces its call (`call_replaced`), another device gets `call_busy`; a call whose
 claim never landed or lapsed takes it back on its next heartbeat unless another call holds
