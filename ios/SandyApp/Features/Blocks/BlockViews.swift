@@ -126,7 +126,7 @@ struct ItemsView: View {
             Button { store.toggle(api: state.api, item) } label: {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                     .scaledFont(Theme.Icon.lg)
-                    .foregroundColor(checked ? Theme.Colors.success : Theme.Colors.accent)
+                    .foregroundColor(checked ? Theme.Colors.success : Theme.Kinds.color(kind.name))
             }
             .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 2) {
@@ -316,8 +316,8 @@ struct SchedulesView: View {
 
     private func row(_ item: ScheduleItem) -> some View {
         HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: item.isAlarm ? "alarm.fill" : (item.recurrence ?? "").isEmpty ? "bell.fill" : "repeat")
-                .foregroundColor(Theme.Colors.warn)
+            KindIcon(symbol: item.isAlarm ? "alarm.fill" : (item.recurrence ?? "").isEmpty ? "bell.fill" : "repeat",
+                     color: Theme.Kinds.reminders)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.text).font(Theme.Typography.body).foregroundColor(Theme.Colors.primaryText)
                 if let when = BlockDate.text(item.fireAt) {
@@ -561,9 +561,8 @@ struct LogView: View {
     private func row(_ entry: LogEntry) -> some View {
         let k = kinds.kind(entry.kind, .log)
         return HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            Image(systemName: entry.kind == "expense" ? ExpenseCategory.icon(entry.category) : k?.icon ?? "circle")
-                .foregroundColor(Theme.Colors.accent)
-                .frame(width: Theme.Icon.lg)
+            KindIcon(symbol: entry.kind == "expense" ? ExpenseCategory.icon(entry.category) : k?.icon ?? "circle",
+                     color: Theme.Kinds.color(entry.kind))
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.text).font(Theme.Typography.body).foregroundColor(Theme.Colors.primaryText)
                 HStack(spacing: Theme.Spacing.sm) {

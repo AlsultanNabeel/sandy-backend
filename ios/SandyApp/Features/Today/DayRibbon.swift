@@ -71,17 +71,17 @@ struct DayRibbon: View {
                 switch m.source {
                 case .task:
                     Button { onDone(m.source) } label: {
-                        Image(systemName: "circle").foregroundColor(Theme.Colors.accent)
+                        Image(systemName: "circle").foregroundColor(Theme.Kinds.doing)
                     }
                     .buttonStyle(.plain)
                 case .reminder(let r):
                     if (r.recurrence ?? "").isEmpty {
                         Button { onDone(m.source) } label: {
-                            Image(systemName: "bell.circle").foregroundColor(Theme.Colors.warn)
+                            Image(systemName: "bell.circle").foregroundColor(Theme.Kinds.reminders)
                         }
                         .buttonStyle(.plain)
                     } else {
-                        Image(systemName: "repeat.circle").foregroundColor(Theme.Colors.warn)
+                        Image(systemName: "repeat.circle").foregroundColor(Theme.Kinds.reminders)
                     }
                 }
                 Text(m.text)

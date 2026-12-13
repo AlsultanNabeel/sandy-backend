@@ -63,6 +63,14 @@ struct PeopleView: View {
     }
 
     private func row(_ person: Person) -> some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            KindIcon(symbol: "person.fill", color: Theme.Kinds.people)
+            details(person)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func details(_ person: Person) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(person.name)
                 .font(Theme.Typography.body)
@@ -80,7 +88,6 @@ struct PeopleView: View {
                     .lineLimit(2)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private func number(_ n: Int) -> String { n.formatted(.number.locale(AppLocale.current)) }
