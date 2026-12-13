@@ -154,3 +154,60 @@ def test_a_day_that_could_be_either_way_is_both_and_no_day_is_none():
     assert FV.vet_type(_values("on 05/06/2026"), "2026-06-05", {"type": "date", "name": "d"}) is None
     assert FV.vet_type(_values("on 05/06/2026"), "2026-05-06", {"type": "date", "name": "d"}) is None
     assert FV.day_of("2026-13-40") is None
+
+
+# ── Booking forms (owner's report, Dec 2026): a time, a choice of two words, a number ──
+
+TIME = {"label": "Time", "name": "slot", "type": "time", "choices": []}
+
+
+@pytest.mark.parametrize("said, time", [("at 3 pm", "15:00"), ("الساعة 3 العصر", "15:00"), ("3:30 م", "15:30"),
+                                        ("الساعة ٩ الصبح", "09:00"), ("at 15:00", "15:00")])
+def test_a_time_he_said_is_his_in_both_languages(said, time):
+    values = _values(said)
+    assert FV.vet_type(values, time, TIME) is None
+    assert FV.vet_type(values, "11:00", TIME) == FV.NOT_HIS
+
+
+def test_an_hour_without_its_half_of_the_day_is_both_and_written_only_when_sure():
+    assert FV.vet_type(_values("الساعة 3"), "03:00", TIME) is None
+    assert FV.vet_type(_values("الساعة 3"), "15:00", TIME) is None
+    assert FV.time_of("3 pm") == "15:00" and FV.time_of("الساعة 3") is None and FV.time_of("3") is None
+
+
+def test_a_number_alone_is_no_time_and_a_phone_no_number_of_his():
+    values = _values("for 3 people, phone 0599 123 456")
+    assert FV.vet_type(values, "03:00", TIME) == FV.NOT_HIS
+    assert FV.vet_choose(values, "3", checked=False) is None
+    assert FV.vet_choose(values, "123", checked=False) == FV.NOT_HIS
+    assert FV.vet_type(values, "3", NAME) == FV.WRONG_FIELD
+
+
+@pytest.mark.parametrize("said", ["morning please", "بدي الجلسة الصباحية"])
+def test_the_words_that_set_an_option_apart_pick_it_and_no_other(said):
+    options = ["Morning session", "Evening session"] if "morning" in said else ["جلسة صباحية", "جلسة مسائية"]
+    values = _values(said)
+    assert FV.vet_choose(values, options[0], checked=False, options=options) is None
+    assert FV.vet_choose(values, options[1], checked=False, options=options) == FV.NOT_HIS
+
+
+def test_words_that_set_two_options_apart_pick_neither():
+    options = ["Morning yoga", "Evening yoga", "Morning pilates"]
+    values = _values("morning")
+    assert FV.vet_choose(values, "Morning yoga", checked=False, options=options) == FV.NOT_HIS
+    assert FV.vet_choose(_values("morning pilates"), "Morning pilates", checked=False, options=options) is None
+    assert FV.vet_choose(values, "Morning yoga", checked=False) == FV.NOT_HIS
+
+
+def test_a_time_slot_is_his_by_its_time_and_no_other_slot_is():
+    options = ["2:00 PM", "3:00 PM"]
+    values = _values("at 3 pm")
+    assert FV.vet_choose(values, "3:00 PM", checked=False, options=options) is None
+    assert FV.vet_choose(values, "2:00 PM", checked=False, options=options) == FV.NOT_HIS
+
+
+@pytest.mark.parametrize("said", ["yes book it", "agree", "وافق واحجز"])
+def test_a_box_to_agree_to_terms_stays_his_unless_he_says_those_words(said):
+    label = "I agree to the terms and conditions"
+    assert FV.vet_choose(_values(said), label, checked=False, options=[label]) == FV.NOT_HIS
+    assert FV.vet_choose(_values("I agree to the terms and conditions"), label, checked=False) is None

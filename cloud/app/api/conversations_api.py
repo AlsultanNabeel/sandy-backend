@@ -1,6 +1,7 @@
 """Chat conversations: many per user, each with a title and messages, plus the turn ledger.
 
 Collection `conversations`: {_id, user_id, title, created_at, updated_at, messages:[{role,text,ts}]}
+(a fill's progress line also has `progress`, its job id: `say_in`, `drop_progress`)
 
   GET/POST /api/conversations · GET/PATCH/DELETE /api/conversations/<cid>
   POST /api/conversations/<cid>/messages · GET /api/conversations/search?q=
@@ -130,23 +131,45 @@ def boards_of(value: Any) -> list:
 
 
 def say_in(mongo_db, uid: str, cid: str, text: str, live: Optional[dict] = None,
-           role: str = "sandy") -> bool:
+           role: str = "sandy", progress: str = "") -> bool:
     """A message of Sandy's in one of his conversations, said on her own (a fill that went on in
     the background tells what came of it where he asked for it, ``live`` the fill he can watch
-    from it), or his own answer given from the hub (``role`` user); False when it cannot be."""
+    from it), or his own answer given from the hub (``role`` user); False when it cannot be.
+    With ``progress`` (a fill's id) it is that fill's one progress line, rewritten in place each
+    time, until `drop_progress` takes it out."""
     if not text or role not in ("user", "sandy") or not ensure_conversation(mongo_db, uid, cid):
         return False
     coll = _conversations(mongo_db, uid)
     message = {"role": role, "text": text[:_MAX_MESSAGE_CHARS], "ts": _now()}
     if live_of(live):
         message["live"] = live_of(live)
+    if progress:
+        message["progress"] = progress
     try:
+        # On 12 Dec 2026 every progress line was a new bubble, and a long fill filled his chat
+        # with «لسا بعبّي». The line it wrote before is rewritten instead.
+        if progress and coll.update_one({"_id": cid, "messages.progress": progress},
+                                        {"$set": {"messages.$.text": message["text"]}}).matched_count:
+            return True
         coll.update_one({"_id": cid}, {"$push": {"messages": message},
                                        "$set": {"updated_at": _now()}})
         return True
     except PyMongoError:
         logger.warning("[conversations] a message of Sandy's was not kept", exc_info=True)
         return False
+
+
+def drop_progress(mongo_db, uid: str, cid: str, progress: str) -> None:
+    """A fill's progress line taken out of his conversation, once what came of it is told."""
+    if mongo_db is None or not uid or not progress or not valid_client_id(cid):
+        return
+    coll = _conversations(mongo_db, uid)
+    if coll is None:
+        return
+    try:
+        coll.update_one({"_id": cid}, {"$pull": {"messages": {"progress": progress}}})
+    except PyMongoError:
+        logger.warning("[conversations] a fill's progress line was not taken out", exc_info=True)
 
 
 def _turns(mongo_db, uid: str) -> ScopedCollection:
