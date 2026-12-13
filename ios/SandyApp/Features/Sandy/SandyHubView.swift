@@ -8,17 +8,22 @@ struct SandyHubView: View {
     /// وضع الهَب — محادثة (افتراضي) / بحث / صور.
     enum Mode: String, CaseIterable { case chat, search, images }
     @State private var mode: Mode = .chat
+    /// He is typing in the chat: the picker steps aside so more of the chat shows.
+    @State private var chatTyping = false
 
     var body: some View {
         VStack(spacing: 0) {
-            modePicker
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.top, Theme.Spacing.sm)
+            if !(mode == .chat && chatTyping) {
+                modePicker
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.top, Theme.Spacing.sm)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
 
             // العرض المختار يملأ باقي المساحة — كل واجهة تجيب عنوانها وتولباراتها
             // الخاصة (مثلاً سجل الشات + زر صوت ساندي يظهروا بوضع المحادثة فقط).
             switch mode {
-            case .chat:   ChatView()
+            case .chat:   ChatView(typing: $chatTyping)
             case .search: SearchView()
             case .images: ImagesView()
             }

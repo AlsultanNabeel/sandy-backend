@@ -146,7 +146,13 @@ final class ChatStore: ObservableObject {
         guard let id = currentID, !replying, !sending,
               let r = try? await api.getConversation(id: id),
               id == currentID, !replying, r.messages.count > messages.count else { return }
-        messages = r.messages
+        // The rows already shown keep their ids: under new ones every row was taken out and put
+        // back, and a pull to refresh jittered (11 Dec).
+        var fresh = r.messages
+        for i in messages.indices where fresh[i].role == messages[i].role {
+            fresh[i].id = messages[i].id
+        }
+        messages = fresh
         saveLines(api, id: id)
     }
 
