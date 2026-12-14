@@ -34,7 +34,7 @@ struct NodePairSheet: View {
     }
 
     var body: some View {
-        SandyPopup(title: lang.s("control.node.pairTitle")) {
+        SandySheet(title: lang.s("control.node.pairTitle"), detents: [.large]) {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 HStack(spacing: Theme.Spacing.sm) {
                     SandyAvatar(size: 36, mood: .happy)
@@ -48,7 +48,7 @@ struct NodePairSheet: View {
                 if askingPresence {
                     fieldCard(title: lang.s("control.node.presenceField")) {
                         TextField("000000", text: $presence)
-                            .font(Theme.Typography.title)
+                            .scaledFont(28, weight: .bold, design: .rounded, relativeTo: .title1)
                             .keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                             .multilineTextAlignment(.center)
@@ -180,80 +180,6 @@ struct NodePairSheet: View {
     @ViewBuilder
     private func fieldCard<Content: View>(title: String,
                                           @ViewBuilder content: @escaping () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
-            SandyCard { content() }
-        }
-    }
-}
-
-/// شيت بسيط لإعادة تسمية وحدة مربوطة.
-struct NodeRenameSheet: View {
-    @EnvironmentObject var lang: LanguageManager
-    @Environment(\.dismiss) private var dismiss
-
-    let existing: NodeItem
-    let onSave: (String) async throws -> Void
-
-    @State private var label: String
-    @State private var saving = false
-    @State private var notice = ""
-
-    init(existing: NodeItem, onSave: @escaping (String) async throws -> Void) {
-        self.existing = existing
-        self.onSave = onSave
-        _label = State(initialValue: existing.label)
-    }
-
-    private var trimmed: String { label.trimmingCharacters(in: .whitespaces) }
-
-    var body: some View {
-        SandyPopup(title: lang.s("control.node.renameTitle")) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text(lang.s("control.node.labelField"))
-                        .font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                    SandyCard {
-                        TextField(lang.s("control.node.labelPlaceholder"), text: $label)
-                            .font(Theme.Typography.body)
-                    }
-                }
-
-                if !notice.isEmpty {
-                    SandyNotice(notice, kind: .gentleWarning)
-                }
-
-                SandyButton(title: lang.s("control.save"),
-                            systemImage: "checkmark.circle.fill",
-                            isLoading: saving,
-                            fillWidth: true) {
-                    save()
-                }
-                .disabled(trimmed.isEmpty)
-                .opacity(trimmed.isEmpty ? 0.6 : 1)
-            }
-            .animation(Animation.easeInOut(duration: 0.25).reduced, value: notice)
-        }
-        .environment(\.layoutDirection, lang.lang.layoutDirection)
-    }
-
-    private func save() {
-        guard !trimmed.isEmpty else { return }
-        saving = true
-        notice = ""
-        Task {
-            do {
-                try await onSave(trimmed)
-                dismiss()
-            } catch {
-                if !error.isCancellation {
-                    notice = lang.s("control.saveFailed")
-                }
-                saving = false
-            }
-        }
+        SheetSection(title: title) { content().sheetField() }
     }
 }

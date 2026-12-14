@@ -2828,10 +2828,23 @@ so folders are organisation only.
   `ConfirmCard`, then `APIClient.rekeyNode` → `POST /api/devices/<node_id>/rekey`; the notice
   tells him to call her within `window_min`; `robot.rekey.*`; `SandyAppTests/RobotKeyTests.swift`)
   and linking. The firmware version is a small line at the bottom. A dimmer card elsewhere says
-  what its number is from `meta.unit` (`DeviceItem.dimmerUnit`). Scenes
+  what its number is from `meta.unit` (`DeviceItem.dimmerUnit`).
+  Home control (`Features/Control/ControlView.swift`, since 14 Dec 2026) shows only what is
+  there: his own devices as fixed tiles in two columns, grouped by room when there are two or
+  more (`DeviceTile`: icon, name, state in a word, `DeviceTile.stateWord`, and one or two main
+  controls: power for a switch or light, open/close, play/off, a remote's first two buttons with
+  power ones first); a tap opens `DeviceDetailSheet` (every control through `DeviceCard`
+  without its own card, edit, delete with undo), a long press edits or deletes. The robot's
+  face, neck, screen and voice are rows with their value that open the robot screen; his
+  boards are rows with a menu (rename in a `RenameCard` bubble, Wi-Fi, body test, unlink after
+  a `ConfirmCard`). With no device of his, «علّمني جهاز جديد» with «يلا نبدأ» (remote type
+  preselected, `DeviceSheet(startType:)`) is the screen, or «link the robot» with no board.
+  «+» in the toolbar teaches a remote, adds another device or links a board. `DeviceSheet` and
+  `NodePairSheet` are `SandySheet`s; a robot part's long press renames it in a bubble. The old
+  resizable `CardBoard` is gone. Scenes
   (`ScenesSection`, `DeviceScene`) are in home control, only for an account with `scenes` in
   `/api/features`' `on` (`ScenesAccess`, `state.showsScenes`, since 14 Dec 2026; a server without
-  the switch reads as off): off, home control shows no scene card in either place and Focus shows
+  the switch reads as off): off, home control shows no scene card and Focus shows
   no start or end scene and loads none. The code stays for when real devices come back; the
   scene editor offers the account's own devices and the values each takes. Project lists Sandy made from chat
   («project:<name>») get a card each in My Life.
