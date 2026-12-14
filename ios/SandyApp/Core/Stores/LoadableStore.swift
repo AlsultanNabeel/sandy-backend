@@ -158,7 +158,12 @@ class LoadableStore: ObservableObject {
                                 commit: { await self.attempt("blocks.errorSave", rollback: restore, call: call) })
     }
 
+    /// The store's last optimistic call: the next one waits for it.
+    private var lastCall: Task<Void, Never>?
+
     /// Optimistic mutation: `apply` now, `call` in the background, `rollback` + notice on failure.
+    /// A store's calls leave in the order they were made, so a quick second change (a save,
+    /// then its «تراجع») can never reach the server first and be overwritten by the first.
     func optimistic(
         _ noticeKey: String,
         apply: () -> Void,
@@ -166,7 +171,11 @@ class LoadableStore: ObservableObject {
         call: @escaping () async throws -> Void
     ) {
         apply()
-        Task { @MainActor in await self.attempt(noticeKey, rollback: rollback, call: call) }
+        let before = lastCall
+        lastCall = Task { @MainActor in
+            await before?.value
+            await self.attempt(noticeKey, rollback: rollback, call: call)
+        }
     }
 
     /// `call`, then `rollback` + notice on failure.

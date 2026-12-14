@@ -119,8 +119,7 @@ final class BlockDetailTests: XCTestCase {
     /// measured against the row as it is now, or putting the old words back sends nothing.
     func testAReminderSavedTwiceCanGoBack() async throws {
         let api = TestClient.make()
-        let token = SessionTests.token("detail-\(UUID().uuidString.prefix(8))")
-        api.token = token
+        api.token = SessionTests.token("detail-\(UUID().uuidString.prefix(8))")
         defer { Outbox.shared.discard() }
         let first = ScheduleItem(id: "s1", kind: "reminder", text: "Pills",
                                  fireAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600)),
@@ -138,10 +137,7 @@ final class BlockDetailTests: XCTestCase {
         _ = await store.update(api: api, first, text: "Pills", at: at, recurrence: nil, alarm: ReminderAlarm())
         var patches: [[String: Any]] = []
         for _ in 0..<50 {
-            // Only this account's: an earlier test's outbox may still be draining its own.
-            patches = StubNetwork.requests.filter {
-                $0.httpMethod == "PATCH" && $0.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)"
-            }.compactMap {
+            patches = StubNetwork.requests.filter { $0.httpMethod == "PATCH" }.compactMap {
                 try? JSONSerialization.jsonObject(with: StubNetwork.body(of: $0)) as? [String: Any]
             }
             if patches.count == 2 { break }
