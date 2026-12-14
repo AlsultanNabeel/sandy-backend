@@ -1,7 +1,7 @@
 """A number typed on an Arabic keyboard («٥٠») is a number. Swift's `Int(…)` and
 `Double(…)` return nil for it, so a field that parsed with them silently fell back (a
 budget of 0, a 25-minute focus whatever was typed). Every screen with a number field
-reads it through the shared `Digits`."""
+reads it through the shared `Digits`. Focus has no typed numbers since 14 Dec (steppers)."""
 from pathlib import Path
 
 import pytest
@@ -10,8 +10,8 @@ APP = Path(__file__).resolve().parent.parent / "ios" / "SandyApp"
 
 SCREENS = [
     "Features/Life/LifeView.swift",
-    "Features/Focus/FocusView.swift",
-    "Features/Blocks/BlockEditors.swift",
+    "Features/Blocks/BlockDetail.swift",
+    "Features/Tables/TableRowSheet.swift",
     "Features/Control/DeviceSheet.swift",
     "Features/Control/NodeSheets.swift",
 ]
