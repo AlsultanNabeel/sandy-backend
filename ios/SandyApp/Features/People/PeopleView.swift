@@ -1,13 +1,12 @@
 import SwiftUI
 
 /// «ناسي»: the people Sandy knows from what he said of them. Each is read and changed on its sheet,
-/// added with «+», or removed with a swipe, asked first with the system's dialog.
+/// added with «+», or removed with a swipe, with «تراجع» on the bar.
 struct PeopleView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @StateObject private var store = PeopleStore()
     @State private var editing: PersonSheet?
-    @State private var removing: Person?
 
     var body: some View {
         List {
@@ -26,7 +25,7 @@ struct PeopleView: View {
                         .onTapGesture { editing = .edit(person) }
                         .accessibilityAddTraits(.isButton)
                         .swipeActions(edge: .trailing) {
-                            Button(lang.s("people.remove"), role: .destructive) { removing = person }
+                            Button(lang.s("people.remove"), role: .destructive) { store.remove(person, api: state.api) }
                         }
                 }
             } footer: {
@@ -43,15 +42,6 @@ struct PeopleView: View {
                 Button { editing = .add } label: { Image(systemName: "plus") }
                     .accessibilityLabel(lang.s("people.add"))
             }
-        }
-        .confirmationDialog(lang.s("people.removeAsk"), isPresented: Binding(
-            get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible,
-            presenting: removing) { person in
-            Button(lang.s("people.remove"), role: .destructive) {
-                Task { await store.remove(id: person.id, api: state.api) }
-            }
-        } message: { person in
-            Text(person.name)
         }
         .sheet(item: $editing) { sheet in
             PersonEditSheet(sheet: sheet, store: store)

@@ -56,8 +56,13 @@ extension APIClient {
     }
 
     /// «تراجع» after a reply: what that reply deleted or changed comes back.
-    func undoReply(turn: String) async throws {
-        try await send("/api/undo", method: "POST", body: ["turn": turn])
+    /// The server's own line for what came back (`said`, in his language), nil from a server
+    /// that does not send one yet.
+    @discardableResult
+    func undoReply(turn: String) async throws -> String? {
+        struct Undone: Decodable { let said: String? }
+        let r: Undone = try await fetch("/api/undo", method: "POST", body: ["turn": turn])
+        return r.said.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     }
 
     /// My Life's numbers, counted on the server over the whole log.

@@ -24,7 +24,6 @@ struct ItemEditSheet: View {
     @State private var days: Set<Int>
     @State private var reminds: Bool
     @State private var time: Date
-    @State private var confirmDelete = false
     @State private var notes: String
 
     init(title: String, item: ListItem?, draft: String = "", isHabit: Bool, hasNotes: Bool = false,
@@ -93,11 +92,8 @@ struct ItemEditSheet: View {
                 Section { Toggle(lang.s("blocks.important"), isOn: $important) }
                 if let delete {
                     Section {
-                        Button(lang.s("blocks.delete"), role: .destructive) { confirmDelete = true }
-                            .confirmationDialog(lang.s("blocks.deleteAsk"), isPresented: $confirmDelete,
-                                                titleVisibility: .visible) {
-                                Button(lang.s("blocks.delete"), role: .destructive) { delete(); dismiss() }
-                            }
+                        // Gone at once with «تراجع» on the bar (UndoCenter), never asked first.
+                        Button(lang.s("blocks.delete"), role: .destructive) { delete(); dismiss() }
                     }
                 }
             }
@@ -181,7 +177,6 @@ struct ReminderEditSheet: View {
     @State private var repeats: String
     @State private var alarm: ReminderAlarm
     @State private var saving = false
-    @State private var confirmDelete = false
 
     init(title: String, item: ScheduleItem? = nil, allowRepeat: Bool,
          save: @escaping (String, Date, String?, ReminderAlarm) async -> Bool, delete: (() -> Void)? = nil) {
@@ -226,11 +221,8 @@ struct ReminderEditSheet: View {
                 }
                 if let delete {
                     Section {
-                        Button(lang.s("blocks.delete"), role: .destructive) { confirmDelete = true }
-                            .confirmationDialog(lang.s("blocks.deleteAsk"), isPresented: $confirmDelete,
-                                                titleVisibility: .visible) {
-                                Button(lang.s("blocks.delete"), role: .destructive) { delete(); dismiss() }
-                            }
+                        // Gone at once with «تراجع» on the bar (UndoCenter), never asked first.
+                        Button(lang.s("blocks.delete"), role: .destructive) { delete(); dismiss() }
                     }
                 }
             }
@@ -274,7 +266,6 @@ struct EntryEditSheet: View {
     @State private var category: String
     @State private var at: Date
     @State private var saving = false
-    @State private var confirmDelete = false
 
     init(kinds: [BlockKind], entry: LogEntry? = nil, kind: String = "note",
          save: @escaping (String, String, Double?, String?, Date) async -> Bool, delete: (() -> Void)? = nil) {
@@ -318,11 +309,8 @@ struct EntryEditSheet: View {
                 DatePicker(lang.s("blocks.when"), selection: $at, in: ...Date())
                 if let delete {
                     Section {
-                        Button(lang.s("blocks.delete"), role: .destructive) { confirmDelete = true }
-                            .confirmationDialog(lang.s("blocks.deleteAsk"), isPresented: $confirmDelete,
-                                                titleVisibility: .visible) {
-                                Button(lang.s("blocks.delete"), role: .destructive) { delete(); dismiss() }
-                            }
+                        // Gone at once with «تراجع» on the bar (UndoCenter), never asked first.
+                        Button(lang.s("blocks.delete"), role: .destructive) { delete(); dismiss() }
                     }
                 }
             }

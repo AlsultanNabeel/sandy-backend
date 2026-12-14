@@ -21,7 +21,6 @@ enum L10nPeople {
             "save": .text("احفظ"),
             "cancel": .text("إلغاء"),
             "remove": .text("انساه"),
-            "removeAsk": .text("ساندي بتنسى هالشخص وكل اللي بتعرفه عنه؟"),
             "loadFailed": .text("ما قدرت أجيب ناسك هلأ، جرّب كمان شوي"),
             "saveFailed": .text("ما انحفظ، جرّب كمان مرة"),
         ],
@@ -41,7 +40,6 @@ enum L10nPeople {
             "save": .text("Save"),
             "cancel": .text("Cancel"),
             "remove": .text("Forget"),
-            "removeAsk": .text("Sandy forgets this person and all she knows of them?"),
             "loadFailed": .text("Couldn't get your people right now, try again in a bit"),
             "saveFailed": .text("Not saved, try again"),
         ]

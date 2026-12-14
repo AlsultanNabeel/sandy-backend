@@ -126,8 +126,17 @@ final class HubTests: XCTestCase {
         let kept = await store.save(PersonChange(name: "سامي", relation: "", work: "", notes: []), id: nil, api: api)
         XCTAssertTrue(kept)
         XCTAssertEqual(store.people.first?.id, "p2")
+        // Forgotten at once with «تراجع» (no question); the server hears of it when the offer ends.
         StubNetwork.install { _ in (204, Data()) }
-        await store.remove(id: "p1", api: api)
+        let ahmad = try XCTUnwrap(store.people.first { $0.id == "p1" })
+        store.remove(ahmad, api: api)
+        XCTAssertEqual(store.people.map(\.id), ["p2"])
+        XCTAssertEqual(paths(), [], "the delete went before the undo offer ended")
+        UndoCenter.shared.undo()
+        XCTAssertEqual(Set(store.people.map(\.id)), ["p1", "p2"], "undo did not bring him back")
+        store.remove(ahmad, api: api)
+        UndoCenter.shared.commitNow()
+        for _ in 0..<40 where paths().isEmpty { try? await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertEqual(store.people.map(\.id), ["p2"])
         XCTAssertEqual(paths(), ["DELETE /api/people/p1"])
     }

@@ -391,6 +391,14 @@ struct ChatView: View {
             }
             .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
         }
+        if let line = m.undoneLine {
+            Label(line, systemImage: "arrow.uturn.backward")
+                .font(Theme.Typography.caption)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
         if m.failed { retryButton(m) }
     }
 

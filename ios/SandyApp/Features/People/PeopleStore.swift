@@ -21,7 +21,8 @@ final class PeopleStore: LoadableStore {
         do {
             let page = try await api.people()
             guard isCurrentLoad(gen) else { return }
-            people = page.people
+            // One removed with «تراجع» still offered stays out until its delete is sent.
+            people = page.people.filter { !UndoCenter.shared.hidden.contains($0.id) }
             max = page.max
         } catch {
             if !error.isCancellation, isCurrentLoad(gen) { notify("people.loadFailed") }
@@ -52,14 +53,17 @@ final class PeopleStore: LoadableStore {
         return false
     }
 
-    /// Asked first on the screen (the system's dialog); gone from the list once the server took it.
-    func remove(id: String, api: APIClient) async {
-        clearNotice()
-        do {
-            try await api.removePerson(id: id)
-            people.removeAll { $0.id == id }
-        } catch {
-            notify("people.saveFailed")
-        }
+    /// Gone from the list at once with «تراجع» on the bar; the server hears of it only when
+    /// the offer ends, so undoing it puts nothing back there (`deleteWithUndo`).
+    func remove(_ person: Person, api: APIClient) {
+        guard let idx = people.firstIndex(where: { $0.id == person.id }) else { return }
+        deleteWithUndo(person.name, id: person.id,
+                       remove: { self.people.remove(at: idx) },
+                       restore: {
+                           if !self.people.contains(where: { $0.id == person.id }) {
+                               self.people.insert(person, at: min(idx, self.people.count))
+                           }
+                       },
+                       call: { try await api.removePerson(id: person.id) })
     }
 }

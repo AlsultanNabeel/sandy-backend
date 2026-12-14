@@ -50,10 +50,21 @@ final class LearningTests: XCTestCase {
         StubNetwork.install(status: 500, json: #"{"error": "x"}"#)
         await store.setPaused(false, id: "r1", api: api)
         XCTAssertTrue(store.rules[0].paused, "a resume that failed was shown as done")
+        // Gone at once with «تراجع» (no question); the server hears of it only when the offer ends.
         StubNetwork.install(status: 204, json: "")
-        await store.remove(id: "r1", api: api)
+        store.remove(store.rules[0], api: api)
+        XCTAssertTrue(store.rules.isEmpty)
+        XCTAssertFalse(paths().contains("DELETE /api/rules/r1"), "the delete went before the undo offer ended")
+        UndoCenter.shared.undo()
+        XCTAssertEqual(store.rules.map(\.id), ["r1"], "undo did not bring the rule back")
+        store.remove(store.rules[0], api: api)
+        UndoCenter.shared.commitNow()
+        for _ in 0..<40 where !paths().contains("DELETE /api/rules/r1") {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
         XCTAssertTrue(store.rules.isEmpty)
         XCTAssertTrue(paths().contains("DELETE /api/rules/r1"))
+        XCTAssertEqual(paths().filter { $0 == "DELETE /api/rules/r1" }.count, 1)
     }
 
     func testARefusalIsTheServersOwnWords() async {

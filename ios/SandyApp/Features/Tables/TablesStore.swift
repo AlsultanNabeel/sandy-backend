@@ -41,7 +41,8 @@ final class TablesStore: LoadableStore {
             await Outbox.shared.drain(api)
             let page = try await api.tableRows(id: id)
             guard isCurrentLoad(gen), openID == id else { return }
-            rows = page.rows
+            // A row deleted with «تراجع» still offered stays out until its delete is sent.
+            rows = page.rows.filter { !UndoCenter.shared.hidden.contains($0.id) }
             count = page.count
             next = page.next
         } catch {
@@ -129,18 +130,22 @@ final class TablesStore: LoadableStore {
         }
     }
 
-    func delete(table: String, row: TableRow, api: APIClient) async {
+    /// Gone at once with «تراجع» on the bar; the server hears of it when the offer ends.
+    /// `label` is what the bar calls it (the row's title).
+    func delete(table: String, row: TableRow, label: String, api: APIClient) {
+        guard let idx = rows.firstIndex(where: { $0.id == row.id }) else { return }
         clearNotice()
-        let before = rows
-        rows.removeAll { $0.id == row.id }
-        count = max(0, count - 1)
-        do {
-            try await api.deleteTableRow(table: table, row: row.id)
-        } catch {
-            rows = before
-            count += 1
-            notify("tables.saveFailed")
-        }
+        deleteWithUndo(label, id: row.id,
+                       remove: {
+                           self.rows.remove(at: idx)
+                           self.count = max(0, self.count - 1)
+                       },
+                       restore: {
+                           guard !self.rows.contains(where: { $0.id == row.id }) else { return }
+                           self.rows.insert(row, at: min(idx, self.rows.count))
+                           self.count += 1
+                       },
+                       call: { try await api.deleteTableRow(table: table, row: row.id) })
     }
 
     func restore(_ id: String, api: APIClient) async {
