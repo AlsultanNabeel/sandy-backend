@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// My Life: his things as cards (lists, spending, people, tables and pages), then what
+/// My Life: his things as cards (lists, spending, people, tables and pages, photos), then what
 /// happened, day by day, with search, filters and a summary when asked.
 struct LifeView: View {
     var body: some View { LogView(isLife: true) }
@@ -90,6 +90,7 @@ enum LifeRoute: Hashable {
     case tables
     case table(String)
     case board(String)
+    case photos
 
     @ViewBuilder var destination: some View {
         switch self {
@@ -101,6 +102,7 @@ enum LifeRoute: Hashable {
         case .tables: TablesIndexView()
         case .table(let id): OpenTable(tableID: id)
         case .board(let id): BoardView(boardID: id)
+        case .photos: PhotosView()
         }
     }
 }

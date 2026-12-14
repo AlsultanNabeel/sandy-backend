@@ -22,6 +22,7 @@ struct LifeCards: View {
             PlacesCard(route: $route).blockRow()
             if state.showsPeople { PeopleCard(route: $route).blockRow() }
             if state.showsTables || state.showsBoards { PagesCard(route: $route).blockRow() }
+            PhotosCard(route: $route).blockRow()
         }
     }
 
@@ -427,5 +428,55 @@ private struct PagesCard: View {
         async let t: Void = state.showsTables ? tables.load(api: state.api) : ()
         async let b: Void = state.showsBoards ? boards.load(api: state.api) : ()
         _ = await (t, b)
+    }
+}
+
+// MARK: - Photos
+
+/// His album (moved here from Profile, 14 Dec): its albums by name with how many in each, all
+/// opening the album.
+private struct PhotosCard: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @Binding var route: LifeRoute?
+    @State private var albums: [PhotoAlbum] = []
+    @State private var loaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            CardHeader(title: lang.s("sandy.photos"), symbol: "photo.on.rectangle", color: Theme.Kinds.quiet,
+                       count: nil) { route = .photos }
+            if albums.isEmpty {
+                if loaded {
+                    Text(lang.s("life.noPhotos"))
+                        .font(Theme.Typography.subheadline)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                }
+            } else {
+                ChipWrap(spacing: Theme.Spacing.sm) {
+                    ForEach(albums, id: \.name) { album in
+                        Button { route = .photos } label: {
+                            HStack(spacing: Theme.Spacing.xs) {
+                                Text(album.name)
+                                    .foregroundColor(Theme.Colors.primaryText)
+                                Text(AppLocale.number(album.count))
+                                    .foregroundColor(Theme.Colors.tertiaryText)
+                            }
+                            .font(Theme.Typography.subheadline)
+                            .lineLimit(1)
+                            .padding(.horizontal, Theme.Spacing.md)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(Theme.Colors.surface.opacity(0.7)))
+                        }
+                        .buttonStyle(PressScale())
+                    }
+                }
+            }
+        }
+        .lifeCard()
+        .task {
+            albums = (try? await state.api.photosAlbums()) ?? albums
+            loaded = true
+        }
     }
 }

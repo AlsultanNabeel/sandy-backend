@@ -253,6 +253,32 @@ final class ScreenSnapshots: XCTestCase {
         }
     }
 
+    /// Profile with counts from stubbed answers (facts, people, rules, tasks, home devices, the
+    /// robot), its settings, and the edit sheet.
+    func testProfile() async throws {
+        for lang in [AppLang.ar, .en] {
+            let ar = lang == .ar
+            StubNetwork.install { request in
+                let json: String
+                switch request.url?.path ?? "" {
+                case "/api/entries": json = #"{"items": [{"id": "f1", "kind": "fact", "text": "x", "at": "2026-12-01T10:00:00Z"}, {"id": "f2", "kind": "fact", "text": "y", "at": "2026-12-02T10:00:00Z"}]}"#
+                case "/api/people": json = #"{"max": 300, "people": [{"id": "p1", "name": "سارة"}]}"#
+                case "/api/learning/rules", "/api/rules": json = #"{"rules": [], "max": 50}"#
+                case "/api/devices": json = #"{"items": [{"name": "tv", "label": "TV", "control_type": "ir", "state": "", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#
+                case "/api/nodes": json = #"{"items": [{"node_id": "n1", "label": "Sandy", "online": true, "capabilities": ["audio"]}]}"#
+                default: json = "{}"
+                }
+                return (200, Data(json.utf8))
+            }
+            try await snap("profile", lang, wait: 4, state: { state in
+                state.serverFeatures = ServerFeatures(on: ["people"])
+                state.onboarding.name = ar ? "نبيل" : "Nabeel"
+                state.onboarding.interests = ar ? ["القهوة", "الروبوتات", "الجري"] : ["Coffee", "Robots", "Running"]
+            }, ProfileView())
+            try await snap("settings", lang, height: 1700, NavigationStack { ProfileSettingsView() })
+        }
+    }
+
     /// The one detail card, as the bubble it opens in, for a reminder, a task and an expense.
     func testDetailBubbles() async throws {
         let iso = ISO8601DateFormatter()

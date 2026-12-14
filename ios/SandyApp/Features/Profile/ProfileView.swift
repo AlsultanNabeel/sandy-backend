@@ -1,20 +1,18 @@
 import SwiftUI
 
-/// تبويب حسابي — هوية دافئة: أفاتار ساندي + الاسم المفضّل + الاهتمامات (شارات)
-/// + تعديل الملف بشيت أنيق + تسجيل خروج. كله بنظام تصميم ساندي (Theme/Components).
+/// Profile (owner, 14 Dec), opened from his initial on Today: his name with his interests in a
+/// line under it and «عدّل»; then three groups, what she knows about him, what runs on its own,
+/// and his devices, each row with its count read from the server now (a row with no cheap real
+/// count shows none); then «الإعدادات» as one row (language, display, notifications,
+/// permissions, weather, the account, help) and signing out.
 struct ProfileView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
+    @StateObject private var counts = ProfileCounts()
     @State private var showEdit = false
-    @State private var confirmSignOut = false
-    @State private var warnUnsent = false
-    @ObservedObject private var permissions = Permissions.shared
-    /// يفتح شاشة الاشتراك (ساندي بريميوم) كورقة.
-    @State private var showPaywall = false
-    /// لإظهار الشارات بحركة لطيفة عند الدخول.
-    @State private var appeared = false
+    @State private var asking: BubbleAsk?
 
-    /// الاسم المعروض: المفضّل ← الاسم ← افتراضي ودّي.
+    /// The name shown: the preferred one, else the name, else a warm default.
     private var displayName: String {
         let preferred = state.onboarding.preferredName.trimmingCharacters(in: .whitespaces)
         if !preferred.isEmpty { return preferred }
@@ -22,57 +20,53 @@ struct ProfileView: View {
         return name.isEmpty ? lang.s("profile.nameFallback") : name
     }
 
-    private var interests: [String] { state.onboarding.interests }
-
     var body: some View {
-        // NavigationStack حتى صفحات الأرشيف (الذاكرة/الخط الزمني/الروبوت) تنفتح
-        // كدفعات داخل شيت الحساب — هاي مش تبويبات بعد الآن.
+        // Its own stack: memory, the robot and the rest open pushed inside the profile sheet.
         NavigationStack {
-            ZStack {
-                SandyBackground()
-
-                ScrollView {
-                    VStack(spacing: Theme.Spacing.lg) {
-                        header
-
-                        sectionTitle("settings.sectionAccount")
-                        premiumCard
-                        preferredNameCard
-                        interestsCard
-                        editButton
-
-                        sectionTitle("profile.forYou")
-                        forYouCard
-                        sectionTitle("settings.sectionSandy")
-                        sandyCard
-                        sectionTitle("profile.advanced")
-                        advancedCard
-
-                        sectionTitle("settings.sectionApp")
-                        languageCard
-                        DisplayCard()
-                        notificationsCard
-                        permissionsCard
-
-                        sectionTitle("settings.sectionHelp")
-                        helpCard
-
-                        signOutButton
-                        // Isolated, so «1.0 (1)» keeps its order inside the Arabic line.
-                        Text(String(format: lang.s("settings.version"), "\u{2068}" + AppInfo.version + "\u{2069}"))
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.tertiaryText)
-                            .padding(.top, Theme.Spacing.xs)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                    header
+                    group("profile.group.knows") {
+                        row("brain", "tabs.memory", counts.facts) { LogView(kind: "fact") }
+                        if state.showsPeople { row("person.2", "people.title", counts.people) { PeopleView() } }
+                        if state.showsRules {
+                            row("text.badge.checkmark", "learning.rulesTitle", counts.rules) { RulesView() }
+                        }
+                        row("sparkles", "persona.title", nil) { PersonaView() }
                     }
-                    .padding(Theme.Spacing.md)
+                    if state.showsTasks || state.showsSkills || state.showsSuggestions || state.showsBrowser {
+                        group("profile.group.own") {
+                            if state.showsTasks {
+                                row("checklist", "tasks.title", counts.tasks) { ScheduledTasksView() }
+                            }
+                            if state.showsSkills { row("book.pages", "skills.title", counts.skills) { SkillsView() } }
+                            if state.showsSuggestions {
+                                row("lightbulb", "learning.suggestionsTitle", counts.suggestions) { SuggestionsView() }
+                            }
+                            if state.showsBrowser { row("safari", "browser.title", counts.sites) { BrowserView() } }
+                        }
+                    }
+                    group("profile.group.devices") {
+                        row("av.remote", "tabs.robot", nil, word: counts.robotWord(lang)) { RobotView() }
+                        row("house", "control.title", counts.devices) { ControlView() }
+                    }
+                    VStack(spacing: 0) {
+                        row("gearshape", "profile.settings", nil) { ProfileSettingsView() }
+                    }
+                    .groupCard()
+                    signOutButton
                 }
+                .padding(Theme.Spacing.md)
+                .padding(.bottom, Theme.Spacing.xl)
             }
+            .background(SandyBackground())
             .navigationTitle(lang.s("profile.title"))
             .navigationBarTitleDisplayMode(.inline)
-            .task { await state.refreshOnboarding() }
-            .onAppear {
-                withAnimation(Animation.spring(response: 0.55, dampingFraction: 0.8).reduced) { appeared = true }
+            .task {
+                await state.refreshOnboarding()
+                await counts.load(api: state.api, state: state)
             }
+            .pullToRefresh { await counts.load(api: state.api, state: state) }
             .sheet(isPresented: $showEdit) {
                 EditProfileSheet(
                     preferredName: state.onboarding.preferredName,
@@ -81,400 +75,302 @@ struct ProfileView: View {
                     try await state.saveProfile(preferredName: name, interests: items)
                 }
             }
-            .sheet(isPresented: $showPaywall) {
-                NavigationStack { PaywallView(subs: state.subscriptions) }
+            .bubble(item: $asking) { ask, close in
+                if ask.id == "unsent" {
+                    ConfirmCard(title: lang.s("profile.signOutUnsent"), note: lang.s("profile.signOutUnsentNote"),
+                                action: lang.s("profile.signOutAnyway"), dismiss: close) { state.signOut() }
+                } else {
+                    ConfirmCard(title: lang.s("profile.signOutAsk"), action: lang.s("profile.signOut"), dismiss: close) {
+                        // Unsent changes go first; whatever is still waiting is warned about.
+                        Task {
+                            if await state.sendUnsent() { state.signOut() } else {
+                                try? await Task.sleep(for: .milliseconds(400))
+                                asking = BubbleAsk(id: "unsent")
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
-    // MARK: - بطاقة الاشتراك (ساندي بريميوم)
-
-    /// مدخل الاشتراك — يفتح شاشة الدفع. صف واحد بارز فوق الأرشيف.
-    private var premiumCard: some View {
-        Button { showPaywall = true } label: {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: "crown.fill")
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                    .frame(width: 28)
-                Text(lang.s("paywall.title"))
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
+    /// His name big, his interests in his words under it, and «عدّل».
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text(displayName)
+                .font(Theme.Typography.largeTitle)
+                .foregroundColor(Theme.Colors.primaryText)
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+                Text(state.onboarding.interests.isEmpty ? lang.s("profile.noInterests")
+                     : state.onboarding.interests.joined(separator: lang.s("common.listSeparator")))
+                    .font(Theme.Typography.subheadline)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .lineLimit(2)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.forward")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(Theme.Colors.tertiaryText)
+                Button {
+                    Haptics.play(.selection)
+                    showEdit = true
+                } label: {
+                    Text(lang.s("profile.editShort"))
+                        .font(Theme.Typography.button)
+                        .foregroundColor(Theme.Colors.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(lang.s("profile.edit"))
             }
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity)
-            .liquidGlass(cornerRadius: Theme.Radius.card)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Theme.Spacing.sm)
+    }
+
+    private func group<Content: View>(_ titleKey: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(lang.s(titleKey))
+                .scaledFont(13, weight: .semibold, design: .rounded)
+                .foregroundColor(Theme.Colors.tertiaryText)
+                .padding(.horizontal, Theme.Spacing.xs)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) { content() }
+                .groupCard()
+        }
+    }
+
+    /// A row: its icon, its name, its count (none when there is no real one) and the way in.
+    private func row<Destination: View>(_ icon: String, _ titleKey: String, _ count: String?, word: String? = nil,
+                                        @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink(destination: destination) {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: icon)
+                    .scaledFont(Theme.Icon.md, weight: .semibold)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                Text(lang.s(titleKey))
+                    .font(Theme.Typography.body)
+                    .foregroundColor(Theme.Colors.primaryText)
+                Spacer(minLength: Theme.Spacing.sm)
+                if let value = count ?? word {
+                    Text(value)
+                        .font(Theme.Typography.subheadline.monospacedDigit())
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                        .contentTransition(.numericText())
+                }
+                Image(systemName: "chevron.forward")
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundColor(Theme.Colors.tertiaryText)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Tools, split by who they are for
-
-    /// What he uses himself: Sandy's tasks, his people, his album, the weather.
-    private var forYouCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                if state.showsTasks {
-                    archiveRow(icon: "checklist", titleKey: "tasks.title") { ScheduledTasksView() }
-                }
-                if state.showsPeople {
-                    archiveRow(icon: "person.2", titleKey: "people.title") { PeopleView() }
-                }
-                archiveRow(icon: "photo.stack.fill", titleKey: "sandy.photos") { PhotosView() }
-                archiveRow(icon: "cloud.sun.fill", titleKey: "weather.title") { WeatherView() }
-            }
+    private var signOutButton: some View {
+        Button { asking = BubbleAsk(id: "signOut") } label: {
+            Text(lang.s("profile.signOut"))
+                .font(Theme.Typography.button)
+                .foregroundColor(Theme.Colors.danger)
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .buttonStyle(PressScale())
     }
+}
 
-    /// Sandy herself: what she knows (the log's `fact` kind), who she is, her skills and
-    /// rules, and the robot.
-    private var sandyCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                archiveRow(icon: "brain", titleKey: "tabs.memory") { LogView(kind: "fact") }
-                archiveRow(icon: "sparkles", titleKey: "persona.title") { PersonaView() }
-                if state.showsSkills {
-                    archiveRow(icon: "book.pages", titleKey: "skills.title") { SkillsView() }
-                }
-                if state.showsRules {
-                    archiveRow(icon: "text.badge.checkmark", titleKey: "learning.rulesTitle") { RulesView() }
-                }
-                archiveRow(icon: "av.remote.fill", titleKey: "tabs.robot") { RobotView() }
-            }
-        }
-    }
-
-    /// The rest: the browser, suggestions, the account (linking the robot, deleting the
-    /// account: Apple wants deletion easy to reach, so it stays on this screen), developer.
-    private var advancedCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                if state.showsBrowser {
-                    archiveRow(icon: "safari", titleKey: "browser.title") { BrowserView() }
-                }
-                if state.showsSuggestions {
-                    archiveRow(icon: "lightbulb", titleKey: "learning.suggestionsTitle") { SuggestionsView() }
-                }
-                archiveRow(icon: "person.crop.circle.badge.xmark",
-                           titleKey: "account.title") { AccountView() }
-                if state.showsDeveloper {
-                    archiveRow(icon: "hammer.fill", titleKey: "developer.title") { DeveloperView() }
-                }
-            }
-        }
-    }
-
-    /// A group's name above its cards.
-    private func sectionTitle(_ key: String) -> some View {
-        Text(lang.s(key))
-            .font(Theme.Typography.caption.weight(.semibold))
-            .foregroundColor(Theme.Colors.tertiaryText)
-            .textCase(.uppercase)
+private extension View {
+    /// The one card level: rows on a flat card.
+    func groupCard() -> some View {
+        padding(.horizontal, Theme.Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, Theme.Spacing.sm)
-            .accessibilityAddTraits(.isHeader)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
+    }
+}
+
+/// The profile's counts, each read from its own place on the server now; one that fails or
+/// isn't on for this account stays nil and its row shows no number.
+@MainActor
+final class ProfileCounts: ObservableObject {
+    @Published var facts: String?
+    @Published var people: String?
+    @Published var rules: String?
+    @Published var tasks: String?
+    @Published var skills: String?
+    @Published var suggestions: String?
+    @Published var sites: String?
+    @Published var devices: String?
+    @Published var robotOnline: Bool?
+
+    /// The most memories one read brings: at that many the count says «200+», not a made-up total.
+    static let factsLimit = 200
+
+    static func text(_ n: Int?, limit: Int? = nil) -> String? {
+        guard let n else { return nil }
+        if let limit, n >= limit { return AppLocale.number(limit) + "+" }
+        return AppLocale.number(n)
     }
 
-    private var notificationsCard: some View {
-        SandyCard {
-            archiveRow(icon: "bell.badge.fill", titleKey: "settings.notifications") {
-                NotificationSettingsView()
-            }
-        }
+    func robotWord(_ lang: LanguageManager) -> String? {
+        robotOnline.map { lang.s($0 ? "robot.status.online" : "robot.status.offline") }
     }
 
-    /// Support, and the privacy and terms pages (AppLinks: «soon» until they are set).
-    private var helpCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                archiveRow(icon: "bubble.left.and.text.bubble.right.fill", titleKey: "settings.support") {
-                    SupportView()
+    func load(api: APIClient, state: AppState) async {
+        async let f = try? api.entries(kind: "fact", limit: Self.factsLimit)
+        async let p = state.showsPeople ? try? api.people() : nil
+        async let r = state.showsRules ? try? api.learnedRules() : nil
+        async let t = state.showsTasks ? try? api.scheduledTasks() : nil
+        async let k = state.showsSkills ? try? api.skills() : nil
+        async let s = state.showsSuggestions ? try? api.suggestions() : nil
+        async let b = state.showsBrowser ? try? api.browserSites() : nil
+        async let d = try? api.getDevices()
+        async let n = try? api.getRobotLive()
+        let (facts, people, rules, tasks, skills, suggestions, sites, devices, nodes)
+            = await (f, p, r, t, k, s, b, d, n)
+        self.facts = Self.text(facts?.count, limit: Self.factsLimit)
+        self.people = Self.text(people?.people.count)
+        self.rules = Self.text(rules?.rules.count)
+        self.tasks = Self.text(tasks?.count)
+        self.skills = Self.text(skills?.skills.count)
+        self.suggestions = Self.text(suggestions?.suggestions.count)
+        self.sites = Self.text(sites?.count)
+        self.devices = Self.text(devices?.items.filter { !DevicesStore.isRobotPart($0) }.count)
+        self.robotOnline = nodes?.nodes.isEmpty == false ? nodes?.nodes.contains { $0.online } : nil
+    }
+}
+
+/// Everything about the app itself, one step in from the profile.
+struct ProfileSettingsView: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var permissions = Permissions.shared
+    @State private var showPaywall = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                section("common.language") { LanguageToggle().padding(.vertical, Theme.Spacing.md) }
+                section("profile.display") { DisplayCard().padding(.vertical, Theme.Spacing.md) }
+                section("settings.sectionApp") {
+                    link("bell.badge", "settings.notifications") { NotificationSettingsView() }
+                    divider
+                    link("cloud.sun", "weather.title") { WeatherView() }
+                    divider
+                    Button { showPaywall = true } label: { rowLabel("crown", lang.s("paywall.title"), trailing: "chevron.forward") }
+                        .buttonStyle(.plain)
                 }
-                linkRow(icon: "hand.raised.fill", titleKey: "settings.privacy", link: AppLinks.privacyPolicy)
-                linkRow(icon: "doc.plaintext.fill", titleKey: "settings.terms", link: AppLinks.terms)
+                section("permissions.title") {
+                    permissionRow(icon: "mic", titleKey: "permissions.mic", off: permissions.micDenied)
+                    divider
+                    permissionRow(icon: "bell", titleKey: "permissions.notifications", off: permissions.notificationsDenied)
+                    PermissionCard(kind: .mic)
+                    PermissionCard(kind: .notifications)
+                }
+                section("settings.sectionAccount") {
+                    link("person.crop.circle", "account.title") { AccountView() }
+                    if state.showsDeveloper {
+                        divider
+                        link("hammer", "developer.title") { DeveloperView() }
+                    }
+                }
+                section("settings.sectionHelp") {
+                    link("bubble.left.and.text.bubble.right", "settings.support") { SupportView() }
+                    divider
+                    linkRow(icon: "hand.raised", titleKey: "settings.privacy", link: AppLinks.privacyPolicy)
+                    divider
+                    linkRow(icon: "doc.plaintext", titleKey: "settings.terms", link: AppLinks.terms)
+                }
+                // Isolated, so «1.0 (1)» keeps its order inside the Arabic line.
+                Text(String(format: lang.s("settings.version"), "\u{2068}" + AppInfo.version + "\u{2069}"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.tertiaryText)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.xl)
+        }
+        .background(SandyBackground())
+        .navigationTitle(lang.s("profile.settings"))
+        .task { await permissions.refresh() }
+        .sheet(isPresented: $showPaywall) {
+            NavigationStack { PaywallView(subs: state.subscriptions) }
+        }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.Colors.hairline).frame(height: 1).padding(.leading, 44)
+    }
+
+    private func section<Content: View>(_ titleKey: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(lang.s(titleKey))
+                .scaledFont(13, weight: .semibold, design: .rounded)
+                .foregroundColor(Theme.Colors.tertiaryText)
+                .padding(.horizontal, Theme.Spacing.xs)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .groupCard()
+        }
+    }
+
+    private func rowLabel(_ icon: String, _ title: String, value: String = "", valueColor: Color = Theme.Colors.tertiaryText,
+                          trailing: String?) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Image(systemName: icon)
+                .scaledFont(Theme.Icon.md, weight: .semibold)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(Theme.Typography.body)
+                .foregroundColor(Theme.Colors.primaryText)
+            Spacer(minLength: 0)
+            if !value.isEmpty {
+                Text(value)
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(valueColor)
+            }
+            if let trailing {
+                Image(systemName: trailing)
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundColor(Theme.Colors.tertiaryText)
+                    .accessibilityHidden(true)
             }
         }
+        .frame(minHeight: 50)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func link<Destination: View>(_ icon: String, _ titleKey: String,
+                                         @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink(destination: destination) { rowLabel(icon, lang.s(titleKey), trailing: "chevron.forward") }
+            .buttonStyle(.plain)
     }
 
     @ViewBuilder
     private func linkRow(icon: String, titleKey: String, link: String) -> some View {
-        let label = HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: icon)
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
-                .frame(width: 28)
-            Text(lang.s(titleKey))
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
-            Spacer(minLength: 0)
-            if AppLinks.url(link) == nil {
-                Text(lang.s("settings.soon"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            } else {
-                Image(systemName: "arrow.up.forward")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            }
-        }
-        .padding(.vertical, Theme.Spacing.xs)
         if let url = AppLinks.url(link) {
-            Link(destination: url) { label }.buttonStyle(.plain)
+            Link(destination: url) { rowLabel(icon, lang.s(titleKey), trailing: "arrow.up.forward") }.buttonStyle(.plain)
         } else {
-            label.accessibilityElement(children: .combine)
+            rowLabel(icon, lang.s(titleKey), value: lang.s("settings.soon"), trailing: nil)
         }
-    }
-
-    /// صف أرشيف — أيقونة + عنوان + chevron، يفتح وجهته كدفعة.
-    @ViewBuilder
-    private func archiveRow<Destination: View>(
-        icon: String, titleKey: String,
-        @ViewBuilder destination: @escaping () -> Destination
-    ) -> some View {
-        NavigationLink {
-            destination()
-        } label: {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: icon)
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                    .frame(width: 28)
-                Text(lang.s(titleKey))
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.forward")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            }
-            .padding(.vertical, Theme.Spacing.xs)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - الترويسة الدافئة
-
-    private var header: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            VStack(spacing: Theme.Spacing.xs) {
-                Text(displayName)
-                    .font(Theme.Typography.largeTitle)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .multilineTextAlignment(.center)
-
-                Text(lang.s("profile.subtitle"))
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.lg)
-    }
-
-    // MARK: - بطاقة الاسم المفضّل
-
-    private var preferredNameCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("profile.preferredName"))
-                Text(displayName)
-                    .font(Theme.Typography.title)
-                    .foregroundColor(Theme.Colors.accentDeep)
-            }
-        }
-    }
-
-    // MARK: - بطاقة الاهتمامات
-
-    private var interestsCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                SectionHeader(title: lang.s("profile.interests"))
-                if interests.isEmpty {
-                    SandyNotice(lang.s("profile.interestsEmpty"),
-                                kind: .info)
-                } else {
-                    ChipFlow(items: interests) { item in
-                        InterestChip(text: item, appeared: appeared)
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - بطاقة اللغة
-
-    private var languageCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("common.language"))
-                LanguageToggle()
-            }
-        }
-    }
-
-    /// The mic and notifications: allowed or off, with the way to Settings when off.
-    private var permissionsCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("permissions.title"))
-                permissionRow(icon: "mic.fill", titleKey: "permissions.mic", off: permissions.micDenied)
-                permissionRow(icon: "bell.fill", titleKey: "permissions.notifications",
-                              off: permissions.notificationsDenied)
-                PermissionCard(kind: .mic)
-                PermissionCard(kind: .notifications)
-            }
-        }
-        .task { await permissions.refresh() }
     }
 
     private func permissionRow(icon: String, titleKey: String, off: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: icon)
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
-                .frame(width: 28)
-            Text(lang.s(titleKey))
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
-            Spacer(minLength: 0)
-            Text(lang.s(off ? "permissions.off" : "permissions.allowed"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(off ? Theme.Colors.warn : Theme.Colors.success)
-        }
-        .padding(.vertical, Theme.Spacing.xs)
-    }
-
-    // MARK: - الأزرار
-
-    private var editButton: some View {
-        SandyButton(title: lang.s("profile.edit"), systemImage: "pencil",
-                    style: .primary, fillWidth: true) {
-            showEdit = true
-        }
-    }
-
-    private var signOutButton: some View {
-        SandyButton(title: lang.s("profile.signOut"), systemImage: "rectangle.portrait.and.arrow.right",
-                    style: .secondary, fillWidth: true) {
-            confirmSignOut = true
-        }
-        .padding(.top, Theme.Spacing.xs)
-        .confirmationDialog(lang.s("profile.signOutAsk"), isPresented: $confirmSignOut,
-                            titleVisibility: .visible) {
-            Button(lang.s("profile.signOut"), role: .destructive) {
-                // Unsent changes go first; whatever is still waiting is warned about.
-                Task {
-                    if await state.sendUnsent() { state.signOut() } else { warnUnsent = true }
-                }
-            }
-            Button(lang.s("profile.signOutCancel"), role: .cancel) {}
-        }
-        .alert(lang.s("profile.signOutUnsent"), isPresented: $warnUnsent) {
-            Button(lang.s("profile.signOutAnyway"), role: .destructive) { state.signOut() }
-            Button(lang.s("profile.signOutCancel"), role: .cancel) {}
-        } message: {
-            Text(lang.s("profile.signOutUnsentNote"))
-        }
+        rowLabel(icon, lang.s(titleKey), value: lang.s(off ? "permissions.off" : "permissions.allowed"),
+                 valueColor: off ? Theme.Colors.warn : Theme.Colors.success, trailing: nil)
     }
 }
 
-// MARK: - شارة اهتمام (للعرض) — تطلع بحركة لطيفة
+// MARK: - Editing the profile
 
-/// شارة اهتمام بنكهة مرجانية ساندي، تظهر بنعومة عند الدخول.
-private struct InterestChip: View {
-    let text: String
-    let appeared: Bool
-
-    var body: some View {
-        Text(text)
-            .font(Theme.Typography.callout)
-            .foregroundColor(Theme.Colors.accentDeep)
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .background(Theme.Colors.accent.opacity(0.14))
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(Theme.Colors.accent.opacity(0.25), lineWidth: 1))
-            .scaleEffect(appeared ? 1 : 0.6)
-            .opacity(appeared ? 1 : 0)
-            .animation(Animation.spring(response: 0.5, dampingFraction: 0.7).reduced, value: appeared)
-    }
-}
-
-// MARK: - تخطيط ملتفّ للشارات (iOS 16: حساب يدوي للأسطر)
-
-/// يلفّ العناصر على أكثر من سطر حسب العرض المتاح — بديل خفيف عن FlowLayout
-/// (المتوفّر بـ iOS 16). يقيس عرض الحاوية ويوزّع الشارات يدويًا.
-private struct ChipFlow<Item: Hashable, Content: View>: View {
-    let items: [Item]
-    let content: (Item) -> Content
-
-    @State private var totalHeight: CGFloat = 0
-
-    var body: some View {
-        GeometryReader { geo in
-            generate(in: geo)
-        }
-        .frame(height: totalHeight)
-    }
-
-    private func generate(in geo: GeometryProxy) -> some View {
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-
-        return ZStack(alignment: .topLeading) {
-            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                content(item)
-                    .alignmentGuide(.leading) { dimension in
-                        if abs(x - dimension.width) > geo.size.width {
-                            x = 0
-                            y -= dimension.height + Theme.Spacing.sm
-                        }
-                        let result = x
-                        if index == items.count - 1 {
-                            x = 0
-                        } else {
-                            x -= dimension.width + Theme.Spacing.sm
-                        }
-                        return result
-                    }
-                    .alignmentGuide(.top) { _ in
-                        let result = y
-                        if index == items.count - 1 {
-                            y = 0
-                        }
-                        return result
-                    }
-            }
-        }
-        .background(heightReader)
-    }
-
-    private var heightReader: some View {
-        GeometryReader { geo -> Color in
-            DispatchQueue.main.async {
-                if totalHeight != geo.size.height {
-                    totalHeight = geo.size.height
-                }
-            }
-            return Color.clear
-        }
-    }
-}
-
-// MARK: - شيت تعديل الملف
-
-/// شيت تعديل: الاسم المفضّل + الاهتمامات (إضافة/حذف بشارات). الحفظ async،
-/// والفشل يطلع كـ SandyNotice ودّي (مو سطر أحمر). النجاح يقفل الشيت.
+/// His preferred name and his interests, in a Sandy sheet: the name big, the interests as chips
+/// with a cross each and a field to add one. «احفظ» in the header saves; a failure says so.
 private struct EditProfileSheet: View {
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
-    /// يستقبل (الاسم المفضّل، الاهتمامات) ويرمي عند الفشل.
+    /// Takes (preferred name, interests) and throws on failure.
     let onSave: (String, [String]) async throws -> Void
 
     @State private var preferredName: String
@@ -482,7 +378,6 @@ private struct EditProfileSheet: View {
     @State private var newInterest = ""
     @State private var saving = false
     @State private var errorMessage = ""
-
     @FocusState private var addFieldFocused: Bool
 
     init(preferredName: String, interests: [String],
@@ -492,101 +387,51 @@ private struct EditProfileSheet: View {
         _interests = State(initialValue: interests)
     }
 
-    private var canAdd: Bool {
-        !newInterest.trimmingCharacters(in: .whitespaces).isEmpty
-    }
+    private var canAdd: Bool { !newInterest.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                SandyBackground()
-
-                ScrollView {
-                    VStack(spacing: Theme.Spacing.lg) {
-                        nameSection
-                        interestsSection
-                        if !errorMessage.isEmpty {
-                            SandyNotice(errorMessage, kind: .gentleWarning)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                    }
-                    .padding(Theme.Spacing.md)
-                }
+        SandySheet(title: lang.s("profile.edit"),
+                   action: SheetAction(title: lang.s("common.save"), busy: saving, run: save)) {
+            if !errorMessage.isEmpty {
+                SandyNotice(errorMessage, kind: .gentleWarning)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            .navigationTitle(lang.s("profile.edit"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(lang.s("common.cancel")) { dismiss() }
-                        .disabled(saving)
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(lang.s("common.save")) { save() }
-                        .font(Theme.Typography.button)
-                        .disabled(saving)
-                }
-            }
-        }
-    }
-
-    // MARK: أقسام الشيت
-
-    private var nameSection: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("profile.preferredNameEdit"))
+            SheetSection(title: lang.s("profile.preferredNameEdit")) {
                 TextField(lang.s("profile.namePlaceholder"), text: $preferredName)
-                    .font(Theme.Typography.body)
-                    .padding(Theme.Spacing.md)
-                    .background(Theme.Colors.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                    .font(Theme.Typography.title)
+                    .sheetField()
                     .disabled(saving)
             }
-        }
-    }
-
-    private var interestsSection: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                SectionHeader(title: lang.s("profile.interests"))
-
-                if interests.isEmpty {
-                    Text(lang.s("profile.interestsHint"))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                } else {
-                    ChipFlow(items: interests) { item in
-                        EditableChip(text: item) { remove(item) }
+            SheetSection(title: lang.s("profile.interests"),
+                         note: interests.isEmpty ? lang.s("profile.interestsHint") : nil) {
+                if !interests.isEmpty {
+                    ChipWrap(spacing: Theme.Spacing.sm) {
+                        ForEach(interests, id: \.self) { item in
+                            EditableChip(text: item) { remove(item) }
+                                .transition(.scale.combined(with: .opacity))
+                        }
                     }
                 }
-
                 HStack(spacing: Theme.Spacing.sm) {
                     TextField(lang.s("profile.addInterest"), text: $newInterest)
-                        .font(Theme.Typography.body)
                         .focused($addFieldFocused)
                         .submitLabel(.done)
                         .onSubmit { addInterest() }
-                        .padding(Theme.Spacing.md)
-                        .background(Theme.Colors.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
                         .disabled(saving)
-
-                    Button {
-                        addInterest()
-                    } label: {
+                    Button { addInterest() } label: {
                         Image(systemName: "plus.circle.fill")
-                            .accessibilityLabel(LanguageManager.shared.s("a11y.add"))
                             .scaledFont(Theme.Icon.lg)
                             .foregroundColor(canAdd ? Theme.Colors.accent : Theme.Colors.tertiaryText)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .buttonStyle(.plain)
                     .disabled(!canAdd || saving)
+                    .accessibilityLabel(lang.s("a11y.add"))
                 }
+                .sheetField()
             }
         }
     }
-
-    // MARK: منطق
 
     private func addInterest() {
         let item = newInterest.trimmingCharacters(in: .whitespaces)
@@ -594,6 +439,7 @@ private struct EditProfileSheet: View {
             newInterest = ""
             return
         }
+        Haptics.play(.selection)
         withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.75).reduced) {
             interests.append(item)
         }
@@ -615,21 +461,19 @@ private struct EditProfileSheet: View {
         Task {
             do {
                 try await onSave(name, cleaned)
+                Haptics.play(.success)
                 dismiss()
             } catch {
-                withAnimation {
-                    errorMessage = lang.s("profile.saveFailed")
-                }
+                withAnimation { errorMessage = lang.s("profile.saveFailed") }
             }
             saving = false
         }
     }
 }
 
-// MARK: - شارة قابلة للحذف (داخل الشيت)
-
-/// شارة اهتمام فيها زر حذف صغير — للاستعمال داخل شيت التعديل.
+/// An interest with a small cross to take it out, in the edit sheet.
 private struct EditableChip: View {
+    @EnvironmentObject var lang: LanguageManager
     let text: String
     let onDelete: () -> Void
 
@@ -637,20 +481,20 @@ private struct EditableChip: View {
         HStack(spacing: Theme.Spacing.xs) {
             Text(text)
                 .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.accentDeep)
+                .foregroundColor(Theme.Colors.primaryText)
             Button(action: onDelete) {
-                Image(systemName: "xmark.circle.fill")
-                    .accessibilityLabel(LanguageManager.shared.s("a11y.removeInterest"))
-                    .scaledFont(Theme.Icon.sm)
-                    .foregroundColor(Theme.Colors.accentDeep.opacity(0.6))
+                Image(systemName: "xmark")
+                    .scaledFont(11, weight: .bold)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .frame(width: 28, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(lang.s("a11y.removeInterest") + " " + text)
         }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.sm)
-        .background(Theme.Colors.accent.opacity(0.14))
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(Theme.Colors.accent.opacity(0.25), lineWidth: 1))
+        .padding(.leading, Theme.Spacing.md)
+        .padding(.trailing, Theme.Spacing.xs)
+        .background(Capsule().fill(Theme.Colors.surface))
     }
 }
 
@@ -667,9 +511,8 @@ private struct DisplayCard: View {
     }
 
     var body: some View {
-        SandyCard {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                SectionHeader(title: lang.s("profile.display"))
 
                 Picker(lang.s("profile.display.appearance"), selection: $display.appearance) {
                     Text(lang.s("profile.display.system")).tag(DisplaySettings.Appearance.system)
@@ -747,7 +590,8 @@ private struct DisplayCard: View {
                 .foregroundColor(Theme.Colors.success)
                 .accessibilityHidden(true)
         }
-        .sandyCard(.info)
+        .padding(Theme.Spacing.md)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.Colors.surface))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(lang.s("profile.display.preview"))
     }

@@ -2461,8 +2461,16 @@ so folders are organisation only.
 
 - `App/` — `SandyApp`, `AppState` (holds the base URL), `MainTabView`. **Three tabs**:
   Today, Sandy (the orb in the middle of the tab bar: tap = chat, hold = live call) and
-  My Life. Profile opens from the avatar on Today and holds memory (the `fact` log),
-  robot, photos, weather settings, persona and account. A tab bar button always shows
+  My Life. Profile opens from the avatar on Today (`Features/Profile/ProfileView.swift`, since
+  14 Dec 2026): his name with his interests in a line and «عدّل» (`EditProfileSheet`, a
+  `SandySheet`), then three groups, what she knows about him (memory, the `fact` log; people;
+  rules; persona), what runs on its own (tasks, skills, suggestions, the browser) and devices
+  (the robot with «متّصل»/«مفصول», home control), each row with its count read now
+  (`ProfileCounts`: one GET each in parallel, a failed or switched-off one shows no number,
+  memory says «200+» at the read's limit), then «الإعدادات» (`ProfileSettingsView`: language,
+  display, notifications, weather, premium, permissions, account, developer, help, version) and
+  signing out (asked in a bubble, `ConfirmCard`). Photos moved to My Life (`PhotosCard`, its
+  albums with their counts, `LifeRoute.photos`). A tab bar button always shows
   its tab at the root: tapping it with a screen pushed in that tab rebuilds the tab's
   stack (its root's disappearing while the tab is shown marks it as pushed).
 - `Features/Today/` — one screen, top to bottom (since 14 Dec 2026): the greeting on one line
@@ -2788,7 +2796,7 @@ so folders are organisation only.
   Loading (`DesignSystem/Loading.swift`): skeleton rows with a shine on first loads,
   `LoadingDots` inside buttons, and `SandyWaiting` (her face and changing lines with the
   user's name) for long waits; nothing moves under Reduce Motion.
-  Profile is in four groups (account, app, Sandy and your data, help). Notifications
+  Notifications
   (`Features/Profile/SettingsViews.swift`): a switch per kind (reminders, the daily
   nudge, Sandy's proactive nudges) and quiet hours, kept on the phone (`NotificationPrefs`,
   applied by NotificationManager: a kind off is not scheduled, a time inside the quiet

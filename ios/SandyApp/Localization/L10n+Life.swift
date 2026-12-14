@@ -28,6 +28,7 @@ enum L10nLife {
             "seeExpenses": .text("كل المصاريف"),
             "noPeople": .text("لما تحكيلي عن حدا، بيبيّن هون."),
             "noPages": .text("احكيلي شو بدك تتابع وبعملك جدول أو صفحة."),
+            "noPhotos": .text("لسا ما في صور."),
             "search": .text("دوّر بكل إشي: قوائم، ناس، جداول…"),
         ],
         en: [
@@ -53,6 +54,7 @@ enum L10nLife {
             "seeExpenses": .text("All expenses"),
             "noPeople": .text("When you tell me about someone, they show up here."),
             "noPages": .text("Tell me what you want to keep track of and I'll make a table or a page."),
+            "noPhotos": .text("No photos yet."),
             "search": .text("Search everything: lists, people, tables…"),
         ]
     )
