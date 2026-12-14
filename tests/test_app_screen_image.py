@@ -7,6 +7,7 @@ SRC = (Path(__file__).resolve().parent.parent / "ios" / "SandyApp" / "Features" 
 
 
 def test_the_screen_photo_is_made_a_small_jpeg_first():
-    upload = SRC[SRC.index("private func upload("):SRC.index("// ── أقسام")]
+    start = SRC.index("private func upload(")
+    upload = SRC[start:SRC.index("\n    }\n", start)]
     assert "ImageDownscale.jpeg(" in upload
     assert "jpegData: data)" not in upload
