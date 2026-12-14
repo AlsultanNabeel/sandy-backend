@@ -243,7 +243,7 @@ struct FloatingTabBar: View {
         }
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, 6)
-        .liquidGlass(cornerRadius: Theme.Radius.pill, tint: 0.08)
+        .cardSurface(cornerRadius: Theme.Radius.pill)
         .shadow(color: Theme.Shadow.liftColor,
                 radius: Theme.Shadow.liftRadius, x: 0, y: Theme.Shadow.liftY)
         .padding(.horizontal, Theme.Spacing.xl)
@@ -271,32 +271,32 @@ struct FloatingTabBar: View {
     }
 }
 
-/// Sandy in the tab bar: a glowing orb that breathes, brighter when her tab is open.
+/// Sandy in the tab bar: her face in a ring. It lights up and breathes only while she is
+/// listening (a call is on), so the light means something.
 private struct SandyOrb: View {
     @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var live = GeminiLiveManager.shared
     let selected: Bool
     let onTap: () -> Void
     let onHold: () -> Void
     @State private var breathe = false
 
     var body: some View {
+        let listening = live.inCall
         ZStack {
+            if listening {
+                Circle()
+                    .fill(Theme.Colors.accent.opacity(0.22))
+                    .frame(width: breathe ? 76 : 64, height: breathe ? 76 : 64)
+                    .blur(radius: 6)
+            }
             Circle()
-                .fill(Theme.Colors.accent.opacity(0.22))
-                .frame(width: breathe ? 76 : 64, height: breathe ? 76 : 64)
-                .blur(radius: 6)
-            // Glass from the theme's surfaces (dark or light); the robot's face carries its own
-            // dark screen, so it reads on either, and the light is in the ring and the glow.
-            Circle()
-                .fill(RadialGradient(colors: [Theme.Colors.surface, Theme.Colors.background],
-                                     center: .topLeading, startRadius: 2, endRadius: 60))
+                .fill(Theme.Colors.surface)
                 .frame(width: 58, height: 58)
                 .overlay(Circle().strokeBorder(
-                    AngularGradient(colors: [Theme.Colors.accent, Theme.Colors.accentDeep,
-                                             Theme.Colors.success, Theme.Colors.accent],
-                                    center: .center),
+                    selected || listening ? Theme.Colors.accent : Theme.Colors.accent.opacity(0.45),
                     lineWidth: selected ? 3 : 2))
-                .shadow(color: Theme.Colors.accent.opacity(selected ? 0.7 : 0.4), radius: selected ? 16 : 10)
+                .sandyGlow(listening)
             SandyAvatar(size: 38, mood: .happy)
         }
         .frame(width: 80)

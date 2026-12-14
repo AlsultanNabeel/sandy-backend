@@ -145,7 +145,6 @@ struct WeatherView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, Theme.Spacing.sm)
         .sandyCard(.primary)
-        .sandyGlow()
     }
 
     private func detailsGrid(_ snap: WeatherSnapshot) -> some View {

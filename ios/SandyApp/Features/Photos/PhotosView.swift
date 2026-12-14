@@ -94,7 +94,7 @@ struct PhotosView: View {
                 .textInputAutocapitalization(.never)
         }
         .padding(Theme.Spacing.sm)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(.ultraThinMaterial))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.Colors.surface))
     }
 
     /// شريط الألبومات (الوسوم) — "الكل" + كل وسم مع عدده. يصفّي الشبكة محليًا.
@@ -122,8 +122,7 @@ struct PhotosView: View {
                 .background(
                     Group {
                         if selected {
-                            LinearGradient(colors: [Theme.Colors.accent, Theme.Colors.accentDeep],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                            Theme.Colors.accent
                         } else {
                             Color.clear
                         }
@@ -185,7 +184,7 @@ private struct PhotoThumb: View {
                     .scaledToFill()
             } else {
                 RoundedRectangle(cornerRadius: Theme.Radius.control)
-                    .fill(.ultraThinMaterial)
+                    .fill(Theme.Colors.surface)
                     .overlay(SkeletonBlock())
             }
         }

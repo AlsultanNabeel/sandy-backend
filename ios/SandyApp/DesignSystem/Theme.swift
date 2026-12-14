@@ -120,49 +120,27 @@ enum Theme {
     }
 }
 
-// MARK: - ليكويد جلاس
+// MARK: - The card surface
 
-/// سطح مموّه + لمسة أزرق + حافة لمعان + ظل ناعم.
-struct LiquidGlass: ViewModifier {
+/// The one card level: a flat fill and a hairline edge, no blur, no shine, no shadow.
+struct CardSurface: ViewModifier {
     var cornerRadius: CGFloat = Theme.Radius.card
-    var tint: Double = 0.06
-    var shine: Double = 0.24
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(
-                        LinearGradient(
-                            colors: [Theme.Colors.accent.opacity(tint),
-                                     Theme.Colors.accent.opacity(tint * 0.2)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing))
-                }
-            }
+            .background(shape.fill(Theme.Colors.card))
             .clipShape(shape)
-            .overlay {
-                shape.stroke(
-                    LinearGradient(
-                        colors: [Theme.Colors.shine.opacity(shine),
-                                 Theme.Colors.accent.opacity(shine * 0.55),
-                                 Theme.Colors.shine.opacity(shine * 0.1)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1)
-            }
-            .shadow(color: Theme.Shadow.cardColor,
-                    radius: Theme.Shadow.cardRadius, x: 0, y: Theme.Shadow.cardY)
+            .overlay(shape.stroke(Theme.Colors.hairline, lineWidth: 1))
     }
 }
 
 extension View {
-    func liquidGlass(cornerRadius: CGFloat = Theme.Radius.card,
-                     tint: Double = 0.06, shine: Double = 0.24) -> some View {
-        modifier(LiquidGlass(cornerRadius: cornerRadius, tint: tint, shine: shine))
+    func cardSurface(cornerRadius: CGFloat = Theme.Radius.card) -> some View {
+        modifier(CardSurface(cornerRadius: cornerRadius))
     }
 
-    /// للعنصر المهيمن الواحد بكل شاشة فقط.
+    /// Sandy's own light: only her orb while she is listening.
     func sandyGlow(_ on: Bool = true) -> some View {
         shadow(color: on ? Theme.Shadow.glowColor : .clear,
                radius: on ? Theme.Shadow.glowRadius : 0)
@@ -184,19 +162,10 @@ struct LiquidGlassButtonStyle: ButtonStyle {
 
 // MARK: - خلفية ساندي
 
-/// أوبسيديان مع توهّجين أزرقين حتى يبان عمق الزجاج.
+/// The screen behind everything: one flat colour.
 struct SandyBackground: View {
     var body: some View {
-        ZStack {
-            Theme.Colors.background
-            RadialGradient(
-                colors: [Theme.Colors.accent.opacity(0.10), .clear],
-                center: .topLeading, startRadius: 0, endRadius: 440)
-            RadialGradient(
-                colors: [Theme.Colors.accentDeep.opacity(0.08), .clear],
-                center: .bottomTrailing, startRadius: 0, endRadius: 480)
-        }
-        .ignoresSafeArea()
+        Theme.Colors.background.ignoresSafeArea()
     }
 }
 
@@ -223,12 +192,11 @@ struct CardStyle: ViewModifier {
         switch emphasis {
         case .primary:
             base
-                .liquidGlass(cornerRadius: Theme.Radius.card, tint: 0.10, shine: 0.30)
+                .cardSurface()
                 .overlay(shape.stroke(Theme.Colors.accent.opacity(0.28), lineWidth: 1))
-                .sandyGlow()
         case .secondary:
             base
-                .liquidGlass(cornerRadius: Theme.Radius.card)
+                .cardSurface()
         case .info:
             base
                 .background(shape.fill(Theme.Colors.surface.opacity(0.45)))

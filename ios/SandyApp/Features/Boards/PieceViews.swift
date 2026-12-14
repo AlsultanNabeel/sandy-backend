@@ -38,7 +38,7 @@ struct PieceView: View {
             .font(Theme.Typography.body)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.Spacing.md)
-            .liquidGlass(cornerRadius: Theme.Radius.card)
+            .cardSurface(cornerRadius: Theme.Radius.card)
     }
 }
 

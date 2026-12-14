@@ -249,8 +249,7 @@ struct ScenesSection: View {
                     .foregroundColor(Theme.Colors.onAccent)
                     .padding(.vertical, Theme.Spacing.sm).padding(.horizontal, Theme.Spacing.md)
                     .background(Capsule().fill(
-                        LinearGradient(colors: [Theme.Colors.accent, Theme.Colors.accentDeep],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)))
+                        Theme.Colors.accent))
                 }
                 .buttonStyle(.plain)
                 .disabled(store.demo)
@@ -354,7 +353,7 @@ private struct SceneEditorSheet: View {
     private func field(_ placeholder: String, _ value: Binding<String>) -> some View {
         TextField(placeholder, text: value)
             .padding(Theme.Spacing.sm)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(.ultraThinMaterial))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.Colors.surface))
     }
 
     /// A new action on this device, with a value it takes.
@@ -405,7 +404,7 @@ private struct SceneEditorSheet: View {
                     .keyboardType(.default)
                     .multilineTextAlignment(.center)
                     .padding(Theme.Spacing.sm)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(.ultraThinMaterial))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.Colors.surface))
             }
             Spacer(minLength: 0)
             Button {

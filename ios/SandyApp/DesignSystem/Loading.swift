@@ -111,8 +111,8 @@ struct LoadingDots: View {
 
 // MARK: - A long wait
 
-/// Sandy waiting with you: she blinks, tilts as if thinking, and waves now and then,
-/// while a short line changes every few seconds.
+/// Sandy waiting with you: she blinks and tilts as if thinking, while a short line
+/// changes every few seconds.
 struct SandyWaiting: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -124,7 +124,6 @@ struct SandyWaiting: View {
 
     @State private var line = ""
     @State private var tilt = false
-    @State private var wave = false
 
     private var name: String {
         let n = state.onboarding.preferredName.isEmpty ? state.onboarding.name : state.onboarding.preferredName
@@ -139,12 +138,6 @@ struct SandyWaiting: View {
             SandyRobot(size: size * (110.0 / 172.0), blink: false, happy: true, animated: true)
                 .frame(width: size, height: size)
                 .rotationEffect(.degrees(reduceMotion ? 0 : (tilt ? -7 : 5)))
-                .overlay(alignment: .topTrailing) {
-                    Text("👋")
-                        .scaledFont(size * 0.28)
-                        .rotationEffect(.degrees(wave ? 18 : -12), anchor: .bottomLeading)
-                        .opacity(reduceMotion ? 0 : (wave ? 1 : 0))
-                }
                 .accessibilityHidden(true)
             }
             Text(line)
@@ -161,7 +154,7 @@ struct SandyWaiting: View {
         .task { await cycle() }
     }
 
-    /// A new line every three seconds (never the same one twice in a row); a wave now and then.
+    /// A new line every three seconds (never the same one twice in a row).
     private func cycle() async {
         let lines = lang.list("loading.lines")
         guard !lines.isEmpty else { return }
@@ -176,14 +169,7 @@ struct SandyWaiting: View {
             withAnimation(Animation.easeInOut(duration: 0.3).reduced) {
                 line = String(format: lines[pick], name)
             }
-            if !reduceMotion && Bool.random() {
-                withAnimation(.easeInOut(duration: 0.25).repeatCount(4, autoreverses: true)) { wave = true }
-                try? await Task.sleep(for: .seconds(1.2))
-                withAnimation(.easeOut(duration: 0.2)) { wave = false }
-                try? await Task.sleep(for: .seconds(1.8))
-            } else {
-                try? await Task.sleep(for: .seconds(3))
-            }
+            try? await Task.sleep(for: .seconds(3))
         }
     }
 }

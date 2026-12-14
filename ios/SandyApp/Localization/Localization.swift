@@ -263,16 +263,14 @@ struct LanguageToggle: View {
         Button(action: action) {
             Text(title)
                 .font(Theme.Typography.callout)
-                .foregroundColor(isOn ? Theme.Colors.onAccent : Theme.Colors.accentDeep)
+                .foregroundColor(isOn ? Theme.Colors.primaryText : Theme.Colors.secondaryText)
                 .padding(.vertical, Theme.Spacing.sm)
                 .padding(.horizontal, Theme.Spacing.md)
                 .frame(maxWidth: .infinity)
                 .background(
                     Group {
                         if isOn {
-                            LinearGradient(
-                                colors: [Theme.Colors.accent, Theme.Colors.accentDeep],
-                                startPoint: .topLeading, endPoint: .bottomTrailing)
+                            Theme.Colors.card
                         } else {
                             Color.clear
                         }
