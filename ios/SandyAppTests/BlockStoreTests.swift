@@ -151,11 +151,12 @@ final class BlockStoreTests: XCTestCase {
 
     /// L1: the ticks are saved with the day they were made, not stamped with today.
     func testTicksAreSavedWithTheirOwnDay() async throws {
-        // The save is part of the tick itself, so it is read at once: waiting would let the
-        // test host's own foreground notice start a new day over it (the old flake).
+        // The write is queued; wait for that queue, not a clock (polling for a second was the
+        // old flake on a busy machine).
         let store = try await habitsTicked(on: "2000-01-01")
         let uid = try XCTUnwrap(api.currentUserId)
         struct Checks: Decodable { let day: String }
+        await DiskCache.written()
         let saved = DiskCache.load(Checks.self, key: "habits.checks", userId: uid)?.day
         XCTAssertEqual(saved, "2000-01-01", "yesterday's ticks were saved as today's")
         _ = store
