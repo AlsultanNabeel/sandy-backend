@@ -23,7 +23,7 @@ final class ScheduledTasksStore: LoadableStore {
             async let mail = api.notifyEmail()
             let (t, m) = try await (rows, mail)
             guard isCurrentLoad(gen) else { return }
-            tasks = t
+            tasks = Self.shown(t)
             email = m
         } catch {
             if !error.isCancellation, isCurrentLoad(gen) { notify("tasks.loadFailed") }
@@ -34,7 +34,7 @@ final class ScheduledTasksStore: LoadableStore {
     /// a failed try waits for the next.
     func refresh(api: APIClient) async {
         guard !loading, let rows = try? await api.scheduledTasks() else { return }
-        tasks = rows
+        tasks = Self.shown(rows)
     }
 
     /// One task's results; opening them is seeing them.
@@ -103,14 +103,23 @@ final class ScheduledTasksStore: LoadableStore {
         return false
     }
 
-    func remove(id: String, api: APIClient) async {
+    /// Gone at once with «تراجع» on the bar; the server hears of it when the offer ends
+    /// (`deleteWithUndo`), so undoing it puts nothing back there.
+    func remove(_ task: ScheduledTask, api: APIClient) {
         clearNotice()
-        do {
-            try await api.removeScheduledTask(id: id)
-            tasks.removeAll { $0.id == id }
-        } catch {
-            notify("tasks.saveFailed")
-        }
+        let idx = tasks.firstIndex { $0.id == task.id } ?? 0
+        deleteWithUndo(task.title, id: task.id,
+                       remove: { self.tasks.removeAll { $0.id == task.id } },
+                       restore: {
+                           guard !self.tasks.contains(where: { $0.id == task.id }) else { return }
+                           self.tasks.insert(task, at: min(idx, self.tasks.count))
+                       },
+                       call: { try await api.removeScheduledTask(id: task.id) })
+    }
+
+    /// The rows less one removed with «تراجع» still offered.
+    private static func shown(_ rows: [ScheduledTask]) -> [ScheduledTask] {
+        rows.filter { !UndoCenter.shared.hidden.contains($0.id) }
     }
 
     /// Asks for the link; the server's own words when it refuses (a bad address, too soon).

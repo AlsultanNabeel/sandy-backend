@@ -110,6 +110,24 @@ final class ScreenSnapshots: XCTestCase {
         window.isHidden = true
     }
 
+    /// The redesigned sheets: a task's edit as a Sandy sheet, the month's spending as a bubble.
+    func testSheets() async throws {
+        for lang in [AppLang.ar, .en] {
+            StubNetwork.install(Self.lifeAnswers)
+            let task = ScheduledTask(id: "t1", title: "Gold", instructions: lang == .ar ? "شوف سعر الدهب" : "Check the gold price",
+                                     everyMinutes: 120, status: "running", nextAt: "", failures: 0, lastError: "",
+                                     lastResult: "", unseen: 0, delivery: nil)
+            try await snap("task-edit", lang, TaskEditSheet(task: task, store: ScheduledTasksStore()))
+            await LifeStatsStore.shared.load(api: TestClient.make())
+            try await snap("spending", lang, ScrollView {
+                SpendingCard(dismiss: {})
+                    .padding(Theme.Spacing.lg)
+                    .background(RoundedRectangle(cornerRadius: 28).fill(Theme.Colors.card))
+                    .padding(Theme.Spacing.md)
+            })
+        }
+    }
+
     func testMyLife() async throws {
         for lang in [AppLang.ar, .en] {
             StubNetwork.install(Self.lifeAnswers)

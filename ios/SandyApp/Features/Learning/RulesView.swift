@@ -44,10 +44,8 @@ struct RulesView: View {
                     .accessibilityLabel(lang.s("learning.add"))
             }
         }
-        .sheet(item: $editing) { sheet in
-            RuleEditSheet(sheet: sheet, store: store)
-                .environmentObject(state)
-                .environmentObject(lang)
+        .bubble(item: $editing) { sheet, close in
+            RuleCard(sheet: sheet, store: store, dismiss: close)
         }
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
@@ -90,46 +88,41 @@ enum RuleSheet: Identifiable {
     }
 }
 
-/// The sentence as it will be kept, shown before saving: the screen is his own yes.
-private struct RuleEditSheet: View {
+/// The sentence as it will be kept, shown before saving: the card is his own yes. A bubble in
+/// the middle: one line of words is a small thing.
+private struct RuleCard: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
-    @Environment(\.dismiss) private var dismiss
     let sheet: RuleSheet
     @ObservedObject var store: RulesStore
+    let dismiss: () -> Void
     @State private var text = ""
     @State private var saving = false
+    @FocusState private var typing: Bool
 
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if !store.notice.isEmpty {
-                    SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
-                }
-                Section {
-                    TextField(lang.s("learning.placeholder"), text: $text, axis: .vertical)
-                        .lineLimit(2...5)
-                } footer: {
-                    Text(lang.s("learning.ruleNote"))
-                }
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(lang.s(isAdd ? "learning.addTitle" : "learning.editTitle"))
+                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
+                .foregroundColor(Theme.Colors.primaryText)
+            if !store.notice.isEmpty {
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
-            .navigationTitle(lang.s(isAdd ? "learning.addTitle" : "learning.editTitle"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(lang.s("learning.cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(lang.s("learning.save")) { save() }
-                        .disabled(saving || words.isEmpty)
-                }
+            SheetSection(title: "", note: lang.s("learning.ruleNote")) {
+                TextField(lang.s("learning.placeholder"), text: $text, axis: .vertical)
+                    .lineLimit(2...5)
+                    .focused($typing)
+                    .sheetField()
             }
+            BubbleActions(title: lang.s("learning.save"), enabled: !words.isEmpty, busy: saving,
+                          cancel: dismiss, run: save)
         }
         .onAppear {
             if case .edit(let rule) = sheet { text = rule.text }
             store.clearNotice()
+            if isAdd { typing = true }
         }
     }
 
@@ -147,7 +140,10 @@ private struct RuleEditSheet: View {
             case .edit(let rule): kept = await store.edit(words, id: rule.id, api: state.api)
             }
             saving = false
-            if kept { dismiss() }
+            if kept {
+                Haptics.play(.success)
+                dismiss()
+            }
         }
     }
 }

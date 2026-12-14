@@ -22,7 +22,7 @@ final class SkillsStore: LoadableStore {
         do {
             let r = try await api.skills()
             guard isCurrentLoad(gen) else { return }
-            skills = r.skills
+            skills = Self.shown(r.skills)
             auto = r.auto
         } catch {
             if !error.isCancellation, isCurrentLoad(gen) { notify("skills.loadFailed") }
@@ -32,7 +32,7 @@ final class SkillsStore: LoadableStore {
     /// Again, quietly: a change made by talk or on another phone (`SkillsFollow`).
     func refresh(api: APIClient) async {
         guard !loading, let r = try? await api.skills() else { return }
-        skills = r.skills
+        skills = Self.shown(r.skills)
         auto = r.auto
         if let id = opened?.skill.id { opened = try? await api.skill(id: id) }
     }
@@ -78,17 +78,27 @@ final class SkillsStore: LoadableStore {
         await change(id, api: api) { try await api.rollbackSkill(id: id, to: version) }
     }
 
-    func remove(_ id: String, api: APIClient) async -> Bool {
+    /// Gone at once with «تراجع» on the bar; the server hears of it when the offer ends
+    /// (`deleteWithUndo`), so undoing it puts nothing back there.
+    func remove(_ skill: Skill, api: APIClient) {
         clearNotice()
-        do {
-            try await api.removeSkill(id: id)
-            skills.removeAll { $0.id == id }
-            if opened?.skill.id == id { opened = nil }
-            return true
-        } catch {
-            notify("skills.saveFailed")
-            return false
-        }
+        let idx = skills.firstIndex { $0.id == skill.id } ?? 0
+        let row = skills.first { $0.id == skill.id }
+        deleteWithUndo(skill.name, id: skill.id,
+                       remove: {
+                           self.skills.removeAll { $0.id == skill.id }
+                           if self.opened?.skill.id == skill.id { self.opened = nil }
+                       },
+                       restore: {
+                           guard let row, !self.skills.contains(where: { $0.id == skill.id }) else { return }
+                           self.skills.insert(row, at: min(idx, self.skills.count))
+                       },
+                       call: { try await api.removeSkill(id: skill.id) })
+    }
+
+    /// The skills less one removed with «تراجع» still offered.
+    private static func shown(_ rows: [Skill]) -> [Skill] {
+        rows.filter { !UndoCenter.shared.hidden.contains($0.id) }
     }
 
     /// Shown at once; put back when the server did not take it.
@@ -110,7 +120,7 @@ final class SkillsStore: LoadableStore {
         do {
             try await call()
             opened = try await api.skill(id: id)
-            if let r = try? await api.skills() { skills = r.skills; auto = r.auto }
+            if let r = try? await api.skills() { skills = Self.shown(r.skills); auto = r.auto }
         } catch let error as APIError {
             notice = error.message
         } catch {

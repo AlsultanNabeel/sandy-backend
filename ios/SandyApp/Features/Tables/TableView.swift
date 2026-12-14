@@ -67,6 +67,7 @@ struct TableView: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var store: TablesStore
     let tableID: String
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("tables.asCards") private var asCards = false
     @State private var search = ""
     @State private var sortField: String?
@@ -106,6 +107,10 @@ struct TableView: View {
             ToolbarItem(placement: .navigationBarLeading) { menu }
         }
         .task { await store.open(tableID, api: state.api) }
+        // Deleted from its fields sheet: the table's screen goes too («تراجع» brings it back).
+        .onChange(of: store.tables.map(\.id)) { old, new in
+            if old.contains(tableID) && !new.contains(tableID) { dismiss() }
+        }
         .pullToRefresh { await store.open(tableID, api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyTablesChanged)) { _ in
             Task { await store.open(tableID, api: state.api) }

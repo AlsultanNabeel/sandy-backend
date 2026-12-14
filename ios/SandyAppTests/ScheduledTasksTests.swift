@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 final class ScheduledTasksTests: XCTestCase {
     override func tearDown() {
+        UndoCenter.shared.drop()
         StubNetwork.uninstall()
         super.tearDown()
     }
@@ -197,14 +198,27 @@ final class ScheduledTasksTests: XCTestCase {
         XCTAssertNil(router.take(), "a link is taken once")
     }
 
-    func testTheStoreRemovesATask() async {
+    func testRemovingATaskIsAtOnceWithUndo() async {
         let api = TestClient.make()
         let store = ScheduledTasksStore()
         store.tasks = [ScheduledTask(id: "t1", title: "Gold", instructions: "", everyMinutes: 60,
                                      status: "running", nextAt: "", failures: 0, lastError: "",
                                      lastResult: "", unseen: 0, delivery: nil)]
         StubNetwork.install(json: #"{"ok": true}"#)
-        await store.remove(id: "t1", api: api)
+        let task = store.tasks[0]
+        // Gone at once, nothing sent while «تراجع» is offered; undone, it is back as it was.
+        store.remove(task, api: api)
+        XCTAssertTrue(store.tasks.isEmpty)
+        XCTAssertFalse(StubNetwork.requests.contains { $0.httpMethod == "DELETE" })
+        UndoCenter.shared.undo()
+        XCTAssertEqual(store.tasks.map(\.id), ["t1"])
+        // Kept: the server hears of it when the offer ends.
+        store.remove(task, api: api)
+        UndoCenter.shared.commitNow()
+        for _ in 0..<50 where !StubNetwork.requests.contains(where: { $0.httpMethod == "DELETE" }) {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(StubNetwork.requests.contains { $0.httpMethod == "DELETE" })
         XCTAssertTrue(store.tasks.isEmpty)
     }
 

@@ -83,7 +83,10 @@ How you use it, by talking:
 **Undo.** «تراجعي» / "undo" takes back her last change, however much you said since: a deleted
 row comes back exactly as it was, an edit gets its old values, an add goes. «رجّعي الحليب» brings
 back one row by name. Undo reaches back seven days. Device switches can't be undone. The app's
-«تراجع» button gets a short line back for under the message («رجّعته» / "Brought it back").
+«تراجع» button gets a short line back for under the message («رجّعته» / "Brought it back"). In the app,
+deleting a task, a skill, a table, a page or a device happens at once with «تراجع» on the bar,
+no «are you sure» first. Only what can't come back still asks: signing out, a robot's new key,
+unpairing a board.
 
 **In the app.** My Life opens on cards with the things themselves: this month's spending as a
 number with the budget's bar, each list with its first few open things (tick one and it strikes

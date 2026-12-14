@@ -446,7 +446,7 @@ struct LogView: View {
     @State private var summarizing = false
     @State private var search = ""
     @ObservedObject private var lifeStats = LifeStatsStore.shared
-    @State private var showSpending = false
+    @State private var spending: SpendingOpen?
     @State private var route: LifeRoute?
     /// My Life's search also looks in lists, reminders, people and tables.
     @StateObject private var lifeSearch = LifeSearchStore()
@@ -496,7 +496,7 @@ struct LogView: View {
             if isLife {
                 if query.isEmpty {
                     LifeCards(stats: lifeStats.stats, projects: lifeStats.projects,
-                              route: $route) { showSpending = true }
+                              route: $route) { spending = SpendingOpen() }
                     Text(lang.s("life.log"))
                         .scaledFont(13, weight: .semibold)
                         .foregroundColor(Theme.Colors.tertiaryText)
@@ -536,7 +536,7 @@ struct LogView: View {
         // made the list jump.
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: lang.s(isLife ? "life.search" : "blocks.search"))
-        .sheet(isPresented: $showSpending) { SpendingSheet(stats: lifeStats.stats) }
+        .bubble(item: $spending) { _, close in SpendingCard(dismiss: close) }
         .navigationDestination(item: $route) { $0.destination }
         .navigationTitle(title)
         .toolbar {
