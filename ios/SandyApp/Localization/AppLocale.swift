@@ -88,6 +88,23 @@ enum AppLocale {
         return f.string(from: max(seconds, 60)) ?? ""
     }
 
+    /// Minutes as words with the right plural ("1 hr, 30 min" / "ساعة و٣٠ دقيقة"); `short` for a
+    /// tight line ("25 min" / "٢٥ د").
+    static func minutes(_ n: Int, short: Bool = false) -> String {
+        let f: DateComponentsFormatter = cached(short ? "minutes.short" : "minutes") { loc in
+            let x = DateComponentsFormatter()
+            var cal = Calendar.current
+            cal.locale = loc
+            x.calendar = cal
+            x.unitsStyle = short ? .short : .full
+            x.allowedUnits = [.hour, .minute]
+            x.zeroFormattingBehavior = .dropAll
+            return x
+        }
+        if n == 0 { return number(0) }
+        return f.string(from: TimeInterval(n * 60)) ?? number(n)
+    }
+
     /// Date and/or time with system styles (default: medium date + short time).
     static func dateTime(_ date: Date,
                          dateStyle: DateFormatter.Style = .medium,

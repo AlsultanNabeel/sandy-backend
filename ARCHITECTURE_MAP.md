@@ -2869,7 +2869,12 @@ so folders are organisation only.
   takes the task's notification away, `CompleteTaskIntent`),
   Spotlight and the reminder banner buttons all write to the blocks. A reminder from Siri is
   sent under the phone's own id and rung on the phone under it (`SchedulesStore.addedElsewhere`). Focus sessions keep
-  their own screen (they drive the Live Activity), opened from Today. Their phases advance
+  their own screen (they drive the Live Activity), opened from Today's «تركيز» button
+  (`Features/Focus/FocusView.swift`, one screen since 14 Dec 2026): this week's minutes in a line
+  on top (`FocusWeek`, sessions under a minute not counted, `AppLocale.minutes` for the plural),
+  the ring with the time and what he works on in its middle (a field before it starts), the
+  numbers as one line that opens a bubble of steppers (`FocusNumbersCard`), and the one button;
+  no stats tab, and start and end scenes only with the scenes switch, as one line. Their phases advance
   when the session is read (`focus_store._catch_up`, no timer); a session found over more than
   `END_SCENE_LATE` (two minutes) ago is closed without its end scene, so opening the app the
   next day does not switch the room. The Live Activity is read again each time the app comes back
