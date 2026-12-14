@@ -127,7 +127,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/blocks/` | The data layer — log / lists / schedules + the kinds table (§2.12). |
 | `app/api/` | HTTP routes and the `/voice` WebSocket (§2.9). |
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
-| `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), Places, FLUX/Azure images, Gemini TTS, MQTT (`mqtt_ingest` in, `device_publisher` out), Sentry. |
+| `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, MQTT (`mqtt_ingest` in, `device_publisher` out), Sentry. |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute) and the daily-nudge scheduler. |
 | `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days. Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
@@ -1292,7 +1292,7 @@ Who calls what:
   stop / history), `/api/life/scenes` (+ actions / apply / delete), photos
   (+ albums, file; `GET /api/photos` is a page of 200 newest first with `next` to pass back as `before`,
   its text search and the album counts run over the whole album in the database), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
-  `/api/research`, `/api/weather`, `/api/persona`, `/api/onboarding`,
+  `/api/weather`, `/api/persona`, `/api/onboarding`,
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
   each one's state, unseen count and `delivery`, `POST /<id>/preview` (the question a change waits on, `edit_summary`, the same as by talk; new words bring their check from one direct model call, `tools_tasks.derive_check`, `task_check`; nothing saved) and `PATCH /<id>` (`every_minutes`, `delivery`, `instructions` with the preview's `check`, `title`; read by `_change`, saved by `tasks.edit`; a change that cannot be read is 400 with its code and his-language message, a check the model could not find 503 `check_failed`), `/<id>/results`, `/seen`, `/pause`, `/resume`, `DELETE`, the
@@ -1430,7 +1430,7 @@ capped at 2000 characters and `data`/`payload` at 8000 of JSON:
 | `POST /api/schedules/armed` | `{token, ids, once?}` (at most 500): the phone with this push token (one of the caller's, else 400 `unknown_token`) has these reminders scheduled itself and no others (`schedules.arm`: added to each row's `armed`, taken off the rest); a repeat in `once` is held there for its next ring only (`armed_once`: when the runner moves it on, that token leaves `armed`, so the rings after it are pushed); answers `{ok, armed}` (rows matched) |
 | `POST /api/schedules/<id>/snooze` | `{minutes}` (1–1440), `id` optional: a reminder rings again that long from now (`schedules.snooze`, shared with `schedule_update`): a one-off goes back to pending at the new time, a repeat gets a one-time copy with its payload (under the phone's `id` when given, so an offline snooze knows what will ring and a resend answers the copy already made; another user's id is 409 `id_taken`) and its series is left alone; answers the row that will ring (`id`, `item`); a cancelled or unknown one is 404 |
 | `GET /api/kinds` | `kinds.KINDS` as `{name, block, labels:{ar,en}, icon, prefix, fields:{name: type}}` — the app builds its screens from it |
-| `GET /api/stats` | My Life's numbers over the whole log in the user's zone: entries per day for 30 days, and this month's spending (in all and `by_category`), habit check-ins and entries (summaries left out), plus the monthly `budget`; the app reads only the spending, its categories, the budget and `habit_progress` (since 14 Dec 2026), and adds the expenses it made since |
+| `GET /api/stats` | My Life's numbers in the user's zone: this month's spending (in all and `by_category`), the monthly `budget` and `habit_progress` (since 14 Dec 2026 nothing else: the days, habit and entry counts no one read went), and the app adds the expenses it made since |
 | `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`tables.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
 | `POST /api/budget` | `{amount}`: the monthly spending limit on `sandy_users.budget` (0 removes it); the app rings at 80% and 100%, and `remember` of an expense tells the model past 80% |
 | (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model) |
@@ -1508,12 +1508,12 @@ Speech-to-text on the voice path is Gemini Live's own input transcription. TTS
 (`/api/voice/tts`) is Gemini only. Images are Azure FLUX with an Azure OpenAI image
 fallback, taken only when FLUX failed, not when it timed out (`azure_flux.FluxTimedOut`: it may still be
 drawing and billing, and a second sixty seconds is past the worker's limit). Embeddings are Azure (`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`) or OpenAI
-direct. Research is Exa; a page a plain request cannot read is Steel's (§2.4b); places are Google Places. Push is APNs over HTTP/2 (`h2`
+direct. Research is Exa; a page a plain request cannot read is Steel's (§2.4b). Push is APNs over HTTP/2 (`h2`
 is in `requirements.txt` for exactly this). MQTT is HiveMQ Cloud over TLS.
 
 Circuit breakers (`utils/circuit_breaker.py`) wrap `openai_client`, `exa_client`,
 `gemini_tts` and `features/weather`. Not wrapped: `azure_flux`, `azure_image`,
-`google_places`, `services/apns`, `embeddings`.
+`services/apns`, `embeddings`.
 A breaker counts only outages (`circuit_breaker.counts_as_outage`: no connection, a timeout,
 a 5xx or a 429). A 4xx is the provider answering that one request was wrong (a content
 filter, a prompt too long) and counts as the service being up.
@@ -2649,7 +2649,10 @@ so folders are organisation only.
   تقرا ردودها بصوت» is a switch at the top of the history sheet (`sandy_voice_replies`). A picture
   opened full screen (`ImageViewer`) keeps it in his album (`POST /api/photos`, the album in
   Profile), saves it to the phone, shares it, or changes it by his words (`/api/image/edit`).
-  The app no longer calls `/api/research`, `/api/image` or `/api/analyze-image`.
+  The app no longer calls `/api/image` or `/api/analyze-image`; both stay for the web studio
+  (`sandy-web`, `Studio.jsx`), and the share extension still reads a shared picture with
+  `/api/analyze-image`. `/api/research` and the Google Places client went on 14 Dec 2026 (no
+  caller left).
 - **A reply's parts** (§2.9, since 13 Dec 2026): `ChatPart` (`Core/Models/ChatPart.swift`) reads
   `parts` off the stream's `done` event (`ChatReply.parts`), each part on its own: an unknown type
   or `do`, a missing key or a link that is not https drops that part alone, and no `parts` is the

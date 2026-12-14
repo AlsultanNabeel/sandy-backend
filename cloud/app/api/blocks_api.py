@@ -314,7 +314,8 @@ def register_blocks_api(app, mongo_db=None):
     @require_tenant
     @_answers_invalid
     def api_stats(claims):
-        """My Life's numbers over the whole log (not the newest page the app holds)."""
+        """My Life's numbers over the whole log (not the newest page the app holds): this
+        month's spending in all and per category, his limit, and habit progress."""
         out = entries.stats()
         out["budget"] = users_store.get_budget(current_user_id())
         out["habit_progress"] = habits.progress()

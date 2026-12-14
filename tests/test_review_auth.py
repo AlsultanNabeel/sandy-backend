@@ -94,7 +94,7 @@ def test_paid_routes_are_metered(monkeypatch):
                         lambda *a, **k: "daily_quota_exceeded")
     c = app.test_client()
     h = _bearer()
-    assert c.get("/api/research?q=x", headers=h).status_code == 429
+    assert c.post("/api/analyze-image", json={"image": "aGk="}, headers=h).status_code == 429
 
 
 def test_non_numeric_body_fields_are_a_400(monkeypatch):

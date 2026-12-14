@@ -145,43 +145,30 @@ def each_in_range(kind: str, *, since: Optional[datetime] = None,
         yield _base.out(d)
 
 
-def stats(days: int = 30, *, now: Optional[datetime] = None, mongo_db=None) -> Dict[str, Any]:
-    """The My Life numbers over the whole log, in the user's zone: how many entries each
-    of the last ``days`` days holds (oldest first), and this month's spending (in all
-    and per category), habit check-ins and entries. Chat summaries are left out."""
-    from datetime import timedelta
-
+def stats(*, now: Optional[datetime] = None, mongo_db=None) -> Dict[str, Any]:
+    """This month's spending in the user's zone, in all and per category. Chat summaries
+    are left out."""
     from app.utils.time import USER_TZ
 
     local_now = (now or _base.now()).astimezone(USER_TZ)
-    today = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    first_day = today - timedelta(days=days - 1)
-    month_start = today.replace(day=1)
-    out: Dict[str, Any] = {"days": [0] * days, "spent": 0.0, "habits": 0, "logged": 0,
-                           "by_category": {}}
+    month_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    out: Dict[str, Any] = {"spent": 0.0, "by_category": {}}
     coll = _base.coll(_base.ENTRIES, mongo_db)
     if coll is None:
         return out
-    since = min(first_day, month_start)
-    rows = coll.find({"kind": {"$ne": "summary"}, "at": {"$gte": since}},
-                     {"_id": 0, "kind": 1, "at": 1, "data.amount": 1, "data.category": 1})
+    rows = coll.find({"kind": "expense", "at": {"$gte": month_start}},
+                     {"_id": 0, "at": 1, "data.amount": 1, "data.category": 1})
     for row in rows:
         at = row.get("at")
         if not isinstance(at, datetime):
             continue
         if at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)  # Mongo hands back naive UTC
-        at = at.astimezone(USER_TZ)
-        index = (at.date() - first_day.date()).days
-        if 0 <= index < days:
-            out["days"][index] += 1
-        if at >= month_start:
-            out["logged"] += 1
-            if row.get("kind") == "habit":
-                out["habits"] += 1
-            amount = (row.get("data") or {}).get("amount")
-            if row.get("kind") == "expense" and isinstance(amount, (int, float)):
-                out["spent"] += float(amount)
-                category = str((row.get("data") or {}).get("category") or "other")
-                out["by_category"][category] = out["by_category"].get(category, 0.0) + float(amount)
+        if at.astimezone(USER_TZ) < month_start:
+            continue
+        amount = (row.get("data") or {}).get("amount")
+        if isinstance(amount, (int, float)):
+            out["spent"] += float(amount)
+            category = str((row.get("data") or {}).get("category") or "other")
+            out["by_category"][category] = out["by_category"].get(category, 0.0) + float(amount)
     return out
