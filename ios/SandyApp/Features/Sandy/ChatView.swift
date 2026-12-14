@@ -109,8 +109,8 @@ struct ChatView: View {
             }
         }
         // Background work started here ended: what Sandy wrote with its result shows.
-        .onReceive(NotificationCenter.default.publisher(for: .sandyJobEnded)) { _ in
-            Task { await store.refresh(api: state.api) }
+        .onReceive(NotificationCenter.default.publisher(for: .sandyJobEnded)) { note in
+            Task { await store.refresh(api: state.api, endedJob: note.object as? String) }
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
@@ -376,7 +376,8 @@ struct ChatView: View {
     @ViewBuilder
     private func messageRow(_ m: ChatMessage) -> some View {
         // Equatable row: a streamed chunk re-renders only the growing bubble.
-        ChatBubbleRow(isUser: m.role == "user", text: m.text, failed: m.failed, attachments: m.attachments,
+        ChatBubbleRow(isUser: m.role == "user", text: m.role == "user" ? m.text : m.parts.shownText(m.text),
+                      failed: m.failed, attachments: m.attachments,
                       liveJob: m.liveJob, boards: m.boards, job: m.job)
             .equatable()
             .contextMenu { menu(for: m) }
@@ -384,7 +385,7 @@ struct ChatView: View {
             .id(m.id)
         if m.role == "sandy", !m.parts.isEmpty {
             // Under the words, in line with them (past the avatar).
-            ChatPartsView(parts: m.parts, enabled: !store.replying && !store.stopping) { part in
+            ChatPartsView(parts: m.parts, text: m.text, enabled: !store.replying && !store.stopping) { part in
                 if case .send = part { speech.stopSpeaking() }
                 speak { await store.act(api: state.api, part, on: m.id) }
             }
@@ -656,7 +657,7 @@ private struct ChatBubbleRow: View, Equatable {
                 }
                 .buttonStyle(.bordered)
             }
-            if let job, !isUser { JobLine(id: job) }
+            if let job, !isUser { JobCard(id: job) }
             if !isUser {
                 ForEach(boards, id: \.id) { page in
                     Button {

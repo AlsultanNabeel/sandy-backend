@@ -2555,9 +2555,12 @@ so folders are organisation only.
   `ChatStep.label`, each kept at least 600 ms (`StepPacer`, the newest waiting one shown next, said
   by VoiceOver, faded with Reduce Motion honoured); the app's call shows the `working` frame's
   `line` (`GeminiLiveManager.workingLine`). A reply that started background work carries `job`
-  (`ChatReply.job`, `ChatMessage.job`): its line under the reply (`JobLine`, `GET /api/jobs/<id>`
-  every five seconds while on screen) until it ended and was told, then `sandyJobEnded` and the
-  chat fetches the conversation. `Features/People/` — «ناسي» in Profile for an account with
+  (`ChatReply.job`, `ChatMessage.job`): its card under the reply (`JobCard`, `GET /api/jobs/<id>`
+  every five seconds while on screen: her face working, her live line and the step, the server gives
+  no total; then how it ended) until it ended and was told, then `sandyJobEnded` with its id and the
+  chat fetches the conversation and puts her result right under the card (`ChatStore.refresh(endedJob:)`;
+  rows are matched by role and words, and keep their job and buttons). The same comparison card shows
+  on a result opened from Today. `Features/People/` — «ناسي» in Profile for an account with
   `people` (`PeopleAccess`, `state.showsPeople`): the list, a sheet to read and change one, «+», a
   swipe to forget at once with «تراجع» on the bar (`PeopleStore`, `APIClient+People`). `Features/Hub/` —
   for an account with `hub` (`HubAccess`, `state.showsHub`): «بانتظارك» on Today
@@ -2644,7 +2647,12 @@ so folders are organisation only.
   chat as before. `Features/Sandy/ChatParts.swift` draws them under the reply, past the avatar: a
   callout tinted by its tone, a chart in Swift Charts (bars or a line, the labels from the right in
   Arabic, read by VoiceOver as its title and each label with its value), a link card that opens in
-  the browser, and the buttons, 44 pt high. An undo button replaces the «تراجع» bar for that reply
+  the browser, a comparison (`compare`, `ChatCompare`, `CompareCard`, since 14 Dec 2026: title, a
+  summary only when the words above do not already say it, the items as columns and a row per
+  criterion with the best cell marked, three or four items scrolling sideways with the criteria held,
+  laid out left to right with the columns turned round in Arabic, VoiceOver row by row, sources as
+  chips that open; 2 to 4 items, every row one value per item, else the part is dropped; the reply's
+  Markdown table is hidden while the card draws it, `[ChatPart].shownText`), and the buttons, 44 pt high. An undo button replaces the «تراجع» bar for that reply
   (`ChatReply.undoForBar`); a send button sends its words as his message (`ChatStore.act`); a
   button goes once pressed (a refused undo comes back; one that worked leaves a short line under the
   reply, `ChatMessage.undoneLine`: the server's `said` from `POST /api/undo`, else «رجّعته»). `ChatMessage.parts` is kept in the history

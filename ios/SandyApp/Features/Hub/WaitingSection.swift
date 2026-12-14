@@ -81,8 +81,8 @@ struct WaitingSection: View {
                         .font(Theme.Typography.body.weight(.semibold))
                         .foregroundColor(Theme.Colors.primaryText)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !item.line.isEmpty {
-                        Text(verbatim: item.line)
+                    if !item.parts.shownText(item.line).isEmpty {
+                        Text(verbatim: item.parts.shownText(item.line))
                             .font(Theme.Typography.subheadline)
                             .foregroundColor(Theme.Colors.secondaryText)
                             .lineLimit(2)
@@ -240,14 +240,15 @@ struct HubResultCard: View {
                 .foregroundColor(Theme.Colors.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if !item.line.isEmpty {
-                Text(verbatim: item.line)
+            let words = item.parts.shownText(item.line)
+            if !words.isEmpty {
+                Text(verbatim: words)
                     .font(Theme.Typography.body)
                     .foregroundColor(Theme.Colors.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !item.parts.isEmpty {
-                ChatPartsView(parts: item.parts, enabled: false) { _ in }
+                ChatPartsView(parts: item.parts, text: words, framed: false, enabled: false) { _ in }
             }
             HStack(spacing: Theme.Spacing.sm) {
                 if item.kind == "job", let thread = item.thread {

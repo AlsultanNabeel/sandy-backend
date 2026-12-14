@@ -5,6 +5,10 @@ import SwiftUI
 /// server sent them, then the buttons together in one row.
 struct ChatPartsView: View {
     let parts: [ChatPart]
+    /// The words shown above: a comparison's summary they already say is not said twice.
+    var text = ""
+    /// Off inside another card: a comparison draws without its own.
+    var framed = true
     /// Off while a reply is coming: a button would send under it.
     var enabled = true
     let onAction: (ChatPart) -> Void
@@ -18,6 +22,9 @@ struct ChatPartsView: View {
                 case .callout(let tone, let text): PartCallout(tone: tone, text: text)
                 case .chart(let chart): PartChart(chart: chart)
                 case .link(let url, let title, let site): PartLink(url: url, title: title, site: site)
+                case .compare(let compare):
+                    CompareCard(compare: compare,
+                                showsSummary: !text.contains(compare.summary ?? "\u{0}"), framed: framed)
                 case .undo, .send: EmptyView()
                 }
             }
@@ -103,7 +110,7 @@ private struct PartChart: View {
                         .foregroundStyle(Theme.Colors.accent)
                 } else {
                     BarMark(x: .value(chart.title, point.label), y: .value(chart.unit ?? chart.title, point.value))
-                        .foregroundStyle(Theme.Colors.accent.gradient)
+                        .foregroundStyle(Theme.Colors.accent)
                 }
             }
             .chartXScale(domain: lang.lang.layoutDirection == .rightToLeft ? order.reversed() : order)
@@ -207,7 +214,7 @@ private struct PartActions: View {
             Label { Text(verbatim: label) } icon: { Image(systemName: "arrow.uturn.backward") }
         case .send(let label, _):
             Text(verbatim: label)
-        case .callout, .chart, .link:
+        case .callout, .chart, .link, .compare:
             EmptyView()
         }
     }
