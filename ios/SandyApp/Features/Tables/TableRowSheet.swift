@@ -16,50 +16,68 @@ struct TableRowSheet: View {
     @State private var saving = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                ForEach(table.fields) { f in
-                    Section(f.name + (f.unit.map { " (\($0))" } ?? "")) { editor(f) }
-                }
-                if !store.notice.isEmpty {
-                    Text(store.notice).foregroundColor(Theme.Colors.secondaryText)
-                }
+        SandySheet(title: lang.s(row == nil ? "tables.addRow" : "tables.editRow"),
+                   action: SheetAction(title: lang.s("common.save"), busy: saving) { Task { await save() } },
+                   detents: [.large]) {
+            if !store.notice.isEmpty {
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
-            .navigationTitle(lang.s(row == nil ? "tables.addRow" : "tables.editRow"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(lang.s("common.cancel")) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(lang.s("common.save")) { Task { await save() } }.disabled(saving)
-                }
+            ForEach(table.fields) { f in
+                SheetSection(title: f.name + (f.unit.map { " (\($0))" } ?? "")) { editor(f) }
             }
-            .onAppear(perform: fill)
         }
+        .onAppear(perform: fill)
     }
 
     @ViewBuilder
     private func editor(_ f: TableField) -> some View {
         switch f.type {
         case "number":
-            TextField(f.name, text: binding(f.id)).keyboardType(.decimalPad)
+            TextField(f.name, text: binding(f.id)).keyboardType(.decimalPad).sheetField()
         case "date":
             DatePicker(f.name, selection: Binding(get: { days[f.id] ?? Date() }, set: { days[f.id] = $0 }),
                        displayedComponents: .date)
+                .labelsHidden()
+                .tint(Theme.Colors.accent)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case "choice":
-            Picker(f.name, selection: binding(f.id)) {
-                Text("—").tag("")
-                ForEach(f.options ?? [], id: \.self) { Text($0).tag($0) }
+            ChipWrap(spacing: Theme.Spacing.sm) {
+                ForEach(f.options ?? [], id: \.self) { option in
+                    let on = texts[f.id] == option
+                    Button {
+                        Haptics.play(.selection)
+                        texts[f.id] = on ? "" : option
+                    } label: {
+                        Text(option)
+                            .font(Theme.Typography.callout)
+                            .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
+                            .padding(.horizontal, Theme.Spacing.md)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface))
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
             }
         case "rating":
-            HStack {
+            HStack(spacing: 0) {
                 ForEach(1...(f.max ?? 5), id: \.self) { n in
-                    Image(systemName: n <= (stars[f.id] ?? 0) ? "star.fill" : "star")
-                        .foregroundColor(Theme.Colors.accent)
-                        .onTapGesture { stars[f.id] = n }
-                        .accessibilityLabel(AppLocale.number(n))
+                    Button {
+                        Haptics.play(.selection)
+                        stars[f.id] = n
+                    } label: {
+                        Image(systemName: n <= (stars[f.id] ?? 0) ? "star.fill" : "star")
+                            .scaledFont(22)
+                            .foregroundColor(n <= (stars[f.id] ?? 0) ? Theme.Kinds.shopping : Theme.Colors.tertiaryText)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel(AppLocale.number(n))
+                    .accessibilityAddTraits(n == stars[f.id] ? .isSelected : [])
                 }
             }
         default:
-            TextField(f.name, text: binding(f.id))
+            TextField(f.name, text: binding(f.id), axis: .vertical).lineLimit(1...4).sheetField()
         }
     }
 
@@ -137,66 +155,110 @@ struct TableSchemaSheet: View {
     private static let types = ["text", "number", "date", "choice", "rating"]
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section(lang.s("tables.name")) { TextField(lang.s("tables.name"), text: $name) }
-                Section(lang.s("tables.fields")) {
-                    ForEach($fields) { $f in
-                        VStack(alignment: .leading) {
-                            TextField(lang.s("tables.fieldName"), text: $f.name)
-                            if f.fieldID == nil {
-                                Picker(lang.s("tables.fieldType"), selection: $f.type) {
-                                    ForEach(Self.types, id: \.self) { Text(lang.s("tables.type.\($0)")).tag($0) }
-                                }
-                                if f.type == "choice" {
-                                    TextField(lang.s("tables.options"), text: $f.options)
-                                }
-                            } else {
-                                Text(lang.s("tables.type.\(f.type)"))
-                                    .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
-                            }
-                        }
-                        .swipeActions {
-                            Button(role: .destructive) {
-                                if f.fieldID == nil { fields.removeAll { $0.id == f.id } } else { dropping = f }
-                            } label: { Label(lang.s("common.delete"), systemImage: "trash") }
-                        }
-                    }
-                    Button(lang.s("tables.addField")) {
+        SandySheet(title: lang.s(table == nil ? "tables.new" : "tables.fields"),
+                   action: SheetAction(title: lang.s("common.save"),
+                                       enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty,
+                                       busy: saving) { Task { await save() } },
+                   detents: [.large]) {
+            if !store.notice.isEmpty {
+                SandyNotice(store.notice, kind: .gentleWarning)
+            }
+            SheetSection(title: lang.s("tables.name")) {
+                TextField(lang.s("tables.name"), text: $name)
+                    .font(Theme.Typography.title)
+                    .sheetField()
+            }
+            SheetSection(title: lang.s("tables.fields")) {
+                ForEach($fields) { $f in fieldRow($f) }
+                Button {
+                    Haptics.play(.selection)
+                    withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.85).reduced) {
                         fields.append(Draft(fieldID: nil, name: "", type: "text", options: ""))
                     }
+                } label: {
+                    Label(lang.s("tables.addField"), systemImage: "plus")
+                        .font(Theme.Typography.button)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(Theme.Colors.surface))
                 }
-                if !store.notice.isEmpty {
-                    Text(store.notice).foregroundColor(Theme.Colors.secondaryText)
-                }
-                if table != nil {
-                    Section {
-                        Button(lang.s("tables.deleteTable"), role: .destructive) {
-                            // At once, with «تراجع» on the bar (`TablesStore.drop`).
-                            if let table { store.drop(table, api: state.api) }
-                            dismiss()
-                        }
-                    }
-                }
+                .buttonStyle(PressScale())
             }
-            .navigationTitle(lang.s(table == nil ? "tables.new" : "tables.fields"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(lang.s("common.cancel")) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(lang.s("common.save")) { Task { await save() } }
-                        .disabled(saving || name.trimmingCharacters(in: .whitespaces).isEmpty)
+            if let table {
+                Button {
+                    // At once, with «تراجع» on the bar (`TablesStore.drop`).
+                    store.drop(table, api: state.api)
+                    dismiss()
+                } label: {
+                    Label(lang.s("tables.deleteTable"), systemImage: "trash")
+                        .font(Theme.Typography.button)
+                        .foregroundColor(Theme.Colors.danger)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .buttonStyle(PressScale())
             }
-            .onAppear(perform: fill)
-            .confirmationDialog(lang.s("tables.dropFieldAsk"), isPresented: Binding(
-                get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible) {
-                Button(lang.s("common.delete"), role: .destructive) {
-                    if let f = dropping { Task { await drop(f) } }
-                }
+        }
+        .onAppear(perform: fill)
+        // Its values go with it, and one step back may not bring the field: asked first.
+        .bubble(item: $dropping) { f, close in
+            ConfirmCard(title: lang.s("tables.dropFieldAsk"), note: f.name.isEmpty ? nil : f.name,
+                        action: lang.s("common.delete"), dismiss: close) {
+                Task { await drop(f) }
             }
         }
     }
 
+    private func fieldRow(_ f: Binding<Draft>) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(spacing: Theme.Spacing.sm) {
+                TextField(lang.s("tables.fieldName"), text: f.name)
+                if f.wrappedValue.fieldID != nil {
+                    Text(lang.s("tables.type.\(f.wrappedValue.type)"))
+                        .font(Theme.Typography.caption)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                }
+                Button {
+                    let draft = f.wrappedValue
+                    if draft.fieldID == nil {
+                        withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.85).reduced) {
+                            fields.removeAll { $0.id == draft.id }
+                        }
+                    } else { dropping = draft }
+                } label: {
+                    Image(systemName: "minus.circle")
+                        .scaledFont(Theme.Icon.md)
+                        .foregroundColor(Theme.Colors.danger)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(lang.s("common.delete"))
+            }
+            .sheetField()
+            if f.wrappedValue.fieldID == nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        ForEach(Self.types, id: \.self) { type in
+                            let on = f.wrappedValue.type == type
+                            Button { f.wrappedValue.type = type } label: {
+                                Text(lang.s("tables.type.\(type)"))
+                                    .font(Theme.Typography.caption.weight(.semibold))
+                                    .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
+                                    .padding(.horizontal, Theme.Spacing.md)
+                                    .frame(minHeight: 44)
+                                    .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface))
+                            }
+                            .buttonStyle(PressScale())
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }
+                }
+                if f.wrappedValue.type == "choice" {
+                    TextField(lang.s("tables.options"), text: f.options).sheetField()
+                }
+            }
+        }
+    }
 
     private func fill() {
         guard let table, fields.isEmpty else { return }

@@ -119,49 +119,81 @@ struct ScheduledTaskView: View {
     private var task: ScheduledTask? { store.tasks.first { $0.id == taskId } }
 
     var body: some View {
-        List {
-            if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
-            }
-            if let task {
-                Section {
-                    LabeledContent(lang.s("tasks.instructions"), value: task.instructions)
-                    Text(TaskFormat.state(task, lang))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                    LabeledContent(lang.s("tasks.how"), value: TaskFormat.how(task.way, lang))
-                        .font(Theme.Typography.caption)
-                    Button(lang.s("tasks.edit")) { editing = true }
-                    if task.failures > 0 && !task.lastError.isEmpty {
-                        LabeledContent(lang.s("tasks.lastError"), value: task.lastError)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                if !store.notice.isEmpty {
+                    SandyNotice(store.notice, kind: .gentleWarning)
+                }
+                if let task {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text(task.instructions)
+                            .scaledFont(20, weight: .semibold, design: .rounded, relativeTo: .title3)
+                            .foregroundColor(Theme.Colors.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                        Text(TaskFormat.state(task, lang))
+                            .font(Theme.Typography.subheadline)
+                            .foregroundColor(task.paused ? Theme.Colors.tertiaryText : Theme.Colors.secondaryText)
+                        Label(TaskFormat.how(task.way, lang), systemImage: "bell")
                             .font(Theme.Typography.caption)
-                    }
-                    Button(lang.s(task.paused ? "tasks.resume" : "tasks.pause")) {
-                        Task { await store.setPaused(!task.paused, id: task.id, api: state.api) }
-                    }
-                    // At once, with «تراجع» on the bar (`ScheduledTasksStore.remove`).
-                    Button(lang.s("tasks.remove"), role: .destructive) {
-                        store.remove(task, api: state.api)
-                        dismiss()
-                    }
-                }
-            }
-            Section(lang.s("tasks.results")) {
-                if store.results.isEmpty && !store.loading {
-                    Text(lang.s("tasks.noResults")).foregroundColor(Theme.Colors.secondaryText)
-                }
-                ForEach(store.results) { result in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(result.body).font(Theme.Typography.body).textSelection(.enabled)
-                        if let date = result.date {
-                            Text(date.formatted(.dateTime.locale(AppLocale.current)))
+                            .foregroundColor(Theme.Colors.secondaryText)
+                            .accessibilityLabel(lang.s("tasks.how") + " " + TaskFormat.how(task.way, lang))
+                        if task.failures > 0 && !task.lastError.isEmpty {
+                            Text(task.lastError)
                                 .font(Theme.Typography.caption)
-                                .foregroundColor(Theme.Colors.tertiaryText)
+                                .foregroundColor(Theme.Colors.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityLabel(lang.s("tasks.lastError") + " " + task.lastError)
+                        }
+                    }
+                    HStack(spacing: Theme.Spacing.sm) {
+                        action(lang.s("tasks.edit"), "pencil") { editing = true }
+                        action(lang.s(task.paused ? "tasks.resume" : "tasks.pause"),
+                               task.paused ? "play.fill" : "pause.fill") {
+                            Haptics.play(.selection)
+                            Task { await store.setPaused(!task.paused, id: task.id, api: state.api) }
+                        }
+                        // At once, with «تراجع» on the bar (`ScheduledTasksStore.remove`).
+                        action(lang.s("tasks.remove"), "trash", tint: Theme.Colors.danger) {
+                            store.remove(task, api: state.api)
+                            dismiss()
                         }
                     }
                 }
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text(lang.s("tasks.results"))
+                        .scaledFont(13, weight: .semibold, design: .rounded)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                        .accessibilityAddTraits(.isHeader)
+                    if store.results.isEmpty && !store.loading {
+                        Text(lang.s("tasks.noResults"))
+                            .font(Theme.Typography.subheadline)
+                            .foregroundColor(Theme.Colors.secondaryText)
+                    }
+                    ForEach(store.results) { result in
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            if let date = result.date {
+                                Text(TimeWords.text(date))
+                                    .font(Theme.Typography.caption)
+                                    .foregroundColor(Theme.Colors.tertiaryText)
+                            }
+                            Text(result.body)
+                                .font(Theme.Typography.body)
+                                .foregroundColor(Theme.Colors.primaryText)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(Theme.Spacing.md)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                            .fill(Theme.Colors.card))
+                    }
+                }
             }
+            .padding(Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.xl)
         }
+        .background(SandyBackground())
         .sheet(isPresented: $editing) {
             if let task { TaskEditSheet(task: task, store: store) }
         }
@@ -172,6 +204,20 @@ struct ScheduledTaskView: View {
             await store.open(taskId, api: state.api)
         }
         .pullToRefresh { await store.open(taskId, api: state.api) }
+    }
+
+    private func action(_ title: String, _ icon: String, tint: Color = Theme.Colors.primaryText,
+                        run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Label(title, systemImage: icon)
+                .font(Theme.Typography.callout.weight(.semibold))
+                .foregroundColor(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Capsule().fill(Theme.Colors.surface))
+        }
+        .buttonStyle(PressScale())
     }
 }
 
@@ -212,7 +258,9 @@ enum TaskFormat {
         var parts = [lang.s(task.paused ? "tasks.paused" : "tasks.running"), every(task.everyMinutes, lang)]
         if !task.paused, let next = task.nextDate {
             parts.append(String(format: lang.s("tasks.next"),
-                                next.formatted(.dateTime.weekday().hour().minute().locale(AppLocale.current))))
+                                Calendar.current.isDateInToday(next)
+                                    ? next.formatted(.dateTime.hour().minute().locale(AppLocale.current))
+                                    : next.formatted(.dateTime.weekday().hour().minute().locale(AppLocale.current))))
         }
         if task.failures > 0 {
             parts.append(String(format: lang.s("tasks.failures"),

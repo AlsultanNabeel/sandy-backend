@@ -44,7 +44,7 @@ struct PhotosView: View {
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
-        .fullScreenCover(isPresented: $showAdd) {
+        .sheet(isPresented: $showAdd) {
             PhotoAddSheet { jpeg, name, album in
                 await store.add(api: state.api, jpeg: jpeg, name: name, album: album)
             }
@@ -230,7 +230,7 @@ private struct PhotoThumb: View {
 
 /// ورقة الإضافة: اختيار صورة من المكتبة + اسم/ألبوم اختياريين. تُرسل عبر closure
 /// غير متزامن يرجّع نجاح/فشل لتقرّر الورقة هل تتقفل.
-private struct PhotoAddSheet: View {
+struct PhotoAddSheet: View {
     /// nil when it saved, else the line to show here.
     let onSubmit: (_ jpeg: Data, _ name: String, _ album: String) async -> String?
 
@@ -247,59 +247,43 @@ private struct PhotoAddSheet: View {
     @State private var problem: String?
 
     var body: some View {
-        SandyPopup(title: lang.s("photos.addTitle")) {
+        SandySheet(title: lang.s("photos.addTitle"),
+                   action: SheetAction(title: lang.s("photos.save"), enabled: image != nil,
+                                       busy: submitting, run: save),
+                   detents: [.large]) {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 // PhotosPicker builds its label off the main actor: resolve first.
                 let pickTitle = lang.s(image == nil ? "photos.pick" : "photos.pickAgain")
                 PhotosPicker(selection: $pickedItem, matching: .images) {
-                    Label(pickTitle,
-                          systemImage: "photo.on.rectangle")
+                    Label(pickTitle, systemImage: "photo.on.rectangle")
                         .font(Theme.Typography.button)
                         .foregroundColor(Theme.Colors.accent)
-                        .frame(maxWidth: .infinity)
-                        .padding(Theme.Spacing.sm)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
-                            .stroke(Theme.Colors.accent.opacity(0.4), lineWidth: 1))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                            .fill(Theme.Colors.surface))
                 }
 
                 if let image {
                     Image(uiImage: image)
                         .resizable().scaledToFit()
-                        .frame(maxHeight: 200)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
+                        .frame(maxHeight: 220)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
                 }
 
                 if let problem {
                     SandyNotice(problem, kind: .gentleWarning)
                 }
 
-                field(prompt: lang.s("photos.namePrompt"),
-                      placeholder: lang.s("photos.namePlaceholder"), text: $name)
-                field(prompt: lang.s("photos.albumPrompt"),
-                      placeholder: lang.s("photos.albumPlaceholder"), text: $album)
-
-                SandyButton(title: lang.s("photos.save"),
-                            systemImage: "checkmark.circle.fill",
-                            isLoading: submitting,
-                            fillWidth: true) {
-                    save()
+                SheetSection(title: lang.s("photos.namePrompt")) {
+                    TextField(lang.s("photos.namePlaceholder"), text: $name).sheetField()
                 }
-                .disabled(image == nil)
-                .opacity(image == nil ? 0.5 : 1)
+                SheetSection(title: lang.s("photos.albumPrompt")) {
+                    TextField(lang.s("photos.albumPlaceholder"), text: $album).sheetField()
+                }
             }
         }
-        .environment(\.layoutDirection, lang.lang.layoutDirection)
         .onChange(of: pickedItem) { _, item in loadPicked(item) }
-    }
-
-    private func field(prompt: String, placeholder: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            SectionHeader(title: prompt)
-            SandyCard {
-                TextField(placeholder, text: text)
-                    .font(Theme.Typography.body)
-            }
-        }
     }
 
     private func loadPicked(_ item: PhotosPickerItem?) {

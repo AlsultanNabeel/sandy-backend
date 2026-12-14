@@ -37,8 +37,7 @@ struct BoardView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var store = BoardsStore()
     let boardID: String
-    @State private var renaming = false
-    @State private var newName = ""
+    @State private var renaming: BubbleAsk?
     @State private var arranging = false
     @State private var versions = false
 
@@ -74,13 +73,11 @@ struct BoardView: View {
             Button(lang.s("boards.yes")) { answer(true) }
             Button(lang.s("boards.no"), role: .cancel) { answer(false) }
         }
-        .alert(lang.s("boards.rename"), isPresented: $renaming) {
-            TextField(lang.s("boards.name"), text: $newName)
-            Button(lang.s("boards.save")) {
-                let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty { Task { await store.change(BoardChange(title: name), api: state.api) } }
+        .bubble(item: $renaming) { _, close in
+            RenameCard(heading: lang.s("boards.rename"), placeholder: lang.s("boards.name"),
+                       current: store.board?.title ?? "", dismiss: close) { name in
+                Task { await store.change(BoardChange(title: name), api: state.api) }
             }
-            Button(lang.s("common.cancel"), role: .cancel) {}
         }
         .sheet(isPresented: $arranging) {
             if let board = store.board {
@@ -101,7 +98,7 @@ struct BoardView: View {
 
     private var menu: some View {
         Menu {
-            Button { newName = store.board?.title ?? ""; renaming = true } label: {
+            Button { renaming = BubbleAsk(id: boardID) } label: {
                 Label(lang.s("boards.rename"), systemImage: "pencil")
             }
             Button { arranging = true } label: { Label(lang.s("boards.arrange"), systemImage: "arrow.up.arrow.down") }

@@ -101,64 +101,6 @@ struct SandyCard<Content: View>: View {
     }
 }
 
-// MARK: - 2.5) SandyPopup
-
-/// نافذة منبثقة بالنص؛ تُقدَّم عبر `.fullScreenCover` بخلفية شفافة وتقفل بـ `dismiss`.
-struct SandyPopup<Content: View>: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: String
-    @ViewBuilder var content: () -> Content
-
-    init(title: String, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title
-        self.content = content
-    }
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.55)
-                .ignoresSafeArea()
-                .onTapGesture { dismiss() }
-
-            VStack(spacing: 0) {
-                HStack {
-                    Text(title)
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Spacer(minLength: Theme.Spacing.md)
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .accessibilityLabel(LanguageManager.shared.s("a11y.close"))
-                            .font(.title3)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(Theme.Spacing.md)
-
-                Divider().overlay(Theme.Colors.surface)
-
-                // المحتوى قابل للتمرير حتى يبقى الارتفاع محدودًا.
-                ScrollView {
-                    content()
-                        .padding(Theme.Spacing.md)
-                }
-                .frame(maxHeight: 440)
-            }
-            .frame(maxWidth: 460)
-            .background(Theme.Colors.card)
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(Theme.Colors.surface, lineWidth: 1)
-            )
-            .shadow(color: Theme.Shadow.liftColor, radius: 30, x: 0, y: 12)
-            .padding(.horizontal, Theme.Spacing.lg)
-        }
-        .presentationBackground(.clear)
-    }
-}
-
 // MARK: - 3) SandyNotice
 
 /// تنبيه/خطأ دافئ بصوت ساندي بدل سطر الخطأ الأحمر.

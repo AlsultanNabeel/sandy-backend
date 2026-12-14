@@ -2709,12 +2709,19 @@ so folders are organisation only.
   (The three stock edit forms it replaced went on 14 Dec.) Long work opens from the bottom as a
   `SandySheet` (`DesignSystem/SandySheet.swift`: a close button, the title, one action, flat fields
   `sheetField()`, groups `SheetSection`): a task's edit, a person, the chat history (its read-aloud
-  switch and its own search field) and picking a message's words. Small ones are bubbles with
-  `BubbleActions`: a rule, a chat's new name, the month's spending (`SpendingCard`: the number, the
-  limit's bar, each category's share, the limit set here). Deleting a task, a skill, a table or a
+  switch and its own search field, rows flat with small day headers), picking a message's words, a
+  table's row and its fields (`TableRowSheet`, `TableSchemaSheet`), adding a photo (`PhotoAddSheet`)
+  and adding a browser site (`AddSiteSheet`). Small ones are bubbles with `BubbleActions`: a rule,
+  any new name (`DesignSystem/RenameCard.swift`: a chat, a device, a board, the weather city, a
+  remote button to learn), the month's spending (`SpendingCard`: the number, the limit's bar, each
+  category's share, the limit set here), and every question for what can't come back
+  (`ConfirmCard` in `BubbleCard.swift`). The old `SandyPopup` and the system alerts are gone. A
+  task's own page (`ScheduledTaskView`) is its words big, a state line, three buttons (edit,
+  pause or resume, remove) and its results as flat cards. Deleting a task, a skill, a table or a
   device is at once with «تراجع» (`deleteWithUndo`, sent when the offer ends; a device by
   `DevicesStore.delete`'s own offer) and a page by the server's undo; what still asks: signing out,
-  a robot's new key, unpairing a board, dropping a table's field and stepping back to a version.
+  a robot's new key, unpairing a board, selling a board off the account, resetting or deleting
+  the account, dropping a table's field and stepping back to a version.
   `KindsStore` loads `/api/kinds` once; My Life builds a card per list from it, so a new
   list needs no app change. **Offline first:** every block change is applied on the
   phone, saved to `DiskCache` and reaches every copy of the same rows (the stores on

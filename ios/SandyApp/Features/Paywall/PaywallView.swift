@@ -30,7 +30,6 @@ struct PaywallView: View {
                 .padding(Theme.Spacing.md)
             }
         }
-        .navigationTitle(lang.s("paywall.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -60,8 +59,10 @@ struct PaywallView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 ForEach(features, id: \.self) { key in
                     HStack(spacing: Theme.Spacing.md) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .foregroundColor(Theme.Colors.accent)
+                        Image(systemName: "checkmark")
+                            .scaledFont(Theme.Icon.sm, weight: .bold)
+                            .foregroundColor(Theme.Colors.success)
+                            .accessibilityHidden(true)
                         Text(lang.s(key))
                             .font(Theme.Typography.body)
                             .foregroundColor(Theme.Colors.primaryText)
@@ -77,8 +78,8 @@ struct PaywallView: View {
         VStack(spacing: Theme.Spacing.md) {
             // السعر من المتجر لو متوفّر، وإلا نص بديل.
             Text(subs.priceText.isEmpty ? lang.s("paywall.priceFallback") : subs.priceText)
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.accentSoft)
+                .scaledFont(28, weight: .bold, design: .rounded, relativeTo: .title1)
+                .foregroundColor(Theme.Colors.primaryText)
 
             SandyButton(title: lang.s("paywall.cta"),
                         systemImage: "sparkles",

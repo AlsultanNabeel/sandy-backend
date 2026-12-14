@@ -76,14 +76,15 @@ struct DeveloperView: View {
                     .foregroundColor(Theme.Colors.accent)
                     .frame(width: 28)
                 Text(lang.s(titleKey))
-                    .font(Theme.Typography.headline)
+                    .font(Theme.Typography.body)
                     .foregroundColor(Theme.Colors.primaryText)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.forward")
                     .scaledFont(Theme.Icon.sm, weight: .semibold)
                     .foregroundColor(Theme.Colors.tertiaryText)
             }
-            .padding(.vertical, Theme.Spacing.xs)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

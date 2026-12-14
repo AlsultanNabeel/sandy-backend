@@ -758,7 +758,7 @@ private struct SelectableText: UIViewRepresentable {
 
 // MARK: - ورقة سجل المحادثات (قائمة + بحث + جديد)
 
-private struct ChatHistorySheet: View {
+struct ChatHistorySheet: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
@@ -833,7 +833,7 @@ private struct ChatHistorySheet: View {
             } else {
                 List {
                     ForEach(grouped, id: \.0) { bucket, convs in
-                        Section(lang.s("chat.\(bucket)")) {
+                        Section {
                             ForEach(convs) { c in
                                 Button { open(c.id) } label: { row(c.title, sub: "") }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -855,7 +855,13 @@ private struct ChatHistorySheet: View {
                                             Task { await store.delete(api: state.api, id: c.id) }
                                         } label: { Label(lang.s("chat.delete"), systemImage: "trash") }
                                     }
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparatorTint(Theme.Colors.hairline)
                             }
+                        } header: {
+                            Text(lang.s("chat.\(bucket)"))
+                                .font(Theme.Typography.caption)
+                                .foregroundColor(Theme.Colors.tertiaryText)
                         }
                     }
                 }
@@ -866,6 +872,8 @@ private struct ChatHistorySheet: View {
             List {
                 ForEach(hits) { h in
                     Button { open(h.id) } label: { row(h.title, sub: h.snippet) }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(Theme.Colors.hairline)
                 }
             }
             .listStyle(.plain)
@@ -898,7 +906,7 @@ private struct ChatHistorySheet: View {
                     .lineLimit(1)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
     }
 

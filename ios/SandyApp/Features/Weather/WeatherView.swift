@@ -55,7 +55,7 @@ struct WeatherView: View {
     @EnvironmentObject var lang: LanguageManager
 
     @StateObject private var store = WeatherStore()
-    @State private var showCityEditor = false
+    @State private var cityAsk: BubbleAsk?
 
     var body: some View {
         // الخلفية موحّدة على مستوى MainTabView — لا نكرّرها هون (طبقة مهدورة).
@@ -77,7 +77,7 @@ struct WeatherView: View {
                             systemImage: "mappin.and.ellipse",
                             style: .secondary) {
                     store.notice = ""
-                    showCityEditor = true
+                    cityAsk = BubbleAsk(id: "city")
                 }
             }
         }
@@ -85,10 +85,10 @@ struct WeatherView: View {
         .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced, value: store.snapshot?.city)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
-        .fullScreenCover(isPresented: $showCityEditor) {
-            WeatherCityEditor(initial: store.city) { newCity in
-                await store.setCity(newCity, api: state.api)
-                return true
+        .bubble(item: $cityAsk) { _, close in
+            RenameCard(heading: lang.s("weather.change"), placeholder: lang.s("weather.cityPlaceholder"),
+                       current: store.city, dismiss: close) { newCity in
+                Task { await store.setCity(newCity, api: state.api) }
             }
         }
     }
@@ -198,66 +198,10 @@ struct WeatherView: View {
             SandyButton(title: lang.s("weather.change"),
                         systemImage: "mappin.and.ellipse") {
                 store.notice = ""
-                showCityEditor = true
+                cityAsk = BubbleAsk(id: "city")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, Theme.Spacing.lg)
-    }
-}
-
-// MARK: - محرّر المدينة
-
-/// نافذة منبثقة بسيطة لتغيير مدينة الطقس. تُرسل عبر closure غير متزامن يرجّع
-/// نجاح/فشل لتقرّر النافذة تتقفل (مرآة MemorySheet).
-private struct WeatherCityEditor: View {
-    let initial: String
-    let onSubmit: (_ city: String) async -> Bool
-
-    @EnvironmentObject var lang: LanguageManager
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var city: String
-    @State private var submitting = false
-
-    init(initial: String, onSubmit: @escaping (_ city: String) async -> Bool) {
-        self.initial = initial
-        self.onSubmit = onSubmit
-        _city = State(initialValue: initial)
-    }
-
-    private var trimmed: String { city.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        SandyPopup(title: lang.s("weather.change")) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                SectionHeader(title: lang.s("weather.cityField"))
-                SandyCard {
-                    TextField(lang.s("weather.cityPlaceholder"), text: $city)
-                        .font(Theme.Typography.body)
-                        .submitLabel(.done)
-                        .onSubmit(save)
-                }
-                SandyButton(title: lang.s("weather.save"),
-                            systemImage: "checkmark.circle.fill",
-                            isLoading: submitting,
-                            fillWidth: true) {
-                    save()
-                }
-                .disabled(trimmed.isEmpty)
-                .opacity(trimmed.isEmpty ? 0.5 : 1)
-            }
-        }
-        .environment(\.layoutDirection, lang.lang.layoutDirection)
-    }
-
-    private func save() {
-        guard !trimmed.isEmpty, !submitting else { return }
-        submitting = true
-        Task {
-            let ok = await onSubmit(trimmed)
-            submitting = false
-            if ok { dismiss() }
-        }
     }
 }
