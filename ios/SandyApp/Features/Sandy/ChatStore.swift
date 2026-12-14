@@ -68,10 +68,23 @@ final class ChatStore: ObservableObject {
         if currentID != nil || !messages.isEmpty { return }
         await loadList(api: api)
         let savedID = UserDefaults.standard.string(forKey: currentKey)
+        // A conversation asked for by name (a result on Today) wins over today's latest.
+        if requested != nil || currentID != nil { return }
         if let latest = conversations.first, isToday(latest.updatedAt),
            savedID == nil || savedID == latest.id {
             await open(api: api, id: latest.id)
         }
+    }
+
+    /// A conversation asked for from elsewhere while the chat was still opening.
+    private var requested: String?
+
+    /// Opens `id` (a result on Today came from it), even while the chat is still starting.
+    func openRequested(api: APIClient, id: String) async {
+        requested = id
+        defer { requested = nil }
+        adoptScope(api)
+        await open(api: api, id: id)
     }
 
     func loadList(api: APIClient) async {

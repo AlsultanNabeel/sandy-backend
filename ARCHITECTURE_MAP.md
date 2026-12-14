@@ -2465,11 +2465,20 @@ so folders are organisation only.
   robot, photos, weather settings, persona and account. A tab bar button always shows
   its tab at the root: tapping it with a screen pushed in that tab rebuilds the tab's
   stack (its root's disappearing while the tab is shown marks it as pushed).
-- `Features/Today/` — one screen: a sentence about the day, the ask bar (`AskBar`: one
-  field for everything, sent to `/api/agent/stream`; Sandy decides what it is and the
-  day refreshes; the quick-add shortcut focuses it), the rest of the day as a timeline
-  with a live "now" mark (`DayRibbon`), untimed tasks, habits as rings, today's spending,
-  focus and home controls. The weather is a read-only corner, like the lock-screen clock.
+- `Features/Today/` — one screen, top to bottom (since 14 Dec 2026): the greeting on one line
+  with the date and weather under it and his initial (Profile); one line from Sandy (the daily
+  nudge's text when there is one, its question answered under it, `NudgeAnswerField`, else the
+  day in a sentence); «بانتظارك» (`Features/Hub/WaitingSection.swift`, the hub inline, below);
+  «الجاي» (`UpNextCard`: the next timed task or reminder still ahead today, its time big and how
+  far in words, kept true by a `TimelineView`; with none left today, the next day's first thing,
+  «أول إشي بكرا»; nothing at all, no card); the rest of today (`DayRibbon`, without the one
+  in «الجاي»; «هلأ» only between late and coming rows, no ribbon when empty); untimed tasks;
+  habits as rings; Focus, Home and Robot as three labelled buttons (Home when `DevicesStore`
+  has home devices, Robot when a node has `audio`, both remembered in `@AppStorage`); today's
+  spending. The ask bar (`AskBar`: one field for everything, sent to `/api/agent/stream`) is a
+  `safeAreaInset` at the bottom over the tabs, flat, no glow; her reply shows over it, and its
+  starts of sentences only while it is focused, by the hour (`AskBar.suggestionsKey`,
+  `today.suggest.*`); the quick-add shortcut focuses it.
 - **Signing out** (`AppState.signOut`) clears the account's cache files, the widgets,
   Spotlight and the scheduled notifications, and `App/SessionReset.clearShared` wipes
   every shared store that holds the account in memory, so the next account on the phone
@@ -2551,14 +2560,20 @@ so folders are organisation only.
   chat fetches the conversation. `Features/People/` — «ناسي» in Profile for an account with
   `people` (`PeopleAccess`, `state.showsPeople`): the list, a sheet to read and change one, «+», a
   swipe to forget at once with «تراجع» on the bar (`PeopleStore`, `APIClient+People`). `Features/Hub/` —
-  for an account with `hub` (`HubAccess`, `state.showsHub`): a bell with the count on Today's header
-  (`HubBell`, read on each change, no timer), `sandy://hub` → `DeepLink.hub` → the `NotifRoute.hub`
-  sheet (`HubScreen`); `HubView` in three sections with each item's buttons, a held question's time
-  left, a yes that takes something away and a draft's delete asked first with the system's dialog
-  (`HubStore.asksFirst`), an answer through `/api/hub/answer` once by its nonce (gone: the server's
-  words and the item goes), the rest through their own routes; it reads again on `{"sync": "hub"}`
-  (`sandyHubChanged`), `sandyBlocksChanged`, back in the front and every 20 s while open
-  (`HubFollow`); `SandyAppTests/HubTests.swift`.
+  for an account with `hub` (`HubAccess`, `state.showsHub`): «بانتظارك» on Today
+  (`WaitingSection`, since 14 Dec 2026 instead of a bell and a screen of its own): questions first,
+  then what came in, then drafts (`HubStore.all`), three at a glance and «كمان N». A held question
+  is answered on its card with its time left (once by its nonce through `/api/hub/answer`; gone:
+  the server's words and the item goes); a yes that takes something away and a draft's delete
+  ask once more in a bubble (`HubStore.asksFirst`, `HubConfirmCard`); a suggestion or a skill
+  draft is acted on in place. A job or task result opens in a bubble (`HubResultCard`) with all
+  its words and its `parts` (`HubItem.parts`, read as `KeptParts`) and «كمّل بالشات» (the
+  conversation it came from, `ChatPrefill.openConversation` → `ChatStore.openRequested`) or
+  «افتح المهمة»; opening it is seeing it (`HubStore.seen` at once, the item goes when the card
+  closes; there is no «شفته»). A fill opens Sandy's browser; a question to choose in, its chat.
+  `sandy://hub` → `DeepLink.hub` → the Today tab. It reads again on `{"sync": "hub"}`
+  (`sandyHubChanged`), `sandyBlocksChanged`, `sandyJobEnded`, back in the front and every 20 s
+  while Today is on screen (`HubFollow`); `SandyAppTests/HubTests.swift`.
 - The radio (phase six, §2.4f) — for an account with `radio` (`RadioAccess`, `state.showsRadio`).
   `Services/RadioPlayer.swift`, one shared player over `AVPlayer` (`AVRadioEngine`, a stand-in in
   tests): it takes a `RadioCommand` (`APIClient+Radio`) from a chat reply (`ChatReply.radio`,

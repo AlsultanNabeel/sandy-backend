@@ -1,6 +1,6 @@
 import Foundation
 
-// Namespace: tips — the one-time tips (Services/Guidance.swift) and Today's controls.
+// Namespace: tips — the one-time tips (Services/Guidance.swift).
 enum L10nTips {
     static let ns = "tips"
 
@@ -15,8 +15,6 @@ enum L10nTips {
             "dayBody": .text("اكبس على أي مربع بشريط الشهر وبتشوف شو صار بهاليوم بس."),
             "messageTitle": .text("الرسائل إلها خيارات"),
             "messageBody": .text("اضغط مطوّل على أي رسالة: نسخ، مشاركة، تكتبها ساندي من جديد، أو تعدّل رسالتك."),
-            "home": .text("التحكم بالبيت"),
-            "robot": .text("روبوت ساندي"),
         ],
         en: [
             "gotIt": .text("Got it"),
@@ -28,8 +26,6 @@ enum L10nTips {
             "dayBody": .text("Tap any square on the month strip to see just that day."),
             "messageTitle": .text("Messages have options"),
             "messageBody": .text("Hold any message to copy, share, have Sandy write it again, or edit yours."),
-            "home": .text("Home control"),
-            "robot": .text("Sandy robot"),
         ]
     )
 }

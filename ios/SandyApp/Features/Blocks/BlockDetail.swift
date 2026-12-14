@@ -589,14 +589,21 @@ struct PressScale: ButtonStyle {
     }
 }
 
-/// Words for the chat's field, put there by «احكيلها» on a detail card.
+/// Words for the chat's field, put there by «احكيلها» on a detail card; or a conversation to open,
+/// from a result on Today that came from it.
 @MainActor
 final class ChatPrefill: ObservableObject {
     static let shared = ChatPrefill()
     @Published var text: String?
+    @Published var conversation: String?
 
     func open(_ words: String) {
         text = words
+        DeepLinkRouter.shared.ask(.chat)
+    }
+
+    func openConversation(_ id: String) {
+        conversation = id
         DeepLinkRouter.shared.ask(.chat)
     }
 }

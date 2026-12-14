@@ -14,7 +14,7 @@ enum DeepLink: Equatable {
 }
 
 /// Routes sandy://call, call/end, chat, quickadd, focus/stop, tasks (a task's email:
-/// «افتح المهمة» opens the Tasks screen), suggestions (the Suggestions screen), hub (the hub),
+/// «افتح المهمة» opens the Tasks screen), suggestions (the Suggestions screen), hub («بانتظارك» on Today),
 /// browser/login?url=, browser/live?job= and
 /// browser/site?site= (links in Sandy's replies) and boards/<id> (a page she made).
 /// A link arriving before the main screen exists waits in `pending` for `MainTabView`, a

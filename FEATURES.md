@@ -17,7 +17,11 @@ She has three parts:
 - **The app** (iPhone). Chat with her, call her, and see everything she keeps for you: your
   day, your lists, your tables and pages, your devices, her robot. It has three tabs: Today,
   Sandy (the orb in the middle: tap to chat, hold to call) and My Life. Profile opens from
-  your picture on Today.
+  your initial on Today. Today reads top to bottom: a greeting, one line from her, «بانتظارك»
+  (what she did and what waits for your answer), «الجاي» big (tomorrow's first thing when
+  today has nothing left), the rest of the day, then Focus, Home and Robot by name (Home and
+  Robot only when you have them). The ask bar sits at the bottom by your thumb; its starts of
+  sentences show when you tap it and change with the time of day.
 - **The robot.** A small desk robot with two mics, a speaker, a screen that is her face, a
   neck servo, an LED, a buzzer and an infrared remote. You say "Hi Andy" and talk to her.
   It's one board (an ESP32-S3). It's optional: everything works from the app alone.
@@ -283,7 +287,7 @@ once it's done: in the same chat, on your open call between your turns, or by pu
 - Two open at a time, ten a day. «وقّفي كل شي» stops them.
 - «شو صار؟» never gets "done" before it's really done.
 - A comparison comes back as one summary line, a table and its sources, and the app shows it as
-  a comparison card in the chat and the hub (with `chat_parts` on). The same in a normal chat
+  a comparison card in the chat and in «بانتظارك» on Today (with `chat_parts` on). The same in a normal chat
   reply when you ask «قارني» / "compare". Every cell is from what she read, never made up.
 
 Switch: `jobs`. In the map: §2.4e.
@@ -310,9 +314,10 @@ day.
 
 Switch: `brief`.
 
-**The hub.** One screen of everything waiting for you: what came in (task results, finished
-jobs), what she drafted (a skill draft, a held or handed fill), and every question waiting for
-your yes, which you can answer right there.
+**The hub.** «بانتظارك» on Today, not a screen of its own: every question waiting for your
+yes (answered right on its card; a yes that deletes or sends asks once more), what came in
+(task results, finished jobs) and what she drafted (a skill draft, a held or handed fill).
+A result opens on a card with its comparison and links, and opening it is seeing it.
 
 Switch: `hub`. In the map: §2.4e.
 

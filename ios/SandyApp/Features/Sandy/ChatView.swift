@@ -141,6 +141,12 @@ struct ChatView: View {
             input = words
             inputFocused = true
         }
+        // A result on Today opened «in the chat»: the conversation it came from.
+        .onReceive(ChatPrefill.shared.$conversation) { id in
+            guard let id else { return }
+            ChatPrefill.shared.conversation = nil
+            Task { await store.openRequested(api: state.api, id: id) }
+        }
         // نوقف صوت ساندي عند مغادرة الشاشة.
         .onDisappear {
             speech.stopSpeaking()

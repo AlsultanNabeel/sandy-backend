@@ -9,8 +9,8 @@ struct RibbonMoment: Identifiable {
     let source: Source
 }
 
-/// The rest of today as a vertical line: what is late sits above in amber, a light marks
-/// "now" and moves with the clock, and each thing waits at its own time below it.
+/// The rest of today as a vertical line: what is late sits above in amber, a mark says "now"
+/// between it and what comes, and each thing waits at its own time below it.
 struct DayRibbon: View {
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -34,15 +34,9 @@ struct DayRibbon: View {
             let ahead = moments.filter { $0.date >= now }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(late) { row($0, late: true) }
-                nowMark(now)
+                // «هلأ» only between what is late and what comes: never a mark on an empty line.
+                if !late.isEmpty && !ahead.isEmpty { nowMark(now) }
                 ForEach(ahead) { row($0, late: false) }
-                if ahead.isEmpty {
-                    Text(lang.s("today.restFree"))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                        .padding(.leading, 64)
-                        .padding(.vertical, Theme.Spacing.sm)
-                }
             }
         }
     }
@@ -158,32 +152,14 @@ struct DayRibbon: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: timeWidth, alignment: .trailing)
-            NowPulse().frame(width: 14)
+            Circle().fill(Theme.Colors.accent).frame(width: 10, height: 10).frame(width: 14)
             Rectangle()
-                .fill(LinearGradient(colors: [Theme.Colors.accent, .clear],
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(height: 2)
+                .fill(Theme.Colors.accent.opacity(0.4))
+                .frame(height: 1)
         }
         .padding(.vertical, 6)
         // «هلأ», read once; the pulse and its line are decoration.
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The "now" dot: a soft light breathing on the line.
-private struct NowPulse: View {
-    @State private var on = false
-    var body: some View {
-        ZStack {
-            Circle().fill(Theme.Colors.accent.opacity(0.25))
-                .frame(width: on ? 22 : 12, height: on ? 22 : 12)
-            Circle().fill(Theme.Colors.accent).frame(width: 10, height: 10)
-                .shadow(color: Theme.Colors.accent, radius: 6)
-        }
-        .frame(height: 22)
-        .onAppear {
-            withAnimation(Animation.easeInOut(duration: 1.4).repeatForever(autoreverses: true).reduced) { on = true }
-        }
     }
 }
 
@@ -200,9 +176,7 @@ struct HabitRing: View {
                     Circle().stroke(Theme.Colors.surface, lineWidth: 5)
                     Circle()
                         .trim(from: 0, to: checked ? 1 : 0)
-                        .stroke(AngularGradient(colors: [Theme.Colors.success, Theme.Colors.accent,
-                                                         Theme.Colors.success], center: .center),
-                                style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .stroke(Theme.Colors.success, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Image(systemName: checked ? "checkmark" : "plus")
                         .scaledFont(16, weight: .bold)

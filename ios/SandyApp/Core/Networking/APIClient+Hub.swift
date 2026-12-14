@@ -28,9 +28,11 @@ struct HubItem: Decodable, Identifiable, Hashable {
     let destructive: Bool
     /// A task result's task.
     let task: String?
+    /// A finished job's comparison and links, as the chat shows them (buttons never kept).
+    let parts: [ChatPart]
 
     enum CodingKeys: String, CodingKey {
-        case kind, id, title, line, at, actions, thread, nonce, destructive, task
+        case kind, id, title, line, at, actions, thread, nonce, destructive, task, parts
         case expiresAt = "expires_at"
     }
 
@@ -47,7 +49,11 @@ struct HubItem: Decodable, Identifiable, Hashable {
         expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt)
         destructive = try c.decodeIfPresent(Bool.self, forKey: .destructive) ?? false
         task = try c.decodeIfPresent(String.self, forKey: .task)
+        parts = (try? c.decodeIfPresent(KeptParts.self, forKey: .parts))?.parts ?? []
     }
+
+    /// Unique across the sections: a question's id is its thread, which a job can share.
+    var key: String { kind + ":" + id }
 
     var date: Date? { hubDate(at) }
     var expires: Date? { hubDate(expiresAt) }

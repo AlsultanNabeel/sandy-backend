@@ -26,7 +26,7 @@ final class HubTests: XCTestCase {
      "count": 3}
     """
 
-    func testTheBellShowsOnlyWithTheSwitch() {
+    func testWaitingShowsOnlyWithTheSwitch() {
         XCTAssertTrue(HubAccess.shows(on: ["hub"]))
         XCTAssertFalse(HubAccess.shows(on: ["jobs"]))
         XCTAssertTrue(PeopleAccess.shows(on: ["people"]))
@@ -195,5 +195,37 @@ final class HubTests: XCTestCase {
         pacer.stop()
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(shown, ["one", "three"])
+    }
+
+    /// Today's «بانتظارك»: questions first, then what came in, then drafts; a job's parts come with
+    /// it; opening a result tells the server it was seen and keeps it until its card closes.
+    func testOpeningAResultIsSeeingIt() async throws {
+        let withParts = page.replacingOccurrences(of: #""thread": "c1"}],"#, with:
+            #""thread": "c1", "parts": [{"type": "link", "url": "https://a.com/x", "site": "a.com"}, {"type": "nope"}]}],"#)
+        StubNetwork.install(json: withParts)
+        let store = HubStore()
+        let api = TestClient.make()
+        await store.load(api: api)
+        XCTAssertEqual(store.all.map(\.kind), ["question", "job", "skill"])
+        let job = store.page.results[0]
+        XCTAssertEqual(job.parts.count, 1)
+        XCTAssertNotEqual(job.key, store.page.waiting[0].key)
+        StubURLProtocol.requests = []
+        await store.seen(job, api: api)
+        XCTAssertEqual(paths(), ["POST /api/jobs/j1/seen"])
+        XCTAssertEqual(store.all.count, 3)
+        store.drop(job)
+        XCTAssertEqual(store.all.count, 2)
+        XCTAssertEqual(store.count, 2)
+    }
+
+    func testTheAskBarSuggestsByTheHour() {
+        XCTAssertEqual(AskBar.suggestionsKey(hour: 8), "today.suggest.morning")
+        XCTAssertEqual(AskBar.suggestionsKey(hour: 14), "today.suggest.afternoon")
+        XCTAssertEqual(AskBar.suggestionsKey(hour: 20), "today.suggest.evening")
+        XCTAssertEqual(AskBar.suggestionsKey(hour: 2), "today.suggest.night")
+        for key in ["morning", "afternoon", "evening", "night"] {
+            XCTAssertFalse(LanguageManager.shared.list("today.suggest." + key).isEmpty)
+        }
     }
 }

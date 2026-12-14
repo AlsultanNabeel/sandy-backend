@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// بطاقة التنبيه اليومي على الرئيسية (المرحلة السابعة).
+/// Sandy's line of the day on Today (phase seven): her word instead of the day's sentence, and
+/// a question answered right under it.
 ///
 /// مرّة باليوم ساندي بتقلك إشي مبادر: يوم بيوم سؤال تعارف يبني ملفك بالتدريج
 /// (بدل جدار تعارف أول مرّة)، وباقي الأيام جملة عن مهام يومك مكتوبة بشخصيتها
@@ -13,7 +14,6 @@ final class DailyNudgeStore: ObservableObject {
     @Published var answer: String = ""
     @Published var submitting = false
     @Published var answered = false
-    @Published var dismissed = false
     /// The last answer did not reach the server; the card says so and keeps it to resend.
     @Published var sendFailed = false
 
@@ -21,7 +21,7 @@ final class DailyNudgeStore: ObservableObject {
     private var loaded = false
     private var fetching = false
 
-    /// Which account the two stored days below belong to.
+    /// Which account the stored day below belongs to.
     ///
     /// They are written to `UserDefaults`, which is one store for the whole
     /// device and outlives the account. Keyed by day alone, the second person
@@ -31,26 +31,13 @@ final class DailyNudgeStore: ObservableObject {
     /// card existed to ask.
     private var userScope = ""
 
-    /// اليوم اللي انسكّرت فيه البطاقة — محفوظ ع الجهاز.
-    ///
-    /// **كان `dismissed` بالذاكرة وبس.** تسكّر البطاقة، تطلع من التطبيق،
-    /// وترجع — بتلاقيها قدّامك. يعني زرّ الإغلاق ما كان يغلق إشي، كان يخفيه
-    /// لحدّ ما تنسى.
-    ///
-    /// محفوظ **باليوم** مش كعلَم: تنبيه بكرا لازم يظهر. لو خزّنّا «انسكّر»
-    /// وبس، أول إغلاق بيطفّي الميزة للأبد.
-    private static let dismissKey = "sandy.nudge.dismissedOn"
-    // نفس المفتاح ونفس الفكرة للجواب.
-    //
-    // صلّحت الإغلاق وتركت الجواب — وهو نفس العطل بالحرف: `answered` كان
-    // بالذاكرة، فتجاوب ع سؤال اليوم، تسكّر التطبيق، وترجع تلاقيه بينتظر جوابك
-    // من جديد. الجواب محفوظ ع الخادم فعلًا وما بينسأل بكرا، بس بطاقة اليوم
-    // بتضلّ معروضة لأنها انبنت قبل ما تجاوب.
+    /// The day his answer went, kept on the phone by day (not as a flag, or tomorrow's would
+    /// never show): kept in memory only, the question came back after a relaunch.
     private static let answerKey = "sandy.nudge.answeredOn"
 
     /// The stored value carries the account with the day, so a value written by
     /// another account can never match. Keeping it in the value rather than the
-    /// key means `dismiss()` needs no `APIClient` to build it.
+    /// key means saving it needs no `APIClient`.
     private var scopedToday: String { userScope + "|" + todayKey }
 
     private var todayKey: String {
@@ -77,17 +64,10 @@ final class DailyNudgeStore: ObservableObject {
         guard !loaded, !fetching else { return }
         fetching = true
         defer { fetching = false }
-        dismissed = UserDefaults.standard.string(forKey: Self.dismissKey) == scopedToday
         answered = UserDefaults.standard.string(forKey: Self.answerKey) == scopedToday
         guard let fetched = try? await api.getDailyNudge(), uid == userScope else { return }
         nudge = fetched
         loaded = true
-    }
-
-    /// إغلاق بيدوم. البطاقة ما بترجع اليوم، وبترجع بكرا بمحتوى جديد.
-    func dismiss() {
-        dismissed = true
-        UserDefaults.standard.set(scopedToday, forKey: Self.dismissKey)
     }
 
     /// يرسل جواب سؤال التعارف ويخفي البطاقة (اليوم خلص).
@@ -110,7 +90,7 @@ final class DailyNudgeStore: ObservableObject {
 
     /// هل نعرض البطاقة أصلاً؟ لا لو ما في محتوى، أو أُجيب/أُغلق اليوم.
     var isVisible: Bool {
-        guard let n = nudge, n.hasContent, !dismissed, !answered else { return false }
+        guard let n = nudge, n.hasContent, !answered else { return false }
         return true
     }
 }
