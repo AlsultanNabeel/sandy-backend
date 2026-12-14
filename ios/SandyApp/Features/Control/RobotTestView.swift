@@ -33,6 +33,12 @@ struct RobotTestView: View {
         static let head         = "sandy_head"
         static let gesture      = "sandy_gesture"
         static let buzzer       = "sandy_buzzer"
+        static let led          = "sandy_led"
+        static let screen       = "sandy_screen"
+
+        /// Every part this screen has a place for; any other the board declares shows under «other».
+        static let placed: Set<String> = [micLeft, micRight, micLeftGain, micRightGain, volume, speakerTest,
+                                          face, head, gesture, buzzer, led, screen]
     }
 
     /// نقرا الوحدة من الستور بكل رسمة، مش من النسخة اللي انمررت عند الفتح —
@@ -48,6 +54,7 @@ struct RobotTestView: View {
                 micSection
                 speakerSection
                 faceSection
+                otherSection
 
                 Color.clear.frame(height: Theme.Spacing.xl)
             }
@@ -157,16 +164,29 @@ struct RobotTestView: View {
     private var faceSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SectionHeader(title: lang.s("robot.test.body"))
-            deviceRow(Part.face)
+            chips(Part.face, title: "robot.control.face", prefix: "mood", fallback: SandyMood.all)
             // الرقبة: الخط بيوصلها لزاوية، والحركات بتخليها تعني إشي. التنين
             // فوق بعض قصدًا — «لف الراس ٦٠ درجة» و«أومي» تنين طلبين ع نفس
             // القطعة، وفصلهم بشاشة بيخلي واحد منهم يضيع.
             deviceRow(Part.head)
-            deviceRow(Part.gesture)
+            chips(Part.gesture, title: "robot.live.gestures", prefix: "gesture", fallback: SandyMood.gestures)
             Text(lang.s("robot.test.gesture.hint"))
                 .font(Theme.Typography.caption)
                 .foregroundColor(Theme.Colors.secondaryText)
-            deviceRow(Part.buzzer)
+            chips(Part.buzzer, title: "robot.live.melodies", prefix: "melody", fallback: SandyMood.melodies)
+            chips(Part.led, title: "robot.live.led", prefix: "led", fallback: SandyMood.leds)
+        }
+    }
+
+    /// A part a newer firmware declared that no place here knows yet: shown, not lost.
+    @ViewBuilder
+    private var otherSection: some View {
+        let rest = store.robotDevices.filter { !Part.placed.contains($0.name) }
+        if !rest.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                SectionHeader(title: lang.s("robot.control.other"))
+                ForEach(rest) { device in DeviceCard(device: device, store: store) }
+            }
         }
     }
 
@@ -179,6 +199,36 @@ struct RobotTestView: View {
     private func deviceRow(_ name: String) -> some View {
         if let device = store.devices.first(where: { $0.name == name }) {
             DeviceCard(device: device, store: store)
+        }
+    }
+
+    /// A one-shot part (a gesture, a tune, her light) as chips with their names in his language.
+    @ViewBuilder
+    private func chips(_ name: String, title: String, prefix: String, fallback: [String]) -> some View {
+        if let device = store.devices.first(where: { $0.name == name }) {
+            let values = device.enumValues.isEmpty ? fallback : device.enumValues
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text(lang.s(title))
+                    .font(Theme.Typography.callout)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                ChipWrap(spacing: Theme.Spacing.sm) {
+                    ForEach(values, id: \.self) { value in
+                        Button {
+                            Haptics.play(.selection)
+                            store.control(api: state.api, device: device, action: "set", value: value)
+                        } label: {
+                            Text(RobotMoods.label(prefix, value, lang))
+                                .font(Theme.Typography.callout)
+                                .foregroundColor(Theme.Colors.primaryText)
+                                .padding(.horizontal, Theme.Spacing.md)
+                                .frame(minHeight: 44)
+                                .background(Capsule().fill(Theme.Colors.surface))
+                        }
+                        .buttonStyle(PressScale())
+                        .disabled(store.demo)
+                    }
+                }
+            }
         }
     }
 

@@ -1,19 +1,21 @@
 import SwiftUI
 
-/// روبوت ساندي — كل إشي بيخصّها بمكان واحد: حالتها هلأ (متّصلة، وشها، الواي فاي)،
-/// أزرارها السريعة، وكل قطع جسمها (الرقبة والشاشة والصوت)، فحص القطع، شبكة
-/// اللوح، ليش قطعة مش ظاهرة، وربطها أو فكّها. المشاهد مش هون: إلها التحكّم بالبيت.
+/// The robot screen (owner, 14 Dec): one status line on top, then her face, her neck and her
+/// voice, and a short list of the rest (the parts test, her Wi-Fi, her knowing his voice, why a
+/// part is missing, her key, linking). While she is off every control is dimmed and does
+/// nothing, so no tap looks like it worked. The mics, the speaker sweep and the other parts are
+/// on the parts test. Scenes are not here: they belong to home control.
 struct RobotView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
 
-    /// Her state now (the live pulse) and her quick buttons.
+    /// Her state now (the live pulse) and her face.
     @StateObject private var store = RobotStore()
-    /// Her parts are devices: the parts section, the parts test and the board's Wi-Fi read them.
+    /// Her parts are devices: the neck, the screen and the voice, the test and the Wi-Fi read them.
     @StateObject private var devices = DevicesStore()
 
     @Environment(\.scenePhase) private var scenePhase
-    /// الشاشة ظاهرة فعلًا — رجوع التطبيق للواجهة ما بيشغّل النبض لتبويب مخفي.
+    /// The screen is really shown: the app coming back does not start the pulse for a hidden tab.
     @State private var visible = false
 
     /// The board that speaks: the robot.
@@ -21,36 +23,56 @@ struct RobotView: View {
         devices.nodes.first { $0.capabilities.contains("audio") }
     }
 
+    /// Controls work only while she is on (and before the first pulse, which is quick).
+    private var enabled: Bool { store.live?.online ?? !store.liveLoaded }
+
+    private func part(_ name: String) -> DeviceItem? {
+        devices.robotDevices.first { $0.name == name }
+    }
+
     var body: some View {
-        ZStack {
-            SandyBackground()
-            ScrollView {
-                VStack(spacing: Theme.Spacing.md) {
-                    if store.demo { DemoBanner() }
-                    if !store.notice.isEmpty {
-                        SandyNotice(store.notice, kind: .info)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    RobotLiveSection(store: store)
-                    if let node = store.live, !store.demo {
-                        RobotKeySection(store: store, node: node)
-                    }
-                    RobotPartsSection(store: devices)
-                    links
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                if store.demo { DemoBanner() }
+                if !store.notice.isEmpty {
+                    SandyNotice(store.notice, kind: .info)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                .padding(Theme.Spacing.md)
-                .padding(.bottom, Theme.Spacing.xxl + Theme.Spacing.xl)
+                if let node = store.live {
+                    VStack(spacing: Theme.Spacing.sm) {
+                        RobotStatusLine(node: node)
+                        RobotFaultLines(node: node)
+                    }
+                    controls
+                } else if store.liveLoaded && !store.demo {
+                    noRobot
+                } else if !store.liveLoaded {
+                    LoadingDots()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Theme.Spacing.xl)
+                }
+                links
+                if let version = store.live?.firmwareVersion, !version.isEmpty {
+                    Text(String(format: lang.s("robot.version"), version))
+                        .font(Theme.Typography.caption)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                        .frame(maxWidth: .infinity)
+                }
             }
+            .padding(Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.xxl)
         }
+        .background(SandyBackground())
         .navigationTitle(lang.s("tabs.robot"))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
+        .animation(Animation.easeInOut(duration: 0.25).reduced, value: enabled)
         .task { await devices.load(api: state.api) }
         .pullToRefresh {
             await store.refreshLive(api: state.api)
             await devices.load(api: state.api)
         }
-        // نبض حي كل خمس ثواني وهي الشاشة ظاهرة بس — بيوقف لما تختفي أو يروح
-        // التطبيق للخلفية، وبيرجع لما يرجع.
+        // A pulse every five seconds while the screen is shown; it stops when it goes or the
+        // app goes to the back, and comes back with it.
         .onAppear { visible = true; store.startLive(api: state.api) }
         .onDisappear { visible = false; store.stopLive() }
         .onChange(of: scenePhase) { _, phase in
@@ -58,52 +80,93 @@ struct RobotView: View {
         }
     }
 
-    /// Everything else about her, one row each.
-    private var links: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                if let node = robotNode {
-                    row("waveform.badge.magnifyingglass", "robot.hub.test", "robot.hub.testNote") {
-                        RobotTestView(store: devices, node: node)
-                    }
-                    row("wifi", "wifi.title", "robot.hub.wifiNote") {
-                        NodeWiFiView(node: node, onFinished: {
-                            await devices.load(api: state.api)
-                            return devices.nodes.first { $0.id == node.id }
-                        })
+    /// Her face, her neck, her voice: one card each, dimmed and closed while she is off.
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            if store.has(SandyMood.Device.face) || part(RobotPart.screen) != nil {
+                section("robot.control.face") {
+                    if store.has(SandyMood.Device.face) { RobotMoods(store: store, enabled: enabled) }
+                    if let screen = part(RobotPart.screen) {
+                        RobotScreenControls(store: devices, device: screen, enabled: enabled)
                     }
                 }
-                row("person.wave.2", "robot.hub.voice", "robot.hub.voiceNote") { VoiceLearnView() }
-                row("stethoscope", "robot.hub.diagnose", "robot.hub.diagnoseNote") { DiagnoseView() }
-                row("link", "robot.hub.pairing", "robot.hub.pairingNote") { AccountView() }
+            }
+            if let head = part(RobotPart.head) {
+                section("robot.control.neck") { NeckDial(store: devices, device: head, enabled: enabled) }
+            }
+            if let volume = part(RobotPart.volume) {
+                section("robot.control.sound") { RobotVolume(store: devices, device: volume, enabled: enabled) }
             }
         }
+        .opacity(enabled ? 1 : 0.4)
+        .allowsHitTesting(enabled)
+        .accessibilityHint(enabled ? "" : lang.s("robot.status.offline"))
     }
 
-    private func row<Destination: View>(_ icon: String, _ titleKey: String, _ noteKey: String,
-                                        @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink(destination: destination) {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: icon)
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lang.s(titleKey))
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Text(lang.s(noteKey))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+    private func section<Content: View>(_ titleKey: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(lang.s(titleKey))
+                .scaledFont(13, weight: .semibold, design: .rounded)
+                .foregroundColor(Theme.Colors.tertiaryText)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .sandyCard()
+    }
+
+    private var noRobot: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            SandyRobot(size: 56, animated: false, mood: "sleepy")
+                .accessibilityHidden(true)
+            Text(lang.s("robot.live.noRobot"))
+                .font(Theme.Typography.subheadline)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Spacing.lg)
+    }
+
+    /// Everything else about her, one row each, no explaining under them.
+    private var links: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let node = robotNode {
+                link("waveform.badge.magnifyingglass", "robot.test.title") {
+                    RobotTestView(store: devices, node: node)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.forward")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(Theme.Colors.tertiaryText)
+                divider
+                link("wifi", "wifi.title", value: store.live?.ssid ?? "") {
+                    NodeWiFiView(node: node, onFinished: {
+                        await devices.load(api: state.api)
+                        return devices.nodes.first { $0.id == node.id }
+                    })
+                }
+                divider
             }
-            .padding(.vertical, Theme.Spacing.xs)
-            .accessibilityElement(children: .combine)
+            link("person.wave.2", "robot.hub.voice") { VoiceLearnView() }
+            divider
+            link("stethoscope", "robot.hub.diagnose") { DiagnoseView() }
+            if let node = store.live, !store.demo {
+                divider
+                RobotRekeyRow(store: store, node: node)
+            }
+            divider
+            link("link", "robot.hub.pairing") { AccountView() }
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.xs)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.Colors.hairline).frame(height: 1).padding(.leading, 44)
+    }
+
+    private func link<Destination: View>(_ icon: String, _ titleKey: String, value: String = "",
+                                         @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink(destination: destination) {
+            RobotRow(icon: icon, title: lang.s(titleKey), value: value)
         }
         .buttonStyle(.plain)
     }

@@ -736,43 +736,6 @@ private struct SelectTextSheet: View {
     }
 }
 
-/// A chat's new name, in a bubble.
-private struct RenameCard: View {
-    @EnvironmentObject var lang: LanguageManager
-    let title: String
-    let dismiss: () -> Void
-    let save: (String) -> Void
-    @State private var text = ""
-    @FocusState private var typing: Bool
-
-    private var name: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(lang.s("chat.renameTitle"))
-                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
-                .foregroundColor(Theme.Colors.primaryText)
-            TextField(lang.s("chat.renamePlaceholder"), text: $text)
-                .focused($typing)
-                .submitLabel(.done)
-                .onSubmit(done)
-                .sheetField()
-            BubbleActions(title: lang.s("common.save"), enabled: !name.isEmpty, cancel: dismiss, run: done)
-        }
-        .onAppear {
-            text = title
-            typing = true
-        }
-    }
-
-    private func done() {
-        guard !name.isEmpty else { return }
-        save(name)
-        Haptics.play(.success)
-        dismiss()
-    }
-}
-
 /// Read-only text where any part can be selected (SwiftUI's own selection takes all of it).
 private struct SelectableText: UIViewRepresentable {
     let text: String
@@ -849,7 +812,8 @@ private struct ChatHistorySheet: View {
         .onChange(of: query) { scheduleSearch() }
         .task { await store.loadList(api: state.api) }
         .bubble(item: $renameTarget) { c, close in
-            RenameCard(title: c.title, dismiss: close) { name in
+            RenameCard(heading: lang.s("chat.renameTitle"), placeholder: lang.s("chat.renamePlaceholder"),
+                       current: c.title, dismiss: close) { name in
                 Task { await store.rename(api: state.api, id: c.id, title: name) }
             }
         }

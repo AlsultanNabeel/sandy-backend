@@ -372,6 +372,11 @@ in the app once.
   apart ("not connected").
 - The neck and the volume say what their number means: the neck in degrees, the volume and the
   mic gains in percent (`meta.unit`).
+- The robot screen shows one line on top: connected, or how long she's been off with «شو أعمل؟»
+  for the check. Under it her face (moods, words or a picture on her screen, «رجّعي الوش»), her
+  neck as a half circle with left, middle and right, and her voice in percent. While she's off
+  all of it is dimmed and does nothing. The mics, the speaker sweep, gestures, tunes and her
+  light are on the body test.
 
 **Scenes.** A saved set of device states. «جهّزي جو الدراسة» applies one, and can switch things
 back after a time. «رجّعي الغرفة» puts the room back to how it was before the scene. Off for now
