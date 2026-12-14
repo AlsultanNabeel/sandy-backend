@@ -22,14 +22,6 @@ struct RowActionsTip: Tip {
     var actions: [Action] { [Action(id: "ok", title: translate(AppLocale.lang, "tips.gotIt"))] }
 }
 
-/// The month strip opens a single day.
-struct LifeDayTip: Tip {
-    var title: Text { Text(translate(AppLocale.lang, "tips.dayTitle")) }
-    var message: Text? { Text(translate(AppLocale.lang, "tips.dayBody")) }
-    var image: Image? { Image(systemName: "calendar") }
-    var actions: [Action] { [Action(id: "ok", title: translate(AppLocale.lang, "tips.gotIt"))] }
-}
-
 /// A message held down: copy, share, write again, edit.
 struct MessageActionsTip: Tip {
     var title: Text { Text(translate(AppLocale.lang, "tips.messageTitle")) }

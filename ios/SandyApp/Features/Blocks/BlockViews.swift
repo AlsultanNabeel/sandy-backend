@@ -15,6 +15,8 @@ enum BlockDate {
 
 // MARK: - A list
 
+/// One list, one screen: the line to add on top, the open ones, and the done ones folded
+/// under «خلصوا ٣» with «فضّي». Habits have no done half: they are kept per day.
 struct ItemsView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -25,6 +27,7 @@ struct ItemsView: View {
     @State private var draft = ""
     @State private var editing: ListItem?
     @State private var addingFull = false
+    @State private var ticking: Set<String> = []
     private let kind: BlockKind
 
     init(kind: BlockKind) {
@@ -33,109 +36,148 @@ struct ItemsView: View {
         _closed = StateObject(wrappedValue: ItemsStore(list: kind.name, done: true))
     }
 
-    /// The half on screen: open rows, or the done ones.
-    private var store: ItemsStore { showDone ? closed : open }
+    private var isHabits: Bool { open.isHabits }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !store.isHabits {
-                Picker("", selection: $showDone) {
-                    Text(lang.s("blocks.open")).tag(false)
-                    Text(lang.s("blocks.done")).tag(true)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.top, Theme.Spacing.sm)
-                .onChange(of: showDone) { Task { await store.load(api: state.api) } }
-            }
-
-            BlockNotices(store: store)
-            if store.isHabits {
-                HabitProgressLine(habits: store)
+        List {
+            if !isHabits { addBar.blockRow() }
+            BlockNotices(store: open).blockRow()
+            if isHabits {
+                HabitProgressLine(habits: open)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.top, Theme.Spacing.sm)
+                    .blockRow()
                     .task { await LifeStatsStore.shared.load(api: state.api) }
             }
-
-            if store.items.isEmpty && store.loading && !store.hasSnapshot {
+            if open.items.isEmpty && open.loading && !open.hasSnapshot {
                 // First open, nothing on the phone yet: the rows' shapes until they come.
-                SkeletonList().padding(Theme.Spacing.md)
-                Spacer()
-            } else if store.items.isEmpty && !store.loading {
-                Spacer()
-                LivelyEmptyState(line: lang.s(showDone ? "blocks.emptyDone" : "blocks.emptyList"))
-                Spacer()
-            } else {
-                List {
-                    ForEach(store.ordered) { item in
-                        itemRow(item)
+                SkeletonList().blockRow()
+            } else if open.items.isEmpty && !open.loading {
+                if closed.items.isEmpty {
+                    LivelyEmptyState(line: lang.s("blocks.emptyList")).blockRow()
+                } else {
+                    Text(lang.s("blocks.allDone"))
+                        .font(Theme.Typography.subheadline)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                        .blockRow()
+                }
+            }
+            ForEach(open.ordered) { item in
+                itemRow(item, in: open)
+                    .blockRow()
+                    .transition(.asymmetric(insertion: .opacity,
+                                            removal: .move(edge: .leading).combined(with: .opacity)))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) { open.delete(api: state.api, item) } label: {
+                            Label(lang.s("blocks.delete"), systemImage: "trash")
+                        }
+                    }
+            }
+            if !isHabits && !closed.items.isEmpty {
+                doneFold.blockRow()
+                if showDone {
+                    ForEach(closed.items) { item in
+                        itemRow(item, in: closed)
                             .blockRow()
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) { store.delete(api: state.api, item) } label: {
+                                Button(role: .destructive) { closed.delete(api: state.api, item) } label: {
                                     Label(lang.s("blocks.delete"), systemImage: "trash")
                                 }
                             }
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced, value: store.ordered.map(\.id))
-            }
-
-            if !showDone { addBar }
-            if showDone && !store.items.isEmpty && !store.isHabits {
-                Button(lang.s("blocks.clearDone")) { Task { await closed.hideDone(api: state.api) } }
-                    .font(Theme.Typography.callout)
-                    .padding(Theme.Spacing.sm)
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced,
+                   value: open.ordered.map(\.id) + (showDone ? closed.items.map(\.id) : [String(closed.items.count)]))
         .navigationTitle(title)
         .bubble(item: $editing) { item, close in
-            let habit = store.isHabits, notes = ListItem.listsWithNotes.contains(item.list)
-            BlockDetailCard(subject: .item(item, isHabit: habit, hasNotes: notes), title: title,
-                            save: { store.update(api: state.api, item, $0.itemDraft(isHabit: habit, hasNotes: notes)) },
+            let store = item.done ? closed : open
+            let notes = ListItem.listsWithNotes.contains(item.list)
+            BlockDetailCard(subject: .item(item, isHabit: isHabits, hasNotes: notes), title: title,
+                            save: { store.update(api: state.api, item, $0.itemDraft(isHabit: isHabits, hasNotes: notes)) },
                             delete: { store.delete(api: state.api, item) }, dismiss: close)
         }
         .sheet(isPresented: $addingFull) {
-            let habit = store.isHabits, notes = ListItem.listsWithNotes.contains(store.list)
+            let notes = ListItem.listsWithNotes.contains(open.list)
             BlockAddSheet {
-                BlockDetailCard(subject: .item(ListItem.blank(list: store.list), isHabit: habit, hasNotes: notes),
+                BlockDetailCard(subject: .item(ListItem.blank(list: open.list), isHabit: isHabits, hasNotes: notes),
                                 title: title, isNew: true, draft: BlockDraft(text: draft),
                                 save: { new in
                                     draft = ""
-                                    Task { await store.add(api: state.api, new.itemDraft(isHabit: habit, hasNotes: notes)) }
+                                    Task { await open.add(api: state.api, new.itemDraft(isHabit: isHabits, hasNotes: notes)) }
                                 }, dismiss: { addingFull = false })
             }
             .environmentObject(lang)
         }
         .task {
             await kinds.load(api: state.api)
-            await store.load(api: state.api)
+            await load()
         }
-        .pullToRefresh { await store.load(api: state.api) }
+        .pullToRefresh { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
-            Task { await store.load(api: state.api) }
+            Task { await load() }
         }
     }
 
     private var title: String { (kinds.kind(kind.name, .list) ?? kind).label(lang.lang) }
 
+    private func load() async {
+        async let rows: Void = open.load(api: state.api)
+        async let done: Void = isHabits ? () : closed.load(api: state.api)
+        _ = await (rows, done)
+    }
 
-    private func itemRow(_ item: ListItem) -> some View {
-        let checked = store.isHabits ? store.checkedToday[item.id] != nil : item.done
-        return HStack(spacing: Theme.Spacing.md) {
-            Button { store.toggle(api: state.api, item) } label: {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .scaledFont(Theme.Icon.lg)
-                    .foregroundColor(checked ? Theme.Colors.success : Theme.Kinds.color(kind.name))
+    /// «خلصوا ٣»: tap to unfold; «فضّي» clears them off the list (kept with their dates).
+    private var doneFold: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Button {
+                Haptics.play(.selection)
+                withAnimation(Animation.spring(response: 0.35).reduced) { showDone.toggle() }
+            } label: {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Image(systemName: "chevron.forward")
+                        .scaledFont(13, weight: .semibold)
+                        .rotationEffect(.degrees(showDone ? 90 : 0))
+                        .accessibilityHidden(true)
+                    Text(String(format: lang.s("blocks.doneFolded"), AppLocale.number(closed.items.count)))
+                        .font(Theme.Typography.subheadline.weight(.semibold))
+                        .contentTransition(.numericText(value: Double(closed.items.count)))
+                }
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScale())
+            .accessibilityAddTraits(showDone ? [.isSelected] : [])
+            Spacer(minLength: 0)
+            Button(lang.s("blocks.clearDone")) {
+                Haptics.play(.selection)
+                Task { await closed.hideDone(api: state.api) }
+            }
+            .font(Theme.Typography.subheadline)
+            .foregroundColor(Theme.Colors.accent)
+            .frame(minHeight: 44)
+            .buttonStyle(PressScale())
+        }
+        .padding(.top, Theme.Spacing.sm)
+    }
+
+    private func itemRow(_ item: ListItem, in store: ItemsStore) -> some View {
+        let checked = store.isHabits ? store.checkedToday[item.id] != nil : item.done
+        let struck = item.done || ticking.contains(item.id)
+        return HStack(spacing: Theme.Spacing.sm) {
+            TickCircle(checked: checked, color: Theme.Kinds.color(kind.name),
+                       ticking: Binding(get: { ticking.contains(item.id) },
+                                        set: { if $0 { ticking.insert(item.id) } else { ticking.remove(item.id) } })) {
+                store.toggle(api: state.api, item)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.text)
                     .font(Theme.Typography.body)
-                    .foregroundColor(checked ? Theme.Colors.secondaryText : Theme.Colors.primaryText)
-                    .strikethrough(item.done)
+                    .foregroundColor(checked || struck ? Theme.Colors.secondaryText : Theme.Colors.primaryText)
+                    .strikethrough(struck, color: Theme.Colors.tertiaryText)
                 if let qty = item.quantity {
                     Label(String(format: lang.s("blocks.quantity"),
                                  [AppLocale.number(qty), item.unit].compactMap { $0 }.joined(separator: " ")),
@@ -173,7 +215,7 @@ struct ItemsView: View {
         .contentShape(Rectangle())
         .onTapGesture { editing = item }
         .opacity(store.isHabits && checked ? 0.6 : 1)
-        .sandyCard()
+        .blockCard()
         .rowAccessibility(label: A11yText.item(item),
                           value: lang.s(store.isHabits ? (checked ? "a11y.keptToday" : "a11y.notKeptToday")
                                                        : (checked ? "a11y.done" : "a11y.notDone")),
@@ -185,38 +227,48 @@ struct ItemsView: View {
                           ])
     }
 
+    /// The line to add, on top: typed and sent, the row shows at once with «تراجع».
     private var addBar: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            if !store.isHabits {
-                // The full sheet: a time and a flag along with the text.
+        HStack(spacing: Theme.Spacing.xs) {
+            TextField(lang.s("blocks.addPlaceholder"), text: $draft)
+                .font(Theme.Typography.body)
+                .submitLabel(.done)
+                .onSubmit(submit)
+                .padding(.horizontal, Theme.Spacing.md)
+                .frame(minHeight: 44)
+            if draft.trimmingCharacters(in: .whitespaces).isEmpty {
+                // The full card: a time and a flag along with the text.
                 Button { addingFull = true } label: {
                     Image(systemName: "calendar.badge.plus")
                         .scaledFont(Theme.Icon.md)
                         .foregroundColor(Theme.Colors.accent)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
+                .buttonStyle(PressScale())
                 .accessibilityLabel(lang.s("blocks.addWithTime"))
+            } else {
+                Button(action: submit) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .scaledFont(Theme.Icon.lg)
+                        .foregroundColor(Theme.Colors.accent)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(lang.s("a11y.add"))
             }
-            TextField(lang.s("blocks.addPlaceholder"), text: $draft)
-                .textFieldStyle(.plain)
-                .padding(Theme.Spacing.sm)
-                .liquidGlass(cornerRadius: Theme.Radius.control)
-                .onSubmit(submit)
-            Button(action: submit) {
-                Image(systemName: "plus.circle.fill")
-                    .accessibilityLabel(LanguageManager.shared.s("a11y.add"))
-                    .scaledFont(Theme.Icon.lg)
-                    .foregroundColor(Theme.Colors.accent)
-            }
-            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-        .padding(Theme.Spacing.md)
+        .padding(.trailing, Theme.Spacing.xs)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+            .fill(Theme.Colors.card))
+        .animation(Animation.spring(response: 0.3).reduced, value: draft.isEmpty)
     }
 
     private func submit() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         draft = ""
-        Task { await store.add(api: state.api, text: text) }
+        Haptics.play(.selection)
+        Task { await open.addWithUndo(api: state.api, text: text) }
     }
 }
 
@@ -338,7 +390,7 @@ struct SchedulesView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { editing = item }
-        .sandyCard()
+        .blockCard()
         .rowAccessibility(label: [item.text, BlockDate.text(item.fireAt) ?? "",
                                   (item.recurrence ?? "").isEmpty ? "" : lang.s("a11y.repeats")]
                                     .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
@@ -381,7 +433,7 @@ struct LogView: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var kinds = KindsStore.shared
     @StateObject private var store: LogStore
-    /// The My Life tab: month strip, your lists and search above the log.
+    /// The My Life tab: the cards and search above the log.
     private let isLife: Bool
 
     init(kind: String? = nil, isLife: Bool = false) {
@@ -390,7 +442,6 @@ struct LogView: View {
     }
     @State private var adding = false
     @State private var editing: LogEntry?
-    @State private var day: Date?
     @State private var summary: String?
     @State private var summarizing = false
     @State private var search = ""
@@ -403,32 +454,36 @@ struct LogView: View {
     private var query: String { search.trimmingCharacters(in: .whitespaces) }
 
     private var shown: [LogEntry] {
-        // The server's hits for the search or the picked day; offline, the phone's rows filtered.
+        // The server's hits for the search; offline, the phone's rows filtered.
         if let found = store.found {
             // The phone's copy of a row wins: an edit made since shows at once.
             return found.compactMap { hit in store.entries.first { $0.id == hit.id } ?? hit }
         }
-        var rows = query.isEmpty ? store.entries
-                                 : store.entries.filter { $0.text.localizedCaseInsensitiveContains(query) }
-        if let day {
-            let cal = Calendar.current
-            rows = rows.filter {
-                guard let at = NotificationManager.parseISO($0.at ?? "") else { return false }
-                return cal.isDate(at, inSameDayAs: day)
-            }
-        }
-        return rows
+        return query.isEmpty ? store.entries
+                             : store.entries.filter { $0.text.localizedCaseInsensitiveContains(query) }
     }
 
-    /// Asks the server for the search and the picked day, a moment after typing stops.
+    /// The rows by day, newest day first as they come; a row with no time goes under none.
+    private var byDay: [LogDay] {
+        var out: [LogDay] = []
+        let cal = Calendar.current
+        for entry in shown {
+            let day = NotificationManager.parseISO(entry.at ?? "").map { cal.startOfDay(for: $0) }
+            if let last = out.indices.last, out[last].day == day {
+                out[last].entries.append(entry)
+            } else {
+                out.append(LogDay(day: day, entries: [entry]))
+            }
+        }
+        return out
+    }
+
+    /// Asks the server for the search, a moment after typing stops.
     private func lookUp() async {
-        guard !query.isEmpty || day != nil else { store.found = nil; return }
+        guard !query.isEmpty else { store.found = nil; return }
         try? await Task.sleep(for: .milliseconds(350))
         guard !Task.isCancelled else { return }
-        let start = day.map { Calendar.current.startOfDay(for: $0) }
-        store.found = try? await state.api.entries(kind: store.kind, limit: 200,
-                                             q: query.isEmpty ? nil : query, since: start,
-                                             until: start.map { $0.addingTimeInterval(86_400 - 1) })
+        store.found = try? await state.api.entries(kind: store.kind, limit: 200, q: query)
     }
 
     private var title: String {
@@ -440,8 +495,14 @@ struct LogView: View {
         List {
             if isLife {
                 if query.isEmpty {
-                    LifeHeader(stats: lifeStats.stats, projects: lifeStats.projects, day: $day,
-                               route: $route) { showSpending = true }
+                    LifeCards(stats: lifeStats.stats, projects: lifeStats.projects,
+                              route: $route) { showSpending = true }
+                    Text(lang.s("life.log"))
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                        .padding(.top, Theme.Spacing.md)
+                        .accessibilityAddTraits(.isHeader)
+                        .blockRow()
                 } else {
                     LifeSearchResults(found: lifeSearch.found).blockRow()
                 }
@@ -454,14 +515,19 @@ struct LogView: View {
             } else if shown.isEmpty && !store.loading {
                 LivelyEmptyState(line: lang.s("blocks.emptyLog")).blockRow()
             }
-            ForEach(shown) { entry in
-                row(entry)
-                    .blockRow()
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) { store.delete(api: state.api, entry) } label: {
-                            Label(lang.s("blocks.delete"), systemImage: "trash")
+            ForEach(byDay) { group in
+                if let day = group.day {
+                    dayTitle(day).blockRow()
+                }
+                ForEach(group.entries) { entry in
+                    row(entry)
+                        .blockRow()
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) { store.delete(api: state.api, entry) } label: {
+                                Label(lang.s("blocks.delete"), systemImage: "trash")
+                            }
                         }
-                    }
+                }
             }
         }
         .listStyle(.plain)
@@ -494,7 +560,7 @@ struct LogView: View {
             lifeSearch.forget()
             Task { await store.load(api: state.api) }
         }
-        .task(id: "\(query)|\(day?.timeIntervalSince1970 ?? 0)|\(store.kind ?? "")") { await lookUp() }
+        .task(id: "\(query)|\(store.kind ?? "")") { await lookUp() }
         .task(id: isLife ? query : "") {
             guard isLife else { return }
             try? await Task.sleep(for: .milliseconds(250))
@@ -524,6 +590,26 @@ struct LogView: View {
         .sheet(item: Binding(get: { summary.map(SummaryText.init) }, set: { summary = $0?.text })) { s in
             SummarySheet(text: s.text).environmentObject(lang)
         }
+    }
+
+    /// «اليوم», «مبارح», or the day's date (with the year when it is not this one).
+    private func dayTitle(_ day: Date) -> some View {
+        let cal = Calendar.current
+        let text: String
+        if cal.isDateInToday(day) {
+            text = lang.s("blocks.detail.today")
+        } else if cal.isDateInYesterday(day) {
+            text = lang.s("blocks.detail.yesterday")
+        } else {
+            var style = Date.FormatStyle().weekday(.wide).day().month(.wide).locale(AppLocale.current)
+            if !cal.isDate(day, equalTo: Date(), toGranularity: .year) { style = style.year() }
+            text = day.formatted(style)
+        }
+        return Text(text)
+            .font(Theme.Typography.subheadline.weight(.semibold))
+            .foregroundColor(Theme.Colors.secondaryText)
+            .padding(.top, Theme.Spacing.sm)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var filters: some View {
@@ -584,7 +670,10 @@ struct LogView: View {
                 Text(entry.text).font(Theme.Typography.body).foregroundColor(Theme.Colors.primaryText)
                 HStack(spacing: Theme.Spacing.sm) {
                     if let k { Text(k.label(lang.lang)) }
-                    if let when = BlockDate.text(entry.at) { Text(when) }
+                    if let at = NotificationManager.parseISO(entry.at ?? "") {
+                        Text(at.formatted(Date.FormatStyle(date: .omitted, time: .shortened)
+                            .locale(AppLocale.current)))
+                    }
                 }
                 .font(Theme.Typography.caption)
                 .foregroundColor(Theme.Colors.secondaryText)
@@ -598,7 +687,7 @@ struct LogView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { editing = entry }
-        .sandyCard()
+        .blockCard()
         .rowAccessibility(label: [k?.label(lang.lang) ?? "", entry.text,
                                   entry.amount.map { AppLocale.number($0) } ?? "",
                                   BlockDate.text(entry.at) ?? ""]
@@ -606,6 +695,13 @@ struct LogView: View {
                           hint: lang.s("a11y.rowHint"), open: { editing = entry },
                           actions: [(lang.s("a11y.delete"), { store.delete(api: state.api, entry) })])
     }
+}
+
+/// One day of the log.
+private struct LogDay: Identifiable {
+    let day: Date?
+    var entries: [LogEntry]
+    var id: String { day.map { String($0.timeIntervalSince1970) } ?? "none" }
 }
 
 private struct SummaryText: Identifiable {
@@ -689,6 +785,15 @@ private struct BlockNotices: View {
 }
 
 extension View {
+    /// A row on the block screens: flat, one card level, as tight as its 44-point tick allows.
+    func blockCard() -> some View {
+        padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.sm)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                .fill(Theme.Colors.card))
+    }
+
     /// A clear, separator-less list row with the block screens' insets.
     func blockRow() -> some View {
         listRowBackground(Color.clear)

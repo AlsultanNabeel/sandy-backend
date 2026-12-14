@@ -261,11 +261,30 @@ final class ItemsStore: LoadableStore {
         }
     }
 
-    func add(api: APIClient, text: String, due: Date? = nil, priority: String? = nil) async {
+    @discardableResult
+    func add(api: APIClient, text: String, due: Date? = nil, priority: String? = nil) async -> String {
         await add(api: api, ItemDraft(text: text, due: due, important: priority == "high"))
     }
 
-    func add(api: APIClient, _ draft: ItemDraft) async {
+    /// Added from a line on a card or on top of a list: it shows at once, with «تراجع» on the
+    /// bar to take it off again.
+    func addWithUndo(api: APIClient, text: String) async {
+        let id = await add(api: api, text: text)
+        UndoCenter.shared.offer(String(format: LanguageManager.shared.s("blocks.addedToast"), text),
+                                icon: "plus.circle.fill",
+                                undo: { self.takeBack(api: api, id: id) })
+    }
+
+    /// «تراجع» on an add: off the list, and off the server.
+    private func takeBack(api: APIClient, id: String) {
+        let out: (inout [ListItem]) -> Void = { $0.removeAll { $0.id == id } }
+        out(&items)
+        editTwins(out)
+        Task { await attempt("blocks.errorSave", rollback: {}, call: { try await api.deleteItem(id: id) }) }
+    }
+
+    @discardableResult
+    func add(api: APIClient, _ draft: ItemDraft) async -> String {
         restore(api)
         let data = Self.data(draft, isHabits: isHabits, keeping: nil)
         let priority: String? = draft.important ? "high" : nil
@@ -280,6 +299,7 @@ final class ItemsStore: LoadableStore {
                    rollback: { remove(&self.items); self.editTwins(remove) },
                    call: { try await api.addItem(id: row.id, list: self.list, text: text, due: due,
                                                  priority: priority, data: data) })
+        return row.id
     }
 
     /// «فضّي اللي تمّ»: the done ones go from this half at once; put back when the server did

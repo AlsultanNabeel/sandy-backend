@@ -41,8 +41,6 @@ enum L10nA11y {
             "fromSandy": .text("ساندي"),
             "failed": .text("ما انبعتت"),
             "messageHint": .text("اضغط مطوّل للنسخ والمشاركة وخيارات أكتر."),
-            "dayStrip": .text("%@، %@ أشياء"),
-            "dayStripHint": .text("اضغط مرتين لتشوف هاليوم بس."),
         ],
         en: [
             "rowHint": .text("Double-tap to open and edit. Swipe up or down for more actions."),
@@ -80,8 +78,6 @@ enum L10nA11y {
             "fromSandy": .text("Sandy"),
             "failed": .text("Not sent"),
             "messageHint": .text("Long-press to copy, share and more."),
-            "dayStrip": .text("%@, %@ things"),
-            "dayStripHint": .text("Double-tap to show only this day."),
         ]
     )
 }

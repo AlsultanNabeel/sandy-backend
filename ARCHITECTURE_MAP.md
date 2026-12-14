@@ -1430,7 +1430,7 @@ capped at 2000 characters and `data`/`payload` at 8000 of JSON:
 | `POST /api/schedules/armed` | `{token, ids, once?}` (at most 500): the phone with this push token (one of the caller's, else 400 `unknown_token`) has these reminders scheduled itself and no others (`schedules.arm`: added to each row's `armed`, taken off the rest); a repeat in `once` is held there for its next ring only (`armed_once`: when the runner moves it on, that token leaves `armed`, so the rings after it are pushed); answers `{ok, armed}` (rows matched) |
 | `POST /api/schedules/<id>/snooze` | `{minutes}` (1–1440), `id` optional: a reminder rings again that long from now (`schedules.snooze`, shared with `schedule_update`): a one-off goes back to pending at the new time, a repeat gets a one-time copy with its payload (under the phone's `id` when given, so an offline snooze knows what will ring and a resend answers the copy already made; another user's id is 409 `id_taken`) and its series is left alone; answers the row that will ring (`id`, `item`); a cancelled or unknown one is 404 |
 | `GET /api/kinds` | `kinds.KINDS` as `{name, block, labels:{ar,en}, icon, prefix, fields:{name: type}}` — the app builds its screens from it |
-| `GET /api/stats` | My Life's numbers over the whole log in the user's zone: entries per day for 30 days, and this month's spending (in all and `by_category`), habit check-ins and entries (summaries left out), plus the monthly `budget`; the app adds what it made since |
+| `GET /api/stats` | My Life's numbers over the whole log in the user's zone: entries per day for 30 days, and this month's spending (in all and `by_category`), habit check-ins and entries (summaries left out), plus the monthly `budget`; the app reads only the spending, its categories, the budget and `habit_progress` (since 14 Dec 2026), and adds the expenses it made since |
 | `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`tables.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
 | `POST /api/budget` | `{amount}`: the monthly spending limit on `sandy_users.budget` (0 removes it); the app rings at 80% and 100%, and `remember` of an expense tells the model past 80% |
 | (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model) |
@@ -2534,7 +2534,7 @@ so folders are organisation only.
   results (opening them marks them seen, `POST …/seen`), pause or resume (shown at once, put
   back when the server refused) and delete after a yes; and the email the results go to, with
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
-  `/api/notify/email`, through `ScheduledTasksStore`). A list's done half shows each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي اللي تمّ» clears it at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «Review» asks `/preview` for the question Sandy asks by talk and only «Save» on it sends the change with the check the preview brought; the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
+  `/api/notify/email`, through `ScheduledTasksStore`). A list's done ones (folded under «خلصوا N») show each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي» clears them at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «Review» asks `/preview` for the question Sandy asks by talk and only «Save» on it sends the change with the check the preview brought; the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
 - `Features/Skills/` — the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete after a dialog, and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
 - `Features/Learning/` — phase five's two screens in Profile (`APIClient+Learning`,
   `L10n+Learning`): **Rules** for an account with `rules` on (`RulesAccess`, `state.showsRules`):
@@ -2596,7 +2596,8 @@ so folders are organisation only.
   (`/api/owner/radio/health`, check now). `SandyAppTests/RadioPlayerTests.swift`.
 - `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
-  (`TablesCards` in `LifeHeader`); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
+  (`TablesCards` in `TablesIndexView`; on My Life since 14 Dec they are names on one card,
+  `LifeCards`' pages card, a tap opening that one); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
   a small column of row numbers fixed at the leading side while every field scrolls sideways, or,
   since 9 Dec 2026, the field the server pinned (`SandyTable.pinned`, `TablesStore.pinned`) in its
   place; a cell shows only its own value, never another field's (`TableCell`); a header tap
@@ -2672,11 +2673,19 @@ so folders are organisation only.
   and is edited in its sheet; habits check in per day as `habit` log
   entries instead of being "done"), one schedules screen (`SchedulesView`, reminders and
   messages to future self) and the log (`LogView`, the My Life tab, with the on-demand
-  summary, search, a thirty-day activity strip and a card per list on top). The top of My Life
-  (`LifeHeader`) is a group of list rows, one tap target each: the four tiles side by side are
-  borderless buttons that set a `LifeRoute` the screen pushes (`navigationDestination`), and each
-  «everything» row is its own `NavigationLink` with the list's chevron (until 14 Dec it was one row
-  with nine links in it, and one tap pushed all of them). The project lists load with the numbers. The search's
+  summary, search, and the rows under a title per day, «اليوم», «مبارح», then the date). The top
+  of My Life is content cards (`Features/Life/LifeCards.swift`, since 14 Dec 2026, in place of the
+  thirty-day strip, the three numbers, «بتفتحهم كتير» and the lists page): the month's spending as
+  the number with the limit's bar (a tap opens the budget, «كل المصاريف» the expense log); a card per
+  list and per project list, its first three open things (habits: today's not kept) with a tick that
+  shows and strikes before the row slides off (`DesignSystem/TickCircle.swift`) and a line to add
+  one (`ItemsStore.addWithUndo`: on the list at once, «تراجع» takes it off the list and the server);
+  reminders and messages to the future; people as initials (`Initials`, one letter for an Arabic
+  name), only with `people`; tables and pages as their names. Each card is one list row whose
+  buttons set a `LifeRoute` the screen pushes (`navigationDestination`): several links in one row
+  are one tap target, and one tap pushed all of them. The project lists load with the spending.
+  A list's own screen (`ItemsView`) is one list since 14 Dec: the add line on top, the open ones,
+  then the done ones folded under «خلصوا ٣» with «فضّي» (no open/done switch). The search's
   server hits live on the store (`LogStore.found`), so an entry found there — older than the
   newest rows the phone holds — is edited and deleted like any other, and the hits follow.
   Tapping a task, habit, reminder or log row anywhere (the lists, Today, My Life) opens one card,
@@ -2792,7 +2801,7 @@ so folders are organisation only.
   Today has a large home-control button, a robot button beside it when a board that
   speaks («audio» capability) is linked, and «أو قولي لساندي شو بدك» under them.
   `Services/Guidance.swift`: one-time TipKit tips (the orb's hold-to-call, row actions,
-  the month strip, message actions; at most one a day, gone for good on «فهمت») and
+  message actions; at most one a day, gone for good on «فهمت») and
   `ReviewPrompter` (asks for a rating after every fifth finished task, or after a week
   with ten replies; never within ten minutes of an error; at most every 120 days).
   The robot screen (`Features/Sandy/RobotView.swift`) holds everything about her: her

@@ -11,8 +11,6 @@ enum L10nTips {
             "orbBody": .text("ضغطة عادية بتفتح الشات، وضغطة طويلة على ساندي بتتصل فيها بالصوت."),
             "rowsTitle": .text("في خيارات أكتر"),
             "rowsBody": .text("اكبس على أي إشي لتعدّله، واضغط مطوّل للتأجيل أو التعليم أو الحذف."),
-            "dayTitle": .text("شوف يوم بعينه"),
-            "dayBody": .text("اكبس على أي مربع بشريط الشهر وبتشوف شو صار بهاليوم بس."),
             "messageTitle": .text("الرسائل إلها خيارات"),
             "messageBody": .text("اضغط مطوّل على أي رسالة: نسخ، مشاركة، تكتبها ساندي من جديد، أو تعدّل رسالتك."),
         ],
@@ -22,8 +20,6 @@ enum L10nTips {
             "orbBody": .text("A tap opens the chat; holding Sandy calls her by voice."),
             "rowsTitle": .text("There's more here"),
             "rowsBody": .text("Tap anything to edit it; hold it to snooze, mark done or delete."),
-            "dayTitle": .text("See a single day"),
-            "dayBody": .text("Tap any square on the month strip to see just that day."),
             "messageTitle": .text("Messages have options"),
             "messageBody": .text("Hold any message to copy, share, have Sandy write it again, or edit yours."),
         ]
