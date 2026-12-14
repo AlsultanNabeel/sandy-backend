@@ -7,9 +7,10 @@ final class AskBarFocus: ObservableObject {
     @Published var request = 0
 }
 
-/// «شو ببالك؟» — one field for everything. Sandy decides whether it is a task, a
-/// reminder or an expense, answers right under it, and the day below refreshes.
-/// Holding the mic opens the live call.
+/// «شو ببالك؟» — one field for everything, at the bottom of Today by the thumb, over the tabs.
+/// Sandy decides whether it is a task, a reminder or an expense, answers right over it, and the
+/// day above refreshes. Starts of sentences show only while it is focused, and change with the
+/// time of day. Holding the mic opens the live call.
 struct AskBar: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -25,40 +26,39 @@ struct AskBar: View {
     /// The mic was held while it is off for the app: say so, with the way to Settings.
     @State private var micBlocked = false
     @FocusState private var focused: Bool
-    @State private var glow = false
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            field
-            if micBlocked { PermissionCard(kind: .mic) }
             if thinking || !reply.isEmpty {
-                answer.transition(.move(edge: .top).combined(with: .opacity))
-            } else if text.isEmpty {
-                suggestions.transition(.opacity)
+                answer.transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if focused && text.isEmpty {
+                suggestions.transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if micBlocked { PermissionCard(kind: .mic) }
+            field
         }
-        .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced, value: reply)
-        .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced, value: thinking)
+        .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: reply)
+        .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: thinking)
+        .animation(Animation.spring(response: 0.35, dampingFraction: 0.9).reduced, value: focused)
         .onChange(of: focusRequests.request) { focused = true }
-        .onAppear { glow = true }
     }
 
     private var field: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "sparkles")
-                .foregroundColor(Theme.Colors.accent)
             TextField(lang.s("today.ask"), text: $text, axis: .vertical)
                 .lineLimit(1...4)
                 .focused($focused)
                 .submitLabel(.send)
                 .onSubmit(send)
+                .frame(minHeight: 36)
             if trimmed.isEmpty {
                 Image(systemName: "mic.fill")
                     .scaledFont(Theme.Icon.md, weight: .semibold)
                     .foregroundColor(Theme.Colors.accent)
-                    .padding(8)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .onLongPressGesture(minimumDuration: 0.35) {
                         if Permissions.shared.micDenied {
                             withAnimation { micBlocked = true }
@@ -68,49 +68,58 @@ struct AskBar: View {
                         DeepLinkRouter.shared.ask(.call)
                     }
                     .accessibilityLabel(lang.s("today.holdToTalk"))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { DeepLinkRouter.shared.ask(.call) }
             } else {
                 Button(action: send) {
                     Image(systemName: "arrow.up.circle.fill")
                         .accessibilityLabel(LanguageManager.shared.s("a11y.send"))
-                        .scaledFont(28, relativeTo: .largeTitle)
+                        .scaledFont(30, relativeTo: .largeTitle)
                         .foregroundColor(Theme.Colors.accent)
+                        .frame(width: 44, height: 44)
                 }
+                .buttonStyle(PressScale())
                 .disabled(thinking)
             }
         }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.sm)
-        .liquidGlass(cornerRadius: 22, tint: 0.10, shine: 0.3)
-        .overlay(
-            // A light that keeps travelling round the edge: the one live thing on the screen.
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(AngularGradient(
-                    colors: [Theme.Colors.accent, Theme.Colors.accentDeep.opacity(0.1),
-                             Theme.Colors.success.opacity(0.6), Theme.Colors.accent],
-                    center: .center, angle: .degrees(glow ? 360 : 0)), lineWidth: 1.5)
-                .animation(Animation.linear(duration: 6).repeatForever(autoreverses: false).reduced, value: glow)
-        )
-        .shadow(color: Theme.Colors.accent.opacity(focused ? 0.35 : 0.15), radius: 16)
+        .padding(.leading, Theme.Spacing.md)
+        .padding(.trailing, Theme.Spacing.xs)
+        .padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.Colors.card))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .stroke(focused ? Theme.Colors.accent.opacity(0.6) : Theme.Colors.hairline, lineWidth: 1))
     }
 
-    /// Starts of sentences Sandy understands: they teach what the field can do.
+    /// The hour's part of the day: the starts he is likely to want then.
+    static func suggestionsKey(hour: Int) -> String {
+        switch hour {
+        case 5..<12: return "today.suggest.morning"
+        case 12..<17: return "today.suggest.afternoon"
+        case 17..<23: return "today.suggest.evening"
+        default: return "today.suggest.night"
+        }
+    }
+
+    /// Starts of sentences Sandy understands: they teach what the field can do. They wrap,
+    /// so none is ever cut at the edge.
     private var suggestions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.sm) {
-                ForEach(lang.list("today.suggestions"), id: \.self) { start in
-                    Button {
-                        text = start + " "
-                        focused = true
-                    } label: {
-                        Text(start)
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .padding(.vertical, 7)
-                            .background(Capsule().stroke(Theme.Colors.border, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
+        let key = Self.suggestionsKey(hour: Calendar.current.component(.hour, from: Date()))
+        return ChipWrap(spacing: Theme.Spacing.sm) {
+            ForEach(lang.list(key), id: \.self) { start in
+                Button {
+                    Haptics.play(.selection)
+                    text = start + " "
+                    focused = true
+                } label: {
+                    Text(start)
+                        .font(Theme.Typography.callout)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(Theme.Colors.card))
+                        .overlay(Capsule().stroke(Theme.Colors.hairline, lineWidth: 1))
                 }
+                .buttonStyle(PressScale())
             }
         }
     }
@@ -131,21 +140,30 @@ struct AskBar: View {
                     }
                 }
             } else {
-                Text(reply)
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    Text(reply)
+                        .font(Theme.Typography.body)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 220)
+                .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             if !thinking {
                 Button { reply = "" } label: {
                     Image(systemName: "xmark").font(.caption).foregroundColor(Theme.Colors.tertiaryText)
+                        .frame(width: 44, height: 44)
                         .accessibilityLabel(LanguageManager.shared.s("a11y.dismissReply"))
                 }
+                .buttonStyle(PressScale())
             }
         }
-        .padding(Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Theme.Colors.surface.opacity(0.55)))
+        .padding(.leading, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.sm)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
     }
 
     /// A send that failed gives its words back to the field, unless something new was typed.

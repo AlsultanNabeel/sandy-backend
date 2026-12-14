@@ -53,9 +53,11 @@ final class ScreenSnapshots: XCTestCase {
     }
 
     /// Draws `view` in a phone-sized window after `wait`, and keeps it as `<name>.png`.
-    func snap<V: View>(_ name: String, _ lang: AppLang, wait: Double = 3, _ view: V) async throws {
+    func snap<V: View>(_ name: String, _ lang: AppLang, wait: Double = 3, height: CGFloat = 852,
+                       state configure: (AppState) -> Void = { _ in }, _ view: V) async throws {
         LanguageManager.shared.setLang(lang)
         let state = AppState()
+        configure(state)
         let root = view
             .background(SandyBackground())
             .environmentObject(state)
@@ -65,7 +67,7 @@ final class ScreenSnapshots: XCTestCase {
             .preferredColorScheme(.dark)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: height)
         window.windowLevel = .alert + 1
         window.rootViewController = UIHostingController(rootView: root)
         window.makeKeyAndVisible()
@@ -168,6 +170,67 @@ final class ScreenSnapshots: XCTestCase {
                                 draft: BlockDraft(text: ar ? "اشتري هدية" : "Buy a present"),
                                 save: { _ in }, dismiss: {})
             })
+        }
+    }
+
+    /// A day with something on it, and the hub's three kinds, for Today.
+    static func todayAnswers(_ lang: AppLang, empty: Bool = false) -> (URLRequest) -> (status: Int, body: Data) {
+        let ar = lang == .ar
+        let iso = ISO8601DateFormatter()
+        func at(_ hours: Double) -> String { iso.string(from: Date().addingTimeInterval(hours * 3600)) }
+        let startOfTomorrow = Calendar.current.startOfDay(for: Date()).addingTimeInterval(86_400 + 9 * 3600)
+        return { request in
+            let path = request.url?.path ?? ""
+            let query = request.url?.query ?? ""
+            let json: String
+            switch path {
+            case "/api/kinds": json = kinds
+            case "/api/items" where query.contains("list=tasks"):
+                json = empty ? #"{"items": [{"id": "t9", "list": "tasks", "text": "\#(ar ? "موعد الدكتور" : "Doctor's appointment")", "done": false, "due": "\#(iso.string(from: startOfTomorrow))"}]}"#
+                    : #"""
+                    {"items": [
+                      {"id": "t1", "list": "tasks", "text": "\#(ar ? "اتصل بالبنك" : "Call the bank")", "done": false, "due": "\#(at(2.2))", "priority": "high"},
+                      {"id": "t2", "list": "tasks", "text": "\#(ar ? "ادفع فاتورة الكهربا" : "Pay the electricity bill")", "done": false, "due": "\#(at(-1))"},
+                      {"id": "t3", "list": "tasks", "text": "\#(ar ? "رتّب الخزانة" : "Tidy the wardrobe")", "done": false}]}
+                    """#
+            case "/api/schedules":
+                json = empty ? #"{"items": []}"# : #"{"items": [{"id": "r1", "kind": "reminder", "text": "\#(ar ? "خد الدوا" : "Take the pills")", "fire_at": "\#(at(4.5))", "status": "pending"}]}"#
+            case "/api/daily-nudge":
+                json = #"{"kind": "agenda", "text": "\#(ar ? "يومك مرتّب، بس البنك قبل الضهر أحسن." : "Your day looks fine, but the bank is better before noon.")"}"#
+            case "/api/hub":
+                json = empty ? #"{"results": [], "drafts": [], "waiting": [], "count": 0}"# : #"""
+                {"results": [{"kind": "job", "id": "j1", "title": "\#(ar ? "خلصت: مقارنة الجوالات" : "Done: comparing the phones")",
+                              "line": "\#(ar ? "الأرخص آيفون ١٦، والبطارية أحسن بسامسونج." : "The iPhone 16 is cheaper, the Samsung lasts longer.")",
+                              "at": "\#(at(-0.5))", "actions": ["open", "seen"], "thread": "c1",
+                              "parts": [{"type": "link", "url": "https://www.apple.com/iphone", "title": "iPhone 16", "site": "apple.com"}]}],
+                 "drafts": [],
+                 "waiting": [{"kind": "question", "id": "c2", "title": "\#(ar ? "بستنّى جوابك" : "Waiting for your answer")",
+                              "line": "\#(ar ? "أحذف قائمة «رحلة العقبة» كلها؟" : "Delete the whole «Aqaba trip» list?")", "at": "\#(at(-0.1))",
+                              "actions": ["yes", "no"], "thread": "c2", "nonce": "n1", "expires_at": "\#(at(0.12))", "destructive": true},
+                             {"kind": "suggestion", "id": "s1", "title": "\#(ar ? "فكرة من روتينك" : "An idea from your routine")",
+                              "line": "\#(ar ? "بتحب أذكّرك بالمشي كل يوم الساعة ٦؟" : "Want a reminder to walk every day at 6?")", "at": "\#(at(-3))",
+                              "actions": ["accept", "refuse"]}],
+                 "count": 3}
+                """#
+            case "/api/devices":
+                json = #"{"items": [{"name": "tv", "label": "TV", "control_type": "switch", "state": "off", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#
+            case "/api/nodes":
+                json = #"{"items": [{"node_id": "n1", "label": "Sandy", "capabilities": ["audio"], "online": true}]}"#
+            default: json = #"{"items": []}"#
+            }
+            return (200, Data(json.utf8))
+        }
+    }
+
+    func testToday() async throws {
+        for lang in [AppLang.ar, .en] {
+            for empty in [false, true] {
+                StubNetwork.install(Self.todayAnswers(lang, empty: empty))
+                try await snap(empty ? "today-empty" : "today", lang, wait: 4, height: empty ? 852 : 1500, state: { state in
+                    state.serverFeatures = ServerFeatures(on: ["hub"])
+                    state.onboarding.name = lang == .ar ? "نبيل" : "Nabeel"
+                }, NavigationStack { TodayView() })
+            }
         }
     }
 }

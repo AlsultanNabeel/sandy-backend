@@ -194,7 +194,8 @@ struct MainTabView: View {
         case .suggestions:
             if state.showsSuggestions { notifs.pendingRoute = .suggestions }
         case .hub:
-            if state.showsHub { notifs.pendingRoute = .hub }
+            // What waits for him is «بانتظارك» on Today.
+            withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { selection = .today }
         case .browserLogin(let page):
             if state.showsBrowser { browserSheet = .login(page) }
         case .browserLive(let job):
@@ -216,7 +217,6 @@ struct MainTabView: View {
         case .dailyNudge: EmptyView()
         case .scheduledTasks: ScheduledTasksView()
         case .suggestions: SuggestionsView()
-        case .hub: HubScreen()
         }
     }
 }

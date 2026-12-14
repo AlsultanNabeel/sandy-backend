@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Who sees the hub and its bell on Today: an account the server turned `hub` on for.
+/// Who sees «بانتظارك» on Today: an account the server turned `hub` on for.
 enum HubAccess {
     static let flag = "hub"
 
@@ -15,6 +15,8 @@ final class HubStore: LoadableStore {
 
     var count: Int { page.count }
     var isEmpty: Bool { page.results.isEmpty && page.drafts.isEmpty && page.waiting.isEmpty }
+    /// Everything in the order Today shows it: what waits for his answer, what came in, the drafts.
+    var all: [HubItem] { page.waiting + page.results + page.drafts }
 
     func load(api: APIClient) async {
         let gen = beginLoad()
@@ -67,6 +69,13 @@ final class HubStore: LoadableStore {
         return nil
     }
 
+    /// Opening a result is seeing it: the server is told at once, and the item leaves Today when
+    /// its card closes (`drop`). A failed try is quiet: the next read brings it back.
+    func seen(_ item: HubItem, api: APIClient) async {
+        guard item.actions.contains("seen") else { return }
+        _ = try? await perform(item, action: "seen", api: api)
+    }
+
     private func perform(_ item: HubItem, action: String, api: APIClient) async throws -> String? {
         switch (item.kind, action) {
         case ("question", "yes"), ("question", "no"):
@@ -90,7 +99,7 @@ final class HubStore: LoadableStore {
         return nil
     }
 
-    private func drop(_ item: HubItem) {
+    func drop(_ item: HubItem) {
         let before = page.results.count + page.drafts.count + page.waiting.count
         page.results.removeAll { $0.id == item.id && $0.kind == item.kind }
         page.drafts.removeAll { $0.id == item.id && $0.kind == item.kind }
