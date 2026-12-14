@@ -56,7 +56,7 @@ struct MainTabView: View {
         VStack(spacing: 0) {
             TabView(selection: $selection) {
                 stack(.today) { TodayView() }
-                stack(.sandy) { SandyHubView() }
+                stack(.sandy) { ChatView() }
                 stack(.life) { LifeView() }
             }
             // Above the tab bar and clear of a list's add field.

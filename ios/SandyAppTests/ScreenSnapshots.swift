@@ -233,4 +233,60 @@ final class ScreenSnapshots: XCTestCase {
             }
         }
     }
+
+    /// A conversation from today with a comparison asked and answered, as the server keeps it.
+    static func chatAnswers(_ lang: AppLang) -> (URLRequest) -> (status: Int, body: Data) {
+        let ar = lang == .ar
+        let now = ISO8601DateFormatter().string(from: Date())
+        let ask = ar ? "قارني بين آيفون ١٦ وسامسونج S24" : "Compare the iPhone 16 and the Galaxy S24"
+        let reply = ar
+            ? "الاتنين قريبين، بس آيفون أرخص وسامسونج بطاريته أطول.\\n\\n| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n| السعر | 799$ | 859$ |\\n| البطارية | 22 ساعة | 27 ساعة |"
+            : "They're close, but the iPhone is cheaper and the Samsung lasts longer.\\n\\n| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n| Price | $799 | $859 |\\n| Battery | 22 h | 27 h |"
+        let compare = #"""
+        {"type": "compare", "title": "\#(ar ? "آيفون ١٦ ولا سامسونج S24" : "iPhone 16 or Galaxy S24")",
+         "summary": "\#(ar ? "آيفون أرخص، وسامسونج بطاريته أطول." : "The iPhone is cheaper, the Samsung lasts longer.")",
+         "items": ["iPhone 16", "Galaxy S24"],
+         "rows": [{"label": "\#(ar ? "السعر" : "Price")", "values": ["$799", "$859"], "best": 0},
+                  {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["\#(ar ? "22 ساعة" : "22 h")", "\#(ar ? "27 ساعة" : "27 h")"], "best": 1},
+                  {"label": "\#(ar ? "الشاشة" : "Screen")", "values": ["\#(ar ? "6.1 إنش" : "6.1 in")", "\#(ar ? "6.2 إنش" : "6.2 in")"]}],
+         "sources": [{"url": "https://www.apple.com/iphone-16", "site": "apple.com"}, {"url": "https://www.samsung.com/s24", "site": "samsung.com"}]}
+        """#
+        return { request in
+            let path = request.url?.path ?? ""
+            let json: String
+            switch path {
+            case "/api/conversations":
+                json = #"{"items": [{"id": "c1", "title": "\#(ar ? "الجوالات" : "Phones")", "updated_at": "\#(now)"}]}"#
+            case "/api/conversations/c1":
+                json = #"""
+                {"title": "x", "messages": [{"role": "user", "text": "\#(ask)"},
+                  {"role": "sandy", "text": "\#(reply)", "parts": [\#(compare)]}]}
+                """#
+            default: json = #"{"items": []}"#
+            }
+            return (200, Data(json.utf8))
+        }
+    }
+
+    func testChat() async throws {
+        for lang in [AppLang.ar, .en] {
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("sandy_current_conv.") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            StubNetwork.install(Self.chatAnswers(lang))
+            try await snap("chat", lang, wait: 4, NavigationStack { ChatView() })
+        }
+    }
+
+    func testImageViewer() async throws {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600)).image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 600))
+            UIColor.systemOrange.setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: 150, y: 150, width: 300, height: 300))
+        }
+        for lang in [AppLang.ar, .en] {
+            try await snap("image-viewer", lang, ImageViewer(image: picture))
+        }
+    }
 }

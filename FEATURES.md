@@ -40,7 +40,10 @@ chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
 **Chat.** Type to her in the Sandy tab, or in the ask bar on Today. Her reply streams in as she
 writes it. While she works you see a short line of what she's doing ("searching for iPhone
 prices…") when the `live_status` switch is on. Conversations are saved, titled, and searchable.
-If a message gets cut off and the app sends it again, she never runs it twice.
+If a message gets cut off and the app sends it again, she never runs it twice. The Sandy tab is
+one chat: «دوّري على…» searches and «ارسميلي…» draws right there, no separate screens. A
+picture opened full screen can go into your album, be saved or shared, or be changed by your
+words. Reading her replies aloud is a switch in the history.
 
 **Call.** Hold the orb in the app, or say "Hi Andy" to the robot. It's a live voice
 conversation: she hears you, answers in her own voice, and you can talk over her to stop her.

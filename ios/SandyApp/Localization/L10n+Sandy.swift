@@ -1,16 +1,12 @@
 import Foundation
 
-// Namespace: sandy — the unified AI hub tab. Chat is the primary surface (the
-// engine that does everything), with search and image-generation one tap away
-// via a top mode switcher. Mirrors the product blueprint's "Unified AI Hub".
+// Namespace: sandy — the Sandy tab (one chat: search and pictures are requests in it) and
+// the call's own lines.
 enum L10nSandy {
     static let ns = "sandy"
 
     static let table = L10nTable(
         ar: [
-            "mode.chat":   .text("محادثة"),
-            "mode.search": .text("بحث"),
-            "mode.images": .text("صور"),
             "photos":      .text("الألبوم"),
             "callIdle":      .text("سكّرت المكالمة لأنه ما حدا حكى من فترة."),
             "callTimeLimit": .text("المكالمة وصلت أقصى مدة إلها. افتح وحدة جديدة لو بدك نكمّل."),
@@ -22,9 +18,6 @@ enum L10nSandy {
             "listenIdleSaved": .text("ما في حكي من عشر دقايق، سكّرت وحفظت الملاحظة."),
         ],
         en: [
-            "mode.chat":   .text("Chat"),
-            "mode.search": .text("Search"),
-            "mode.images": .text("Images"),
             "photos":      .text("Album"),
             "callIdle":      .text("The call ended because nobody spoke for a while."),
             "callTimeLimit": .text("The call reached its maximum length. Start a new one to carry on."),

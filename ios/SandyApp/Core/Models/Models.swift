@@ -134,29 +134,6 @@ struct FocusSession: Identifiable {
     let startedAt: String
 }
 
-// ── البحث الخارجي — /api/research ──
-
-struct WebResult: Identifiable {
-    let id = UUID()
-    let title: String
-    let url: String
-    let text: String
-    let publishedDate: String
-}
-
-struct PlaceResult: Identifiable {
-    let id = UUID()
-    let name: String
-    let address: String
-    let rating: Double
-    let reviewsCount: Int
-    let phone: String
-    let website: String
-    let priceLevel: String
-    let openNow: String
-    let mapsUrl: String
-}
-
 // ── الأجهزة والوحدات — /api/devices و /api/nodes ──
 
 /// مخرج على وحدة ساندي مربوطة — الطريقة الوحيدة اللي بيوصل فيها جهاز. جهاز انحفظ قبل

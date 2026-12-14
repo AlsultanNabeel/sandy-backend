@@ -2630,6 +2630,14 @@ so folders are organisation only.
   (`ChatReply.boards`, kept with the message in the history and the phone's copy, `ChatMessage.boards`,
   so it is there again when the chat is opened, since 9 Dec 2026). `SandyAppTests/BoardsTests.swift` decodes and
   draws the server's ten fixtures in both languages.
+- **The Sandy tab is one chat** (`ChatView`, since 14 Dec 2026; the chat / search / images switch
+  and its two screens are gone). Search and pictures are requests in it: «دوّري…» is the agent's
+  `web_search`, «ارسميلي…» its `image` (the drawn picture comes back as an attachment in the reply),
+  a photo sent with a question is read by the model. The header is history and new only; «ساندي
+  تقرا ردودها بصوت» is a switch at the top of the history sheet (`sandy_voice_replies`). A picture
+  opened full screen (`ImageViewer`) keeps it in his album (`POST /api/photos`, the album in
+  Profile), saves it to the phone, shares it, or changes it by his words (`/api/image/edit`).
+  The app no longer calls `/api/research`, `/api/image` or `/api/analyze-image`.
 - **A reply's parts** (§2.9, since 13 Dec 2026): `ChatPart` (`Core/Models/ChatPart.swift`) reads
   `parts` off the stream's `done` event (`ChatReply.parts`), each part on its own: an unknown type
   or `do`, a missing key or a link that is not https drops that part alone, and no `parts` is the

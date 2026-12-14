@@ -20,16 +20,6 @@ enum L10nLoading {
                 "تقريباً خلصت يا %@ 🙌",
                 "خليني أشوف يا %@… 👀",
             ]),
-            "drawLines": .items([
-                "عم ارسملك يا %@ 🎨",
-                "يا %@، عم ختار الألوان 🖌️",
-                "لحظة يا %@، الرسمة عم تطلع ✨",
-                "عم زبّط التفاصيل يا %@ 🔍",
-                "يا %@، بدّي إياها تطلع حلوة 🌈",
-                "قرّبت خلّص الرسمة يا %@ 🖼️",
-                "شوي صبر يا %@، الفن بدو وقت 😌",
-                "عم حط اللمسات الأخيرة يا %@ 💫",
-            ]),
         ],
         en: [
             "label": .text("Loading"),
@@ -44,16 +34,6 @@ enum L10nLoading {
                 "Gathering my thoughts %@ 🧠",
                 "Nearly done %@ 🙌",
                 "Let me see %@… 👀",
-            ]),
-            "drawLines": .items([
-                "Drawing it for you %@ 🎨",
-                "Picking the colours %@ 🖌️",
-                "One moment %@, the picture is coming ✨",
-                "Getting the details right %@ 🔍",
-                "I want it to look lovely %@ 🌈",
-                "Almost done with the drawing %@ 🖼️",
-                "Patience %@, art takes a moment 😌",
-                "Final touches %@ 💫",
             ]),
         ]
     )

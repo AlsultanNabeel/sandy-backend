@@ -33,9 +33,8 @@ struct ChatView: View {
     /// Bumped to put a fresh, empty field in place: a send while dictating ends the dictation
     /// with the old field, so nothing it still holds lands in the new one.
     @State private var fieldID = 0
-    /// While he types, the screen around the chat steps aside (the title bar here, the mode
-    /// picker above), so the last reply and the line before it stay in view (11 Dec).
-    var typing: Binding<Bool> = .constant(false)
+    /// While he types, the title bar steps aside, so the last reply and the line before it stay
+    /// in view (11 Dec).
     @State private var chromeHidden = false
     /// The list shows its end (or near it).
     @State private var atBottom = true
@@ -46,7 +45,7 @@ struct ChatView: View {
     @StateObject private var speech = SpeechManager()
     /// Photos and documents picked for the next message.
     @StateObject private var composer = AttachmentComposer()
-    /// هل ساندي تقرأ ردود الكتابة بصوت؟ (يتحكم فيه زر السمّاعة، محفوظ).
+    /// هل ساندي تقرأ ردود الكتابة بصوت؟ (a switch in the history sheet, kept).
     @AppStorage("sandy_voice_replies") private var voiceReplies = true
     /// عرض شاشة المكالمة الصوتية الحيّة.
     @State private var showLive = false
@@ -85,30 +84,18 @@ struct ChatView: View {
                 }
                 .accessibilityLabel(lang.s("chat.history"))
             }
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 // محادثة جديدة — يحفظ الحالية بالسجل ويبدأ نظيفة.
                 Button { store.startNew(api: state.api) } label: {
                     Image(systemName: "square.and.pencil")
                         .foregroundColor(Theme.Colors.accent)
                 }
                 .accessibilityLabel(lang.s("chat.new"))
-                // زر صوت ساندي — يكتم/يشغّل قراءتها لردودها.
-                Button {
-                    voiceReplies.toggle()
-                    if !voiceReplies { speech.stopSpeaking() }
-                } label: {
-                    Image(systemName: voiceReplies ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                        .foregroundColor(Theme.Colors.accent)
-                }
-                .accessibilityLabel(lang.s(voiceReplies ? "chat.speakerOn" : "chat.speakerOff"))
             }
         }
         .toolbar(chromeHidden ? .hidden : .automatic, for: .navigationBar)
         .onChange(of: inputFocused) { _, focused in
-            withAnimation(Animation.easeInOut(duration: 0.25).reduced) {
-                chromeHidden = focused
-                typing.wrappedValue = focused
-            }
+            withAnimation(Animation.easeInOut(duration: 0.25).reduced) { chromeHidden = focused }
         }
         .task { await store.bootstrap(api: state.api) }
         // What a fill asked from here writes on its own shows while the chat is open: one look
@@ -148,10 +135,9 @@ struct ChatView: View {
             Task { await store.openRequested(api: state.api, id: id) }
         }
         // نوقف صوت ساندي عند مغادرة الشاشة.
-        .onDisappear {
-            speech.stopSpeaking()
-            typing.wrappedValue = false
-        }
+        .onDisappear { speech.stopSpeaking() }
+        // Read aloud turned off in the history sheet: what she is saying stops now.
+        .onChange(of: voiceReplies) { _, on in if !on { speech.stopSpeaking() } }
         .sheet(item: $selecting) { m in
             SelectTextSheet(text: m.text).environmentObject(lang)
         }
@@ -793,12 +779,24 @@ private struct ChatHistorySheet: View {
     @State private var renameTarget: ConversationMeta?
     @State private var renameText = ""
     @State private var showRename = false
+    /// Her replies read aloud: a setting changed once a month, so it lives here, not on the chat.
+    @AppStorage("sandy_voice_replies") private var voiceReplies = true
 
     var body: some View {
         NavigationStack {
             ZStack {
                 SandyBackground()
                 content
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Toggle(isOn: $voiceReplies) {
+                    Label(lang.s("chat.readAloud"), systemImage: voiceReplies ? "speaker.wave.2" : "speaker.slash")
+                        .font(Theme.Typography.body)
+                        .foregroundColor(Theme.Colors.primaryText)
+                }
+                .tint(Theme.Colors.accent)
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.sm)
             }
             .navigationTitle(lang.s("chat.history"))
             .navigationBarTitleDisplayMode(.inline)
