@@ -23,6 +23,7 @@ enum SessionReset {
         FocusLiveActivity.shared.end()
         UndoCenter.shared.drop()
         DeepLinkRouter.shared.drop()
+        ChatPrefill.shared.text = nil
         NoticeCenter.shared.drop()
         NotificationPrefs.clear()
         ItemsStore.cancelLoads()

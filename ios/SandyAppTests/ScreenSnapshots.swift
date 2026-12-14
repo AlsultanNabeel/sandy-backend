@@ -133,4 +133,41 @@ final class ScreenSnapshots: XCTestCase {
             try await snap("home", lang, NavigationStack { ControlView() })
         }
     }
+
+    /// The one detail card, as the bubble it opens in, for a reminder, a task and an expense.
+    func testDetailBubbles() async throws {
+        let iso = ISO8601DateFormatter()
+        let soon = iso.string(from: Date().addingTimeInterval(2 * 3600 + 600))
+        let made = iso.string(from: Date().addingTimeInterval(-3 * 3600))
+        for lang in [AppLang.ar, .en] {
+            StubNetwork.install(Self.lifeAnswers)
+            let ar = lang == .ar
+            let reminder = ScheduleItem(id: "r1", kind: "reminder", text: ar ? "خد الدوا" : "Take the pills",
+                                        fireAt: soon, recurrence: "FREQ=DAILY", status: "pending",
+                                        payload: ["important": .bool(true)], createdAt: made, source: "voice")
+            try await snap("detail-reminder", lang, BubbleHost(close: {}) { close in
+                BlockDetailCard(subject: .reminder(reminder, allowRepeat: true),
+                                title: ar ? "التذكيرات" : "Reminders", save: { _ in }, delete: {}, dismiss: close)
+            })
+            let task = ListItem(id: "t1", list: "tasks", text: ar ? "اتصل بالبنك" : "Call the bank", done: false,
+                                due: soon, priority: "high", data: ["repeat": .string("weekly")],
+                                createdAt: made, source: "chat")
+            try await snap("detail-task", lang, BubbleHost(close: {}) { close in
+                BlockDetailCard(subject: .item(task, isHabit: false, hasNotes: true),
+                                title: ar ? "اليوم" : "Today", save: { _ in }, delete: {}, dismiss: close)
+            })
+            let spent = LogEntry(id: "e1", kind: "expense", text: ar ? "غدا" : "Lunch", at: made,
+                                 data: ["amount": .number(35), "category": .string("food")], source: "app")
+            try await snap("detail-expense", lang, BubbleHost(close: {}) { close in
+                BlockDetailCard(subject: .entry(spent), title: ar ? "مصروف" : "Expense",
+                                save: { _ in }, delete: {}, dismiss: close)
+            })
+            try await snap("add-task", lang, BlockAddSheet {
+                BlockDetailCard(subject: .item(ListItem.blank(list: "tasks"), isHabit: false, hasNotes: true),
+                                title: ar ? "المهام" : "Tasks", isNew: true,
+                                draft: BlockDraft(text: ar ? "اشتري هدية" : "Buy a present"),
+                                save: { _ in }, dismiss: {})
+            })
+        }
+    }
 }
