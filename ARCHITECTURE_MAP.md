@@ -2631,6 +2631,8 @@ so folders are organisation only.
   pulls to refresh with `.pullToRefresh` (its own `refreshable`, since 13 Dec 2026): a load begun
   during a pull does not raise `loading` and a notice stays until the pull ends, so nothing on the
   screen swaps under his finger (the empty state out, a spinner or skeleton in made it jump).
+  What is not a list store waits too: `LoadableStore.whenNotPulling` holds a change until the pull
+  is over and its spinner back up (My Life's numbers and project lists, `LifeStatsStore.load`).
 - `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
   (`ItemsView`, any list in the kinds table; a habit keeps `data.days` (1 = Sunday … 7) and
   `data.time` and shows on Today only on its days, its streak skipping the others; a task
@@ -2646,8 +2648,6 @@ so folders are organisation only.
   with nine links in it, and one tap pushed all of them). The project lists load with the numbers. The search's
   server hits live on the store (`LogStore.found`), so an entry found there — older than the
   newest rows the phone holds — is edited and deleted like any other, and the hits follow.
-  `KindsStore` loads `/api/kinds` once; My Life builds a card per list from it, so a new
-  list needs no app change. **Offline first:** every block change is applied on the
   Tapping a task, habit, reminder or log row anywhere (the lists, Today, My Life) opens one card,
   `BlockDetailCard` (`BlockDetail.swift`), as a bubble in the middle (`DesignSystem/BubbleCard.swift`,
   `.bubble(item:)`: springs in, goes on a tap outside, «تم» or a swipe down). Big editable title, the
@@ -2659,8 +2659,8 @@ so folders are organisation only.
   Adding a row is the same card as a bottom sheet (`BlockAddSheet`), kept only on «ضيف». A reminder's
   `SchedulesStore.update` measures against the row as it is now, so saving the same row twice works.
   (The three stock edit forms it replaced went on 14 Dec.)
-  What is not a list store waits too: `LoadableStore.whenNotPulling` holds a change until the pull
-  is over and its spinner back up (My Life's numbers and project lists, `LifeStatsStore.load`).
+  `KindsStore` loads `/api/kinds` once; My Life builds a card per list from it, so a new
+  list needs no app change. **Offline first:** every block change is applied on the
   phone, saved to `DiskCache` and reaches every copy of the same rows (the stores on
   screen, else the file on disk), then goes through `Core/Cache/Outbox.swift`, a
   per-account queue on disk sent in order now, on reconnect, or on return to the front.
