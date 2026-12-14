@@ -114,7 +114,6 @@ struct ScheduledTaskView: View {
     @Environment(\.dismiss) private var dismiss
     let taskId: String
     @ObservedObject var store: ScheduledTasksStore
-    @State private var confirmRemove = false
     @State private var editing = false
 
     private var task: ScheduledTask? { store.tasks.first { $0.id == taskId } }
@@ -140,16 +139,11 @@ struct ScheduledTaskView: View {
                     Button(lang.s(task.paused ? "tasks.resume" : "tasks.pause")) {
                         Task { await store.setPaused(!task.paused, id: task.id, api: state.api) }
                     }
-                    Button(lang.s("tasks.remove"), role: .destructive) { confirmRemove = true }
-                        .confirmationDialog(lang.s("tasks.removeAsk"), isPresented: $confirmRemove,
-                                            titleVisibility: .visible) {
-                            Button(lang.s("tasks.remove"), role: .destructive) {
-                                Task {
-                                    await store.remove(id: task.id, api: state.api)
-                                    if store.notice.isEmpty { dismiss() }
-                                }
-                            }
-                        }
+                    // At once, with «تراجع» on the bar (`ScheduledTasksStore.remove`).
+                    Button(lang.s("tasks.remove"), role: .destructive) {
+                        store.remove(task, api: state.api)
+                        dismiss()
+                    }
                 }
             }
             Section(lang.s("tasks.results")) {

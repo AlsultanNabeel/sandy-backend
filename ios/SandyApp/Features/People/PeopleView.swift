@@ -47,6 +47,7 @@ struct PeopleView: View {
             PersonEditSheet(sheet: sheet, store: store)
                 .environmentObject(state)
                 .environmentObject(lang)
+                .undoOverlay(bottom: Theme.Spacing.md)
         }
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
@@ -113,41 +114,51 @@ private struct PersonEditSheet: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if !store.notice.isEmpty {
-                    SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
-                }
-                Section {
-                    TextField(lang.s("people.name"), text: $name)
-                    TextField(lang.s("people.relation"), text: $relation)
-                    TextField(lang.s("people.work"), text: $work)
-                }
-                if !isAdd {
-                    Section(lang.s("people.notes")) {
-                        ForEach(notes.indices, id: \.self) { i in
-                            Text(notes[i])
-                        }
-                        .onDelete { notes.remove(atOffsets: $0) }
-                        TextField(lang.s("people.addNote"), text: $newNote)
-                            .onSubmit(addNote)
-                    }
-                    if case .edit(let person) = sheet, let about = person.last?.about, !about.isEmpty {
-                        Section(lang.s("people.lastTalked")) {
-                            Text(about).foregroundColor(Theme.Colors.secondaryText)
-                        }
-                    }
-                }
+        SandySheet(title: lang.s(isAdd ? "people.addTitle" : "people.editTitle"),
+                   action: SheetAction(title: lang.s("people.save"), enabled: !trimmedName.isEmpty,
+                                       busy: saving, run: save),
+                   detents: isAdd ? [.medium, .large] : [.large]) {
+            if !store.notice.isEmpty {
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
-            .navigationTitle(lang.s(isAdd ? "people.addTitle" : "people.editTitle"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(lang.s("people.cancel")) { dismiss() }
+            VStack(spacing: Theme.Spacing.sm) {
+                TextField(lang.s("people.name"), text: $name).sheetField()
+                TextField(lang.s("people.relation"), text: $relation).sheetField()
+                TextField(lang.s("people.work"), text: $work).sheetField()
+            }
+            if !isAdd {
+                SheetSection(title: lang.s("people.notes")) {
+                    ForEach(Array(notes.enumerated()), id: \.offset) { i, note in
+                        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                            Text(note)
+                                .font(Theme.Typography.body)
+                                .foregroundColor(Theme.Colors.primaryText)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button { removeNote(at: i) } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundColor(Theme.Colors.tertiaryText)
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .buttonStyle(PressScale())
+                            .accessibilityLabel(lang.s("a11y.delete"))
+                        }
+                        .padding(.leading, Theme.Spacing.md)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                            .fill(Theme.Colors.surface))
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+                    TextField(lang.s("people.addNote"), text: $newNote)
+                        .submitLabel(.done)
+                        .onSubmit(addNote)
+                        .sheetField()
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(lang.s("people.save")) { save() }
-                        .disabled(saving || trimmedName.isEmpty)
+                .animation(Animation.spring(response: 0.35).reduced, value: notes)
+                if case .edit(let person) = sheet, let about = person.last?.about, !about.isEmpty {
+                    SheetSection(title: lang.s("people.lastTalked")) {
+                        Text(about)
+                            .font(Theme.Typography.body)
+                            .foregroundColor(Theme.Colors.secondaryText)
+                    }
                 }
             }
         }
@@ -160,6 +171,15 @@ private struct PersonEditSheet: View {
             }
             store.clearNotice()
         }
+    }
+
+    /// A note taken off at once; «تراجع» puts it back where it was (kept on «احفظ»).
+    private func removeNote(at index: Int) {
+        guard notes.indices.contains(index) else { return }
+        let note = notes.remove(at: index)
+        Haptics.play(.selection)
+        UndoCenter.shared.offer(String(format: lang.s("blocks.deletedToast"), note), icon: "trash",
+                                undo: { notes.insert(note, at: min(index, notes.count)) })
     }
 
     private var isAdd: Bool {
@@ -184,7 +204,10 @@ private struct PersonEditSheet: View {
             if case .edit(let person) = sheet { id = person.id } else { id = nil }
             let kept = await store.save(change, id: id, api: state.api)
             saving = false
-            if kept { dismiss() }
+            if kept {
+                Haptics.play(.success)
+                dismiss()
+            }
         }
     }
 }

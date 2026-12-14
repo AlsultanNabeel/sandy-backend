@@ -18,71 +18,118 @@ struct TaskEditSheet: View {
     @State private var at = Calendar.current.date(bySettingHour: 21, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var language = "ar"
     @State private var preview: TaskPreview?
-    @State private var asking = false
     @State private var busy = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if !store.notice.isEmpty {
-                    SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+        SandySheet(title: lang.s("tasks.editTitle"), detents: [.large]) {
+            if !store.notice.isEmpty {
+                SandyNotice(store.notice, kind: .gentleWarning)
+            }
+            SheetSection(title: lang.s("tasks.instructions")) {
+                TextField(lang.s("tasks.instructions"), text: $words, axis: .vertical)
+                    .lineLimit(2...6)
+                    .sheetField()
+            }
+            SheetSection(title: lang.s("tasks.often")) {
+                Stepper(value: $often, in: 1...(inHours ? 168 : 59 * 60)) {
+                    Text(often.formatted(.number.locale(AppLocale.current)))
+                        .font(Theme.Typography.headline.monospacedDigit())
+                        .contentTransition(.numericText(value: Double(often)))
                 }
-                Section(lang.s("tasks.instructions")) {
-                    TextField(lang.s("tasks.instructions"), text: $words, axis: .vertical)
-                        .lineLimit(2...6)
+                .sheetField()
+                Picker(lang.s("tasks.often"), selection: $inHours) {
+                    Text(lang.s("tasks.oftenMinutes")).tag(false)
+                    Text(lang.s("tasks.oftenHours")).tag(true)
                 }
-                Section(lang.s("tasks.often")) {
-                    Stepper(value: $often, in: 1...(inHours ? 168 : 59 * 60)) {
-                        Text(often.formatted(.number.locale(AppLocale.current)))
-                    }
-                    Picker(lang.s("tasks.often"), selection: $inHours) {
-                        Text(lang.s("tasks.oftenMinutes")).tag(false)
-                        Text(lang.s("tasks.oftenHours")).tag(true)
-                    }
-                    .pickerStyle(.segmented)
+                .pickerStyle(.segmented)
+            }
+            SheetSection(title: lang.s("tasks.language")) {
+                Picker(lang.s("tasks.language"), selection: $language) {
+                    Text(lang.s("tasks.langAr")).tag("ar")
+                    Text(lang.s("tasks.langEn")).tag("en")
                 }
-                Section(lang.s("tasks.language")) {
-                    Picker(lang.s("tasks.language"), selection: $language) {
-                        Text(lang.s("tasks.langAr")).tag("ar")
-                        Text(lang.s("tasks.langEn")).tag("en")
-                    }
-                    .pickerStyle(.segmented)
+                .pickerStyle(.segmented)
+            }
+            SheetSection(title: lang.s("tasks.how")) {
+                VStack(spacing: Theme.Spacing.xs) {
+                    choice(TaskDelivery.instant, "tasks.howInstant")
+                    choice(TaskDelivery.daily, "tasks.howDaily")
+                    choice(TaskDelivery.every, "tasks.howEvery")
                 }
-                Section(lang.s("tasks.how")) {
-                    Picker(lang.s("tasks.how"), selection: $mode) {
-                        Text(lang.s("tasks.howInstant")).tag(TaskDelivery.instant)
-                        Text(lang.s("tasks.howDaily")).tag(TaskDelivery.daily)
-                        Text(lang.s("tasks.howEvery")).tag(TaskDelivery.every)
+                if mode == TaskDelivery.daily {
+                    DatePicker(lang.s("tasks.at"), selection: $at, displayedComponents: .hourAndMinute)
+                        .sheetField()
+                }
+                if mode == TaskDelivery.every {
+                    Stepper(value: $hours, in: 1...168) {
+                        LabeledContent(lang.s("tasks.hours"), value: hours.formatted(.number.locale(AppLocale.current)))
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    if mode == TaskDelivery.daily {
-                        DatePicker(lang.s("tasks.at"), selection: $at, displayedComponents: .hourAndMinute)
-                    }
-                    if mode == TaskDelivery.every {
-                        Stepper(value: $hours, in: 1...168) {
-                            LabeledContent(lang.s("tasks.hours"), value: hours.formatted(.number.locale(AppLocale.current)))
-                        }
-                    }
+                    .sheetField()
                 }
             }
-            .navigationTitle(lang.s("tasks.editTitle"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(lang.s("tasks.cancel")) { dismiss() }
+            if let preview {
+                confirm(preview)
+                    .transition(.scale(scale: 0.95).combined(with: .opacity))
+            } else {
+                Button(action: review) {
+                    Group {
+                        if busy { LoadingDots() } else { Text(lang.s("tasks.review")) }
+                    }
+                    .font(Theme.Typography.button)
+                    .foregroundColor(Theme.Colors.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Capsule().fill(Theme.Colors.accent))
+                    .opacity(change.isEmpty ? 0.4 : 1)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(lang.s("tasks.review")) { review() }
-                        .disabled(busy || change.isEmpty)
-                }
+                .buttonStyle(PressScale())
+                .disabled(busy || change.isEmpty)
             }
-            .alert(String(format: lang.s("tasks.reviewAsk"), preview?.summary ?? ""), isPresented: $asking) {
-                Button(lang.s("tasks.save")) { save() }
-                Button(lang.s("tasks.cancel"), role: .cancel) {}
-            }
-            .onAppear(perform: fill)
         }
+        .animation(Animation.spring(response: 0.35).reduced, value: preview == nil)
+        .animation(Animation.spring(response: 0.35).reduced, value: mode)
+        // A change after the review is a new question.
+        .onChange(of: "\(words)|\(often)|\(inHours)|\(language)|\(mode)|\(hours)|\(at)") { preview = nil }
+        .onAppear(perform: fill)
+    }
+
+    /// One way of telling: a row with its check, the picked one marked.
+    private func choice(_ value: String, _ key: String) -> some View {
+        Button {
+            Haptics.play(.selection)
+            mode = value
+        } label: {
+            HStack {
+                Text(lang.s(key))
+                    .foregroundColor(Theme.Colors.primaryText)
+                Spacer(minLength: 0)
+                if mode == value {
+                    Image(systemName: "checkmark").foregroundColor(Theme.Colors.accent)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .sheetField()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityAddTraits(mode == value ? [.isSelected] : [])
+    }
+
+    /// Sandy's question about the change, as she asks it by talk, with «احفظ» under it.
+    private func confirm(_ preview: TaskPreview) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                SandyAvatar(size: 32, mood: .soft)
+                Text(String(format: lang.s("tasks.reviewAsk"), preview.summary))
+                    .font(Theme.Typography.body)
+                    .foregroundColor(Theme.Colors.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            BubbleActions(title: lang.s("tasks.save"), busy: busy,
+                          cancel: { self.preview = nil }, run: save)
+        }
+        .padding(Theme.Spacing.md)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+            .fill(Theme.Colors.surface))
     }
 
     /// What differs from the task as it is: only that is sent.
@@ -135,7 +182,6 @@ struct TaskEditSheet: View {
         busy = true
         Task {
             preview = await store.preview(change, id: task.id, api: state.api)
-            asking = preview != nil
             busy = false
         }
     }
@@ -145,7 +191,10 @@ struct TaskEditSheet: View {
         final.check = preview?.check
         busy = true
         Task {
-            if await store.save(final, id: task.id, api: state.api) { dismiss() }
+            if await store.save(final, id: task.id, api: state.api) {
+                Haptics.play(.success)
+                dismiss()
+            }
             busy = false
         }
     }

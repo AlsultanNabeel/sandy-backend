@@ -19,7 +19,6 @@ struct DeviceCard: View {
     @State private var dragging = false
     /// تعلّم زر أشعة جديد (الاسم + فتح التنبيه).
     @State private var showLearn = false
-    @State private var confirmDelete = false
     @State private var learnButtonName = ""
 
     /// قدّيش مساحة أعطاها المالك لهاي البطاقة (لما تكون جوّا لوح).
@@ -43,8 +42,9 @@ struct DeviceCard: View {
                     Button { onEdit() } label: {
                         Label(lang.s("control.device.edit"), systemImage: "pencil")
                     }
+                    // At once, with «تراجع» on the bar (`DevicesStore.delete`).
                     Button(role: .destructive) {
-                        confirmDelete = true
+                        store.delete(api: state.api, device: device)
                     } label: { Label(lang.s("control.device.delete"), systemImage: "trash") }
                 } else {
                     Button {
@@ -62,12 +62,6 @@ struct DeviceCard: View {
                 Task { try? await store.rename(api: state.api, device: device, label: label) }
             }
             Button(lang.s("blocks.cancel"), role: .cancel) {}
-        }
-        .confirmationDialog(lang.s("control.device.deleteConfirm"), isPresented: $confirmDelete,
-                            titleVisibility: .visible) {
-            Button(lang.s("control.device.delete"), role: .destructive) {
-                store.delete(api: state.api, device: device)
-            }
         }
         .onAppear { sliderValue = Double(Int(device.state) ?? device.dimmerMin) }
         .onChange(of: device.state) { _, state in
@@ -409,7 +403,7 @@ struct DeviceCard: View {
                 .foregroundColor(Theme.Colors.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if !store.demo {
-                Button(role: .destructive) { confirmDelete = true } label: {
+                Button(role: .destructive) { store.delete(api: state.api, device: device) } label: {
                     Label(lang.s("control.device.delete"), systemImage: "trash")
                         .font(Theme.Typography.callout)
                 }

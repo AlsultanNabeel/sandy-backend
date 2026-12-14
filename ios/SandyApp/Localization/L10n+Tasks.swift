@@ -30,7 +30,6 @@ enum L10nTasks {
             "pause": .text("وقّفها"),
             "resume": .text("رجّعها"),
             "remove": .text("احذفها"),
-            "removeAsk": .text("أحذف المهمة ونتائجها؟"),
             "results": .text("النتائج"),
             "noResults": .text("لسا ما لقت إشي يستاهل تبليغ."),
             "instructions": .text("المطلوب"),
@@ -67,7 +66,6 @@ enum L10nTasks {
             "review": .text("راجع التعديل"),
             "reviewAsk": .text("متأكد بدك %@؟"),
             "save": .text("احفظ"),
-            "cancel": .text("إلغاء"),
         ],
         en: [
             "title": .text("Tasks"),
@@ -93,7 +91,6 @@ enum L10nTasks {
             "pause": .text("Pause"),
             "resume": .text("Resume"),
             "remove": .text("Delete"),
-            "removeAsk": .text("Delete this task and its results?"),
             "results": .text("Results"),
             "noResults": .text("Nothing worth telling you yet."),
             "instructions": .text("What it does"),
@@ -130,7 +127,6 @@ enum L10nTasks {
             "review": .text("Review the change"),
             "reviewAsk": .text("Are you sure you want to %@?"),
             "save": .text("Save"),
-            "cancel": .text("Cancel"),
         ]
     )
 }

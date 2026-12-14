@@ -41,7 +41,6 @@ struct BoardView: View {
     @State private var newName = ""
     @State private var arranging = false
     @State private var versions = false
-    @State private var deleting = false
 
     var body: some View {
         ScrollView {
@@ -74,11 +73,6 @@ struct BoardView: View {
                             titleVisibility: .visible) {
             Button(lang.s("boards.yes")) { answer(true) }
             Button(lang.s("boards.no"), role: .cancel) { answer(false) }
-        }
-        .confirmationDialog(lang.s("boards.deleteAsk"), isPresented: $deleting, titleVisibility: .visible) {
-            Button(lang.s("boards.delete"), role: .destructive) {
-                Task { if await store.delete(boardID, api: state.api) { dismiss() } }
-            }
         }
         .alert(lang.s("boards.rename"), isPresented: $renaming) {
             TextField(lang.s("boards.name"), text: $newName)
@@ -114,7 +108,10 @@ struct BoardView: View {
             Button { versions = true } label: {
                 Label(lang.s("boards.versions"), systemImage: "clock.arrow.circlepath")
             }
-            Button(role: .destructive) { deleting = true } label: {
+            // At once: the server keeps the page and offers «تراجع» (`BoardsStore.delete`).
+            Button(role: .destructive) {
+                Task { if await store.delete(boardID, api: state.api) { dismiss() } }
+            } label: {
                 Label(lang.s("boards.delete"), systemImage: "trash")
             }
         } label: {

@@ -171,7 +171,11 @@ struct TableSchemaSheet: View {
                 }
                 if table != nil {
                     Section {
-                        Button(lang.s("tables.deleteTable"), role: .destructive) { askingDrop = true }
+                        Button(lang.s("tables.deleteTable"), role: .destructive) {
+                            // At once, with «تراجع» on the bar (`TablesStore.drop`).
+                            if let table { store.drop(table, api: state.api) }
+                            dismiss()
+                        }
                     }
                 }
             }
@@ -190,18 +194,9 @@ struct TableSchemaSheet: View {
                     if let f = dropping { Task { await drop(f) } }
                 }
             }
-            .confirmationDialog(lang.s("tables.deleteTableAsk"), isPresented: $askingDrop, titleVisibility: .visible) {
-                Button(lang.s("tables.deleteTable"), role: .destructive) {
-                    Task {
-                        if let table { await store.drop(table.id, api: state.api) }
-                        dismiss()
-                    }
-                }
-            }
         }
     }
 
-    @State private var askingDrop = false
 
     private func fill() {
         guard let table, fields.isEmpty else { return }

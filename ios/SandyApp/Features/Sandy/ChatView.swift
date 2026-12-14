@@ -726,22 +726,50 @@ private struct SelectableMessage: Identifiable {
 
 private struct SelectTextSheet: View {
     @EnvironmentObject var lang: LanguageManager
-    @Environment(\.dismiss) private var dismiss
     let text: String
 
     var body: some View {
-        NavigationStack {
+        SandySheet(title: lang.s("chat.selectText"), scrolls: false) {
             SelectableText(text: text)
                 .padding(Theme.Spacing.md)
-                .navigationTitle(lang.s("chat.selectText"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(lang.s("common.done")) { dismiss() }
-                    }
-                }
         }
-        .presentationDetents([.medium, .large])
+    }
+}
+
+/// A chat's new name, in a bubble.
+private struct RenameCard: View {
+    @EnvironmentObject var lang: LanguageManager
+    let title: String
+    let dismiss: () -> Void
+    let save: (String) -> Void
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    private var name: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(lang.s("chat.renameTitle"))
+                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
+                .foregroundColor(Theme.Colors.primaryText)
+            TextField(lang.s("chat.renamePlaceholder"), text: $text)
+                .focused($typing)
+                .submitLabel(.done)
+                .onSubmit(done)
+                .sheetField()
+            BubbleActions(title: lang.s("common.save"), enabled: !name.isEmpty, cancel: dismiss, run: done)
+        }
+        .onAppear {
+            text = title
+            typing = true
+        }
+    }
+
+    private func done() {
+        guard !name.isEmpty else { return }
+        save(name)
+        Haptics.play(.success)
+        dismiss()
     }
 }
 
@@ -776,56 +804,53 @@ private struct ChatHistorySheet: View {
     @State private var query = ""
     @State private var hits: [ConversationHit] = []
     @State private var searchTask: Task<Void, Never>?
-    /// إعادة التسمية عبر تنبيه فيه حقل نص.
+    /// The chat being renamed, in a bubble.
     @State private var renameTarget: ConversationMeta?
-    @State private var renameText = ""
-    @State private var showRename = false
     /// Her replies read aloud: a setting changed once a month, so it lives here, not on the chat.
     @AppStorage("sandy_voice_replies") private var voiceReplies = true
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                SandyBackground()
-                content
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
+        SandySheet(title: lang.s("chat.history"),
+                   action: SheetAction(title: lang.s("chat.new"), symbol: "square.and.pencil") {
+                       store.startNew(api: state.api)
+                       dismiss()
+                   },
+                   detents: [.large], scrolls: false) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Toggle(isOn: $voiceReplies) {
                     Label(lang.s("chat.readAloud"), systemImage: voiceReplies ? "speaker.wave.2" : "speaker.slash")
                         .font(Theme.Typography.body)
                         .foregroundColor(Theme.Colors.primaryText)
                 }
                 .tint(Theme.Colors.accent)
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.vertical, Theme.Spacing.sm)
-            }
-            .navigationTitle(lang.s("chat.history"))
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, prompt: lang.s("chat.searchPlaceholder"))
-            .onChange(of: query) { scheduleSearch() }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(lang.s("common.done")) { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        store.startNew(api: state.api); dismiss()
-                    } label: {
-                        Image(systemName: "square.and.pencil")
+                .sheetField()
+                HStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                        .accessibilityHidden(true)
+                    TextField(lang.s("chat.searchPlaceholder"), text: $query)
+                        .submitLabel(.search)
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(Theme.Colors.tertiaryText)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(lang.s("common.clear"))
                     }
-                    .accessibilityLabel(lang.s("chat.new"))
                 }
+                .sheetField()
             }
-            .task { await store.loadList(api: state.api) }
-            .alert(lang.s("chat.renameTitle"), isPresented: $showRename) {
-                TextField(lang.s("chat.renamePlaceholder"), text: $renameText)
-                Button(lang.s("common.cancel"), role: .cancel) { renameTarget = nil }
-                Button(lang.s("common.save")) {
-                    if let c = renameTarget {
-                        Task { await store.rename(api: state.api, id: c.id, title: renameText) }
-                    }
-                    renameTarget = nil
-                }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.top, Theme.Spacing.sm)
+            content
+        }
+        .onChange(of: query) { scheduleSearch() }
+        .task { await store.loadList(api: state.api) }
+        .bubble(item: $renameTarget) { c, close in
+            RenameCard(title: c.title, dismiss: close) { name in
+                Task { await store.rename(api: state.api, id: c.id, title: name) }
             }
         }
         // The sheet covers the tabs' undo bar, so it shows its own.
@@ -834,8 +859,6 @@ private struct ChatHistorySheet: View {
 
     private func beginRename(_ c: ConversationMeta) {
         renameTarget = c
-        renameText = c.title
-        showRename = true
     }
 
     @ViewBuilder

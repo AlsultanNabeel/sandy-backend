@@ -69,7 +69,8 @@ final class DevicesStore: LoadableStore {
                 guard isCurrentLoad(gen) else { return }
                 // A command still on its way keeps the state it asked for: this answer may
                 // predate it.
-                devices = dev.items.map { d in
+                // One removed with «تراجع» still offered stays out until its delete is sent.
+                devices = dev.items.filter { !UndoCenter.shared.hidden.contains("device:" + $0.name) }.map { d in
                     guard let asked = pending[d.name] else { return d }
                     var shown = d
                     shown.state = asked.state
@@ -153,17 +154,26 @@ final class DevicesStore: LoadableStore {
         refreshSiriDevices()
     }
 
+    /// Gone at once with «تراجع» on the bar; the server hears of it when the offer ends.
     func delete(api: APIClient, device: DeviceItem) {
+        let idx = devices.firstIndex { $0.id == device.id } ?? 0
+        let key = "device:" + device.name
         devices.removeAll { $0.id == device.id }
-        Task { @MainActor in
-            do {
-                try await api.deleteDevice(name: device.name)
-                refreshSiriDevices()
-            } catch {
-                notify("control.deleteFailed")
-                await load(api: api)
-            }
-        }
+        UndoCenter.shared.offer(String(format: LanguageManager.shared.s("blocks.deletedToast"), device.label),
+                                icon: "trash", hiding: key,
+                                undo: {
+                                    guard !self.devices.contains(where: { $0.id == device.id }) else { return }
+                                    self.devices.insert(device, at: min(idx, self.devices.count))
+                                },
+                                commit: {
+                                    do {
+                                        try await api.deleteDevice(name: device.name)
+                                        self.refreshSiriDevices()
+                                    } catch {
+                                        self.notify("control.deleteFailed")
+                                        await self.load(api: api)
+                                    }
+                                })
     }
 
     /// تنبيه سيري إنّ قائمة الأجهزة تغيّرت حتى تعيد سحبها بدل ما تضل على

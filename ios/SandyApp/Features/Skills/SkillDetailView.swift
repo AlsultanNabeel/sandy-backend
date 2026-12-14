@@ -9,7 +9,6 @@ struct SkillDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let skillId: String
     @ObservedObject var store: SkillsStore
-    @State private var confirmRemove = false
 
     private var detail: SkillDetail? { store.opened?.skill.id == skillId ? store.opened : nil }
 
@@ -66,13 +65,11 @@ struct SkillDetailView: View {
                 Task { await store.setPaused(true, id: skill.id, api: state.api) }
             }
         }
-        Button(lang.s("skills.remove"), role: .destructive) { confirmRemove = true }
-            .confirmationDialog(lang.s("skills.removeAsk"), isPresented: $confirmRemove,
-                                titleVisibility: .visible) {
-                Button(lang.s("skills.remove"), role: .destructive) {
-                    Task { if await store.remove(skill.id, api: state.api) { dismiss() } }
-                }
-            }
+        // At once, with «تراجع» on the bar (`SkillsStore.remove`).
+        Button(lang.s("skills.remove"), role: .destructive) {
+            store.remove(skill, api: state.api)
+            dismiss()
+        }
     }
 }
 

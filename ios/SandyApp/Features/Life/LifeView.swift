@@ -188,65 +188,87 @@ struct BudgetBar: View {
     }
 }
 
-/// This month's spending: the limit (set here), and what went where.
-struct SpendingSheet: View {
+/// What opens the month's spending as a bubble.
+struct SpendingOpen: Identifiable {
+    var id: Int { 0 }
+}
+
+/// This month's spending as a bubble: the number, the limit (set here), and what went where,
+/// each category with its share.
+struct SpendingCard: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
-    @Environment(\.dismiss) private var dismiss
-    let stats: LifeStats
+    @ObservedObject private var life = LifeStatsStore.shared
+    let dismiss: () -> Void
     @State private var budget = ""
 
+    private var stats: LifeStats { life.stats }
+
     private var categories: [(String, Double)] {
-        (stats.byCategory ?? [:]).sorted { $0.value > $1.value }
+        (stats.byCategory ?? [:]).filter { $0.value > 0 }.sorted { $0.value > $1.value }
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section(lang.s("life.budget.limit")) {
-                    TextField(lang.s("life.budget.none"), text: $budget).keyboardType(.decimalPad)
-                    if let limit = stats.budget, limit > 0 {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(String(format: lang.s("life.budget.used"),
-                                        AppLocale.number(Int(stats.spent.rounded())),
-                                        AppLocale.number(Int(limit.rounded()))))
-                                .font(Theme.Typography.subheadline)
-                            BudgetBar(share: stats.spent / limit)
-                        }
-                    }
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text(lang.s("life.stat.spent"))
+                    .scaledFont(13, weight: .semibold, design: .rounded)
+                    .foregroundColor(Theme.Colors.tertiaryText)
+                Text(AppLocale.number(Int(stats.spent.rounded())))
+                    .scaledFont(34, weight: .bold, design: .rounded, relativeTo: .largeTitle)
+                    .monospacedDigit()
+                    .foregroundColor(Theme.Colors.primaryText)
+                    .contentTransition(.numericText(value: stats.spent))
+                if let limit = stats.budget, limit > 0 {
+                    Text(String(format: lang.s("life.budget.used"), AppLocale.number(Int(stats.spent.rounded())),
+                                AppLocale.number(Int(limit.rounded()))))
+                        .font(Theme.Typography.subheadline)
+                        .foregroundColor(Theme.Colors.secondaryText)
+                    BudgetBar(share: stats.spent / limit)
                 }
-                Section(lang.s("life.budget.where")) {
-                    if categories.isEmpty {
-                        Text(lang.s("life.budget.empty")).foregroundColor(Theme.Colors.secondaryText)
-                    }
-                    ForEach(categories, id: \.0) { name, amount in
+            }
+            SheetSection(title: lang.s("life.budget.where")) {
+                if categories.isEmpty {
+                    Text(lang.s("life.budget.empty"))
+                        .font(Theme.Typography.subheadline)
+                        .foregroundColor(Theme.Colors.secondaryText)
+                }
+                ForEach(categories, id: \.0) { name, amount in
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Label(lang.s("blocks.cat." + name), systemImage: ExpenseCategory.icon(name))
+                                .font(Theme.Typography.body)
+                                .foregroundColor(Theme.Colors.primaryText)
                             Spacer()
                             Text(AppLocale.number(Int(amount.rounded())))
-                                .font(Theme.Typography.headline)
+                                .font(Theme.Typography.headline.monospacedDigit())
+                                .foregroundColor(Theme.Colors.primaryText)
                         }
+                        Capsule()
+                            .fill(Theme.Colors.surface)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(Theme.Kinds.money)
+                                    .scaleEffect(x: stats.spent > 0 ? amount / stats.spent : 0, anchor: .leading)
+                            }
+                            .frame(height: 4)
+                            .accessibilityHidden(true)
                     }
+                    .accessibilityElement(children: .combine)
                 }
             }
-            .navigationTitle(lang.s("life.stat.spent"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(lang.s("blocks.cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(lang.s("blocks.save")) {
-                        let value = Digits.number(budget) ?? 0
-                        LifeStatsStore.shared.setBudget(api: state.api, value)
-                        dismiss()
-                    }
-                }
+            SheetSection(title: lang.s("life.budget.limit")) {
+                TextField(lang.s("life.budget.none"), text: $budget)
+                    .keyboardType(.decimalPad)
+                    .sheetField()
             }
-            .onAppear {
-                if let limit = stats.budget, limit > 0 { budget = String(Int(limit.rounded())) }
+            BubbleActions(title: lang.s("blocks.save"), cancel: dismiss) {
+                LifeStatsStore.shared.setBudget(api: state.api, Digits.number(budget) ?? 0)
+                Haptics.play(.success)
+                dismiss()
             }
         }
-        .presentationDetents([.medium, .large])
+        .onAppear {
+            if let limit = stats.budget, limit > 0 { budget = String(Int(limit.rounded())) }
+        }
     }
 }

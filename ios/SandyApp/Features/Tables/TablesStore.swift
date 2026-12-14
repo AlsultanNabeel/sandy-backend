@@ -24,7 +24,8 @@ final class TablesStore: LoadableStore {
         do {
             let found = try await api.tables()
             guard isCurrentLoad(gen) else { return }
-            tables = found
+            // One removed with «تراجع» still offered stays out until its delete is sent.
+            tables = found.filter { !UndoCenter.shared.hidden.contains($0.id) }
             markLoaded()
         } catch {
             failLoad(error, generation: gen) { notify("tables.loadFailed") }
@@ -92,14 +93,18 @@ final class TablesStore: LoadableStore {
         return false
     }
 
-    func drop(_ id: String, api: APIClient) async {
+    /// Gone at once with «تراجع» on the bar; the server hears of it when the offer ends
+    /// (`deleteWithUndo`; it keeps a dropped table seven days for a «تراجعي» by talk too).
+    func drop(_ table: SandyTable, api: APIClient) {
         clearNotice()
-        do {
-            try await api.dropTable(id: id)
-            tables.removeAll { $0.id == id }
-        } catch {
-            notify("tables.saveFailed")
-        }
+        let idx = tables.firstIndex { $0.id == table.id } ?? 0
+        deleteWithUndo(table.name, id: table.id,
+                       remove: { self.tables.removeAll { $0.id == table.id } },
+                       restore: {
+                           guard !self.tables.contains(where: { $0.id == table.id }) else { return }
+                           self.tables.insert(table, at: min(idx, self.tables.count))
+                       },
+                       call: { try await api.dropTable(id: table.id) })
     }
 
     /// A new row or a change to one: on the screen now, sent through the Outbox.

@@ -2532,14 +2532,14 @@ so folders are organisation only.
   `/api/features`' `on` (`ScheduledTasksAccess`): the tasks Sandy runs on her own with their
   state, interval, next run, failures and unseen count; one opened shows what it does and its
   results (opening them marks them seen, `POST …/seen`), pause or resume (shown at once, put
-  back when the server refused) and delete after a yes; and the email the results go to, with
+  back when the server refused) and delete at once with «تراجع» (`deleteWithUndo`: the server hears of it when the offer ends; the ask went on 14 Dec 2026); and the email the results go to, with
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
-  `/api/notify/email`, through `ScheduledTasksStore`). A list's done ones (folded under «خلصوا N») show each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي» clears them at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «Review» asks `/preview` for the question Sandy asks by talk and only «Save» on it sends the change with the check the preview brought; the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
-- `Features/Skills/` — the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete after a dialog, and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
+  `/api/notify/email`, through `ScheduledTasksStore`). A list's done ones (folded under «خلصوا N») show each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي» clears them at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «راجع التعديل» asks `/preview` for the question Sandy asks by talk, shown in the sheet under her face, and only «احفظ» on it sends the change with the check the preview brought (a change after it asks again); the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
+- `Features/Skills/` — the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete at once with «تراجع» (`SkillsStore.remove`, sent when the offer ends), and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
 - `Features/Learning/` — phase five's two screens in Profile (`APIClient+Learning`,
   `L10n+Learning`): **Rules** for an account with `rules` on (`RulesAccess`, `state.showsRules`):
   each rule with its date and an on/off toggle (shown at once, put back when refused), a tap
-  opens the sheet with its words, «+» the same sheet for a new one (the screen is his own yes),
+  opens a bubble with its words (`RuleCard`), «+» the same bubble for a new one (the screen is his own yes),
   a swipe removes it at once with «تراجع» on the bar (`deleteWithUndo`); a refusal (`full`, `too_long`) is the server's own
   words (`RulesStore`). **Suggestions** for an account with `routines` on (`SuggestionsAccess`,
   `state.showsSuggestions`, also `sandy://suggestions` → `DeepLink.suggestions` → the
@@ -2561,7 +2561,7 @@ so folders are organisation only.
   chat fetches the conversation and puts her result right under the card (`ChatStore.refresh(endedJob:)`;
   rows are matched by role and words, and keep their job and buttons). The same comparison card shows
   on a result opened from Today. `Features/People/` — «ناسي» in Profile for an account with
-  `people` (`PeopleAccess`, `state.showsPeople`): the list, a sheet to read and change one, «+», a
+  `people` (`PeopleAccess`, `state.showsPeople`): the list, a sheet to read and change one (`SandySheet`; a note taken off at once with «تراجع»), «+», a
   swipe to forget at once with «تراجع» on the bar (`PeopleStore`, `APIClient+People`). `Features/Hub/` —
   for an account with `hub` (`HubAccess`, `state.showsHub`): «بانتظارك» on Today
   (`WaitingSection`, since 14 Dec 2026 instead of a bell and a screen of its own): questions first,
@@ -2625,7 +2625,7 @@ so folders are organisation only.
   Charts with the x axis from the right in Arabic, stars, a button with its question and «done ·
   undo»; a piece's `error` on a grey card, an unknown type or a newer `schema` as «update the
   app»). Its menu: rename, arrange (drag, take off), versions (one opens read only, a step back
-  asked first) and delete, each with the server's undo. `BoardsStore` over `APIClient+Boards`
+  asked first) and delete (at once, no ask since 14 Dec 2026), each with the server's undo. `BoardsStore` over `APIClient+Boards`
   (`fetchIfChanged`: the page's stamp as `If-None-Match`, a 304 moves nothing); `BoardFollow`
   asks again every 20 s while open, after a chat turn or call, on `{"sync": "tables"}` /
   `{"sync": "boards"}` (`sandyBoardsChanged`), back in the front and after a press. Kept on the
@@ -2698,7 +2698,15 @@ so folders are organisation only.
   closing offers one «تراجع» that saves the first version back; delete goes at once with «تراجع».
   Adding a row is the same card as a bottom sheet (`BlockAddSheet`), kept only on «ضيف». A reminder's
   `SchedulesStore.update` measures against the row as it is now, so saving the same row twice works.
-  (The three stock edit forms it replaced went on 14 Dec.)
+  (The three stock edit forms it replaced went on 14 Dec.) Long work opens from the bottom as a
+  `SandySheet` (`DesignSystem/SandySheet.swift`: a close button, the title, one action, flat fields
+  `sheetField()`, groups `SheetSection`): a task's edit, a person, the chat history (its read-aloud
+  switch and its own search field) and picking a message's words. Small ones are bubbles with
+  `BubbleActions`: a rule, a chat's new name, the month's spending (`SpendingCard`: the number, the
+  limit's bar, each category's share, the limit set here). Deleting a task, a skill, a table or a
+  device is at once with «تراجع» (`deleteWithUndo`, sent when the offer ends; a device by
+  `DevicesStore.delete`'s own offer) and a page by the server's undo; what still asks: signing out,
+  a robot's new key, unpairing a board, dropping a table's field and stepping back to a version.
   `KindsStore` loads `/api/kinds` once; My Life builds a card per list from it, so a new
   list needs no app change. **Offline first:** every block change is applied on the
   phone, saved to `DiskCache` and reaches every copy of the same rows (the stores on
