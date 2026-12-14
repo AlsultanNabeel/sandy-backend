@@ -54,7 +54,7 @@ struct TableCard: View {
         }
         .frame(width: 84 * DisplaySettings.shared.elementScale, alignment: .leading)
         .padding(Theme.Spacing.sm + 2)
-        .liquidGlass(cornerRadius: Theme.Radius.card)
+        .cardSurface(cornerRadius: Theme.Radius.card)
         .accessibilityElement(children: .combine)
     }
 }

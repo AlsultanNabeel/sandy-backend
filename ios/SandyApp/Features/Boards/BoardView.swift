@@ -133,7 +133,7 @@ struct BoardPieces: View {
                 .foregroundColor(Theme.Colors.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Theme.Spacing.md)
-                .liquidGlass(cornerRadius: Theme.Radius.card)
+                .cardSurface(cornerRadius: Theme.Radius.card)
         } else {
             ForEach(board.pieces) { piece in
                 PieceView(piece: piece, canPress: canPress, pressing: pressing.contains(piece.id)) { row in

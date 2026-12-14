@@ -253,7 +253,7 @@ struct LiveBrowserView: View {
         .disabled(answering)
         .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlass(cornerRadius: Theme.Radius.bubble, tint: 0.06)
+        .cardSurface(cornerRadius: Theme.Radius.bubble)
         .padding(.horizontal, Theme.Spacing.md)
     }
 

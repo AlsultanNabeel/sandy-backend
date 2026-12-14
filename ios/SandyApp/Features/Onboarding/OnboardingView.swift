@@ -169,11 +169,6 @@ struct OnboardingView: View {
         pageScroll {
             Spacer(minLength: Theme.Spacing.lg)
             ZStack {
-                Circle()
-                    .fill(RadialGradient(
-                        colors: [Theme.Colors.accent.opacity(0.24), .clear],
-                        center: .center, startRadius: 0, endRadius: 130))
-                    .frame(width: 260, height: 260)
                 TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { ctx in
                     let t = ctx.date.timeIntervalSinceReferenceDate
                     SandyRobot(size: 120, happy: true)
@@ -335,9 +330,7 @@ struct OnboardingView: View {
             .padding(.horizontal, Theme.Spacing.md)
             .background {
                 if on {
-                    Capsule().fill(LinearGradient(
-                        colors: [Theme.Colors.accent, Theme.Colors.accentDeep],
-                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Capsule().fill(Theme.Colors.accent)
                 } else {
                     Capsule().fill(Theme.Colors.surface)
                 }

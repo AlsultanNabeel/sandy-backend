@@ -2761,7 +2761,14 @@ so folders are organisation only.
   or notifications where they are needed (ask bar mic, the call, reminders, Profile).
   `DesignSystem/DisplaySettings.swift` holds Profile › Display (text step, element scale,
   light / dark / automatic) and `scaledFont`; every colour token has a light and a dark
-  value. `DesignSystem/Accessibility.swift` gives list rows one screen-reader element with
+  value. The look since 14 Dec 2026 (`DesignSystem/Theme.swift`): a flat background
+  (`SandyBackground`, no gradients), one card level (`cardSurface`: the card colour and a
+  hairline, no blur, no shadow; `sandyCard` and `SandyCard` use it), buttons flat
+  (`SandyButton`), no glow anywhere but Sandy herself while she listens (the tab orb lights and
+  breathes only while a call is on, `GeminiLiveManager.inCall`; the call screen's own orb).
+  Cyan is the screen's one main action, selection and Sandy; the system accent
+  (`AccentColor`) is the same cyan; kind colours only on small icons; no emoji in the app's own
+  words (notifications aside). `DesignSystem/Accessibility.swift` gives list rows one screen-reader element with
   their gestures as named actions, and `Announce` speaks replies, errors and undo offers;
   every animation goes through `.reduced` (none under Reduce Motion).
   Chat: long-press copy / share / select on any message, «write it again» on Sandy's last
@@ -2801,8 +2808,8 @@ so folders are organisation only.
   An attachment the server no longer has (404, past its thirty days) shows «الصورة انتهت مدتها»
   (`AttachmentImages.load` → `.expired`) instead of a loading placeholder.
   Loading (`DesignSystem/Loading.swift`): skeleton rows with a shine on first loads,
-  `LoadingDots` inside buttons, and `SandyWaiting` (her face and changing lines with the
-  user's name) for long waits; nothing moves under Reduce Motion.
+  `LoadingDots` inside buttons, and `SandyWaiting` (her face tilting and changing lines with
+  the user's name) for long waits; nothing moves under Reduce Motion.
   Notifications
   (`Features/Profile/SettingsViews.swift`): a switch per kind (reminders, the daily
   nudge, Sandy's proactive nudges) and quiet hours, kept on the phone (`NotificationPrefs`,

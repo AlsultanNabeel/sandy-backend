@@ -263,10 +263,10 @@ struct ChatView: View {
             inputRow
         }
         .padding(Theme.Spacing.md)
-        // شريط إدخال زجاجي مموّه مع خيط أزرق رفيع فوقه.
+        // The input bar: the screen's own colour with a hairline over it.
         .background(
             Rectangle()
-                .fill(.ultraThinMaterial)
+                .fill(Theme.Colors.background)
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .top) {
                     Rectangle().fill(Theme.Colors.accent.opacity(0.18)).frame(height: 1)
@@ -482,7 +482,6 @@ struct ChatView: View {
                             : AnyShapeStyle(Theme.Colors.accent.opacity(0.18))
                     )
                     .frame(width: ChatMetrics.control, height: ChatMetrics.control)
-                    .sandyGlow(canSend)
 
                 // While she replies the stop button stands here instead.
                 Image(systemName: "paperplane.fill")
@@ -695,7 +694,8 @@ private struct ChatBubbleRow: View, Equatable {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(Theme.Spacing.md)
-            .liquidGlass(cornerRadius: Theme.Radius.bubble, tint: 0.28)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
+                .fill(Theme.Colors.surface))
             .overlay {
                 if failed {
                     RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
@@ -1002,7 +1002,7 @@ private struct TypingIndicator: View {
             .animation(Animation.easeInOut(duration: 0.25).reduced, value: long)
             .padding(.vertical, Theme.Spacing.md)
             .padding(.horizontal, Theme.Spacing.md)
-            .liquidGlass(cornerRadius: Theme.Radius.bubble, tint: 0.06)
+            .cardSurface(cornerRadius: Theme.Radius.bubble)
             Spacer(minLength: ChatMetrics.bubbleGutter)
         }
         .task {

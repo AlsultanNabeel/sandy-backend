@@ -26,11 +26,6 @@ struct AuthView: View {
 
                     VStack(spacing: Theme.Spacing.sm) {
                         ZStack {
-                            Circle()
-                                .fill(RadialGradient(
-                                    colors: [Theme.Colors.accent.opacity(0.22), .clear],
-                                    center: .center, startRadius: 0, endRadius: 90))
-                                .frame(width: 180, height: 180)
                             SandyAvatar(size: 104, mood: .happy)
                         }
                         .frame(height: 150)

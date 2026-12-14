@@ -56,8 +56,6 @@ struct SandyRobot: View {
             }
         }
         .frame(width: size, height: renderedHeight)
-        // هالة كهربائية ناعمة حولها (تقابل blue glow بالويب).
-        .shadow(color: Theme.Shadow.glowColor, radius: size * 0.10, x: 0, y: 0)
         .accessibilityLabel(LanguageManager.shared.s("common.sandy"))
     }
 

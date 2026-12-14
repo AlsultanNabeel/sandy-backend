@@ -421,14 +421,11 @@ struct DeviceCard: View {
             .padding(.vertical, Theme.Spacing.sm)
             .background {
                 let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(Theme.Colors.accent.opacity(0.08))
-                }
+                shape.fill(Theme.Colors.surface)
             }
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                    .stroke(Theme.Colors.accent.opacity(0.35), lineWidth: 1)
+                    .stroke(Theme.Colors.hairline, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)

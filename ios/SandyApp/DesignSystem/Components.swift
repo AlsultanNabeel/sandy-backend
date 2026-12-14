@@ -3,7 +3,8 @@ import SwiftUI
 
 // MARK: - 1) SandyButton
 
-/// زر إجراء أساسي بنمطين: أساسي (مملوء) وثانوي (زجاجي)، مع حالة تحميل.
+/// The action button: primary (filled cyan, the screen's one main action) or secondary
+/// (the flat surface), with a loading state.
 struct SandyButton: View {
     enum Style { case primary, secondary }
 
@@ -50,8 +51,6 @@ struct SandyButton: View {
                 RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
                     .stroke(borderColor, lineWidth: style == .secondary ? 1.5 : 0)
             )
-            .shadow(color: style == .primary ? Theme.Shadow.glowColor : .clear,
-                    radius: style == .primary ? 6 : 0, x: 0, y: 3)
         }
         .buttonStyle(.plain)
         .disabled(isLoading)
@@ -64,15 +63,9 @@ struct SandyButton: View {
     @ViewBuilder private var background: some View {
         switch style {
         case .primary:
-            LinearGradient(
-                colors: [Theme.Colors.accent, Theme.Colors.accentDeep],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
+            Theme.Colors.accent
         case .secondary:
-            // ثانوي = زجاج سائل.
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Rectangle().fill(Theme.Colors.accent.opacity(0.08))
-            }
+            Theme.Colors.surface
         }
     }
     private var borderColor: Color {
@@ -97,7 +90,7 @@ struct SandyCard<Content: View>: View {
         content()
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .liquidGlass(cornerRadius: Theme.Radius.card)
+            .cardSurface(cornerRadius: Theme.Radius.card)
     }
 }
 
@@ -131,7 +124,7 @@ struct SandyNotice: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             let shape = RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
-            ZStack { shape.fill(.ultraThinMaterial); shape.fill(tint) }
+            shape.fill(tint)
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
         .overlay(
@@ -142,7 +135,7 @@ struct SandyNotice: View {
 
     private var tint: Color {
         switch kind {
-        case .info:          return Theme.Colors.accent.opacity(0.08)
+        case .info:          return Theme.Colors.surface
         case .gentleWarning: return Theme.Colors.warnSoft
         }
     }
