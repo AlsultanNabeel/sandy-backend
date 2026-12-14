@@ -99,64 +99,7 @@ extension APIClient {
         try await send("/api/life/scenes/delete", method: "POST", body: SceneName(name: name))
     }
 
-    // MARK: - البحث الخارجي (الويب/الأماكن)
-
-
-    private struct WebResearchResponse: Decodable {
-        let items: [Row]?
-        let demo: Bool?
-        struct Row: Decodable {
-            let title: String?
-            let url: String?
-            let text: String?
-            let published_date: String?
-        }
-    }
-
-    func researchWeb(q: String) async throws -> ListResult<WebResult> {
-        let r: WebResearchResponse = try await fetch("/api/research?kind=web&q=\(URLEscape.query(q))")
-        let items = (r.items ?? []).map { row in
-            WebResult(title: row.title ?? "",
-                      url: row.url ?? "",
-                      text: row.text ?? "",
-                      publishedDate: row.published_date ?? "")
-        }
-        return ListResult(items: items, demo: r.demo ?? false)
-    }
-
-    private struct PlacesResponse: Decodable {
-        let items: [Row]?
-        let demo: Bool?
-        struct Row: Decodable {
-            let name: String?
-            let address: String?
-            let rating: Double?
-            let reviews_count: Int?
-            let phone: String?
-            let website: String?
-            let price_level: String?
-            let open_now: String?
-            let maps_url: String?
-        }
-    }
-
-    func researchPlaces(q: String) async throws -> ListResult<PlaceResult> {
-        let r: PlacesResponse = try await fetch("/api/research?kind=places&q=\(URLEscape.query(q))")
-        let items = (r.items ?? []).map { row in
-            PlaceResult(name: row.name ?? "",
-                        address: row.address ?? "",
-                        rating: row.rating ?? 0,
-                        reviewsCount: row.reviews_count ?? 0,
-                        phone: row.phone ?? "",
-                        website: row.website ?? "",
-                        priceLevel: row.price_level ?? "",
-                        openNow: row.open_now ?? "",
-                        mapsUrl: row.maps_url ?? "")
-        }
-        return ListResult(items: items, demo: r.demo ?? false)
-    }
-
-    // MARK: - الصور (توليد/تعديل/وصف)
+    // MARK: - a picture changed by his words (the chat's image viewer)
 
     /// يفك "data:image/png;base64,XXXX" (أو base64 خام) لبايتات الصورة.
     func decodeDataURI(_ s: String) -> Data? {
@@ -164,10 +107,6 @@ extension APIClient {
             return Data(base64Encoded: String(s[comma.upperBound...]))
         }
         return Data(base64Encoded: s)
-    }
-
-    private struct ImagePrompt: Encodable {
-        let prompt: String
     }
 
     private struct ImageEdit: Encodable {
@@ -179,15 +118,6 @@ extension APIClient {
         let url: String?
     }
 
-    func generateImage(prompt: String) async throws -> Data {
-        let r: ImageURLResponse = try await fetch("/api/image", method: "POST",
-                                                  body: ImagePrompt(prompt: prompt))
-        guard let url = r.url, let data = decodeDataURI(url) else {
-            throw APIError(message: L10nErrors.s("imageFailed"))
-        }
-        return data
-    }
-
     func editImage(image: Data, prompt: String) async throws -> Data {
         let r: ImageURLResponse = try await fetch("/api/image/edit", method: "POST",
                                                   body: ImageEdit(prompt: prompt, image: image.base64EncodedString()))
@@ -195,22 +125,5 @@ extension APIClient {
             throw APIError(message: L10nErrors.s("imageEditFailed"))
         }
         return data
-    }
-
-    private struct AnalyzeImage: Encodable {
-        let image: String
-        let question: String?
-    }
-
-    private struct ReplyResponse: Decodable {
-        let reply: String?
-    }
-
-    func describeImage(image: Data, question: String = "") async throws -> String {
-        let r: ReplyResponse = try await fetch(
-            "/api/analyze-image", method: "POST",
-            body: AnalyzeImage(image: image.base64EncodedString(),
-                               question: question.isEmpty ? nil : question))
-        return r.reply ?? ""
     }
 }

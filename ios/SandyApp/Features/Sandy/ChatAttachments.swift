@@ -334,7 +334,7 @@ struct AttachmentPicture: View {
         .onTapGesture { if image != nil { open = true } }
         .task(id: attachment.id) { loaded = await AttachmentImages.shared.load(attachment.id, api: state.api) }
         .fullScreenCover(isPresented: $open) {
-            if let image { ImageViewer(image: image).environmentObject(lang) }
+            if let image { ImageViewer(image: image).environmentObject(state).environmentObject(lang) }
         }
         .accessibilityElement()
         .accessibilityLabel(lang.s(loaded == .expired ? "chat.photoExpired" : "chat.photo"))
@@ -412,16 +412,26 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// Full screen: pinch to zoom, double-tap to fit, save to Photos, share.
+/// Full screen: pinch to zoom, double-tap to fit; keep it in his album with Sandy (My Life's
+/// photos), save it to the phone, share it, or have her change it by his words (what the
+/// images screen did before search and pictures became requests in the chat).
 struct ImageViewer: View {
+    @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
-    let image: UIImage
+    @State var image: UIImage
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
     @State private var saved = false
+    @State private var kept = false
+    @State private var keeping = false
+    @State private var editing = false
+    @State private var words = ""
+    @State private var working = false
+    @State private var failed: String?
+    @FocusState private var wordsFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -432,6 +442,7 @@ struct ImageViewer: View {
                 .offset(offset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black)
+                .overlay { if working { SandyWaiting(compact: true) } }
                 .gesture(MagnificationGesture()
                     .onChanged { scale = max(1, lastScale * $0) }
                     .onEnded { _ in lastScale = scale })
@@ -451,6 +462,7 @@ struct ImageViewer: View {
                     }
                 }
                 .accessibilityLabel(lang.s("chat.photo"))
+                .safeAreaInset(edge: .bottom) { bar }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -476,5 +488,109 @@ struct ImageViewer: View {
                 .toolbarBackground(.visible, for: .navigationBar)
         }
         .tint(Theme.Colors.onFill)
+    }
+
+    /// Under the picture: keep it in his album, or tell her what to change in it.
+    private var bar: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            if let failed {
+                Text(failed)
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.warn)
+            }
+            if editing {
+                HStack(spacing: Theme.Spacing.sm) {
+                    TextField(lang.s("chat.editImagePrompt"), text: $words, axis: .vertical)
+                        .lineLimit(1...3)
+                        .focused($wordsFocused)
+                        .submitLabel(.send)
+                        .onSubmit(edit)
+                        .foregroundColor(Theme.Colors.onFill)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                    Button(action: edit) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .scaledFont(30)
+                            .foregroundColor(Theme.Colors.accent)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(PressScale())
+                    .disabled(working || words.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel(lang.s("a11y.send"))
+                }
+            } else {
+                HStack(spacing: Theme.Spacing.sm) {
+                    viewerButton(kept ? "chat.keptInAlbum" : "chat.keepInAlbum",
+                                 kept ? "checkmark" : "photo.stack", busy: keeping || kept) {
+                        Task { await keep() }
+                    }
+                    viewerButton("chat.editImage", "wand.and.stars", busy: working) {
+                        withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.85).reduced) { editing = true }
+                        wordsFocused = true
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.bottom, Theme.Spacing.sm)
+    }
+
+    private func viewerButton(_ key: String, _ icon: String, busy: Bool,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(lang.s(key), systemImage: icon)
+                .font(Theme.Typography.button)
+                .foregroundColor(Theme.Colors.onFill)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Capsule().fill(Color.white.opacity(0.14)))
+        }
+        .buttonStyle(PressScale())
+        .disabled(busy)
+    }
+
+    /// Into his album with Sandy (the photos in My Life).
+    private func keep() async {
+        guard let data = image.jpegData(compressionQuality: 0.9) else { return }
+        keeping = true
+        defer { keeping = false }
+        failed = nil
+        do {
+            try await state.api.photosAdd(image: data, name: "", album: "")
+            kept = true
+            Haptics.play(.success)
+            Announce.say(lang.s("chat.keptInAlbum"))
+        } catch {
+            failed = lang.s("chat.keepFailed")
+        }
+    }
+
+    private func edit() {
+        let prompt = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty, !working, let data = image.jpegData(compressionQuality: 0.9) else { return }
+        wordsFocused = false
+        working = true
+        failed = nil
+        Task {
+            defer { working = false }
+            do {
+                let out = try await state.api.editImage(image: data, prompt: prompt)
+                guard let changed = UIImage(data: out) else { throw APIError(message: "") }
+                withAnimation(Animation.easeInOut(duration: 0.3).reduced) {
+                    image = changed
+                    editing = false
+                    words = ""
+                    saved = false
+                    kept = false
+                    scale = 1
+                    lastScale = 1
+                    offset = .zero
+                    lastOffset = .zero
+                }
+                Haptics.play(.success)
+            } catch {
+                failed = L10nErrors.s("imageEditFailed")
+            }
+        }
     }
 }

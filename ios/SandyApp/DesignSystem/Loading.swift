@@ -117,8 +117,6 @@ struct SandyWaiting: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// "loading.lines" (anything) or "loading.drawLines" (an image on its way).
-    var linesKey = "loading.lines"
     var size: CGFloat = 72
     var compact = false
     /// Off where her face is already beside it (the ask bar's answer).
@@ -165,7 +163,7 @@ struct SandyWaiting: View {
 
     /// A new line every three seconds (never the same one twice in a row); a wave now and then.
     private func cycle() async {
-        let lines = lang.list(linesKey)
+        let lines = lang.list("loading.lines")
         guard !lines.isEmpty else { return }
         var last = -1
         if !reduceMotion {
