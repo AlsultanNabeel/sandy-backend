@@ -414,6 +414,66 @@ final class ScreenSnapshots: XCTestCase {
         }
     }
 
+    /// The leftovers given Sandy's look: a table's row and fields, a task's page, the chat
+    /// history, the photo and site sheets, the paywall and the developer screen, and the
+    /// small name bubbles (a city, a remote button) drawn as their cards.
+    func testStockSheets() async throws {
+        for lang in [AppLang.ar, .en] {
+            let ar = lang == .ar
+            StubNetwork.install { request in
+                let path = request.url?.path ?? ""
+                let json: String
+                switch path {
+                case "/api/tables":
+                    json = #"{"tables": [{"id": "tb1", "name": "مصاريف البيت", "rows": 2, "rev": 1, "version": 1, "fields": [{"id": "f1", "name": "البند", "type": "text"}, {"id": "f2", "name": "المبلغ", "type": "number", "unit": "₪"}, {"id": "f3", "name": "الفئة", "type": "choice", "options": ["أكل", "مواصلات", "بيت"]}, {"id": "f4", "name": "التاريخ", "type": "date"}, {"id": "f5", "name": "التقييم", "type": "rating", "max": 5}]}]}"#
+                case "/api/scheduled-tasks":
+                    json = #"{"tasks": [{"id": "t1", "title": "Gold", "instructions": "شوف سعر الدهب كل ساعتين وقلّي إذا نزل", "every_minutes": 120, "status": "running", "next_at": "\#(ISO8601DateFormatter().string(from: Date().addingTimeInterval(5400)))", "failures": 0, "last_error": "", "last_result": "", "unseen": 0}]}"#
+                case "/api/notify/email":
+                    json = #"{"address": "", "confirmed": false, "ready": true}"#
+                case "/api/scheduled-tasks/t1/results":
+                    json = #"{"results": [{"id": "r1", "title": "سعر الدهب", "body": "الغرام عيار 21 صار 280 شيكل، نزل 3 عن مبارح.", "at": "\#(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600)))", "seen": false}, {"id": "r2", "title": "سعر الدهب", "body": "ما في تغيير يذكر.", "at": "\#(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3 * 3600)))", "seen": true}]}"#
+                case "/api/conversations":
+                    let now = ISO8601DateFormatter().string(from: Date())
+                    let old = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-9 * 86400))
+                    json = """
+                    {"items": [{"id": "c1", "title": "\(ar ? "خطة رحلة عمّان" : "Amman trip plan")", "updated_at": "\(now)"},
+                               {"id": "c2", "title": "\(ar ? "وصفة المقلوبة" : "Maqluba recipe")", "updated_at": "\(now)"},
+                               {"id": "c3", "title": "\(ar ? "مصاريف الشهر" : "This month's spending")", "updated_at": "\(old)"}]}
+                    """
+                default: json = "{}"
+                }
+                return (200, Data(json.utf8))
+            }
+            let tables = TablesStore()
+            await tables.load(api: TestClient.make())
+            let table = try XCTUnwrap(tables.tables.first)
+            try await snap("table-row", lang, TableRowSheet(store: tables, table: table, row: nil))
+            try await snap("table-fields", lang, height: 1100, TableSchemaSheet(store: tables, table: table))
+            let tasks = ScheduledTasksStore()
+            await tasks.load(api: TestClient.make())
+            try await snap("task-detail", lang, NavigationStack { ScheduledTaskView(taskId: "t1", store: tasks) })
+            try await snap("chat-history", lang, ChatHistorySheet(store: ChatStore()))
+            try await snap("photo-add", lang, PhotoAddSheet { _, _, _ in nil })
+            try await snap("site-add", lang, AddSiteSheet(typed: "", store: BrowserStore()))
+            try await snap("paywall", lang, NavigationStack { PaywallView(subs: SubscriptionManager()) })
+            try await snap("developer", lang, NavigationStack { DeveloperView() })
+            try await snap("name-bubbles", lang, VStack(spacing: Theme.Spacing.lg) {
+                RenameCard(heading: LanguageManager.shared.s("weather.change"),
+                           placeholder: LanguageManager.shared.s("weather.cityPlaceholder"),
+                           current: ar ? "رام الله" : "Ramallah", dismiss: {}) { _ in }
+                RenameCard(heading: LanguageManager.shared.s("control.ir.learnNew"),
+                           placeholder: LanguageManager.shared.s("control.ir.learnPlaceholder"), current: "",
+                           note: LanguageManager.shared.s("control.ir.learnAlertHint"),
+                           actionTitle: LanguageManager.shared.s("control.ir.learnStart"), dismiss: {}) { _ in }
+                ConfirmCard(title: LanguageManager.shared.s("account.reset.confirm"),
+                            note: LanguageManager.shared.s("account.reset.warn"),
+                            action: LanguageManager.shared.s("account.reset"), dismiss: {}) {}
+            }
+            .padding(Theme.Spacing.lg)
+            .frame(maxHeight: .infinity, alignment: .top))
+        }
+    }
+
     func testChat() async throws {
         for lang in [AppLang.ar, .en] {
             for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("sandy_current_conv.") {

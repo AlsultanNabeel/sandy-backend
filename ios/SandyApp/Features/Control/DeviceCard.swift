@@ -18,8 +18,7 @@ struct DeviceCard: View {
     /// A finger is on the slider: a refresh must not move it from under it.
     @State private var dragging = false
     /// تعلّم زر أشعة جديد (الاسم + فتح التنبيه).
-    @State private var showLearn = false
-    @State private var learnButtonName = ""
+    @State private var learning: BubbleAsk?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -387,7 +386,7 @@ struct DeviceCard: View {
                         .foregroundColor(Theme.Colors.secondaryText)
                 }
             } else if !store.demo {
-                Button { showLearn = true } label: {
+                Button { learning = BubbleAsk(id: "learn") } label: {
                     Label(lang.s("control.ir.learnNew"), systemImage: "plus.circle")
                         .font(Theme.Typography.callout)
                         .foregroundColor(Theme.Colors.accent)
@@ -395,15 +394,12 @@ struct DeviceCard: View {
                 .buttonStyle(.plain)
             }
         }
-        .alert(lang.s("control.ir.learnNew"), isPresented: $showLearn) {
-            TextField(lang.s("control.ir.learnPlaceholder"), text: $learnButtonName)
-            Button(lang.s("control.ir.learnStart")) {
-                store.learnIR(api: state.api, device: device, button: learnButtonName)
-                learnButtonName = ""
+        .bubble(item: $learning) { _, close in
+            RenameCard(heading: lang.s("control.ir.learnNew"), placeholder: lang.s("control.ir.learnPlaceholder"),
+                       current: "", note: lang.s("control.ir.learnAlertHint"),
+                       actionTitle: lang.s("control.ir.learnStart"), dismiss: close) { name in
+                store.learnIR(api: state.api, device: device, button: name)
             }
-            Button(lang.s("common.cancel"), role: .cancel) { learnButtonName = "" }
-        } message: {
-            Text(lang.s("control.ir.learnAlertHint"))
         }
     }
 

@@ -88,7 +88,7 @@ struct BrowserView: View {
 private struct AddingSite: Identifiable { let id: String }
 
 /// «أضف موقع»: the domain and what she may do there, read only unless he picks another.
-private struct AddSiteSheet: View {
+struct AddSiteSheet: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
@@ -99,48 +99,46 @@ private struct AddSiteSheet: View {
     @State private var saving = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField(lang.s("browser.siteName"), text: $typed, prompt: Text(verbatim: "example.com"))
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .environment(\.layoutDirection, .leftToRight)
+        SandySheet(title: lang.s("browser.addSite"),
+                   action: SheetAction(title: lang.s("browser.add"),
+                                       enabled: !BrowserSite.name(of: typed).isEmpty,
+                                       busy: saving, run: add)) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                TextField(lang.s("browser.siteName"), text: $typed, prompt: Text(verbatim: "example.com"))
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit(add)
+                    .sheetField()
+                    .environment(\.layoutDirection, .leftToRight)
+                if !problem.isEmpty {
+                    SandyNotice(problem, kind: .gentleWarning)
+                }
+                SheetSection(title: lang.s("browser.level"), note: lang.s("browser.levelsFooter")) {
                     Picker(lang.s("browser.level"), selection: $level) {
                         ForEach(BrowserSite.levels, id: \.self) { level in
                             Text(lang.s("browser.level." + level)).tag(level)
                         }
                     }
                     .pickerStyle(.segmented)
-                } footer: {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        if !problem.isEmpty {
-                            Text(problem).foregroundColor(Theme.Colors.danger)
-                        }
-                        Text(lang.s("browser.levelsFooter"))
-                        Text(lang.s("browser.addFooter"))
-                    }
                 }
+                Text(lang.s("browser.addFooter"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .navigationTitle(lang.s("browser.addSite"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(lang.s("browser.cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(lang.s("browser.add")) {
-                        saving = true
-                        Task {
-                            let said = await store.addSite(typed, level: level, api: state.api)
-                            saving = false
-                            if let said { problem = said } else { dismiss() }
-                        }
-                    }
-                    .disabled(saving || BrowserSite.name(of: typed).isEmpty)
-                }
-            }
+        }
+    }
+
+    private func add() {
+        guard !saving, !BrowserSite.name(of: typed).isEmpty else { return }
+        saving = true
+        problem = ""
+        Task {
+            let said = await store.addSite(typed, level: level, api: state.api)
+            saving = false
+            if let said { problem = said } else { Haptics.play(.success); dismiss() }
         }
     }
 }

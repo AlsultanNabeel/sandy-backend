@@ -21,8 +21,8 @@ struct AccountView: View {
     @State private var nodes: [NodeItem] = []
     @State private var notice = ""
     @State private var busy = false
-    @State private var confirmingDelete = false
-    @State private var confirmingReset = false
+    /// "delete" or "reset", asked in a bubble.
+    @State private var asking: BubbleAsk?
     @State private var sellNode: NodeItem?
     /// الكود اللي بدّه خطوة الرمز ع شاشتها (إثبات الحضور)، وهل الشيت مفتوح.
     @State private var presenceCode = ""
@@ -91,13 +91,11 @@ struct AccountView: View {
             }
         }
         // تأكيد لأنّ الفعل ما إله رجعة من التطبيق: بعده بدك تكون ماسك اللوح.
-        .alert(lang.s("account.sell.confirm"), isPresented: .constant(sellNode != nil)) {
-            Button(lang.s("common.cancel"), role: .cancel) { sellNode = nil }
-            Button(lang.s("account.sell"), role: .destructive) {
-                if let n = sellNode { Task { await unpair(n) } }
+        .bubble(item: $sellNode) { n, close in
+            ConfirmCard(title: lang.s("account.sell.confirm"), note: lang.s("account.sell.warn"),
+                        action: lang.s("account.sell"), dismiss: close) {
+                Task { await unpair(n) }
             }
-        } message: {
-            Text(lang.s("account.sell.warn"))
         }
     }
 
@@ -117,7 +115,7 @@ struct AccountView: View {
             SandyButton(title: lang.s("account.reset"),
                         systemImage: "arrow.counterclockwise",
                         style: .secondary, fillWidth: true) {
-                confirmingReset = true
+                asking = BubbleAsk(id: "reset")
             }
 
             Divider().overlay(Theme.Colors.border)
@@ -127,7 +125,7 @@ struct AccountView: View {
                 .foregroundColor(Theme.Colors.secondaryText)
             SandyButton(title: lang.s("account.delete"),
                         systemImage: "trash", style: .secondary, fillWidth: true) {
-                confirmingDelete = true
+                asking = BubbleAsk(id: "delete")
             }
         }
         .sheet(isPresented: $askingPresence) {
@@ -144,21 +142,12 @@ struct AccountView: View {
                 startAtPresence: true)
             .environmentObject(lang)
         }
-        .alert(lang.s("account.delete.confirm"), isPresented: $confirmingDelete) {
-            Button(lang.s("common.cancel"), role: .cancel) {}
-            Button(lang.s("account.delete"), role: .destructive) {
-                Task { await deleteAccount() }
+        .bubble(item: $asking) { ask, close in
+            let key = ask.id == "delete" ? "account.delete" : "account.reset"
+            ConfirmCard(title: lang.s(key + ".confirm"), note: lang.s(key + ".warn"),
+                        action: lang.s(key), dismiss: close) {
+                Task { if ask.id == "delete" { await deleteAccount() } else { await resetData() } }
             }
-        } message: {
-            Text(lang.s("account.delete.warn"))
-        }
-        .alert(lang.s("account.reset.confirm"), isPresented: $confirmingReset) {
-            Button(lang.s("common.cancel"), role: .cancel) {}
-            Button(lang.s("account.reset"), role: .destructive) {
-                Task { await resetData() }
-            }
-        } message: {
-            Text(lang.s("account.reset.warn"))
         }
     }
 

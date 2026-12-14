@@ -10,10 +10,8 @@ enum L10nWeather {
         ar: [
             "title":          .text("الطقس"),
             "intro":          .text("شوف حالة الجو بمدينتك، وغيّر المدينة وقت ما بدك."),
-            "cityField":      .text("المدينة"),
             "cityPlaceholder": .text("اكتب اسم مدينتك…"),
             "change":         .text("غيّر المدينة"),
-            "save":           .text("احفظ"),
             "feelsLike":      .text("الشعور الفعلي"),
             "humidity":       .text("الرطوبة"),
             "high":           .text("العظمى"),
@@ -21,15 +19,12 @@ enum L10nWeather {
             "sunset":         .text("الغروب"),
             "empty":          .text("اكتب اسم مدينة وبجيبلك حالة الجو فيها."),
             "errorLoad":      .text("ما قدرت أجيب الطقس. جرّب كمان مرة."),
-            "retry":          .text("جرّب كمان مرة"),
         ],
         en: [
             "title":          .text("Weather"),
             "intro":          .text("Check the weather in your city, and change the city whenever you like."),
-            "cityField":      .text("City"),
             "cityPlaceholder": .text("Type your city…"),
             "change":         .text("Change city"),
-            "save":           .text("Save"),
             "feelsLike":      .text("Feels like"),
             "humidity":       .text("Humidity"),
             "high":           .text("High"),
@@ -37,7 +32,6 @@ enum L10nWeather {
             "sunset":         .text("Sunset"),
             "empty":          .text("Type a city and I'll bring you its weather."),
             "errorLoad":      .text("Couldn't load the weather. Try again."),
-            "retry":          .text("Try again"),
         ]
     )
 }
