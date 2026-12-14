@@ -2531,7 +2531,7 @@ so folders are organisation only.
   `L10n+Learning`): **Rules** for an account with `rules` on (`RulesAccess`, `state.showsRules`):
   each rule with its date and an on/off toggle (shown at once, put back when refused), a tap
   opens the sheet with its words, «+» the same sheet for a new one (the screen is his own yes),
-  a swipe removes it after a system question; a refusal (`full`, `too_long`) is the server's own
+  a swipe removes it at once with «تراجع» on the bar (`deleteWithUndo`); a refusal (`full`, `too_long`) is the server's own
   words (`RulesStore`). **Suggestions** for an account with `routines` on (`SuggestionsAccess`,
   `state.showsSuggestions`, also `sandy://suggestions` → `DeepLink.suggestions` → the
   `NotifRoute.suggestions` sheet): a card per open one (new, offered, refused once) with its
@@ -2550,7 +2550,7 @@ so folders are organisation only.
   every five seconds while on screen) until it ended and was told, then `sandyJobEnded` and the
   chat fetches the conversation. `Features/People/` — «ناسي» in Profile for an account with
   `people` (`PeopleAccess`, `state.showsPeople`): the list, a sheet to read and change one, «+», a
-  swipe to forget after the system's dialog (`PeopleStore`, `APIClient+People`). `Features/Hub/` —
+  swipe to forget at once with «تراجع» on the bar (`PeopleStore`, `APIClient+People`). `Features/Hub/` —
   for an account with `hub` (`HubAccess`, `state.showsHub`): a bell with the count on Today's header
   (`HubBell`, read on each change, no timer), `sandy://hub` → `DeepLink.hub` → the `NotifRoute.hub`
   sheet (`HubScreen`); `HubView` in three sections with each item's buttons, a held question's time
@@ -2623,7 +2623,8 @@ so folders are organisation only.
   Arabic, read by VoiceOver as its title and each label with its value), a link card that opens in
   the browser, and the buttons, 44 pt high. An undo button replaces the «تراجع» bar for that reply
   (`ChatReply.undoForBar`); a send button sends its words as his message (`ChatStore.act`); a
-  button goes once pressed (a refused undo comes back). `ChatMessage.parts` is kept in the history
+  button goes once pressed (a refused undo comes back; one that worked leaves a short line under the
+  reply, `ChatMessage.undoneLine`: the server's `said` from `POST /api/undo`, else «رجّعته»). `ChatMessage.parts` is kept in the history
   and the phone's copy without the buttons. `SandyAppTests/ChatPartsTests.swift`.
 - `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
 - `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine. Every screen
@@ -2676,7 +2677,8 @@ so folders are organisation only.
   A chat or ask-bar reply that deleted or changed something (`undo` on the reply,
   `ChatUndo`) offers «تغيّر «…» · تراجع» through the same `UndoCenter` bar for four seconds
   (`ChatStep.offerUndo`); its «تراجع» calls `POST /api/undo` and the tabs reload.
-  Done ticks and deletes (lists, reminders, log, conversations) go through
+  Done ticks and deletes (lists, reminders, log, conversations, people, rules, a table's rows; none
+  asked first since 14 Dec, only the account, the robot and a whole table or field are) go through
   `Core/Stores/UndoCenter.swift`: one «تراجع» offer at a time; a delete leaves the
   screen at once and reaches the server only when the offer ends (4 s, the next offer,
   or the app leaving the front). A sign-out sends an offer still up first, with the

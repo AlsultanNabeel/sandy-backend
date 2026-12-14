@@ -2,13 +2,12 @@ import SwiftUI
 
 /// His rules: the words Sandy goes by in every reply. Kept by talk on his yes («قصّري», «no
 /// emojis»); here each is read, paused or brought back, its words changed, added with «+», or
-/// removed with a swipe (asked first).
+/// removed with a swipe, with «تراجع» on the bar.
 struct RulesView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @StateObject private var store = RulesStore()
     @State private var editing: RuleSheet?
-    @State private var removing: LearnedRule?
 
     var body: some View {
         List {
@@ -26,7 +25,7 @@ struct RulesView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { editing = .edit(rule) }
                         .swipeActions(edge: .trailing) {
-                            Button(lang.s("learning.remove"), role: .destructive) { removing = rule }
+                            Button(lang.s("learning.remove"), role: .destructive) { store.remove(rule, api: state.api) }
                         }
                 }
             } footer: {
@@ -44,15 +43,6 @@ struct RulesView: View {
                 Button { editing = .add } label: { Image(systemName: "plus") }
                     .accessibilityLabel(lang.s("learning.add"))
             }
-        }
-        .confirmationDialog(lang.s("learning.removeAsk"), isPresented: Binding(
-            get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible,
-            presenting: removing) { rule in
-            Button(lang.s("learning.remove"), role: .destructive) {
-                Task { await store.remove(id: rule.id, api: state.api) }
-            }
-        } message: { rule in
-            Text(rule.text)
         }
         .sheet(item: $editing) { sheet in
             RuleEditSheet(sheet: sheet, store: store)

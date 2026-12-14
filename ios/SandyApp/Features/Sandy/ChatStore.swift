@@ -441,8 +441,12 @@ final class ChatStore: ObservableObject {
         switch part {
         case .undo(_, let turn):
             messages[idx].parts.remove(at: at)
-            if await !ChatStep.takeBack(turn: turn, api: api),
-               let i = messages.firstIndex(where: { $0.id == id }) {
+            let back = await ChatStep.takeBack(turn: turn, api: api)
+            guard let i = messages.firstIndex(where: { $0.id == id }) else { return nil }
+            if back.done {
+                // The server's words when it sends them, else the app's own.
+                messages[i].undoneLine = back.said ?? LanguageManager.shared.s("chat.undo.line")
+            } else {
                 messages[i].parts.insert(part, at: min(at, messages[i].parts.count))
             }
             return nil
@@ -581,18 +585,18 @@ enum ChatStep {
     }
 
     /// Takes back what a reply did (`POST /api/undo`), says how it went, and the tabs reload
-    /// either way. True when it was taken back.
+    /// either way. `done` when it was taken back, with the server's `said` when it sent one.
     @MainActor @discardableResult
-    static func takeBack(turn: String, api: APIClient) async -> Bool {
+    static func takeBack(turn: String, api: APIClient) async -> (done: Bool, said: String?) {
         let lang = LanguageManager.shared
         defer { NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil) }
         do {
-            try await api.undoReply(turn: turn)
-            NoticeCenter.shared.post(lang.s("chat.undo.done"))
-            return true
+            let said = try await api.undoReply(turn: turn)
+            NoticeCenter.shared.post(said ?? lang.s("chat.undo.done"))
+            return (true, said)
         } catch {
             NoticeCenter.shared.post(lang.s("chat.undo.failed"))
-            return false
+            return (false, nil)
         }
     }
 }

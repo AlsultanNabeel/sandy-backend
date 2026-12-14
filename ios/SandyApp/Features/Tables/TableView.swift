@@ -75,7 +75,6 @@ struct TableView: View {
     @State private var adding = false
     @State private var schema = false
     @State private var versions = false
-    @State private var removing: TableRow?
     @State private var file: SharedFile?
 
     private var table: SandyTable? { store.table(tableID) }
@@ -124,12 +123,12 @@ struct TableView: View {
             TableVersionsSheet(store: store, tableID: tableID).environmentObject(lang)
         }
         .sheet(item: $file) { ShareSheet(items: [$0.url]) }
-        .confirmationDialog(lang.s("tables.deleteRowAsk"), isPresented: Binding(
-            get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-            Button(lang.s("common.delete"), role: .destructive) {
-                if let row = removing { Task { await store.delete(table: tableID, row: row, api: state.api) } }
-            }
-        }
+    }
+
+    /// Gone at once, with «تراجع» on the bar: the row comes back whole.
+    private func remove(_ row: TableRow) {
+        guard let table else { return }
+        store.delete(table: tableID, row: row, label: TablesStore.title(row, in: table).text, api: state.api)
     }
 
     @ViewBuilder
@@ -153,7 +152,7 @@ struct TableView: View {
                 if let table {
                     TableGrid(table: table, rows: shown, sortField: sortField, sortDown: sortDown,
                               hasMore: store.hasMore, sort: sort(by:), open: { editing = $0 },
-                              remove: { removing = $0 }, more: { await store.more(api: state.api) })
+                              remove: remove, more: { await store.more(api: state.api) })
                     empty
                 }
             }
@@ -169,7 +168,7 @@ struct TableView: View {
                     Button { editing = row } label: { TableRowLine(table: table, row: row) }
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { removing = row } label: {
+                            Button(role: .destructive) { remove(row) } label: {
                                 Label(lang.s("common.delete"), systemImage: "trash")
                             }
                         }

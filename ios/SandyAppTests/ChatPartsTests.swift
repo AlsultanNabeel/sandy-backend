@@ -143,6 +143,29 @@ final class ChatPartsTests: XCTestCase {
         XCTAssertEqual(StubNetwork.requests.filter { $0.url?.path == "/api/undo" }.count, 2, "it ran twice")
     }
 
+    /// After the undo button, a short line under the reply says what came back: the server's
+    /// `said` when it sends one, else the app's own words; nothing when it was refused.
+    func testAnUndoneReplySaysSoUnderIt() async {
+        var answer = #"{"ok":true,"said":"رجّعت الحليب"}"#
+        StubNetwork.install { request in
+            request.url?.path == "/api/undo" ? (200, Data(answer.utf8)) : (200, Data("{}".utf8))
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        let undo = ChatPart.undo(label: "تراجع", turn: "abcdefgh12")
+        let reply = ChatMessage(role: "sandy", text: "شلت الحليب", parts: [undo])
+        store.messages = [reply]
+        _ = await store.act(api: api, undo, on: reply.id)
+        XCTAssertEqual(store.messages[0].undoneLine, "رجّعت الحليب", "the server's words were not shown")
+
+        answer = #"{"ok":true}"#
+        let older = ChatMessage(role: "sandy", text: "شلت الخبز", parts: [undo])
+        store.messages = [older]
+        _ = await store.act(api: api, undo, on: older.id)
+        XCTAssertEqual(store.messages[0].undoneLine, LanguageManager.shared.s("chat.undo.line"))
+        XCTAssertNotEqual(store.messages[0].undoneLine, "chat.undo.line", "the app's line is missing a string")
+    }
+
     /// The history keeps a reply's notes, charts and links, never its buttons, and a `parts` that
     /// does not read never keeps the conversation from opening.
     func testTheHistoryKeepsPartsButNotButtons() async throws {

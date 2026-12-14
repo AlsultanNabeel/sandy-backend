@@ -23,6 +23,8 @@ struct ChatMessage: Identifiable {
     var job: String?
     /// What shows under a reply of Sandy's: notes, charts, links and buttons (`ChatPart`).
     var parts: [ChatPart] = []
+    /// Under a reply whose undo button was pressed: what came back, in a short line.
+    var undoneLine: String?
 }
 
 /// What a reply deleted or changed, for the «تراجع» shown after it (`POST /api/undo`).
