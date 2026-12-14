@@ -282,12 +282,12 @@ once it's done: in the same chat, on your open call between your turns, or by pu
 - A job only reads (search, pages, your data, never both a page and your data in one step).
 - Two open at a time, ten a day. «وقّفي كل شي» stops them.
 - «شو صار؟» never gets "done" before it's really done.
-
-Switch: `jobs`. In the map: §2.4e.
-
 - A comparison comes back as one summary line, a table and its sources, and the app shows it as
   a comparison card in the chat and the hub (with `chat_parts` on). The same in a normal chat
   reply when you ask «قارني» / "compare". Every cell is from what she read, never made up.
+
+Switch: `jobs`. In the map: §2.4e.
+
 ---
 
 ## People
