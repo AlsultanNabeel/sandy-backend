@@ -78,7 +78,6 @@ KEPT = {
     "/api/photos/albums": {"GET"},
     "/api/push/register": {"POST"},
     "/api/push/unregister": {"POST"},
-    "/api/research": {"GET"},
     "/api/subscription": {"GET"},
     "/api/voice/tts": {"POST"},
     "/api/weather": {"GET"},

@@ -16,7 +16,6 @@ WORDS = {
     # The model's reason for not reading a time repeats the user's words.
     "brain/when.py": {"text", "normalized", "payload"},
     "integrations/exa_client.py": {"query"},
-    "features/google_places.py": {"query"},
     "features/research.py": {"query", "user_message"},
 }
 

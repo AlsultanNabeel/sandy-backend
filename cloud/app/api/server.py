@@ -135,9 +135,6 @@ def create_app(*, mongo_db=None):
     from app.api.voice_api import register_voice_api
     register_voice_api(app)
 
-    from app.api.research_api import register_research_api
-    register_research_api(app)
-
     from app.api.conversations_api import register_conversations_api
     register_conversations_api(app, mongo_db=mongo_db)
 
