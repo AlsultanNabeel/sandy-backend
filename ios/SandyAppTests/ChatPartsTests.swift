@@ -192,4 +192,26 @@ final class ChatPartsTests: XCTestCase {
         XCTAssertEqual(parts[0]["type"] as? String, "callout")
         XCTAssertEqual(parts[0]["tone"] as? String, "done")
     }
+
+    /// A comparison reads with its rows and sources; a best out of range is dropped, a row with a
+    /// cell missing drops the whole part, and the reply's table goes when the card draws it.
+    func testAComparisonReads() throws {
+        let parts = ChatPart.list(json(#"""
+        [{"type":"compare","title":"آيفون ولا سامسونج","summary":"آيفون أرخص.","items":["iPhone","Galaxy"],
+          "rows":[{"label":"السعر","values":["799","859"],"best":0},{"label":"البطارية","values":["22","27"],"best":5}],
+          "sources":[{"url":"https://apple.com/x","site":"apple.com"},{"url":"http://bad.com"}]},
+         {"type":"compare","title":"x","items":["a","b"],"rows":[{"label":"r","values":["1"]}]}]
+        """#))
+        XCTAssertEqual(parts.count, 1)
+        let compare = try XCTUnwrap(parts.compare)
+        XCTAssertEqual(compare.items, ["iPhone", "Galaxy"])
+        XCTAssertEqual(compare.rows.map(\.best), [0, nil])
+        XCTAssertEqual(compare.sources.map(\.site), ["apple.com"])
+        let kept = try JSONDecoder().decode(KeptParts.self, from: JSONEncoder().encode(parts))
+        XCTAssertEqual(kept.parts, parts, "a comparison kept on the phone reads back the same")
+        let reply = "آيفون أرخص.\n\n| | iPhone | Galaxy |\n|---|---|---|\n| السعر | 799 | 859 |\n\nالمصادر تحت."
+        XCTAssertEqual(parts.shownText(reply), "آيفون أرخص.\n\nالمصادر تحت.")
+        XCTAssertEqual(parts.shownText("آيفون أرخص. | | iPhone | Galaxy |"), "آيفون أرخص.")
+        XCTAssertEqual([ChatPart]().shownText(reply), reply)
+    }
 }

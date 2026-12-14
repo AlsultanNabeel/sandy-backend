@@ -9,6 +9,8 @@ enum ChatPart: Hashable {
     case callout(tone: Tone, text: String)
     case chart(ChatChart)
     case link(url: URL, title: String?, site: String?)
+    /// His comparison: the items as columns, a row per criterion with its best cell marked.
+    case compare(ChatCompare)
     /// «تراجع» for what the reply did: `POST /api/undo` with its turn.
     case undo(label: String, turn: String)
     /// A button that sends `text` as his own message («اه» / «لا» to a held question).
@@ -55,6 +57,58 @@ enum ChatPart: Hashable {
     }
 }
 
+/// A comparison under a reply (`compare` part): what was compared, a row per criterion with one
+/// value per item and the stronger one marked when the table bolded it, and its sources.
+struct ChatCompare: Hashable, Codable {
+    struct Row: Hashable, Codable {
+        let label: String
+        let values: [String]
+        /// The item whose value is the best on this row.
+        var best: Int?
+    }
+
+    struct Source: Hashable, Codable {
+        let url: URL
+        var site: String?
+    }
+
+    let title: String
+    var summary: String?
+    let items: [String]
+    let rows: [Row]
+    var sources: [Source]
+
+    /// The reply's own words without the Markdown table the card already shows (the server keeps
+    /// the table in the text for clients that do not draw the card).
+    static func withoutTable(_ text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("|") })
+        else {
+            // Folded onto one line (a hub item's words): the table starts at its first bar.
+            guard let bar = text.range(of: "|") else { return text }
+            return String(text[..<bar.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var end = start
+        while end < lines.count, lines[end].trimmingCharacters(in: .whitespaces).hasPrefix("|") { end += 1 }
+        lines.removeSubrange(start..<end)
+        return lines.joined(separator: "\n")
+            .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+extension Array where Element == ChatPart {
+    var compare: ChatCompare? {
+        for part in self { if case .compare(let c) = part { return c } }
+        return nil
+    }
+
+    /// The words to show above these parts: without the table when a comparison card draws it.
+    func shownText(_ text: String) -> String {
+        compare == nil ? text : ChatCompare.withoutTable(text)
+    }
+}
+
 /// A chart under a reply: bars or a line over 2 to 12 named values.
 struct ChatChart: Hashable, Codable {
     enum Kind: String, Codable { case bar, line }
@@ -72,7 +126,7 @@ struct ChatChart: Hashable, Codable {
 
 extension ChatPart: Codable {
     private enum Keys: String, CodingKey {
-        case type, tone, text, kind, title, unit, points, url, site, label, turn
+        case type, tone, text, kind, title, unit, points, url, site, label, turn, summary, items, rows, sources
         case action = "do"
     }
 
@@ -101,6 +155,26 @@ extension ChatPart: Codable {
         case "link":
             guard let url = ChatPart.safeURL(text(.url)) else { throw Unreadable() }
             self = .link(url: url, title: text(.title), site: text(.site))
+        case "compare":
+            guard let title = text(.title),
+                  let items = try? c.decode([String].self, forKey: .items), (2...4).contains(items.count),
+                  items.allSatisfy({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+                  let rows = try? c.decode([ChatCompare.Row].self, forKey: .rows), (1...12).contains(rows.count),
+                  rows.allSatisfy({ $0.values.count == items.count && !$0.label.isEmpty })
+            else { throw Unreadable() }
+            let checked = rows.map { row -> ChatCompare.Row in
+                var r = row
+                if let best = r.best, !(0..<items.count).contains(best) { r.best = nil }
+                return r
+            }
+            struct RawSource: Decodable { let url: String?; let site: String? }
+            let raw: [RawSource] = (try? c.decodeIfPresent([RawSource].self, forKey: .sources)) ?? []
+            let sources = raw.compactMap { s -> ChatCompare.Source? in
+                guard let url = ChatPart.safeURL(s.url) else { return nil }
+                return ChatCompare.Source(url: url, site: s.site?.isEmpty == false ? s.site : nil)
+            }
+            self = .compare(ChatCompare(title: title, summary: text(.summary), items: items,
+                                        rows: checked, sources: Array(sources.prefix(6))))
         case "action":
             guard let label = text(.label) else { throw Unreadable() }
             switch text(.action) {
@@ -137,6 +211,13 @@ extension ChatPart: Codable {
             try c.encode(url.absoluteString, forKey: .url)
             try c.encodeIfPresent(title, forKey: .title)
             try c.encodeIfPresent(site, forKey: .site)
+        case .compare(let compare):
+            try c.encode("compare", forKey: .type)
+            try c.encode(compare.title, forKey: .title)
+            try c.encodeIfPresent(compare.summary, forKey: .summary)
+            try c.encode(compare.items, forKey: .items)
+            try c.encode(compare.rows, forKey: .rows)
+            if !compare.sources.isEmpty { try c.encode(compare.sources, forKey: .sources) }
         case .undo(let label, let turn):
             try c.encode("action", forKey: .type)
             try c.encode("undo", forKey: .action)

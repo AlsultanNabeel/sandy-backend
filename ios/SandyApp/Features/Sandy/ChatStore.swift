@@ -156,18 +156,35 @@ final class ChatStore: ObservableObject {
     }
 
     /// The conversation on screen as the server has it, when it has more than is shown and no
-    /// reply of ours is coming (a line still being saved is never dropped).
-    func refresh(api: APIClient) async {
+    /// reply of ours is coming (a line still being saved is never dropped). `endedJob`: background
+    /// work that just ended; the first new line of hers (what she wrote with its result) is put
+    /// right under the reply that started it, where its card is.
+    func refresh(api: APIClient, endedJob: String? = nil) async {
         guard let id = currentID, !replying, !sending,
               let r = try? await api.getConversation(id: id),
               id == currentID, !replying, r.messages.count > messages.count else { return }
         // The rows already shown keep their ids: under new ones every row was taken out and put
         // back, and a pull to refresh jittered (11 Dec).
         var fresh = r.messages
-        for i in messages.indices where fresh[i].role == messages[i].role {
-            fresh[i].id = messages[i].id
+        // Matched by who said what, not by place: a result put under its job's card (below) is
+        // not where the server keeps it.
+        var used = Set<Int>()
+        for i in fresh.indices {
+            guard let j = messages.indices.first(where: {
+                !used.contains($0) && messages[$0].role == fresh[i].role && messages[$0].text == fresh[i].text
+            }) else { continue }
+            used.insert(j)
+            fresh[i].id = messages[j].id
             // Its buttons too: the history keeps none, and an unused «yes» stays usable.
-            fresh[i].parts = messages[i].parts
+            if !messages[j].parts.isEmpty { fresh[i].parts = messages[j].parts }
+            // And the job it started: the history does not keep it, and its card would go.
+            fresh[i].job = messages[j].job
+        }
+        let known = Set(messages.map(\.id))
+        if let endedJob, let from = fresh.firstIndex(where: { $0.job == endedJob }),
+           let told = fresh.indices.first(where: { !known.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
+           told > from + 1 {
+            fresh.insert(fresh.remove(at: told), at: from + 1)
         }
         messages = fresh
         saveLines(api, id: id)
@@ -467,7 +484,7 @@ final class ChatStore: ObservableObject {
             // The question is answered: its other answers go with it.
             messages[idx].parts.removeAll { if case .send = $0 { return true } else { return false } }
             return await send(api: api, text: text)
-        case .callout, .chart, .link:
+        case .callout, .chart, .link, .compare:
             return nil
         }
     }

@@ -235,7 +235,7 @@ extension APIClient {
                 boards.append(ChatBoardLink(id: id, title: page["title"] as? String ?? ""))
             }
         }
-        // Background work it started: the job's line under the reply (`JobLine`).
+        // Background work it started: the job's card under the reply (`JobCard`).
         let job = (obj["job"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job,
                          radio: RadioCommand.from(obj["radio"]), parts: ChatPart.list(obj["parts"]))

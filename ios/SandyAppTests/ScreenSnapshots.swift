@@ -202,7 +202,10 @@ final class ScreenSnapshots: XCTestCase {
                 {"results": [{"kind": "job", "id": "j1", "title": "\#(ar ? "خلصت: مقارنة الجوالات" : "Done: comparing the phones")",
                               "line": "\#(ar ? "الأرخص آيفون ١٦، والبطارية أحسن بسامسونج." : "The iPhone 16 is cheaper, the Samsung lasts longer.")",
                               "at": "\#(at(-0.5))", "actions": ["open", "seen"], "thread": "c1",
-                              "parts": [{"type": "link", "url": "https://www.apple.com/iphone", "title": "iPhone 16", "site": "apple.com"}]}],
+                              "parts": [{"type": "compare", "title": "\#(ar ? "آيفون ١٦ ولا سامسونج S24" : "iPhone 16 or Galaxy S24")", "items": ["iPhone 16", "Galaxy S24"],
+                                         "rows": [{"label": "\#(ar ? "السعر" : "Price")", "values": ["$799", "$859"], "best": 0},
+                                                  {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["22 h", "27 h"], "best": 1}],
+                                         "sources": [{"url": "https://www.apple.com/iphone", "site": "apple.com"}]}]}],
                  "drafts": [],
                  "waiting": [{"kind": "question", "id": "c2", "title": "\#(ar ? "بستنّى جوابك" : "Waiting for your answer")",
                               "line": "\#(ar ? "أحذف قائمة «رحلة العقبة» كلها؟" : "Delete the whole «Aqaba trip» list?")", "at": "\#(at(-0.1))",
@@ -287,6 +290,35 @@ final class ScreenSnapshots: XCTestCase {
         }
         for lang in [AppLang.ar, .en] {
             try await snap("image-viewer", lang, ImageViewer(image: picture))
+        }
+    }
+
+    /// Three items scroll sideways; a result opened from Today draws the same card; a job running.
+    func testCompareAndJob() async throws {
+        for lang in [AppLang.ar, .en] {
+            let ar = lang == .ar
+            let three = try XCTUnwrap(ChatPart.list(try JSONSerialization.jsonObject(with: Data(#"""
+            [{"type": "compare", "title": "\#(ar ? "تلات لابتوبات للشغل" : "Three laptops for work")",
+              "summary": "\#(ar ? "ماك بوك أخف، وثينك باد أرخص." : "The MacBook is lighter, the ThinkPad is cheaper.")",
+              "items": ["MacBook Air", "ThinkPad X1", "Dell XPS 13"],
+              "rows": [{"label": "\#(ar ? "السعر" : "Price")", "values": ["$1099", "$999", "$1199"], "best": 1},
+                       {"label": "\#(ar ? "الوزن" : "Weight")", "values": ["1.24 kg", "1.12 kg", "1.19 kg"], "best": 1},
+                       {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["18 h", "15 h", "13 h"], "best": 0}],
+              "sources": [{"url": "https://www.apple.com/macbook-air", "site": "apple.com"}, {"url": "https://www.lenovo.com/x1", "site": "lenovo.com"}]}]
+            """#.utf8))).compare)
+            StubNetwork.install { _ in (200, Data(#"{"job": {"id": "j1", "title": "\#(ar ? "أسعار اللابتوبات" : "Laptop prices")", "status": "running", "steps": 3, "line": "\#(ar ? "عم دوّر على أسعار ثينك باد…" : "Looking up ThinkPad prices…")"}}"#.utf8)) }
+            try await snap("compare-three", lang, ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    CompareCard(compare: three)
+                    JobCard(id: "j1")
+                }
+                .padding()
+            })
+            let page = Self.todayAnswers(lang)(URLRequest(url: URL(string: "https://x/api/hub")!)).body
+            let hub = try JSONDecoder().decode(HubPage.self, from: page)
+            try await snap("today-result", lang, BubbleHost(close: {}) { close in
+                HubResultCard(item: hub.results[0], dismiss: close)
+            })
         }
     }
 }

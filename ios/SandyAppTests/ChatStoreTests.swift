@@ -174,6 +174,24 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertEqual(Array(store.messages.map(\.id).prefix(2)), before, "the rows shown were rebuilt")
     }
 
+    /// 14 Dec: background work's result landed at the bottom, lost among the lines said since. It
+    /// is put under the reply that started the job, where its card is, and the card stays.
+    func testAJobsResultLandsUnderItsCard() async {
+        var said = [#"{"role":"user","text":"قارني"}"#, #"{"role":"sandy","text":"بشتغل عليها"}"#,
+                    #"{"role":"user","text":"وكمان؟"}"#, #"{"role":"sandy","text":"أكيد"}"#]
+        StubNetwork.install { _ in
+            (200, Data(#"{"id":"c5","title":"","messages":[\#(said.joined(separator: ","))]}"#.utf8))
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        await store.open(api: api, id: "c5")
+        store.messages[1].job = "j1"
+        said.append(#"{"role":"sandy","text":"خلصت: النتيجة"}"#)
+        await store.refresh(api: api, endedJob: "j1")
+        XCTAssertEqual(store.messages.map(\.text), ["قارني", "بشتغل عليها", "خلصت: النتيجة", "وكمان؟", "أكيد"])
+        XCTAssertEqual(store.messages[1].job, "j1")
+    }
+
     /// 8 Dec: the app asked for his fills every five seconds with none open. A conversation where
     /// no fill was ever started asks nothing; a reply that starts one is followed at once.
     func testAConversationWithNoFillNeverAsksForFills() async {
