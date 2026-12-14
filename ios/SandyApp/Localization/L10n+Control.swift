@@ -5,10 +5,10 @@ import Foundation
 // dict/<ns>.js shape (kept flat). Strings live ONLY here (ar + en).
 //
 // Usage:  Text(lang.s("control.title"))
-//         Text(String(format: lang.s("control.node.outputs"), "\(n)"))   // %@ format keys
+//         Text(String(format: lang.s("control.ir.buttonsCount"), n))   // %@ format keys
 //
 // NOTES on format keys (filled in code via String(format:)):
-//   "node.outputs"      → count of outputs            (one %@)
+//   "ir.buttonsCount"   → count of remote buttons     (one %@)
 //   "device.lastSeen"   → relative time string        (one %@)
 enum L10nControl {
     static let ns = "control"
@@ -17,17 +17,27 @@ enum L10nControl {
         ar: [
             // ── Entry point + screen ──
             "title":            .text("التحكّم بالبيت"),
+            "add":              .text("ضيف"),
+            "teach.title":      .text("علّمني جهاز جديد"),
+            "teach.hint":       .text("بعلّم الروبوت ريموت جهازك، مكيف أو تلفزيون، زر زر. بعدها بتتحكّم فيه من هون أو بالحكي."),
+            "teach.needBoard":  .text("أول إشي اربط الروبوت، وبعدين بعلّمه ريموت أجهزتك."),
+            "teach.start":      .text("يلا نبدأ"),
+            "node.more":        .text("أكتر"),
+            "device.open":      .text("افتح"),
+            "state.on":         .text("شغّال"),
+            "state.off":        .text("مطفي"),
+            "state.open":       .text("مفتوحة"),
+            "state.closed":     .text("مسكّرة"),
+            "state.playing":    .text("شغّال"),
+            "state.paused":     .text("موقّف"),
+            "ir.noButtonsShort": .text("لسا ما في أزرار"),
+            "ir.buttonsCount":  .text("%@ أزرار"),
 
             // ── Sections ──
-            "section.devices":  .text("أجهزتك"),
             "section.nodes":    .text("وحدات ساندي"),
 
             // ── Loading / empty / offline ──
             "loading":          .text("بجيب أجهزتك…"),
-            "devices.empty.title": .text("لسا ما في أجهزة"),
-            "devices.empty.hint":  .text("اربط وحدة ساندي وضيف أول جهاز."),
-            "nodes.empty.title":   .text("لسا ما في وحدات مربوطة"),
-            "nodes.empty.hint":    .text("اكتب الكود المطبوع على الوحدة عشان تربطها."),
             "offline":          .text("مفصولة"),
             "online":           .text("متّصلة"),
             "noRoom":           .text("بدون غرفة"),
@@ -56,7 +66,6 @@ enum L10nControl {
             "device.add":        .text("إضافة جهاز"),
             "device.addTitle":   .text("جهاز جديد"),
             "device.editTitle":  .text("تعديل الجهاز"),
-            "device.header":     .text("شو الجهاز اللي حابب تتحكّم فيه؟"),
             "device.delete":     .text("حذف"),
             "device.unsupported": .text("مش مدعوم: طريقة وصل هالجهاز انشالت، فما بيوصله أمر. احذفه وضيفه من جديد على وحدة ساندي."),
             "device.play":       .text("شغّل"),
@@ -129,7 +138,6 @@ enum L10nControl {
             "node.unpair":       .text("فكّ الربط"),
             "node.unpairConfirm": .text("بدك تفكّ ربط هاللوح؟ أجهزته بتنحذف، ولو هو شغّال بتنمسح شبكته منه."),
             // format: %@ = count of outputs
-            "node.outputs":      .text("%@ مخارج"),
 
             // common
             "save":     .text("احفظ"),
@@ -140,17 +148,27 @@ enum L10nControl {
         en: [
             // ── Entry point + screen ──
             "title":            .text("Home control"),
+            "add":              .text("Add"),
+            "teach.title":      .text("Teach me a new device"),
+            "teach.hint":       .text("I'll teach the robot your device's remote, an AC or a TV, one button at a time. Then you control it from here or by talking."),
+            "teach.needBoard":  .text("First link the robot, then I'll teach it your remotes."),
+            "teach.start":      .text("Let's start"),
+            "node.more":        .text("More"),
+            "device.open":      .text("Open"),
+            "state.on":         .text("On"),
+            "state.off":        .text("Off"),
+            "state.open":       .text("Open"),
+            "state.closed":     .text("Closed"),
+            "state.playing":    .text("Playing"),
+            "state.paused":     .text("Paused"),
+            "ir.noButtonsShort": .text("No buttons yet"),
+            "ir.buttonsCount":  .text("%@ buttons"),
 
             // ── Sections ──
-            "section.devices":  .text("Your devices"),
             "section.nodes":    .text("Sandy nodes"),
 
             // ── Loading / empty / offline ──
             "loading":          .text("Loading your devices…"),
-            "devices.empty.title": .text("No devices yet"),
-            "devices.empty.hint":  .text("Pair a Sandy node and add your first device."),
-            "nodes.empty.title":   .text("No paired nodes"),
-            "nodes.empty.hint":    .text("Enter the code printed on the node to pair it."),
             "offline":          .text("Offline"),
             "online":           .text("Online"),
             "noRoom":           .text("No room"),
@@ -179,7 +197,6 @@ enum L10nControl {
             "device.add":        .text("Add device"),
             "device.addTitle":   .text("New device"),
             "device.editTitle":  .text("Edit device"),
-            "device.header":     .text("What device would you like to control?"),
             "device.delete":     .text("Delete"),
             "device.unsupported": .text("Not supported: this device's connection was removed, so no command reaches it. Delete it and add it again on a Sandy node."),
             "device.play":       .text("Play"),
@@ -252,7 +269,6 @@ enum L10nControl {
             "node.unpair":       .text("Unpair"),
             "node.unpairConfirm": .text("Unpair this board? Its devices are deleted, and if it's on, its Wi-Fi is erased from it."),
             // format: %@ = count of outputs
-            "node.outputs":      .text("%@ outputs"),
 
             // common
             "save":     .text("Save"),

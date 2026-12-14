@@ -8,10 +8,10 @@ struct DeviceCard: View {
     let device: DeviceItem
     @ObservedObject var store: DevicesStore
     @State private var draftText = ""
-    /// Opens the full edit sheet; nil for a robot part, whose menu only renames it.
-    var onEdit: (() -> Void)?
-    @State private var renaming = false
-    @State private var newLabel = ""
+    /// False inside a sheet that is already the card (a device's detail): no card of its own.
+    var chrome = true
+    /// A robot part's long press renames it, in a bubble.
+    @State private var renaming: DeviceItem?
 
     /// قيمة شريط الإضاءة المحلّية (نحرّكها بسلاسة قبل ما نرسل عند الإفلات).
     @State private var sliderValue: Double = 0
@@ -21,47 +21,24 @@ struct DeviceCard: View {
     @State private var showLearn = false
     @State private var learnButtonName = ""
 
-    /// قدّيش مساحة أعطاها المالك لهاي البطاقة (لما تكون جوّا لوح).
-    @Environment(\.cardMetrics) private var metrics
-
     var body: some View {
-        Group {
-            if metrics.isCompact {
-                compactBody
-            } else {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    header
-                    controlWidget
-                }
-            }
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            if chrome { header }
+            controlWidget
         }
-        .sandyCard()
+        .modifier(CardChrome(on: chrome))
         .contextMenu {
-            if !store.demo {
-                if let onEdit {
-                    Button { onEdit() } label: {
-                        Label(lang.s("control.device.edit"), systemImage: "pencil")
-                    }
-                    // At once, with «تراجع» on the bar (`DevicesStore.delete`).
-                    Button(role: .destructive) {
-                        store.delete(api: state.api, device: device)
-                    } label: { Label(lang.s("control.device.delete"), systemImage: "trash") }
-                } else {
-                    Button {
-                        newLabel = device.label
-                        renaming = true
-                    } label: { Label(lang.s("control.node.rename"), systemImage: "pencil") }
+            if chrome && !store.demo && DevicesStore.isRobotPart(device) {
+                Button { renaming = device } label: {
+                    Label(lang.s("control.node.rename"), systemImage: "pencil")
                 }
             }
         }
-        .alert(lang.s("control.node.rename"), isPresented: $renaming) {
-            TextField(device.label, text: $newLabel)
-            Button(lang.s("blocks.save")) {
-                let label = newLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !label.isEmpty, label != device.label else { return }
-                Task { try? await store.rename(api: state.api, device: device, label: label) }
+        .bubble(item: $renaming) { part, close in
+            RenameCard(heading: lang.s("control.node.rename"), placeholder: part.label,
+                       current: part.label, dismiss: close) { label in
+                Task { try? await store.rename(api: state.api, device: part, label: label) }
             }
-            Button(lang.s("blocks.cancel"), role: .cancel) {}
         }
         .onAppear { sliderValue = Double(Int(device.state) ?? device.dimmerMin) }
         .onChange(of: device.state) { _, state in
@@ -75,40 +52,6 @@ struct DeviceCard: View {
     static func sliderLevel(state: String, min: Int, current: Double, dragging: Bool) -> Double {
         guard !dragging, let level = Int(state) else { return current }
         return Double(max(level, min))
-    }
-
-    /// الشكل المربّع: الاسم كبير فوق، والتحكّم تحته — وبس.
-    ///
-    /// **هاد اللي طلبه المالك بالحرف**: بطاقة فيها مفتاح، لما تصغر، بتصير
-    /// «مفتاح وفوقه اسمه، بس مفتاح واسم كبير».
-    ///
-    /// فالصفّ الأفقي بينكسر لعمود، وحالة الاتصال بتنشال — بمربّع، نقطة صغيرة
-    /// وكلمة «متصل» بتاكل نص المساحة وما بتضيف إشي إنت مش شايفه أصلًا من كون
-    /// التحكّم بيستجيب أو لأ. والاسم بيكبر مش بيصغر، لأنه بهالمقاس هو الإشي
-    /// الوحيد اللي بيقولك شو هاد.
-    private var compactBody: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: iconForType(device.controlType))
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                Spacer(minLength: 0)
-                Circle()
-                    .fill(device.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
-                    .frame(width: 7, height: 7)
-            }
-
-            Text(device.label)
-                .font(Theme.Typography.title)
-                .foregroundColor(Theme.Colors.primaryText)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-
-            Spacer(minLength: 0)
-
-            controlWidget
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var header: some View {
@@ -533,77 +476,10 @@ struct DeviceCard: View {
     }
 }
 
-/// بطاقة وحدة مربوطة: نقطة اتصال + اسم + عدد المخارج + الإصدار. القائمة السياقية
-/// تعيد التسمية أو تفكّ الربط.
-struct NodeCard: View {
-    @EnvironmentObject var state: AppState
-    @EnvironmentObject var lang: LanguageManager
-    let node: NodeItem
-    @ObservedObject var store: DevicesStore
-    let onRename: () -> Void
-    @State private var confirmUnpair = false
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            ZStack {
-                Circle()
-                    .fill(Theme.Colors.secondary.opacity(0.14))
-                    .frame(width: 44, height: 44)
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.secondary)
-            }
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(node.label)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                HStack(spacing: Theme.Spacing.sm) {
-                    Circle()
-                        .fill(node.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
-                        .frame(width: 7, height: 7)
-                    Text(node.online ? lang.s("control.online") : lang.s("control.offline"))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(node.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
-                    Text("•")
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                    Text(String(format: lang.s("control.node.outputs"), AppLocale.number(node.outputs.count)))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                }
-            }
-            Spacer(minLength: 0)
-
-            // فحص الجسم — بمكان بيّن ع البطاقة نفسها، مش مدفون بقائمة ضغطة
-            // طويلة. لو ما حدا لاقاه، ما إله قيمة.
-            if !store.demo {
-                NavigationLink {
-                    RobotTestView(store: store, node: node)
-                } label: {
-                    Image(systemName: "waveform.badge.magnifyingglass")
-                        .scaledFont(Theme.Icon.md, weight: .semibold)
-                        .foregroundColor(Theme.Colors.accent)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(lang.s("robot.test.title"))
-            }
-        }
-        .sandyCard()
-        .contextMenu {
-            if !store.demo {
-                Button { onRename() } label: {
-                    Label(lang.s("control.node.rename"), systemImage: "pencil")
-                }
-                Button(role: .destructive) {
-                    confirmUnpair = true
-                } label: { Label(lang.s("control.node.unpair"), systemImage: "minus.circle") }
-            }
-        }
-        .confirmationDialog(lang.s("control.node.unpairConfirm"), isPresented: $confirmUnpair,
-                            titleVisibility: .visible) {
-            Button(lang.s("control.node.unpair"), role: .destructive) {
-                Task { await store.unpair(api: state.api, node: node) }
-            }
-        }
+/// The card's own background, left off when the card is the sheet.
+private struct CardChrome: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.sandyCard() } else { content }
     }
 }

@@ -130,7 +130,7 @@ struct AccountView: View {
                 confirmingDelete = true
             }
         }
-        .fullScreenCover(isPresented: $askingPresence) {
+        .sheet(isPresented: $askingPresence) {
             NodePairSheet(
                 onPair: { code, label in
                     try await state.api.pairNode(code: code, label: label)

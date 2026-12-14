@@ -192,20 +192,40 @@ final class ScreenSnapshots: XCTestCase {
         }
     }
 
-    /// Home control with scenes on the server but the switch off: no scene card shows.
-    func testHomeControlWithoutScenes() async throws {
+    /// Home control with scenes on the server but the switch off (no scene card shows): taught
+    /// gear as tiles, the robot's parts as rows, the board; and the empty screen.
+    func testHomeControl() async throws {
         for lang in [AppLang.ar, .en] {
-            StubNetwork.install { request in
-                switch request.url?.path ?? "" {
-                case "/api/life/scenes":
-                    return (200, Data(#"{"items": [{"name": "study", "label": "دراسة", "icon": "📚", "actions": [{"device": "light", "value": "85"}]}]}"#.utf8))
-                case "/api/devices":
-                    return (200, Data(#"{"items": [{"name": "tv", "label": "التلفزيون", "room": "الصالة", "control_type": "switch", "state": "off", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#.utf8))
-                case "/api/nodes": return (200, Data(#"{"items": []}"#.utf8))
-                default: return (200, Data("{}".utf8))
+            let ar = lang == .ar
+            for empty in [false, true] {
+                StubNetwork.install { request in
+                    switch request.url?.path ?? "" {
+                    case "/api/life/scenes":
+                        return (200, Data(#"{"items": [{"name": "study", "label": "دراسة", "icon": "📚", "actions": [{"device": "light", "value": "85"}]}]}"#.utf8))
+                    case "/api/devices":
+                        let gear = empty ? "" : #"""
+                        {"name": "ac", "label": "\#(ar ? "المكيف" : "AC")", "room": "", "control_type": "ir", "state": "", "online": true,
+                         "transport": {"kind": "node", "node_id": "n1", "output": "ir"}, "meta": {"buttons": {"power": "x", "temp_up": "y", "temp_down": "z"}}},
+                        {"name": "tv", "label": "\#(ar ? "التلفزيون" : "TV")", "room": "", "control_type": "ir", "state": "", "online": true,
+                         "transport": {"kind": "node", "node_id": "n1", "output": "ir"}, "meta": {"buttons": {}}},
+                        {"name": "lamp", "label": "\#(ar ? "ضو المكتب" : "Desk lamp")", "room": "", "control_type": "switch", "state": "on", "online": true,
+                         "transport": {"kind": "node", "node_id": "n1", "output": "relay"}},
+                        """#
+                        return (200, Data(#"""
+                        {"items": [\#(gear)
+                          {"name": "sandy_head", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "head"},
+                           "label": "\#(ar ? "رقبة ساندي" : "Sandy's neck")", "control_type": "dimmer", "state": "90", "meta": {"min": 0, "max": 180, "unit": "deg"}},
+                          {"name": "sandy_volume", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "volume"},
+                           "label": "\#(ar ? "صوت ساندي" : "Sandy's voice")", "control_type": "dimmer", "state": "60", "meta": {"min": 0, "max": 100, "unit": "percent"}}]}
+                        """#.utf8))
+                    case "/api/nodes":
+                        return (200, Data(#"{"items": [{"node_id": "n1", "label": "Sandy", "online": true, "capabilities": ["audio"]}]}"#.utf8))
+                    default: return (200, Data("{}".utf8))
+                    }
                 }
+                try await snap(empty ? "home-empty" : "home", lang, NavigationStack { ControlView() })
             }
-            try await snap("home", lang, NavigationStack { ControlView() })
+            try await snap("device-add", lang, DeviceSheet(nodes: [], startType: .ir) { _ in })
         }
     }
 

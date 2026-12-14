@@ -372,6 +372,9 @@ in the app once.
   apart ("not connected").
 - The neck and the volume say what their number means: the neck in degrees, the volume and the
   mic gains in percent (`meta.unit`).
+- Home control shows only real things: your taught devices as tiles with their state and their
+  main buttons, the robot's parts as rows that open the robot screen, and your boards. With none
+  yet, «علّمني جهاز جديد» is the whole screen. «+» at the top adds one.
 - The robot screen shows one line on top: connected, or how long she's been off with «شو أعمل؟»
   for the check. Under it her face (moods, words or a picture on her screen, «رجّعي الوش»), her
   neck as a half circle with left, middle and right, and her voice in percent. While she's off

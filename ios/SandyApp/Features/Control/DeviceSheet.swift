@@ -30,14 +30,14 @@ struct DeviceSheet: View {
     @State private var saving = false
     @State private var notice = ""
 
-    init(nodes: [NodeItem], existing: DeviceItem? = nil,
+    init(nodes: [NodeItem], existing: DeviceItem? = nil, startType: ControlType = .switch,
          onSave: @escaping (DeviceDraft) async throws -> Void) {
         self.nodes = nodes
         self.existing = existing
         self.onSave = onSave
         _label = State(initialValue: existing?.label ?? "")
         _room = State(initialValue: existing?.room ?? "")
-        _controlType = State(initialValue: ControlType(rawValue: existing?.controlType ?? "switch") ?? .switch)
+        _controlType = State(initialValue: ControlType(rawValue: existing?.controlType ?? startType.rawValue) ?? startType)
         let t = existing?.transport
         // المخرج/الوحدة الافتراضيان: قيم الجهاز القائم، وإلا أول وحدة/مخرج متاح.
         _selectedNodeId = State(initialValue: t?.nodeId ?? nodes.first?.nodeId ?? "")
@@ -57,80 +57,56 @@ struct DeviceSheet: View {
     }
 
     var body: some View {
-        SandyPopup(title: lang.s(isEditing ? "control.device.editTitle" : "control.device.addTitle")) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-
-                // ترويسة ودّية بصوت ساندي
-                HStack(spacing: Theme.Spacing.sm) {
-                    SandyAvatar(size: 36, mood: .happy)
-                    Text(lang.s("control.device.header"))
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Spacer(minLength: 0)
-                }
-
-                // ── الاسم ──
-                fieldCard(title: lang.s("control.field.label")) {
-                    TextField(lang.s("control.field.labelPlaceholder"), text: $label)
-                        .font(Theme.Typography.body)
-                }
-
-                // ── الغرفة ──
-                fieldCard(title: lang.s("control.field.room")) {
-                    TextField(lang.s("control.field.roomPlaceholder"), text: $room)
-                        .font(Theme.Typography.body)
-                }
-
-                // ── نوع التحكّم ──
-                fieldCard(title: lang.s("control.field.type")) {
-                    Picker(lang.s("control.field.type"), selection: $controlType) {
-                        ForEach(ControlType.allCases) { t in
-                            Text(lang.s(t.labelKey)).tag(t)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                // ── طريقة الوصل ──
-                transportSection
-
-                // ── ميتا حسب النوع ──
-                metaSection
-
-                if !notice.isEmpty {
-                    SandyNotice(notice, kind: .gentleWarning)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-
-                SandyButton(title: lang.s("control.save"),
-                            systemImage: "checkmark.circle.fill",
-                            isLoading: saving,
-                            fillWidth: true) {
-                    save()
-                }
-                .disabled(!canSave)
-                .opacity(canSave ? 1 : 0.6)
+        SandySheet(title: lang.s(isEditing ? "control.device.editTitle" : "control.device.addTitle"),
+                   action: SheetAction(title: lang.s("control.save"), enabled: canSave, busy: saving, run: save),
+                   detents: [.large]) {
+            if !notice.isEmpty {
+                SandyNotice(notice, kind: .gentleWarning)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
-            .animation(Animation.easeInOut(duration: 0.25).reduced, value: notice)
-            .animation(Animation.easeInOut(duration: 0.2).reduced, value: controlType)
+            fieldCard(title: lang.s("control.field.label")) {
+                TextField(lang.s("control.field.labelPlaceholder"), text: $label)
+                    .font(Theme.Typography.title)
+            }
+            fieldCard(title: lang.s("control.field.room")) {
+                TextField(lang.s("control.field.roomPlaceholder"), text: $room)
+            }
+            SheetSection(title: lang.s("control.field.type")) {
+                ChipWrap(spacing: Theme.Spacing.sm) {
+                    ForEach(ControlType.allCases) { t in
+                        let on = controlType == t
+                        Button {
+                            Haptics.play(.selection)
+                            controlType = t
+                        } label: {
+                            Text(lang.s(t.labelKey))
+                                .font(Theme.Typography.callout)
+                                .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
+                                .padding(.horizontal, Theme.Spacing.md)
+                                .frame(minHeight: 44)
+                                .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface))
+                        }
+                        .buttonStyle(PressScale())
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+            transportSection
+            metaSection
         }
+        .animation(Animation.easeInOut(duration: 0.25).reduced, value: notice)
+        .animation(Animation.easeInOut(duration: 0.2).reduced, value: controlType)
         .environment(\.layoutDirection, lang.lang.layoutDirection)
     }
 
     // ── قسم طريقة الوصل ──
     @ViewBuilder
     private var transportSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(lang.s("control.field.transport"))
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
-
+        SheetSection(title: lang.s("control.field.transport")) {
             if nodes.isEmpty {
                 SandyNotice(lang.s("control.transport.needNode"), kind: .gentleWarning)
             } else {
-                SandyCard {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         Picker(lang.s("control.transport.pickNode"), selection: $selectedNodeId) {
                             ForEach(nodes) { n in Text(n.label).tag(n.nodeId) }
                         }
@@ -145,9 +121,9 @@ struct DeviceSheet: View {
                             }
                             .pickerStyle(.menu)
                         }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .tint(Theme.Colors.primaryText)
+                .sheetField()
             }
         }
     }
@@ -185,10 +161,7 @@ struct DeviceSheet: View {
     // ── صف تعليم زر ريموت (بسيط: اسم الزر فقط؛ التقاط الكود يجي مع الوحدة لاحقًا) ──
     @ViewBuilder
     private var irLearnSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(lang.s("control.ir.buttons"))
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
+        SheetSection(title: lang.s("control.ir.buttons")) {
 
             // الأزرار المحفوظة (لكل واحد زر حذف).
             if irButtons.isEmpty {
@@ -222,10 +195,11 @@ struct DeviceSheet: View {
                 .foregroundColor(Theme.Colors.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
-            SandyCard {
-                HStack(spacing: Theme.Spacing.sm) {
+            HStack(spacing: Theme.Spacing.sm) {
                     TextField(lang.s("control.ir.learnPlaceholder"), text: $newButtonName)
                         .font(Theme.Typography.body)
+                        .submitLabel(.done)
+                        .onSubmit(addButton)
                     Button {
                         addButton()
                     } label: {
@@ -235,9 +209,10 @@ struct DeviceSheet: View {
                             .foregroundColor(Theme.Colors.accent)
                     }
                     .buttonStyle(.plain)
+                    .frame(minWidth: 44, minHeight: 44)
                     .disabled(newButtonName.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
             }
+            .sheetField()
         }
     }
 
@@ -314,6 +289,7 @@ struct DeviceSheet: View {
         Task {
             do {
                 try await onSave(draft)
+                Haptics.play(.success)
                 dismiss()
             } catch {
                 if !error.isCancellation {
@@ -328,11 +304,6 @@ struct DeviceSheet: View {
     @ViewBuilder
     private func fieldCard<Content: View>(title: String,
                                           @ViewBuilder content: @escaping () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
-            SandyCard { content() }
-        }
+        SheetSection(title: title) { content().sheetField() }
     }
 }

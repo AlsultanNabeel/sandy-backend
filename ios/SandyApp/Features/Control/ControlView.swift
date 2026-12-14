@@ -1,71 +1,87 @@
 import SwiftUI
 
-/// شاشة التحكّم بالبيت — نظام الإضافات المعتمد على البيانات: تربط وحدة ساندي،
-/// تضيف أجهزة حقيقية، وتتحكّم فيها. كل جهاز يرسم أداة التحكّم المناسبة لنوعه
-/// (مفتاح/إضاءة/ستارة/وسائط/خيارات/ريموت). نفس وصفة ساندي: ستور يملك الحقيقة،
-/// تحديث متفائل ثم مصالحة، وأخطاء بصوت ساندي عبر SandyNotice.
+/// Home control (owner, 14 Dec): only what is really there. His own gear first, as tiles with
+/// their state in a word and their main one or two controls; the robot's parts as rows that open
+/// the robot screen; his Sandy boards under them. With no gear yet, «علّمني جهاز جديد» is the
+/// screen and its button the one coloured thing on it. «+» in the toolbar adds a device or links
+/// a board. Scenes show only with the `scenes` switch (`ScenesAccess`).
 struct ControlView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
-    /// Room scenes live here, with the devices they switch.
+    /// Room scenes live here, with the devices they switch (hidden behind the switch).
     @StateObject private var scenes = RobotStore()
     @StateObject private var store = DevicesStore()
 
-    @State private var showAddDevice = false
+    @State private var adding: ControlType?
     @State private var editingDevice: DeviceItem?
+    @State private var openDevice: DeviceItem?
     @State private var showPairNode = false
     @State private var renamingNode: NodeItem?
+    @State private var unpairing: NodeItem?
+
+    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
     var body: some View {
-        ZStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                    if store.demo { DemoBanner() }
-
-                    if !store.notice.isEmpty {
-                        SandyNotice(store.notice, kind: .gentleWarning)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-
-                    content
-
-                    // مساحة سفلية حتى ما يغطّي الزرّ العائم آخر بطاقة.
-                    Color.clear.frame(height: Theme.Spacing.xxl + Theme.Spacing.xl)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                if store.demo { DemoBanner() }
+                if !store.notice.isEmpty {
+                    SandyNotice(store.notice, kind: .gentleWarning)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                .padding(Theme.Spacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                content
             }
-
-            // زر إضافة جهاز — عائم بالأسفل (يظهر فقط لمّا في وحدة مربوطة وبيانات حقيقية).
-            if !store.demo && !store.nodes.isEmpty {
-                VStack {
-                    Spacer()
-                    SandyButton(title: lang.s("control.device.add"),
-                                systemImage: "plus.circle.fill",
-                                fillWidth: true) {
-                        showAddDevice = true
+            .padding(Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.xxl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(SandyBackground())
+        .navigationTitle(lang.s("control.title"))
+        .toolbar {
+            if !store.demo {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        if !store.nodes.isEmpty {
+                            Button { adding = .ir } label: {
+                                Label(lang.s("control.teach.title"), systemImage: "dot.radiowaves.left.and.right")
+                            }
+                            Button { adding = .switch } label: {
+                                Label(lang.s("control.device.add"), systemImage: "plus")
+                            }
+                        }
+                        Button { showPairNode = true } label: {
+                            Label(lang.s("control.node.pair"), systemImage: "antenna.radiowaves.left.and.right")
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .scaledFont(Theme.Icon.md, weight: .semibold)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
-                    .padding(.horizontal, Theme.Spacing.lg)
-                    .padding(.bottom, Theme.Spacing.lg)
+                    .accessibilityLabel(lang.s("control.add"))
                 }
             }
         }
-        .navigationTitle(lang.s("control.title"))
-        .fullScreenCover(isPresented: $showAddDevice) {
-            DeviceSheet(nodes: store.nodes) { draft in
+        .sheet(item: $adding) { type in
+            DeviceSheet(nodes: store.nodes, startType: type) { draft in
                 try await store.add(api: state.api, draft: draft)
             }
             .environmentObject(state)
             .environmentObject(lang)
         }
-        .fullScreenCover(item: $editingDevice) { device in
+        .sheet(item: $editingDevice) { device in
             DeviceSheet(nodes: store.nodes, existing: device) { draft in
                 try await store.update(api: state.api, device: device, draft: draft)
             }
             .environmentObject(state)
             .environmentObject(lang)
         }
-        .fullScreenCover(isPresented: $showPairNode) {
+        .sheet(item: $openDevice) { device in
+            DeviceDetailSheet(name: device.name, store: store,
+                              edit: { editingDevice = $0 })
+                .environmentObject(state)
+                .environmentObject(lang)
+        }
+        .sheet(isPresented: $showPairNode) {
             NodePairSheet(
                 onPair: { code, label in
                     try await store.pair(api: state.api, code: code, label: label)
@@ -76,11 +92,17 @@ struct ControlView: View {
                 })
             .environmentObject(lang)
         }
-        .fullScreenCover(item: $renamingNode) { node in
-            NodeRenameSheet(existing: node) { label in
-                try await store.rename(api: state.api, node: node, label: label)
+        .bubble(item: $renamingNode) { node, close in
+            RenameCard(heading: lang.s("control.node.renameTitle"), placeholder: lang.s("control.node.labelPlaceholder"),
+                       current: node.label, dismiss: close) { label in
+                Task { try? await store.rename(api: state.api, node: node, label: label) }
             }
-            .environmentObject(lang)
+        }
+        .bubble(item: $unpairing) { node, close in
+            ConfirmCard(title: lang.s("control.node.unpairConfirm"), action: lang.s("control.node.unpair"),
+                        dismiss: close) {
+                Task { await store.unpair(api: state.api, node: node) }
+            }
         }
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
@@ -88,222 +110,413 @@ struct ControlView: View {
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
     }
 
-    // ── المحتوى: تحميل / فاضي / أقسام ──────────────────────────────────────
     @ViewBuilder
     private var content: some View {
         if store.loading && store.devices.isEmpty && store.nodes.isEmpty {
-            loadingState
-        } else if store.devices.isEmpty {
-            // ما في إشي يترتّب بعد — الحالة الفاضية بتشرح الخطوة الجاية.
-            devicesSection
-            if state.showsScenes { ScenesSection(store: scenes, devices: store.devices) }
-            nodesSection
+            HStack(spacing: Theme.Spacing.sm) {
+                LoadingDots()
+                Text(lang.s("control.loading"))
+                    .font(Theme.Typography.subheadline)
+                    .foregroundColor(Theme.Colors.secondaryText)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Spacing.xxl)
         } else {
-            board
-        }
-    }
-
-    /// كل غرفة بطاقة.
-    ///
-    /// الغرفة هي الوحدة اللي الناس بتفكّر فيها — «ورّيني الصالة»، مش «ورّيني
-    /// الجهاز رقم سبعة».
-    ///
-    /// وغرفة بجهاز واحد بتبدأ مربّع، والأكبر منها بعرض كامل — عشان صفحة فيها
-    /// خمس غرف ما تصير خمس بطاقات فاضية بنص كل وحدة.
-    ///
-    /// والمفتاح اسم الغرفة: ثابت طول ما الاسم ثابت. غيّرت الاسم؟ بترجع لمكانها
-    /// الطبيعي — وهاد أوضح من إنها تضل مكانها باسم جديد وما حدا يعرف ليش.
-    @ViewBuilder
-    private var board: some View {
-        CardBoard("control") {
-            store.roomGroups.map { group in
-                BoardCard("room/\(group.room)",
-                          titleKey: group.room.isEmpty ? "control.noRoom" : group.room,
-                          icon: "square.grid.2x2.fill",
-                          defaultSize: group.devices.count <= 1 ? .small : .medium) {
-                    roomBody(group)
-                }
-            }
-            if state.showsScenes {
-                BoardCard("scenes", titleKey: "robot.scenes",
-                          icon: "sparkles", defaultSize: .medium) { ScenesSection(store: scenes, devices: store.devices) }
-            }
-            BoardCard("nodes", titleKey: "control.section.nodes",
-                      icon: "cpu.fill", defaultSize: .medium) { nodesSection }
-        }
-    }
-
-    private func roomBody(_ group: DevicesStore.RoomGroup) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            ForEach(group.devices) { device in
-                DeviceCard(device: device, store: store,
-                           onEdit: { editingDevice = device })
-            }
-        }
-    }
-
-    private var loadingState: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            LoadingDots()
-            Text(lang.s("control.loading"))
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.xxl)
-    }
-
-    // MARK: - قسم الأجهزة (مجموعة حسب الغرفة)
-
-    @ViewBuilder
-    private var devicesSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("control.section.devices"))
-
-            if store.devices.isEmpty {
-                deviceEmptyState
+            if store.homeDevices.isEmpty {
+                teachCard
             } else {
-                ForEach(store.roomGroups, id: \.room) { group in
+                let rooms = store.roomGroups
+                ForEach(rooms, id: \.room) { room in
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Text(group.room.isEmpty ? lang.s("control.noRoom") : group.room)
-                            .font(Theme.Typography.callout)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                        ForEach(group.devices) { device in
-                            DeviceCard(device: device, store: store,
-                                       onEdit: { editingDevice = device })
+                        // Rooms are named only when there are two or more.
+                        if rooms.count > 1 {
+                            Text(room.room.isEmpty ? lang.s("control.noRoom") : room.room)
+                                .scaledFont(13, weight: .semibold, design: .rounded)
+                                .foregroundColor(Theme.Colors.tertiaryText)
+                                .accessibilityAddTraits(.isHeader)
+                                .padding(.horizontal, Theme.Spacing.xs)
+                        }
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            ForEach(room.devices) { device in
+                                DeviceTile(device: device, store: store, open: { openDevice = device },
+                                           edit: { editingDevice = device })
+                            }
                         }
                     }
                 }
             }
+            robotRows
+            if state.showsScenes {
+                group(lang.s("robot.scenes")) { ScenesSection(store: scenes, devices: store.devices) }
+            }
+            boards
         }
     }
 
-    private var deviceEmptyState: some View {
+    /// The empty screen: what a new device is and the one coloured button to teach one.
+    private var teachCard: some View {
         VStack(spacing: Theme.Spacing.md) {
             SandyAvatar(size: 64, mood: .happy)
-            Text(lang.s("control.devices.empty.title"))
-                .font(Theme.Typography.headline)
+            Text(lang.s("control.teach.title"))
+                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
                 .foregroundColor(Theme.Colors.primaryText)
-            Text(lang.s("control.devices.empty.hint"))
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.lg)
-    }
-
-    // MARK: - قسم وحدات ساندي
-
-    @ViewBuilder
-    private var nodesSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack {
-                SectionHeader(title: lang.s("control.section.nodes"))
-                Spacer(minLength: 0)
-                if !store.demo {
-                    Button {
-                        showPairNode = true
-                    } label: {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            Image(systemName: "plus")
-                                .scaledFont(Theme.Icon.sm, weight: .bold)
-                            Text(lang.s("control.node.pair"))
-                                .font(Theme.Typography.callout)
-                        }
-                        .foregroundColor(Theme.Colors.accent)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            if store.nodes.isEmpty {
-                nodeEmptyState
-            } else {
-                ForEach(store.nodes) { node in
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        NodeCard(node: node, store: store,
-                                 onRename: { renamingNode = node })
-                        // مدخل تغيير الشبكة تحت كل وحدة.
-                        //
-                        // هون مش بالإعدادات العامة: الشبكة خاصّة بلوح، ولوحين
-                        // ع شبكتين مختلفتين حالة عادية وقت ما تنقل واحد. مدخل
-                        // عام كان بيخلّي «أي لوح؟» سؤال لازم تجاوبه بكل مرّة.
-                        NavigationLink {
-                            NodeWiFiView(node: node,
-                                         onFinished: {
-                                             await store.load(api: state.api)
-                                             return store.nodes.first { $0.id == node.id }
-                                         })
-                                .environmentObject(state)
-                                .environmentObject(lang)
-                        } label: {
-                            HStack(spacing: Theme.Spacing.sm) {
-                                Image(systemName: "wifi")
-                                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                                Text(lang.s("wifi.title"))
-                                    .font(Theme.Typography.caption)
-                                Spacer(minLength: 0)
-                                Text(node.telemetry?.ssid ?? "")
-                                    .font(Theme.Typography.caption)
-                                    .foregroundColor(Theme.Colors.tertiaryText)
-                                Image(systemName: "chevron.forward")
-                                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                                    .foregroundColor(Theme.Colors.tertiaryText)
-                            }
-                            .foregroundColor(Theme.Colors.accent)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .padding(.vertical, Theme.Spacing.sm)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(store.demo)
-                    }
-                }
-            }
-        }
-    }
-
-    private var nodeEmptyState: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            SandyAvatar(size: 56, mood: .soft)
-            Text(lang.s("control.nodes.empty.title"))
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
-            Text(lang.s("control.nodes.empty.hint"))
+            Text(lang.s(store.nodes.isEmpty ? "control.teach.needBoard" : "control.teach.hint"))
                 .font(Theme.Typography.subheadline)
                 .foregroundColor(Theme.Colors.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if !store.demo {
-                SandyButton(title: lang.s("control.node.pair"),
-                            systemImage: "antenna.radiowaves.left.and.right") {
-                    showPairNode = true
+                Button {
+                    Haptics.play(.selection)
+                    if store.nodes.isEmpty { showPairNode = true } else { adding = .ir }
+                } label: {
+                    Text(lang.s(store.nodes.isEmpty ? "control.node.pair" : "control.teach.start"))
+                        .font(Theme.Typography.button)
+                        .foregroundColor(Theme.Colors.onAccent)
+                        .padding(.horizontal, Theme.Spacing.xl)
+                        .frame(minHeight: 48)
+                        .background(Capsule().fill(Theme.Colors.accent))
                 }
+                .buttonStyle(PressScale())
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.lg)
+        .padding(.vertical, Theme.Spacing.xl)
+        .padding(.horizontal, Theme.Spacing.md)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
+    }
+
+    /// Her parts, one row each with what they show now; a row opens the robot screen.
+    @ViewBuilder
+    private var robotRows: some View {
+        let order = [SandyMood.Device.face, RobotPart.head, RobotPart.screen, RobotPart.volume]
+        let parts = order.compactMap { name in store.robotDevices.first { $0.name == name } }
+        if !parts.isEmpty {
+            group(lang.s("tabs.robot")) {
+                VStack(spacing: 0) {
+                    ForEach(Array(parts.enumerated()), id: \.element.id) { index, part in
+                        if index > 0 { divider }
+                        NavigationLink { RobotView() } label: {
+                            RobotRow(icon: DeviceTile.icon(part), title: part.label, value: DeviceTile.stateWord(part, lang))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    /// His Sandy boards: their state, and rename, Wi-Fi, the test and unlinking in a menu.
+    @ViewBuilder
+    private var boards: some View {
+        if !store.nodes.isEmpty {
+            group(lang.s("control.section.nodes")) {
+                VStack(spacing: 0) {
+                    ForEach(Array(store.nodes.enumerated()), id: \.element.id) { index, node in
+                        if index > 0 { divider }
+                        nodeRow(node)
+                    }
+                }
+            }
+        }
+    }
+
+    private func nodeRow(_ node: NodeItem) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .scaledFont(Theme.Icon.md, weight: .semibold)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(node.label)
+                    .font(Theme.Typography.body)
+                    .foregroundColor(Theme.Colors.primaryText)
+                Text(lang.s(node.online ? "control.online" : "control.offline"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(node.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
+            }
+            Spacer(minLength: 0)
+            if !store.demo {
+                Menu {
+                    Button { renamingNode = node } label: {
+                        Label(lang.s("control.node.rename"), systemImage: "pencil")
+                    }
+                    NavigationLink {
+                        NodeWiFiView(node: node, onFinished: {
+                            await store.load(api: state.api)
+                            return store.nodes.first { $0.id == node.id }
+                        })
+                    } label: { Label(lang.s("wifi.title"), systemImage: "wifi") }
+                    NavigationLink { RobotTestView(store: store, node: node) } label: {
+                        Label(lang.s("robot.test.title"), systemImage: "waveform.badge.magnifyingglass")
+                    }
+                    Button(role: .destructive) { unpairing = node } label: {
+                        Label(lang.s("control.node.unpair"), systemImage: "minus.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .scaledFont(Theme.Icon.md, weight: .semibold)
+                        .foregroundColor(Theme.Colors.secondaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(lang.s("control.node.more"))
+            }
+        }
+        .frame(minHeight: 52)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.Colors.hairline).frame(height: 1).padding(.leading, 44)
+    }
+
+    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(title)
+                .scaledFont(13, weight: .semibold, design: .rounded)
+                .foregroundColor(Theme.Colors.tertiaryText)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, Theme.Spacing.xs)
+            content()
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, Theme.Spacing.xs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
+        }
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────
-// MARK: - بطاقة جهاز (أداة التحكّم حسب النوع)
+/// One of his devices as a square: its icon, name and state in a word, and its main one or two
+/// controls. A tap opens every control it has; a long press edits or deletes it.
+struct DeviceTile: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    let device: DeviceItem
+    @ObservedObject var store: DevicesStore
+    let open: () -> Void
+    let edit: () -> Void
 
-// ─────────────────────────────────────────────────────────────────────────
-// MARK: - بطاقة وحدة ساندي
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(alignment: .top) {
+                Image(systemName: Self.icon(device))
+                    .scaledFont(Theme.Icon.lg, weight: .semibold)
+                    .foregroundColor(isOn ? Theme.Colors.primaryText : Theme.Colors.secondaryText)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            Text(device.label)
+                .font(Theme.Typography.headline)
+                .foregroundColor(Theme.Colors.primaryText)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+            Text(device.online ? Self.stateWord(device, lang) : lang.s("control.offline"))
+                .font(Theme.Typography.caption)
+                .foregroundColor(device.online ? Theme.Colors.secondaryText : Theme.Colors.tertiaryText)
+                .lineLimit(1)
+                .contentTransition(.opacity)
+            Spacer(minLength: 0)
+            quickControls
+        }
+        .padding(Theme.Spacing.md)
+        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+            .fill(isOn ? Theme.Colors.surface : Theme.Colors.card))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .onTapGesture { open() }
+        .opacity(device.online ? 1 : 0.6)
+        .animation(Animation.easeInOut(duration: 0.2).reduced, value: device.state)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: lang.s("control.device.open")) { open() }
+        .contextMenu {
+            if !store.demo {
+                Button { edit() } label: { Label(lang.s("control.device.edit"), systemImage: "pencil") }
+                // At once, with «تراجع» on the bar (`DevicesStore.delete`).
+                Button(role: .destructive) { store.delete(api: state.api, device: device) } label: {
+                    Label(lang.s("control.device.delete"), systemImage: "trash")
+                }
+            }
+        }
+    }
 
-// ─────────────────────────────────────────────────────────────────────────
-// MARK: - الستور (مصدر الحقيقة للأجهزة + الوحدات)
+    private var isOn: Bool {
+        let s = device.state.lowercased()
+        return device.online && !s.isEmpty && s != "off" && s != "0" && s != "close"
+    }
 
-// ─────────────────────────────────────────────────────────────────────────
-// MARK: - مسوّدة جهاز (حمولة الإضافة/التعديل من الشيت للستور)
+    /// The one or two things done most: power for a switch or a light, open and close for a
+    /// cover, play and stop for media, the first two remote buttons.
+    @ViewBuilder
+    private var quickControls: some View {
+        switch device.controlType {
+        case "switch", "dimmer" where !device.levelsOnly:
+            Toggle(isOn: Binding(get: { isOn }, set: { on in
+                Haptics.play(.selection)
+                store.control(api: state.api, device: device, action: on ? "on" : "off")
+            })) {
+                Text(device.label).accessibilityHidden(true)
+            }
+            .labelsHidden()
+            .tint(Theme.Colors.accent)
+            .accessibilityLabel(device.label)
+            .disabled(store.demo)
+        case "cover":
+            pair(("control.action.open", "open", nil), ("control.action.close", "close", nil))
+        case "media":
+            pair(("control.action.play", "on", nil), ("control.action.off", "off", nil))
+        case "ir":
+            let buttons = Self.mainButtons(device.irButtonNames)
+            if !buttons.isEmpty {
+                HStack(spacing: Theme.Spacing.xs) {
+                    ForEach(buttons, id: \.self) { name in
+                        chip(name) { store.control(api: state.api, device: device, action: "send", value: name) }
+                    }
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
 
-// ─────────────────────────────────────────────────────────────────────────
-// MARK: - شيت إضافة/تعديل جهاز
+    private func pair(_ a: (key: String, action: String, value: String?),
+                      _ b: (key: String, action: String, value: String?)) -> some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            chip(lang.s(a.key)) { store.control(api: state.api, device: device, action: a.action, value: a.value) }
+            chip(lang.s(b.key)) { store.control(api: state.api, device: device, action: b.action, value: b.value) }
+        }
+    }
 
-// ─────────────────────────────────────────────────────────────────────────
-// MARK: - شيت ربط وحدة ساندي
+    private func chip(_ title: String, run: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.play(.selection)
+            run()
+        } label: {
+            Text(title)
+                .font(Theme.Typography.caption.weight(.semibold))
+                .foregroundColor(Theme.Colors.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, Theme.Spacing.sm)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Capsule().fill(Theme.Colors.background.opacity(0.6)))
+        }
+        .buttonStyle(PressScale())
+        .disabled(store.demo || !device.online)
+    }
 
-// ─────────────────────────────────────────────────────────────────────────
-// MARK: - شيت إعادة تسمية وحدة
+    /// A remote's power buttons first, then the rest by name; two at most.
+    static func mainButtons(_ names: [String]) -> [String] {
+        let power = ["power", "on", "off", "تشغيل", "طفي", "شغل", "طفّي", "شغّل"]
+        let first = names.filter { name in power.contains { name.lowercased().contains($0) } }
+        return Array((first + names.filter { !first.contains($0) }).prefix(2))
+    }
+
+    /// What it is doing, in a word in his language.
+    @MainActor
+    static func stateWord(_ device: DeviceItem, _ lang: LanguageManager) -> String {
+        let s = device.state
+        switch device.controlType {
+        case "switch":
+            return s.isEmpty ? "" : lang.s(s == "on" ? "control.state.on" : "control.state.off")
+        case "dimmer":
+            guard let level = Int(s) else { return s == "off" ? lang.s("control.state.off") : "" }
+            switch device.dimmerUnit {
+            case "deg": return AppLocale.number(level) + "°"
+            default:
+                let span = max(device.dimmerMax - device.dimmerMin, 1)
+                let percent = (level - device.dimmerMin) * 100 / span
+                if device.dimmerUnit == nil && level == 0 { return lang.s("control.state.off") }
+                return AppLocale.number(percent) + (lang.lang == .ar ? "٪" : "%")
+            }
+        case "cover":
+            return s.isEmpty ? "" : lang.s(s == "open" ? "control.state.open" : "control.state.closed")
+        case "media":
+            switch s {
+            case "on": return lang.s("control.state.playing")
+            case "pause": return lang.s("control.state.paused")
+            case "off": return lang.s("control.state.off")
+            default: return ""
+            }
+        case "enum":
+            if device.name == SandyMood.Device.face { return RobotMoods.label("mood", s, lang) }
+            return s
+        case "ir":
+            return device.irButtonNames.isEmpty ? lang.s("control.ir.noButtonsShort")
+                : String(format: lang.s("control.ir.buttonsCount"), AppLocale.number(device.irButtonNames.count))
+        default:
+            return ""
+        }
+    }
+
+    static func icon(_ device: DeviceItem) -> String {
+        switch device.controlType {
+        case "switch": return "power"
+        case "dimmer":
+            switch device.dimmerUnit {
+            case "deg": return "arrow.left.and.right.circle"
+            case "percent": return "speaker.wave.2.fill"
+            default: return "lightbulb.fill"
+            }
+        case "cover": return "blinds.horizontal.closed"
+        case "media": return "play.rectangle"
+        case "enum": return device.name == SandyMood.Device.face ? "face.smiling" : "slider.horizontal.3"
+        case "ir": return "av.remote"
+        case "text": return "text.bubble"
+        default: return "switch.2"
+        }
+    }
+}
+
+/// Every control one device has (all its remote buttons, teaching a new one), and editing,
+/// renaming or deleting it. Read from the store by name, so a refresh shows here at once.
+struct DeviceDetailSheet: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @Environment(\.dismiss) private var dismiss
+    let name: String
+    @ObservedObject var store: DevicesStore
+    let edit: (DeviceItem) -> Void
+
+    private var device: DeviceItem? { store.devices.first { $0.name == name } }
+
+    var body: some View {
+        SandySheet(title: device?.label ?? "") {
+            if let device {
+                Text(device.online ? DeviceTile.stateWord(device, lang) : lang.s("control.offline"))
+                    .font(Theme.Typography.subheadline)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                DeviceCard(device: device, store: store, chrome: false)
+                if !store.demo {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        action(lang.s("control.device.edit"), "pencil") {
+                            dismiss()
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(350))
+                                edit(device)
+                            }
+                        }
+                        action(lang.s("control.device.delete"), "trash", tint: Theme.Colors.danger) {
+                            store.delete(api: state.api, device: device)
+                            dismiss()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func action(_ title: String, _ icon: String, tint: Color = Theme.Colors.primaryText,
+                        run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Label(title, systemImage: icon)
+                .font(Theme.Typography.button)
+                .foregroundColor(tint)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Capsule().fill(Theme.Colors.surface))
+        }
+        .buttonStyle(PressScale())
+    }
+}

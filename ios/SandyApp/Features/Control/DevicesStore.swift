@@ -31,15 +31,15 @@ final class DevicesStore: LoadableStore {
     /// أضافه المالك بإيده ما بيبلّش فيها، فبيضل بالبيت وين مكانه.
     static let robotPrefix = "sandy_"
 
-    private func isRobotPart(_ device: DeviceItem) -> Bool {
-        device.name.hasPrefix(Self.robotPrefix)
+    nonisolated static func isRobotPart(_ device: DeviceItem) -> Bool {
+        device.name.hasPrefix(robotPrefix)
     }
 
     /// أجهزة البيت وبس — بلا أجزاء الروبوت.
-    var homeDevices: [DeviceItem] { devices.filter { !isRobotPart($0) } }
+    var homeDevices: [DeviceItem] { devices.filter { !Self.isRobotPart($0) } }
 
     /// أجزاء الروبوت وبس.
-    var robotDevices: [DeviceItem] { devices.filter { isRobotPart($0) } }
+    var robotDevices: [DeviceItem] { devices.filter { Self.isRobotPart($0) } }
 
     /// أجهزة البيت مجموعة حسب الغرفة. الروبوت إله صفحته.
     var roomGroups: [RoomGroup] { groups(of: homeDevices) }
