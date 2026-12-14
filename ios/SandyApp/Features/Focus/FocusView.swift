@@ -1,88 +1,97 @@
 import SwiftUI
 
-/// تبويب الفوكس — مؤقّت بومودورو + إحصائيات. المؤقّت بيربط جلسته بمشهد بداية/نهاية
-/// من المشاهد، فبيقرأ القائمة من نفس `RobotStore` (للقراءة فقط)؛ إدارة المشاهد
-/// نفسها صارت بتبويب الروبوت. يطابق studio.focus.* بالويب.
+/// Focus (owner, 14 Dec), opened from Today's «تركيز» button: one screen. This week's focus in a
+/// line on top (sessions under a minute don't count), then the ring with the time and what he is
+/// working on in its middle, the numbers as one line that opens a bubble to change them, and the
+/// one button. No stats tab. Start and end scenes show only with the scenes switch on, as one
+/// line under the numbers.
 struct FocusView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
 
-    enum Sub: String, CaseIterable { case timer, stats }
-    @State private var sub: Sub = .timer
-
-    /// قائمة المشاهد لقوائم البداية/النهاية بالمؤقّت — قراءة فقط من نفس ستور الروبوت.
+    /// The scenes for the start and end line, read only (only with the switch on).
     @StateObject private var robot = RobotStore()
+    @State private var week: FocusWeek?
 
     var body: some View {
-        // الخلفية موحّدة على مستوى MainTabView — لا نكرّرها هون (طبقة مهدورة).
-        ZStack {
-            VStack(spacing: 0) {
-                subPicker
-                ScrollView {
-                    VStack(spacing: Theme.Spacing.md) {
-                        switch sub {
-                        case .timer:  TimerSection(scenes: state.showsScenes ? robot.scenes : [])
-                        case .stats:  StatsSection()
-                        }
-                    }
-                    .padding(Theme.Spacing.md)
-                    .padding(.bottom, Theme.Spacing.xxl + Theme.Spacing.xl)
-                }
-                .pullToRefresh { if state.showsScenes { await robot.load(api: state.api) } }
+        ScrollView {
+            VStack(spacing: Theme.Spacing.section) {
+                weekLine
+                TimerSection(scenes: state.showsScenes ? robot.scenes : [], ended: { Task { await loadWeek() } })
             }
+            .padding(Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.xxl)
+        }
+        .background(SandyBackground())
+        .pullToRefresh {
+            await loadWeek()
+            if state.showsScenes { await robot.load(api: state.api) }
         }
         .navigationTitle(lang.s("tabs.focus"))
+        .task { await loadWeek() }
         .task(id: state.showsScenes) { if state.showsScenes { await robot.load(api: state.api) } }
     }
 
-    private var subPicker: some View {
-        Picker("", selection: $sub) {
-            Text(lang.s("focus.sub.timer")).tag(Sub.timer)
-            Text(lang.s("focus.sub.stats")).tag(Sub.stats)
+    @ViewBuilder
+    private var weekLine: some View {
+        if let week {
+            Text(week.minutes > 0
+                 ? String(format: lang.s("focus.week.line"), AppLocale.minutes(week.minutes))
+                 : lang.s("focus.week.none"))
+                .font(Theme.Typography.subheadline)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentTransition(.numericText())
+                .transition(.opacity)
         }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.top, Theme.Spacing.sm)
+    }
+
+    private func loadWeek() async {
+        // The server's most (200), so a busy week is counted whole.
+        guard let history = try? await state.api.getFocusHistory(limit: 200) else { return }
+        withAnimation(Animation.easeInOut(duration: 0.25).reduced) { week = FocusWeek.make(history) }
     }
 }
 
-// MARK: - المؤقّت (بومودورو)
+// MARK: - The timer
 
 private struct TimerSection: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
 
     let scenes: [DeviceScene]
+    /// A session ended here (finished or cancelled): the week line reads again.
+    let ended: () -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var status = FocusStatus()
     @State private var clock = FocusClock()
     @State private var now = Date()
-    @State private var loaded = false
     @State private var notice = ""
 
-    // إعدادات جلسة جديدة
+    // A new session
     @State private var label = ""
-    @State private var focusMin = "25"
-    @State private var breakMin = "5"
-    @State private var cycles = "4"
+    @State private var focusMin = 25
+    @State private var breakMin = 5
+    @State private var cycles = 4
     @State private var startScene = ""
     @State private var endScene = ""
     @State private var busy = false
+    @State private var editingNumbers: BubbleAsk?
+    @FocusState private var typing: Bool
 
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.md) {
+        VStack(spacing: Theme.Spacing.lg) {
             if !notice.isEmpty {
                 SandyNotice(notice, kind: .gentleWarning)
             }
-            if status.active {
-                runningCard
-            } else {
-                setupCard
-            }
+            ring
+            if status.active { running } else { setup }
         }
+        .frame(maxWidth: .infinity)
+        .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced, value: status.active)
         .onReceive(tick) { _ in
             now = Date()
             // The phase ended: the server says what comes next.
@@ -91,125 +100,159 @@ private struct TimerSection: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await refresh() } }
         }
-        .task {
-            await refresh()
-            loaded = true
-        }
-        // «إنهاء» من الجزيرة الديناميكية أو شاشة القفل — زامن الشاشة.
+        .task { await refresh() }
+        // «إنهاء» from the Dynamic Island or the lock screen: follow it here.
         .onReceive(FocusLiveActivity.shared.changed) { _ in
             Task { await refresh() }
         }
-    }
-
-    // ── جلسة شغّالة: حلقة عدّ تنازلي + الطور + الدورة + أزرار الإنهاء ──────
-    private var runningCard: some View {
-        VStack(spacing: Theme.Spacing.md) {
-                ZStack {
-                    Circle()
-                        .stroke(Theme.Colors.border, lineWidth: 10)
-                    Circle()
-                        .trim(from: 0, to: progress)
-                        .stroke(
-                            LinearGradient(colors: [Theme.Colors.accent, Theme.Colors.accentDeep],
-                                           startPoint: .top, endPoint: .bottom),
-                            style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(Animation.linear(duration: 0.5).reduced, value: progress)
-                    VStack(spacing: Theme.Spacing.xs) {
-                        Text(clockText(left))
-                            .scaledFont(40, weight: .bold, design: .rounded, relativeTo: .largeTitle)
-                            .foregroundColor(Theme.Colors.primaryText)
-                            .monospacedDigit()
-                        Text(status.isBreak ? lang.s("focus.timer.phaseBreak")
-                                             : lang.s("focus.timer.phaseFocus"))
-                            .font(Theme.Typography.callout)
-                            .foregroundColor(status.isBreak ? Theme.Colors.warn : Theme.Colors.accent)
-                    }
-                }
-                .frame(width: 200, height: 200)
-
-                if !status.label.isEmpty {
-                    Text(status.label)
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.primaryText)
-                }
-                Text("\(lang.s("focus.timer.cycle")) \(AppLocale.number(status.cycleIdx))/\(AppLocale.number(status.cycles))")
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-
-                HStack(spacing: Theme.Spacing.md) {
-                    SandyButton(title: lang.s("focus.timer.finish"),
-                                systemImage: "checkmark", isLoading: busy) {
-                        Task { await stop(cancel: false) }
-                    }
-                    SandyButton(title: lang.s("focus.timer.cancel"),
-                                systemImage: "xmark", style: .secondary) {
-                        Task { await stop(cancel: true) }
-                    }
-                }
+        .bubble(item: $editingNumbers) { _, close in
+            FocusNumbersCard(focusMin: $focusMin, breakMin: $breakMin, cycles: $cycles, dismiss: close)
         }
-        .frame(maxWidth: .infinity)
-        .sandyCard(.primary)
     }
 
-    // ── إعداد جلسة جديدة ─────────────────────────────────────────────────
-    private var setupCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                TextField(lang.s("focus.timer.labelPlaceholder"), text: $label)
-                    .textFieldStyle(.plain)
-                    .padding(Theme.Spacing.sm)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
-                        .fill(.ultraThinMaterial))
-
-                HStack(spacing: Theme.Spacing.sm) {
-                    numField(lang.s("focus.timer.focusMin"), $focusMin)
-                    numField(lang.s("focus.timer.breakMin"), $breakMin)
-                    numField(lang.s("focus.timer.cycles"), $cycles)
+    /// The ring: the time left (or the session's length before it starts) and what it is for.
+    private var ring: some View {
+        ZStack {
+            Circle()
+                .stroke(Theme.Colors.surface, lineWidth: 12)
+            Circle()
+                .trim(from: 0, to: status.active ? progress : 1)
+                .stroke(status.isBreak ? Theme.Colors.warn : Theme.Colors.accent,
+                        style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .opacity(status.active ? 1 : 0.35)
+                .animation(Animation.linear(duration: 0.5).reduced, value: progress)
+            VStack(spacing: Theme.Spacing.xs) {
+                Text(clockText(status.active ? left : focusMin * 60))
+                    .scaledFont(52, weight: .bold, design: .rounded, relativeTo: .largeTitle)
+                    .foregroundColor(Theme.Colors.primaryText)
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                if status.active {
+                    Text(status.label.isEmpty ? lang.s(status.isBreak ? "focus.timer.phaseBreak" : "focus.timer.phaseFocus")
+                                              : status.label)
+                        .font(Theme.Typography.headline)
+                        .foregroundColor(Theme.Colors.secondaryText)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    if status.isBreak && !status.label.isEmpty {
+                        Text(lang.s("focus.timer.phaseBreak"))
+                            .font(Theme.Typography.caption)
+                            .foregroundColor(Theme.Colors.warn)
+                    }
+                } else {
+                    TextField(lang.s("focus.timer.label"), text: $label)
+                        .focused($typing)
+                        .font(Theme.Typography.headline)
+                        .multilineTextAlignment(.center)
+                        .submitLabel(.done)
+                        .frame(maxWidth: 180, minHeight: 44)
                 }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+        }
+        .frame(width: 260, height: 260)
+        .accessibilityElement(children: .contain)
+    }
 
-                // Only with the scenes switch on (`ScenesAccess`); off, the session has none.
-                if !scenes.isEmpty {
+    private var numbersLine: String {
+        String(format: lang.s("focus.line.numbers"), AppLocale.minutes(focusMin, short: true),
+               AppLocale.minutes(breakMin, short: true), AppLocale.number(cycles))
+    }
+
+    private var setup: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            Button {
+                typing = false
+                Haptics.play(.selection)
+                editingNumbers = BubbleAsk(id: "numbers")
+            } label: {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Text(numbersLine)
+                        .font(Theme.Typography.callout)
+                        .foregroundColor(Theme.Colors.primaryText)
+                    Image(systemName: "chevron.down")
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, Theme.Spacing.md)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(Theme.Colors.surface))
+            }
+            .buttonStyle(PressScale())
+            .accessibilityHint(lang.s("focus.numbers.hint"))
+
+            // Only with the scenes switch on (`ScenesAccess`); off, the session has none.
+            if !scenes.isEmpty {
+                HStack(spacing: Theme.Spacing.sm) {
                     sceneMenu(lang.s("focus.timer.scene"), $startScene)
                     sceneMenu(lang.s("focus.timer.endScene"), $endScene)
                 }
-
-                SandyButton(title: lang.s("focus.timer.start"),
-                            systemImage: "play.fill", isLoading: busy, fillWidth: true) {
-                    Task { await start() }
-                }
             }
+
+            Button { Task { await start() } } label: {
+                Group {
+                    if busy { LoadingDots(color: Theme.Colors.onAccent) } else {
+                        Label(lang.s("focus.timer.start"), systemImage: "play.fill")
+                    }
+                }
+                .font(Theme.Typography.button)
+                .foregroundColor(Theme.Colors.onAccent)
+                .frame(maxWidth: 260, minHeight: 52)
+                .background(Capsule().fill(Theme.Colors.accent))
+            }
+            .buttonStyle(PressScale())
+            .disabled(busy)
         }
     }
 
-    private func numField(_ title: String, _ value: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(title)
-                .font(Theme.Typography.caption)
+    private var running: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            Text(String(format: lang.s("focus.line.cycle"), AppLocale.number(status.cycleIdx), AppLocale.number(status.cycles)))
+                .font(Theme.Typography.callout)
                 .foregroundColor(Theme.Colors.secondaryText)
-            TextField("0", text: value)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
-                .padding(Theme.Spacing.sm)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
-                    .fill(.ultraThinMaterial))
+                .contentTransition(.numericText())
+            HStack(spacing: Theme.Spacing.sm) {
+                Button { Task { await stop(cancel: false) } } label: {
+                    Group {
+                        if busy { LoadingDots(color: Theme.Colors.onAccent) } else {
+                            Label(lang.s("focus.timer.finish"), systemImage: "checkmark")
+                        }
+                    }
+                    .font(Theme.Typography.button)
+                    .foregroundColor(Theme.Colors.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Capsule().fill(Theme.Colors.accent))
+                }
+                .buttonStyle(PressScale())
+                Button { Task { await stop(cancel: true) } } label: {
+                    Text(lang.s("focus.timer.cancel"))
+                        .font(Theme.Typography.button)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Capsule().fill(Theme.Colors.surface))
+                }
+                .buttonStyle(PressScale())
+            }
+            .disabled(busy)
+            .frame(maxWidth: 340)
         }
     }
 
     private func sceneMenu(_ title: String, _ value: Binding<String>) -> some View {
-        HStack {
-            Text(title)
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
-            Spacer()
+        Menu {
             Picker(title, selection: value) {
                 Text(lang.s("focus.timer.noScene")).tag("")
-                ForEach(scenes) { sc in
-                    Text("\(sc.icon) \(sc.label)").tag(sc.name)
-                }
+                ForEach(scenes) { sc in Text(sc.label).tag(sc.name) }
             }
-            .pickerStyle(.menu)
-            .tint(Theme.Colors.accent)
+        } label: {
+            Text(scenes.first { $0.name == value.wrappedValue }?.label ?? title)
+                .font(Theme.Typography.caption)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .padding(.horizontal, Theme.Spacing.md)
+                .frame(minHeight: 44)
+                .background(Capsule().stroke(Theme.Colors.hairline))
         }
     }
 
@@ -235,7 +278,7 @@ private struct TimerSection: View {
                 ? next.phaseEndsAt ?? now.addingTimeInterval(TimeInterval(next.remainingSec)) : nil
             clock.refreshed()
             // الجلسة خلصت لحالها (آخر دورة) — مش بكبسة إلغاء: هزّة نجاح.
-            if wasActive && !next.active && !busy { Haptics.play(.success) }
+            if wasActive && !next.active && !busy { Haptics.play(.success); ended() }
             // الجزيرة الديناميكية/شاشة القفل تتبع حالة الخادم.
             FocusLiveActivity.shared.sync(next)
         }
@@ -243,12 +286,10 @@ private struct TimerSection: View {
     }
 
     private func start() async {
-        busy = true; notice = ""
+        busy = true; notice = ""; typing = false
         do {
             try await state.api.startFocus(
-                focusMin: Digits.integer(focusMin) ?? 25,
-                breakMin: Digits.integer(breakMin) ?? 0,
-                cycles: Digits.integer(cycles) ?? 1,
+                focusMin: focusMin, breakMin: breakMin, cycles: cycles,
                 scene: startScene, endScene: endScene, label: label)
             await refresh()
         } catch {
@@ -264,6 +305,7 @@ private struct TimerSection: View {
             try await state.api.stopFocus(cancel: cancel)
             if !cancel { Haptics.play(.success) }
             await refresh()
+            ended()
         } catch {
             notice = lang.s("focus.timer.stopError")
         }
@@ -271,61 +313,53 @@ private struct TimerSection: View {
     }
 }
 
-// MARK: - إحصائيات (تاريخ الجلسات)
-
-private struct StatsSection: View {
-    @EnvironmentObject var state: AppState
+/// The session's numbers in a bubble: minutes of focus, of break, and how many rounds.
+private struct FocusNumbersCard: View {
     @EnvironmentObject var lang: LanguageManager
-
-    @State private var history: [FocusSession] = []
-    @State private var loaded = false
-
-    /// The rows listed; the week above is worked out from everything fetched.
-    private static let listed = 30
+    @Binding var focusMin: Int
+    @Binding var breakMin: Int
+    @Binding var cycles: Int
+    let dismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            if !history.isEmpty {
-                FocusWeekSummary(week: FocusWeek.make(history))
-                    .padding(.bottom, Theme.Spacing.sm)
-            }
-            Text(lang.s("focus.stats.historyTitle"))
-                .font(Theme.Typography.headline)
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(lang.s("focus.numbers.title"))
+                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
                 .foregroundColor(Theme.Colors.primaryText)
+                .accessibilityAddTraits(.isHeader)
+            row("focus.numbers.focus", $focusMin, 5...120, step: 5)
+            row("focus.numbers.break", $breakMin, 0...30, step: 1)
+            row("focus.numbers.cycles", $cycles, 1...8, step: 1)
+            Button(action: dismiss) {
+                Text(lang.s("common.done"))
+                    .font(Theme.Typography.button)
+                    .foregroundColor(Theme.Colors.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Capsule().fill(Theme.Colors.accent))
+            }
+            .buttonStyle(PressScale())
+        }
+    }
 
-            if loaded && history.isEmpty {
-                Text(lang.s("focus.stats.noHistory"))
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
-            }
-            ForEach(history.prefix(Self.listed)) { h in
-                SandyCard {
-                    HStack(spacing: Theme.Spacing.md) {
-                        Image(systemName: h.completed ? "checkmark.circle.fill" : "stop.circle")
-                            .foregroundColor(h.completed ? Theme.Colors.success : Theme.Colors.secondaryText)
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(h.label.isEmpty ? lang.s("focus.timer.phaseFocus") : h.label)
-                                .font(Theme.Typography.body)
-                                .foregroundColor(Theme.Colors.primaryText)
-                            if !h.completed {
-                                Text(lang.s("focus.stats.cancelled"))
-                                    .font(Theme.Typography.caption)
-                                    .foregroundColor(Theme.Colors.secondaryText)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        Text("\(AppLocale.number(h.minutes)) \(lang.s("focus.stats.min"))")
-                            .font(Theme.Typography.headline)
-                            .foregroundColor(Theme.Colors.accent)
-                            .monospacedDigit()
-                    }
-                }
-            }
+    private func row(_ key: String, _ value: Binding<Int>, _ range: ClosedRange<Int>, step: Int) -> some View {
+        HStack {
+            Text(lang.s(key))
+                .font(Theme.Typography.body)
+                .foregroundColor(Theme.Colors.primaryText)
+            Spacer()
+            Text(AppLocale.number(value.wrappedValue))
+                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title3)
+                .foregroundColor(Theme.Colors.primaryText)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .frame(minWidth: 44)
+                .accessibilityHidden(true)
+            Stepper(lang.s(key), value: value, in: range, step: step)
+                .labelsHidden()
+                .onChange(of: value.wrappedValue) { _, _ in Haptics.play(.selection) }
+                .accessibilityLabel(lang.s(key))
+                .accessibilityValue(AppLocale.number(value.wrappedValue))
         }
-        .task {
-            // The server's most (200), so a busy week is counted whole.
-            history = (try? await state.api.getFocusHistory(limit: 200)) ?? []
-            loaded = true
-        }
+        .frame(minHeight: 44)
     }
 }

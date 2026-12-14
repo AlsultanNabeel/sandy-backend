@@ -229,6 +229,30 @@ final class ScreenSnapshots: XCTestCase {
         }
     }
 
+    /// Focus before a session (the week line, the ring with his words, the numbers line) and
+    /// during one.
+    func testFocus() async throws {
+        let iso = ISO8601DateFormatter()
+        let earlier = iso.string(from: Date().addingTimeInterval(-3600))
+        for lang in [AppLang.ar, .en] {
+            for running in [false, true] {
+                let label = lang == .ar ? "مذاكرة فيزيا" : "Physics revision"
+                StubNetwork.install { request in
+                    switch request.url?.path ?? "" {
+                    case "/api/life/focus":
+                        return (200, Data((running
+                            ? #"{"active": true, "label": "\#(label)", "phase": "focus", "cycle_idx": 2, "cycles": 4, "focus_min": 25, "break_min": 5, "remaining_sec": 754, "total_sec": 1500}"#
+                            : #"{"active": false}"#).utf8))
+                    case "/api/life/focus/history":
+                        return (200, Data(#"{"sessions": [{"label": "x", "minutes": 25, "completed": true, "started_at": "\#(earlier)"}, {"label": "y", "minutes": 0, "completed": false, "started_at": "\#(earlier)"}]}"#.utf8))
+                    default: return (200, Data("{}".utf8))
+                    }
+                }
+                try await snap(running ? "focus-running" : "focus", lang, NavigationStack { FocusView() })
+            }
+        }
+    }
+
     /// The one detail card, as the bubble it opens in, for a reminder, a task and an expense.
     func testDetailBubbles() async throws {
         let iso = ISO8601DateFormatter()
