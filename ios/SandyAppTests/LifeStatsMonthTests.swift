@@ -20,7 +20,7 @@ final class LifeStatsMonthTests: XCTestCase {
         let entry = try JSONDecoder().decode(LogEntry.self, from: Data("""
             {"id":"e1","kind":"expense","text":"قهوة","at":"\(iso.string(from: early))","data":{"amount":5}}
             """.utf8))
-        let stats = LifeStats(days: Array(repeating: 0, count: 30), spent: 0, habits: 0, logged: 0)
+        let stats = LifeStats(spent: 0)
         let out = stats.including([entry], now: now, calendar: hijri)
         XCTAssertEqual(out.spent, 5)
     }

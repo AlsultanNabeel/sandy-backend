@@ -32,21 +32,51 @@ final class ScreenSnapshots: XCTestCase {
       {"name": "expense", "block": "log", "labels": {"ar": "مصروف", "en": "Expense"}, "icon": "creditcard"}]}
     """#
 
-    /// What a My Life screen is asked for, by path.
+    /// What a My Life screen is asked for, by path: two lists with things in them, a month's
+    /// spending under a limit, three people, a table and a page, and three days of the log.
     static func lifeAnswers(_ request: URLRequest) -> (status: Int, body: Data) {
-        let path = request.url?.path ?? ""
+        let url = request.url
+        let path = url?.path ?? ""
+        let params = URLComponents(url: url ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)?
+            .queryItems ?? []
+        let list = params.first { $0.name == "list" }?.value ?? ""
+        let done = params.first { $0.name == "done" }?.value == "true"
+        let iso = ISO8601DateFormatter()
+        func at(_ daysBack: Int, _ hour: Int) -> String {
+            let day = Calendar.current.date(byAdding: .day, value: -daysBack,
+                                            to: Calendar.current.startOfDay(for: Date())) ?? Date()
+            return iso.string(from: day.addingTimeInterval(Double(hour) * 3600))
+        }
         let json: String
         switch path {
         case "/api/kinds": json = kinds
-        case "/api/stats":
-            json = #"{"days": [0,1,0,2,0,0,3,1,0,0,2,0,1,0,0,4,0,1,0,0,2,0,0,1,0,3,0,1,2,1], "spent": 80, "habits": 0, "logged": 14, "budget": 0}"#
+        case "/api/stats": json = #"{"spent": 240, "budget": 300, "by_category": {"food": 160, "transport": 80}}"#
         case "/api/items/lists": json = #"{"lists": ["project:المطبخ"]}"#
+        case "/api/items":
+            switch (list, done) {
+            case ("shopping", false):
+                json = #"{"items": [{"id": "s1", "list": "shopping", "text": "حليب", "done": false}, {"id": "s2", "list": "shopping", "text": "خبز", "done": false}, {"id": "s3", "list": "shopping", "text": "بندورة", "done": false}, {"id": "s4", "list": "shopping", "text": "قهوة", "done": false}, {"id": "s5", "list": "shopping", "text": "زيت زيتون", "done": false}]}"#
+            case ("shopping", true):
+                json = #"{"items": [{"id": "d1", "list": "shopping", "text": "رز", "done": true}, {"id": "d2", "list": "shopping", "text": "سكر", "done": true}, {"id": "d3", "list": "shopping", "text": "شاي", "done": true}]}"#
+            case ("tasks", false):
+                json = #"{"items": [{"id": "t1", "list": "tasks", "text": "ادفع فاتورة الكهربا", "done": false}, {"id": "t2", "list": "tasks", "text": "احجز موعد السيارة", "done": false}]}"#
+            default: json = #"{"items": []}"#
+            }
+        case "/api/people":
+            json = #"{"max": 300, "people": [{"id": "p1", "name": "سارة خليل"}, {"id": "p2", "name": "Omar Haddad"}, {"id": "p3", "name": "أبو أحمد"}]}"#
+        case "/api/tables":
+            json = #"{"tables": [{"id": "tb1", "name": "مصاريف البيت", "fields": [], "rows": 12, "rev": 1, "version": 1}]}"#
+        case "/api/boards":
+            json = #"{"boards": [{"id": "b1", "title": "رحلة عمّان", "icon": "airplane", "pieces": 4, "version": 1}]}"#
         case "/api/entries":
-            json = #"""
-            {"items": [{"id": "e1", "kind": "note", "text": "خلصت الكتاب", "at": "2026-12-13T18:30:00+00:00"},
-                       {"id": "e2", "kind": "expense", "text": "غدا", "at": "2026-12-13T12:00:00+00:00",
-                        "data": {"amount": 35, "category": "food"}}]}
-            """#
+            json = """
+            {"items": [{"id": "e1", "kind": "note", "text": "خلصت الكتاب", "at": "\(at(0, 18))"},
+                       {"id": "e2", "kind": "expense", "text": "غدا", "at": "\(at(0, 13))",
+                        "data": {"amount": 35, "category": "food"}},
+                       {"id": "e3", "kind": "note", "text": "مشيت ساعة", "at": "\(at(1, 7))"},
+                       {"id": "e4", "kind": "expense", "text": "بنزين", "at": "\(at(3, 9))",
+                        "data": {"amount": 80, "category": "transport"}}]}
+            """
         default: json = "{}"
         }
         return (200, Data(json.utf8))
@@ -83,7 +113,13 @@ final class ScreenSnapshots: XCTestCase {
     func testMyLife() async throws {
         for lang in [AppLang.ar, .en] {
             StubNetwork.install(Self.lifeAnswers)
-            try await snap("life", lang, NavigationStack { LifeView() })
+            try await snap("life", lang, height: 2000, state: {
+                $0.serverFeatures = ServerFeatures(on: ["people", "tables", "boards"])
+            }, NavigationStack { LifeView() })
+            StubNetwork.install(Self.lifeAnswers)
+            let shopping = BlockKind(name: "shopping", block: .list, labels: ["ar": "التسوق", "en": "Shopping"],
+                                     icon: "cart.fill", prefix: false)
+            try await snap("list", lang, NavigationStack { ItemsView(kind: shopping) })
         }
     }
 

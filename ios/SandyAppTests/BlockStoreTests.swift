@@ -93,6 +93,25 @@ final class BlockStoreTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.id), ["t1"], "«تراجع» did not bring it back")
     }
 
+    /// Added from a card's line (owner, 14 Dec): it shows at once, and «تراجع» takes it off
+    /// the list and off the server.
+    func testAnAddedThingCanBeTakenBack() async throws {
+        serve("")
+        let store = ItemsStore(list: "shopping")
+        await store.load(api: api)
+        await store.addWithUndo(api: api, text: "خبز")
+        XCTAssertEqual(store.items.map(\.text), ["خبز"])
+        let id = try XCTUnwrap(store.items.first?.id)
+        XCTAssertNotNil(UndoCenter.shared.offer)
+        UndoCenter.shared.undo()
+        XCTAssertTrue(store.items.isEmpty, "«تراجع» left the added row on the list")
+        for _ in 0..<50 where !StubNetwork.requests.contains(where: { $0.httpMethod == "DELETE" }) {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(StubNetwork.requests.contains { $0.httpMethod == "DELETE" && $0.url?.path.hasSuffix(id) == true },
+                      "the server was not told to take it off")
+    }
+
     private static let walk = #"{"id":"h1","list":"habits","text":"مشي","done":false}"#
 
     /// A habits store showing `h1` ticked on `day`, as an app left open overnight holds it.

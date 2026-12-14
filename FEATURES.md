@@ -85,6 +85,12 @@ row comes back exactly as it was, an edit gets its old values, an add goes. «ر
 back one row by name. Undo reaches back seven days. Device switches can't be undone. The app's
 «تراجع» button gets a short line back for under the message («رجّعته» / "Brought it back").
 
+**In the app.** My Life opens on cards with the things themselves: this month's spending as a
+number with the budget's bar, each list with its first few open things (tick one and it strikes
+and slides away, type on its line to add one, both with «تراجع»), your people as initials, your
+tables and pages by name. Under them, what happened, day by day. A list's own page is one list:
+add on top, the done ones folded as «خلصوا ٣» with «فضّي» to clear them.
+
 A new list item or reminder remembers where it came in (the chat, a call, the robot, the app), so
 its detail can say where it came from. A log entry always did.
 
