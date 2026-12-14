@@ -111,24 +111,26 @@ struct TodayView: View {
             Task { await reload() }
         }
         .sheet(isPresented: $showProfile) { NavigationStack { ProfileView() } }
-        .sheet(item: $editingTask) { t in
-            ItemEditSheet(title: lang.s("today.task"), item: t, isHabit: false,
-                          hasNotes: ListItem.listsWithNotes.contains(t.list),
-                          save: { tasks.update(api: state.api, t, $0) },
-                          delete: { tasks.delete(api: state.api, t) })
+        .bubble(item: $editingTask) { t, close in
+            let notes = ListItem.listsWithNotes.contains(t.list)
+            BlockDetailCard(subject: .item(t, isHabit: false, hasNotes: notes), title: lang.s("today.task"),
+                            save: { tasks.update(api: state.api, t, $0.itemDraft(isHabit: false, hasNotes: notes)) },
+                            delete: { tasks.delete(api: state.api, t) }, dismiss: close)
         }
-        .sheet(item: $editingHabit) { h in
-            ItemEditSheet(title: lang.s("today.habit"), item: h, isHabit: true,
-                          save: { habits.update(api: state.api, h, $0) },
-                          delete: { habits.delete(api: state.api, h) })
+        .bubble(item: $editingHabit) { h, close in
+            BlockDetailCard(subject: .item(h, isHabit: true, hasNotes: false), title: lang.s("today.habit"),
+                            save: { habits.update(api: state.api, h, $0.itemDraft(isHabit: true, hasNotes: false)) },
+                            delete: { habits.delete(api: state.api, h) }, dismiss: close)
         }
-        .sheet(item: $editingReminder) { r in
-            ReminderEditSheet(title: lang.s("blocks.reminders"), item: r, allowRepeat: true,
-                              save: { text, date, repeats, alarm in
-                                  await reminders.update(api: state.api, r, text: text, at: date,
-                                                         recurrence: repeats, alarm: alarm)
-                              },
-                              delete: { reminders.delete(api: state.api, r) })
+        .bubble(item: $editingReminder) { r, close in
+            BlockDetailCard(subject: .reminder(r, allowRepeat: true), title: lang.s("blocks.reminders"),
+                            save: { new in
+                                Task { _ = await reminders.update(api: state.api, r, text: new.trimmed,
+                                                                 at: new.time ?? Date(),
+                                                                 recurrence: new.repeatRule.isEmpty ? nil : new.repeatRule,
+                                                                 alarm: new.alarm) }
+                            },
+                            delete: { reminders.delete(api: state.api, r) }, dismiss: close)
         }
     }
 

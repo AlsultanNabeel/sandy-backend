@@ -134,6 +134,13 @@ struct ChatView: View {
         }
         // An edit ended by opening another conversation takes its line out of the field too.
         .onChange(of: store.editingLast) { _, editing in if !editing { input = "" } }
+        // «احكيلها» on a detail card: the row named in the field, ready for his words.
+        .onReceive(ChatPrefill.shared.$text) { words in
+            guard let words else { return }
+            ChatPrefill.shared.text = nil
+            input = words
+            inputFocused = true
+        }
         // نوقف صوت ساندي عند مغادرة الشاشة.
         .onDisappear {
             speech.stopSpeaking()

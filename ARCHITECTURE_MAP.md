@@ -2648,6 +2648,17 @@ so folders are organisation only.
   newest rows the phone holds — is edited and deleted like any other, and the hits follow.
   `KindsStore` loads `/api/kinds` once; My Life builds a card per list from it, so a new
   list needs no app change. **Offline first:** every block change is applied on the
+  Tapping a task, habit, reminder or log row anywhere (the lists, Today, My Life) opens one card,
+  `BlockDetailCard` (`BlockDetail.swift`), as a bubble in the middle (`DesignSystem/BubbleCard.swift`,
+  `.bubble(item:)`: springs in, goes on a tap outside, «تم» or a swipe down). Big editable title, the
+  time in words that stays true while open (`TimeWords`, «اليوم ٩ م، بعد ساعتين»), quick time and
+  repeat chips, the alarm switches, where it came in (`source` and `created_at` on the row, only when
+  the row has them), its list when that is not the screen, and «احكيلها» that opens the chat with the
+  row named (`ChatPrefill`). Changes are kept as he makes them (half a second after the last one), and
+  closing offers one «تراجع» that saves the first version back; delete goes at once with «تراجع».
+  Adding a row is the same card as a bottom sheet (`BlockAddSheet`), kept only on «ضيف». A reminder's
+  `SchedulesStore.update` measures against the row as it is now, so saving the same row twice works.
+  (The three stock edit forms it replaced went on 14 Dec.)
   What is not a list store waits too: `LoadableStore.whenNotPulling` holds a change until the pull
   is over and its spinner back up (My Life's numbers and project lists, `LifeStatsStore.load`).
   phone, saved to `DiskCache` and reaches every copy of the same rows (the stores on

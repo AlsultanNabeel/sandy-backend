@@ -705,6 +705,8 @@ final class SchedulesStore: LoadableStore {
     /// Edit text, time or repeat; recurrence nil makes it ring once.
     func update(api: APIClient, _ item: ScheduleItem, text: String, at: Date, recurrence: String?,
                 alarm: ReminderAlarm) async -> Bool {
+        // Measured against the row as it is now: a detail card saves the same row more than once.
+        let item = items.first { $0.id == item.id } ?? item
         let moved = NotificationManager.parseISO(item.fireAt).map { abs($0.timeIntervalSince(at)) >= 60 } ?? true
         var new = item
         new.text = text

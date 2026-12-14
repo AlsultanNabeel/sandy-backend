@@ -91,21 +91,23 @@ struct ItemsView: View {
             }
         }
         .navigationTitle(title)
-        .sheet(item: $editing) { item in
-            ItemEditSheet(title: title, item: item, isHabit: store.isHabits,
-                          hasNotes: ListItem.listsWithNotes.contains(item.list),
-                          save: { store.update(api: state.api, item, $0) },
-                          delete: { store.delete(api: state.api, item) })
-                .environmentObject(lang)
+        .bubble(item: $editing) { item, close in
+            let habit = store.isHabits, notes = ListItem.listsWithNotes.contains(item.list)
+            BlockDetailCard(subject: .item(item, isHabit: habit, hasNotes: notes), title: title,
+                            save: { store.update(api: state.api, item, $0.itemDraft(isHabit: habit, hasNotes: notes)) },
+                            delete: { store.delete(api: state.api, item) }, dismiss: close)
         }
         .sheet(isPresented: $addingFull) {
-            ItemEditSheet(title: title, item: nil, draft: draft, isHabit: store.isHabits,
-                          hasNotes: ListItem.listsWithNotes.contains(store.list),
-                          save: { new in
-                              draft = ""
-                              Task { await store.add(api: state.api, new) }
-                          })
-                .environmentObject(lang)
+            let habit = store.isHabits, notes = ListItem.listsWithNotes.contains(store.list)
+            BlockAddSheet {
+                BlockDetailCard(subject: .item(ListItem.blank(list: store.list), isHabit: habit, hasNotes: notes),
+                                title: title, isNew: true, draft: BlockDraft(text: draft),
+                                save: { new in
+                                    draft = ""
+                                    Task { await store.add(api: state.api, new.itemDraft(isHabit: habit, hasNotes: notes)) }
+                                }, dismiss: { addingFull = false })
+            }
+            .environmentObject(lang)
         }
         .task {
             await kinds.load(api: state.api)
@@ -298,19 +300,27 @@ struct SchedulesView: View {
         // A banner button (later / done / delete) changed one while this screen was open.
         .onChange(of: notifs.remindersChanged) { Task { await store.load(api: state.api) } }
         .sheet(isPresented: $adding) {
-            ReminderEditSheet(title: title, allowRepeat: store.kind == "reminder") { text, date, repeats, alarm in
-                await store.add(api: state.api, text: text, at: date, recurrence: repeats, alarm: alarm)
+            BlockAddSheet {
+                BlockDetailCard(subject: .reminder(ScheduleItem.blank(kind: store.kind),
+                                                   allowRepeat: store.kind == "reminder"),
+                                title: title, isNew: true,
+                                save: { new in
+                                    Task { _ = await store.add(api: state.api, text: new.trimmed, at: new.time ?? Date(),
+                                                               recurrence: new.repeatRule.isEmpty ? nil : new.repeatRule,
+                                                               alarm: new.alarm) }
+                                }, dismiss: { adding = false })
             }
             .environmentObject(lang)
         }
-        .sheet(item: $editing) { item in
-            ReminderEditSheet(title: title, item: item, allowRepeat: store.kind == "reminder",
-                              save: { text, date, repeats, alarm in
-                                  await store.update(api: state.api, item, text: text, at: date,
-                                                     recurrence: repeats, alarm: alarm)
-                              },
-                              delete: { store.delete(api: state.api, item) })
-            .environmentObject(lang)
+        .bubble(item: $editing) { item, close in
+            BlockDetailCard(subject: .reminder(item, allowRepeat: store.kind == "reminder"), title: title,
+                            save: { new in
+                                Task { _ = await store.update(api: state.api, item, text: new.trimmed,
+                                                             at: new.time ?? Date(),
+                                                             recurrence: new.repeatRule.isEmpty ? nil : new.repeatRule,
+                                                             alarm: new.alarm) }
+                            },
+                            delete: { store.delete(api: state.api, item) }, dismiss: close)
         }
     }
 
@@ -492,20 +502,24 @@ struct LogView: View {
             await lifeSearch.search(api: state.api, query, lists: kinds.lists.map(\.name))
         }
         .sheet(isPresented: $adding) {
-            EntryEditSheet(kinds: kinds.logKinds, kind: store.kind ?? "note") { kind, text, amount, category, at in
-                await store.add(api: state.api, kind: kind, text: text, amount: amount, category: category, at: at)
+            BlockAddSheet {
+                BlockDetailCard(subject: .entry(LogEntry.blank(kind: store.kind ?? "note")), title: title,
+                                isNew: true, logKinds: kinds.logKinds,
+                                save: { new in
+                                    Task { _ = await store.add(api: state.api, kind: new.kind, text: new.trimmed,
+                                                               amount: new.expenseAmount, category: new.expenseCategory,
+                                                               at: new.time) }
+                                }, dismiss: { adding = false })
             }
             .environmentObject(lang)
         }
-        .sheet(item: $editing) { entry in
-            EntryEditSheet(kinds: kinds.logKinds, entry: entry,
-                           save: { _, text, amount, category, at in
-                               store.update(api: state.api, entry, text: text, amount: amount,
-                                            category: category, at: at)
-                               return true
-                           },
-                           delete: { store.delete(api: state.api, entry) })
-            .environmentObject(lang)
+        .bubble(item: $editing) { entry, close in
+            BlockDetailCard(subject: .entry(entry), title: kinds.kindOrBare(entry.kind, .log).label(lang.lang),
+                            save: { new in
+                                store.update(api: state.api, entry, text: new.trimmed, amount: new.expenseAmount,
+                                             category: new.expenseCategory, at: new.time ?? Date())
+                            },
+                            delete: { store.delete(api: state.api, entry) }, dismiss: close)
         }
         .sheet(item: Binding(get: { summary.map(SummaryText.init) }, set: { summary = $0?.text })) { s in
             SummarySheet(text: s.text).environmentObject(lang)
