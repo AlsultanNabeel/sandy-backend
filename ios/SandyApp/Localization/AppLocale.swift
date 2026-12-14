@@ -73,6 +73,21 @@ enum AppLocale {
         return f.localizedString(for: date, relativeTo: reference)
     }
 
+    /// How long, in its largest unit ("3 hours" / "٣ ساعات"); a minute at least.
+    static func span(_ seconds: TimeInterval) -> String {
+        let f: DateComponentsFormatter = cached("span") { loc in
+            let x = DateComponentsFormatter()
+            var cal = Calendar.current
+            cal.locale = loc
+            x.calendar = cal
+            x.unitsStyle = .full
+            x.maximumUnitCount = 1
+            x.allowedUnits = [.day, .hour, .minute]
+            return x
+        }
+        return f.string(from: max(seconds, 60)) ?? ""
+    }
+
     /// Date and/or time with system styles (default: medium date + short time).
     static func dateTime(_ date: Date,
                          dateStyle: DateFormatter.Style = .medium,

@@ -104,3 +104,58 @@ extension View {
         modifier(BubbleModifier(item: item, card: card))
     }
 }
+
+/// A question for something that cannot come back (a new robot key, unlinking a board), as a
+/// bubble: what happens in a line, the action in red when it removes, «إلغاء» beside it.
+struct ConfirmCard: View {
+    @EnvironmentObject var lang: LanguageManager
+    let title: String
+    var note: String?
+    let action: String
+    var destructive = true
+    let dismiss: () -> Void
+    let run: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(title)
+                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
+                .foregroundColor(Theme.Colors.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if let note {
+                Text(note)
+                    .font(Theme.Typography.subheadline)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: Theme.Spacing.sm) {
+                Button {
+                    Haptics.play(.selection)
+                    run()
+                    dismiss()
+                } label: {
+                    Text(action)
+                        .font(Theme.Typography.button)
+                        .foregroundColor(destructive ? Theme.Colors.onFill : Theme.Colors.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Capsule().fill(destructive ? Theme.Colors.danger : Theme.Colors.accent))
+                }
+                .buttonStyle(PressScale())
+                Button(action: dismiss) {
+                    Text(lang.s("common.cancel"))
+                        .font(Theme.Typography.button)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Capsule().fill(Theme.Colors.surface))
+                }
+                .buttonStyle(PressScale())
+            }
+        }
+    }
+}
+
+/// A question waiting to be asked in a bubble, for `.bubble(item:)` where there is no row.
+struct BubbleAsk: Identifiable, Equatable {
+    let id: String
+}

@@ -141,35 +141,54 @@ final class ScreenSnapshots: XCTestCase {
         }
     }
 
-    /// Her parts as the server's catalogue makes them (`node_provision.PART_CATALOGUE`).
-    static func robotAnswers(_ request: URLRequest) -> (status: Int, body: Data) {
-        switch request.url?.path ?? "" {
-        case "/api/devices":
-            return (200, Data(#"""
-            {"items": [
-              {"name": "sandy_head", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "head"},
-               "label": "رقبة ساندي", "control_type": "dimmer", "state": "90",
-               "meta": {"min": 0, "max": 180, "levels_only": true, "unit": "deg"}},
-              {"name": "sandy_screen", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "screen"},
-               "label": "شاشة ساندي", "control_type": "text", "state": "",
-               "meta": {"placeholder": "اكتب اللي بدك يظهر ع وشها", "max_bytes": 255}},
-              {"name": "sandy_volume", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "volume"},
-               "label": "صوت ساندي", "control_type": "dimmer", "state": "19",
-               "meta": {"min": 0, "max": 100, "levels_only": true, "unit": "percent"}}]}
-            """#.utf8))
-        case "/api/nodes": return (200, Data(#"{"items": []}"#.utf8))
-        default: return (200, Data("{}".utf8))
+    /// Her parts as the server's catalogue makes them (`node_provision.PART_CATALOGUE`), on a
+    /// board that is on or that went off three hours ago.
+    static func robotAnswers(online: Bool) -> (URLRequest) -> (status: Int, body: Data) {
+        let seen = ISO8601DateFormatter().string(from: Date().addingTimeInterval(online ? -5 : -3 * 3600 - 60))
+        return { request in
+            switch request.url?.path ?? "" {
+            case "/api/devices":
+                return (200, Data(#"""
+                {"items": [
+                  {"name": "sandy_face", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "face"},
+                   "label": "وش ساندي", "control_type": "enum", "state": "happy", "meta": {"values": ["idle", "happy", "curious", "sleepy", "love"]}},
+                  {"name": "sandy_head", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "head"},
+                   "label": "رقبة ساندي", "control_type": "dimmer", "state": "90",
+                   "meta": {"min": 0, "max": 180, "levels_only": true, "unit": "deg"}},
+                  {"name": "sandy_screen", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "screen"},
+                   "label": "شاشة ساندي", "control_type": "text", "state": "",
+                   "meta": {"placeholder": "", "max_bytes": 255}},
+                  {"name": "sandy_volume", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "volume"},
+                   "label": "صوت ساندي", "control_type": "dimmer", "state": "60",
+                   "meta": {"min": 0, "max": 100, "levels_only": true, "unit": "percent"}},
+                  {"name": "sandy_mic_left", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "mic_left"},
+                   "label": "المايك الشمال", "control_type": "switch", "state": "on", "meta": {}}]}
+                """#.utf8))
+            case "/api/nodes":
+                return (200, Data(#"""
+                {"items": [{"node_id": "n1", "label": "Sandy", "online": \#(online), "capabilities": ["audio"],
+                            "last_seen": "\#(seen)", "firmware_version": "0.13.6",
+                            "telemetry": {"mood": 1, "rssi": -60, "ssid": "Home"}}]}
+                """#.utf8))
+            default: return (200, Data("{}".utf8))
+            }
         }
     }
 
-    func testRobotParts() async throws {
+    func testRobot() async throws {
         for lang in [AppLang.ar, .en] {
-            StubNetwork.install(Self.robotAnswers)
+            for online in [true, false] {
+                StubNetwork.install(Self.robotAnswers(online: online))
+                try await snap(online ? "robot" : "robot-off", lang, wait: 4, height: 1300,
+                               NavigationStack { RobotView() })
+            }
+            StubNetwork.install(Self.robotAnswers(online: true))
             let devices = DevicesStore()
-            try await snap("robot-parts", lang, ScrollView {
-                RobotPartsSection(store: devices).padding()
-                    .task { await devices.load(api: TestClient.make()) }
-            })
+            await devices.load(api: TestClient.make())
+            if let node = devices.nodes.first {
+                try await snap("robot-test", lang, wait: 3, height: 1500,
+                               NavigationStack { RobotTestView(store: devices, node: node) })
+            }
         }
     }
 

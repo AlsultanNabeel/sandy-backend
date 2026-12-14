@@ -2812,22 +2812,23 @@ so folders are organisation only.
   message actions; at most one a day, gone for good on «فهمت») and
   `ReviewPrompter` (asks for a rating after every fifth finished task, or after a week
   with ten replies; never within ten minutes of an error; at most every 120 days).
-  The robot screen (`Features/Sandy/RobotView.swift`) holds everything about her: her
-  state now and quick buttons (mood, gestures, melodies, light), her key (`RobotKeySection`,
-  since 9 Dec 2026: the heartbeat's call faults, `no_minutes`, `server_busy`, `call_busy`,
-  `rekey_needed`, a line each while she is online (`RobotFault`, `robot.fault.*`; the rest of
-  `telemetry.faults` have their own places or none); «re-secure her», a system confirm first, `APIClient.rekeyNode` →
-  `POST /api/devices/<node_id>/rekey`; on success the notice tells him to call her within the
-  reply's `window_min` with her on Wi-Fi, and again after a minute if her face still asks;
-  `too_many_attempts`, `not_found`, no connection and anything else each have their line,
-  `robot.rekey.*`; `SandyAppTests/RobotKeyTests.swift`), the rest of her parts on
-  the same screen (`RobotPartsSection`: neck, screen text and image, sound and mics,
-  any part the app has no place for), the parts test, her board's Wi-Fi (`NodeWiFiView`, the
-  robot only), «why isn't a part showing?»
-  (`DiagnoseView`, `GET /api/diagnose` in plain words) and linking/unlinking. A dimmer card says
-  what its number is from `meta.unit` (`DeviceItem.dimmerUnit`): the neck an angle in degrees, the
-  volume and gains a level in percent, only a plain dimmer «الإضاءة» with a bulb. Her screen's
-  text has a real «رجّعي الوش» button (sends `dismiss`). Scenes
+  The robot screen (`Features/Sandy/RobotView.swift`, since 14 Dec 2026): one status line on top
+  (`RobotStatusLine`: «متّصل» with the Wi-Fi in a word, or «مفصول من ٣ ساعات» from the last
+  heartbeat, `AppLocale.span`, with «شو أعمل؟» opening `DiagnoseView`), the heartbeat's call
+  faults and weak power under it (`RobotFaultLines`, `robot.fault.*`, only while online), then
+  three cards: her face (`RobotMoods`: the mood now and the moods in one row, sent through
+  `RobotStore`; `RobotScreenControls`: words, a picture, «رجّعي الوش» which sends `dismiss`), her
+  neck (`NeckDial`: a half circle drawn left to right in both languages, low angles on the left,
+  chips at a quarter in from each end and the middle, from `meta` min/max) and her voice
+  (`RobotVolume`, a percent). While the pulse says she is off, the three cards are dimmed and
+  take no taps. Under them one list: the body test (`RobotTestView`: mics with their meters, the
+  speaker and its sweep, gestures, tunes and her light as named chips, and any part no place
+  knows yet), her board's Wi-Fi (`NodeWiFiView`), «صوتي», «why isn't a part showing?»
+  (`DiagnoseView`, `GET /api/diagnose`), her key (`RobotRekeyRow`: asked in a bubble,
+  `ConfirmCard`, then `APIClient.rekeyNode` → `POST /api/devices/<node_id>/rekey`; the notice
+  tells him to call her within `window_min`; `robot.rekey.*`; `SandyAppTests/RobotKeyTests.swift`)
+  and linking. The firmware version is a small line at the bottom. A dimmer card elsewhere says
+  what its number is from `meta.unit` (`DeviceItem.dimmerUnit`). Scenes
   (`ScenesSection`, `DeviceScene`) are in home control, only for an account with `scenes` in
   `/api/features`' `on` (`ScenesAccess`, `state.showsScenes`, since 14 Dec 2026; a server without
   the switch reads as off): off, home control shows no scene card in either place and Focus shows

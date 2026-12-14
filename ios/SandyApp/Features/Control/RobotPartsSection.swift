@@ -1,96 +1,115 @@
 import PhotosUI
 import SwiftUI
 
-/// قطع ساندي اللي مش بالأزرار السريعة فوق — الرقبة والشاشة والصوت، وأي
-/// قطعة تانية أعلنها اللوح. على شاشة الروبوت نفسها، تحت حالتها: كل إشي بمكان واحد.
-///
-/// المزاج والحركات والنغمات والإضاءة مش هون: إلهن أزرار سريعة فوق (`RobotLiveSection`)،
-/// وبطاقة تانية لنفس القطعة بتكرّر نفس الأمر.
-struct RobotPartsSection: View {
+/// The parts the robot screen drives directly (owner, 14 Dec): her screen (words or a picture,
+/// and «رجّعي الوش»), her neck as an angle on a half circle, her voice as a percent. The mics,
+/// the speaker sweep and anything else her board declares are on the parts test.
+enum RobotPart {
+    static let head        = "sandy_head"
+    static let screen      = "sandy_screen"
+    static let volume      = "sandy_volume"
+    static let micLeft     = "sandy_mic_left"
+    static let micRight    = "sandy_mic_right"
+    static let micLeftGain  = "sandy_mic_left_gain"
+    static let micRightGain = "sandy_mic_right_gain"
+    static let speakerTest = "sandy_speaker_test"
+
+    /// What the robot screen itself shows: the face (moods and screen), the neck and the voice.
+    static let onScreen: Set<String> = [SandyMood.Device.face, head, screen, volume]
+}
+
+/// Words or a picture on her face, and the button that gives her face back.
+struct RobotScreenControls: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var store: DevicesStore
+    let device: DeviceItem
+    let enabled: Bool
 
-    @State private var pickedImage: PhotosPickerItem?
+    @State private var draft = ""
+    @State private var picked: PhotosPickerItem?
     @State private var sendingImage = false
     @State private var imageNotice = ""
 
-    /// أسماء الأجهزة اللي بيزرعها الخادم (node_provision.PART_CATALOGUE).
-    /// مكتوبة هون مرّة وحدة بدل ما تتناثر نصوص بكل الملف.
-    private enum Part {
-        static let head        = "sandy_head"
-        static let screen      = "sandy_screen"
-        static let micLeft     = "sandy_mic_left"
-        static let micRight    = "sandy_mic_right"
-        static let micLeftGain  = "sandy_mic_left_gain"
-        static let micRightGain = "sandy_mic_right_gain"
-        static let volume      = "sandy_volume"
-        static let speakerTest = "sandy_speaker_test"
+    private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var tooLong: Bool { draft.utf8.count > device.textMaxBytes }
 
-        /// The parts the quick buttons above already drive.
-        static let quick: Set<String> = [SandyMood.Device.face, SandyMood.Device.gesture,
-                                         SandyMood.Device.buzzer, SandyMood.Device.led]
-    }
-
-    /// The order: what you see (neck, screen), then what you hear (sound).
     var body: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            section("robot.control.neck", icon: "arrow.left.and.right.circle",
-                    hint: "robot.control.neck.hint", parts: [Part.head])
-            screenSection
-            section("robot.control.sound", icon: "speaker.wave.2.fill",
-                    hint: "robot.control.sound.hint",
-                    parts: [Part.volume, Part.speakerTest,
-                            Part.micLeft, Part.micRight, Part.micLeftGain, Part.micRightGain])
-            leftovers
-        }
-    }
-
-    // ── الشاشة: نص + صورة ────────────────────────────────────────────────────
-    //
-    // الصورة مش بطاقة جهاز لأنها مش أمر: بتختار من ألبومك، وبيروح رفع، والخادم
-    // بيصغّرها ويحوّلها لبكسلات الشاشة قبل ما توصل اللوح. فحطّيتها جنب حقل
-    // النص — نفس القسم، لأنه التنين بيروحوا ع نفس المكان: وشها.
-    @ViewBuilder
-    private var screenSection: some View {
-        if let screen = store.robotDevices.first(where: { $0.name == Part.screen }) {
-            card("robot.control.screen", icon: "text.bubble", hint: "robot.control.screen.hint") {
-                DeviceCard(device: screen, store: store)
-
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(spacing: Theme.Spacing.sm) {
+                TextField(device.textPlaceholder.isEmpty ? lang.s("robot.control.screen.placeholder")
+                                                         : device.textPlaceholder,
+                          text: $draft, axis: .vertical)
+                    .lineLimit(1...3)
+                    .submitLabel(.send)
+                    .onSubmit(send)
+                    .sheetField()
+                Button(action: send) {
+                    Image(systemName: "arrow.up")
+                        .scaledFont(16, weight: .bold)
+                        .foregroundColor(Theme.Colors.onAccent)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(text.isEmpty || tooLong ? Theme.Colors.surface : Theme.Colors.accent))
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(PressScale())
+                .disabled(text.isEmpty || tooLong)
+                .accessibilityLabel(lang.s("control.text.send"))
+            }
+            if tooLong || draft.utf8.count > device.textMaxBytes * 3 / 4 {
+                // Bytes, not letters: Arabic takes two each and her board takes 255.
+                Text("\(AppLocale.number(draft.utf8.count))/\(AppLocale.number(device.textMaxBytes))")
+                    .font(Theme.Typography.caption.monospacedDigit())
+                    .foregroundColor(tooLong ? Theme.Colors.danger : Theme.Colors.tertiaryText)
+            }
+            HStack(spacing: Theme.Spacing.sm) {
                 // PhotosPicker builds its label off the main actor: resolve first.
-                let pickTitle = lang.s(sendingImage ? "robot.control.image.sending"
-                                                    : "robot.control.image.pick")
-                PhotosPicker(selection: $pickedImage, matching: .images) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: sendingImage
-                              ? "arrow.triangle.2.circlepath" : "photo.on.rectangle")
-                            .scaledFont(Theme.Icon.md, weight: .semibold)
-                        Text(pickTitle)
-                            .font(Theme.Typography.button)
-                    }
-                    .foregroundColor(Theme.Colors.accent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Theme.Spacing.md)
-                    .background(Theme.Colors.surface)
-                    .cornerRadius(Theme.Radius.card)
+                let pickTitle = lang.s(sendingImage ? "robot.control.image.sending" : "robot.control.image.short")
+                PhotosPicker(selection: $picked, matching: .images) {
+                    Label(pickTitle, systemImage: "photo")
+                        .font(Theme.Typography.callout)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(Theme.Colors.surface))
                 }
-                .disabled(store.demo || sendingImage)
-
-                if !imageNotice.isEmpty {
-                    SandyNotice(imageNotice, kind: .gentleWarning)
+                .disabled(sendingImage)
+                Button {
+                    draft = ""
+                    Haptics.play(.selection)
+                    store.control(api: state.api, device: device, action: "set", value: "dismiss")
+                } label: {
+                    Label(lang.s("control.text.dismiss"), systemImage: "face.smiling")
+                        .font(Theme.Typography.callout)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(Theme.Colors.surface))
                 }
+                .buttonStyle(PressScale())
             }
-            .onChange(of: pickedImage) { _, item in
-                Task { await upload(item, to: screen) }
+            if !imageNotice.isEmpty {
+                Text(imageNotice)
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.warn)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .disabled(!enabled || store.demo)
+        .onChange(of: picked) { _, item in Task { await upload(item) } }
     }
 
-    private func upload(_ item: PhotosPickerItem?, to device: DeviceItem) async {
+    private func send() {
+        guard !text.isEmpty, !tooLong else { return }
+        Haptics.play(.send)
+        store.control(api: state.api, device: device, action: "set", value: text)
+    }
+
+    private func upload(_ item: PhotosPickerItem?) async {
         guard let item else { return }
         sendingImage = true
         imageNotice = ""
-        defer { sendingImage = false; pickedImage = nil }
+        defer { sendingImage = false; picked = nil }
         do {
             // A small JPEG made here: an iPhone photo is HEIC (the server cannot open it) and
             // full size is past its 8 MB; the screen is 240 px, so 480 is plenty.
@@ -100,69 +119,198 @@ struct RobotPartsSection: View {
                 return
             }
             try await state.api.sendDeviceImage(name: device.name, jpegData: jpeg)
+            Haptics.play(.success)
         } catch {
-            // الصورة بتمشي ع عشرين رسالة، فالفشل بنصّها وارد. نقولها بدل ما
-            // نسكت — «ما ظهرت» و«انقطعت بالنص» مشكلتان مختلفتان.
+            // It goes in twenty pieces: one lost breaks it, and saying so beats silence.
             imageNotice = lang.s("robot.control.image.failed")
         }
     }
+}
 
-    // ── أقسام ────────────────────────────────────────────────────────────────
+/// Her neck as an angle on a half circle (meta.unit "deg", 0 to 180, 90 the middle), with
+/// left, middle and right as chips. Drawn left to right in both languages: it is her head.
+struct NeckDial: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject var store: DevicesStore
+    let device: DeviceItem
+    let enabled: Bool
 
-    /// قسم واحد. ما بيظهر إذا ولا وحدة من قطعه موجودة — لوح بلا رقبة ما إله
-    /// عنوان «رقبة» فاضي تحته.
-    @ViewBuilder
-    private func section(_ titleKey: String, icon: String, hint hintKey: String,
-                         parts: [String]) -> some View {
-        let present = parts.compactMap { name in
-            store.robotDevices.first { $0.name == name }
-        }
-        if !present.isEmpty {
-            card(titleKey, icon: icon, hint: hintKey) {
-                ForEach(present) { device in
-                    DeviceCard(device: device, store: store)
+    @State private var angle: Double = 90
+    @State private var dragging = false
+
+    private var low: Double { Double(device.dimmerMin) }
+    private var high: Double { Double(device.dimmerMax) }
+    private var middle: Double { (low + high) / 2 }
+
+    /// Left, middle, right: a quarter of the way in from each end (the board's own
+    /// look_left / look_right turn 45 degrees).
+    var presets: [(key: String, value: Double)] {
+        let quarter = (high - low) / 4
+        return [("robot.neck.left", low + quarter), ("robot.neck.middle", middle), ("robot.neck.right", high - quarter)]
+    }
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            dial
+                .frame(height: 132)
+                .frame(maxWidth: 280)
+            HStack(spacing: Theme.Spacing.sm) {
+                ForEach(presets, id: \.key) { preset in
+                    let on = abs(angle - preset.value) < 1
+                    Button {
+                        Haptics.play(.selection)
+                        withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced) {
+                            angle = preset.value
+                        }
+                        commit()
+                    } label: {
+                        Text(lang.s(preset.key))
+                            .font(Theme.Typography.callout)
+                            .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface))
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .frame(maxWidth: .infinity)
+        .disabled(!enabled || store.demo)
+        .onAppear { angle = Self.level(device.state, fallback: middle) }
+        .onChange(of: device.state) { _, new in
+            if !dragging { angle = Self.level(new, fallback: angle) }
         }
     }
 
-    /// أي قطعة أعلنها اللوح وما إلها مكان بالأقسام فوق ولا بالأزرار السريعة.
-    ///
-    /// موجود عشان فيرموير أحدث من التطبيق ما يخلّي قطعة تختفي بصمت. تظهر تحت
-    /// عنوان عام — أقل جمالًا من مكانها الصح، وأصدق بكتير من غيابها.
-    @ViewBuilder
-    private var leftovers: some View {
-        let placed: Set<String> = Part.quick.union([
-            Part.head, Part.screen,
-            Part.volume, Part.speakerTest,
-            Part.micLeft, Part.micRight, Part.micLeftGain, Part.micRightGain,
-        ])
-        let rest = store.robotDevices.filter { !placed.contains($0.name) }
-        if !rest.isEmpty {
-            card("robot.control.other", icon: "ellipsis.circle", hint: nil) {
-                ForEach(rest) { device in
-                    DeviceCard(device: device, store: store)
+    static func level(_ state: String, fallback: Double) -> Double {
+        Int(state).map(Double.init) ?? fallback
+    }
+
+    /// The word for where the head is: left, middle or right of the middle.
+    func side(_ value: Double) -> String {
+        if abs(value - middle) < 8 { return lang.s("robot.neck.middle") }
+        return lang.s(value < middle ? "robot.neck.left" : "robot.neck.right")
+    }
+
+    private var dial: some View {
+        GeometryReader { geo in
+            let radius = min(geo.size.width / 2, geo.size.height) - 16
+            let centre = CGPoint(x: geo.size.width / 2, y: geo.size.height - 4)
+            let span = max(high - low, 1)
+            // Low angles to the left: 0 is far left, the top is the middle.
+            let theta = Double.pi * (1 - (angle - low) / span)
+            let knob = CGPoint(x: centre.x + radius * cos(theta), y: centre.y - radius * sin(theta))
+            ZStack {
+                Path { p in
+                    p.addArc(center: centre, radius: radius, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
                 }
+                .stroke(Theme.Colors.surface, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                Path { p in
+                    // From under the number out to the knob, so it never crosses the words.
+                    p.move(to: CGPoint(x: centre.x + radius * 0.62 * cos(theta), y: centre.y - radius * 0.62 * sin(theta)))
+                    p.addLine(to: knob)
+                }
+                .stroke(Theme.Colors.accent.opacity(0.5), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                Circle()
+                    .fill(Theme.Colors.accent)
+                    .frame(width: 26, height: 26)
+                    .position(knob)
+                VStack(spacing: 0) {
+                    Text(AppLocale.number(Int(angle.rounded())) + "°")
+                        .scaledFont(30, weight: .bold, design: .rounded, relativeTo: .title1)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                    Text(side(angle))
+                        .font(Theme.Typography.caption)
+                        .foregroundColor(Theme.Colors.secondaryText)
+                }
+                .position(x: centre.x, y: centre.y - radius * 0.3)
             }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { g in
+                    dragging = true
+                    let dx = g.location.x - centre.x
+                    let dy = max(centre.y - g.location.y, 0)
+                    let t = atan2(dy, dx)  // 0 right … π left
+                    let next = (low + (1 - t / Double.pi) * span).rounded()
+                    if Int(next) != Int(angle) && Int(next) % 15 == 0 { Haptics.play(.selection) }
+                    angle = min(max(next, low), high)
+                }
+                .onEnded { _ in
+                    dragging = false
+                    commit()
+                })
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(lang.s("robot.control.neck"))
+        .accessibilityValue(AppLocale.number(Int(angle.rounded())) + "°, " + side(angle))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: angle = min(angle + 15, high)
+            case .decrement: angle = max(angle - 15, low)
+            @unknown default: return
+            }
+            commit()
         }
     }
 
-    /// A section in the same card as the quick buttons above: a title, a line on it, its parts.
-    private func card<Content: View>(_ titleKey: String, icon: String, hint hintKey: String?,
-                                     @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Label(lang.s(titleKey), systemImage: icon)
-                .font(Theme.Typography.headline)
+    private func commit() {
+        store.control(api: state.api, device: device, action: "set", value: String(Int(angle.rounded())))
+    }
+}
+
+/// Her voice as a percent: the number big, a slider under it, sent when the finger lifts.
+struct RobotVolume: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject var store: DevicesStore
+    let device: DeviceItem
+    let enabled: Bool
+
+    @State private var level: Double = 0
+    @State private var dragging = false
+
+    private var percent: Int {
+        let span = Double(max(device.dimmerMax - device.dimmerMin, 1))
+        return Int(((level - Double(device.dimmerMin)) / span * 100).rounded())
+    }
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Image(systemName: percent == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .scaledFont(Theme.Icon.md, weight: .semibold)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            Slider(value: $level, in: Double(device.dimmerMin)...Double(max(device.dimmerMax, device.dimmerMin + 1)), step: 1,
+                   onEditingChanged: { editing in
+                       dragging = editing
+                       if !editing {
+                           Haptics.play(.selection)
+                           store.control(api: state.api, device: device, action: "set", value: String(Int(level)))
+                       }
+                   })
+                .tint(Theme.Colors.accent)
+                .accessibilityLabel(lang.s("robot.control.sound"))
+                .accessibilityValue(AppLocale.number(percent) + (lang.lang == .ar ? "٪" : "%"))
+            Text(AppLocale.number(percent) + (lang.lang == .ar ? "٪" : "%"))
+                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title3)
                 .foregroundColor(Theme.Colors.primaryText)
-            if let hintKey {
-                Text(lang.s(hintKey))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            content()
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .frame(minWidth: 64, alignment: .trailing)
+                .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .sandyCard(.secondary)
+        .disabled(!enabled || store.demo)
+        .onAppear { level = Double(Int(device.state) ?? device.dimmerMin) }
+        .onChange(of: device.state) { _, new in
+            level = DeviceCard.sliderLevel(state: new, min: device.dimmerMin, current: level, dragging: dragging)
+        }
     }
 }
