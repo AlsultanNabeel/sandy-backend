@@ -17,7 +17,9 @@ She has three parts:
 - **The app** (iPhone). Chat with her, call her, and see everything she keeps for you: your
   day, your lists, your tables and pages, your devices, her robot. It has three tabs: Today,
   Sandy (the orb in the middle: tap to chat, hold to call) and My Life. Profile opens from
-  your initial on Today. Today reads top to bottom: a greeting, one line from her, «بانتظارك»
+  your initial on Today: your name and interests, then what she knows about you, what runs on
+  its own and your devices, each with its number, and Settings at the bottom (weather is there
+  now; your photos are a card in My Life). Today reads top to bottom: a greeting, one line from her, «بانتظارك»
   (what she did and what waits for your answer), «الجاي» big (tomorrow's first thing when
   today has nothing left), the rest of the day, then Focus, Home and Robot by name (Home and
   Robot only when you have them). The ask bar sits at the bottom by your thumb; its starts of

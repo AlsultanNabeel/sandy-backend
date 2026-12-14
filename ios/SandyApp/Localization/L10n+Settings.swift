@@ -9,7 +9,6 @@ enum L10nSettings {
         ar: [
             "sectionAccount": .text("حسابك"),
             "sectionApp": .text("التطبيق"),
-            "sectionSandy": .text("ساندي وبياناتك"),
             "sectionHelp": .text("المساعدة والقانوني"),
             "notifications": .text("الإشعارات"),
             "reminders": .text("التذكيرات"),
@@ -37,7 +36,6 @@ enum L10nSettings {
         en: [
             "sectionAccount": .text("Your account"),
             "sectionApp": .text("App"),
-            "sectionSandy": .text("Sandy and your data"),
             "sectionHelp": .text("Help and legal"),
             "notifications": .text("Notifications"),
             "reminders": .text("Reminders"),
