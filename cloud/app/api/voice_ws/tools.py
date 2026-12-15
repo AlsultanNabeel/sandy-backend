@@ -98,7 +98,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 4: one text per speaker-gate state (the robot's guarded one, the trusting one).
 # Rev 5: the call's language rule (`speech_lang.RULE`) heads the text.
 # Rev 6: the long-answer exception (skills, her own story) closes the text, after the brevity rule.
-_PROMPT_REV = 6
+# Rev 7: a skill's when-to-use reaches the call, and the skills rule matches by it.
+_PROMPT_REV = 7
 
 
 def _variant(gate_on: bool) -> str:

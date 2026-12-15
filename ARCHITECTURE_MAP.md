@@ -346,7 +346,10 @@ versions kept in `blocks.changes`, §2.5 undo). `honesty.BACKED_BY` names the sk
 What the model reads: `context.SKILLS_RULE` (open a matching skill first; «علّمي حالك» is
 `skill_write`, …) next to the tasks' and browser's rules, and `context.skills_block` (his active
 skills only, at most sixty, the most recently used first, name and short description for the
-first thirty, names alone after) first in `build_system`'s memory part, before the profile; on
+first thirty, names alone after; the first twenty also carry their current version's when-to-use
+as `(وقتها: …)`, spaces collapsed and cut to `WHEN_CHARS` (120), read in one query and opened by
+`skill_store.in_prompt(limit, when=…)`, so a request in other words matches it; the rule says to
+match by it) first in `build_system`'s memory part, before the profile; on
 the call both go in `voice_ws/memory.session_context` (a skill changed moves no tenant version).
 `session_context` reads its pieces (devices, switches, skills, rules, brief, people, recent
 turns) side by side with `thread_pool.at_once` and logs `call context:` with each one's time:
@@ -1056,7 +1059,7 @@ clock is in their zone; built on the loop with no user active it read Cairo time
 is built from (`sandy_users`, `sandy_entries`): a write there through `scoped()`
 bumps the version, and `prompt_prewarm` rebuilds it in the background for tenants
 who use voice. «Reset my data» erases around `scoped()`, so it bumps the version and
-stamps `corrected_at` itself (`account_delete.wipe_account_data`). Bump `_PROMPT_REV` when the cached text changes shape.
+stamps `corrected_at` itself (`account_delete.wipe_account_data`). Bump `_PROMPT_REV` on every change to the call's text, cached or per-session (rev 7: a skill's when-to-use).
 There are two texts per version, one per speaker-gate state (`speaker.speaker_gate(user, channel)`:
 the robot's guarded one once a voiceprint exists, the trusting one for the app's call), kept
 apart in both caches (`_variant`). The build takes the call's channel as an argument (the robot

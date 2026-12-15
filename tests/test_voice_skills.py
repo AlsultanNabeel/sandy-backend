@@ -49,6 +49,16 @@ def test_the_calls_context_carries_the_rule_and_his_skills_only_with_the_switch(
     assert SKILLS_RULE.strip() not in session_context_for("userB", "التطبيق", "", history=[])
 
 
+def test_the_call_sees_when_a_skill_is_used(on, brain_db):  # noqa: F811
+    # The call matched only name and description, so «عرّفي عن حالك» never opened the skill whose
+    # when-to-use covers it.
+    from app.api.voice_ws.memory import session_context_for
+    with active_user_profile_context(A):
+        S.add({**NEWS, "when_to_use": "لما يسأل شو صار بالعالم اليوم"}, activate=True, lang="ar")
+    assert "(وقتها: لما يسأل شو صار بالعالم اليوم)" in session_context_for("userA", "التطبيق", "",
+                                                                           history=[])
+
+
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_a_skill_is_saved_on_the_call_at_once_with_undo_offered(on, brain_db, language):  # noqa: F811
     with active_user_profile_context(A), lang.using(language):
