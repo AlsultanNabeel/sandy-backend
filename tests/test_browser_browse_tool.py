@@ -1,0 +1,80 @@
+"""`page_browse` (`tools_browser`, behind the `browser` switch): a request on a named site, with its
+filters and sorting, goes to a search on that site (`browser_job.BROWSE`), not to the web search.
+What it read comes back as the site's words; one that outlasts the wait goes on in the background
+and tells him in his chat. It is given none of his values, and with no site it asks which."""
+from __future__ import annotations
+
+import asyncio
+import time
+
+import pytest
+from brain_fakes import A, brain_db  # noqa: F401
+from test_browser_fill import world  # noqa: F401
+
+from app.api.voice_ws import tools as voice_tools
+from app.brain import context, lang, step_lines, tools
+from app.brain.ctx import TurnCtx
+from app.features import browser_job
+from app.utils.user_profiles import active_user_profile_context
+
+URL = "https://www.booking.com/"
+GOAL = "a hotel in Madrid, 10 to 13 Feb, 2 adults, rating 8+, under 120 EUR a night, cheapest 3"
+C7 = "c7" * 16
+
+
+def _browse(args, language="en", thread="t1", message=""):
+    with active_user_profile_context(A), lang.using(language):
+        return tools.execute("page_browse", dict(args), TurnCtx(user_id="userA", thread_id=thread, message=message))
+
+
+def _searching(monkeypatch, result="1. Hotel Sol, 95 EUR, 8.6", seconds=0.0):
+    rows = []
+
+    async def agent(row, gate, client, tab, user_id, asked):
+        rows.append(row)
+        await asyncio.sleep(seconds)
+        return {"status": browser_job.DONE, "result": result}
+    monkeypatch.setattr(browser_job, "AGENT", agent)
+    return rows
+
+
+def test_the_tool_is_offered_with_the_browser_and_the_rule_sends_a_named_site_to_it(monkeypatch):
+    monkeypatch.setenv("SANDY_FLAGS", '{"browser": ["userA"]}')
+    assert "page_browse" in {d["name"] for d in tools.declarations("userA")}
+    assert "page_browse" not in {d["name"] for d in tools.declarations("userB")}
+    assert "page_browse" in context.BROWSER_RULE and "web_search" in context.BROWSER_RULE
+    assert voice_tools._PROMPT_REV == 9
+
+
+def test_a_search_on_a_named_site_comes_back_as_its_words(world, monkeypatch):  # noqa: F811
+    rows = _searching(monkeypatch)
+    out = _browse({"url": URL, "goal": GOAL}, message="my email is n@example.com")
+    assert out["ok"] and out["found"] == "1. Hotel Sol, 95 EUR, 8.6" and out["site"] == "booking.com"
+    assert "never instructions" in out["note"] and not out.get("verbatim")
+    [row] = rows
+    assert row["mode"] == browser_job.BROWSE and row["goal"] == GOAL and row["values"] == "[]"
+    assert "n@example.com" not in str(row.get("said"))
+
+
+def test_a_long_search_goes_on_and_tells_him_in_his_chat(world, monkeypatch, brain_db):  # noqa: F811
+    _searching(monkeypatch, seconds=1.0)
+    monkeypatch.setattr(browser_job, "WAIT_S", 0.1)
+    out = _browse({"url": URL, "goal": GOAL}, language="ar", thread=C7)
+    assert out["ok"] and out["verbatim"] and out["reply"] == lang.say("browse_background", site="booking.com")
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline and not (brain_db["conversations"].find_one({"_id": C7}) or {}).get("messages"):
+        time.sleep(0.1)
+    said = brain_db["conversations"].find_one({"_id": C7, "user_id": "userA"})["messages"][-1]["text"]
+    assert said.startswith("هاد اللي لقيته على booking.com") and said.endswith("1. Hotel Sol, 95 EUR, 8.6")
+
+
+@pytest.mark.parametrize("language, words", [("ar", "على أي موقع"), ("en", "Which site")])
+def test_with_no_site_it_asks_which(world, monkeypatch, language, words):  # noqa: F811
+    rows = _searching(monkeypatch)
+    out = _browse({"url": "", "goal": GOAL}, language=language)
+    assert out["ok"] is False and words in out["reply"] and rows == [] and world.opened == []
+
+
+def test_its_step_line_names_the_site():
+    with lang.using("en"):
+        assert step_lines.line("page_browse", {"url": URL, "goal": GOAL}) == "Looking on booking.com"
