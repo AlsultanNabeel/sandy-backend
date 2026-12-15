@@ -1123,9 +1123,9 @@ esp_err_t mqtt_sandy_start(void) {
     esp_mqtt_client_start(s_client);
 
     // Stack in PSRAM (no flash access), to spare internal RAM for voice TLS.
-    if (xTaskCreateWithCaps(_status_task, "mqtt_status", 3072, NULL, 4, NULL,
+    if (xTaskCreateWithCaps(_status_task, "mqtt_status", MQTT_STATUS_STACK, NULL, 4, NULL,
                             MALLOC_CAP_SPIRAM) != pdPASS) {
-        xTaskCreate(_status_task, "mqtt_status", 3072, NULL, 4, NULL);
+        xTaskCreate(_status_task, "mqtt_status", MQTT_STATUS_STACK, NULL, 4, NULL);
     }
     ESP_LOGI(TAG, "started → %s", identity()->mqtt_uri);
     return ESP_OK;
