@@ -38,3 +38,14 @@ def test_asking_sandy_opens_the_chat_with_the_photo_named():
     view = _src("PhotosView.swift")
     asked = view[view.index("private func openChatIfAsked"):]
     assert 'ChatPrefill.shared.open(String(format: lang.s("photos.askPrefill"), photo.name))' in asked
+
+
+def test_a_new_photo_opens_once_the_add_sheet_has_closed():
+    view = _src("PhotosView.swift")
+    assert ".sheet(isPresented: $showAdd, onDismiss: openJustAdded)" in view
+    opens = view[view.index("private func openJustAdded"):]
+    assert "open(photo)" in opens[:opens.index("\n    }\n")]
+    store = _src("PhotosStore.swift")
+    add = store[store.index("func add(api: APIClient"):]
+    add = add[:add.index("\n    }\n")]
+    assert "photos.insert(added, at: 0)" in add and "justAdded = added" in add

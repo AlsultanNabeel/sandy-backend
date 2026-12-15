@@ -1301,7 +1301,8 @@ Who calls what:
   `remove`, DELETE that keeps the photos): photos that belong together (a trip, a place, an event,
   a person, a day, anything he names) with a title, kind, story, people, place and date in
   `sandy_photo_groups`, a photo listing its groups' ids in `groups` and in several at once;
-  `GET /api/photos?group=` reads one, `POST /api/photos` takes a `group`; `PATCH /api/photos/<id>`
+  `GET /api/photos?group=` reads one, `POST /api/photos` takes a `group` and answers with the photo as listed (`item`), which the
+  app puts first and opens; `PATCH /api/photos/<id>`
   renames a photo (`name`) or moves it to another album (`album`, empty for none), the old album
   swapped out of its tags), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
   `/api/weather`, `/api/persona`, `/api/onboarding`,

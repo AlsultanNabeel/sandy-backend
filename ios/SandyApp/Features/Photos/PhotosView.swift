@@ -51,7 +51,7 @@ struct PhotosView: View {
         .fullScreenCover(item: $opened, onDismiss: openChatIfAsked) { open in
             PhotoViewer(store: store, ids: open.ids, current: open.id) { askAbout = $0 }
         }
-        .sheet(isPresented: $showAdd) {
+        .sheet(isPresented: $showAdd, onDismiss: openJustAdded) {
             PhotoAddSheet { jpeg, name, album in
                 await store.add(api: state.api, jpeg: jpeg, name: name, album: album)
             }
@@ -164,6 +164,15 @@ struct PhotosView: View {
     /// Opens a photo full screen, swiping through the ones the grid shows now.
     private func open(_ photo: AlbumPhoto) {
         opened = OpenedPhoto(id: photo.id, ids: store.visiblePhotos(matching: query).map(\.id))
+    }
+
+    /// A photo just added opens full screen once the add sheet has gone (two covers at once
+    /// would not show).
+    private func openJustAdded() {
+        guard let photo = store.justAdded else { return }
+        store.justAdded = nil
+        query = ""
+        open(photo)
     }
 
     /// «Ask Sandy about it» in the viewer: the chat, with the photo named in the field.

@@ -231,7 +231,8 @@ def register_photos_api(app, mongo_db=None):
 
         photo_id = saved["_id"]
         photo_album.tag_in_background(photo_id, image_bytes)
-        return jsonify({"ok": True, "id": str(photo_id)}), 200
+        # The photo as the album lists it, so the app shows it first and opens it at once.
+        return jsonify({"ok": True, "id": str(photo_id), "item": _serialize(saved)}), 200
 
     @app.route("/api/photos/groups", methods=["GET"])
     @require_auth
