@@ -238,14 +238,17 @@ def create_app(*, mongo_db=None):
         except (binascii.Error, ValueError):
             return None
 
-    def _run_authenticated_agent(claims: dict, body: dict):
-        """Run one brain turn for the caller and format the reply: (the result, the turn's trace
-        to write once the caller has answered). Its memory and its held confirmation, which the
-        next turn reads, are written before it returns.
+    def _run_authenticated_agent(claims: dict, body: dict, *, saves_after: bool = False):
+        """Run one brain turn for the caller and format the reply: (the result, what the next
+        turn reads still to write, the turn's trace to write once the caller has answered).
+        What the next turn reads (its memory, its held confirmation, what the answer settled)
+        is written before it returns, and the second is a no-op, unless ``saves_after``: then
+        the caller answers first and writes them, holding the next turn meanwhile
+        (`saving_turn` / `wait_for_saves`).
 
         Shared by /api/agent and /api/agent/stream (inside its worker thread). Raises on failure.
         """
-        from app.brain import pending, stm
+        from app.brain import context, pending, stm
         from app.brain.loop import Writes, run_turn
         from app.utils.thread_pool import at_once
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
@@ -255,15 +258,19 @@ def create_app(*, mongo_db=None):
         message = (body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
 
         _profile = build_user_profile(claims)
+        # A turn answered just before may still be writing what this one reads.
+        wait_for_saves(mongo_db, user_id)
         # Optional chat session: each conversation gets its own memory thread.
         conversation_id = (body.get("conversation_id") or "").strip()
         # Must match run_turn's thread_id so the held action round-trips.
         thread_id = conversation_id or user_id
-        # The held confirmation and the conversation so far, read at once.
-        loaded_pending, (_, history) = (f.result() for f in at_once(
-            lambda: pending.load(thread_id, user_id, mongo_db), lambda: stm.history(thread_id, user_id)))
         from app.features import attachments
-        with active_user_profile_context(_profile):
+        # His memory's lookup starts first and runs while the turn's own reads and checks do
+        # (`context.lookup_ahead`): after the wait above, so it sees what the last turn wrote.
+        with active_user_profile_context(_profile), context.lookup_ahead(message, thread_id):
+            # The held confirmation and the conversation so far, read at once.
+            loaded_pending, (_, history) = (f.result() for f in at_once(
+                lambda: pending.load(thread_id, user_id, mongo_db), lambda: stm.history(thread_id, user_id)))
             state = run_turn(
                 message,
                 user_id=user_id,
@@ -278,9 +285,13 @@ def create_app(*, mongo_db=None):
             )
         # A stand-in turn (the tests') hands back nothing to write.
         writes = state.pop("writes", Writes())
-        for done in at_once(writes.memory,
-                            lambda: pending.save(thread_id, user_id, mongo_db, state.get("pending_state"))):
-            done.result()
+
+        def _saves():
+            for done in at_once(writes.memory, writes.after,
+                                lambda: pending.save(thread_id, user_id, mongo_db, state.get("pending_state"))):
+                done.result()
+        if not saves_after:
+            _saves()
         text = state.get("final_response") or ""
         made = state.get("execution_result") or {}
         result = {"reply": text, "role": role}
@@ -315,10 +326,11 @@ def create_app(*, mongo_db=None):
                                                        source="generated")
                 except attachments.AttachmentError:
                     logger.warning("[web_agent] generated image not saved")
-        return result, writes.trace
+        return result, (_saves if saves_after else (lambda: None)), writes.trace
 
     from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn,
-                                           release_turn, turn_status, valid_client_id)
+                                           release_turn, saving_turn, turn_status, valid_client_id,
+                                           wait_for_saves)
 
     def _conversation_refusal(user_id: str, body: dict):
         """A named conversation must be the caller's; the first turn naming a new app-chosen id creates it."""
@@ -381,7 +393,7 @@ def create_app(*, mongo_db=None):
 
         def _worker():
             try:
-                outcome["result"], trace = _run_authenticated_agent(claims, body)
+                outcome["result"], _, trace = _run_authenticated_agent(claims, body)
                 trace()
             except Exception:
                 logger.exception("[web_agent] user pipeline failed")
@@ -477,16 +489,28 @@ def create_app(*, mongo_db=None):
                              on_chunk=language_guard.streamed(chunk_queue.put, message),
                              on_step=lambda name, line=None: chunk_queue.put(
                                  {"step": name, **({"line": line} if line else {})}))
-            trace = None
+            trace = saves = None
             try:
-                outcome["result"], trace = _run_authenticated_agent(claims, body)
+                # With the ledger, `done` goes out before the writes the next turn reads: the
+                # turn is marked saving and his next message waits on it (`wait_for_saves`).
+                outcome["result"], saves, trace = _run_authenticated_agent(
+                    claims, body, saves_after=bool(cmid))
+                if cmid and not saving_turn(mongo_db, user_id, cmid, cid):
+                    # Not marked, so nothing would hold the next turn: written before `done`.
+                    saves()
+                    saves = None
             except Exception:
                 logger.exception("[web_agent_stream] user pipeline failed")
                 outcome["error"] = True
             finally:
                 clear_stream_hooks()
-                # The reply is whole and what the next turn reads is written: done goes out now.
+                # The reply is whole: done goes out now.
                 chunk_queue.put(None)  # sentinel: no more chunks
+            if saves is not None:
+                try:
+                    saves()
+                except Exception:  # noqa: BLE001 — the reply is out: logged, the turn stays answered
+                    logger.exception("[web_agent_stream] the writes after the reply failed")
             if trace is not None:
                 trace()
             if cmid:
