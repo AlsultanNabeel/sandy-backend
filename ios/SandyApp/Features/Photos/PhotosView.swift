@@ -53,7 +53,9 @@ struct PhotosView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.photos.isEmpty && !store.loading {
+        if store.photos.isEmpty && !store.loading && store.selectedAlbum == nil {
+            // Only an album with no photos at all; an empty filter keeps the album strip
+            // so he can pick another.
             emptyView
         } else {
             ScrollView {
@@ -134,11 +136,16 @@ struct PhotosView: View {
         .buttonStyle(.plain)
     }
 
+    /// Every cell is the same square: a clear square sets the size and the photo fills it,
+    /// cut at its edges. Sized by the photo itself, a tall or wide one spilled over its
+    /// neighbours and the page looked piled up.
     private func photoCell(_ photo: AlbumPhoto) -> some View {
-        PhotoThumb(photo: photo, api: state.api)
-            .aspectRatio(1, contentMode: .fill)
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
             .frame(minWidth: 0, maxWidth: .infinity)
+            .overlay { PhotoThumb(photo: photo, api: state.api) }
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
             .contextMenu {
                 Button(role: .destructive) {
                     store.delete(api: state.api, photo: photo)
@@ -182,6 +189,8 @@ private struct PhotoThumb: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                    .clipped()
             } else {
                 RoundedRectangle(cornerRadius: Theme.Radius.control)
                     .fill(Theme.Colors.surface)
