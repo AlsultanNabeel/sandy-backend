@@ -179,3 +179,15 @@ def test_the_chat_turn_names_him(on):
         loop.run_turn("بدي أحكي مع أحمد بكرا", user_id="userA", chat_id="userA", source="web",
                       complete=model)
     assert "أحمد (أخوه)" in system_of(model.seen[0])
+
+
+def test_two_changes_in_one_millisecond_keep_their_order(on, monkeypatch):
+    """`_id` is random: with `at` tied, `recent` came back either way round."""
+    from app.blocks import _base, changes
+    stamp = _base.now()
+    monkeypatch.setattr(_base, "now", lambda: stamp)
+    with active_user_profile_context(A), changes.recording("t9"):
+        for i in range(12):
+            changes.keep("added", "items", f"row{i}", None, f"n{i}")
+        got = [c["row"] for c in changes.of_turn("t9")]
+    assert got == [f"row{i}" for i in range(11, -1, -1)]

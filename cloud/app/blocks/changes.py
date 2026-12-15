@@ -13,6 +13,7 @@ undone_at}. ``before`` is the row as it was (no vector, no tenant); ``label`` na
 
 from __future__ import annotations
 
+import itertools
 import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -58,6 +59,11 @@ def current_turn() -> Optional[str]:
     return _turn.get()
 
 
+# Two writes in the same millisecond keep their order: `_id` is random, so a tie on `at` came back
+# either way round and undo put the older one back last (the people test failed one run in three).
+_SEQ = itertools.count()
+
+
 def keep(op: str, name: str, row_id: str, before: Optional[Dict[str, Any]], label: str) -> None:
     """Keep one write: a delete always, an add or an edit while a turn is recorded."""
     turn = _turn.get()
@@ -69,7 +75,7 @@ def keep(op: str, name: str, row_id: str, before: Optional[Dict[str, Any]], labe
     try:
         coll.insert_one({"_id": _base.new_id(), "at": _base.now(), "turn": turn or _base.new_id(),
                          "op": op, "coll": name, "row": row_id, "before": before,
-                         "label": label, "undone_at": None})
+                         "label": label, "undone_at": None, "seq": next(_SEQ)})
     except PyMongoError as exc:  # the write itself stands
         logger.warning("[changes] not kept: %s", exc)
 
@@ -81,7 +87,7 @@ def recent(limit: int = RECENT) -> List[Dict[str, Any]]:
         return []
     since = _base.now() - timedelta(days=KEEP_DAYS)
     return list(coll.find({"undone_at": None, "at": {"$gte": since}})
-                .sort([("at", -1), ("_id", -1)]).limit(limit))
+                .sort([("at", -1), ("seq", -1), ("_id", -1)]).limit(limit))
 
 
 def of_turn(turn: str) -> List[Dict[str, Any]]:
