@@ -63,6 +63,9 @@ sandy_status_t status_get(void);
 
 sandy_status_t status_part_get(sandy_part_t part);
 
+// The status's heartbeat name ("no_wifi"); its spoken clip has the same name.
+const char *status_id(sandy_status_t st);
+
 // Every part not OK, as JSON members (`"net":"no_wifi",…`), for the heartbeat.
 // Returns the length written; 0 when all are OK.
 int status_faults_json(char *out, size_t cap);
