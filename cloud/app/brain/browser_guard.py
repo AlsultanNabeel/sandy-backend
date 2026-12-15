@@ -5,6 +5,11 @@ It reads a snapshot of the page (`{url, fields, frames, marks}`): the live brows
 `SNAPSHOT_JS`, run before every step of a fill; a page read by a plain request gives the same
 from its HTML (`of_html`). A password field is also how a page that wants a sign-in is known
 (`tools_browser`): Sandy never types one, he signs in by hand on his phone.
+
+A password field stops the page only while it shows (`shown`, read live; markup alone cannot tell,
+so a page read by a plain request counts every one): a contact form under a header's closed
+«Sign in» box is not a sign-in page, and the box stops the fill on the step it opens. Whatever
+the page, a field that takes a password or a card is never typed in (`secret`, `browser_job._vetted`).
 """
 
 from __future__ import annotations
@@ -23,10 +28,14 @@ SNAPSHOT_JS = """(() => {
     if (el.labels && el.labels.length) return el.labels[0].innerText || "";
     return el.getAttribute("aria-label") || "";
   };
+  const shown = (el) => {
+    const style = getComputedStyle(el);
+    return el.getClientRects().length > 0 && style.visibility !== "hidden" && style.display !== "none";
+  };
   const fields = [...document.querySelectorAll("input, select, textarea")].map((el) => ({
     type: (el.getAttribute("type") || el.tagName).toLowerCase(), name: el.name || "", id: el.id || "",
     autocomplete: el.getAttribute("autocomplete") || "", placeholder: el.getAttribute("placeholder") || "",
-    label: label(el).slice(0, 120)}));
+    label: label(el).slice(0, 120), shown: shown(el)}));
   const frames = [...document.querySelectorAll("iframe")].map((f) => f.src || "");
   const marks = [...document.querySelectorAll(".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]")]
     .map((el) => el.className || "data-sitekey");
@@ -49,17 +58,25 @@ def _payment(url: str) -> bool:
             or bool(_PAYMENT_PATH.search(parts.path or "/")))
 
 
+def secret(field: Dict[str, Any]) -> Optional[str]:
+    """`PASSWORD` or `CARD` when ``field`` takes one (its type, autocomplete, name, id, placeholder
+    or label), else None."""
+    autocomplete = str(field.get("autocomplete") or "").lower()
+    if str(field.get("type") or "").lower() == "password" or autocomplete in ("current-password", "new-password"):
+        return PASSWORD
+    if autocomplete.startswith("cc-"):
+        return CARD
+    words = " ".join(str(field.get(k) or "") for k in ("name", "id", "placeholder", "label"))
+    return CARD if _CARD.search(words) else None
+
+
 def forbidden(snapshot: Dict[str, Any]) -> Optional[str]:
     """Why the browser stops on this page, or None."""
     fields = [f for f in snapshot.get("fields") or [] if isinstance(f, dict)]
-    if any(str(f.get("type", "")).lower() == "password" for f in fields):
+    if any(str(f.get("type", "")).lower() == "password" and f.get("shown", True) is not False for f in fields):
         return PASSWORD
-    for f in fields:
-        if str(f.get("autocomplete", "")).lower().startswith("cc-"):
-            return CARD
-        words = " ".join(str(f.get(k) or "") for k in ("name", "id", "placeholder", "label"))
-        if _CARD.search(words):
-            return CARD
+    if any(secret(f) == CARD for f in fields):
+        return CARD
     if any(_CAPTCHA_FRAMES.search(str(s or "")) for s in snapshot.get("frames") or []) or \
             any(_CAPTCHA_MARKS.search(str(m or "")) for m in snapshot.get("marks") or []):
         return CAPTCHA

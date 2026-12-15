@@ -1441,7 +1441,7 @@ async def _vetted(name: str, params: Dict[str, Any], browser_session, gate, clie
     """Why the agent's value or choice is not his (``{field, why}``), read from the element it
     is on (`_FIELD_JS`; for a click by place, the one under the point): a value typed, a box
     ticked, an option picked (`fill_values`)."""
-    from app.brain import fill_values
+    from app.brain import browser_guard, fill_values
     from app.integrations.browser_cdp import within
     if name not in ("input", "click", "select_dropdown"):
         return None
@@ -1458,6 +1458,10 @@ async def _vetted(name: str, params: Dict[str, Any], browser_session, gate, clie
         "functionDeclaration": _FIELD_JS, "objectId": element, "returnByValue": True},
         session_id=session))).get("result") or {}).get("value") or {}
     gate.last_field = str(field.get("label") or field.get("name") or "")
+    if name == "input" and browser_guard.secret(field):
+        # Never typed, whatever the value: the fill stops as a page with it shown would (`forbidden`).
+        return {"field": str(field.get("label") or field.get("name") or "؟"), "why": "secret",
+                "stop": browser_guard.secret(field)}
     if name == "input":
         why = fill_values.vet_type(values, str(params.get("text") or ""), field)
     elif name == "select_dropdown":
@@ -1722,6 +1726,11 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
                 why = await _vetted(name, params, browser_session, gate, client, values, picked)
                 if not why and name in ("input", "select_dropdown"):
                     gate.at = str(gate.last_field or gate.at)
+                if why and why.get("stop"):
+                    reason.update(status=FAILED, reason=why["stop"])
+                    _note("browser_forbidden", {"site": site, "why": why["stop"]}, ok=False)
+                    return ActionResult(is_done=True, success=False,
+                                        extracted_content="Stopped: this field takes a password or a card.")
                 if why:
                     gate.refused.append(why)
                     _note("browser_refused", {"site": site, "field": why["field"], "why": why["why"]}, ok=False)

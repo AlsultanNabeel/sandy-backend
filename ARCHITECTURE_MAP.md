@@ -521,7 +521,7 @@ read in a Steel session of his own (`web_page.read_signed_in`: `steel_client.cre
 cookies by `Storage.setCookies` and storage by origin, `integrations/browser_cdp.py` on
 `cdp-use`), released and billed by the hour (`pricing.FEES["steel_hour"]`). *What stops it*
 (`brain/browser_guard.py`, `forbidden`): a password field, a card field, a captcha, a payment page,
-read from the page's fields, frames and address (`SNAPSHOT_JS` live, `of_html` from markup).
+read from the page's fields, frames and address (`SNAPSHOT_JS` live, `of_html` from markup). A password field counts only while it shows (`shown`, since 15 Dec 2026: a header's closed «Sign in» box stopped every form under it; markup cannot tell, so `of_html` counts every one and a sign-in page read plainly is still known), and a field that takes a password or a card (`secret`) is never typed in by a fill, whatever the value: the fill stops as on a page that shows one (`_vetted`).
 *A fill* (`features/browser_job.py`, `sandy_browser_jobs`, scoped, a day): `page_fill` on a site of
 level fill or submit opens a Steel session and runs on a pool of its own (`_POOL`, never the shared
 workers: a held fill keeps its thread). It runs only on the versions it was proven on (`PROVEN`, browser-use 0.13.14 and cdp-use 1.4.5,

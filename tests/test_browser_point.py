@@ -88,9 +88,13 @@ def _tools(monkeypatch, client, said=(), name=""):
     page = NS(agent_focus_target_id="t1", llm_screenshot_size=browser_job.SCREEN,
               _original_viewport_size=(1920, 1080))
 
+    async def element(index):
+        return NS(target_id="t1", backend_node_id=7, attributes={"name": "field"}, tag_name="input")
+    page.get_element_by_index = element
+
     def run(**action):
         return asyncio.run(built["tools"].act(NS(model_dump=lambda exclude_unset: action), page))
-    return NS(run=run, asked=asked, done=done, gate=gate, handlers=handlers, built=built)
+    return NS(run=run, asked=asked, done=done, gate=gate, handlers=handlers, built=built, row=row)
 
 
 def test_the_fills_tools_offer_a_click_by_place(monkeypatch):
