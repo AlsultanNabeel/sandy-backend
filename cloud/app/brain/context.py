@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
+from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -16,7 +19,7 @@ from app.brain.tools_blocks import RANG_WINDOW
 from app.utils.ltm_crypto import decrypt_field
 from app.blocks import _base, entries, habits, vector_index
 from app.blocks.kinds import LIST, LOG, get_kind
-from app.utils.thread_pool import at_once
+from app.utils.thread_pool import at_once, at_once_inner
 from app.utils.time import USER_TZ
 from app.utils.time_awareness import time_awareness_block
 from app.utils.user_profiles import address_instruction
@@ -629,6 +632,46 @@ def conversation_block(thread_id: str, message: str,
     return "\n\n".join(parts)
 
 
+def _memory_lookup(message: str, thread_id: str, vector: Optional[List[float]],
+                   fan=at_once) -> Tuple[List[Dict[str, Any]], str]:
+    """(what in his log is related to this message, what fell out of this conversation and
+    his others): the two searches, side by side on ``fan``'s pool, with one embedding."""
+    related, conversation = fan(
+        lambda: [e for e in similar_entries(message, vector=vector) if _plain(e)],
+        lambda: conversation_block(thread_id, message, vector))
+    return related.result(), conversation.result()
+
+
+# The memory lookup a chat request started before its own reads (`lookup_ahead`), for its
+# turn's `build_system`: (the message, the conversation, the lookup's future).
+_ahead: ContextVar[Optional[Tuple[str, str, Future]]] = ContextVar("context_ahead", default=None)
+
+
+@contextmanager
+def lookup_ahead(message: str, thread_id: str) -> Iterator[None]:
+    """Starts this message's memory lookup (the embedding, then both vector searches) on the
+    pool now, while the request still reads what the turn needs (the held question, the
+    conversation, the turn's own checks), instead of after them in `build_system`. Inside the
+    caller's profile: the searches are his tenant's. `build_system` takes it for the same
+    message in the same conversation; anything else in the block looks up as before."""
+    def lookup() -> Tuple[List[Dict[str, Any]], str]:
+        vector = entries.embed_text(message) if _worth_looking_up(message) else None
+        # On the inner pool: this job is on the fan-out pool and waits on them.
+        return _memory_lookup(message, thread_id, vector or None, fan=at_once_inner)
+    token = _ahead.set((message, thread_id, at_once(lookup)[0]))
+    try:
+        yield
+    finally:
+        _ahead.reset(token)
+
+
+def _looked_up_ahead(message: str, thread_id: str) -> Optional[Future]:
+    ahead = _ahead.get()
+    if ahead is None or ahead[0] != message or ahead[1] != thread_id:
+        return None
+    return ahead[2]
+
+
 def _entry_line(e: Dict[str, Any]) -> str:
     at = e.get("at")
     day = at.strftime("%Y-%m-%d") if hasattr(at, "strftime") else ""
@@ -688,7 +731,8 @@ def build_system(user_id: str, message: str,
     from app.features import scene_store
     from app.features.rules_store import rules_block
 
-    looked_up = _worth_looking_up(message)
+    ahead = _looked_up_ahead(message, thread_id)
+    looked_up = ahead is None and _worth_looking_up(message)
     untold, *blocks, vector = at_once(
         (lambda: []) if brief else (lambda: untold_results(user_id, spoken=spoken, thread_id=thread_id)),
         # Changes only when a skill does: in the steady part the provider caches.
@@ -731,13 +775,12 @@ def build_system(user_id: str, message: str,
         changing.append(state_block())
         for block in blocks[4:]:
             changing.append(block.result())
-        found = vector.result() or None
-        related, conversation = at_once(
-            lambda: [e for e in similar_entries(message, vector=found) if _plain(e)],
-            lambda: conversation_block(thread_id, message, found))
-        if related.result():
-            changing.append("من سجلّه (ممكن يفيد):\n" + "\n".join(_entry_line(e) for e in related.result()))
-        changing.append(conversation.result())
+        # Started with the request when it could be (`lookup_ahead`), else here.
+        related, conversation = (ahead.result() if ahead is not None
+                                 else _memory_lookup(message, thread_id, vector.result() or None))
+        if related:
+            changing.append("من سجلّه (ممكن يفيد):\n" + "\n".join(_entry_line(e) for e in related))
+        changing.append(conversation)
         if user_id and tools_people.offered(user_id):
             changing.append(people_block(message))
     except Exception as exc:  # noqa: BLE001 — memory is never worth a failed reply

@@ -1052,6 +1052,15 @@ turn's version memo, the language and the names `lang.naming` collects. The chat
 the held confirmation and the conversation (`stm.history`) at once too, and hand the history to
 `run_turn` (`history=`; a caller without one has it read there).
 
+**The chat's memory lookup starts with the request** (`context.lookup_ahead`, since 15 Dec
+2026). The chat routes start the message's embedding and both vector searches (the related
+entries and the conversations) on the fan-out pool as soon as the wait for the last turn's
+writes is over (§2.3 item 6), in the caller's profile, so they run while the routes read the
+held confirmation and the history and while `run_turn` makes its own checks. `build_system`
+takes that lookup for the same message in the same conversation and starts none of its own;
+any other caller looks up there as before. A turn that never builds the
+prompt (a held question answered, a fast path) still made the lookup, at most one embedding.
+
 **The prompt goes as two system messages, so the provider's cache holds across turns**
 (`build_system` returns the steady part and the changing part; since 9 Dec 2026). The steady
 part (persona, rules, the switches' rules, the channel line, his skills, his rules, the profile,
