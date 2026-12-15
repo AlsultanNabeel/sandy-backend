@@ -1301,7 +1301,9 @@ Who calls what:
   `remove`, DELETE that keeps the photos): photos that belong together (a trip, a place, an event,
   a person, a day, anything he names) with a title, kind, story, people, place and date in
   `sandy_photo_groups`, a photo listing its groups' ids in `groups` and in several at once;
-  `GET /api/photos?group=` reads one, `POST /api/photos` takes a `group`), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
+  `GET /api/photos?group=` reads one, `POST /api/photos` takes a `group`; `PATCH /api/photos/<id>`
+  renames a photo (`name`) or moves it to another album (`album`, empty for none), the old album
+  swapped out of its tags), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
   `/api/weather`, `/api/persona`, `/api/onboarding`,
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
@@ -2519,6 +2521,11 @@ so folders are organisation only.
   albums with their counts, `LifeRoute.photos`). A tab bar button always shows
   its tab at the root: tapping it with a screen pushed in that tab rebuilds the tab's
   stack (its root's disappearing while the tab is shown marks it as pushed).
+- `Features/Photos/` — the album (`PhotosView`, `PhotosStore`): a grid of equal squares, an album
+  strip that stays when a filter is empty, and a tap that opens `PhotoViewer` full screen (swipe
+  through the grid's photos, pinch or double tap to zoom; name, caption, albums and tags, date;
+  share, save to the phone, rename or move with `PATCH /api/photos/<id>` (`PhotoEditSheet`), delete
+  asked first, and «اسأل ساندي» that opens the chat with the photo named, `ChatPrefill`).
 - `Features/Today/` — one screen, top to bottom (since 14 Dec 2026): the greeting on one line
   with the date and weather under it and his initial (Profile); one line from Sandy (the daily
   nudge's text when there is one, its question answered under it, `NudgeAnswerField`, else the

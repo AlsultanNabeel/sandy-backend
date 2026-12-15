@@ -280,6 +280,25 @@ def register_photos_api(app, mongo_db=None):
             return jsonify({"ok": False}), 404
         return jsonify({"ok": True}), 200
 
+    @app.route("/api/photos/<photo_id>", methods=["PATCH"])
+    @require_tenant
+    def change_photo(claims, photo_id):
+        """Rename a photo (``name``) or move it to another album (``album``, empty for none)."""
+        body = request.get_json(silent=True) or {}
+        uid = current_user_id()
+        if not uid:
+            return jsonify({"error": "forbidden"}), 403
+        name = body.get("name")
+        album = body.get("album")
+        doc = photo_album.update_photo(
+            uid, photo_id,
+            name=name if isinstance(name, str) else None,
+            albums=([album.strip()] if album.strip() else []) if isinstance(album, str) else None,
+        )
+        if doc is None:
+            return jsonify({"error": "not_found"}), 404
+        return jsonify({"item": _serialize(doc)}), 200
+
     @app.route("/api/photos/<photo_id>", methods=["DELETE"])
     @require_auth
     def delete_photo(claims, photo_id):

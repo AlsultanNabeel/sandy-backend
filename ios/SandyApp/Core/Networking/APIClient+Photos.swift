@@ -12,13 +12,7 @@ extension APIClient {
         if let before { params.append("before=\(URLEscape.query(before))") }
         let path = "/api/photos" + (params.isEmpty ? "" : "?" + params.joined(separator: "&"))
         let r = try await request(path)
-        let photos = (r["items"] as? [[String: Any]] ?? []).map {
-            AlbumPhoto(id: $0["id"] as? String ?? "",
-                       name: $0["name"] as? String ?? "",
-                       caption: $0["caption"] as? String ?? "",
-                       tags: $0["tags"] as? [String] ?? [],
-                       createdAt: $0["created_at"] as? String ?? "")
-        }
+        let photos = (r["items"] as? [[String: Any]] ?? []).map { AlbumPhoto(server: $0) }
         return (photos, r["next"] as? String)
     }
 
@@ -36,6 +30,16 @@ extension APIClient {
         if !album.isEmpty { body["album"] = album }
         // Default budget: `timeoutInterval` bounds idle time, not transfer length.
         _ = try await request("/api/photos", method: "POST", body: body)
+    }
+
+    /// Renames a photo or moves it to another album (empty for none); nil leaves that one.
+    func photosChange(id: String, name: String? = nil, album: String? = nil) async throws -> AlbumPhoto {
+        var body: [String: Any] = [:]
+        if let name { body["name"] = name }
+        if let album { body["album"] = album }
+        let r = try await request("/api/photos/\(URLEscape.segment(id))", method: "PATCH", body: body)
+        guard let item = r["item"] as? [String: Any] else { throw APIError(message: "") }
+        return AlbumPhoto(server: item)
     }
 
     func photosDelete(id: String) async throws {

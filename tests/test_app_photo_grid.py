@@ -14,7 +14,7 @@ def _func(name):
 
 
 def test_each_cell_is_a_fixed_square_the_photo_fills():
-    cell = _func("private func photoCell(")
+    cell = _func("private func square(")
     assert "Color.clear" in cell
     assert ".aspectRatio(1, contentMode: .fit)" in cell
     assert ".overlay" in cell

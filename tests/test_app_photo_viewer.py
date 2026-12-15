@@ -1,0 +1,40 @@
+"""A photo in the album opens full screen. Before, a tap did nothing: the only thing a
+photo could do was a long-press delete with no question asked."""
+from pathlib import Path
+
+PHOTOS = Path(__file__).resolve().parent.parent / "ios" / "SandyApp" / "Features" / "Photos"
+
+
+def _src(name):
+    return (PHOTOS / name).read_text(encoding="utf-8")
+
+
+def test_a_tap_opens_the_photo_full_screen():
+    view = _src("PhotosView.swift")
+    cell = view[view.index("private func photoCell("):]
+    cell = cell[:cell.index("\n    }\n")]
+    assert "open(photo)" in cell
+    assert ".fullScreenCover(item: $opened" in view
+    assert "PhotoViewer(" in view
+
+
+def test_the_viewer_has_what_he_asked_for():
+    viewer = _src("PhotoViewer.swift")
+    for piece in ("MagnificationGesture", "onTapGesture(count: 2)", ".tabViewStyle(.page",
+                  "ShareLink(", "UIImageWriteToSavedPhotosAlbum", "PhotoEditSheet(",
+                  "photos.ask", "store.change("):
+        assert piece in viewer, piece
+
+
+def test_delete_is_asked_first():
+    viewer = _src("PhotoViewer.swift")
+    ask = viewer.index('barButton("photos.delete"')
+    assert "askingDelete = true" in viewer[ask:ask + 120]
+    dialog = viewer[viewer.index(".confirmationDialog("):]
+    assert "deleteCurrent()" in dialog[:dialog.index("message:")]
+
+
+def test_asking_sandy_opens_the_chat_with_the_photo_named():
+    view = _src("PhotosView.swift")
+    asked = view[view.index("private func openChatIfAsked"):]
+    assert 'ChatPrefill.shared.open(String(format: lang.s("photos.askPrefill"), photo.name))' in asked

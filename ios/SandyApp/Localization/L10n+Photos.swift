@@ -31,6 +31,22 @@ enum L10nPhotos {
             "albumPrompt":  .text("ألبوم (اختياري)"),
             "albumPlaceholder": .text("مثلاً: عائلة، سفر، شغل…"),
             "save":         .text("احفظها"),
+
+            // الصورة مفتوحة
+            "ask":          .text("اسأل ساندي"),
+            "askPrefill":   .text("بخصوص صورة «%@» بالألبوم: "),
+            "edit":         .text("عدّل"),
+            "editTitle":    .text("عدّل الصورة"),
+            "editName":     .text("اسم الصورة"),
+            "editAlbum":    .text("الألبوم"),
+            "editAlbumNote": .text("فضّيه إذا بدك تطلّعها من الألبوم."),
+            "errorChange":  .text("ما قدرت أعدّل الصورة. جرّب كمان مرة."),
+            "deleteAsk":    .text("تحذف هالصورة؟"),
+            "deleteNote":   .text("بتنحذف من الألبوم ومن عند ساندي، وما بترجع."),
+            "added":        .text("انضافت %@"),
+            "share":        .text("شارك"),
+            "saveToPhone":  .text("احفظها ع التلفون"),
+            "savedToPhone": .text("انحفظت ع التلفون"),
         ],
         en: [
             "title":        .text("Album"),
@@ -56,6 +72,22 @@ enum L10nPhotos {
             "albumPrompt":  .text("Album (optional)"),
             "albumPlaceholder": .text("e.g. family, travel, work…"),
             "save":         .text("Save it"),
+
+            // photo open
+            "ask":          .text("Ask Sandy"),
+            "askPrefill":   .text("About the photo «%@» in my album: "),
+            "edit":         .text("Edit"),
+            "editTitle":    .text("Edit photo"),
+            "editName":     .text("Photo name"),
+            "editAlbum":    .text("Album"),
+            "editAlbumNote": .text("Leave it empty to take it out of its album."),
+            "errorChange":  .text("Couldn't change the photo. Try again."),
+            "deleteAsk":    .text("Delete this photo?"),
+            "deleteNote":   .text("It goes from the album and from Sandy, and can't be brought back."),
+            "added":        .text("Added %@"),
+            "share":        .text("Share"),
+            "saveToPhone":  .text("Save to phone"),
+            "savedToPhone": .text("Saved to phone"),
         ]
     )
 }
