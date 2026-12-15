@@ -104,3 +104,13 @@ def test_a_photo_is_renamed_and_moved_to_another_album(album, monkeypatch):
     other = {"Authorization": f"Bearer {make_token('user', user_id='u2')}"}
     assert c.patch(f"/api/photos/{pid}", json={"name": "x"}, headers=other).status_code == 404
     assert c.patch("/api/photos/not-an-id", json={"name": "x"}, headers=h).status_code == 404
+
+
+def test_a_new_photo_comes_back_as_the_album_lists_it(album):
+    c, h, db, later = album
+    body = c.post("/api/photos", json={"image": _jpeg(), "name": "المؤتمر", "album": "شغل"},
+                  headers=h).get_json()
+    assert body["item"]["id"] == body["id"]
+    assert body["item"]["name"] == "المؤتمر"
+    assert body["item"]["albums"] == ["شغل"]
+    assert body["item"]["created_at"]

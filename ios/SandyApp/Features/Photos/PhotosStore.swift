@@ -88,13 +88,23 @@ final class PhotosStore: LoadableStore {
     /// A photo is sent at most this many pixels on its long side (the server takes 8 MB).
     static let uploadMaxPixel = 2048
 
+    /// The photo just added, for the album to open once the add sheet has closed.
+    @Published var justAdded: AlbumPhoto?
+
     /// إضافة صورة (JPEG مصغّرة) ثم إعادة جلب. nil when it saved; else the line the add sheet
-    /// shows (the album's own notice is under the sheet, out of sight).
+    /// shows (the album's own notice is under the sheet, out of sight). The new photo is first
+    /// in the grid, in a filter that shows it, and waits in `justAdded` to be opened.
     func add(api: APIClient, jpeg: Data, name: String, album: String) async -> String? {
         do {
-            try await api.photosAdd(image: jpeg, name: name, album: album)
+            let added = try await api.photosAdd(image: jpeg, name: name, album: album)
             clearNotice()
+            if let shown = selectedAlbum, shown != album { selectedAlbum = nil }
             await load(api: api)
+            if let added {
+                photos.removeAll { $0.id == added.id }
+                photos.insert(added, at: 0)
+                justAdded = added
+            }
             return nil
         } catch let error as APIError where error.kind == .server && error.code != nil {
             return error.message

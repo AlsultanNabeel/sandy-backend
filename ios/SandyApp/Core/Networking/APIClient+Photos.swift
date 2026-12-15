@@ -24,12 +24,15 @@ extension APIClient {
         }
     }
 
-    func photosAdd(image: Data, name: String, album: String) async throws {
+    /// The photo as saved (nil from a server that does not send it back).
+    @discardableResult
+    func photosAdd(image: Data, name: String, album: String) async throws -> AlbumPhoto? {
         var body: [String: Any] = ["image": image.base64EncodedString()]
         if !name.isEmpty { body["name"] = name }
         if !album.isEmpty { body["album"] = album }
         // Default budget: `timeoutInterval` bounds idle time, not transfer length.
-        _ = try await request("/api/photos", method: "POST", body: body)
+        let r = try await request("/api/photos", method: "POST", body: body)
+        return (r["item"] as? [String: Any]).map { AlbumPhoto(server: $0) }
     }
 
     /// Renames a photo or moves it to another album (empty for none); nil leaves that one.
