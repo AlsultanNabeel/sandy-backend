@@ -876,6 +876,27 @@ PHRASES = {
     "fill_state_handed": {"ar": "صفحة التعبئة على {site} معك إنت هلّق.",
                           "en": "The form on {site} is in your hands now."},
     "fill_state_none": {"ar": "ما في تعبئة مفتوحة إلك هلّق.", "en": "There is no fill open for you right now."},
+    # A search on a site (`features/browser_job` BROWSE, `tools_browser.page_browse`).
+    "browse_done": {"ar": "هاد اللي لقيته على {site}، زي ما مكتوب عالموقع:\n{body}",
+                    "en": "Here's what I found on {site}, as the site shows it:\n{body}"},
+    "browse_background": {"ar": "بلّشت دوّر على {site}، وبتاخد شي دقيقة أو دقيقتين. ببعتلك هون اللي بلاقيه، "
+                                "وما بحجز ولا بدفع شي.",
+                          "en": "I've started looking on {site}; it takes a minute or two. I'll send you what I "
+                                "find here, and I won't book or pay for anything."},
+    "browse_progress": {"ar": "⏳ لسا بدوّر على {site}.", "en": "⏳ Still looking on {site}."},
+    "browse_state_running": {"ar": "البحث على {site} لسا شغّال.", "en": "The search on {site} is still running."},
+    "browse_stopped": {"ar": "وقّفت البحث على {site}.", "en": "I stopped the search on {site}."},
+    "browse_short": {"ar": "ما خلص البحث على {site}: وصل حدّه قبل ما لاقي جواب. ما حجزت ولا دفعت شي.",
+                     "en": "The search on {site} didn't finish: it reached its limit before I found an answer. "
+                           "I didn't book or pay for anything."},
+    "browse_none": {"ar": "دوّرت على {site} وما طلعلي جواب. جرّب تحكيلي الطلب بطريقة تانية.",
+                    "en": "I looked on {site} and didn't get an answer. Try asking me another way."},
+    "browse_failed": {"ar": "ما زبط البحث على {site}: صار خلل. جرّب كمان شوي.",
+                      "en": "The search on {site} didn't work: something went wrong. Try again in a bit."},
+    "browse_orders": {"ar": "⚠️ وقّفت البحث على {site}: الصفحة فيها كلام بيحاول يعطيني أوامر. ما نفّذت منه شي.",
+                      "en": "⚠️ I stopped the search on {site}: the page has words that try to give me orders. "
+                            "I did none of it."},
+    "browse_which_site": {"ar": "على أي موقع بدك دوّر؟", "en": "Which site should I look on?"},
     "fill_his_closed": {"ar": "صفحة التعبئة على {site} اللي كانت معك انسكّرت. ما انبعت منها شي غير اللي بعته إنت.",
                         "en": "The form on {site} that was in your hands has closed. Nothing went from it but what "
                               "you sent yourself."},
