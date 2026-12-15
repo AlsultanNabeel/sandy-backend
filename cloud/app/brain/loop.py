@@ -29,6 +29,7 @@ from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
 from app.features import day_brief, jobs, trace_store
 from app.utils.tenant_version import turn_scope
+from app.utils.thread_pool import at_once
 
 logger = logging.getLogger(__name__)
 
@@ -451,12 +452,19 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     # The fill he can watch is the app's own button (`live`): a link the model wrote is taken out.
     outcome = {**outcome, "text": _unlinked(outcome.get("text") or "")}
     shown = None
+    # Three reads that need nothing of one another, side by side as `context.build_system`'s:
+    # the stream's `done` waits for one round trip after the last word, not three.
+    whole = not (outcome.get("error") or outcome.get("stopped"))
+    taken, due_read, undo_read = at_once(
+        lambda: stops.take(user_id, thread_id, since=began),
+        future.due if whole else (lambda: None),
+        lambda: _undo_offer(ctx.turn_id))
     try:
         # Stopped from the app: memory keeps what was shown, marked as cut.
-        shown = stops.take(user_id, thread_id, since=began)
-        if not (outcome.get("error") or outcome.get("stopped") or shown is not None):
+        shown = taken.result()
+        if whole and shown is None:
             # Due messages to your future self ride on a reply that went out whole.
-            due = future.due()
+            due = due_read.result()
             if due:
                 outcome = {**outcome, "text": f"{outcome['text']}\n\n{due[0]}"}
                 future.mark_delivered(due[1])
@@ -467,7 +475,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     logger.info("[turn] %.0fms total — brain%s tools=%s",
                 (time.perf_counter() - t0) * 1000, " (fast)" if outcome.get("fast") else "",
                 outcome["tools"])
-    undo = _undo_offer(ctx.turn_id)
+    undo = undo_read.result()
     memory = _in_this_context(lambda: stm.save(
         thread_id, user_id, _remembered_line(message, attachments), remembered,
         via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
