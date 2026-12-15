@@ -312,3 +312,36 @@ def test_the_next_page_goes_on_at_most_a_few_times(world, monkeypatch):  # noqa:
         _fill("en", confirmed_job=job)
     assert _wait_status(browser_job.FAILED)
     assert _job(_last_job())["reason"] == "more"
+
+
+# ── An agent done at the checkout with nothing asked is told once to press the final send ──
+
+def test_an_agent_done_before_the_final_send_is_told_to_press_it_and_he_is_asked(world, monkeypatch):  # noqa: F811
+    # 15 Dec 2026: an order on his test shop reached the checkout, filled, after 4 steps, and the
+    # agent stopped there without pressing its final button: «unfinished», and he was never asked.
+    _level("submit")
+    asks_him, runs = browser_job.AGENT, []
+
+    async def agent(row, gate, client, tab, user_id, asked):
+        runs.append(browser_job._task(row))
+        if len(runs) < 3:
+            return {"status": browser_job.DONE, "result": "The order page is ready."}
+        return await asks_him(row, gate, client, tab, user_id, asked)
+    monkeypatch.setattr(browser_job, "AGENT", agent)
+    out = _fill("en")
+    assert out["needs_confirmation"] and len(runs) == 3
+    assert browser_job._NUDGE not in runs[0] and runs[1].endswith(browser_job._NUDGE)
+    assert _job(_last_job())["status"] == browser_job.HELD
+
+
+def test_it_is_told_so_up_to_three_times_and_then_the_fill_is_unfinished(world, monkeypatch):  # noqa: F811
+    _level("submit")
+    runs = []
+
+    async def agent(row, gate, client, tab, user_id, asked):
+        runs.append(row.get("nudged"))
+        return {"status": browser_job.DONE, "result": ""}
+    monkeypatch.setattr(browser_job, "AGENT", agent)
+    _fill("en")
+    assert runs == [None, 1, 2, 3]
+    assert _job(_last_job())["reason"] == "unfinished"
