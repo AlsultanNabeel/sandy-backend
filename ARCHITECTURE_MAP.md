@@ -2050,6 +2050,16 @@ last asked or talked ends it on the board too.
 Every session gets a fresh `esp_websocket_client_init` and ends with a full
 `destroy` — reusing the handle once wedged the link until reboot.
 
+**On the wake word, one load at a time (14 Dec 2026, 0.13.6 to 0.13.8).** The tone, the call's TLS
+handshake and the neck started together and the board froze there (reset reason 5). Now the tone
+plays (`VOICE_WAKE_TONE_MS`, the wake stays pending so his words go to the preroll, 4 s), then the
+call opens, then the neck turns (`neck_turn_tick`, at most `VOICE_TURN_LATEST_MS` later). PSRAM
+error correction is on (`CONFIG_SPIRAM_ECC_ENABLE`, 512 KB). The LAN upload's server has an 8 KB
+stack: it checks the signature there, and at 4 KB it overran another task (core dump, 14 Dec).
+TLS encrypts on the CPU (`CONFIG_MBEDTLS_HARDWARE_AES=n`, on trial: records left corrupted with
+the network fine). The front end's output is always the microphone's channel
+(`fixed_output_channel`): from the second wake on it picked one that came out flat (0.13.8).
+
 **One TLS session, two tasks (13 Dec 2026, 0.13.5).** `CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK`
 stays on: the client task holds its own lock for a whole frame read plus our `WEBSOCKET_EVENT_DATA`
 handler, and at priority 7 on core 0 it takes that lock back before `voice_tx` (6) ever runs while

@@ -169,6 +169,13 @@ static SemaphoreHandle_t s_spk_wr_lock;
 // The WS (paid link) is up only between a wake word and the following silence.
 static volatile bool s_session_active;       // WS up + mic streaming
 static volatile bool s_wake_req;             // wake heard; manager should open
+static _Atomic int64_t s_wake_tone_until;   // the "heard you" tone plays until then
+#if ENABLE_SERVO
+// The tone, the radio's TLS handshake and the neck at once froze the board on the wake word
+// (14 Dec 2026): the neck turns last, once the call is open (neck_turn_tick).
+static _Atomic int s_turn_to = -1;           // angle toward the caller, or -1
+static _Atomic int64_t s_turn_by;            // turn by then even with no call
+#endif
 static _Atomic int64_t s_session_voice_ms;  // last user/Sandy activity while open
 static int64_t s_session_open_ms;            // when this session opened
 
@@ -176,7 +183,7 @@ static int64_t s_session_open_ms;            // when this session opened
 // Pre-roll: audio between wake word and auth_ok (~1.2 s handshake), sent first.
 // When full, the OLDEST audio is kept (the question).
 static StreamBufferHandle_t s_preroll;
-#define PREROLL_BYTES   (96 * 1024)   // 3 s at 16 kHz / 16-bit
+#define PREROLL_BYTES   (128 * 1024)  // 4 s at 16 kHz / 16-bit
 #else
 static const bool s_session_active = true;    // no gate: always streaming
 #endif
@@ -1441,6 +1448,9 @@ static bool afe_init(void) {
     cfg->wakenet_mode = DET_MODE_90;
     // A fixed gain follows it (VOICE_MIC_GAIN_SHIFT): the levels below were tuned on that.
     cfg->agc_init = false;
+    // Always the microphone's channel. Left to itself it hands the choice to the wake word
+    // from the second wake on, and that channel came out flat: she woke and heard nothing.
+    cfg->fixed_output_channel = true;
     cfg->vad_min_noise_ms = VOICE_VAD_END_MS;
     cfg->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
     cfg->afe_perferred_core = 1;
@@ -1927,7 +1937,8 @@ static void proc_task(void *arg) {
             for (int i = 0; i < LEVEL_SLOTS; i++) if (levels[i] > peak) peak = levels[i];
             caller_level = peak;
             near_level = near_bar(caller_level);
-            ESP_LOGI(TAG, "wake level %d -> near bar %d", peak, near_level);
+            ESP_LOGI(TAG, "wake level %d -> near bar %d (channel %d)", peak, near_level,
+                     res->trigger_channel_id);
         }
         // Speech, and from the caller: another room's voices stay below the bar.
         const bool vad = res->vad_state == VAD_SPEECH;
@@ -1969,9 +1980,9 @@ static void proc_task(void *arg) {
             if (wake) {
                 ESP_LOGI(TAG, "wake word detected");
                 if (s_preroll) xStreamBufferReset(s_preroll);  // fresh capture
-                s_wake_req = true;
                 // Local "heard you" cue, independent of the network.
 #if ENABLE_BUZZER
+                s_wake_tone_until = now_ms() + VOICE_WAKE_TONE_MS;
                 buzzer_play(MELODY_CURIOUS);
 #endif
 #if ENABLE_FACE
@@ -1986,11 +1997,13 @@ static void proc_task(void *arg) {
                     int off = bal * VOICE_EARS_SWING / 10;
                     if (off >  VOICE_EARS_SWING) off =  VOICE_EARS_SWING;
                     if (off < -VOICE_EARS_SWING) off = -VOICE_EARS_SWING;
-                    servo_move_to((uint8_t)(90 + off));
+                    s_turn_by = now_ms() + VOICE_TURN_LATEST_MS;
+                    s_turn_to = 90 + off;
                     ESP_LOGI(TAG, "ears: l=%d r=%d bal=%d -> angle=%d",
                              s_ear_l, s_ear_r, bal, 90 + off);
                 }
 #endif
+                s_wake_req = true;   // last: the session manager acts on it at once
             }
         } else {
             if (wake && sandy_talking) {
@@ -2359,6 +2372,16 @@ static void clock_tick(void) {
     }
 }
 
+#if ENABLE_WAKEWORD && ENABLE_SERVO
+// The turn toward the caller, kept back until the call is open.
+static void neck_turn_tick(void) {
+    const int angle = s_turn_to;
+    if (angle < 0 || (!s_authed && now_ms() < s_turn_by)) return;
+    s_turn_to = -1;
+    servo_move_to((uint8_t)angle);
+}
+#endif
+
 static void voice_task(void *arg) {
     // She listens from boot, network or not: a wake word with no Wi-Fi gets a local
     // answer instead of silence. The network is the session manager's to wait for.
@@ -2462,6 +2485,9 @@ static void voice_task(void *arg) {
         health_feed();
         net_tick();
         clock_tick();
+#if ENABLE_SERVO
+        neck_turn_tick();
+#endif
 #if SANDY_RADIO
         radio_tick();
         if (s_radio_active) {   // its own socket: none of the call's branches below are its
@@ -2548,6 +2574,9 @@ static void voice_task(void *arg) {
 #endif
                 VOICE_FACE(MOOD_CONFUSED);
                 VOICE_LED(LED_STATE_IDLE);
+            } else if (s_wake_req && now_ms() < s_wake_tone_until) {
+                // The radio starts once the tone is over. The wake stays pending, so what he
+                // says meanwhile is kept (proc_task's preroll).
             } else if (s_wake_req) {
                 s_wake_req = false;
                 // The back-off is over: this call is a fresh try, and only a refusal of it

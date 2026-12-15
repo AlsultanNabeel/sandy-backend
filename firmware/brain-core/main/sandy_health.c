@@ -52,6 +52,7 @@ static const char *const STACK_TASKS[] = {
     "main", "voice", "voice_mic", "voice_feed", "voice_proc", "voice_spk", "voice_tx", "lvgl",
     "mqtt_status", "mqtt_task", "websocket_task", "wifi_retry", "ota_health", "ota_check",
     "servo_gest", "buzzer", "led_fx", "nvs_defer", "ir_rx", "provision", "health", "sys_evt",
+    "httpd",
 };
 _Static_assert(sizeof(STACK_TASKS) / sizeof(STACK_TASKS[0]) <= 32, "one warning bit each");
 

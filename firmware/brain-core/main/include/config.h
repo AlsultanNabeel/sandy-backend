@@ -140,7 +140,7 @@
 #define HEALTH_STACK_EDGE          512
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.5"
+#define SANDY_FW_VERSION "0.13.8"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
@@ -224,6 +224,12 @@
 // On the wake word, turn the neck toward the louder mic. Tune with the `ears:` log.
 #define VOICE_EARS_SWING           35   // max degrees off center (90)
 #define VOICE_EARS_INVERT          1    // set 1 if she turns the wrong way
+
+// On the wake word the loads come one after the other, not together: the tone, then the
+// radio, then the neck. The tone is 360 ms (CURIOUS in sandy_buzzer.c) plus its way out.
+#define VOICE_WAKE_TONE_MS         450
+// The neck waits for the call to open, at most this long.
+#define VOICE_TURN_LATEST_MS       5000
 
 // ─── Echo cancellation (inside the audio front end) ───
 // How far ahead of its echo the reference is fed: the mic and the amp are paired on their

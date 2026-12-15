@@ -11,6 +11,12 @@ CONFIG_ESP32S3_SPIRAM_SUPPORT=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_BOOT_INIT=y
+# Corrects a flipped bit in PSRAM (a saved stack pointer came back one bit off, and TLS
+# records failed their check both ways). Costs 1/16 of it, 512 KB.
+CONFIG_SPIRAM_ECC_ENABLE=y
+# TLS encrypts on the CPU. On trial: the AES block copies through DMA to the TLS buffers in
+# PSRAM, and records left here corrupted with the network fine (LINK LOST).
+CONFIG_MBEDTLS_HARDWARE_AES=n
 
 # Partition table
 CONFIG_PARTITION_TABLE_CUSTOM=y
