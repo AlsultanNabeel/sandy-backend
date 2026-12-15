@@ -449,6 +449,8 @@ def group_counts(chat_id: Any) -> Dict[str, Tuple[int, Optional[str]]]:
     if get_db() is None:
         return {}
     out: Dict[str, Tuple[int, Optional[str]]] = {}
+    # بلا سقف: this counts every photo in his groups (only ids and dates are read); a cap
+    # would show a group with fewer photos than it has.
     for doc in get_db()[_META].find({"chat_id": str(chat_id), "groups": {"$exists": True, "$ne": []}},
                                     {"groups": 1, "created_at": 1}).sort([("created_at", -1), ("_id", -1)]):
         for gid in doc.get("groups") or []:
