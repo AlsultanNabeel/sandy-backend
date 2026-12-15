@@ -259,7 +259,8 @@ def test_a_field_she_must_never_touch_stops_the_fill(world, why):
     _level("submit")
     world.snapshot = {**FORM, "fields": [{"type": "password"}]} if why == "password" else \
         {**FORM, "fields": [{"autocomplete": "cc-number"}]} if why == "card" else \
-        {**FORM, "marks": ["g-recaptcha"]} if why == "captcha" else {**FORM, "url": "https://forms.example.com/checkout"}
+        {**FORM, "marks": ["g-recaptcha"]} if why == "captcha" else \
+        {**FORM, "url": "https://forms.example.com/checkout", "frames": ["https://js.stripe.com/v3/x"]}
     out = _fill("en")
     assert out["ok"] is False and "I stopped" in out["reply"] and world.released == ["st1"]
 
