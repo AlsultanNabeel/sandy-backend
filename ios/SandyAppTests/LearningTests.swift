@@ -144,7 +144,7 @@ final class LearningTests: XCTestCase {
     /// `sandy://suggestions` opens the Suggestions screen.
     func testTheLinkOpensTheSuggestionsScreen() {
         let router = DeepLinkRouter.shared
-        XCTAssertTrue(router.handle(URL(string: "sandy://suggestions")!))
+        XCTAssertTrue(router.handle(URL(string: "sandy://suggestions") ?? URL(fileURLWithPath: "/")))
         XCTAssertEqual(router.take(), .suggestions)
     }
 }

@@ -7,7 +7,7 @@ import XCTest
 /// `TEST_RUNNER_SANDY_SNAPS=<folder> scripts/run_ios_tests.sh -only-testing:SandyAppTests/ScreenSnapshots`.
 @MainActor
 final class ScreenSnapshots: XCTestCase {
-    private var folder: URL!
+    private var folder = URL(fileURLWithPath: NSTemporaryDirectory())
 
     override func setUpWithError() throws {
         guard let path = ProcessInfo.processInfo.environment["SANDY_SNAPS"], !path.isEmpty else {
@@ -55,9 +55,12 @@ final class ScreenSnapshots: XCTestCase {
         case "/api/items":
             switch (list, done) {
             case ("shopping", false):
-                json = #"{"items": [{"id": "s1", "list": "shopping", "text": "حليب", "done": false}, {"id": "s2", "list": "shopping", "text": "خبز", "done": false}, {"id": "s3", "list": "shopping", "text": "بندورة", "done": false}, {"id": "s4", "list": "shopping", "text": "قهوة", "done": false}, {"id": "s5", "list": "shopping", "text": "زيت زيتون", "done": false}]}"#
+                json = #"{"items": [{"id": "s1", "list": "shopping", "text": "حليب", "done": false}, {"id": "s2", "list": "shopping", "text": "خبز", "done": false}, {"# +
+                    #""id": "s3", "list": "shopping", "text": "بندورة", "done": false}, {"id": "s4", "list": "shopping", "text": "قهوة", "done": false}, {"# +
+                    #""id": "s5", "list": "shopping", "text": "زيت زيتون", "done": false}]}"#
             case ("shopping", true):
-                json = #"{"items": [{"id": "d1", "list": "shopping", "text": "رز", "done": true}, {"id": "d2", "list": "shopping", "text": "سكر", "done": true}, {"id": "d3", "list": "shopping", "text": "شاي", "done": true}]}"#
+                json = #"{"items": [{"id": "d1", "list": "shopping", "text": "رز", "done": true}, {"id": "d2", "list": "shopping", "text": "سكر", "done": true}, {"# +
+                    #""id": "d3", "list": "shopping", "text": "شاي", "done": true}]}"#
             case ("tasks", false):
                 json = #"{"items": [{"id": "t1", "list": "tasks", "text": "ادفع فاتورة الكهربا", "done": false}, {"id": "t2", "list": "tasks", "text": "احجز موعد السيارة", "done": false}]}"#
             default: json = #"{"items": []}"#
@@ -144,7 +147,7 @@ final class ScreenSnapshots: XCTestCase {
     /// Her parts as the server's catalogue makes them (`node_provision.PART_CATALOGUE`), on a
     /// board that is on or that went off three hours ago.
     static func robotAnswers(online: Bool) -> (URLRequest) -> (status: Int, body: Data) {
-        let seen = ISO8601DateFormatter().string(from: Date().addingTimeInterval(online ? -5 : -3 * 3600 - 60))
+        let seen = snapISO(online ? -5 : -3 * 3600 - 60)
         return { request in
             switch request.url?.path ?? "" {
             case "/api/devices":
@@ -244,7 +247,8 @@ final class ScreenSnapshots: XCTestCase {
                             ? #"{"active": true, "label": "\#(label)", "phase": "focus", "cycle_idx": 2, "cycles": 4, "focus_min": 25, "break_min": 5, "remaining_sec": 754, "total_sec": 1500}"#
                             : #"{"active": false}"#).utf8))
                     case "/api/life/focus/history":
-                        return (200, Data(#"{"sessions": [{"label": "x", "minutes": 25, "completed": true, "started_at": "\#(earlier)"}, {"label": "y", "minutes": 0, "completed": false, "started_at": "\#(earlier)"}]}"#.utf8))
+                        return (200, Data((#"{"sessions": [{"label": "x", "minutes": 25, "completed": true, "started_at": "\#(earlier)"}, {"# +
+                            #""label": "y", "minutes": 0, "completed": false, "started_at": "\#(earlier)"}]}"#).utf8))
                     default: return (200, Data("{}".utf8))
                     }
                 }
@@ -261,10 +265,12 @@ final class ScreenSnapshots: XCTestCase {
             StubNetwork.install { request in
                 let json: String
                 switch request.url?.path ?? "" {
-                case "/api/entries": json = #"{"items": [{"id": "f1", "kind": "fact", "text": "x", "at": "2026-12-01T10:00:00Z"}, {"id": "f2", "kind": "fact", "text": "y", "at": "2026-12-02T10:00:00Z"}]}"#
+                case "/api/entries": json = #"{"items": [{"id": "f1", "kind": "fact", "text": "x", "at": "2026-12-01T10:00:00Z"}, {"# +
+                    #""id": "f2", "kind": "fact", "text": "y", "at": "2026-12-02T10:00:00Z"}]}"#
                 case "/api/people": json = #"{"max": 300, "people": [{"id": "p1", "name": "سارة"}]}"#
                 case "/api/learning/rules", "/api/rules": json = #"{"rules": [], "max": 50}"#
-                case "/api/devices": json = #"{"items": [{"name": "tv", "label": "TV", "control_type": "ir", "state": "", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#
+                case "/api/devices": json = #"{"items": [{"name": "tv", "label": "TV", "control_type": "ir", "state": """# +
+                    #", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#
                 case "/api/nodes": json = #"{"items": [{"node_id": "n1", "label": "Sandy", "online": true, "capabilities": ["audio"]}]}"#
                 default: json = "{}"
                 }
@@ -425,16 +431,21 @@ final class ScreenSnapshots: XCTestCase {
                 let json: String
                 switch path {
                 case "/api/tables":
-                    json = #"{"tables": [{"id": "tb1", "name": "مصاريف البيت", "rows": 2, "rev": 1, "version": 1, "fields": [{"id": "f1", "name": "البند", "type": "text"}, {"id": "f2", "name": "المبلغ", "type": "number", "unit": "₪"}, {"id": "f3", "name": "الفئة", "type": "choice", "options": ["أكل", "مواصلات", "بيت"]}, {"id": "f4", "name": "التاريخ", "type": "date"}, {"id": "f5", "name": "التقييم", "type": "rating", "max": 5}]}]}"#
+                    json = #"{"tables": [{"id": "tb1", "name": "مصاريف البيت", "rows": 2, "rev": 1, "version": 1, "fields": [{"id": "f1", "name": "البند", "type": "text"}, {"# +
+                        #""id": "f2", "name": "المبلغ", "type": "number", "unit": "₪"}, {"id": "f3", "name": "الفئة", "type": "choice", "options": ["أكل", "مواصلات", "بيت"]}, {"# +
+                        #""id": "f4", "name": "التاريخ", "type": "date"}, {"id": "f5", "name": "التقييم", "type": "rating", "max": 5}]}]}"#
                 case "/api/scheduled-tasks":
-                    json = #"{"tasks": [{"id": "t1", "title": "Gold", "instructions": "شوف سعر الدهب كل ساعتين وقلّي إذا نزل", "every_minutes": 120, "status": "running", "next_at": "\#(ISO8601DateFormatter().string(from: Date().addingTimeInterval(5400)))", "failures": 0, "last_error": "", "last_result": "", "unseen": 0}]}"#
+                    json = #"{"tasks": [{"id": "t1", "title": "Gold", "instructions": "شوف سعر الدهب كل ساعتين وقلّي إذا نزل""# +
+                        #", "every_minutes": 120, "status": "running", "next_at": "\#(snapISO(5400))", "failures": 0, "last_error": "", "last_result": "", "unseen": 0}]}"#
                 case "/api/notify/email":
                     json = #"{"address": "", "confirmed": false, "ready": true}"#
                 case "/api/scheduled-tasks/t1/results":
-                    json = #"{"results": [{"id": "r1", "title": "سعر الدهب", "body": "الغرام عيار 21 صار 280 شيكل، نزل 3 عن مبارح.", "at": "\#(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600)))", "seen": false}, {"id": "r2", "title": "سعر الدهب", "body": "ما في تغيير يذكر.", "at": "\#(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3 * 3600)))", "seen": true}]}"#
+                    json = #"{"results": [{"id": "r1", "title": "سعر الدهب", "body": "الغرام عيار 21 صار 280 شيكل، نزل 3 عن مبارح.""# +
+                        #", "at": "\#(snapISO(-3600))", "seen": false}, {"# +
+                        #""id": "r2", "title": "سعر الدهب", "body": "ما في تغيير يذكر.", "at": "\#(snapISO(-3 * 3600))", "seen": true}]}"#
                 case "/api/conversations":
                     let now = ISO8601DateFormatter().string(from: Date())
-                    let old = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-9 * 86400))
+                    let old = snapISO(-9 * 86400)
                     json = """
                     {"items": [{"id": "c1", "title": "\(ar ? "خطة رحلة عمّان" : "Amman trip plan")", "updated_at": "\(now)"},
                                {"id": "c2", "title": "\(ar ? "وصفة المقلوبة" : "Maqluba recipe")", "updated_at": "\(now)"},
@@ -509,7 +520,10 @@ final class ScreenSnapshots: XCTestCase {
                        {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["18 h", "15 h", "13 h"], "best": 0}],
               "sources": [{"url": "https://www.apple.com/macbook-air", "site": "apple.com"}, {"url": "https://www.lenovo.com/x1", "site": "lenovo.com"}]}]
             """#.utf8))).compare)
-            StubNetwork.install { _ in (200, Data(#"{"job": {"id": "j1", "title": "\#(ar ? "أسعار اللابتوبات" : "Laptop prices")", "status": "running", "steps": 3, "line": "\#(ar ? "عم دوّر على أسعار ثينك باد…" : "Looking up ThinkPad prices…")"}}"#.utf8)) }
+            let jobTitle = ar ? "أسعار اللابتوبات" : "Laptop prices"
+            let jobLine = ar ? "عم دوّر على أسعار ثينك باد…" : "Looking up ThinkPad prices…"
+            let job = #"{"job": {"id": "j1", "title": "\#(jobTitle)", "status": "running", "steps": 3, "line": "\#(jobLine)"}}"#
+            StubNetwork.install { _ in (200, Data(job.utf8)) }
             try await snap("compare-three", lang, ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     CompareCard(compare: three)
@@ -517,11 +531,16 @@ final class ScreenSnapshots: XCTestCase {
                 }
                 .padding()
             })
-            let page = Self.todayAnswers(lang)(URLRequest(url: URL(string: "https://x/api/hub")!)).body
+            let page = Self.todayAnswers(lang)(URLRequest(url: URL(fileURLWithPath: "/api/hub"))).body
             let hub = try JSONDecoder().decode(HubPage.self, from: page)
             try await snap("today-result", lang, BubbleHost(close: {}) { close in
                 HubResultCard(item: hub.results[0], dismiss: close)
             })
         }
     }
+}
+
+/// A moment `seconds` from now, as the server writes it.
+private func snapISO(_ seconds: TimeInterval) -> String {
+    ISO8601DateFormatter().string(from: Date().addingTimeInterval(seconds))
 }
