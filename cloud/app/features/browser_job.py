@@ -120,7 +120,7 @@ TRUST_AFTER = ("slow", "step_slow", "steps", "unfinished", "needs")
 # The agent's actions a fill never needs: scripts of its own, files, other sites, searches.
 EXCLUDED = ("evaluate", "navigate", "search", "read_file", "replace_file", "write_file", "save_as_pdf",
             "upload_file", "close")
-_SEALED = ("summary", "why", "live", "values", "asked", "said", "result")
+_SEALED = ("summary", "why", "live", "values", "asked", "said", "result", "error")
 # What a job is: a form filled for him (his yes before it sends), or a search on a site for him.
 FILL, BROWSE = "fill", "browse"
 # What a search tells him of what it read, at most.
@@ -748,13 +748,13 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
         try:
             # Its session is closed in there, before the gate comes off it.
             outcome = _ran(_drive(row, user_id))
-        except browser_gate.GateError:
-            outcome = {"status": FAILED, "reason": "gate"}
+        except browser_gate.GateError as exc:
+            outcome = {"status": FAILED, "reason": "gate", "error": _fault(exc)}
         # A browser call past `browser_cdp.CALL_S` (asyncio.TimeoutError, an OSError) is a fault,
         # never the fill's own time, which `_drive` tells itself.
         except (SteelError, OSError, RuntimeError, ValueError, KeyError) as exc:
             logger.warning("[browser] a fill failed: %s", type(exc).__name__)
-            outcome = {"status": FAILED, "reason": "broke"}
+            outcome = {"status": FAILED, "reason": "broke", "error": _fault(exc)}
         _save(job_id, **_ending(job_id, outcome))
         final = get(job_id)
         _forget_question(final)
@@ -762,6 +762,18 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
             # A question let go, or a page he took over that closed, is told where he asked,
             # whoever waited for it.
             _tell(final)
+
+
+# What a browser call past its own time is told as: a fault, never the fill's time (`_drive`).
+CALL_FAULT = "TimeoutError: the browser did not answer a call in time"
+
+
+def _fault(exc: BaseException) -> str:
+    """What went wrong, for him: the error's kind and the first line of its message, an address
+    cut to its host (an address can carry what was typed), 120 characters at most."""
+    first = (str(exc).strip().splitlines() or [""])[0]
+    first = re.sub(r"https?://([^/\s?#]+)\S*", r"\1", first)
+    return f"{type(exc).__name__}: {first}"[:120] if first else type(exc).__name__
 
 
 def _ran(work):
@@ -898,7 +910,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                     # Past its limit, or a browser call past its own `CALL_S` within it (a fault,
                     # never told as the fill's time): nothing it held is asked.
                     asked.clear()
-                    outcome = {"status": FAILED, "reason": "broke"}
+                    outcome = {"status": FAILED, "reason": "broke", "error": CALL_FAULT}
                     if time.monotonic() - began >= cap:
                         outcome = {"status": FAILED, "reason": "slow", "limit_s": limit}
                 finally:
@@ -2287,7 +2299,7 @@ def _push(uid: str, body: str) -> None:
 # Why a fill stopped, by the gate or at his yes, as told to him.
 _TOLD = {"leak": "fill_leak", "socket": "fill_leak", "uncovered": "fill_leak",
          "moved": "fill_moved", "unsent": "fill_unsent", "orders": "fill_orders", "cost": "fill_cost",
-         "steps": "fill_steps", "loop": "fill_loop", "more": "fill_more", "unfinished": "fill_unfinished", "no_answer": "fill_no_answer"}
+         "steps": "fill_steps", "loop": "fill_loop", "more": "fill_more", "no_answer": "fill_no_answer"}
 
 
 # Why a search ended short of an answer, as told to him.
@@ -2311,12 +2323,36 @@ def _told_search(row: Dict[str, Any]) -> str:
     if reason == "orders":
         return lang.say("browse_orders", site=site)
     if reason in _SEARCH_SHORT:
-        return lang.say("browse_short", site=site)
+        return lang.say("browse_short", site=site, why=_limit(row))
     if reason == "unfinished":
         return lang.say("browse_none", site=site)
     if reason in ("restart", "lost"):
         return lang.say(f"fill_{reason}", site=site)
-    return lang.say("browse_failed", site=site)
+    if row.get("error"):
+        return lang.say("browse_broke", site=site, error=row["error"])
+    return lang.say("browse_failed", site=site, reason=reason or status or "?")
+
+
+def _limit(row: Dict[str, Any]) -> str:
+    """Which of its limits a job reached, with the limit itself, in his language."""
+    from app.brain import lang
+    reason = row.get("reason") or ""
+    if reason == "cost":
+        return lang.say("limit_cost", usd=_usd(config.SANDY_BROWSER_FILL_USD))
+    if reason == "steps":
+        return lang.say("limit_steps", steps=lang.number(MAX_STEPS))
+    if reason == "slow":
+        return lang.say("limit_slow", minutes=lang.number(int(row.get("limit_s") or AGENT_RUN_S) // 60))
+    if reason == "step_slow":
+        return lang.say("limit_step_slow", seconds=lang.number(STEP_S))
+    if reason == "loop":
+        return lang.say("limit_loop")
+    return lang.say("limit_more", pages=lang.number(MORE_PAGES))
+
+
+def _usd(amount: float) -> str:
+    """A cost cap as he reads it: «$0.75»."""
+    return f"${amount:.2f}"
 
 
 def told(row: Dict[str, Any]) -> str:
@@ -2363,8 +2399,17 @@ def told(row: Dict[str, Any]) -> str:
         return lang.say("fill_slow", site=site, minutes=lang.number(int(row.get("limit_s") or RUN_S) // 60))
     if reason == "step_slow":
         return lang.say("fill_step_slow", site=site, seconds=lang.number(STEP_S))
+    if reason == "steps":
+        return lang.say("fill_steps", site=site, steps=lang.number(MAX_STEPS))
+    if reason == "cost":
+        return lang.say("fill_cost", site=site, usd=_usd(config.SANDY_BROWSER_FILL_USD))
+    if reason == "unfinished":
+        return lang.say("fill_unfinished", site=site, times=lang.number(NUDGES))
     if reason in _TOLD:
         return lang.say(_TOLD[reason], site=site)
     if reason in (browser_guard.PASSWORD, browser_guard.CARD, browser_guard.CAPTCHA, browser_guard.PAYMENT):
         return browser_guard.told(reason, site)
-    return lang.say("fill_failed", site=site)
+    if row.get("error"):
+        # Never only «something went wrong»: the error itself, in its own words (`_fault`).
+        return lang.say("fill_broke", site=site, error=row["error"])
+    return lang.say("fill_failed", site=site, reason=reason or status or "?")
