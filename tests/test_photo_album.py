@@ -1,0 +1,79 @@
+"""The album as he uses it: a photo is in the album he chose from the moment it is saved,
+and the background tagging adds to its tags without taking that album away."""
+from __future__ import annotations
+
+import base64
+
+import mongomock
+import pytest
+from bson import ObjectId
+
+
+class FakeGridFS:
+    """GridFS has no in-memory stand-in: bytes kept in a dict, by an ObjectId like GridFS's."""
+
+    def __init__(self):
+        self.files = {}
+
+    def put(self, data, filename=None):
+        oid = ObjectId()
+        self.files[oid] = bytes(data)
+        return oid
+
+
+@pytest.fixture()
+def album(monkeypatch):
+    from app.api.server import create_app
+    from app.api.auth_handlers import make_token
+    from app.features import photo_album
+    from app.utils import thread_pool
+
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    db = mongomock.MongoClient().db
+    c = create_app(mongo_db=db).test_client()
+    grid = FakeGridFS()
+    monkeypatch.setattr(photo_album, "_gridfs", grid)
+    # The tagging runs later, by hand: what the album shows before it is the point.
+    later = []
+    monkeypatch.setattr(thread_pool, "submit_background", lambda fn, **kw: later.append(fn))
+    h = {"Authorization": f"Bearer {make_token('user', user_id='u1')}"}
+    return c, h, db, later
+
+
+def _jpeg():
+    return base64.b64encode(b"\xff\xd8\xff\xe0 a photo").decode()
+
+
+def test_a_photo_is_in_its_album_before_it_is_tagged(album):
+    c, h, db, later = album
+    r = c.post("/api/photos", json={"image": _jpeg(), "name": "المؤتمر", "album": "سفر"}, headers=h)
+    assert r.status_code == 200, r.get_json()
+    items = c.get("/api/photos", query_string={"album": "سفر"}, headers=h).get_json()["items"]
+    assert [p["name"] for p in items] == ["المؤتمر"]
+    names = [a["name"] for a in c.get("/api/photos/albums", headers=h).get_json()["items"]]
+    assert names == ["سفر"]
+
+
+def test_tagging_keeps_the_album_he_chose(album, monkeypatch):
+    from app.features import photo_album
+    c, h, db, later = album
+    c.post("/api/photos", json={"image": _jpeg(), "album": "سفر"}, headers=h)
+    monkeypatch.setattr(photo_album, "generate_tags", lambda b, u: ("بحر وشمس", ["بحر", "سفر", "شمس"]))
+    for job in later:
+        job()
+    row = db["sandy_photos"].find_one({})
+    assert row["tags"] == ["سفر", "بحر", "شمس"]
+    assert row["ai_caption"] == "بحر وشمس"
+
+
+def test_a_failed_tagging_is_tried_again_and_said(album, monkeypatch, caplog):
+    from app.features import photo_album
+    c, h, db, later = album
+    c.post("/api/photos", json={"image": _jpeg()}, headers=h)
+    calls = []
+    monkeypatch.setattr(photo_album, "generate_tags", lambda b, u: calls.append(1) or ("", []))
+    with caplog.at_level("WARNING"):
+        for job in later:
+            job()
+    assert len(calls) == 2
+    assert "no caption or tags" in caplog.text

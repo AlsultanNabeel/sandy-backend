@@ -1295,7 +1295,9 @@ Who calls what:
   (control, IR learn, pairing, Wi-Fi), `/api/life/focus` (+ start /
   stop / history), `/api/life/scenes` (+ actions / apply / delete), photos
   (+ albums, file; `GET /api/photos` is a page of 200 newest first with `next` to pass back as `before`,
-  its text search and the album counts run over the whole album in the database), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
+  its text search and the album counts run over the whole album in the database; an album is a
+  tag, and the album he picks is saved as `albums` and as the first tags at upload, the background
+  tagging adding its tags after them), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
   `/api/weather`, `/api/persona`, `/api/onboarding`,
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
