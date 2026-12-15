@@ -1,9 +1,14 @@
 """Photo album API over features/photo_album (bytes in GridFS, metadata in sandy_photos).
 
-A tag is an album. Scoped to the caller; guests get nothing.
+A tag is an album. A group is photos that belong together (a trip, a place, an event, a
+person, a day...) with what he told about them; a photo may be in several. Scoped to the
+caller; guests get nothing.
 
-  GET /api/photos (?album= ?q=) · GET /api/photos/albums · GET /api/photos/<id>/file
-  POST /api/photos (base64 image + optional name/album) · DELETE /api/photos/<id>
+  GET /api/photos (?album= ?group= ?q=) · GET /api/photos/albums · GET /api/photos/<id>/file
+  POST /api/photos (base64 image + optional name/album/group) · DELETE /api/photos/<id>
+  GET /api/photos/groups · POST /api/photos/groups {title, kind, story, people, place, date,
+  photo_ids} · PATCH /api/photos/groups/<id> (the same fields, add, remove) ·
+  DELETE /api/photos/groups/<id> (its photos stay)
 """
 
 from __future__ import annotations
@@ -62,8 +67,23 @@ def _serialize(doc) -> dict:
         "name": (doc.get("name") or "").strip(),
         "caption": (doc.get("ai_caption") or doc.get("user_caption") or "").strip(),
         "tags": [t for t in (doc.get("tags") or []) if t],
+        "albums": [a for a in (doc.get("albums") or []) if a],
+        "groups": [g for g in (doc.get("groups") or []) if g],
         "created_at": doc.get("created_at") or "",
     }
+
+
+def _serialize_group(doc, counts) -> dict:
+    gid = str(doc["_id"])
+    n, cover = counts.get(gid, (0, None))
+    return {"id": gid, "title": doc.get("title") or "", "kind": doc.get("kind") or "",
+            "story": doc.get("story") or "", "people": list(doc.get("people") or []),
+            "place": doc.get("place") or "", "date": doc.get("date") or "",
+            "count": n, "cover": cover or ""}
+
+
+def _ids(value) -> list:
+    return [str(v) for v in value] if isinstance(value, list) else []
 
 
 # Photos a page: `next` (when there are more) goes back as `before`.
@@ -109,6 +129,7 @@ def register_photos_api(app, mongo_db=None):
             return jsonify({"items": []}), 200
         album = (request.args.get("album") or "").strip() or None
         query = (request.args.get("q") or "").strip() or None
+        group = (request.args.get("group") or "").strip() or None
         before = _page_cursor(request.args.get("before"))
         if before is False:
             return jsonify({"error": "invalid_cursor"}), 400
@@ -117,7 +138,7 @@ def register_photos_api(app, mongo_db=None):
             if not uid:
                 return jsonify({"items": []}), 200
             docs = photo_album.find_photos(uid, query=query, tag=album, limit=_PAGE,
-                                           before=before or None)
+                                           before=before or None, group=group)
         out = {"items": [_serialize(d) for d in docs]}
         if len(docs) == _PAGE:
             last = docs[-1]
@@ -192,6 +213,7 @@ def register_photos_api(app, mongo_db=None):
 
         name = (body.get("name") or "").strip() or None
         album = (body.get("album") or "").strip()
+        group = (body.get("group") or "").strip()
 
         uid = current_user_id()
         if not uid:
@@ -202,14 +224,61 @@ def register_photos_api(app, mongo_db=None):
             return jsonify(refusal[0]), refusal[1]
         saved = photo_album.save_photo(
             uid, image_bytes, name=name, user_caption=name or "",
-            albums=[album] if album else None,
+            albums=[album] if album else None, groups=[group] if group else None,
         )
         if not saved:
             return jsonify({"error": "save_failed"}), 500
 
         photo_id = saved["_id"]
-        _start_ai_tagging(photo_id, image_bytes)
+        photo_album.tag_in_background(photo_id, image_bytes)
         return jsonify({"ok": True, "id": str(photo_id)}), 200
+
+    @app.route("/api/photos/groups", methods=["GET"])
+    @require_auth
+    def get_groups(claims):
+        """His groups, newest changed first, each with its photo count and a cover photo."""
+        if _is_guest(claims):
+            return jsonify({"items": []}), 200
+        with active_user_profile_context(build_user_profile(claims)):
+            uid = current_user_id()
+            if not uid:
+                return jsonify({"items": []}), 200
+            counts = photo_album.group_counts(uid)
+            groups = photo_album.find_groups(uid, limit=500)
+        return jsonify({"items": [_serialize_group(g, counts) for g in groups]}), 200
+
+    @app.route("/api/photos/groups", methods=["POST"])
+    @require_tenant
+    def add_group(claims):
+        body = request.get_json(silent=True) or {}
+        uid = current_user_id()
+        if not uid:
+            return jsonify({"error": "forbidden"}), 403
+        group = photo_album.save_group(uid, body)
+        if group is None:
+            return jsonify({"error": "title_required"}), 400
+        photo_album.group_photos(uid, str(group["_id"]), add=_ids(body.get("photo_ids")))
+        return jsonify({"item": _serialize_group(group, photo_album.group_counts(uid))}), 200
+
+    @app.route("/api/photos/groups/<group_id>", methods=["PATCH"])
+    @require_tenant
+    def change_group(claims, group_id):
+        body = request.get_json(silent=True) or {}
+        uid = current_user_id()
+        if not uid or photo_album.get_group(uid, group_id) is None:
+            return jsonify({"error": "not_found"}), 404
+        group = photo_album.save_group(uid, body, group_id=group_id)
+        photo_album.group_photos(uid, group_id, add=_ids(body.get("add")),
+                                 remove=_ids(body.get("remove")))
+        return jsonify({"item": _serialize_group(group, photo_album.group_counts(uid))}), 200
+
+    @app.route("/api/photos/groups/<group_id>", methods=["DELETE"])
+    @require_tenant
+    def remove_group(claims, group_id):
+        uid = current_user_id()
+        if not uid or not photo_album.delete_group(uid, group_id):
+            return jsonify({"ok": False}), 404
+        return jsonify({"ok": True}), 200
 
     @app.route("/api/photos/<photo_id>", methods=["DELETE"])
     @require_auth
@@ -234,27 +303,3 @@ def register_photos_api(app, mongo_db=None):
                 _delete_bytes(mongo_db, doc["grid_id"])
             res = mongo_db["sandy_photos"].delete_one({"_id": oid, "chat_id": uid})
         return jsonify({"ok": res.deleted_count > 0}), 200
-
-
-def _start_ai_tagging(photo_id, image_bytes) -> None:
-    """Caption + tag the photo off the request path (the chosen album is already a tag)."""
-    from app.features import photo_album
-    from app.utils.user_profiles import current_user_id
-
-    uid = current_user_id()
-
-    def _bg():
-        try:
-            caption, tags = photo_album.generate_tags(image_bytes, uid)
-            if not (caption or tags):
-                # One more try: with no caption the photo is found by no word he would say.
-                caption, tags = photo_album.generate_tags(image_bytes, uid)
-            if caption or tags:
-                photo_album.set_ai_metadata(photo_id, caption, tags)
-            else:
-                logger.warning("[photos_api] photo %s kept with no caption or tags", photo_id)
-        except Exception:  # noqa: BLE001 — a background thread
-            logger.exception("[photos_api] background tagging failed")
-
-    from app.utils.thread_pool import submit_background
-    submit_background(_bg, _label="photo-tags")
