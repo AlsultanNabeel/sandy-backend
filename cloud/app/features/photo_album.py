@@ -16,6 +16,12 @@ logger = logging.getLogger(__name__)
 
 _META = "sandy_photos"
 _FILES_COLLECTION = "sandy_photo_files"
+# Photos that belong together (a trip, a place, an event, a person, a project, a day, anything
+# he names), with what he told about them. A photo lists its groups' ids in `groups` and may
+# be in several. {_id, chat_id, title, kind, story, people[], place, date, created_at, updated_at}
+_GROUPS = "sandy_photo_groups"
+# The fields of a group he or Sandy may set, and the text ones a search reads.
+GROUP_TEXT = ("title", "kind", "story", "place", "date")
 
 _gridfs = None
 
@@ -30,6 +36,8 @@ def init_photo_album(mongo_db) -> None:
         _gridfs = GridFS(mongo_db, collection=_FILES_COLLECTION)
         mongo_db[_META].create_index([("chat_id", 1), ("created_at", -1)], background=True)
         mongo_db[_META].create_index([("chat_id", 1), ("file_unique_id", 1)], background=True)
+        mongo_db[_META].create_index([("chat_id", 1), ("groups", 1)], background=True)
+        mongo_db[_GROUPS].create_index([("chat_id", 1), ("updated_at", -1)], background=True)
         logger.info("[photo_album] ready")
     except Exception as e:  # noqa: BLE001
         logger.warning("[photo_album] init failed: %s", e)
@@ -47,8 +55,13 @@ def save_photo(
     file_unique_id: Optional[str] = None,
     name: Optional[str] = None,
     user_caption: Optional[str] = None,
+    albums: Optional[List[str]] = None,
+    groups: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """يخزّن صورة؛ بيرجّع الموجودة لو نفس file_unique_id، أو None لو فشل."""
+    """يخزّن صورة؛ بيرجّع الموجودة لو نفس file_unique_id، أو None لو فشل.
+
+    ``albums`` are the albums he chose. They are tags from the first moment, so the photo is
+    in its album as soon as it is saved, not once the background tagging has run."""
     if not is_available() or not image_bytes:
         return None
     cid = str(chat_id)
@@ -67,6 +80,7 @@ def save_photo(
         return None
 
     caption = (user_caption or "").strip()
+    chosen = _clean(albums or [])
     doc = {
         "chat_id": cid,
         "name": (name or "").strip() or _default_name(caption),
@@ -74,7 +88,9 @@ def save_photo(
         "file_unique_id": file_unique_id,
         "user_caption": caption,
         "ai_caption": "",
-        "tags": [],
+        "albums": chosen,
+        "tags": list(chosen),
+        "groups": [g for g in _clean(groups or []) if get_group(cid, g)],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     res = get_db()[_META].insert_one(doc)
@@ -88,15 +104,24 @@ def _default_name(caption: str) -> str:
     return lang.say("photo_title", when=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
 
 
+def _clean(names: List[str]) -> List[str]:
+    """Names trimmed, empty ones dropped, each once, in order."""
+    return list(dict.fromkeys(str(n).strip() for n in names if n and str(n).strip()))
+
+
 def set_ai_metadata(photo_id: Any, caption: str, tags: List[str]) -> None:
-    """يحدّث الوصف + الوسوم الذكية (ممكن من الخلفية)."""
+    """يحدّث الوصف + الوسوم الذكية (ممكن من الخلفية).
+
+    The albums he chose stay first among the tags: the model's tags are added after them,
+    never in their place (they replaced them, and a photo left its album once tagged)."""
     if not is_available():
         return
     update: Dict[str, Any] = {}
     if caption:
         update["ai_caption"] = caption.strip()
     if tags:
-        update["tags"] = [t.strip() for t in tags if t and t.strip()][:12]
+        doc = get_db()[_META].find_one({"_id": photo_id}, {"albums": 1}) or {}
+        update["tags"] = _clean(list(doc.get("albums") or []) + list(tags))[:12]
     if not update:
         return
     try:
@@ -141,6 +166,29 @@ def generate_tags(image_bytes: bytes, user_id: str) -> Tuple[str, List[str]]:
         return "", []
 
 
+def tag_in_background(photo_id: Any, image_bytes: bytes) -> None:
+    """Caption + tag the photo off the request path (the chosen album is already a tag)."""
+    from app.utils.user_profiles import current_user_id
+
+    uid = current_user_id()
+
+    def _bg():
+        try:
+            caption, tags = generate_tags(image_bytes, uid)
+            if not (caption or tags):
+                # One more try: with no caption the photo is found by no word he would say.
+                caption, tags = generate_tags(image_bytes, uid)
+            if caption or tags:
+                set_ai_metadata(photo_id, caption, tags)
+            else:
+                logger.warning("[photo_album] photo %s kept with no caption or tags", photo_id)
+        except Exception:  # noqa: BLE001 — a background thread
+            logger.exception("[photo_album] background tagging failed")
+
+    from app.utils.thread_pool import submit_background
+    submit_background(_bg, _label="photo-tags")
+
+
 def _text_filter(query: str) -> Dict[str, Any]:
     """Every word of the query in the name, a caption or a tag, matched in the database
     (so the whole album is searched, not a window of recent photos)."""
@@ -156,7 +204,8 @@ def find_photos(
     query: Optional[str] = None,
     tag: Optional[str] = None,
     limit: int = 20,
-    before: Optional[Tuple[datetime, str]] = None,
+    before: Optional[Tuple[str, str]] = None,
+    group: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """يرجّع ميتاداتا الصور المطابقة (الأحدث أولاً). بدون query/tag → كل الصور.
 
@@ -166,18 +215,110 @@ def find_photos(
     clauses: List[Dict[str, Any]] = [{"chat_id": str(chat_id)}]
     if tag:
         clauses.append({"tags": tag.strip()})
+    if group:
+        clauses.append({"groups": str(group)})
     if query and query.strip():
         clauses.append(_text_filter(query))
     if before is not None:
+        # `created_at` is ISO text in UTC, so text order is time order; the id is an
+        # ObjectId, and a text id matched nothing, so photos sharing a time were skipped.
         at, last_id = before
+        oid = _oid(last_id)
+        if oid is None:
+            return []
         clauses.append({"$or": [{"created_at": {"$lt": at}},
-                                {"created_at": at, "_id": {"$lt": last_id}}]})
+                                {"created_at": at, "_id": {"$lt": oid}}]})
     try:
         return list(get_db()[_META].find({"$and": clauses})
                     .sort([("created_at", -1), ("_id", -1)]).limit(max(1, limit)))
     except Exception as e:  # noqa: BLE001
         logger.warning("[photo_album] find failed: %s", e)
         return []
+
+
+def get_photo(chat_id: Any, photo_id: Any) -> Optional[Dict[str, Any]]:
+    """One of his photos by its id; None for another user's or one that is not there."""
+    if not is_available():
+        return None
+    from bson import ObjectId
+    from bson.errors import InvalidId
+
+    try:
+        oid = ObjectId(str(photo_id))
+    except (InvalidId, TypeError):
+        return None
+    return get_db()[_META].find_one({"_id": oid, "chat_id": str(chat_id)})
+
+
+def update_photo(chat_id: Any, photo_id: Any, *, name: Optional[str] = None,
+                 albums: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+    """Rename one of his photos or move it to other albums; the photo as saved, or None
+    when it is not his. A field not given stays. Moving swaps the old albums out of the
+    tags for the new ones and keeps the model's tags after them."""
+    doc = get_photo(chat_id, photo_id)
+    if doc is None:
+        return None
+    update: Dict[str, Any] = {}
+    if name is not None and name.strip():
+        update["name"] = name.strip()[:200]
+    if albums is not None:
+        chosen = _clean(albums)
+        old = set(doc.get("albums") or [])
+        rest = [t for t in (doc.get("tags") or []) if t not in old]
+        update["albums"] = chosen
+        update["tags"] = _clean(chosen + rest)[:12]
+    if update:
+        get_db()[_META].update_one({"_id": doc["_id"]}, {"$set": update})
+        doc.update(update)
+    return doc
+
+
+def photo_bytes(doc: Dict[str, Any]) -> Optional[bytes]:
+    """The photo's bytes from GridFS; None when they cannot be read."""
+    if not doc or doc.get("grid_id") is None or _gridfs is None:
+        return None
+    from gridfs.errors import GridFSError
+    from pymongo.errors import PyMongoError
+
+    try:
+        return _gridfs.get(doc["grid_id"]).read()
+    except (GridFSError, PyMongoError, OSError) as e:
+        logger.warning("[photo_album] photo bytes not read: %s", e)
+        return None
+
+
+# What the model reads when Sandy looks at one of his photos: plain facts for her to answer
+# from, not an answer in her voice (that is the reply's job).
+_LOOK_PROMPT = ("Describe this photo factually for an assistant who will answer the user. "
+                "Say who and what is in it, the place, any visible text, and anything that "
+                "answers the question. Be short. Question: ")
+
+
+def look(image_bytes: bytes, question: str, user_id: str) -> Optional[str]:
+    """What a vision model sees in the photo, for ``question``; None when it did not work."""
+    if not image_bytes:
+        return None
+    import base64
+
+    from openai import OpenAIError
+
+    from app.brain import background
+    from app.errors import SandyError
+
+    data_url = "data:image/jpeg;base64," + base64.b64encode(image_bytes).decode("utf-8")
+    try:
+        response = background.call("vision", [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": _LOOK_PROMPT + (question or "-")},
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ],
+        }], priority=background.DIRECT, user_id=user_id, temperature=0.2, max_tokens=300)
+        return (response.choices[0].message.content or "").strip() or None
+    except (OpenAIError, SandyError, OSError, RuntimeError, ValueError, AttributeError,
+            IndexError) as e:
+        logger.warning("[photo_album] look failed: %s", e)
+        return None
 
 
 def tag_counts(chat_id: Any) -> Dict[str, int]:
@@ -199,3 +340,125 @@ def tag_counts(chat_id: Any) -> Dict[str, int]:
     except Exception as e:  # noqa: BLE001
         logger.warning("[photo_album] tag count failed: %s", e)
         return {}
+
+
+# ── Groups ────────────────────────────────────────────────────────────────────
+
+def _oid(value: Any):
+    from bson import ObjectId
+    from bson.errors import InvalidId
+
+    try:
+        return ObjectId(str(value))
+    except (InvalidId, TypeError):
+        return None
+
+
+def _group_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
+    """The settable fields among ``fields``, cleaned; a field not given is left out."""
+    out: Dict[str, Any] = {}
+    for key in GROUP_TEXT:
+        if key in fields and fields[key] is not None:
+            out[key] = str(fields[key]).strip()[:4000 if key == "story" else 200]
+    if fields.get("people") is not None:
+        people = fields["people"]
+        out["people"] = _clean(people if isinstance(people, list) else [people])[:30]
+    return out
+
+
+def get_group(chat_id: Any, group_id: Any) -> Optional[Dict[str, Any]]:
+    """One of his groups by its id; None for another user's or one that is not there."""
+    oid = _oid(group_id)
+    if oid is None or get_db() is None:
+        return None
+    return get_db()[_GROUPS].find_one({"_id": oid, "chat_id": str(chat_id)})
+
+
+def save_group(chat_id: Any, fields: Dict[str, Any],
+               group_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Make a group (no ``group_id``) or change one of his; the group as saved, or None when
+    there is no store, no such group, or a new group with no title."""
+    if get_db() is None:
+        return None
+    cid = str(chat_id)
+    now = datetime.now(timezone.utc)
+    values = _group_fields(fields)
+    if group_id:
+        found = get_group(cid, group_id)
+        if found is None:
+            return None
+        if values:
+            get_db()[_GROUPS].update_one({"_id": found["_id"]},
+                                         {"$set": {**values, "updated_at": now}})
+        return get_group(cid, group_id)
+    if not values.get("title"):
+        return None
+    doc = {"chat_id": cid, "title": "", "kind": "", "story": "", "people": [], "place": "",
+           "date": "", **values, "created_at": now, "updated_at": now}
+    doc["_id"] = get_db()[_GROUPS].insert_one(doc).inserted_id
+    return doc
+
+
+def group_photos(chat_id: Any, group_id: str, add: List[Any] = (), remove: List[Any] = ()) -> int:
+    """Put his photos ``add`` in the group and take ``remove`` out of it; how many changed.
+    Only his own photos move, and only into his own group."""
+    group = get_group(chat_id, group_id)
+    if group is None:
+        return 0
+    gid, cid, changed = str(group["_id"]), str(chat_id), 0
+    for ids, op in ((add, "$addToSet"), (remove, "$pull")):
+        oids = [o for o in (_oid(i) for i in ids or []) if o is not None]
+        if oids:
+            changed += get_db()[_META].update_many(
+                {"_id": {"$in": oids}, "chat_id": cid}, {op: {"groups": gid}}).modified_count
+    if changed:
+        get_db()[_GROUPS].update_one({"_id": group["_id"]},
+                                     {"$set": {"updated_at": datetime.now(timezone.utc)}})
+    return changed
+
+
+def delete_group(chat_id: Any, group_id: str) -> bool:
+    """The group goes; its photos stay in the album."""
+    group = get_group(chat_id, group_id)
+    if group is None:
+        return False
+    get_db()[_META].update_many({"chat_id": str(chat_id), "groups": str(group["_id"])},
+                                {"$pull": {"groups": str(group["_id"])}})
+    return get_db()[_GROUPS].delete_one({"_id": group["_id"]}).deleted_count > 0
+
+
+def find_groups(chat_id: Any, query: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+    """His groups, newest changed first; with ``query``, those whose every word is in the
+    title, kind, story, place, date or a person's name."""
+    import re
+
+    if get_db() is None:
+        return []
+    clauses: List[Dict[str, Any]] = [{"chat_id": str(chat_id)}]
+    if query and query.strip():
+        fields = (*GROUP_TEXT, "people")
+        clauses += [{"$or": [{f: {"$regex": re.escape(tok), "$options": "i"}} for f in fields]}
+                    for tok in query.lower().split()]
+    from pymongo.errors import PyMongoError
+
+    try:
+        return list(get_db()[_GROUPS].find({"$and": clauses})
+                    .sort([("updated_at", -1), ("_id", -1)]).limit(max(1, limit)))
+    except PyMongoError as e:
+        logger.warning("[photo_album] group find failed: %s", e)
+        return []
+
+
+def group_counts(chat_id: Any) -> Dict[str, Tuple[int, Optional[str]]]:
+    """{group id: (how many photos, the newest photo's id for its cover)}."""
+    if get_db() is None:
+        return {}
+    out: Dict[str, Tuple[int, Optional[str]]] = {}
+    # بلا سقف: this counts every photo in his groups (only ids and dates are read); a cap
+    # would show a group with fewer photos than it has.
+    for doc in get_db()[_META].find({"chat_id": str(chat_id), "groups": {"$exists": True, "$ne": []}},
+                                    {"groups": 1, "created_at": 1}).sort([("created_at", -1), ("_id", -1)]):
+        for gid in doc.get("groups") or []:
+            n, cover = out.get(gid, (0, None))
+            out[gid] = (n + 1, cover or str(doc["_id"]))
+    return out

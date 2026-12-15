@@ -18,7 +18,7 @@ def test_every_row_is_complete_and_unique():
 
 def test_the_provisional_names_are_all_declared():
     assert set(kinds.names(LOG)) >= {"fact", "reading", "expense", "habit", "mood",
-                                     "journal", "health", "photo", "note", "summary"}
+                                     "journal", "health", "note", "summary"}
     assert set(kinds.names(LIST)) >= {"tasks", "shopping", "goals", "reading", "habits"}
     assert set(kinds.names(SCHEDULE)) == {"reminder", "message_to_future_self", "scene",
                                           "daily_nudge", "summary_nudge", "task", "weekly_summary"}
