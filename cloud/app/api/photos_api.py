@@ -201,13 +201,14 @@ def register_photos_api(app, mongo_db=None):
         if refusal:
             return jsonify(refusal[0]), refusal[1]
         saved = photo_album.save_photo(
-            uid, image_bytes, name=name, user_caption=name or ""
+            uid, image_bytes, name=name, user_caption=name or "",
+            albums=[album] if album else None,
         )
         if not saved:
             return jsonify({"error": "save_failed"}), 500
 
         photo_id = saved["_id"]
-        _start_ai_tagging(photo_id, image_bytes, album)
+        _start_ai_tagging(photo_id, image_bytes)
         return jsonify({"ok": True, "id": str(photo_id)}), 200
 
     @app.route("/api/photos/<photo_id>", methods=["DELETE"])
@@ -235,8 +236,8 @@ def register_photos_api(app, mongo_db=None):
         return jsonify({"ok": res.deleted_count > 0}), 200
 
 
-def _start_ai_tagging(photo_id, image_bytes, album) -> None:
-    """Caption + tag the photo off the request path; a chosen album becomes a tag."""
+def _start_ai_tagging(photo_id, image_bytes) -> None:
+    """Caption + tag the photo off the request path (the chosen album is already a tag)."""
     from app.features import photo_album
     from app.utils.user_profiles import current_user_id
 
@@ -245,12 +246,15 @@ def _start_ai_tagging(photo_id, image_bytes, album) -> None:
     def _bg():
         try:
             caption, tags = photo_album.generate_tags(image_bytes, uid)
-            if album and album not in tags:
-                tags = [album] + tags
+            if not (caption or tags):
+                # One more try: with no caption the photo is found by no word he would say.
+                caption, tags = photo_album.generate_tags(image_bytes, uid)
             if caption or tags:
                 photo_album.set_ai_metadata(photo_id, caption, tags)
-        except Exception as e:  # noqa: BLE001
-            logger.info("[photos_api] background tagging failed: %s", e)
+            else:
+                logger.warning("[photos_api] photo %s kept with no caption or tags", photo_id)
+        except Exception:  # noqa: BLE001 — a background thread
+            logger.exception("[photos_api] background tagging failed")
 
     from app.utils.thread_pool import submit_background
     submit_background(_bg, _label="photo-tags")

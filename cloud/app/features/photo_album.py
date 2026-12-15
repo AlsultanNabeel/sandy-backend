@@ -47,8 +47,12 @@ def save_photo(
     file_unique_id: Optional[str] = None,
     name: Optional[str] = None,
     user_caption: Optional[str] = None,
+    albums: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """يخزّن صورة؛ بيرجّع الموجودة لو نفس file_unique_id، أو None لو فشل."""
+    """يخزّن صورة؛ بيرجّع الموجودة لو نفس file_unique_id، أو None لو فشل.
+
+    ``albums`` are the albums he chose. They are tags from the first moment, so the photo is
+    in its album as soon as it is saved, not once the background tagging has run."""
     if not is_available() or not image_bytes:
         return None
     cid = str(chat_id)
@@ -67,6 +71,7 @@ def save_photo(
         return None
 
     caption = (user_caption or "").strip()
+    chosen = _clean(albums or [])
     doc = {
         "chat_id": cid,
         "name": (name or "").strip() or _default_name(caption),
@@ -74,7 +79,8 @@ def save_photo(
         "file_unique_id": file_unique_id,
         "user_caption": caption,
         "ai_caption": "",
-        "tags": [],
+        "albums": chosen,
+        "tags": list(chosen),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     res = get_db()[_META].insert_one(doc)
@@ -88,15 +94,24 @@ def _default_name(caption: str) -> str:
     return lang.say("photo_title", when=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
 
 
+def _clean(names: List[str]) -> List[str]:
+    """Names trimmed, empty ones dropped, each once, in order."""
+    return list(dict.fromkeys(str(n).strip() for n in names if n and str(n).strip()))
+
+
 def set_ai_metadata(photo_id: Any, caption: str, tags: List[str]) -> None:
-    """يحدّث الوصف + الوسوم الذكية (ممكن من الخلفية)."""
+    """يحدّث الوصف + الوسوم الذكية (ممكن من الخلفية).
+
+    The albums he chose stay first among the tags: the model's tags are added after them,
+    never in their place (they replaced them, and a photo left its album once tagged)."""
     if not is_available():
         return
     update: Dict[str, Any] = {}
     if caption:
         update["ai_caption"] = caption.strip()
     if tags:
-        update["tags"] = [t.strip() for t in tags if t and t.strip()][:12]
+        doc = get_db()[_META].find_one({"_id": photo_id}, {"albums": 1}) or {}
+        update["tags"] = _clean(list(doc.get("albums") or []) + list(tags))[:12]
     if not update:
         return
     try:
