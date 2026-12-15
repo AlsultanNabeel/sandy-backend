@@ -90,6 +90,11 @@ BEAT_S = 5
 # so the fill ends itself, told plainly, before the page dies under it.
 SESSION_MARGIN_S = 60
 MAX_STEPS = 15
+# The agent sees the page as well as reads it: a screenshot with every step (`use_vision=True`;
+# browser-use's "auto" sent one only when the model asked, and gpt-4o-mini never did), the
+# elements' indexes drawn on it, scaled to `SCREEN` first. Steel's window is 1920x1080, and the
+# same view at 1280x720 keeps every word readable at under half the image tokens.
+SCREEN = (1280, 720)
 LOAD_S = 20
 # A fill that ended so, while the page's scripts called other hosts the gate blocked, asks him
 # once whether she may talk to them for this site, at most `TRUST_ASKED` of them; the question
@@ -1742,7 +1747,8 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
 
     details = str(row.get("args", {}).get("details") or "")
     agent = Agent(task=_TASK.format(goal=row.get("goal") or "", details=details), llm=SandyLLM(user_id),
-                  browser_session=session, tools=_Asking(exclude_actions=list(EXCLUDED)), use_vision="auto",
+                  browser_session=session, tools=_Asking(exclude_actions=list(EXCLUDED)), use_vision=True,
+                  llm_screenshot_size=SCREEN,
                   use_judge=False, enable_planning=False, register_should_stop_callback=should_stop,
                   register_new_step_callback=on_step, step_timeout=STEP_S + 5,
                   directly_open_url=False, **AGENT_LIMITS)
