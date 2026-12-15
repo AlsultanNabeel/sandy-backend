@@ -96,7 +96,7 @@ def _person(key: str):
 # Each tool's line, from its allowed fields only. `page_fill` names its site, never its values.
 _LINES = {
     "web_search": _web_search, "page_read": _site_line("step_page_read"),
-    "page_fill": _site_line("step_page_fill"), "weather": _weather, "list_add": _list_add,
+    "page_fill": _site_line("step_page_fill"), "page_browse": _site_line("step_page_browse"), "weather": _weather, "list_add": _list_add,
     "recall": _recall, "table_query": _table, "task_create": _task,
     "person_recall": _person("step_person_recall"), "person_note": _person("step_person_note"),
 }
