@@ -407,6 +407,9 @@ def _user_content(message: str, attachments: List[Dict[str, Any]]) -> Any:
     for a in attachments:
         if a.get("kind") == "file":
             text += f"\n\n[مرفق «{a.get('name', '')}»]:\n{a.get('text', '')}"
+        elif a.get("kind") == "image" and a.get("_id"):
+            # Its id, for `photo_keep` and `photo_group_save` to put it in his album.
+            text += f"\n[صورة «{a.get('name', '')}» id={a['_id']}]"
     parts: List[Dict[str, Any]] = [{"type": "text", "text": text}]
     for a in attachments:
         if a.get("kind") == "image":
@@ -417,8 +420,10 @@ def _user_content(message: str, attachments: List[Dict[str, Any]]) -> Any:
 
 
 def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
-    """The user's line as memory keeps it: the words, and which attachments came with them."""
+    """The user's line as memory keeps it: the words, and which attachments came with them (a
+    photo with its id, so a later turn can still keep it in his album)."""
     marks = " ".join(f"[{'صورة' if a.get('kind') == 'image' else 'ملف'}: {a.get('name', '')}]"
+                     + (f" (id={a['_id']})" if a.get("kind") == "image" and a.get("_id") else "")
                      for a in attachments)
     return (message + " " + marks).strip()
 

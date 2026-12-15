@@ -20,4 +20,26 @@ final class PhotoAddTests: XCTestCase {
                                             name: "", album: "")
         XCTAssertNil(error)
     }
+
+    /// A saved photo is first in the grid and waits to be opened, and a filter for another
+    /// album gives way so it can be seen.
+    func testANewPhotoIsFirstAndOpens() async {
+        StubNetwork.install { request in
+            let url = request.url?.absoluteString ?? ""
+            if request.httpMethod == "POST" {
+                return (200, Data(#"{"ok":true,"id":"new","item":{"id":"new","name":"المؤتمر","caption":"","tags":["شغل"],"albums":["شغل"],"groups":[],"created_at":""}}"#.utf8))
+            }
+            if url.contains("/albums") { return (200, Data(#"{"items":[]}"#.utf8)) }
+            // The list read before the new photo is in it.
+            return (200, Data(#"{"items":[{"id":"old","name":"","caption":"","tags":[],"created_at":""}]}"#.utf8))
+        }
+        let store = PhotosStore()
+        store.selectedAlbum = "سفر"
+        let error = await store.add(api: TestClient.make(), jpeg: Data([0xFF, 0xD8]),
+                                    name: "المؤتمر", album: "شغل")
+        XCTAssertNil(error)
+        XCTAssertNil(store.selectedAlbum)
+        XCTAssertEqual(store.photos.map(\.id), ["new", "old"])
+        XCTAssertEqual(store.justAdded?.id, "new")
+    }
 }
