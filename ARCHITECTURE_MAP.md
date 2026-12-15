@@ -91,10 +91,11 @@ staging `apns.is_configured()` is false whatever is set, and every Sentry event 
 `Procfile` runs one process:
 
 ```
-web: gunicorn --chdir cloud wsgi:app --workers 2 --threads 16 --timeout 120 --graceful-timeout 25 --log-file -
+web: gunicorn --chdir cloud wsgi:app --workers 1 --threads 32 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
-Two workers × sixteen threads (eight until 6 Dec 2026) = thirty-two concurrent requests.
+One worker × thirty-two threads = thirty-two concurrent requests (two workers × sixteen until
+15 Dec 2026: each loaded the same models and the two ran the 512 MB dyno at 600 MB and over, R14).
 Each call holds a thread for its whole length. **There is no worker
 dyno and no job queue.** Long work — a chat turn with tools, image generation — runs
 inside the request under a 120-second cap. If you add anything slower than that,
