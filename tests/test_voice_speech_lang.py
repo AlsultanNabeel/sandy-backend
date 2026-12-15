@@ -144,7 +144,8 @@ def test_a_reply_in_a_third_language_steers_the_next_turn(monkeypatch, brain_db,
                                                           saved, heard):
     monkeypatch.setattr(lang, "for_user", lambda uid: saved)
     kept = []
-    gemini = _Said(heard, "Hola, ¿cómo estás? Estoy bien, gracias.")
+    # Three words: too short to cut as it streams, so only the next turn is steered.
+    gemini = _Said(heard, "¿Qué tal, amigo?")
     _call(monkeypatch, gemini, save=lambda heard, said, *a: kept.append((heard, said)))
     # `_call` keeps the notes that ask for a reply; this one asks for none.
     steer = [n for n in gemini.notes if n["turn_complete"] is False]
@@ -161,3 +162,75 @@ def test_a_reply_in_arabic_or_english_sends_no_note(monkeypatch, brain_db):  # n
     _call(monkeypatch, gemini)
     assert not [n for n in gemini.notes if n.get("turn_complete") is False]
 
+
+
+# --- a reply cut as it starts ---------------------------------------------------------------
+
+_PCM = "audio/pcm;rate=24000"
+
+
+def _audio(n=4800):
+    part = NS(inline_data=NS(data=b"\x01\x00" * n, mime_type=_PCM), text=None)
+    return _content(model_turn=NS(parts=[part]))
+
+
+class _Streamed(_Gemini):
+    """One turn whose transcript and audio come in pieces, as Gemini sends them."""
+
+    def __init__(self, heard, pieces):
+        super().__init__()
+        self.heard, self.pieces = heard, pieces
+
+    async def receive(self):
+        self.turns += 1
+        if self.turns > 1:
+            self.done.set()
+            await asyncio.sleep(3600)
+        yield _content(input_transcription=NS(text=self.heard))
+        for piece in self.pieces:
+            yield _audio()
+            yield _content(output_transcription=NS(text=piece))
+        yield _audio()
+        yield _content(turn_complete=True)
+
+
+def _call_seen(monkeypatch, gemini, save=None):
+    import test_brain_honesty as honesty_tests
+    sockets = []
+
+    class _Kept(honesty_tests._Socket):
+        def __init__(self):
+            super().__init__()
+            sockets.append(self)
+    monkeypatch.setattr(honesty_tests, "_Socket", _Kept)
+    asked = _call(monkeypatch, gemini, save=save)
+    return asked, sockets[0].sent
+
+
+def test_a_reply_that_starts_in_a_third_language_is_cut_and_asked_again(monkeypatch,
+                                                                       brain_db):  # noqa: F811
+    monkeypatch.setattr(lang, "for_user", lambda uid: "ar")
+    kept = []
+    gemini = _Streamed("شو الأخبار", ["Hola, ", "¿cómo estás? ", "Estoy bien, ", "gracias."])
+    asked, sent = _call_seen(monkeypatch, gemini, save=lambda *a: kept.append(a))
+    audio = [m for m in sent if isinstance(m, (bytes, bytearray))]
+    told = [m for m in sent if isinstance(m, str)]
+    # Three pieces of audio went out before the fourth word arrived; none after the cut.
+    assert len(audio) == 3
+    assert any('"interrupted"' in m for m in told)
+    assert [n["turns"][0].parts[0].text for n in asked] == [speech_lang.redo(lang.AR)]
+    assert not kept, "the cut reply was kept as her answer"
+
+
+def test_an_arabic_reply_is_never_cut(monkeypatch, brain_db):  # noqa: F811
+    monkeypatch.setattr(lang, "for_user", lambda uid: "ar")
+    gemini = _Streamed("شو الأخبار", ["تمام ", "الحمدلله، ", "الدنيا ", "ماشية ", "وإنت؟"])
+    asked, sent = _call_seen(monkeypatch, gemini)
+    assert len([m for m in sent if isinstance(m, (bytes, bytearray))]) == 6
+    assert not asked
+
+
+def test_a_name_at_the_start_does_not_cut_an_english_reply():
+    assert not speech_lang.cut_now("Hola Nabeel")
+    assert not speech_lang.cut_now("José said that")
+    assert speech_lang.cut_now("Hola, ¿cómo estás? Estoy")

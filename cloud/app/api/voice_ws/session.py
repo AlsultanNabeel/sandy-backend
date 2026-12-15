@@ -1795,6 +1795,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     _pace: Dict[str, Any] = {"t0": None, "sent": 0.0}
     # The robot heard someone over her: the rest of this reply is dropped, never resumed.
     _drop = {"on": False}
+    # This reply was cut for its language (`speech_lang.cut_now`): asked again at its end.
+    # `again`: the reply under way answers that request, and is never cut itself.
+    _lang_cut = {"on": False, "again": False}
     # A GoAway mid-reply: the turn is finished first, until this moment at the latest
     # (`by`), or while a tool round runs, until its tools must have answered (`tools_by`).
     _goaway: Dict[str, Any] = {"by": None, "tools_by": 0.0}
@@ -1829,6 +1832,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         nothing to cut: his turn opening stops Gemini (`_device_to_live`)."""
         if not (_turn_audio["n"] or _held_out):
             return
+        _cut_reply()
+
+    def _cut_reply() -> None:
+        """Nothing more of this reply is played, and the device drops what it holds."""
         _drop["on"] = True
         _held_out.clear()
         _hold["since"] = None
@@ -2109,7 +2116,13 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             t = response.server_content.output_transcription.text
             if t:
                 _sandy_buf.append(t)
-                if get_voice_channel() == _ROBOT_CHANNEL and not _holding():
+                if (not _lang_cut["on"] and not _lang_cut["again"] and not _is_listening(live_state)
+                        and speech_lang.cut_now("".join(_sandy_buf))):
+                    # A third language from her first words: the rest is not played.
+                    _lang_cut["on"] = True
+                    _cut_reply()
+                if (get_voice_channel() == _ROBOT_CHANNEL and not _holding()
+                        and not _lang_cut["on"]):
                     mood = face.mood_of("".join(_sandy_buf))
                     if mood and mood != _face["mood"]:
                         _face["mood"] = mood
@@ -2241,7 +2254,15 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 _heard.append(user_text)
             _trace["t"].end_live_turn()
             fix = honesty.voice_correction(sandy_text, _turn_worked, spoken)
-            if speech_lang.is_foreign(sandy_text) and not _is_listening(live_state):
+            redone, _lang_cut["on"] = _lang_cut["on"], False
+            _lang_cut["again"] = redone
+            if redone:
+                # Cut as it started: she answers his words again, and his words wait for it.
+                logger.warning("[voice_ws] her reply started in a third language and was cut "
+                               "(%d chars); asking her again in %s", len(sandy_text), spoken)
+                fix = None
+                await _tell(speech_lang.redo(spoken), True, "language redo")
+            elif speech_lang.is_foreign(sandy_text) and not _is_listening(live_state):
                 # She answered in neither Arabic nor English: her next turn is told his.
                 # A yes or no about his words, never the words, goes in the log.
                 heard_too = "too" if speech_lang.is_foreign(user_text) else "was not"
@@ -2251,7 +2272,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 await _tell(speech_lang.steer(spoken), False, "language note")
             _user_buf.clear()
             _sandy_buf.clear()
-            if sandy_text:
+            if sandy_text and not redone:
                 heard = " ".join(_heard)
                 _heard.clear()
                 if heard:
