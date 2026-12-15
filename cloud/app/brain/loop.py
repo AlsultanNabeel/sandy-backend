@@ -43,6 +43,12 @@ _FIRST = {"table_create": 0, "table_change": 1}
 # Slow tools that touch nothing another call reads: several in one step run side by side.
 # Not `image`: a turn draws one, and two at once could both find none drawn yet.
 SIDE_BY_SIDE = frozenset({"web_search", "weather", "recall", "summarize", "device_state", "table_query"})
+# Tools that only look something up and take a while. When the first step calls only these and
+# the model wrote a line with them (`context.LOOKUP_LINE_RULE`), that line has already streamed:
+# it stays on top of the answer instead of being wiped when the second call starts, so his
+# first words come before the tool and the second call, not after. Never before a change: a
+# line said ahead of an add or a delete would be a promise the tool may not keep.
+LOOKUP_TOOLS = SIDE_BY_SIDE | {"page_read", "person_recall"}
 
 
 def _for_model(result: Dict[str, Any]) -> str:
@@ -78,6 +84,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
     if hooks:
         hooks[0]()
         on_text = hooks[1]
+    # The line the first step streamed ahead of its lookups, kept above the answer (`LOOKUP_TOOLS`).
+    said = ""
     used: List[str] = []
     replies: List[str] = []
     held: Optional[Dict[str, Any]] = None
@@ -88,7 +96,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         if step and stopped():
             return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
         # Once something is held the reply is ours, so nothing of the model's is streamed.
-        reply = complete(messages, specs, on_text=None if held else on_text)
+        shown = None if held or on_text is None else _after(said, on_text)
+        reply = complete(messages, specs, on_text=shown)
         if reply is None:
             if held is not None:
                 return _settled(replies, held, used)
@@ -103,8 +112,11 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 return _settled([said] if said else replies, held, used)
             # On a yes that carries his request on (`_carry_note`), nothing left is no reply.
             quiet = ctx.artifacts.get("carried")
-            return {"text": reply.text or ("" if quiet else lang.say("gave_up")), "pending": None,
-                    "tools": used}
+            text = reply.text or ("" if quiet else lang.say("gave_up"))
+            return {"text": _joined_line(said, text), "pending": None, "tools": used}
+        if not step and on_text is not None and reply.text and \
+                all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
+            said = reply.text
         messages.append(_assistant_msg(reply))
         slow = [c for c in reply.tool_calls if c.name in SIDE_BY_SIDE]
         if on_step and lines and len(slow) >= 2:
@@ -138,6 +150,18 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             on_step(step_lines.THINK, step_lines.line(step_lines.THINK))
     logger.warning("[brain] step cap (%d) reached; tools=%s", MAX_STEPS, used)
     return _settled(replies, held, used)
+
+
+def _after(said: str, on_text: Callable[[str], None]) -> Callable[[str], None]:
+    """``on_text`` with the line already shown kept on top: the stream is cumulative, and a
+    second call's first piece would otherwise replace it on the screen."""
+    if not said:
+        return on_text
+    return lambda text: on_text(_joined_line(said, text))
+
+
+def _joined_line(said: str, text: str) -> str:
+    return f"{said}\n\n{text}" if said and text else (text or said)
 
 
 def _run_side_by_side(calls, ctx: TurnCtx) -> Dict[str, Dict[str, Any]]:

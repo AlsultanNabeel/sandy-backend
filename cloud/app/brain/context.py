@@ -637,6 +637,18 @@ def _entry_line(e: Dict[str, Any]) -> str:
 
 CHAT_CHANNEL = ("هلأ إنتِ بالشات المكتوب بالتطبيق: ردّك بينقرا مش بينسمع، فالإيموجي الدافية "
                 "مسموحة إلا إذا طريقته تحت بتقول غير هيك. ما تحكي إنك بتسمعيه.")
+# The chat streams, and a lookup's turn shows nothing until the tool and a second call are
+# done. A line written with the tool call is on his screen seconds sooner (`loop.LOOKUP_TOOLS`
+# keeps it above the answer). It is hers, not a stock «جاري البحث»: the persona is the product.
+# Only before a lookup, never before a change, where it would be a promise.
+LOOKUP_LINE_RULE = """
+- لما تنادي أداة بتدوّر أو بتجيب معلومة وبتاخد وقت (web_search، weather، recall، summarize، page_read،
+  table_query، device_state، person_recall)، اكتبي معها بنفس الرسالة سطر واحد قصير قبل النتيجة: إنتِ،
+  بلهجتك ودفاك، بتحكيله شو عم تعملي إله هلأ وعلى قد سؤاله هو بالزبط (المدينة، الشغلة اللي سأل عنها).
+  مش جملة جاهزة ولا نفس السطر كل مرة، ولا فيه نتيجة ولا تخمين للنتيجة. بلغة رسالته.
+  السطر بيوصله قبل الجواب وبيضل فوقه، فجوابك بعد النتيجة بيكمّل من بعده: لا تسلّمي من جديد ولا تعيديه.
+- قبل أي أداة بتغيّر إشي (إضافة، حذف، تعديل، تذكير، جهاز) ما تكتبي ولا كلمة مع النداء.
+"""
 SPOKEN_CHANNEL = ("هلأ إنتِ بتحكي معه بالصوت: ردّك بينسمع، فجمل قصيرة بدون إيموجي ولا رموز.")
 
 
@@ -705,7 +717,9 @@ def build_system(user_id: str, message: str,
              COMPARE_RULE if user_id and not spoken and parts.on(user_id) else "",
              PEOPLE_RULE if user_id and tools_people.offered(user_id) else "",
              RADIO_RULE if user_id and tools_radio.offered(user_id) else "",
-             SPOKEN_CHANNEL if spoken else CHAT_CHANNEL]
+             SPOKEN_CHANNEL if spoken else CHAT_CHANNEL,
+             # The call has no stream to fill and its own live model: the chat's only.
+             "" if spoken else LOOKUP_LINE_RULE]
     remembered = len(parts)
     # From what is open now on, every block is the changing part.
     changing: List[str] = []
