@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import mongomock
 import pytest
+from bson import ObjectId
 
 
 @pytest.fixture()
@@ -25,9 +26,11 @@ def album(monkeypatch):
     def add(n, *, tags=(), caption=""):
         base = db["sandy_photos"].count_documents({})
         db["sandy_photos"].insert_many([
-            {"_id": f"p{base + i:05d}", "chat_id": "u1", "name": f"صورة {base + i}",
+            # As `save_photo` keeps a photo: an ObjectId, and the time as ISO text in UTC.
+            {"_id": ObjectId(), "chat_id": "u1", "name": f"صورة {base + i}",
              "ai_caption": caption, "tags": list(tags),
-             "created_at": start + timedelta(minutes=base + i)} for i in range(n)])
+             "created_at": (start + timedelta(minutes=base + i)).isoformat()}
+            for i in range(n)])
     return c, h, add
 
 
