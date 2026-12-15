@@ -31,6 +31,7 @@ def album(monkeypatch):
              "ai_caption": caption, "tags": list(tags),
              "created_at": (start + timedelta(minutes=base + i)).isoformat()}
             for i in range(n)])
+    add.db = db
     return c, h, add
 
 
@@ -62,3 +63,26 @@ def test_an_album_only_old_photos_have_is_still_listed(album):
     add(600)
     names = [a["name"] for a in c.get("/api/photos/albums", headers=h).get_json()["items"]]
     assert "عرس" in names
+
+
+def test_photos_kept_with_a_datetime_still_come_in_pages(album):
+    """A photo whose time was kept as a datetime (not as `save_photo`'s ISO text) still pages:
+    the cursor's time is tried as text and as a datetime. Two share a time; the id parts them."""
+    c, h, add = album
+    add(250)
+    coll = add.db["sandy_photos"]
+    for row in list(coll.find({}, {"created_at": 1}).limit(1000)):
+        coll.update_one({"_id": row["_id"]},
+                        {"$set": {"created_at": datetime.fromisoformat(row["created_at"])}})
+    first = coll.find_one({"name": "صورة 10"})
+    coll.update_one({"name": "صورة 11"}, {"$set": {"created_at": first["created_at"]}})
+    seen, cursor = [], None
+    for _ in range(5):
+        q = {"before": cursor} if cursor else {}
+        r = c.get("/api/photos", query_string=q, headers=h)
+        assert r.status_code == 200, r.get_json()
+        seen += [p["id"] for p in r.get_json()["items"]]
+        cursor = r.get_json().get("next")
+        if not cursor:
+            break
+    assert len(seen) == 250 and len(set(seen)) == 250
