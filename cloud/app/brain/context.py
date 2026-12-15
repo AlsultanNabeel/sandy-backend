@@ -179,9 +179,9 @@ SKILLS_RULE = """
 - طلب لهلّق بيطابق مهارة («جهّزيلي…»، «اعمليلي…») → skill_open هلّق، مش task_create: المهمة المجدولة
   بس لما يقول «كل يوم»، «كل صبح»، «تابعي». A request for now runs the skill now; only «every day / keep
   watching» makes a task.
-- طابقي بالمعنى مش بالكلمات: سؤاله بيشبه وصف مهارة ولو حكاه بكلام تاني → skill_open أول، قبل ما تجاوبي
-  من عندك. Match a skill by meaning, not wording: his question fits a skill's description in other
-  words → open it before answering.
+- طابقي بالمعنى مش بالكلمات: سؤاله بيشبه وصف مهارة أو «وقتها» ولو حكاه بكلام تاني → skill_open أول،
+  قبل ما تجاوبي من عندك. Match a skill by meaning, not wording: his question fits a skill's
+  description or its «وقتها» (when it is used) in other words → open it before answering.
 - بـ skill_write كل خطوة بتقرا أو بتكتب إشي إله أداة بتسمّي أداتها بـ tool: مجموع المصاريف summarize،
   قائمة أو مهمة recall، بحث web_search. Every step that a tool does names that tool.
 - «علّمي حالك كيف…»، «learn how to…» → skill_write فوراً بخطوات بكلامه؛ «شو المهارات اللي عندك؟» →
@@ -189,23 +189,38 @@ SKILLS_RULE = """
 - ما تقولي إنك حفظتي أو غيّرتي أو رجّعتي مهارة قبل ما ترجع الأداة. Never say a skill was saved,
   changed or rolled back before its tool came back.
 """
-# How many active skills the prompt names, and how many of them with their description.
+# How many active skills the prompt names, how many of them with their description, and how
+# many of those with when they are used, cut to WHEN_CHARS: a request put in other words matches
+# the when-to-use, not the name, and the cut keeps the worst case near 2,000 tokens.
 SKILLS_IN_PROMPT = 60
 SKILLS_WITH_WORDS = 30
+SKILLS_WITH_WHEN = 20
+WHEN_CHARS = 120
+
+
+def _skill_line(row: dict) -> str:
+    line = f"- {row.get('name', '')}: {row.get('description', '')}"
+    when = " ".join(str(row.get("when_to_use") or "").split())
+    if not when:
+        return line
+    if len(when) > WHEN_CHARS:
+        when = when[:WHEN_CHARS - 1].rstrip() + "…"
+    return f"{line} (وقتها: {when})"
 
 
 def skills_block(user_id: str) -> str:
     """His active skills by name, the most recently used first, the first thirty with their short
-    description; drafts and paused ones are not named. Empty with the switch off or none."""
+    description and the first twenty of those with when they are used; drafts and paused ones are
+    not named. Empty with the switch off or none. The chat and the call both read it."""
     from app.brain import tools_skills
     from app.features import skill_store
     if not user_id or not tools_skills.offered(user_id):
         return ""
-    rows = skill_store.in_prompt(SKILLS_IN_PROMPT)
+    rows = skill_store.in_prompt(SKILLS_IN_PROMPT, when=SKILLS_WITH_WHEN)
     if not rows:
         return ""
-    lines = [f"- {r.get('name', '')}: {r.get('description', '')}" if i < SKILLS_WITH_WORDS
-             else f"- {r.get('name', '')}" for i, r in enumerate(rows)]
+    lines = [_skill_line(r) if i < SKILLS_WITH_WORDS else f"- {r.get('name', '')}"
+             for i, r in enumerate(rows)]
     return ("دفتر مهاراتك (تعليمات كتبتيها إنتِ ووافق عليها؛ افتحي وحدة بـ skill_open قبل ما تشتغلي "
             "فيها):\n" + "\n".join(lines))
 
