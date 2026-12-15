@@ -111,18 +111,21 @@ struct PhotoViewer: View {
                     .foregroundColor(Theme.Colors.onFill.opacity(0.85))
                     .lineLimit(4)
             }
-            let chips = photo.albums.map { ($0, true) } + photo.smartTags.map { ($0, false) }
+            // Its groups, then its albums, then what the model saw in it.
+            let chips = store.groupTitles(of: photo).map { ($0, "square.stack.3d.up", true) }
+                + photo.albums.map { ($0, "rectangle.stack", true) }
+                + photo.smartTags.map { ($0, "tag", false) }
             if !chips.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.Spacing.xs) {
-                        ForEach(chips, id: \.0) { name, isAlbum in
-                            Label(name, systemImage: isAlbum ? "rectangle.stack" : "tag")
+                        ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
+                            Label(chip.0, systemImage: chip.1)
                                 .font(Theme.Typography.caption)
                                 .foregroundColor(Theme.Colors.onFill)
                                 .padding(.vertical, 4)
                                 .padding(.horizontal, Theme.Spacing.sm)
-                                .background(Capsule().fill(isAlbum ? Theme.Colors.accent.opacity(0.6)
-                                                                   : Color.white.opacity(0.14)))
+                                .background(Capsule().fill(chip.2 ? Theme.Colors.accent.opacity(0.6)
+                                                                  : Color.white.opacity(0.14)))
                         }
                     }
                 }

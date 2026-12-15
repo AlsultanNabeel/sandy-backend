@@ -2526,7 +2526,12 @@ so folders are organisation only.
   strip that stays when a filter is empty, and a tap that opens `PhotoViewer` full screen (swipe
   through the grid's photos, pinch or double tap to zoom; name, caption, albums and tags, date;
   share, save to the phone, rename or move with `PATCH /api/photos/<id>` (`PhotoEditSheet`), delete
-  asked first, and «اسأل ساندي» that opens the chat with the photo named, `ChatPrefill`).
+  asked first, and «اسأل ساندي» that opens the chat with the photo named, `ChatPrefill`). Groups
+  (`PhotoGroupViews`): a strip of group cards (cover, title, count) with a new-group card, a tap
+  showing that group's photos (`GET /api/photos?group=`) under its story, kind, place, date and
+  people, and `PhotoGroupSheet` to make or change one with its photos ticked (`POST` with
+  `photo_ids`, `PATCH` with `add` / `remove`); deleting a group is asked first and keeps its
+  photos. The viewer names a photo's groups.
 - `Features/Today/` — one screen, top to bottom (since 14 Dec 2026): the greeting on one line
   with the date and weather under it and his initial (Profile); one line from Sandy (the daily
   nudge's text when there is one, its question answered under it, `NudgeAnswerField`, else the
