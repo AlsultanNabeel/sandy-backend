@@ -69,11 +69,13 @@ PROGRESS_S = 20
 STOP_S = 5
 # A fill's own work, its time waiting for his yes aside: three minutes for the form read and
 # filled at once (`FAST`); once the agent takes the page, six minutes in all, the fast part
-# counted in (a form in steps needs more than three); twenty seconds a step (a model call and
-# the page). Past any of them it stops, its session closes, and he is told the limit it passed.
+# counted in (a form in steps needs more than three); thirty seconds a step (a model call and
+# the page; a step with a screenshot on a stronger model, since 15 Dec 2026, takes longer than
+# gpt-4o-mini's text alone did, and the call itself is cut at `browser_llm.CALL_S`). Past any of
+# them it stops, its session closes, and he is told the limit it passed.
 RUN_S = 3 * 60
 AGENT_RUN_S = 6 * 60
-STEP_S = 20
+STEP_S = 30
 # A held fill waits five minutes for his yes, a time of its own, never the fill's (`RUN_S`,
 # `AGENT_RUN_S`);
 # then it is let go politely, its page closed, nothing sent (`_expired`).
@@ -89,7 +91,14 @@ BEAT_S = 5
 # his yes, five handed to him). Every wait is cut to what the session has left, less this margin,
 # so the fill ends itself, told plainly, before the page dies under it.
 SESSION_MARGIN_S = 60
-MAX_STEPS = 15
+# A shop's order (quantities, add to cart, the cart, his details) or a form in pages took all of
+# fifteen; the time limits above still end a fill that only wanders.
+MAX_STEPS = 25
+# The agent sees the page as well as reads it: a screenshot with every step (`use_vision=True`;
+# browser-use's "auto" sent one only when the model asked, and gpt-4o-mini never did), the
+# elements' indexes drawn on it, scaled to `SCREEN` first. Steel's window is 1920x1080, and the
+# same view at 1280x720 keeps every word readable at under half the image tokens.
+SCREEN = (1280, 720)
 LOAD_S = 20
 # A fill that ended so, while the page's scripts called other hosts the gate blocked, asks him
 # once whether she may talk to them for this site, at most `TRUST_ASKED` of them; the question
@@ -171,6 +180,14 @@ _SENDS_JS = r"""function () {
   if (c.hasAttribute("formaction")) return "send";
   if (/^\W*(next|continue|proceed)\b|^\W*(التالي|التالى|متابعة|استمرار|استمر|الخطوة التالية)/.test(words)) return "step";
   return "";
+}"""
+# The control a point on the page belongs to: the nearest element that a click acts through (a
+# span inside a button is the button, the text of a label is the label), else the element itself.
+_CONTROL_JS = """function () {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  if (!el) return null;
+  return el.closest("button, input, select, textarea, option, a, label, summary, [role=button], [role=link], "
+                    + "[role=checkbox], [role=radio], [role=option], [role=tab], [role=menuitem], [onclick]") || el;
 }"""
 # The field an Enter would go to, unless Enter there only starts a new line.
 _FOCUSED_JS = """(() => { const el = document.activeElement;
@@ -1340,16 +1357,74 @@ def _note(name: str, args: Dict[str, Any], ok: bool = True) -> None:
     trace_store.note_tool(name, args, {"ok": ok})
 
 
-async def _sending(name: str, params: Dict[str, Any], browser_session, gate, client) -> Optional[Dict[str, Any]]:
-    """What the agent is about to do, when it would send: ``{kind, target, node, label}``, with
-    ``step`` (its tab's session) when it is a page's Next of a form in pages."""
-    from app.integrations.browser_cdp import within
-    if name == "click" and params.get("index") is not None:
+async def _picked(params: Dict[str, Any], browser_session, gate, client) -> Optional[Dict[str, Any]]:
+    """The element an action is on, ``{target, session, node, label}``: by its index, or for a click
+    by place (``coordinate_x``, ``coordinate_y``) the element under that point (`_under`). None when
+    there is none, or its tab is not one the gate holds."""
+    if params.get("index") is not None:
         node = await browser_session.get_element_by_index(int(params["index"]))
         session = gate.sessions.get(getattr(node, "target_id", None)) if node is not None else None
         if session is None:
             return None
-        found = await within(client.send.DOM.resolveNode(params={"backendNodeId": node.backend_node_id},
+        return {"target": node.target_id, "session": session, "node": node.backend_node_id, "label": _label(node)}
+    if params.get("coordinate_x") is not None and params.get("coordinate_y") is not None:
+        return await _under(int(params["coordinate_x"]), int(params["coordinate_y"]), browser_session, gate, client)
+    return None
+
+
+async def _under(x: int, y: int, browser_session, gate, client) -> Optional[Dict[str, Any]]:
+    """The element a click at (x, y) on the agent's screenshot would land on: the point taken to the
+    page's own size as browser-use takes it (`SCREEN` to the window), the node there
+    (`DOM.getNodeForLocation`, the same hit test the click makes), then the control it belongs to
+    (`_CONTROL_JS`: a span inside a button is the button), so the same checks a click by index has
+    run on it and his yes clicks the same control again."""
+    from app.brain import browser_gate
+    from app.integrations.browser_cdp import within
+    target = browser_session.agent_focus_target_id
+    session = gate.sessions.get(target)
+    if session is None:
+        return None
+    shot, window = getattr(browser_session, "llm_screenshot_size", None), getattr(
+        browser_session, "_original_viewport_size", None)
+    if shot and window:
+        x, y = int(x / shot[0] * window[0]), int(y / shot[1] * window[1])
+    try:
+        # In the page's own coordinates, as `_spot` asks: the window's point plus how far it scrolled.
+        view = (await within(client.send.Page.getLayoutMetrics(session_id=session))).get("cssLayoutViewport") or {}
+        hit = await within(client.send.DOM.getNodeForLocation(params={
+            "x": round(x + float(view.get("pageX") or 0)), "y": round(y + float(view.get("pageY") or 0)),
+            "includeUserAgentShadowDOM": False}, session_id=session))
+        found = hit.get("backendNodeId") and await within(client.send.DOM.resolveNode(params={
+            "backendNodeId": hit["backendNodeId"]}, session_id=session))
+        under = ((found or {}).get("object") or {}).get("objectId")
+        control = under and ((await within(client.send.Runtime.callFunctionOn(params={
+            "functionDeclaration": _CONTROL_JS, "objectId": under},
+            session_id=session))).get("result") or {}).get("objectId")
+        node = control and (await within(client.send.DOM.describeNode(params={"objectId": control},
+                                                                      session_id=session))).get("node") or {}
+    except browser_gate._WIRE_ERRORS:
+        return None                      # off the page, or gone
+    if not node.get("backendNodeId"):
+        return None
+    attrs = node.get("attributes") or []
+    named = dict(zip(attrs[::2], attrs[1::2]))
+    return {"target": target, "session": session, "node": node["backendNodeId"],
+            "label": named.get("name") or named.get("id") or named.get("aria-label")
+            or str(node.get("nodeName") or "").lower()}
+
+
+async def _sending(name: str, params: Dict[str, Any], browser_session, gate, client,
+                   picked: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """What the agent is about to do, when it would send: ``{kind, target, node, label}``, with
+    ``step`` (its tab's session) when it is a page's Next of a form in pages. A click by place is
+    looked at on the element under the point, as a click by index is on its element."""
+    from app.integrations.browser_cdp import within
+    if name == "click":
+        picked = picked or await _picked(params, browser_session, gate, client)
+        if picked is None:
+            return None
+        session = picked["session"]
+        found = await within(client.send.DOM.resolveNode(params={"backendNodeId": picked["node"]},
                                                          session_id=session))
         element = (found.get("object") or {}).get("objectId")
         sends = element and ((await within(client.send.Runtime.callFunctionOn(params={
@@ -1357,7 +1432,7 @@ async def _sending(name: str, params: Dict[str, Any], browser_session, gate, cli
             session_id=session))).get("result") or {}).get("value")
         if not sends:
             return None
-        return {"kind": "click", "target": node.target_id, "node": node.backend_node_id, "label": _label(node),
+        return {"kind": "click", "target": picked["target"], "node": picked["node"], "label": picked["label"],
                 **({"step": session} if sends == "step" else {})}
     if name == "send_keys" and "enter" in str(params.get("keys") or "").lower():
         focused = await _focus(browser_session, gate, client)
@@ -1366,18 +1441,19 @@ async def _sending(name: str, params: Dict[str, Any], browser_session, gate, cli
 
 
 async def _vetted(name: str, params: Dict[str, Any], browser_session, gate, client,
-                  values: List[Dict[str, str]]) -> Optional[Dict[str, str]]:
+                  values: List[Dict[str, str]], picked: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, str]]:
     """Why the agent's value or choice is not his (``{field, why}``), read from the element it
-    is on (`_FIELD_JS`): a value typed, a box ticked, an option picked (`fill_values`)."""
-    from app.brain import fill_values
+    is on (`_FIELD_JS`; for a click by place, the one under the point): a value typed, a box
+    ticked, an option picked (`fill_values`)."""
+    from app.brain import browser_guard, fill_values
     from app.integrations.browser_cdp import within
-    if name not in ("input", "click", "select_dropdown") or params.get("index") is None:
+    if name not in ("input", "click", "select_dropdown"):
         return None
-    node = await browser_session.get_element_by_index(int(params["index"]))
-    session = gate.sessions.get(getattr(node, "target_id", None)) if node is not None else None
-    if session is None:
+    picked = picked or await _picked(params, browser_session, gate, client)
+    if picked is None:
         return None
-    found = await within(client.send.DOM.resolveNode(params={"backendNodeId": node.backend_node_id},
+    session = picked["session"]
+    found = await within(client.send.DOM.resolveNode(params={"backendNodeId": picked["node"]},
                                                      session_id=session))
     element = (found.get("object") or {}).get("objectId")
     if not element:
@@ -1386,6 +1462,10 @@ async def _vetted(name: str, params: Dict[str, Any], browser_session, gate, clie
         "functionDeclaration": _FIELD_JS, "objectId": element, "returnByValue": True},
         session_id=session))).get("result") or {}).get("value") or {}
     gate.last_field = str(field.get("label") or field.get("name") or "")
+    if name == "input" and browser_guard.secret(field):
+        # Never typed, whatever the value: the fill stops as a page with it shown would (`forbidden`).
+        return {"field": str(field.get("label") or field.get("name") or "؟"), "why": "secret",
+                "stop": browser_guard.secret(field)}
     if name == "input":
         why = fill_values.vet_type(values, str(params.get("text") or ""), field)
     elif name == "select_dropdown":
@@ -1614,8 +1694,8 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
     os.environ.setdefault("BROWSER_USE_CLOUD_SYNC", "false")
     from browser_use import Agent, BrowserSession
     from browser_use.agent.views import ActionResult
-    from browser_use.browser.events import (ClickElementEvent, SelectDropdownOptionEvent, SendKeysEvent,
-                                            TypeTextEvent)
+    from browser_use.browser.events import (ClickCoordinateEvent, ClickElementEvent, SelectDropdownOptionEvent,
+                                            SendKeysEvent, TypeTextEvent)
     from browser_use.tools.service import Tools
 
     from app.brain import browser_guard
@@ -1638,11 +1718,23 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
                     continue
                 if name == "input" and re.search(r"[\r\n]", str(params.get("text") or "")):
                     return ActionResult(error="Type it without a line break: a line break can send the form.")
-                if name == "click" and params.get("index") is None:
-                    return ActionResult(error="Click an element by its index.")
-                why = await _vetted(name, params, browser_session, gate, client, values)
+                picked = None
+                if name == "click":
+                    # By index or by place, the same element is looked at, counted and told to the gate.
+                    picked = await _picked(params, browser_session, gate, client)
+                    if picked is None and params.get("index") is None:
+                        return ActionResult(error="Nothing to click at that point: click an element by its "
+                                                  "index, or a point on one.")
+                    pointed.clear()
+                    pointed.update(picked or {})
+                why = await _vetted(name, params, browser_session, gate, client, values, picked)
                 if not why and name in ("input", "select_dropdown"):
                     gate.at = str(gate.last_field or gate.at)
+                if why and why.get("stop"):
+                    reason.update(status=FAILED, reason=why["stop"])
+                    _note("browser_forbidden", {"site": site, "why": why["stop"]}, ok=False)
+                    return ActionResult(is_done=True, success=False,
+                                        extracted_content="Stopped: this field takes a password or a card.")
                 if why:
                     gate.refused.append(why)
                     _note("browser_refused", {"site": site, "field": why["field"], "why": why["why"]}, ok=False)
@@ -1651,21 +1743,21 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
                     # What he filled, read before the page answers (`_hold`).
                     gate.filled = await _filled_now(client, tab)
                 if name == "click":
-                    node = await browser_session.get_element_by_index(int(params["index"]))
-                    seen = repeats.click(getattr(node, "backend_node_id", params["index"]), gate.filled)
+                    clicked = (picked or {}).get("label", "")
+                    seen = repeats.click((picked or {}).get("node", params.get("index")), gate.filled)
                     if seen == "stop":
                         reason.update(status=FAILED, reason="loop")
-                        _note("browser_loop", {"site": site, "element": _label(node)}, ok=False)
+                        _note("browser_loop", {"site": site, "element": clicked}, ok=False)
                         return ActionResult(is_done=True, success=False,
                                             extracted_content="Stopped: the same click again and again.")
                     if seen == "refuse":
-                        _note("browser_repeat", {"site": site, "element": _label(node)}, ok=False)
+                        _note("browser_repeat", {"site": site, "element": clicked}, ok=False)
                         return ActionResult(**REPEAT_RESULT)
                 if name == "send_keys":
                     # The field the keys go to: what his yes would tell the change of again.
                     focus.clear()
                     focus.update(await _focus(browser_session, gate, client) or {})
-                held = await _sending(name, params, browser_session, gate, client)
+                held = await _sending(name, params, browser_session, gate, client, picked)
                 if held and held.get("step") and gate.can_step():
                     # A page's Next: it goes, with that page's own sends; only the final send asks him.
                     gate.step(held["step"], gate.filled)
@@ -1681,11 +1773,18 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
             return await super().act(action, browser_session, *args, **kwargs)
 
     focus: Dict[str, Any] = {}
+    # The element a click by place is about to land on (`_under`), for the gate when it is made.
+    pointed: Dict[str, Any] = {}
     repeats = Repeats()
 
     def on_click(event):
         gate.acted("click", target=event.node.target_id, node=event.node.backend_node_id)
         _note("browser_click", {"element": _label(event.node)})
+
+    def on_click_point(event):
+        # browser-use clicks a point with no element: the one `_Asking` found under it.
+        gate.acted("click", target=pointed.get("target", ""), node=pointed.get("node"))
+        _note("browser_click", {"element": pointed.get("label", ""), "by": "point"})
 
     def on_type(event):
         gate.acted("type", str(getattr(event, "text", "") or ""), target=event.node.target_id,
@@ -1704,6 +1803,7 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
 
     # Before browser-use's own handlers: the gate knows what is about to be done.
     session.event_bus.on(ClickElementEvent, on_click)
+    session.event_bus.on(ClickCoordinateEvent, on_click_point)
     session.event_bus.on(TypeTextEvent, on_type)
     session.event_bus.on(SendKeysEvent, on_keys)
     session.event_bus.on(SelectDropdownOptionEvent, on_select)
@@ -1741,8 +1841,13 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
         return False
 
     details = str(row.get("args", {}).get("details") or "")
+    tools = _Asking(exclude_actions=list(EXCLUDED))
+    # A click by place too, for what has no index (a canvas, a custom widget): browser-use offers it
+    # only to the models it names, and it is checked here as any click is.
+    tools.set_coordinate_clicking(True)
     agent = Agent(task=_TASK.format(goal=row.get("goal") or "", details=details), llm=SandyLLM(user_id),
-                  browser_session=session, tools=_Asking(exclude_actions=list(EXCLUDED)), use_vision="auto",
+                  browser_session=session, tools=tools, use_vision=True,
+                  llm_screenshot_size=SCREEN,
                   use_judge=False, enable_planning=False, register_should_stop_callback=should_stop,
                   register_new_step_callback=on_step, step_timeout=STEP_S + 5,
                   directly_open_url=False, **AGENT_LIMITS)
