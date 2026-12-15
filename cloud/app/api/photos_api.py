@@ -90,29 +90,31 @@ def _ids(value) -> list:
 _PAGE = 200
 
 
-def _utc_iso(value) -> str:
+def _cursor_time(value) -> str:
+    """A photo's `created_at` for the page cursor: as kept (ISO text, which is how
+    `save_photo` keeps it), or a datetime written as ISO text in UTC."""
     from datetime import datetime, timezone
 
-    if not isinstance(value, datetime):
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat()
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat()
+    return str(value or "")
 
 
 def _page_cursor(raw):
     """`next` from the page before → ``(created_at, id)``; None for the first page, False
-    when it does not read."""
+    when it does not read. The time stays text: it is compared with `created_at` as kept."""
     from datetime import datetime
 
     if not raw:
         return None
-    at, sep, photo_id = str(raw).partition("|")
+    at, sep, photo_id = str(raw).rpartition("|")
     try:
-        when = datetime.fromisoformat(at)
+        datetime.fromisoformat(at)
     except ValueError:
         return False
-    return (when, photo_id) if sep and photo_id else False
+    return (at, photo_id) if sep and photo_id else False
 
 
 def register_photos_api(app, mongo_db=None):
@@ -142,7 +144,7 @@ def register_photos_api(app, mongo_db=None):
         out = {"items": [_serialize(d) for d in docs]}
         if len(docs) == _PAGE:
             last = docs[-1]
-            out["next"] = f"{_utc_iso(last.get('created_at'))}|{last['_id']}"
+            out["next"] = f"{_cursor_time(last.get('created_at'))}|{last['_id']}"
         return jsonify(out), 200
 
     @app.route("/api/photos/albums", methods=["GET"])

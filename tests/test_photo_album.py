@@ -114,3 +114,31 @@ def test_a_new_photo_comes_back_as_the_album_lists_it(album):
     assert body["item"]["name"] == "المؤتمر"
     assert body["item"]["albums"] == ["شغل"]
     assert body["item"]["created_at"]
+
+
+def test_an_album_past_one_page_reads_its_next_page(album, monkeypatch):
+    """Past 200 photos the second page was a 400: the cursor was built for a date, but the
+    date is kept as text, so `next` came out as "|<id>"."""
+    from app.api import photos_api
+    c, h, db, later = album
+    monkeypatch.setattr(photos_api, "_PAGE", 3)
+    for i in range(7):
+        c.post("/api/photos", json={"image": _jpeg(), "name": f"p{i}"}, headers=h)
+    # Two photos in the same instant: the id keeps them apart.
+    same = db["sandy_photos"].find_one({"name": "p3"})["created_at"]
+    db["sandy_photos"].update_one({"name": "p2"}, {"$set": {"created_at": same}})
+
+    seen, cursor, pages = [], None, 0
+    while True:
+        r = c.get("/api/photos", query_string={"before": cursor} if cursor else {}, headers=h)
+        assert r.status_code == 200, r.get_json()
+        body = r.get_json()
+        seen += [p["name"] for p in body["items"]]
+        pages += 1
+        cursor = body.get("next")
+        if not cursor:
+            break
+        assert not cursor.startswith("|")
+    assert pages == 3
+    assert sorted(seen) == [f"p{i}" for i in range(7)]
+    assert len(seen) == len(set(seen))

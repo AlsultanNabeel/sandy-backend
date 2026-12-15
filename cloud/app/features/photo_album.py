@@ -204,7 +204,7 @@ def find_photos(
     query: Optional[str] = None,
     tag: Optional[str] = None,
     limit: int = 20,
-    before: Optional[Tuple[datetime, str]] = None,
+    before: Optional[Tuple[str, str]] = None,
     group: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """يرجّع ميتاداتا الصور المطابقة (الأحدث أولاً). بدون query/tag → كل الصور.
@@ -220,9 +220,14 @@ def find_photos(
     if query and query.strip():
         clauses.append(_text_filter(query))
     if before is not None:
+        # `created_at` is ISO text in UTC, so text order is time order; the id is an
+        # ObjectId, and a text id matched nothing, so photos sharing a time were skipped.
         at, last_id = before
+        oid = _oid(last_id)
+        if oid is None:
+            return []
         clauses.append({"$or": [{"created_at": {"$lt": at}},
-                                {"created_at": at, "_id": {"$lt": last_id}}]})
+                                {"created_at": at, "_id": {"$lt": oid}}]})
     try:
         return list(get_db()[_META].find({"$and": clauses})
                     .sort([("created_at", -1), ("_id", -1)]).limit(max(1, limit)))
