@@ -130,3 +130,18 @@ def test_on_the_call_his_heard_words_asking_it_delete_the_skill_at_once(on, brai
 def test_a_skills_delete_waits_for_his_voice():
     from app.api.voice_ws.speaker import _is_sensitive_call
     assert _is_sensitive_call("skill_delete")
+
+
+def test_on_the_call_a_skill_and_her_own_story_are_not_cut_to_two_sentences():
+    """«احكيلي عنك» on the robot came back in two sentences: the call's brevity rule won."""
+    from pathlib import Path
+    tools = (Path(__file__).resolve().parent.parent / "cloud" / "app" / "api" / "voice_ws"
+             / "tools.py").read_text(encoding="utf-8")
+    exception = tools[tools.index("استثناء مهم من قاعدة"):tools.index("لا تختصري المحتوى نفسه")]
+    assert "مهارة فتحتيها" in exception and "تحكي عن حالك" in exception
+
+
+def test_a_skill_is_matched_by_meaning():
+    """He asked in words other than the skill's, and she never opened it (14 Dec 2026)."""
+    from app.brain.context import SKILLS_RULE
+    assert "Match a skill by meaning" in SKILLS_RULE
