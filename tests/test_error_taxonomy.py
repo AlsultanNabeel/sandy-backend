@@ -22,7 +22,10 @@ APP_DIR = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
 # trace must never break the turn it records, whatever the database or the encoder raise.
 # 170 -> 171 on 9 Dec 2026: a background job's run (`brain/job_runner.run`) — its thread must
 # end the job and tell him whatever its model, tools or database raise, never die silently.
-BROAD_EXCEPT_BASELINE = 171
+# 171 -> 173 on 15 Dec 2026: the chat's writes after its reply (`loop._each`, and the stream's
+# worker in `api/server.py`) — the reply is out by then, so a failed write is logged, never a
+# broken turn or a ledger left saving.
+BROAD_EXCEPT_BASELINE = 173
 
 
 def test_subtypes_have_expected_status_and_code():

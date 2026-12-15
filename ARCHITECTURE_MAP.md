@@ -237,17 +237,24 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    of the reply by the code, never shown to the model, and marked `sent` only when the reply
    went out whole (not an error, not stopped).
 5. The turn is written to short-term memory (`stm.save`, with `via`).
-6. **What the next turn reads is written before the reply goes out; the rest after.** The chat
-   routes run the turn with `run_turn(deferred=True)`, which hands back its last writes
-   (`loop.Writes`, each in the turn's context) instead of making them: the memory and the held
-   confirmation (`pending.save`) are written side by side before the stream's `done` (a quick «اه» or
-   follow-up reads both), then `done` goes out, then the trace and last the send ledger
-   (`finish_turn`), so a resend of the message keeps waiting on «processing» until the turn wrote
-   everything and is answered from the ledger, never run again (and a rewind waits on it too,
-   `turn_running`). Memory stays before `done` on purpose: the next message can land on the other
-   gunicorn worker, and only a ledger read on every turn could make it wait there. A caller
-   without `deferred` (the tests) has everything written inside `run_turn`, as before;
-   `/api/agent` answers once the trace and the ledger are written, as before.
+6. **The reply goes out first; the next turn waits for what it reads** (since 15 Dec 2026). The
+   chat routes run the turn with `run_turn(deferred=True)`, which hands back its last writes
+   (`loop.Writes`, each in the turn's context) instead of making them: the memory, what the answer
+   settled (`after`: a draft put on trial, the results it told marked seen, his day's brief marked
+   told, `loop._after_answer`) and the trace. With a `client_msg_id` the stream marks its turn
+   `saving` in the send ledger (`conversations_api.saving_turn`), sends `done`, then writes the
+   memory, `after` and the held confirmation (`pending.save`) side by side, then the trace, and
+   last the ledger (`finish_turn`). Every chat turn starts by waiting while a turn of his is
+   `saving` (`wait_for_saves`, any conversation of his: the others' recent turns are in the prompt
+   too; at most `_SAVING_WAIT_S`, 5 s, and a mark older than `_SAVING_STALE_S` is a dead worker
+   and holds nothing), so a quick «اه» or follow-up still reads both, on either gunicorn worker. A
+   resend keeps waiting while the turn is `saving` as while it is `processing`, and is answered
+   from the ledger once it is done, never run again; a rewind waits on it too (`turn_running`).
+   Without a `client_msg_id`, or when the mark cannot be written, nothing would hold the next
+   turn, so those writes are made before `done`, as before. A write that fails after `done` is
+   logged and the turn stays answered. A caller without `deferred` (the tests, the call) has
+   everything written inside `run_turn`; `/api/agent` writes before it answers, as before. The
+   app needs no change: `done` is the same event, only sooner.
 
 **A turn that wrote is never raised.** The app sends a message again under the same
 `client_msg_id` when the stream is cut, and the send ledger runs a turn again only when
@@ -1546,7 +1553,9 @@ timed out still drawing (`FluxTimedOut`, raised through `vision`) keeps it; `/ap
 bounds its model chain; `/api/agent` without streaming answers 504 `still_processing`
 past it and finishes the turn into the retry ledger; a user has at most two of those turns
 running per worker (Siri and the share sheet retry without a `client_msg_id`), the next is
-refused 429 `busy` before it is metered. Mongo gives up on an unreachable
+refused 429 `busy` before it is metered. `/api/agent/stream` sends `done` before the writes the
+next turn reads, and both chat routes start a turn by waiting for those writes of the turn
+before it (§2.3, item 6). Mongo gives up on an unreachable
 cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times.
 
 A missing key disables only its own feature — the app still boots.
