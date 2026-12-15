@@ -1297,7 +1297,11 @@ Who calls what:
   (+ albums, file; `GET /api/photos` is a page of 200 newest first with `next` to pass back as `before`,
   its text search and the album counts run over the whole album in the database; an album is a
   tag, and the album he picks is saved as `albums` and as the first tags at upload, the background
-  tagging adding its tags after them), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
+  tagging adding its tags after them; groups, `/api/photos/groups` (+ POST, PATCH with `add` /
+  `remove`, DELETE that keeps the photos): photos that belong together (a trip, a place, an event,
+  a person, a day, anything he names) with a title, kind, story, people, place and date in
+  `sandy_photo_groups`, a photo listing its groups' ids in `groups` and in several at once;
+  `GET /api/photos?group=` reads one, `POST /api/photos` takes a `group`), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
   `/api/weather`, `/api/persona`, `/api/onboarding`,
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
@@ -1709,7 +1713,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `tools.py` | the tool table (JSON schemas from `kinds.KINDS`), `declarations()` for Gemini Live, `execute()` |
 | `tools_blocks.py` | `remember`, `recall`, `summarize`, `list_add`, `list_update`, `schedule`, `schedule_update` |
 | `tools_world.py` | `device_control`, `device_state`, `scene_apply`, `room_restore`, `web_search`, `weather`, `image` |
-| `tools_photos.py` | his album (`features/photo_album`): `photos_find` (by words, album, or his newest), `photo_look` (one photo by id, read by the vision model for her question). Offered to every account while the album store is up. Since 15 Dec 2026: before, the album was the app's alone and the log kind `photo` (removed) was read by `recall` but written by nothing, so a photo he added never reached her |
+| `tools_photos.py` | his album (`features/photo_album`): `photos_find` (by words, album, group, or his newest; a group his words name brings its photos), `photo_look` (one photo by id, read by the vision model for her question), `photo_keep` (photos he sent in the chat copied into the album, once each), `photo_group_save` / `photo_group_delete` (a group with his story, chat or album photos, made or changed at once). A chat photo's id is in his turn's text and in memory (`loop._user_content`, `_remembered_line`), so a later turn can keep it while the attachment lives (30 days). Offered to every account while the album store is up. Since 15 Dec 2026: before, the album was the app's alone and the log kind `photo` (removed) was read by `recall` but written by nothing, so a photo he added never reached her |
 | `context.py` | the system prompt, steady parts first so the provider can cache the prefix: persona, rules, the channel line (chat: written, emoji welcome; voice: heard, no emoji), profile, facts, open state, related entries, the clock, what his tasks found that he has not seen («صباح الخير»: `untold_results`, at most `RESULTS_TOLD`, as data and as a must, after the clock since its greeting rule was read past it; in the chat only, never a call, only with the `tasks` switch; `loop._answer` marks them seen once a reply went out, not after a failed or stopped one), and last the reply language (this message's, Arabic or English, decided in code) |
 | `persona.py` | `build_effective_persona`: tone (custom instructions or `SANDY_PERSONALITY`), dialect preset, then the language, no-promises and anti-injection rules, then `SANDY_IDENTITY_LOCK` last |
 | `stm.py` | short-term memory and the cross-channel read |

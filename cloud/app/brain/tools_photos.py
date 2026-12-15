@@ -1,33 +1,72 @@
-"""His photo album as brain tools (`features/photo_album`): find photos by what they show or
-are called (`photos_find`) and look at one to answer about it (`photo_look`). The album was
-the app's alone until 15 Dec 2026: a photo he added there never reached her, and «شو في بسجل
-الصور» read a log kind nothing ever wrote. Offered in every chat and call.
+"""His photo album as brain tools (`features/photo_album`): find photos and groups by what
+they show, are called or what he told about them (`photos_find`), look at one to answer about
+it (`photo_look`), keep photos he sent in the chat in his album (`photo_keep`), and put photos
+that belong together in a group with their story (`photo_group_save`, `photo_group_delete`).
+The album was the app's alone until 15 Dec 2026: a photo he added there never reached her, and
+«شو في بسجل الصور» read a log kind nothing ever wrote. Offered in every chat and call.
+
+A photo he sends in the chat is an attachment, kept thirty days (`features/attachments`); its
+id is in his turn's text and in the conversation's memory (`loop._user_content`), and
+`photo_keep` copies it into the album, where it stays.
 """
 from __future__ import annotations
 
 from typing import Any, Dict, List
 
 from app.brain.ctx import TurnCtx, refused
+from app.features import attachments as AT
 from app.features import photo_album as PA
 
 _S = {"type": "string"}
+_IDS = {"type": "array", "items": _S}
 # Rows handed to the model in one answer.
 MAX_PHOTOS = 30
 
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "photos_find",
      "description": ("دوّري بألبوم صوره (الصور اللي ضافها بالتطبيق أو حفظتيها إلك): بالكلمات "
-                     "(شو فيها، اسمها، وصفها) أو بألبوم. بلا شي = آخر الصور. «شو في عندي صور؟»، "
-                     "«وين صورة البحر؟»، «find my beach photos»."),
+                     "(شو فيها، اسمها، وصفها) أو بألبوم، وبمجموعاته (رحلة، مكان، مناسبة، شخص، يوم، "
+                     "مشروع) مع قصتها والناس فيها. بلا شي = آخر الصور ومجموعاته. «شو في عندي صور؟»، "
+                     "«وين صورة البحر؟»، «شو صار بالمؤتمر؟»، «find my beach photos»."),
      "parameters": {"type": "object", "properties": {
-         "query": {**_S, "description": "كلمات من اللي بالصورة أو اسمها"},
-         "album": {**_S, "description": "اسم ألبوم (اختياري)"}}, "required": []}},
+         "query": {**_S, "description": "كلمات من اللي بالصورة أو اسمها أو من قصة مجموعة"},
+         "album": {**_S, "description": "اسم ألبوم (اختياري)"},
+         "group": {**_S, "description": "id مجموعة: صورها كلها"}}, "required": []}},
     {"name": "photo_look",
      "description": ("اتطلّعي على صورة من ألبومه بالـ id (من photos_find) عشان تجاوبي عنها: مين "
                      "فيها، شو مكتوب، شو لابس. «شو في بهالصورة؟»، «what's written in that photo?»."),
      "parameters": {"type": "object", "properties": {
          "id": _S,
          "question": {**_S, "description": "شو بدّك تعرفي من الصورة"}}, "required": ["id"]}},
+    {"name": "photo_keep",
+     "description": ("احفظي بألبومه صور بعتها بالشات (الـ id من «[صورة … id=…]» برسالته أو بالمحادثة)، "
+                     "لما يطلب يحفظها أو يضيفها للألبوم. لصور بتنحكى عنها قصة مع بعض استعملي "
+                     "photo_group_save بدالها. بتنحفظ فوراً."),
+     "parameters": {"type": "object", "properties": {
+         "attachment_ids": {**_IDS, "description": "ids الصور من الشات"},
+         "name": {**_S, "description": "اسم للصورة (اختياري)"},
+         "album": {**_S, "description": "ألبوم (اختياري)"}}, "required": ["attachment_ids"]}},
+    {"name": "photo_group_save",
+     "description": ("اجمعي صور بتنتمي لبعض بمجموعة بألبومه مع القصة اللي حكاها: رحلة، مكان، "
+                     "مناسبة، مؤتمر، شخص، مشروع، يوم، أي إشي بيسمّيه («هدول صور المؤتمر، كل وحدة "
+                     "مع حدا»، «put these in our Amman trip»). صور الشات بـ attachment_ids (بتنحفظ "
+                     "بالألبوم كمان)، وصور الألبوم بـ photo_ids. بلا id بتنعمل مجموعة جديدة؛ مع id "
+                     "بتتعدّل (القصة، الناس، الصور). قبل ما تعملي جديدة دوّري بـ photos_find إذا في "
+                     "وحدة إلها. الصورة ممكن تكون بأكتر من مجموعة. بتنحفظ فوراً."),
+     "parameters": {"type": "object", "properties": {
+         "id": {**_S, "description": "id المجموعة لتعديلها (فاضي = جديدة)"},
+         "title": {**_S, "description": "اسمها («مؤتمر عمّان»)"},
+         "kind": {**_S, "description": "نوعها بكلمة: رحلة، مكان، مناسبة، شخص، مشروع، يوم..."},
+         "story": {**_S, "description": "القصة متل ما حكاها، بكلامه"},
+         "people": {**_IDS, "description": "الناس اللي بالصور"},
+         "place": _S, "date": {**_S, "description": "YYYY-MM-DD إذا معروف"},
+         "photo_ids": {**_IDS, "description": "صور من الألبوم تنضاف"},
+         "attachment_ids": {**_IDS, "description": "صور من الشات تنحفظ وتنضاف"},
+         "remove_photo_ids": {**_IDS, "description": "صور تطلع من المجموعة (بتضل بالألبوم)"}},
+         "required": []}},
+    {"name": "photo_group_delete",
+     "description": "شيلي مجموعة صور لما يطلب؛ الصور نفسها بتضل بالألبوم.",
+     "parameters": {"type": "object", "properties": {"id": _S}, "required": ["id"]}},
 ]
 NAMES = tuple(s["name"] for s in SCHEMAS)
 
@@ -49,14 +88,100 @@ def photo_row(doc: Dict[str, Any]) -> Dict[str, Any]:
             "date": _date(doc)}
 
 
+def group_row(doc: Dict[str, Any], counts: Dict[str, Any]) -> Dict[str, Any]:
+    """A group as the model reads it."""
+    gid = str(doc["_id"])
+    return {"id": gid, "title": doc.get("title") or "", "kind": doc.get("kind") or "",
+            "story": doc.get("story") or "", "people": list(doc.get("people") or []),
+            "place": doc.get("place") or "", "date": doc.get("date") or "",
+            "photos": counts.get(gid, (0, None))[0]}
+
+
+def _titles(rows: List[Dict[str, Any]], groups: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Each photo with the titles of its groups, which the model reads where an id says nothing."""
+    return [{**r, "groups": [groups.get(g, g) for g in r.get("groups", [])]} for r in rows]
+
+
 def photos_find(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    uid = ctx.user_id
     query = str(args.get("query") or "").strip() or None
     album = str(args.get("album") or "").strip() or None
-    found = PA.find_photos(ctx.user_id, query=query, tag=album, limit=MAX_PHOTOS)
-    if not found and query and album is None:
+    group = str(args.get("group") or "").strip() or None
+    found = PA.find_photos(uid, query=query, tag=album, group=group, limit=MAX_PHOTOS)
+    if not found and query and album is None and group is None:
         # A word of his may be an album's name, not something in the photo («صور العرس»).
-        found = PA.find_photos(ctx.user_id, tag=query, limit=MAX_PHOTOS)
-    return {"ok": True, "count": len(found), "photos": [photo_row(d) for d in found]}
+        found = PA.find_photos(uid, tag=query, limit=MAX_PHOTOS)
+    groups = [] if (album or group) else PA.find_groups(uid, query=query, limit=10)
+    seen = {str(d["_id"]) for d in found}
+    for g in groups[:3]:
+        # A group his words name brings its photos, whatever they show.
+        found += [d for d in PA.find_photos(uid, group=str(g["_id"]), limit=MAX_PHOTOS)
+                  if str(d["_id"]) not in seen and not seen.add(str(d["_id"]))]
+    counts = PA.group_counts(uid)
+    titles = {str(g["_id"]): g.get("title") or "" for g in PA.find_groups(uid, limit=500)}
+    rows = _titles([{**photo_row(d), "groups": list(d.get("groups") or [])}
+                    for d in found[:MAX_PHOTOS]], titles)
+    return {"ok": True, "count": len(rows), "photos": rows,
+            "groups": [group_row(g, counts) for g in groups]}
+
+
+def _kept(ctx: TurnCtx, attachment_ids: List[Any], *, name: str = "", album: str = "",
+          group: str = "") -> List[str]:
+    """His chat photos ``attachment_ids`` copied into the album (once each), their album ids."""
+    out = []
+    for aid in [str(a) for a in attachment_ids or []][:12]:
+        doc = AT.get(aid)
+        if not doc or doc.get("kind") != "image" or not doc.get("data"):
+            continue
+        data = bytes(doc["data"])
+        saved = PA.save_photo(ctx.user_id, data, file_unique_id=f"attachment:{aid}",
+                              name=name or None, user_caption=name or "",
+                              albums=[album] if album else None, groups=[group] if group else None)
+        if saved is None:
+            continue
+        if group:
+            PA.group_photos(ctx.user_id, group, add=[saved["_id"]])
+        if not saved.get("ai_caption"):
+            PA.tag_in_background(saved["_id"], data)
+        out.append(str(saved["_id"]))
+    return out
+
+
+def photo_keep(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    ids = args.get("attachment_ids") or []
+    kept = _kept(ctx, ids if isinstance(ids, list) else [ids],
+                 name=str(args.get("name") or "").strip(), album=str(args.get("album") or "").strip())
+    if not kept:
+        return refused("no photo of his chat with those ids (sent in the last 30 days)")
+    return {"ok": True, "kept": kept}
+
+
+def _list(value: Any) -> List[Any]:
+    return value if isinstance(value, list) else ([value] if value else [])
+
+
+def photo_group_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    uid = ctx.user_id
+    gid = str(args.get("id") or "").strip()
+    fields = {k: args[k] for k in (*PA.GROUP_TEXT, "people") if args.get(k) not in (None, "")}
+    group = PA.save_group(uid, fields, group_id=gid or None)
+    if group is None:
+        return refused("no such group of his" if gid else "a new group needs a title")
+    gid = str(group["_id"])
+    added = _kept(ctx, _list(args.get("attachment_ids")), group=gid)
+    PA.group_photos(uid, gid, add=_list(args.get("photo_ids")),
+                    remove=_list(args.get("remove_photo_ids")))
+    if _list(args.get("attachment_ids")) and not added:
+        return refused("the group is saved, but no chat photo with those ids was found",
+                       group=group_row(group, PA.group_counts(uid)))
+    return {"ok": True, "group": group_row(PA.get_group(uid, gid), PA.group_counts(uid)),
+            "kept": added}
+
+
+def photo_group_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    if not PA.delete_group(ctx.user_id, str(args.get("id") or "")):
+        return refused("no such group of his")
+    return {"ok": True}
 
 
 def photo_look(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -72,4 +197,5 @@ def photo_look(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return {"ok": True, **photo_row(doc), "seen": seen}
 
 
-HANDLERS = {"photos_find": photos_find, "photo_look": photo_look}
+HANDLERS = {"photos_find": photos_find, "photo_look": photo_look, "photo_keep": photo_keep,
+            "photo_group_save": photo_group_save, "photo_group_delete": photo_group_delete}

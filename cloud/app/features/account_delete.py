@@ -25,6 +25,7 @@ _BY_USER: List[str] = [
     "sandy_daily_nudge",
     "sandy_pending_state",
     "sandy_photos",
+    "sandy_photo_groups",
     "sandy_nudge_locks",
     "sandy_usage_daily",
     "sandy_usage_rl",
