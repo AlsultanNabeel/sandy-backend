@@ -193,7 +193,7 @@ final class ScheduledTasksTests: XCTestCase {
     /// A task's email «افتح المهمة» comes in as sandy://tasks/<id> and opens the Tasks screen.
     func testATasksEmailLinkOpensTheTasksScreen() {
         let router = DeepLinkRouter.shared
-        XCTAssertTrue(router.handle(URL(string: "sandy://tasks/t1")!))
+        XCTAssertTrue(router.handle(URL(string: "sandy://tasks/t1") ?? URL(fileURLWithPath: "/")))
         XCTAssertEqual(router.take(), .scheduledTasks)
         XCTAssertNil(router.take(), "a link is taken once")
     }
