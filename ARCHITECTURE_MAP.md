@@ -1998,6 +1998,7 @@ where the difficulty lives.
 | `sandy_voice.c` | the esp-sr audio front end (input "MMR": both mics and the speaker reference; echo cancelling, two-mic separation, voice detection and the wake word in one pipeline), the WS link, the uplink buffer, the session manager. `mic_task` reads both mics (a 200 Hz high-pass, `VOICE_MIC_HPF_HZ`: the Wi-Fi's transmit bursts reach the left mic as a rumble under 300 Hz that the detector took for speech), pairs each sample with the reference and queues them; `feed_task` hands them to the front end (its `feed()` does the echo cancelling, about two thirds of a core) and `proc_task` reads it: only speech goes up (plus the detector's cached onset), and only at `VOICE_NEAR_PCT` of the caller's loudness (set by the wake word, then following his speech), kept between `VOICE_NEAR_MIN` (600) and `VOICE_NEAR_MAX` (850) by `near_bar()`: a loud close wake word once set it at 1258 and his normal voice went unheard all call. She is stopped by a voice only over her audible playing, after she has played `VOICE_BARGE_AFTER_MS` in the call (the cancelling has not learned the room before), for `VOICE_BARGE_MS` unbroken at `VOICE_BARGE_PCT` of the caller's own loudness; then the board silences her at once and sends `{"type":"barge_in"}`, which the server trusts for `_BARGE_TRUST_S` instead of its own bar. **CPU:** 240 MHz (at 160 the mic lost 14% of its samples); core 1 carries the amp, the mics and the feed, core 0 Wi-Fi, TLS, the socket task (pinned there), the uplink, the front-end reader and the face. While an image is written to flash (`voice_hold_for_update`: the LAN upload and `sandy_ota.c`) the feed pauses, or the starved tasks tripped the watchdog. The playback cushion carries over between calls (starts at 300 ms). The echo reference is every sample handed to the amp, which never stops (`spk_task` writes silence between replies), kept in a ring by its number on the amp's clock; `mic_task` pairs each mic sample with the one played as it was heard (`ref_measure`, from both I2S clocks, re-measured as each call opens) plus `VOICE_REF_LEAD_MS`. It used to take whatever was queued, which slid up to 300 ms behind the echo at every pause in a reply |
 | `sandy_face.c` | LVGL face — 25 moods, blink/drift/doze animations, focus ring, status banner. Since 13 Dec 2026 it is the app's and the film's Sandy (`SandyRobot.swift`, its head scaled 2.6 times to the 240×240 screen): dark sockets with a cyan ring and glow, a cyan iris that stays put (moods still tint it), a dark pupil that looks around under two fixed glints, thin pale brows, a thin cyan mouth, a dark pill with a cyan rim while she speaks, and the head's cyan outline on the screen's edge; `tests/test_firmware_face_matches_app.py` holds it to the app's numbers |
 | `sandy_status.c` | **the health surface** — see §4.2 |
+| `sandy_say_rules.c` `sandy_clips.c` | when she says a status line, and the clip pack's reader, ADPCM decoder and 16 to 24 kHz step; pure C, compiled on the host by the tests (§4.2) |
 | `tools/build_feature_matrix.sh` | builds the brain once per enabled `ENABLE_*` flag with that one off; every one must build. A module whose feature is off keeps no-op versions of what other parts call (`sandy_screen.c`, `sandy_led.c`) |
 | `sandy_health.c` | the task watchdog (`CONFIG_ESP_TASK_WDT_PANIC`, 10 s): the session manager, `voice_mic`, `voice_feed`, `voice_proc`, `voice_spk`, `voice_tx`, `lvgl`, `mqtt_status` and `app_main` call `health_watch()` and feed it from their loops (the names the watchdog caught are kept in RTC memory and logged once at the next boot, after the network log is up); waits that are long on purpose (socket open and close, a broker publish through a reconnect) sit between `health_unwatch()` and `health_watch()`. **Boot-loop guard:** `health_boot()` runs first in `app_main` and counts crash restarts (panic, watchdog) in RTC memory; `HEALTH_SAFE_AFTER_CRASHES` (3) with no `HEALTH_STABLE_MS` (10 min) run between them boots **safe mode** — Wi-Fi, setup page, remote flash, OTA and MQTT only, no voice, face or body, and MQTT takes only `wifi`, `ota` and `factory_reset`. Status `SAFE_MODE`. A power cut or any normal restart (an update) clears the count. A brownout (the supply sagged) is neutral, the owner's decision: it neither counts nor clears; it is counted on its own in the settings store (`brownouts` ever, `brown_row` in a row, ended by a clean start or a stable run, not by a crash), and `HEALTH_POWER_WEAK_AFTER` (2) in a row is status `POWER_LOW` (part `POWER`, «POWER LOW» on her face), cleared by the stable run. **Memory monitor:** internal RAM under `HEALTH_HEAP_DANGER` free or `HEALTH_BLOCK_DANGER` largest block for a minute, or a `LOW_MEMORY` status standing 30 s, outside a call, ends in `health_restart()` — deferred settings saved first, and counted toward safe mode so a board always short ends there instead of looping. Every other restart saves them first too (an installed update, a rollback, the setup page), except the factory reset, which has just erased them. **Heartbeat:** `health_json()` adds `boot` (last reset reason), `boots` (restarts ever, NVS), `brownouts` (ever, NVS), `power_weak` (`POWER_LOW` stands; the app's robot card says so), `heap_min` (least internal RAM since boot), `heap_big`, `safe`, `nvs_wiped` (the settings store was erased at this boot to recover —
 Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the 20 KB store), `faults` (each part not OK, `{}` when none, so the server's merge clears old ones) and `stacks` (each task's least headroom in bytes); `node_store._TELEMETRY_KEYS` keeps them, the two maps capped at 24 short members. **Stacks:** `CONFIG_COMPILER_STACK_CHECK_MODE_NORM` (compiler canaries) on top of FreeRTOS's end-of-stack canary; the monitor logs once any task under `HEALTH_STACK_EDGE` (512 bytes) of headroom |
@@ -2118,9 +2119,25 @@ Rules:
 - The banner is still Latin (Montserrat 14), but Arabic fonts are in the build
   (DejaVu 16 with shaping, `fonts/sandy_font_ar_24.c` / `_32.c`, used by
   `sandy_screen.c`). An Arabic banner now only needs a font set on `s_banner`.
-- Voice clips are **not** flashed yet — the partition table has no room reserved.
-  The sentences are in the table; the hook that would speak them
-  (`voice_say_status()`) is not written yet.
+- **She says the shown status out loud** (0.13.10, 15 Dec 2026), from clips inside the app
+  image, so they reach a robot with a normal signed update and no partition change. `show()`
+  calls `voice_say_status()`, which only notes the time; `spk_task` says the line where it
+  would otherwise play silence (`say_chunk`), by the rules in `sandy_say_rules.c`: the status
+  shown at that moment, once it has stood `STATUS_SAY_SETTLE_MS` (2 s, so a flapping link says
+  nothing), at most once per status in `STATUS_SAY_GAP_MS` (5 min), never `OK`, `BOOTING` or
+  `VOICE_OFF`, never while a call is open or the wake word has asked for one, while her reply
+  plays or waits, or while the radio is on or still playing out its buffer. A call or the radio
+  that starts mid-line cuts the line, and it counts as said. The volume he set applies
+  (`spk_apply`) and the echo reference sees it like any sample. The clips are 16 kHz IMA ADPCM
+  in one pack (`sandy_clips.h` has the format), named by each status's heartbeat id, decoded
+  in place from flash and stepped up to 24 kHz (`sandy_clips.c`). `main/CMakeLists.txt` embeds
+  `main/clips/status_clips.bin` when it exists; a build without it says nothing and logs
+  "status clips: none in this build". `scripts/make_status_clips.py` makes the pack from the
+  table's sentences, with the backend's Gemini TTS (her voice, `GEMINI_TTS_VOICE`; needs
+  `GEMINI_API_KEY`) or from a folder of WAVs, and `--check` names any spoken status with no
+  clip. 21 sentences of about 3 s are about 500 KB; the app was 2.0 MB of its 4 MB slot.
+  `tests/test_firmware_status_clips.py` compiles the decoder and the rules with the host's C
+  compiler and plays a pack the script wrote.
 
 ### 4.3 The uplink — why it is buffered
 
@@ -3296,8 +3313,10 @@ stopped being true.
 
 ### Hardware, and the owner already knows
 
-12. **Voice status clips are not flashed.** The sentences are in the table, the
-   speaking hook is not written and the partition table has no room reserved. §4.2.
+12. **Voice status clips are not made yet.** The hook, the player and the rules are in
+   (0.13.10, §4.2), but the pack is not in git: until `scripts/make_status_clips.py
+   --from-gemini` is run with a Gemini key and `main/clips/status_clips.bin` committed, she
+   shows each status and says nothing.
 
 ### Checked and closed since the last version of this list
 

@@ -24,6 +24,8 @@ idf_component_register(
         "sandy_ir.c"
         "sandy_led.c"
         "sandy_status.c"
+        "sandy_say_rules.c"
+        "sandy_clips.c"
         "sandy_health.c"
         "sandy_audio_ctl.c"
         "sandy_screen.c"
@@ -66,6 +68,23 @@ idf_component_register(
         esp-sr
         cjson
 )
+
+# Her spoken status lines, made by scripts/make_status_clips.py. Without the pack (or with an
+# empty one) the build goes on and she shows each status without saying it. The folder is a
+# configure dependency, so a pack added later is picked up by the next build.
+set(status_clips "${CMAKE_CURRENT_LIST_DIR}/clips/status_clips.bin")
+set(status_clips_size 0)
+if(EXISTS "${status_clips}")
+    file(SIZE "${status_clips}" status_clips_size)
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/clips")
+if(status_clips_size GREATER 0)
+    target_add_binary_data(${COMPONENT_LIB} "${status_clips}" BINARY)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SANDY_STATUS_CLIPS=1)
+    message(STATUS "Sandy brain: status clips embedded (${status_clips_size} bytes)")
+else()
+    message(STATUS "Sandy brain: no status clips (main/clips/status_clips.bin), she will not say them")
+endif()
 
 # sandy_ws_tls.c puts a lock around the TLS transport's own calls: their table is in
 # tcp_transport's private header.

@@ -143,7 +143,7 @@
 #define MQTT_STATUS_STACK          5120
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.9"
+#define SANDY_FW_VERSION "0.13.10"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
@@ -240,6 +240,12 @@
 // first. Under ~50 ms (the amp's queue). Tune with scripts/echo_probe.py: the echo should sit
 // this far after the reference, the same every time.
 #define VOICE_REF_LEAD_MS          10
+
+// ─── Her spoken status lines (sandy_say_rules.c, the clips in sandy_clips.h) ───
+// A status must stand this long before she says it, so a link that flaps between two
+// says neither; and she says the same one at most once in this long.
+#define STATUS_SAY_SETTLE_MS  2000
+#define STATUS_SAY_GAP_MS     (5 * 60 * 1000)
 
 // ─── Radio (phase six, the server's "mode":"radio" socket) ───
 // Its own buffer in PSRAM, about ten seconds: the server sends six ahead.

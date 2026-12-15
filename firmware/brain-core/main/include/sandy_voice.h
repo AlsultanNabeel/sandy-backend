@@ -27,6 +27,11 @@ bool voice_verify_signed(const char *msg, const char *mac_hex);
 // The same HMAC itself, for a command that also carries something sealed with the key.
 bool voice_key_hmac(const char *msg, unsigned char out[32]);
 
+// The status shown changed (sandy_status.c, any task): she says the one shown then, once
+// it has settled and the speaker is free, by the rules in sandy_say_rules.h. Safe before
+// voice_init; does nothing in a build without the clips.
+void voice_say_status(void);
+
 // Current speaker level 0..100, for the mouth animation.
 int voice_output_level(void);
 
