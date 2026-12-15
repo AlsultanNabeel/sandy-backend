@@ -69,11 +69,13 @@ PROGRESS_S = 20
 STOP_S = 5
 # A fill's own work, its time waiting for his yes aside: three minutes for the form read and
 # filled at once (`FAST`); once the agent takes the page, six minutes in all, the fast part
-# counted in (a form in steps needs more than three); twenty seconds a step (a model call and
-# the page). Past any of them it stops, its session closes, and he is told the limit it passed.
+# counted in (a form in steps needs more than three); thirty seconds a step (a model call and
+# the page; a step with a screenshot on a stronger model, since 15 Dec 2026, takes longer than
+# gpt-4o-mini's text alone did, and the call itself is cut at `browser_llm.CALL_S`). Past any of
+# them it stops, its session closes, and he is told the limit it passed.
 RUN_S = 3 * 60
 AGENT_RUN_S = 6 * 60
-STEP_S = 20
+STEP_S = 30
 # A held fill waits five minutes for his yes, a time of its own, never the fill's (`RUN_S`,
 # `AGENT_RUN_S`);
 # then it is let go politely, its page closed, nothing sent (`_expired`).
@@ -89,7 +91,9 @@ BEAT_S = 5
 # his yes, five handed to him). Every wait is cut to what the session has left, less this margin,
 # so the fill ends itself, told plainly, before the page dies under it.
 SESSION_MARGIN_S = 60
-MAX_STEPS = 15
+# A shop's order (quantities, add to cart, the cart, his details) or a form in pages took all of
+# fifteen; the time limits above still end a fill that only wanders.
+MAX_STEPS = 25
 # The agent sees the page as well as reads it: a screenshot with every step (`use_vision=True`;
 # browser-use's "auto" sent one only when the model asked, and gpt-4o-mini never did), the
 # elements' indexes drawn on it, scaled to `SCREEN` first. Steel's window is 1920x1080, and the
