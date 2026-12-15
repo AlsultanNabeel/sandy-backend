@@ -248,7 +248,7 @@ def create_app(*, mongo_db=None):
 
         Shared by /api/agent and /api/agent/stream (inside its worker thread). Raises on failure.
         """
-        from app.brain import pending, stm
+        from app.brain import context, pending, stm
         from app.brain.loop import Writes, run_turn
         from app.utils.thread_pool import at_once
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
@@ -264,11 +264,13 @@ def create_app(*, mongo_db=None):
         conversation_id = (body.get("conversation_id") or "").strip()
         # Must match run_turn's thread_id so the held action round-trips.
         thread_id = conversation_id or user_id
-        # The held confirmation and the conversation so far, read at once.
-        loaded_pending, (_, history) = (f.result() for f in at_once(
-            lambda: pending.load(thread_id, user_id, mongo_db), lambda: stm.history(thread_id, user_id)))
         from app.features import attachments
-        with active_user_profile_context(_profile):
+        # His memory's lookup starts first and runs while the turn's own reads and checks do
+        # (`context.lookup_ahead`): after the wait above, so it sees what the last turn wrote.
+        with active_user_profile_context(_profile), context.lookup_ahead(message, thread_id):
+            # The held confirmation and the conversation so far, read at once.
+            loaded_pending, (_, history) = (f.result() for f in at_once(
+                lambda: pending.load(thread_id, user_id, mongo_db), lambda: stm.history(thread_id, user_id)))
             state = run_turn(
                 message,
                 user_id=user_id,
