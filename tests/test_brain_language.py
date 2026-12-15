@@ -258,7 +258,7 @@ _PROMPTS = {
     "brain/stops.py": {"CUT_NOTE"},
     "brain/tools_blocks.py": {"_ASK_TIME"},
     # Not said at all: the words a page's send button may carry, matched in the page.
-    "features/browser_job.py": {"_SENDS_JS"},
+    "features/browser_job.py": {"_SENDS_JS", "_COMMITS_JS"},
     "features/day_brief.py": {"_BRIEF", "_BRIEF_CALL"},
     "features/research.py": {"_SUMMARY_SYSTEM"},
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},

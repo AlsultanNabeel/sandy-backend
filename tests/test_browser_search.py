@@ -1,0 +1,221 @@
+"""A search on a site (`features/browser_job` BROWSE): the fill's agent, session and gate, asked to
+find what he wants there and read it back. It types the words of his request, never a value of
+his; it clicks and searches without his yes, but never what would book, pay or sign him in; it
+never uses his sign-in to the site; and it ends with what it read, told as the site's words."""
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import subprocess
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+from brain_fakes import A, brain_db  # noqa: F401
+from cdp_fake import FakeCDP
+from test_browser_fill import world  # noqa: F401
+
+from app.brain import browser_gate, lang
+from app.features import browser_job
+from app.integrations import browser_cdp, steel_client
+from app.utils.user_profiles import active_user_profile_context
+
+SITE = "www.booking.com"
+GOAL = "a hotel in Madrid, 10 to 13 Feb, 2 adults, rating 8+, under 120 EUR a night, cheapest 3"
+
+
+def _agent(monkeypatch, result="", commits=False, sends="send"):
+    """The agent of a search as `_agent` builds it, browser-use itself recorded: what it was asked
+    (``built``), what it really did (``done``), and a way to run one of its actions."""
+    import browser_use
+    from browser_use.tools.service import Tools
+    built, done = {}, []
+
+    class Session:
+        def __init__(self, **kw):
+            self.event_bus = NS(on=lambda kind, fn: None)
+
+        async def stop(self):
+            pass
+
+    class Agent:
+        def __init__(self, **kw):
+            built.update(kw)
+
+        async def run(self, max_steps):
+            return NS(final_result=lambda: result)
+
+    async def act(self, action, browser_session, *a, **kw):
+        done.append(action.model_dump(exclude_unset=True))
+        return "done by browser-use"
+    monkeypatch.setattr(browser_use, "Agent", Agent)
+    monkeypatch.setattr(browser_use, "BrowserSession", Session)
+    monkeypatch.setattr(Tools, "act", act)
+    monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
+
+    def called(params, session):
+        js = params["functionDeclaration"]
+        if js == browser_job._FIELD_JS:
+            return {"result": {"value": {"label": "Where are you going?", "type": "text", "tag": "input"}}}
+        if js == browser_job._COMMITS_JS:
+            return {"result": {"value": commits}}
+        return {"result": {"value": sends}}
+    client = FakeCDP({"DOM.resolveNode": {"object": {"objectId": "o7"}}, "Runtime.callFunctionOn": called,
+                      "Runtime.evaluate": {"result": {"value": json.dumps({"fields": [], "frames": [], "marks": []})}}})
+    gate = browser_gate.Gate(SITE)
+    gate.browsing = True
+    gate.sessions["t1"] = "s1"
+    asked = {}
+    row = {"_id": "j1", "site": SITE, "steel_id": "st1", "goal": GOAL, "args": {}, "values": "[]",
+           "mode": browser_job.BROWSE, "lang": "ar"}
+    out = asyncio.run(browser_job._agent(row, gate, client, "s1", "userA", asked))
+    page = NS(agent_focus_target_id="t1")
+
+    async def element(index):
+        return NS(target_id="t1", backend_node_id=7, attributes={"name": "go"}, tag_name="button")
+    page.get_element_by_index = element
+
+    def run(**action):
+        return asyncio.run(built["tools"].act(NS(model_dump=lambda exclude_unset: action), page))
+    return NS(out=out, built=built, done=done, asked=asked, run=run)
+
+
+def test_a_search_is_asked_to_find_not_to_fill_and_in_his_language(monkeypatch):
+    a = _agent(monkeypatch, result="Hotel A, 95 EUR")
+    assert a.built["task"].startswith("Find this for the user on this site: " + GOAL)
+    assert "Never book, reserve, buy, pay" in a.built["task"] and "in Arabic" in a.built["task"]
+    assert "Fill the form" not in a.built["task"]
+
+
+def test_a_search_ends_with_what_it_read_and_no_link(monkeypatch):
+    a = _agent(monkeypatch, result="1. Hotel Sol, 95 EUR, 8.6 https://www.booking.com/hotel/x.html\n"
+                                   "2. [Hostal Centro](https://evil.example/x), 99 EUR, 8.2")
+    assert a.out == {"status": browser_job.DONE,
+                     "result": "1. Hotel Sol, 95 EUR, 8.6 \n2. Hostal Centro, 99 EUR, 8.2"}
+
+
+def test_a_search_that_read_nothing_ends_unfinished(monkeypatch):
+    assert _agent(monkeypatch, result="").out == {"status": browser_job.FAILED, "reason": "unfinished"}
+
+
+def test_a_search_clicks_its_search_button_without_asking_him(monkeypatch):
+    a = _agent(monkeypatch, sends="send")
+    out = a.run(click={"index": 3})
+    assert out == "done by browser-use" and a.done == [{"click": {"index": 3}}] and a.asked == {}
+
+
+def test_a_search_never_clicks_what_would_commit_him(monkeypatch):
+    a = _agent(monkeypatch, commits=True)
+    out = a.run(click={"index": 3})
+    assert out.error == browser_job.COMMIT_ERROR and a.done == [] and a.asked == {}
+
+
+@pytest.mark.parametrize("text", ["Madrid", "Puerta del Sol", "2026-02-10", "10/02/2026"])
+def test_a_search_types_the_words_of_his_request(monkeypatch, text):
+    a = _agent(monkeypatch, sends="")
+    assert a.run(input={"index": 2, "text": text}) == "done by browser-use"
+
+
+@pytest.mark.parametrize("text", ["n@example.com", "+20 100 123 4567", "4111 1111 1111 1111"])
+def test_a_search_never_types_what_looks_like_his(monkeypatch, text):
+    a = _agent(monkeypatch, sends="")
+    out = a.run(input={"index": 2, "text": text})
+    assert out.error == browser_job.TYPE_ERROR and a.done == []
+
+
+def test_on_a_search_the_sites_own_requests_go_and_nothing_is_held():
+    gate = browser_gate.Gate(SITE)
+    gate.browsing = True
+    held = []
+    gate.on_hold = held.append
+    gate.acted("type", "Madrid", target="t1", node=3)
+    gate.acted("click", target="t1", node=7)
+    assert gate.decide("GET", "https://www.booking.com/searchresults.html?ss=Madrid", "Document") == browser_gate.GO
+    assert gate.decide("POST", "https://www.booking.com/dml/graphql", "Fetch") == browser_gate.GO
+    # Another site: what sends is still failed, and what it typed is not his to leak.
+    assert gate.decide("POST", "https://tracker.example/c?q=Madrid", "XHR") == browser_gate.BLOCK
+    assert held == [] and gate.breach is None and gate.typed == set()
+
+
+def test_a_fill_still_holds_what_a_click_sends():
+    gate = browser_gate.Gate(SITE)
+    gate.acted("type", "Nabeel", target="t1", node=3)
+    gate.acted("click", target="t1", node=7)
+    assert gate.decide("GET", "https://www.booking.com/next?name=Nabeel", "Document", request="r1") == browser_gate.HOLD
+
+
+_RUN_COMMITS = """
+const f = eval("(" + %s + ")");
+const cases = %s;
+console.log(JSON.stringify(cases.map((c) => f.call({nodeType: 1, innerText: c.text || "", value: "",
+  getAttribute: (k) => (c.attrs || {})[k] || null, closest() { return this; }}))));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node to run the page's script")
+def test_what_would_commit_him_is_known_by_its_words_or_where_it_leads():
+    cases = [
+        ({"text": "I'll reserve"}, True), ({"text": "Reserve"}, True), ({"text": "Book now"}, True),
+        ({"text": "Sign in"}, True), ({"text": "احجز الآن"}, True), ({"text": "ادفع"}, True),
+        ({"text": "Accept"}, True), ({"text": "", "attrs": {"href": "https://account.booking.com/sign-in"}}, True),
+        ({"text": "Search"}, False), ({"text": "Booking.com"}, False), ({"text": "Check-out date"}, False),
+        ({"text": "See availability"}, False), ({"text": "Price (lowest first)"}, False),
+        ({"text": "Decline"}, False), ({"text": "ابحث"}, False),
+        # A whole card, its words long: judged by where it leads alone.
+        ({"text": "Hotel Sol Madrid Centro 8.6 Very good 0.3 km from Puerta del Sol Pay at the property "
+                  "No prepayment needed EUR 285", "attrs": {"href": "/hotel/es/sol.html"}}, False),
+    ]
+    out = subprocess.run(["node", "-e", _RUN_COMMITS % (json.dumps(browser_job._COMMITS_JS),
+                                                        json.dumps([c for c, _ in cases]))],
+                         capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [want for _, want in cases]
+
+
+@pytest.mark.parametrize("language, words", [("ar", "هاد اللي لقيته على"), ("en", "Here's what I found on")])
+def test_what_a_search_read_is_told_as_the_sites_words(language, words):
+    row = {"status": browser_job.DONE, "site": SITE, "mode": browser_job.BROWSE, "result": "Hotel Sol, 95 EUR"}
+    with lang.using(language):
+        said = browser_job.told(row)
+    assert words in said and said.endswith("Hotel Sol, 95 EUR")
+
+
+@pytest.mark.parametrize("reason, key", [("cost", "browse_short"), ("steps", "browse_short"),
+                                         ("unfinished", "browse_none"), ("broke", "browse_failed")])
+def test_why_a_search_found_nothing_is_said_as_a_search(reason, key):
+    row = {"status": browser_job.FAILED, "reason": reason, "site": SITE, "mode": browser_job.BROWSE}
+    with lang.using("en"):
+        assert browser_job.told(row) == lang.say(key, site=SITE)
+
+
+def _wait(job, seconds=8):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        with active_user_profile_context(A):
+            row = browser_job.get(job)
+        if row and row.get("status") not in browser_job.OPEN:
+            return row
+        time.sleep(0.1)
+    raise AssertionError("the search did not end")
+
+
+def test_a_search_runs_under_the_gate_without_his_sign_in_or_his_values(world, monkeypatch):  # noqa: F811
+    seen, states = {}, []
+
+    async def agent(row, gate, client, tab, user_id, asked):
+        seen.update(browsing=gate.browsing, mode=row.get("mode"), values=row.get("values"))
+        return {"status": browser_job.DONE, "result": "Hotel Sol, 95 EUR"}
+
+    async def apply_state(client, tab, state):
+        states.append(state)
+    monkeypatch.setattr(browser_job, "AGENT", agent)
+    monkeypatch.setattr(browser_job, "FAST", lambda *a: (_ for _ in ()).throw(AssertionError("no fast fill")))
+    monkeypatch.setattr(browser_cdp, "apply_state", apply_state)
+    with active_user_profile_context(A):
+        job = browser_job.start({"url": "https://forms.example.com/", "goal": GOAL}, user_id="userA",
+                                thread_id="t1", language="en", said=["my email is n@example.com"],
+                                name="Nabeel", mode=browser_job.BROWSE)
+    row = _wait(job)
+    assert seen == {"browsing": True, "mode": browser_job.BROWSE, "values": "[]"} and states == []
+    assert row["status"] == browser_job.DONE and row["result"] == "Hotel Sol, 95 EUR"
+    assert world.released

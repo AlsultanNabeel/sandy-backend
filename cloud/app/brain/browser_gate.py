@@ -35,6 +35,12 @@ before the page's own), websockets blocked (`Network.setBlockedURLs`) and watche
     a value Sandy typed on the page (`typed`) is failed and stops the fill (`LEAK`), a GET for an
     image too, and its host is never asked about.
 
+A search on a site for him (`browsing`, `browser_job.BROWSE`) types only the words of his request,
+never a value of his: what goes to the page's own site and the hosts he trusts goes, a search, a
+filter or a sort, and nothing is held for him; what it types is never watched as his. Another site
+is as for a fill: what a page loads goes, anything that sends is failed. What stops a step that
+would commit him (a booking, a payment, a sign-in) is the action's own check (`browser_job`).
+
 A stop (`breach`) is told to the fill at once (`on_breach`), which closes the session and tells
 him. A gate that cannot be put on (`GateError`) means no fill at all, and a gate whose connection
 drops (`CUT`: the browser then asks no one about any request) stops the fill at once.
@@ -259,6 +265,8 @@ class Gate:
         self.asks = True
         # A page he took over: what he sends to its own site goes (`browser_job._handing`).
         self.his = False
+        # A search on the site for him: its own site's requests go, nothing typed is his.
+        self.browsing = False
         # The agent's last action on an element ({kind, target, node}): what his yes makes again.
         self.action: Optional[Dict[str, Any]] = None
         # The one request he is asked about ({session, request, method, url, action}), answered
@@ -302,7 +310,7 @@ class Gate:
         self.last, self.acted_at = kind, time.monotonic()
         if node is not None:
             self.action = {"kind": kind, "target": str(target or ""), "node": node}
-        if kind in ("type", "select"):
+        if kind in ("type", "select") and not self.browsing:
             self.end_step()
             self.wrote = True
             self.watch(text)
@@ -421,7 +429,7 @@ class Gate:
             self._leaked.add(host_of(url))
             self.stop(LEAK)
             return STOP
-        if (own or backend) and self.his:
+        if (own or backend) and (self.his or self.browsing):
             return GO
         stepped = self._steps_through(method, resource_type, session) if own or backend else None
         if stepped == BLOCK:
