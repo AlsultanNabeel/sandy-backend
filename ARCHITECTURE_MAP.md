@@ -177,6 +177,15 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    answer and no second model call restates it. Two or more slow independent calls of one
    step (`loop.SIDE_BY_SIDE`: web_search, weather, recall, summarize, device_state)
    run side by side, each in a copy of the turn's context; the rest run in order.
+   **Her line before a lookup** (since 15 Dec 2026): the chat's prompt asks her to write one short
+   line of her own with a slow lookup's call (`context.LOOKUP_LINE_RULE`, the chat's only, in its
+   steady part), in her voice and his language, about what he asked, never a stock phrase. It
+   streams as call 1 writes it, so his first words come before the tool and the second call, not
+   after them. When the first step calls only lookups (`loop.LOOKUP_TOOLS`: the side-by-side ones,
+   `page_read`, `person_recall`) the line stays: the next call's stream and the reply are the line,
+   an empty line, then the answer (`loop._after`). Before a change, or with a held step, it is not
+   kept (the answer or the question takes its place), and without a stream (`/api/agent`) there is
+   none to keep. The stream's shape does not change, so the app needs nothing new.
 3b. **Nothing is said to be done that no tool did** (`honesty.py`): a reply that says she
    deleted, removed, added, changed or cancelled («حذفت»، «شلت»، «ضفت»، «عدّلت»، «لغيت», a
    negated one aside: the negation is the verb's own, in its clause, «ما حذفت», «haven't
