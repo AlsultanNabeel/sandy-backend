@@ -77,3 +77,30 @@ def test_a_failed_tagging_is_tried_again_and_said(album, monkeypatch, caplog):
             job()
     assert len(calls) == 2
     assert "no caption or tags" in caplog.text
+
+
+def test_a_photo_is_renamed_and_moved_to_another_album(album, monkeypatch):
+    from app.features import photo_album
+    from app.api.auth_handlers import make_token
+    c, h, db, later = album
+    pid = c.post("/api/photos", json={"image": _jpeg(), "name": "صورة", "album": "سفر"},
+                 headers=h).get_json()["id"]
+    monkeypatch.setattr(photo_album, "generate_tags", lambda b, u: ("بحر", ["بحر"]))
+    for job in later:
+        job()
+
+    r = c.patch(f"/api/photos/{pid}", json={"name": "العقبة", "album": "عائلة"}, headers=h)
+    assert r.status_code == 200, r.get_json()
+    item = r.get_json()["item"]
+    assert item["name"] == "العقبة"
+    assert item["albums"] == ["عائلة"]
+    assert item["tags"] == ["عائلة", "بحر"]
+    assert c.get("/api/photos", query_string={"album": "سفر"}, headers=h).get_json()["items"] == []
+
+    # Out of every album, the model's tags stay.
+    item = c.patch(f"/api/photos/{pid}", json={"album": ""}, headers=h).get_json()["item"]
+    assert item["albums"] == [] and item["tags"] == ["بحر"] and item["name"] == "العقبة"
+
+    other = {"Authorization": f"Bearer {make_token('user', user_id='u2')}"}
+    assert c.patch(f"/api/photos/{pid}", json={"name": "x"}, headers=other).status_code == 404
+    assert c.patch("/api/photos/not-an-id", json={"name": "x"}, headers=h).status_code == 404

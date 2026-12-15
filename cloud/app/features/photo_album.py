@@ -245,6 +245,29 @@ def get_photo(chat_id: Any, photo_id: Any) -> Optional[Dict[str, Any]]:
     return get_db()[_META].find_one({"_id": oid, "chat_id": str(chat_id)})
 
 
+def update_photo(chat_id: Any, photo_id: Any, *, name: Optional[str] = None,
+                 albums: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+    """Rename one of his photos or move it to other albums; the photo as saved, or None
+    when it is not his. A field not given stays. Moving swaps the old albums out of the
+    tags for the new ones and keeps the model's tags after them."""
+    doc = get_photo(chat_id, photo_id)
+    if doc is None:
+        return None
+    update: Dict[str, Any] = {}
+    if name is not None and name.strip():
+        update["name"] = name.strip()[:200]
+    if albums is not None:
+        chosen = _clean(albums)
+        old = set(doc.get("albums") or [])
+        rest = [t for t in (doc.get("tags") or []) if t not in old]
+        update["albums"] = chosen
+        update["tags"] = _clean(chosen + rest)[:12]
+    if update:
+        get_db()[_META].update_one({"_id": doc["_id"]}, {"$set": update})
+        doc.update(update)
+    return doc
+
+
 def photo_bytes(doc: Dict[str, Any]) -> Optional[bytes]:
     """The photo's bytes from GridFS; None when they cannot be read."""
     if not doc or doc.get("grid_id") is None or _gridfs is None:

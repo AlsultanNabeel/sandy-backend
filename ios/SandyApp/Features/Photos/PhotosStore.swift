@@ -103,6 +103,21 @@ final class PhotosStore: LoadableStore {
         }
     }
 
+    /// Renames a photo or moves it to another album (nil leaves that one as it is). nil when
+    /// it saved; else the line the edit sheet shows. The album counts are read again after a move.
+    func change(api: APIClient, photo: AlbumPhoto, name: String?, album: String?) async -> String? {
+        do {
+            let changed = try await api.photosChange(id: photo.id, name: name, album: album)
+            if let i = photos.firstIndex(where: { $0.id == photo.id }) { photos[i] = changed }
+            if album != nil, let fresh = try? await api.photosAlbums() { albums = fresh }
+            return nil
+        } catch let error as APIError where error.kind == .server && error.code != nil {
+            return error.message
+        } catch {
+            return LanguageManager.shared.s("photos.errorChange")
+        }
+    }
+
     /// حذف متفائل فوري ثم مصالحة مع الباك-إند عند الفشل.
     func delete(api: APIClient, photo: AlbumPhoto) {
         guard let idx = photos.firstIndex(where: { $0.id == photo.id }) else { return }

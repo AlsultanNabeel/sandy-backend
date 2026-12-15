@@ -12,6 +12,10 @@ struct PhotosView: View {
     @StateObject private var store = PhotosStore()
     @State private var query = ""
     @State private var showAdd = false
+    /// The photo open full screen, with the ones it swipes through.
+    @State private var opened: OpenedPhoto?
+    /// The photo he asked Sandy about from the viewer: the chat opens once it has closed.
+    @State private var askAbout: AlbumPhoto?
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: Theme.Spacing.sm)]
 
@@ -44,6 +48,9 @@ struct PhotosView: View {
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
+        .fullScreenCover(item: $opened, onDismiss: openChatIfAsked) { open in
+            PhotoViewer(store: store, ids: open.ids, current: open.id) { askAbout = $0 }
+        }
         .sheet(isPresented: $showAdd) {
             PhotoAddSheet { jpeg, name, album in
                 await store.add(api: state.api, jpeg: jpeg, name: name, album: album)
@@ -140,17 +147,39 @@ struct PhotosView: View {
     /// cut at its edges. Sized by the photo itself, a tall or wide one spilled over its
     /// neighbours and the page looked piled up.
     private func photoCell(_ photo: AlbumPhoto) -> some View {
+        Button {
+            open(photo)
+        } label: {
+            square(photo)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(photo.name)
+        .contextMenu {
+            Button(role: .destructive) {
+                store.delete(api: state.api, photo: photo)
+            } label: { Label(lang.s("photos.delete"), systemImage: "trash") }
+        }
+    }
+
+    /// Opens a photo full screen, swiping through the ones the grid shows now.
+    private func open(_ photo: AlbumPhoto) {
+        opened = OpenedPhoto(id: photo.id, ids: store.visiblePhotos(matching: query).map(\.id))
+    }
+
+    /// «Ask Sandy about it» in the viewer: the chat, with the photo named in the field.
+    private func openChatIfAsked() {
+        guard let photo = askAbout else { return }
+        askAbout = nil
+        ChatPrefill.shared.open(String(format: lang.s("photos.askPrefill"), photo.name))
+    }
+
+    private func square(_ photo: AlbumPhoto) -> some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .frame(minWidth: 0, maxWidth: .infinity)
             .overlay { PhotoThumb(photo: photo, api: state.api) }
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
             .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
-            .contextMenu {
-                Button(role: .destructive) {
-                    store.delete(api: state.api, photo: photo)
-                } label: { Label(lang.s("photos.delete"), systemImage: "trash") }
-            }
     }
 
     private var emptyView: some View {
@@ -325,14 +354,70 @@ struct PhotoAddSheet: View {
 
 // MARK: - النماذج
 
-/// صورة بالألبوم — تطابق عناصر GET /api/photos: id, name, caption, tags, created_at.
-/// البايتات تُجلب على حدة من /api/photos/<id>/file عند العرض.
-struct AlbumPhoto: Identifiable, Codable {
+/// A photo opened full screen and the ids it swipes through.
+struct OpenedPhoto: Identifiable {
+    let id: String
+    let ids: [String]
+}
+
+/// صورة بالألبوم — تطابق عناصر GET /api/photos: id, name, caption, tags, albums, groups
+/// (ids), created_at. البايتات تُجلب على حدة من /api/photos/<id>/file عند العرض.
+struct AlbumPhoto: Identifiable, Codable, Equatable {
     let id: String
     let name: String
     let caption: String
     let tags: [String]
     let createdAt: String
+    /// The albums he chose for it (the first of its tags).
+    var albums: [String] = []
+    /// The ids of the groups it is in.
+    var groups: [String] = []
+
+    init(id: String, name: String, caption: String, tags: [String], createdAt: String,
+         albums: [String] = [], groups: [String] = []) {
+        self.id = id
+        self.name = name
+        self.caption = caption
+        self.tags = tags
+        self.createdAt = createdAt
+        self.albums = albums
+        self.groups = groups
+    }
+
+    /// A copy kept on disk before albums and groups were read has neither.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        caption = try c.decode(String.self, forKey: .caption)
+        tags = try c.decode([String].self, forKey: .tags)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        albums = try c.decodeIfPresent([String].self, forKey: .albums) ?? []
+        groups = try c.decodeIfPresent([String].self, forKey: .groups) ?? []
+    }
+
+    /// One item of the server's answer.
+    init(server row: [String: Any]) {
+        self.init(id: row["id"] as? String ?? "",
+                  name: row["name"] as? String ?? "",
+                  caption: row["caption"] as? String ?? "",
+                  tags: row["tags"] as? [String] ?? [],
+                  createdAt: row["created_at"] as? String ?? "",
+                  albums: row["albums"] as? [String] ?? [],
+                  groups: row["groups"] as? [String] ?? [])
+    }
+
+    /// When it was added, if the server said.
+    var added: Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: createdAt) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: createdAt)
+    }
+
+    /// Its tags past the albums he chose (what the model saw in it).
+    var smartTags: [String] { tags.filter { !albums.contains($0) } }
 }
 
 /// ألبوم = وسم — تطابق عناصر GET /api/photos/albums: name, count.
