@@ -1608,8 +1608,8 @@ def _last_job():
         return browser_job._coll().find_one(sort=[("created_at", -1)])["_id"]
 
 
-def test_the_fills_limits_are_three_minutes_fast_six_for_the_agent_and_twenty_seconds_a_step():
-    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_job.STEP_S == 20
+def test_the_fills_limits_are_three_minutes_fast_six_for_the_agent_and_thirty_seconds_a_step():
+    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_job.STEP_S == 30
     assert browser_job.HOLD_S == 5 * 60
 
 

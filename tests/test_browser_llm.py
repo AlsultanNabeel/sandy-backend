@@ -65,3 +65,37 @@ def test_it_is_a_model_browser_use_accepts():
     from browser_use.llm.base import BaseChatModel
     llm = browser_llm.SandyLLM(user_id="u")
     assert isinstance(llm, BaseChatModel) and llm.provider == "sandy" and llm.name == "sandy"
+
+
+def test_a_step_has_room_to_answer_and_its_call_ends_before_the_step_does(monkeypatch):
+    """A step's JSON (thinking, memory, goal, five actions) cut short is no JSON at all, and three
+    such steps end the fill; its call is cut before the fill's own watch on the step gives up."""
+    from browser_use.llm.messages import UserMessage
+
+    from app.features import browser_job
+    seen = []
+    monkeypatch.setattr(background, "call", lambda what, messages, **kw: seen.append(kw) or _answer("ok"))
+    asyncio.run(browser_llm.SandyLLM(user_id="u").ainvoke([UserMessage(content="x")]))
+    assert seen[0]["max_tokens"] == browser_llm.MAX_TOKENS >= 4000
+    assert seen[0]["timeout"] == browser_llm.CALL_S < browser_job.STEP_S
+    assert browser_job.MAX_STEPS >= 25
+
+
+def test_a_calls_timeout_reaches_every_provider_it_tries(monkeypatch):
+    """`background.call`'s ``timeout`` cuts the primary and each fallback alike (`model.answer`)."""
+    from app.brain import model
+    from app.integrations import openai_client
+    tried = []
+
+    def failing(name):
+        def call(*args, **kw):
+            tried.append((name, kw.get("timeout")))
+            raise RuntimeError("slow")
+        return call
+    monkeypatch.setattr(openai_client, "chat_fn", lambda: failing("primary"))
+    monkeypatch.setattr(openai_client, "azure_is_primary", lambda: True)
+    monkeypatch.setattr(model, "_azure_fallback", lambda messages, tools, stream, **opts: failing("fallback")(**opts))
+    monkeypatch.setattr(model, "_openai_direct", lambda messages, tools, **opts: failing("direct")(**opts))
+    with pytest.raises(RuntimeError):
+        background.call("browser_step", [{"role": "user", "content": "x"}], priority=background.DIRECT, timeout=7)
+    assert tried == [("primary", 7), ("fallback", 7), ("direct", 7)]
