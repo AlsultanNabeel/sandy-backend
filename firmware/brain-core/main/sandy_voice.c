@@ -56,6 +56,8 @@
 #include "sandy_net_busy.h"
 #include "sandy_health.h"
 #include "sandy_echo_probe.h"
+#include "sandy_clips.h"
+#include "sandy_say_rules.h"
 #include <math.h>   // sqrt for the per-mic level meters
 #if ENABLE_BUZZER
 #include "sandy_buzzer.h"
@@ -1230,6 +1232,95 @@ static void spk_quiet(int *spk_fails) {
     spk_write(s_silence, sizeof(s_silence), spk_fails);
 }
 
+// ─── Her spoken status lines ───
+// The pack is in the app image (main/CMakeLists.txt embeds main/clips/status_clips.bin when
+// it exists), so it ships with every signed update and always matches this table. A build
+// without it says nothing: the face and the banner carry each status alone.
+#ifndef SANDY_STATUS_CLIPS
+#define SANDY_STATUS_CLIPS 0
+#endif
+#if SANDY_STATUS_CLIPS
+extern const uint8_t s_clips_start[] asm("_binary_status_clips_bin_start");
+extern const uint8_t s_clips_end[] asm("_binary_status_clips_bin_end");
+#endif
+
+static const uint8_t *clips_pack(size_t *len) {
+#if SANDY_STATUS_CLIPS
+    *len = (size_t)(s_clips_end - s_clips_start);
+    return s_clips_start;
+#else
+    *len = 0;
+    return NULL;
+#endif
+}
+
+// The shown status changed (any task, an event handler too): when it did, and that there is
+// something to say. spk_task decides what and when.
+static volatile bool s_say_pending;
+static _Atomic int64_t s_say_shown_ms;
+// spk_task's own.
+static say_rules_t s_say_rules;
+static clip_player_t s_say_clip;
+static bool s_say_on;          // a line is being said
+static int16_t *s_say_buf;     // one chunk (PSRAM); NULL: no pack in this build, never speaks
+
+void voice_say_status(void) {
+    s_say_shown_ms = now_ms();
+    s_say_pending = true;
+}
+
+// spk_task, where silence would go: the next chunk of a status line, if one is due and the
+// speaker is free. False: nothing said, play silence (or the radio).
+static bool say_chunk(int *spk_fails) {
+    if (!s_say_buf) return false;
+    bool radio = false;
+#if SANDY_RADIO
+    // A closed radio's buffer plays on, low, until it is empty.
+    radio = s_radio_active || (s_radio_stream && xStreamBufferBytesAvailable(s_radio_stream));
+#endif
+#if ENABLE_WAKEWORD
+    const bool wake = s_wake_req;
+#else
+    const bool wake = false;   // no wake word: always streaming, so never free anyway
+#endif
+    if (!say_rules_speaker_free(s_session_active, wake, s_playing,
+                                xStreamBufferBytesAvailable(s_spk_stream) > 0, radio)) {
+        // A call or the radio takes the speaker: the line stops where it is and is not
+        // started again (it counts as said), so she never talks over him.
+        s_say_on = false;
+        return false;
+    }
+    if (!s_say_on) {
+        if (!s_say_pending) return false;
+        const int64_t now = now_ms();
+        if (now - s_say_shown_ms < STATUS_SAY_SETTLE_MS) return false;   // settling: ask again
+        s_say_pending = false;
+        // The status shown now, not the one that asked: one that already cleared is not news.
+        const sandy_status_t st = status_get();
+        if (!say_rules_may_say(&s_say_rules, st, s_say_shown_ms, now)) return false;
+        size_t len;
+        const uint8_t *pack = clips_pack(&len);
+        if (!clip_open(pack, len, status_id(st), &s_say_clip)) {
+            ESP_LOGW(TAG, "no status clip for %s: shown, not said", status_id(st));
+            return false;
+        }
+        say_rules_said(&s_say_rules, st, now);
+        s_say_on = true;
+        ESP_LOGI(TAG, "saying status %s", status_id(st));
+    }
+    const int ns = SPK_CHUNK_BYTES / (int)sizeof(int16_t);
+    const int n = clip_next(&s_say_clip, s_say_buf, ns);
+    if (n == 0) {
+        s_say_on = false;
+        return false;
+    }
+    // The volume he set, as for her replies; the amp's reference sees what it plays.
+    for (int i = 0; i < n; i++) s_say_buf[i] = spk_apply(s_say_buf[i]);
+    for (int i = n; i < ns; i++) s_say_buf[i] = 0;
+    spk_write(s_say_buf, SPK_CHUNK_BYTES, spk_fails);
+    return true;
+}
+
 // Drain server audio into the speaker; silence when there's nothing to play, so the amp's
 // clock and the echo reference never stop.
 static void spk_task(void *arg) {
@@ -1309,8 +1400,8 @@ static void spk_task(void *arg) {
                              (unsigned)(s_prebuf / 48));
                 }
             } else {
-                // Nothing to say yet: the amp plays silence (or the radio), which paces this loop.
-                spk_quiet(&spk_fails);
+                // Nothing of hers: a status line, else silence (or the radio), which paces this loop.
+                if (!say_chunk(&spk_fails)) spk_quiet(&spk_fails);
                 continue;
             }
         }
@@ -2413,6 +2504,15 @@ static void voice_task(void *arg) {
         s_radio_mix = NULL;
     }
 #endif
+    {
+        size_t len;
+        const uint8_t *pack = clips_pack(&len);
+        // Only with a pack: without one there is nothing to say and nothing to hold.
+        if (pack) s_say_buf = heap_caps_malloc(SPK_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
+        ESP_LOGI(TAG, "status clips: %s (%u bytes)",
+                 !pack ? "none in this build" : s_say_buf ? "ready" : "no buffer, silent",
+                 (unsigned)len);
+    }
     if (!s_spk_stream || !s_tx_stream || !s_ws_mutex || !s_spk_wr_lock || !s_rx_text) {
         ESP_LOGE(TAG, "voice buffers could not be allocated — voice disabled");
         status_set(SANDY_PART_VOICE, SANDY_ST_VOICE_OFF);
