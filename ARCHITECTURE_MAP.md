@@ -2134,8 +2134,10 @@ Rules:
   `main/clips/status_clips.bin` when it exists; a build without it says nothing and logs
   "status clips: none in this build". `scripts/make_status_clips.py` makes the pack from the
   table's sentences, with the backend's Gemini TTS (her voice, `GEMINI_TTS_VOICE`; needs
-  `GEMINI_API_KEY`) or from a folder of WAVs, and `--check` names any spoken status with no
-  clip. 21 sentences of about 3 s are about 500 KB; the app was 2.0 MB of its 4 MB slot.
+  `GEMINI_API_KEY`), from a folder of WAVs, or from one long WAV with every line said in
+  order (`--from-recording`: cut at pauses of at least `--gap` seconds, refused unless it
+  gives exactly one piece per line, each about as long as its sentence), and `--check` names
+  any spoken status with no clip. 21 sentences of about 3 s are about 500 KB; the app was 2.0 MB of its 4 MB slot.
   `tests/test_firmware_status_clips.py` compiles the decoder and the rules with the host's C
   compiler and plays a pack the script wrote.
 
@@ -3314,9 +3316,9 @@ stopped being true.
 ### Hardware, and the owner already knows
 
 12. **Voice status clips are not made yet.** The hook, the player and the rules are in
-   (0.13.10, §4.2), but the pack is not in git: until `scripts/make_status_clips.py
-   --from-gemini` is run with a Gemini key and `main/clips/status_clips.bin` committed, she
-   shows each status and says nothing.
+   (0.13.10, §4.2), but the pack is not in git: until `scripts/make_status_clips.py` is run
+   (`--from-gemini` with a Gemini key, or `--from-recording` with one take of every line) and
+   `main/clips/status_clips.bin` committed, she shows each status and says nothing.
 
 ### Checked and closed since the last version of this list
 
