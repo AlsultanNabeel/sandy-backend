@@ -224,13 +224,15 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
 def answer(messages: List[Dict[str, Any]], *, max_tokens: int, temperature: float,
            response_format: Optional[Dict[str, Any]] = None,
            tools: Optional[List[Dict[str, Any]]] = None,
-           model_hint: Optional[str] = None) -> Any:
+           model_hint: Optional[str] = None, timeout: Optional[float] = None) -> Any:
     """One whole answer as chat completions gives it, for a call outside a reply's loop
     (`background.call`): the primary (``model_hint`` a deployment of its own), then the same
-    providers `complete` falls back to. Raises the primary's failure when none answered."""
+    providers `complete` falls back to, each cut at ``timeout`` when one is given. Raises the
+    primary's failure when none answered."""
     from app.integrations import openai_client
 
-    opts = {"max_tokens": max_tokens, "temperature": temperature, "response_format": response_format}
+    opts = {"max_tokens": max_tokens, "temperature": temperature, "response_format": response_format,
+            **({"timeout": timeout} if timeout is not None else {})}
     calls = [("primary model", lambda: openai_client.chat_fn()(
         messages=messages, tools=tools, model_hint=model_hint, **opts))]
     if openai_client.azure_is_primary():

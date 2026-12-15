@@ -259,7 +259,8 @@ def test_a_field_she_must_never_touch_stops_the_fill(world, why):
     _level("submit")
     world.snapshot = {**FORM, "fields": [{"type": "password"}]} if why == "password" else \
         {**FORM, "fields": [{"autocomplete": "cc-number"}]} if why == "card" else \
-        {**FORM, "marks": ["g-recaptcha"]} if why == "captcha" else {**FORM, "url": "https://forms.example.com/checkout"}
+        {**FORM, "marks": ["g-recaptcha"]} if why == "captcha" else \
+        {**FORM, "url": "https://forms.example.com/checkout", "frames": ["https://js.stripe.com/v3/x"]}
     out = _fill("en")
     assert out["ok"] is False and "I stopped" in out["reply"] and world.released == ["st1"]
 
@@ -423,9 +424,9 @@ def test_the_real_agent_is_built_on_our_model_the_sites_domains_and_the_gate(mon
     assert isinstance(agent["llm"], SandyLLM) and agent["use_judge"] is False and built["steps"] == browser_job.MAX_STEPS
     excluded = set(agent["tools"].registry.registry.actions)
     assert not excluded & {"evaluate", "navigate", "search", "upload_file"} and {"click", "input"} <= excluded
-    # A click by place is refused before it is made: nothing listens for one.
-    assert {k for k, _ in handlers} == {events.ClickElementEvent, events.TypeTextEvent, events.SendKeysEvent,
-                                        events.SelectDropdownOptionEvent}
+    # Every way it acts on the page is the gate's to know, a click by place too (`test_browser_point`).
+    assert {k for k, _ in handlers} == {events.ClickElementEvent, events.ClickCoordinateEvent, events.TypeTextEvent,
+                                        events.SendKeysEvent, events.SelectDropdownOptionEvent}
     # A click the agent is about to make is the gate's to know.
     dict(handlers)[events.ClickElementEvent](NS(node=NS(xpath="//button[1]", attributes={"name": "go"},
                                                         target_id="t1", backend_node_id=7)))
@@ -1607,8 +1608,8 @@ def _last_job():
         return browser_job._coll().find_one(sort=[("created_at", -1)])["_id"]
 
 
-def test_the_fills_limits_are_three_minutes_fast_six_for_the_agent_and_twenty_seconds_a_step():
-    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_job.STEP_S == 20
+def test_the_fills_limits_are_three_minutes_fast_six_for_the_agent_and_thirty_seconds_a_step():
+    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_job.STEP_S == 30
     assert browser_job.HOLD_S == 5 * 60
 
 
