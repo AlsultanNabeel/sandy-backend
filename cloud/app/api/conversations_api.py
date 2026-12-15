@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
@@ -61,6 +62,12 @@ _TURN_TTL_S = 86400
 _TURN_STALE_S = 180
 # A running turn holds a rewind back at most this long, so one that hung never locks it.
 _REWIND_WAIT_S = 120
+# A turn whose reply is out and whose writes are not ("saving") holds his next message this
+# long at most; its writes take well under a second. One older than _SAVING_STALE_S is a worker
+# that died while saving, and holds nothing.
+_SAVING_WAIT_S = 5.0
+_SAVING_STALE_S = 30
+_SAVING_POLL_S = 0.05
 
 _turn_index_lock = threading.Lock()
 # id(db) -> db; holding the handle stops its id being recycled (tests build many).
@@ -251,7 +258,7 @@ def claim_turn(mongo_db, uid: str, cmid: str, cid: str = "") -> Tuple[str, Optio
     status = d.get("status")
     if status == "done":
         return "done", dict(d.get("result") or {})
-    if status == "error" or (status == "processing"
+    if status == "error" or (status in ("processing", "saving")
                              and _age_s(d.get("claimed_at") or d.get("created_at")) > _TURN_STALE_S):
         attempt = int(d.get("attempt") or 1)
         won = coll.find_one_and_update(
@@ -281,7 +288,47 @@ def turn_running(mongo_db, uid: str) -> bool:
     if mongo_db is None or not uid:
         return False
     return any(_age_s(d.get("claimed_at") or d.get("created_at")) < _REWIND_WAIT_S
-               for d in _turns(mongo_db, uid).find({"status": "processing"}).limit(20))
+               for d in _turns(mongo_db, uid).find({"status": {"$in": ["processing", "saving"]}}).limit(20))
+
+
+def saving_turn(mongo_db, uid: str, cmid: str, cid: str = "") -> bool:
+    """Mark a claimed turn as answered but still writing what the next turn reads (its memory,
+    its held question, what it told him), so the reply can go out first and his next message
+    waits for those writes (`wait_for_saves`). False when it could not be marked: the caller
+    writes before it answers, as before."""
+    key = _turn_key(cmid, cid)
+    if mongo_db is None or not uid or key is None:
+        return False
+    try:
+        marked = _turns(mongo_db, uid).update_one(
+            {"client_msg_id": key, "status": "processing"},
+            {"$set": {"status": "saving", "saving_at": datetime.now(timezone.utc)}})
+    except PyMongoError:
+        logger.warning("[turns] could not mark a turn as saving", exc_info=True)
+        return False
+    return marked.modified_count == 1
+
+
+def wait_for_saves(mongo_db, uid: str, budget_s: float = _SAVING_WAIT_S) -> bool:
+    """Hold a new turn of this user while one answered before it is still writing (`saving_turn`),
+    so it reads a saved memory and held question. Any conversation of his: another's recent turns
+    are in the prompt too. True when nothing was left saving, False when the budget ran out (the
+    turn goes on, as it did before the reply went out first)."""
+    if mongo_db is None or not uid:
+        return True
+    deadline = time.monotonic() + budget_s
+    while True:
+        try:
+            rows = list(_turns(mongo_db, uid).find({"status": "saving"}, {"saving_at": 1}).limit(20))
+        except PyMongoError:
+            logger.warning("[turns] could not read the turns still saving", exc_info=True)
+            return True
+        if not any(_age_s(d.get("saving_at")) < _SAVING_STALE_S for d in rows):
+            return True
+        if time.monotonic() >= deadline:
+            logger.warning("[turns] a turn of %s was still saving after %.1fs", uid, budget_s)
+            return False
+        time.sleep(_SAVING_POLL_S)
 
 
 def finish_turn(mongo_db, uid: str, cmid: str, result: Optional[dict] = None,
