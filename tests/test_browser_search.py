@@ -180,12 +180,11 @@ def test_what_a_search_read_is_told_as_the_sites_words(language, words):
     assert words in said and said.endswith("Hotel Sol, 95 EUR")
 
 
-@pytest.mark.parametrize("reason, key", [("cost", "browse_short"), ("steps", "browse_short"),
-                                         ("unfinished", "browse_none"), ("broke", "browse_failed")])
-def test_why_a_search_found_nothing_is_said_as_a_search(reason, key):
-    row = {"status": browser_job.FAILED, "reason": reason, "site": SITE, "mode": browser_job.BROWSE}
+def test_a_search_that_found_nothing_is_said_as_a_search():
+    # Its other ends, each with its exact reason: test_browser_stop_reason.
+    row = {"status": browser_job.FAILED, "reason": "unfinished", "site": SITE, "mode": browser_job.BROWSE}
     with lang.using("en"):
-        assert browser_job.told(row) == lang.say(key, site=SITE)
+        assert browser_job.told(row) == lang.say("browse_none", site=SITE)
 
 
 def _wait(job, seconds=8):

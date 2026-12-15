@@ -836,10 +836,15 @@ PHRASES = {
                            "here what it said."},
     "fill_stopped": {"ar": "وقّفت التعبئة على {site}.", "en": "I stopped filling the form on {site}."},
     "fill_handed": {"ar": "صفحة {site} صارت إلك، كمّل إنت.", "en": "The page on {site} is yours now; carry on."},
-    "fill_failed": {"ar": "ما انبعت النموذج على {site}: صار خلل بالتعبئة. جرّب كمان شوي.",
-                    "en": "The form on {site} wasn't sent: something went wrong while filling it. Try again in a bit."},
-    "fill_unfinished": {"ar": "ما انبعت النموذج على {site}: وقفت قبل ما أخلص التعبئة. جرّب كمان مرة.",
-                        "en": "The form on {site} wasn't sent: I stopped before finishing it. Try again."},
+    "fill_failed": {"ar": "ما انبعت النموذج على {site}: وقفت التعبئة والسبب المسجّل «{reason}». جرّب كمان شوي.",
+                    "en": "The form on {site} wasn't sent: the fill stopped, and the reason on record is "
+                          "«{reason}». Try again in a bit."},
+    "fill_broke": {"ar": "ما انبعت النموذج على {site}: صار خطأ تقني ({error}). جرّب كمان شوي.",
+                   "en": "The form on {site} wasn't sent: a technical error ({error}). Try again in a bit."},
+    "fill_unfinished": {"ar": "ما انبعت النموذج على {site}: المتصفح خلّص بدون ما يكبس زر الإرسال الأخير، حتى بعد "
+                              "ما ذكّرته {times} مرات. جرّب كمان مرة.",
+                        "en": "The form on {site} wasn't sent: the browser finished without pressing the final "
+                              "send button, even after I reminded it {times} times. Try again."},
     "fill_site_refused": {"ar": "حاولت أبعت النموذج على {site} بس الموقع رفضه (الرمز {code}).",
                           "en": "I tried to send the form on {site} but the site refused it (code {code})."},
     "fill_site_said": {"ar": "حاولت أبعت النموذج على {site} بس الموقع رفضه: {why}",
@@ -866,8 +871,9 @@ PHRASES = {
                   "en": "You already have a form fill open. Finish or stop it, then I'll fill this one."},
     "fill_busy_server": {"ar": "المتصفح مشغول هلّق، جرّب كمان شوي.",
                          "en": "The browser is busy right now; try again in a bit."},
-    "fill_cost": {"ar": "وقّفت التعبئة على {site}: وصلت حدّها من الكلفة، وما انبعت شي.",
-                  "en": "I stopped filling the form on {site}: it reached its cost limit, and nothing was sent."},
+    "fill_cost": {"ar": "وقّفت التعبئة على {site}: وصلت حدّ الكلفة ({usd})، وما انبعت شي.",
+                  "en": "I stopped filling the form on {site}: it reached its cost limit ({usd}), and nothing "
+                        "was sent."},
     "fill_progress": {"ar": "⏳ لسا بعبّي على {site}{where}.", "en": "⏳ Still filling the form on {site}{where}."},
     "fill_where_field": {"ar": "، وهلّق عند «{field}»", "en": ", now at «{field}»"},
     "fill_state_running": {"ar": "التعبئة على {site} لسا شغّالة{where}.",
@@ -887,13 +893,26 @@ PHRASES = {
     "browse_progress": {"ar": "⏳ لسا بدوّر على {site}.", "en": "⏳ Still looking on {site}."},
     "browse_state_running": {"ar": "البحث على {site} لسا شغّال.", "en": "The search on {site} is still running."},
     "browse_stopped": {"ar": "وقّفت البحث على {site}.", "en": "I stopped the search on {site}."},
-    "browse_short": {"ar": "ما خلص البحث على {site}: وصل حدّه قبل ما لاقي جواب. ما حجزت ولا دفعت شي.",
-                     "en": "The search on {site} didn't finish: it reached its limit before I found an answer. "
-                           "I didn't book or pay for anything."},
+    "browse_short": {"ar": "ما خلص البحث على {site}: {why} قبل ما لاقي جواب. ما حجزت ولا دفعت شي.",
+                     "en": "The search on {site} didn't finish: {why} before I found an answer. I didn't book "
+                           "or pay for anything."},
+    "limit_cost": {"ar": "وصل حدّ الكلفة ({usd})", "en": "it reached its cost limit ({usd})"},
+    "limit_steps": {"ar": "خلصت الـ{steps} خطوة المسموحة", "en": "it used all {steps} steps it may take"},
+    "limit_slow": {"ar": "أخد أكتر من {minutes} دقايق", "en": "it took longer than {minutes} minutes"},
+    "limit_step_slow": {"ar": "خطوة علقت أكتر من {seconds} ثانية", "en": "one step hung for more than {seconds} seconds"},
+    "limit_loop": {"ar": "علق يكبس نفس الزر وما عم يتغيّر شي", "en": "it kept pressing the same button and nothing changed"},
+    "limit_more": {"ar": "فتح أكتر من {pages} صفحات وحدة ورا التانية", "en": "it opened more than {pages} pages one after another"},
     "browse_none": {"ar": "دوّرت على {site} وما طلعلي جواب. جرّب تحكيلي الطلب بطريقة تانية.",
                     "en": "I looked on {site} and didn't get an answer. Try asking me another way."},
-    "browse_failed": {"ar": "ما زبط البحث على {site}: صار خلل. جرّب كمان شوي.",
-                      "en": "The search on {site} didn't work: something went wrong. Try again in a bit."},
+    "browse_failed": {"ar": "ما زبط البحث على {site}: وقف والسبب المسجّل «{reason}». جرّب كمان شوي.",
+                      "en": "The search on {site} didn't work: it stopped, and the reason on record is «{reason}». "
+                            "Try again in a bit."},
+    "browser_unproven": {"ar": "ما شغّلت المتصفح على {site}: نسخة مكتبة المتصفح على السيرفر غير النسخة اللي "
+                                 "جرّبناها، فما بشغّله لحد ما تتصلّح.",
+                         "en": "I didn't start the browser on {site}: the browser library on the server isn't the "
+                               "version we tested, so it stays off until that's fixed."},
+    "browse_broke": {"ar": "ما زبط البحث على {site}: صار خطأ تقني ({error}). جرّب كمان شوي.",
+                     "en": "The search on {site} didn't work: a technical error ({error}). Try again in a bit."},
     "browse_orders": {"ar": "⚠️ وقّفت البحث على {site}: الصفحة فيها كلام بيحاول يعطيني أوامر. ما نفّذت منه شي.",
                       "en": "⚠️ I stopped the search on {site}: the page has words that try to give me orders. "
                             "I did none of it."},
@@ -926,9 +945,9 @@ PHRASES = {
     "fill_more": {"ar": "على {site} كل ما أكبس بيفتح صفحة جديدة بتطلب تفاصيل، فوقّفت. الطلب لسا ما انبعت نهائياً.",
                   "en": "On {site} each press opened another page asking for details, so I stopped. The order "
                         "isn't final yet."},
-    "fill_steps": {"ar": "وقّفت التعبئة على {site}: خلصت الخطوات المسموحة، وما انبعت شي.",
-                   "en": "I stopped filling the form on {site}: it used all the steps it may take, and nothing "
-                         "was sent."},
+    "fill_steps": {"ar": "وقّفت التعبئة على {site}: خلصت الـ{steps} خطوة المسموحة، وما انبعت شي.",
+                   "en": "I stopped filling the form on {site}: it used all {steps} steps it may take, and "
+                         "nothing was sent."},
     "fill_trust_ask": {"ar": "تسمحلي أتعامل مع {hosts} على {site} بس",
                        "en": "let me work with {hosts} for {site} only"},
     "fill_trust_why": {"ar": "ما قدرت أكمّل على {site}: الموقع بيحكي مع {hosts}، وأنا ما بتعامل مع عنوان تاني بدون "

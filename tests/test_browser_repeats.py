@@ -31,4 +31,4 @@ def test_the_stop_is_told_in_both_languages():
     for language in (lang.AR, lang.EN):
         with lang.using(language):
             line = browser_job.told(row)
-            assert "shop.example" in line and line != lang.say("fill_failed", site="shop.example")
+            assert "shop.example" in line and line != lang.say("fill_failed", site="shop.example", reason="loop")
