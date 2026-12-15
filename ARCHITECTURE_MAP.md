@@ -548,7 +548,7 @@ to send, as the fill's end (`needs`, `fill_values.asked`); a form's required fie
 submit, a button in a form, one that names a send in either language: send, submit, buy, checkout,
 delete, publish, accept, confirm, subscribe, pay, order and their kin, إرسال، تقديم، شراء، حذف، نشر،
 موافق، اشترك، ادفع and theirs) or an Enter in a field is
-not done; a line break typed and a click by place are refused. *A form in pages* (since 9 Dec 2026, the owner's
+not done; a line break typed is refused. *A click by place* (since 15 Dec 2026, `coordinate_x` and `coordinate_y` on the screenshot, `set_coordinate_clicking`, for what has no index) is looked at on the control under the point (`_picked`, `_under`: the point taken to the window as browser-use takes it, plus the page's scroll, `DOM.getNodeForLocation` without pointer-events none, then `_CONTROL_JS`, the nearest button, field, link, label or role it belongs to), so it is vetted, held when it sends, counted as a repeat and told to the gate (`ClickCoordinateEvent`, `on_click_point`) as a click by index is; his yes clicks that control again; a point with nothing under it is refused. *A form in pages* (since 9 Dec 2026, the owner's
 decision: one question, before the final send): what submits nothing and names only the next page, a script's
 Next (Next, Continue, Proceed, التالي، متابعة، استمر; a send word always wins, «Confirm and continue» is a send), is
 a step (`_SENDS_JS` answers `step`); anything that submits a form is a send whatever its words (an input submit or

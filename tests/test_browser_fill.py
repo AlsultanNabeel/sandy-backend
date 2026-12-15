@@ -423,9 +423,9 @@ def test_the_real_agent_is_built_on_our_model_the_sites_domains_and_the_gate(mon
     assert isinstance(agent["llm"], SandyLLM) and agent["use_judge"] is False and built["steps"] == browser_job.MAX_STEPS
     excluded = set(agent["tools"].registry.registry.actions)
     assert not excluded & {"evaluate", "navigate", "search", "upload_file"} and {"click", "input"} <= excluded
-    # A click by place is refused before it is made: nothing listens for one.
-    assert {k for k, _ in handlers} == {events.ClickElementEvent, events.TypeTextEvent, events.SendKeysEvent,
-                                        events.SelectDropdownOptionEvent}
+    # Every way it acts on the page is the gate's to know, a click by place too (`test_browser_point`).
+    assert {k for k, _ in handlers} == {events.ClickElementEvent, events.ClickCoordinateEvent, events.TypeTextEvent,
+                                        events.SendKeysEvent, events.SelectDropdownOptionEvent}
     # A click the agent is about to make is the gate's to know.
     dict(handlers)[events.ClickElementEvent](NS(node=NS(xpath="//button[1]", attributes={"name": "go"},
                                                         target_id="t1", backend_node_id=7)))
