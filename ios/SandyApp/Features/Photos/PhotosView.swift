@@ -16,6 +16,8 @@ struct PhotosView: View {
     @State private var opened: OpenedPhoto?
     /// The photo he asked Sandy about from the viewer: the chat opens once it has closed.
     @State private var askAbout: AlbumPhoto?
+    /// The group sheet, for a new group or one to change.
+    @State private var groupSheet: GroupSheetOpen?
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: Theme.Spacing.sm)]
 
@@ -51,6 +53,9 @@ struct PhotosView: View {
         .fullScreenCover(item: $opened, onDismiss: openChatIfAsked) { open in
             PhotoViewer(store: store, ids: open.ids, current: open.id) { askAbout = $0 }
         }
+        .sheet(item: $groupSheet) { open in
+            PhotoGroupSheet(store: store, group: open.group)
+        }
         .sheet(isPresented: $showAdd, onDismiss: openJustAdded) {
             PhotoAddSheet { jpeg, name, album in
                 await store.add(api: state.api, jpeg: jpeg, name: name, album: album)
@@ -60,9 +65,10 @@ struct PhotosView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.photos.isEmpty && !store.loading && store.selectedAlbum == nil {
-            // Only an album with no photos at all; an empty filter keeps the album strip
-            // so he can pick another.
+        if store.photos.isEmpty && !store.loading && store.selectedAlbum == nil
+            && store.selectedGroup == nil && store.groups.isEmpty {
+            // Only an album with no photos and no groups at all; an empty filter keeps the
+            // strips so he can pick another.
             emptyView
         } else {
             ScrollView {
@@ -75,6 +81,14 @@ struct PhotosView: View {
                     searchField
 
                     if !store.albums.isEmpty { albumStrip }
+
+                    PhotoGroupStrip(store: store) { groupSheet = GroupSheetOpen(group: nil) }
+
+                    if let group = store.shownGroup {
+                        PhotoGroupHeader(store: store, group: group) {
+                            groupSheet = GroupSheetOpen(group: group)
+                        }
+                    }
 
                     LazyVGrid(columns: columns, spacing: Theme.Spacing.sm) {
                         ForEach(store.visiblePhotos(matching: query)) { photo in
@@ -215,7 +229,7 @@ struct PhotosView: View {
 
 /// خلية مصغّرة تجلب بايتات صورتها مرّة من `/api/photos/<id>/file` وتعرضها. تُبقي
 /// الجلب في مهمة تُلغى لو اختفت الخلية، وتعرض هيكلًا مؤقتًا ريثما تصل البايتات.
-private struct PhotoThumb: View {
+struct PhotoThumb: View {
     let photo: AlbumPhoto
     let api: APIClient
 
@@ -363,6 +377,12 @@ struct PhotoAddSheet: View {
 
 // MARK: - النماذج
 
+/// The group sheet: a new group (no `group`) or one to change.
+struct GroupSheetOpen: Identifiable {
+    let group: PhotoGroup?
+    var id: String { group?.id ?? "new" }
+}
+
 /// A photo opened full screen and the ids it swipes through.
 struct OpenedPhoto: Identifiable {
     let id: String
@@ -427,6 +447,67 @@ struct AlbumPhoto: Identifiable, Codable, Equatable {
 
     /// Its tags past the albums he chose (what the model saw in it).
     var smartTags: [String] { tags.filter { !albums.contains($0) } }
+}
+
+/// Photos that belong together (a trip, a place, an event, a person, a day, anything he
+/// names), with their story. Matches the items of GET /api/photos/groups.
+struct PhotoGroup: Identifiable, Codable, Equatable {
+    let id: String
+    var title: String
+    var kind: String = ""
+    var story: String = ""
+    var people: [String] = []
+    var place: String = ""
+    var date: String = ""
+    var count: Int = 0
+    /// The id of a photo in it, to show on its card.
+    var cover: String = ""
+
+    init(id: String, title: String, kind: String = "", story: String = "", people: [String] = [],
+         place: String = "", date: String = "", count: Int = 0, cover: String = "") {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.story = story
+        self.people = people
+        self.place = place
+        self.date = date
+        self.count = count
+        self.cover = cover
+    }
+
+    init(server row: [String: Any]) {
+        self.init(id: row["id"] as? String ?? "",
+                  title: row["title"] as? String ?? "",
+                  kind: row["kind"] as? String ?? "",
+                  story: row["story"] as? String ?? "",
+                  people: row["people"] as? [String] ?? [],
+                  place: row["place"] as? String ?? "",
+                  date: row["date"] as? String ?? "",
+                  count: (row["count"] as? NSNumber)?.intValue ?? 0,
+                  cover: row["cover"] as? String ?? "")
+    }
+
+    /// Kind, place and date on one line, the ones he gave.
+    var facts: [String] { [kind, place, date].filter { !$0.isEmpty } }
+
+    var fields: PhotoGroupFields {
+        PhotoGroupFields(title: title, kind: kind, story: story, people: people, place: place, date: date)
+    }
+}
+
+/// What he writes about a group, as sent to the server.
+struct PhotoGroupFields: Equatable {
+    var title = ""
+    var kind = ""
+    var story = ""
+    var people: [String] = []
+    var place = ""
+    var date = ""
+
+    var body: [String: Any] {
+        ["title": title, "kind": kind, "story": story, "people": people, "place": place, "date": date]
+    }
 }
 
 /// ألبوم = وسم — تطابق عناصر GET /api/photos/albums: name, count.

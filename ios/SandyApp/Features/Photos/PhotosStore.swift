@@ -5,6 +5,8 @@ import PhotosUI
 private struct PhotosCopy: Codable {
     let photos: [AlbumPhoto]
     let albums: [PhotoAlbum]
+    /// nil in a copy kept before groups.
+    let groups: [PhotoGroup]?
 }
 
 @MainActor
@@ -12,6 +14,9 @@ final class PhotosStore: LoadableStore {
     @Published var photos: [AlbumPhoto] = []
     @Published var albums: [PhotoAlbum] = []
     @Published var selectedAlbum: String?   // nil = الكل
+    @Published var groups: [PhotoGroup] = []
+    /// The group the grid shows (its id); an album and a group are not picked together.
+    @Published var selectedGroup: String?
     /// The cursor for the album's next page; nil once the last one is here.
     @Published private(set) var nextPage: String?
     private var loadingMore = false
@@ -24,24 +29,35 @@ final class PhotosStore: LoadableStore {
     func load(api: APIClient) async {
         loadTask?.cancel()
         let album = selectedAlbum
+        let group = selectedGroup
         let key = "photos.\(album ?? "all")"
-        if album == nil {
-            restoreSnapshot(PhotosCopy.self, key: key, api: api) { photos = $0.photos; albums = $0.albums }
+        if album == nil && group == nil {
+            restoreSnapshot(PhotosCopy.self, key: key, api: api) {
+                photos = $0.photos
+                albums = $0.albums
+                groups = $0.groups ?? groups
+            }
         }
         let gen = beginLoad()
         let task = Task { @MainActor in
             defer { endLoad(gen) }
             do {
-                async let photosRes = api.photosList(album: album)
+                async let photosRes = api.photosList(album: album, group: group)
                 async let albumsRes = api.photosAlbums()
+                // A server from before groups has no such route: the album still opens.
+                async let groupsRes = try? api.photosGroups()
                 let (p, next) = try await photosRes
                 let a = try await albumsRes
+                let g = await groupsRes
                 guard isCurrentLoad(gen) else { return }
                 photos = p
                 nextPage = next
                 albums = a
+                if let g { groups = g }
                 markLoaded()
-                saveSnapshot(PhotosCopy(photos: p, albums: a), key: key, api: api)
+                if album == nil && group == nil {
+                    saveSnapshot(PhotosCopy(photos: p, albums: a, groups: g ?? groups), key: key, api: api)
+                }
             } catch {
                 failLoad(error, generation: gen) { notify("photos.errorLoad") }
             }
@@ -56,9 +72,10 @@ final class PhotosStore: LoadableStore {
         loadingMore = true
         defer { loadingMore = false }
         let album = selectedAlbum
+        let group = selectedGroup
         do {
-            let (more, next) = try await api.photosList(album: album, before: cursor)
-            guard album == selectedAlbum, cursor == nextPage else { return }
+            let (more, next) = try await api.photosList(album: album, group: group, before: cursor)
+            guard album == selectedAlbum, group == selectedGroup, cursor == nextPage else { return }
             let seen = Set(photos.map(\.id))
             photos += more.filter { !seen.contains($0.id) }
             nextPage = next
@@ -70,9 +87,63 @@ final class PhotosStore: LoadableStore {
     /// تصفية الألبوم تُعيد الجلب من الباك-إند (الوسم فلتر على الخادم).
     func select(album: String?, api: APIClient) {
         let next = (selectedAlbum == album) ? nil : album
-        guard next != selectedAlbum else { return }
+        guard next != selectedAlbum || selectedGroup != nil else { return }
         selectedAlbum = next
+        selectedGroup = nil
         Task { await load(api: api) }
+    }
+
+    /// Shows one group's photos (again to show them all).
+    func select(group: String?, api: APIClient) {
+        selectedGroup = (selectedGroup == group) ? nil : group
+        selectedAlbum = nil
+        Task { await load(api: api) }
+    }
+
+    /// The group the grid shows, if one is picked.
+    var shownGroup: PhotoGroup? { groups.first { $0.id == selectedGroup } }
+
+    /// The titles of the groups a photo is in.
+    func groupTitles(of photo: AlbumPhoto) -> [String] {
+        photo.groups.compactMap { id in groups.first { $0.id == id }?.title }
+    }
+
+    /// Makes a group (no `id`) or changes one: its words, and photos in and out. nil when it
+    /// saved; else the line the group sheet shows. The grid is read again, so each photo
+    /// knows its groups.
+    func saveGroup(api: APIClient, id: String?, fields: PhotoGroupFields,
+                   add: [String], remove: [String]) async -> String? {
+        do {
+            let saved: PhotoGroup
+            if let id {
+                saved = try await api.photosGroupChange(id: id, fields, add: add, remove: remove)
+            } else {
+                saved = try await api.photosGroupAdd(fields, photoIDs: add)
+            }
+            groups.removeAll { $0.id == saved.id }
+            groups.insert(saved, at: 0)
+            await load(api: api)
+            return nil
+        } catch let error as APIError where error.kind == .server && error.code != nil {
+            return error.message
+        } catch {
+            return LanguageManager.shared.s("photos.errorGroup")
+        }
+    }
+
+    /// The group goes at once (its photos stay); back again if the server says no.
+    func deleteGroup(api: APIClient, group: PhotoGroup) {
+        guard let idx = groups.firstIndex(where: { $0.id == group.id }) else { return }
+        if selectedGroup == group.id { selectedGroup = nil }
+        optimistic(
+            "photos.errorGroupDelete",
+            apply: { self.groups.remove(at: idx) },
+            rollback: { self.groups.insert(group, at: min(idx, self.groups.count)) },
+            call: {
+                try await api.photosGroupDelete(id: group.id)
+                await self.load(api: api)
+            }
+        )
     }
 
     /// تصفية نصّية محلّية فوق المُحمَّل (وصف/اسم/وسوم) — بحث فوري بلا نداء.

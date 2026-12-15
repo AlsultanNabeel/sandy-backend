@@ -22,7 +22,7 @@ def test_each_cell_is_a_fixed_square_the_photo_fills():
 
 
 def test_the_thumbnail_is_cut_to_its_cell():
-    thumb = SRC[SRC.index("private struct PhotoThumb"):]
+    thumb = SRC[SRC.index("struct PhotoThumb: View"):]
     image = thumb[thumb.index("Image(uiImage: image)"):thumb.index("} else {")]
     assert ".scaledToFill()" in image
     assert ".clipped()" in image
