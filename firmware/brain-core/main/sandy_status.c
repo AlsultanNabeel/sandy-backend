@@ -9,8 +9,12 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "config.h"
 #include "sandy_face.h"
 #include "sandy_led.h"
+#if ENABLE_VOICE
+#include "sandy_voice.h"
+#endif
 
 static const char *TAG = "status";
 
@@ -185,6 +189,11 @@ sandy_status_t status_get(void)
     return (sandy_status_t)st;
 }
 
+const char *status_id(sandy_status_t st)
+{
+    return (st >= 0 && st < SANDY_ST_COUNT) ? TABLE[st].id : "";
+}
+
 sandy_status_t status_part_get(sandy_part_t part)
 {
     if (part < 0 || part >= SANDY_PART_COUNT) return SANDY_ST_OK;
@@ -223,8 +232,10 @@ static void show(int st)
     face_set_mood(f->mood);
     led_set_state(f->led);
     face_set_banner(f->banner);
-
-    // Spoken line not played yet: the clips aren't in the partition table.
+#if ENABLE_VOICE
+    // The face changes now; the voice says the shown status once the speaker is free.
+    voice_say_status();
+#endif
 }
 
 void status_init(void)
