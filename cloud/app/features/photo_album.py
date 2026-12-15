@@ -220,14 +220,19 @@ def find_photos(
     if query and query.strip():
         clauses.append(_text_filter(query))
     if before is not None:
-        # `created_at` is ISO text in UTC, so text order is time order; the id is an
-        # ObjectId, and a text id matched nothing, so photos sharing a time were skipped.
+        # `save_photo` keeps `created_at` as ISO text in UTC (text order is time order), an
+        # older photo may have a datetime: the cursor's time is tried as both. The id is an
+        # ObjectId; as text it matched nothing, so photos sharing a time were skipped.
         at, last_id = before
-        oid = _oid(last_id)
-        if oid is None:
-            return []
-        clauses.append({"$or": [{"created_at": {"$lt": at}},
-                                {"created_at": at, "_id": {"$lt": oid}}]})
+        last = _oid(last_id) or last_id
+        times: List[Any] = [at]
+        try:
+            when = datetime.fromisoformat(at)
+            times.append(when if when.tzinfo else when.replace(tzinfo=timezone.utc))
+        except (TypeError, ValueError):
+            pass
+        clauses.append({"$or": [c for t in times for c in (
+            {"created_at": {"$lt": t}}, {"created_at": t, "_id": {"$lt": last}})]})
     try:
         return list(get_db()[_META].find({"$and": clauses})
                     .sort([("created_at", -1), ("_id", -1)]).limit(max(1, limit)))
