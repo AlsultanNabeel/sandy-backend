@@ -237,15 +237,39 @@ def versions(skill_id: str) -> List[Dict[str, Any]]:
             for r in coll.find({"skill_id": str(skill_id)}).sort("version", -1).limit(MAX_VERSIONS)]
 
 
-def in_prompt(limit: int) -> List[Dict[str, Any]]:
-    """The active skills, the most recently used first, at most ``limit``."""
+def in_prompt(limit: int, when: int = 0) -> List[Dict[str, Any]]:
+    """The active skills, the most recently used first, at most ``limit``. The first ``when`` of
+    them also carry their current version's `when_to_use`, opened: the model matches a request by
+    it, and a name and a short description alone miss a request put in other words."""
     coll = _skills()
     if coll is None:
         return []
     rows = list(coll.find({"status": ACTIVE}, {"name": 1, "description": 1, "last_used_at": 1,
-                                               "created_at": 1}).limit(MAX_SKILLS))
+                                               "created_at": 1, "current": 1}).limit(MAX_SKILLS))
     rows.sort(key=lambda r: (_stamp(r.get("last_used_at")), _stamp(r.get("created_at"))), reverse=True)
-    return rows[:limit]
+    rows = rows[:limit]
+    if when > 0:
+        _add_when(rows[:when])
+    return rows
+
+
+def _add_when(rows: List[Dict[str, Any]]) -> None:
+    """Each row's `when_to_use` from its current version, in one read. A row whose version is not
+    in yet (a writer took the number first) or cannot be opened goes without it."""
+    kept = _versions()
+    ids = [f"{r['_id']}:{int(r['current'])}" for r in rows if r.get("current")]
+    if kept is None or not ids:
+        return
+    try:
+        found = {v["skill_id"]: v for v in kept.find({"_id": {"$in": ids}},
+                                                     {"skill_id": 1, "when_to_use": 1}).limit(len(ids))}
+    except PyMongoError:
+        logger.warning("[skills] could not read when to use", exc_info=True)
+        return
+    for r in rows:
+        v = found.get(str(r["_id"]))
+        if v and v.get("when_to_use"):
+            r["when_to_use"] = decrypt_field(v["when_to_use"])
 
 
 def _stamp(value: Any) -> float:

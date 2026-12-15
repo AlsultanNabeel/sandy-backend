@@ -138,9 +138,12 @@
 #define HEALTH_LOW_STATUS_MS       30000
 // A task with less stack headroom than this is logged once: one deeper call from overflow.
 #define HEALTH_STACK_EDGE          512
+// The broker's status task (`sandy_mqtt.c`), in PSRAM. 14 Dec 2026 it had 452 bytes left of
+// 3072 (2620 used): this keeps four times the edge above that.
+#define MQTT_STATUS_STACK          5120
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.8"
+#define SANDY_FW_VERSION "0.13.9"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.

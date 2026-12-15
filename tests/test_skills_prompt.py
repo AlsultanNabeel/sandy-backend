@@ -1,6 +1,6 @@
 """What the model reads of his skills (`context.skills_block`, `SKILLS_RULE`): his active skills by
-name and short description only, never a draft, a paused one or a step's words, and nothing at all
-without the `skills` switch."""
+name and short description, the first ones with when they are used, never a draft, a paused one or
+a step's words, and nothing at all without the `skills` switch."""
 from __future__ import annotations
 
 import pytest
@@ -51,13 +51,40 @@ def test_fifty_skills_put_only_names_and_short_words_in_the_prompt(brain_db, on)
             _skill(i)
         block = context.skills_block("userA")
     assert empty == 0
-    assert STEP not in block and "امتى" not in block and "تأكيد" not in block
+    assert STEP not in block and "تأكيد" not in block
     lines = block.splitlines()[1:]
     assert len(lines) == 50
     assert sum(":" in line for line in lines) == context.SKILLS_WITH_WORDS
-    # Fifty names, thirty with a short description: well under 1,500 tokens (four characters a
-    # token is generous for Arabic) on top of the turn.
+    assert sum("امتى" in line for line in lines) == context.SKILLS_WITH_WHEN
+    # Fifty names, thirty with a short description, twenty with when they are used: well under
+    # 1,500 tokens (four characters a token is generous for Arabic) on top of the turn.
     assert len(block) < 1500 * 2
+
+
+def test_a_skill_asked_for_in_other_words_is_found_by_when_it_is_used(brain_db, on):  # noqa: F811
+    # «عرّفي عن حالك» never opened «عرض مشروع ساندي»: its when-to-use covered it, but the model
+    # saw only the name and the description.
+    with active_user_profile_context(A):
+        S.add({"name": "عرض مشروع ساندي", "description": "أعرض المشروع لضيف",
+               "steps": [{"text": "احكي عن ساندي وشو بتعمل"}],
+               "when_to_use": "لما يطلب منك تعرّفي عن حالك أو introduce yourself"},
+              activate=True, lang="ar")
+        block = context.skills_block("userA")
+    assert "introduce yourself" in block and "تعرّفي عن حالك" in block
+
+
+def test_long_when_to_use_words_keep_the_block_bounded(brain_db, on):  # noqa: F811
+    with active_user_profile_context(A):
+        for i in range(context.SKILLS_IN_PROMPT):
+            S.add({"name": f"مهارة {i}", "description": "و" * S.MAX_DESCRIPTION,
+                   "steps": [{"text": "خطوة"}], "when_to_use": f"امتى {i} " + "ك" * (S.MAX_WORDS - 20)},
+                  activate=True, lang="ar")
+        block = context.skills_block("userA")
+    whens = [line.split("امتى", 1)[1] for line in block.splitlines() if "امتى" in line]
+    assert len(whens) == context.SKILLS_WITH_WHEN
+    assert all(len(w) <= context.WHEN_CHARS + 2 for w in whens)
+    # Sixty names, thirty full descriptions and twenty cut when-to-use lines at most.
+    assert len(block) < 8000
 
 
 def test_at_most_sixty_and_the_most_recently_used_first(brain_db, on):  # noqa: F811
