@@ -45,11 +45,44 @@ def test_a_captcha_stops_it(frame, mark):
     assert G.forbidden(_snap(frames=[frame] if frame else [], marks=[mark] if mark else [])) == "captcha"
 
 
-@pytest.mark.parametrize("url", ["https://shop.example.com/checkout", "https://shop.example.com/cart/checkout/",
-                                 "https://shop.example.com/payment?step=2", "https://www.paypal.com/x",
-                                 "https://shop.example.com/billing"])
-def test_a_payment_page_stops_it(url):
+@pytest.mark.parametrize("url", ["https://www.paypal.com/x", "https://checkout.stripe.com/c/pay/x",
+                                 "https://pay.google.com/x"])
+def test_a_payment_companys_page_stops_it(url):
     assert G.forbidden(_snap(url=url)) == "payment"
+
+
+CHECKOUTS = ["https://shop.example.com/checkout", "https://shop.example.com/cart/checkout/",
+             "https://shop.example.com/payment?step=2", "https://shop.example.com/billing"]
+
+
+@pytest.mark.parametrize("url", CHECKOUTS)
+def test_a_checkout_that_only_asks_his_details_is_filled(url):
+    """Where the fill is sent for his delivery details, on a shop that takes cash or a transfer."""
+    assert G.forbidden(_snap([{"type": "text", "name": "address", "label": "Address"}], url=url)) is None
+
+
+@pytest.mark.parametrize("url", CHECKOUTS)
+@pytest.mark.parametrize("frame", ["https://js.stripe.com/v3/elements-inner-card.html", "https://accept.paymob.com/x",
+                                   "https://www.paypal.com/smart/buttons", "https://atfawry.fawrystaging.com/x"])
+def test_a_checkout_with_a_payment_companys_frame_stops_it(url, frame):
+    assert G.forbidden(_snap(frames=[frame], url=url)) == "payment"
+
+
+@pytest.mark.parametrize("url", CHECKOUTS)
+def test_a_checkout_showing_a_saved_card_stops_it(url):
+    assert G.forbidden({**_snap(url=url), "saved": True}) == "payment"
+
+
+@pytest.mark.parametrize("text, saved", [
+    ("Pay with Visa •••• 4242", True), ("Mastercard **** **** **** 5555", True), ("Card ending in 1881", True),
+    ("الدفع ببطاقة تنتهي بـ 4242", True), ("Order 10042, total 4242 EGP", False), ("Cash on delivery", False)])
+def test_a_saved_card_is_known_from_the_pages_words(text, saved):
+    assert G.of_html(f"<p>{text}</p>", "https://shop.example.com/checkout")["saved"] is saved
+
+
+def test_a_saved_card_is_not_read_off_another_page():
+    """Only a checkout's: a saved card on his account page is no payment about to be made."""
+    assert G.forbidden({**_snap(url="https://shop.example.com/account"), "saved": True}) is None
 
 
 def test_a_word_inside_another_is_no_payment_page():
@@ -111,7 +144,8 @@ const field = (type, display, rects) => ({getAttribute: (k) => (k === "type" ? t
 const els = [field("text", "block", 1), field("password", "none", 0), field("password", "block", 1)];
 global.getComputedStyle = (el) => ({display: el._display, visibility: "visible"});
 global.location = {href: "https://app.example.com/contact"};
-global.document = {querySelectorAll: (q) => (q.startsWith("input") ? els : [])};
+global.document = {querySelectorAll: (q) => (q.startsWith("input") ? els : []),
+                   body: {innerText: "Pay with Visa \u2022\u2022\u2022\u2022 4242"}};
 console.log(%s);
 """
 
@@ -119,5 +153,6 @@ console.log(%s);
 @pytest.mark.skipif(not shutil.which("node"), reason="no node to run the page's script")
 def test_the_snapshot_says_which_fields_show():
     out = subprocess.run(["node", "-e", _RUN_SNAPSHOT % G.SNAPSHOT_JS], capture_output=True, text=True, check=True)
-    fields = json.loads(out.stdout)["fields"]
-    assert [(f["type"], f["shown"]) for f in fields] == [("text", True), ("password", False), ("password", True)]
+    snap = json.loads(out.stdout)
+    assert [(f["type"], f["shown"]) for f in snap["fields"]] == [("text", True), ("password", False), ("password", True)]
+    assert snap["saved"] is True
