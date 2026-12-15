@@ -4,6 +4,10 @@ frames and address), the same for the live browser and a page read by a plain re
 told in his language."""
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
+
 import pytest
 
 from app.brain import browser_guard as G
@@ -71,3 +75,49 @@ def test_each_stop_is_told_in_his_language(why, language):
 def test_the_snapshot_script_reads_fields_frames_and_marks():
     for word in ("input", "iframe", "autocomplete", "location.href"):
         assert word in G.SNAPSHOT_JS
+
+
+# ── A password field stops the page only while it shows; one is never typed in ──
+
+def test_a_hidden_password_field_does_not_stop_the_page():
+    """A header's closed «Sign in» box over a contact form: the form is not a sign-in page."""
+    assert G.forbidden(_snap([{"type": "text", "name": "full_name"},
+                              {"type": "password", "name": "pw", "shown": False}])) is None
+
+
+def test_a_password_field_that_shows_stops_it():
+    assert G.forbidden(_snap([{"type": "password", "name": "pw", "shown": True}])) == "password"
+
+
+def test_markup_alone_counts_every_password_field():
+    """A page read by a plain request cannot tell what shows: its sign-in page is still known."""
+    snap = G.of_html("<form><input name='user'><input type='password' style='display:none'></form>",
+                     "https://app.example.com/login")
+    assert "shown" not in snap["fields"][1] and G.forbidden(snap) == "password"
+
+
+@pytest.mark.parametrize("field, why", [
+    ({"type": "password"}, "password"), ({"type": "text", "autocomplete": "current-password"}, "password"),
+    ({"type": "text", "autocomplete": "new-password"}, "password"), ({"type": "text", "autocomplete": "cc-number"}, "card"),
+    ({"type": "tel", "name": "card_number"}, "card"), ({"type": "text", "label": "CVV"}, "card"),
+    ({"type": "text", "name": "full_name", "label": "Name"}, None), ({"type": "email", "name": "email"}, None)])
+def test_a_field_that_takes_a_secret_is_known(field, why):
+    assert G.secret(field) == why
+
+
+_RUN_SNAPSHOT = """
+const field = (type, display, rects) => ({getAttribute: (k) => (k === "type" ? type : null), tagName: "INPUT",
+  name: type, id: "", labels: [], _display: display, getClientRects: () => ({length: rects})});
+const els = [field("text", "block", 1), field("password", "none", 0), field("password", "block", 1)];
+global.getComputedStyle = (el) => ({display: el._display, visibility: "visible"});
+global.location = {href: "https://app.example.com/contact"};
+global.document = {querySelectorAll: (q) => (q.startsWith("input") ? els : [])};
+console.log(%s);
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node to run the page's script")
+def test_the_snapshot_says_which_fields_show():
+    out = subprocess.run(["node", "-e", _RUN_SNAPSHOT % G.SNAPSHOT_JS], capture_output=True, text=True, check=True)
+    fields = json.loads(out.stdout)["fields"]
+    assert [(f["type"], f["shown"]) for f in fields] == [("text", True), ("password", False), ("password", True)]
