@@ -218,7 +218,9 @@ static void bind_http(void) {
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 20;
     cfg.max_uri_handlers = 12;   // the upload and the echo probe's
-    // Default 4 KB stack; internal RAM is scarce.
+    // The upload checks the image's signature on this stack: at the default 4 KB the curve
+    // maths ran over the next task's memory and the board fell at the end of every upload.
+    cfg.stack_size = 8192;
     if (httpd_start(&s_http, &cfg) != ESP_OK) {
         ESP_LOGE(TAG, "httpd start failed");
         s_http = NULL;
