@@ -7,17 +7,23 @@ them as IMA ADPCM and writes one pack in the format sandy_clips.h reads. The cli
 named by the status's heartbeat id, so a renamed status finds no clip and stays silent
 rather than saying the wrong line, and `--check` names every status with no clip.
 
-Two ways to get the audio:
+Three ways to get the audio:
 
   --from-gemini        her own voice, through the backend's Gemini TTS
                        (integrations/gemini_tts.py, GEMINI_TTS_VOICE). Needs GEMINI_API_KEY
                        in the environment and makes one paid call per sentence.
   --from-wavs DIR      one WAV per status, named <id>.wav (no_wifi.wav, ...), any rate,
                        16-bit, mono or stereo: a recording or another TTS.
+  --from-recording F   one WAV with every line of `--list` said in order, a clear pause
+                       (about 2 s) between lines. It is cut at the pauses of at least
+                       `--gap` seconds (0.8) and must give exactly one piece per line, each
+                       about as long as its sentence, or nothing is written. `--keep DIR`
+                       also saves each piece as <id>.wav to listen to.
 
 Usage (from the repo root, the backend's packages installed):
   GEMINI_API_KEY=... python3 scripts/make_status_clips.py --from-gemini
   python3 scripts/make_status_clips.py --from-wavs ~/sandy-clips
+  python3 scripts/make_status_clips.py --from-recording ~/Downloads/sandy-status.wav --keep ~/Downloads/sandy-pieces
   python3 scripts/make_status_clips.py --check
   python3 scripts/make_status_clips.py --list
 
@@ -257,6 +263,98 @@ def from_wavs(lines: list[tuple[str, str]], folder: Path) -> dict[str, tuple[np.
     return {sid: read_wav((folder / f"{sid}.wav").read_bytes()) for sid, _ in lines}
 
 
+# One long take of every line: cut it at the pauses between lines.
+FRAME_S = 0.02
+SPLIT_GAP_S = 0.8
+# Quieter than this under the loud part of the take counts as a pause.
+PAUSE_BELOW_DB = 30.0
+# A piece's seconds per letter may be this far from the take's usual before it is refused.
+LENGTH_SPREAD = (0.45, 2.2)
+
+
+def _letters(text: str) -> int:
+    return sum(ch.isalpha() for ch in text) or 1
+
+
+def split_recording(x: np.ndarray, rate: int, lines: list[tuple[str, str]],
+                    gap_s: float = SPLIT_GAP_S) -> dict[str, tuple[np.ndarray, int]]:
+    """Cut one take into one piece per line, in order, at its pauses of at least gap_s."""
+    hop = max(1, int(rate * FRAME_S))
+    n = len(x) // hop
+    if not n:
+        raise SystemExit("the recording is empty")
+    frames = x[: n * hop].reshape(n, hop)
+    db = 20 * np.log10(np.sqrt(np.mean(frames * frames, axis=1)) / 32768 + 1e-9)
+    floor = max(SILENCE_DBFS - 5, float(np.percentile(db, 95)) - PAUSE_BELOW_DB)
+    loud = db > floor
+    on = np.flatnonzero(loud)
+    if not len(on):
+        raise SystemExit("the recording is silent")
+    # Every quiet run between the first and the last loud frame: (start frame, end frame).
+    gaps, k = [], int(on[0])
+    while k <= on[-1]:
+        if loud[k]:
+            k += 1
+            continue
+        j = k
+        while not loud[j]:
+            j += 1
+        gaps.append((k, j))
+        k = j
+    cuts = [(a, b) for a, b in gaps if (b - a) * FRAME_S >= gap_s]
+    if len(cuts) + 1 != len(lines):
+        longest = sorted(((b - a) * FRAME_S for a, b in gaps), reverse=True)[: len(lines) + 2]
+        raise SystemExit(
+            f"expected {len(lines)} lines, found {len(cuts) + 1} with pauses of at least "
+            f"{gap_s:g} s between them. The longest pauses are "
+            f"{', '.join(f'{g:.2f}' for g in longest)} s: pick --gap between the "
+            f"{len(lines) - 1}th and the {len(lines)}th of those, or record it again with "
+            f"a longer pause between lines. Nothing was written."
+        )
+    pad = int(0.1 * rate)
+    edges = [int(on[0])] + [e for a, b in cuts for e in (a, b)] + [int(on[-1]) + 1]
+    pieces = []
+    for (sid, text), (a, b) in zip(lines, zip(edges[::2], edges[1::2])):
+        pieces.append((sid, text, x[max(0, a * hop - pad): min(len(x), b * hop + pad)],
+                       (b - a) * FRAME_S))
+    per_letter = np.median([secs / _letters(text) for _, text, _, secs in pieces])
+    for i, (sid, text, _, secs) in enumerate(pieces, 1):
+        r = secs / _letters(text) / per_letter
+        if not LENGTH_SPREAD[0] <= r <= LENGTH_SPREAD[1]:
+            raise SystemExit(
+                f"piece {i} ({sid}) is {secs:.1f} s, too {'short' if r < 1 else 'long'} for "
+                f"its line: the lines look out of order, or one is missing and another split "
+                f"in two. Say them in the order `--list` prints. Nothing was written."
+            )
+    return {sid: (piece, rate) for sid, _, piece, _ in pieces}
+
+
+def write_wav(path: Path, x: np.ndarray, rate: int) -> None:
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(to_pcm16(x).tobytes())
+
+
+def from_recording(lines: list[tuple[str, str]], path: Path, gap_s: float,
+                   keep: Path | None) -> dict[str, tuple[np.ndarray, int]]:
+    try:
+        x, rate = read_wav(path.read_bytes())
+    except (wave.Error, ValueError, EOFError) as e:
+        raise SystemExit(
+            f"{path}: not a 16-bit WAV ({e}). On a Mac: afconvert -f WAVE -d LEI16 IN OUT.wav"
+        ) from e
+    got = split_recording(x, rate, lines, gap_s)
+    if keep:
+        keep.mkdir(parents=True, exist_ok=True)
+        for sid, (piece, r) in got.items():
+            write_wav(keep / f"{sid}.wav", piece, r)
+    for sid, (piece, r) in got.items():
+        print(f"{sid}: {len(piece) / r:.1f} s")
+    return got
+
+
 def make(sources: dict[str, tuple[np.ndarray, int]]) -> bytes:
     clips = {sid: to_pcm16(level(resample(x, rate, RATE))) for sid, (x, rate) in sources.items()}
     return build_pack(clips)
@@ -273,9 +371,14 @@ def main(argv: list[str] | None = None) -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--from-gemini", action="store_true")
     src.add_argument("--from-wavs", type=Path, metavar="DIR")
+    src.add_argument("--from-recording", type=Path, metavar="WAV")
     src.add_argument("--check", action="store_true", help="name the statuses the pack has no clip for")
     src.add_argument("--list", action="store_true", help="print each status id and its sentence")
     ap.add_argument("--out", type=Path, default=PACK)
+    ap.add_argument("--gap", type=float, default=SPLIT_GAP_S,
+                    help="with --from-recording: the shortest pause between two lines, seconds")
+    ap.add_argument("--keep", type=Path, metavar="DIR",
+                    help="with --from-recording: also save each piece as DIR/<id>.wav")
     args = ap.parse_args(argv)
 
     lines = status_lines()
@@ -294,7 +397,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"every spoken status has a clip ({len(lines)})")
         return 0
 
-    sources = from_gemini(lines) if args.from_gemini else from_wavs(lines, args.from_wavs)
+    if args.from_gemini:
+        sources = from_gemini(lines)
+    elif args.from_recording:
+        sources = from_recording(lines, args.from_recording, args.gap, args.keep)
+    else:
+        sources = from_wavs(lines, args.from_wavs)
     pack = make(sources)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_bytes(pack)

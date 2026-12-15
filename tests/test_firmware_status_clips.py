@@ -291,3 +291,59 @@ def test_the_check_names_a_status_with_no_clip(tmp_path):
     out.write_bytes(mk.build_pack({"no_wifi": mk.to_pcm16(_tone(500, 0.1, 16000))}))
     missing = mk.check(out)
     assert "no_server" in missing and "no_wifi" not in missing
+
+
+def _recording(tmp_path, lines, gap=1.5, rate=24000, name="all.wav"):
+    """One long take: a burst per line, as long as its words, each with a short pause inside
+    (her two sentences), and `gap` seconds of quiet between lines."""
+    parts = [np.zeros(int(0.4 * rate))]
+    for k, (_, text) in enumerate(lines):
+        secs = 0.08 * len(text)
+        half = _tone(250 + 30 * k, secs / 2, rate) * 6000
+        parts += [half, np.zeros(int(0.35 * rate)), half, np.zeros(int(gap * rate))]
+    path = tmp_path / name
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(mk.to_pcm16(np.concatenate(parts)).tobytes())
+    return path
+
+
+def test_one_long_recording_is_cut_into_one_clip_per_line_in_order(lib, tmp_path):
+    lines = mk.status_lines()
+    rec = _recording(tmp_path, lines)
+    keep = tmp_path / "pieces"
+    out = tmp_path / "status_clips.bin"
+    assert mk.main(["--from-recording", str(rec), "--keep", str(keep), "--out", str(out)]) == 0
+    assert mk.check(out) == []
+    pack = out.read_bytes()
+    for sid, text in lines:
+        assert (keep / f"{sid}.wav").is_file(), sid
+        played = _play(lib, pack, sid)
+        # Both halves and the pause inside stay in one clip.
+        want = 0.08 * len(text) + 0.35
+        assert want * 0.9 * 24000 <= len(played) <= (want + 0.2) * 24000, sid
+
+
+def test_a_recording_with_a_line_missing_is_refused_and_writes_nothing(tmp_path):
+    lines = mk.status_lines()
+    rec = _recording(tmp_path, lines[:-1])
+    out = tmp_path / "status_clips.bin"
+    with pytest.raises(SystemExit) as e:
+        mk.main(["--from-recording", str(rec), "--out", str(out)])
+    assert "21" in str(e.value) and "20" in str(e.value)
+    assert not out.exists()
+
+
+def test_a_recording_with_lines_out_of_order_is_refused(tmp_path):
+    lines = mk.status_lines()
+    # The shortest line said where a long one belongs, and the long one where it was.
+    short = min(range(len(lines)), key=lambda i: len(lines[i][1]))
+    long_ = max(range(len(lines)), key=lambda i: len(lines[i][1]))
+    swapped = list(lines)
+    swapped[short], swapped[long_] = swapped[long_], swapped[short]
+    rec = _recording(tmp_path, swapped)
+    with pytest.raises(SystemExit) as e:
+        mk.main(["--from-recording", str(rec), "--out", str(tmp_path / "p.bin")])
+    assert "order" in str(e.value)
