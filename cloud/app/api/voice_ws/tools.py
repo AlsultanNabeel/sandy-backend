@@ -99,7 +99,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 5: the call's language rule (`speech_lang.RULE`) heads the text.
 # Rev 6: the long-answer exception (skills, her own story) closes the text, after the brevity rule.
 # Rev 7: a skill's when-to-use reaches the call, and the skills rule matches by it.
-_PROMPT_REV = 7
+# Rev 8: a reply that starts in a third language is cut and asked again (`speech_lang.redo`).
+_PROMPT_REV = 8
 
 
 def _variant(gate_on: bool) -> str:

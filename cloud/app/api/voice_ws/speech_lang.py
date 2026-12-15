@@ -9,9 +9,13 @@ they heard: a weak or noisy voice was heard as Spanish or Chinese and answered i
   setting; it is sent for a model that does, and a model that refuses it is dialled again
   without it (`session._config_for`).
 - `RULE`: the head of the call's instruction, in both languages.
-- `is_foreign`: her transcript, read at the end of each turn. A reply in a third language
-  is logged, and the next turn is steered back with `steer` (a context note, no reply of
-  its own). His words are kept as they were heard.
+- `cut_now`: her transcript, read as it streams. Once its first `CUT_MIN_WORDS` words read
+  as a third language, the rest of the reply is not played, the device drops what it holds,
+  and at the turn's end she is asked to answer again in his language (`redo`). A reply in
+  Arabic or English is never held back: the check reads text that arrives with the audio.
+- `is_foreign`: her whole transcript at the end of each turn. A shorter reply in a third
+  language is logged, and the next turn is steered back with `steer` (a context note, no
+  reply of its own). His words are kept as they were heard.
 """
 from __future__ import annotations
 
@@ -75,6 +79,30 @@ def is_foreign(text: str) -> bool:
     if _SPANISH_MARKS.search(text):
         foreign += 1
     return foreign / len(words) >= _FOREIGN_SHARE
+
+
+# The words of her streaming transcript read before a reply can be cut: fewer can be a name
+# or a borrowed word at the start of an Arabic or English sentence.
+CUT_MIN_WORDS = 4
+
+_REDO = {
+    lang.AR: ("[ملاحظة النظام] ردّك الأخير انقطع لأنه طلع بلغة تالتة. جاوبي على آخر كلامه من "
+              "جديد بالعربي، أو بالإنجليزي إذا حكى إنجليزي، وإذا ما فهمتِ اطلبي منه بالعربي "
+              "يعيد. System note: answer again in Arabic."),
+    lang.EN: ("[System note] Your last reply was cut because it came out in a third language. "
+              "Answer his last words again in English, or in Arabic if he speaks Arabic; if you "
+              "did not understand, ask him in English to repeat."),
+}
+
+
+def cut_now(text: str) -> bool:
+    """Her reply so far is long enough to judge and is in a third language."""
+    return len(_WORD.findall(text or "")) >= CUT_MIN_WORDS and is_foreign(text)
+
+
+def redo(language: str) -> str:
+    """The note, answered at once, that has her say the cut reply again in his language."""
+    return _REDO[lang.EN if language == lang.EN else lang.AR]
 
 
 def steer(language: str) -> str:
