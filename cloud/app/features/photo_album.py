@@ -195,6 +195,68 @@ def find_photos(
         return []
 
 
+def get_photo(chat_id: Any, photo_id: Any) -> Optional[Dict[str, Any]]:
+    """One of his photos by its id; None for another user's or one that is not there."""
+    if not is_available():
+        return None
+    from bson import ObjectId
+    from bson.errors import InvalidId
+
+    try:
+        oid = ObjectId(str(photo_id))
+    except (InvalidId, TypeError):
+        return None
+    return get_db()[_META].find_one({"_id": oid, "chat_id": str(chat_id)})
+
+
+def photo_bytes(doc: Dict[str, Any]) -> Optional[bytes]:
+    """The photo's bytes from GridFS; None when they cannot be read."""
+    if not doc or doc.get("grid_id") is None or _gridfs is None:
+        return None
+    from gridfs.errors import GridFSError
+    from pymongo.errors import PyMongoError
+
+    try:
+        return _gridfs.get(doc["grid_id"]).read()
+    except (GridFSError, PyMongoError, OSError) as e:
+        logger.warning("[photo_album] photo bytes not read: %s", e)
+        return None
+
+
+# What the model reads when Sandy looks at one of his photos: plain facts for her to answer
+# from, not an answer in her voice (that is the reply's job).
+_LOOK_PROMPT = ("Describe this photo factually for an assistant who will answer the user. "
+                "Say who and what is in it, the place, any visible text, and anything that "
+                "answers the question. Be short. Question: ")
+
+
+def look(image_bytes: bytes, question: str, user_id: str) -> Optional[str]:
+    """What a vision model sees in the photo, for ``question``; None when it did not work."""
+    if not image_bytes:
+        return None
+    import base64
+
+    from openai import OpenAIError
+
+    from app.brain import background
+    from app.errors import SandyError
+
+    data_url = "data:image/jpeg;base64," + base64.b64encode(image_bytes).decode("utf-8")
+    try:
+        response = background.call("vision", [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": _LOOK_PROMPT + (question or "-")},
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ],
+        }], priority=background.DIRECT, user_id=user_id, temperature=0.2, max_tokens=300)
+        return (response.choices[0].message.content or "").strip() or None
+    except (OpenAIError, SandyError, OSError, RuntimeError, ValueError, AttributeError,
+            IndexError) as e:
+        logger.warning("[photo_album] look failed: %s", e)
+        return None
+
+
 def tag_counts(chat_id: Any) -> Dict[str, int]:
     """Per-tag counts over all the user's photos, computed in the database."""
     if not is_available():

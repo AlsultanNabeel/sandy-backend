@@ -20,6 +20,7 @@ from app.brain import tools_jobs as J
 from app.brain import tools_learning as L
 from app.brain import tools_listen as LI
 from app.brain import tools_people as PE
+from app.brain import tools_photos as PH
 from app.brain import tools_radio as RA
 from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
@@ -217,7 +218,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "suggestion_accept": L.suggestion_accept,
     "weekly_summary_set": L.weekly_summary_set,
     **TB.HANDLERS, **BD.HANDLERS,
-    **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS, **RA.HANDLERS,
+    **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS, **RA.HANDLERS, **PH.HANDLERS,
     # Offered on the robot's call alone (`voice.declarations`).
     **FC.HANDLERS,
 }
@@ -254,11 +255,14 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _offered_core(user_id: str) -> List[Dict[str, Any]]:
-    """The tools every account has, but the scene ones only with the `scenes` switch on."""
+    """The tools every account has, but the scene ones only with the `scenes` switch on, and the
+    album's while the album store is up."""
     from app.features import scene_store
+    # His album (`tools_photos`) whenever the album store is up.
+    photos = [*PH.SCHEMAS] if PH.offered(user_id) else []
     if scene_store.offered(user_id):
-        return _schemas()
-    return [d for d in _schemas() if d["name"] not in scene_store.TOOLS]
+        return _schemas() + photos
+    return [d for d in _schemas() if d["name"] not in scene_store.TOOLS] + photos
 
 
 def _switched(user_id: str) -> List[Dict[str, Any]]:

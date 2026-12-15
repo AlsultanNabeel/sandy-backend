@@ -61,9 +61,6 @@ KINDS: Tuple[Kind, ...] = (
          ("يوميات", "يومياتي")),
     Kind("health", LOG, "صحة", "Health", "heart", {
         "metric": _S, "value": _F, "unit": _S}, ("صحه", "صحتي")),
-    Kind("photo", LOG, "صورة", "Photo", "photo", {
-        "name": _S, "grid_id": _S, "file_unique_id": _S, "user_caption": _S,
-        "ai_caption": _S, "tags": _L}, ("صور", "صوري")),
     # A listening session kept as a note (`brain/tools_listen`): its text sealed, its title inside.
     Kind("note", LOG, "ملاحظة", "Note", "note.text", {
         "source": _S, "listen_id": _S, "started_at": _T, "minutes": _I,
