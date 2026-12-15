@@ -179,6 +179,9 @@ SKILLS_RULE = """
 - طلب لهلّق بيطابق مهارة («جهّزيلي…»، «اعمليلي…») → skill_open هلّق، مش task_create: المهمة المجدولة
   بس لما يقول «كل يوم»، «كل صبح»، «تابعي». A request for now runs the skill now; only «every day / keep
   watching» makes a task.
+- طابقي بالمعنى مش بالكلمات: سؤاله بيشبه وصف مهارة ولو حكاه بكلام تاني → skill_open أول، قبل ما تجاوبي
+  من عندك. Match a skill by meaning, not wording: his question fits a skill's description in other
+  words → open it before answering.
 - بـ skill_write كل خطوة بتقرا أو بتكتب إشي إله أداة بتسمّي أداتها بـ tool: مجموع المصاريف summarize،
   قائمة أو مهمة recall، بحث web_search. Every step that a tool does names that tool.
 - «علّمي حالك كيف…»، «learn how to…» → skill_write فوراً بخطوات بكلامه؛ «شو المهارات اللي عندك؟» →
