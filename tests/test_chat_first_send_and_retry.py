@@ -301,9 +301,10 @@ def test_retries_without_an_id_cannot_pile_up_paid_turns(env, monkeypatch):
         raise AssertionError("the cap outlived the turns")
 
 
-def test_done_goes_out_after_the_memory_and_before_the_trace_and_the_ledger(env, monkeypatch):
-    """What the next turn reads (memory, the held question) is written before `done`; the trace
-    and the ledger after it, the ledger last, so a resend waits until everything is written."""
+def test_done_goes_out_before_the_memory_the_trace_and_the_ledger(env, monkeypatch):
+    """With the ledger, `done` goes out first and the turn is marked saving; then what the next
+    turn reads (memory, what the answer settled), the trace, and last the ledger, so a resend
+    waits until everything is written and his next message waits on the saving mark."""
     import threading
 
     from app.brain import loop
@@ -313,21 +314,41 @@ def test_done_goes_out_after_the_memory_and_before_the_trace_and_the_ledger(env,
     def turn(message, **kw):
         assert kw.get("deferred") is True
         return {"final_response": "تمام", "pending_state": None,
-                "writes": loop.Writes(memory=lambda: order.append("memory"),
-                                      trace=lambda: (gate.wait(5), order.append("trace")))}
+                "writes": loop.Writes(memory=lambda: (gate.wait(5), order.append("memory")),
+                                      after=lambda: (gate.wait(5), order.append("after")),
+                                      trace=lambda: order.append("trace"))}
     monkeypatch.setattr(loop, "run_turn", turn)
     body = {"message": "مرحبا", "client_msg_id": uuid.uuid4().hex}
     resp = c.post("/api/agent/stream", json=body, headers=_h("u1"), buffered=False)
     for chunk in resp.response:
         if b'"done": true' in chunk:
             order.append("done")
-            # The trace is not written yet: a resend now still waits on «processing».
-            assert db["agent_turns"].find_one({})["status"] == "processing"
+            # Nothing is written yet: a resend now still waits, and so does his next message.
+            assert db["agent_turns"].find_one({})["status"] == "saving"
             gate.set()
     resp.close()
     for _ in range(100):
         if db["agent_turns"].find_one({})["status"] == "done":
             break
         threading.Event().wait(0.02)
-    assert order == ["memory", "done", "trace"]
+    assert order[0] == "done" and order[-1] == "trace" and sorted(order[1:3]) == ["after", "memory"]
     assert db["agent_turns"].find_one({})["status"] == "done"
+
+
+def test_without_the_ledger_the_memory_is_written_before_done(env, monkeypatch):
+    """No `client_msg_id`, no mark to hold the next turn on: written before `done`, as before."""
+    from app.brain import loop
+    c, _, _ = env
+    order = []
+
+    def turn(message, **kw):
+        return {"final_response": "تمام", "pending_state": None,
+                "writes": loop.Writes(memory=lambda: order.append("memory"),
+                                      trace=lambda: order.append("trace"))}
+    monkeypatch.setattr(loop, "run_turn", turn)
+    resp = c.post("/api/agent/stream", json={"message": "مرحبا"}, headers=_h("u1"), buffered=False)
+    for chunk in resp.response:
+        if b'"done": true' in chunk:
+            order.append("done")
+    resp.close()
+    assert order.index("memory") < order.index("done")

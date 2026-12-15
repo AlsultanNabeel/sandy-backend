@@ -247,7 +247,7 @@ _PROMPTS = {
     "api/voice_ws/session.py": {"_APP_CHANNEL", "_ROBOT_CHANNEL", "_UNHEARD_QUESTION", "_JOB_DONE_NOTE"},
     "api/voice_ws/speech_lang.py": {"RULE"},
     "api/voice_ws/tools.py": {"_PAST_RECORD_NOTE", "_DEVICE_RULES", "_SCENE_RULES"},
-    "brain/context.py": {"_RULES", "CHAT_CHANNEL", "SPOKEN_CHANNEL", "TOOL_WORDS_RULE",
+    "brain/context.py": {"_RULES", "CHAT_CHANNEL", "SPOKEN_CHANNEL", "LOOKUP_LINE_RULE", "TOOL_WORDS_RULE",
                          "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS", "LEARNING_RULE",
                          "TABLES_RULE", "LISTEN_RULE", "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE",
                          "RADIO_RULE", "SCENES_RULE", "COMPARE_RULE"},
