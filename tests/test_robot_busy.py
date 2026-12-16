@@ -161,7 +161,7 @@ def test_the_busy_channel_is_a_service_channel_only_for_that_name():
 
 
 def test_a_line_of_forty_letters_shows_whole():
-    """The pill wraps now (firmware 0.13.17): a job's title of forty letters is not cut."""
+    """The pill wraps now (firmware 0.13.18): a job's title of forty letters is not cut."""
     title = "بشتغل على: حجز فندق في اسطنبول لتلات ليالي"
     assert len(title) <= 48
     assert robot_busy._short(title) == title

@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 SWITCH = "idle_life"
 CAPABILITY = "idle_life"
 # A board that plays scenes, moves joined with "+", and her answer's moves over a call
-# (firmware 0.13.17); an older one gets the scene's own move alone.
+# (firmware 0.13.18); an older one gets the scene's own move alone.
 SCENE_CAPABILITY = "idle_scenes"
 CHANNEL = "idle"
 _COLL = "sandy_idle_life"
@@ -568,7 +568,7 @@ def play(user_id: str, move: Optional[str] = None, now: Optional[datetime] = Non
 # Her moves as part of her answer (`react`, the `face_move` tool in the chat and on the call): she
 # yawns when he says good night, giggles at a joke, sleeps when he says sleep well. Any of her
 # moves, learned or not yet, and a few of her moments' own. They play over a call (firmware
-# 0.13.17) and even with her own moves off or quiet; he turns them off on their own (`talk`).
+# 0.13.18) and even with her own moves off or quiet; he turns them off on their own (`talk`).
 TALK_MOVES = tuple(QUIRKS) + (BORED_MOVE, PARTY_MOVE, WELCOME_MOVE)
 TALK_MS = 8000
 

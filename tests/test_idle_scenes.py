@@ -1,7 +1,7 @@
 """She is always alive: scenes, boredom, night and cold (16 Dec 2026, his words: «بدي ساندي حية
 اكتر»).
 
-Each beat to a board that plays scenes (`idle_scenes`, firmware 0.13.17) is a short scene, the
+Each beat to a board that plays scenes (`idle_scenes`, firmware 0.13.18) is a short scene, the
 move with the moves around it, ten to twenty seconds; an older board gets the move alone. A beat
 comes every minute and a half to three. After twenty minutes without a word from him most beats
 are a long scene of her own (a fly chase, bubbles, dancing alone) over her calm or sleepy face.

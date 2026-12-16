@@ -1,4 +1,4 @@
-"""Her moves last, join into scenes and answer what is said (0.13.17, 16 Dec 2026).
+"""Her moves last, join into scenes and answer what is said (0.13.18, 16 Dec 2026).
 
 A beat's `ms` is how long the server wants it: a move that can go on plays that long (up to its
 cap), one with an end plays again until the time is up. Moves joined with "+" are a scene, one
