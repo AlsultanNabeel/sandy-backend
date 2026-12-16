@@ -1,4 +1,4 @@
-"""The board tells the server what happened on her (0.13.16, 16 Dec 2026): every boot with its
+"""The board tells the server what happened on her (0.13.17, 16 Dec 2026): every boot with its
 reset reason and why she restarted herself, the crash summary from the core dump on the boot
 after a crash, every wake word, call and radio open and close with its reason, every part's
 status change (LINK LOST, NO WIFI, LOW MEMORY) and the Wi-Fi and server drops. Each goes to
