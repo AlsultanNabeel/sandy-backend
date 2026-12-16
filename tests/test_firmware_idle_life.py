@@ -95,7 +95,7 @@ def test_a_line_is_copied_whole_under_the_display_lock_and_shows_in_the_pill():
     assert "LIFE_PEEK" in setter   # a line with a move she lacks still shows
     busy = _fn(face, "static void busy_timer_cb(")
     assert "s_glance_text[0]" in busy and "n == 0 && !covered" in busy
-    assert "void      face_idle_beat(const char *move, const char *line, int ms);" in _src(
+    assert "void      face_idle_beat(const char *move, const char *line, int ms, bool talk);" in _src(
         "include/sandy_face.h")
 
 

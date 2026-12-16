@@ -275,20 +275,23 @@ static void _handle_busy(const char *val) {
 #endif
 }
 
-// `{"move":"...","line":"...","ms":N}` (features/idle_life): one small move for her face.
+// `{"move":"...","line":"...","ms":N,"talk":true}` (features/idle_life): one small move or a
+// scene for her face; `talk` when her answer in a chat or a call sent it.
 static void _handle_idle(const char *val) {
 #if ENABLE_FACE
     cJSON *root = cJSON_Parse(val);
     const cJSON *move = root ? cJSON_GetObjectItemCaseSensitive(root, "move") : NULL;
     const cJSON *line = root ? cJSON_GetObjectItemCaseSensitive(root, "line") : NULL;
     const cJSON *ms = root ? cJSON_GetObjectItemCaseSensitive(root, "ms") : NULL;
+    const cJSON *talk = root ? cJSON_GetObjectItemCaseSensitive(root, "talk") : NULL;
     if (!cJSON_IsString(move)) {
         ESP_LOGW(TAG, "idle: bad payload: %.60s", val);
         cJSON_Delete(root);
         return;
     }
     face_idle_beat(move->valuestring, cJSON_IsString(line) ? line->valuestring : "",
-                   cJSON_IsNumber(ms) ? ms->valueint : 0);   // copied in there, before the JSON goes
+                   cJSON_IsNumber(ms) ? ms->valueint : 0,
+                   cJSON_IsTrue(talk));   // copied in there, before the JSON goes
     cJSON_Delete(root);
 #else
     (void)val;
@@ -626,7 +629,7 @@ static void _handle_factory_reset(const char *val) {
 // What the face draws for the server: a card (face_cards.py), a reminder note, a held mood
 // (face_events.py) and the line of what she is busy with (robot_busy.py).
 #if ENABLE_FACE
-#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\",\"screen_busy\",\"idle_life\""
+#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\",\"screen_busy\",\"idle_life\",\"idle_scenes\""
 #else
 #define FACE_CAPS ""
 #endif

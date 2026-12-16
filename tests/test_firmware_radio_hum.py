@@ -44,8 +44,9 @@ def test_a_hum_lasts_the_beats_ms_with_a_cap_that_covers_the_server_s():
     face = _src("sandy_face.c")
     cap = int(re.search(r"#define LIFE_HUM_MAX_MS\s+(\d+)", face).group(1))
     assert cap >= idle_life.RADIO_HUM_MS > idle_life.RADIO_HUM_GAP_S * 1000
-    start = _fn(face, "static void life_start(")
-    assert "LIFE_HUM" in start and "LIFE_HUM_MAX_MS" in start
+    # A hum goes on (S) for the beat's ms, up to its cap in the moves' table.
+    row = re.search(r'\{"hum",\s*LIFE_HUM,\s*\d+,\s*(\w+),\s*\'S\'\}', face)
+    assert row and row.group(1) == "LIFE_HUM_MAX_MS"
 
 
 def test_a_hum_while_she_hums_only_lengthens_it():
