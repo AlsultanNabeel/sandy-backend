@@ -18,6 +18,8 @@ struct ControlView: View {
     @State private var showPairNode = false
     @State private var renamingNode: NodeItem?
     @State private var unpairing: NodeItem?
+    /// His timed device commands («طفّي المكيف بعد ساعة»), read with the devices.
+    @State private var timers: [DeviceTimer] = []
 
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
@@ -104,8 +106,14 @@ struct ControlView: View {
                 Task { await store.unpair(api: state.api, node: node) }
             }
         }
-        .task { await store.load(api: state.api) }
-        .pullToRefresh { await store.load(api: state.api) }
+        .task {
+            await store.load(api: state.api)
+            await loadTimers()
+        }
+        .pullToRefresh {
+            await store.load(api: state.api)
+            await loadTimers()
+        }
         .animation(Animation.spring(response: 0.45, dampingFraction: 0.82).reduced, value: store.devices.map(\.id))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
     }
@@ -142,6 +150,13 @@ struct ControlView: View {
                                            edit: { editingDevice = device })
                             }
                         }
+                    }
+                }
+            }
+            if !timers.isEmpty {
+                group(lang.s("control.timers.title")) {
+                    DeviceTimersSection(timers: timers, devices: store.devices) { timer in
+                        Task { await cancelTimer(timer) }
                     }
                 }
             }
@@ -290,6 +305,22 @@ struct ControlView: View {
         }
         .frame(minHeight: 52)
         .accessibilityElement(children: .contain)
+    }
+
+    private func loadTimers() async {
+        guard !store.demo, let rows = try? await state.api.schedules(kind: "scene") else { return }
+        timers = DeviceTimer.make(rows)
+    }
+
+    /// Gone from the list once the server (or the phone's outbox) has it, as a reminder's cancel.
+    private func cancelTimer(_ timer: DeviceTimer) async {
+        do {
+            try await state.api.deleteSchedule(id: timer.id)
+            Haptics.play(.selection)
+            timers.removeAll { $0.id == timer.id }
+        } catch {
+            store.notify("control.timers.cancelFailed")
+        }
     }
 
     private var divider: some View {

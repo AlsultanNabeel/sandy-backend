@@ -370,7 +370,8 @@ in the app once.
 
 - «شغّل المكيف», «وطّي الصوت شوي», "turn off the TV". A bare command like that runs with no
   model call at all.
-- «طفّي المكيف بعد ساعة» / "turn the AC off in an hour" is a timed command you can cancel.
+- «طفّي المكيف بعد ساعة» / "turn the AC off in an hour" is a timed command you can cancel, by
+  asking her or from Home control in the app, which lists every one with its time.
 - «هل التلفزيون شغال؟» reads the last state without changing anything.
 - She only sends to your own devices on your own robot. A device whose board is offline is told
   apart ("not connected").
