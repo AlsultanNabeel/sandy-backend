@@ -250,3 +250,28 @@ def test_the_face_is_told_how_many_rounds_were_planned(sent):
         focus_store.start_focus(focus_min=25, break_min=5, cycles=4)
     state, = focus_sent(sent)
     assert state["rounds"] == 4 and state["rounds_done"] == 0
+
+
+def test_the_face_shows_what_he_is_focusing_on(sent):
+    """What he typed in the app goes to her screen as he wrote it (16 Dec 2026)."""
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25, label="مراجعة الفيزياء")
+    body, = [p for t, p in sent if t == f"sandy/node/{MINE}/focus"]
+    assert "مراجعة الفيزياء" in body               # UTF-8, not \\u escapes, for the board
+    assert json.loads(body)["label"] == "مراجعة الفيزياء"
+
+
+def test_a_long_or_broken_label_is_cut_to_one_short_line(sent, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25, label="سطر\nثاني\t" + "ك" * 100)
+    state, = focus_sent(sent)
+    assert "\n" not in state["label"] and "\t" not in state["label"]
+    assert state["label"].startswith("سطر ثاني ")
+    assert len(state["label"]) == focus_store.FACE_LABEL_MAX
+
+
+def test_no_label_sends_an_empty_one(sent):
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25)
+    state, = focus_sent(sent)
+    assert state["label"] == ""

@@ -34,10 +34,21 @@ END_SCENE_LATE = timedelta(minutes=2)
 TONE_START, TONE_BREAK, TONE_END = "focus_start", "focus_break", "focus_end"
 
 
+# What he is focusing on, on her screen: one short line (her screen fits about this much).
+FACE_LABEL_MAX = 40
+
+
+def _face_label(label: Any) -> str:
+    """The session's label as one line of at most `FACE_LABEL_MAX` characters."""
+    text = " ".join(str(label or "").split())
+    return text[:FACE_LABEL_MAX].rstrip()
+
+
 def _focus_payload(s: Optional[Dict[str, Any]]) -> str:
     """What her face draws (`sandy_mqtt.c::_handle_focus`, hand-parsed, so compact JSON):
     the phase, its seconds, the rounds he planned and how many of them are finished (a dot
-    each under the time, filled when done), or ``{"phase":"off"}`` with no session."""
+    each under the time, filled when done) and what he is focusing on (`_face_label`, UTF-8
+    as it is), or ``{"phase":"off"}`` with no session."""
     if not s or s.get("state") != "active":
         return json.dumps({"phase": "off"}, separators=(",", ":"))
     pe = _aware(s.get("phase_ends_at"))
@@ -47,8 +58,8 @@ def _focus_payload(s: Optional[Dict[str, Any]]) -> str:
     rounds_done = int(s.get("cycle_idx", 1)) - (0 if phase == "break" else 1)
     return json.dumps({"phase": phase, "remaining_sec": remaining,
                        "total_sec": _phase_total_sec(s), "rounds": int(s.get("cycles", 1)),
-                       "rounds_done": max(0, rounds_done)},
-                      separators=(",", ":"))
+                       "rounds_done": max(0, rounds_done), "label": _face_label(s.get("label"))},
+                      ensure_ascii=False, separators=(",", ":"))
 
 
 def show_on_robots(tone: str = "", node_id: str = "") -> int:
