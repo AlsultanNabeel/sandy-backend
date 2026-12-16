@@ -43,7 +43,7 @@ def test_off_holds_every_beat_and_the_hum_and_on_brings_them_back(sent, brain_db
     assert beats(sent) and beats(sent)[0]["move"] == "hum"
 
 
-@pytest.mark.parametrize("pace,most,least", [("calm", 8, 3), ("lively", 30, 12)])
+@pytest.mark.parametrize("pace,most,least", [("calm", 30, 15), ("lively", 120, 50)])
 def test_the_pace_sets_how_often(sent, brain_db, pace, most, least):  # noqa: F811
     mine(idle_life.configure, pace=pace)
     run(brain_db, 120)

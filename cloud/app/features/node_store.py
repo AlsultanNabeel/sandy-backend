@@ -34,7 +34,7 @@ MAX_NODES = 100
 # sent as it happens (`features/robot_events`).
 OUTPUT_KINDS = frozenset({"relay", "pwm", "servo", "buzzer", "ir", "audio"})
 KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "screen_note", "mood_hold", "radio", "screen_busy",
-                                     "idle_life", "events"}
+                                     "idle_life", "events", "idle_scenes"}
 
 # A board nobody paired is heard here, keyed by its id (its heartbeat is otherwise dropped),
 # so pairing can say «not connected» instead of sending its face a code it will never show.

@@ -43,14 +43,19 @@ logger = logging.getLogger(__name__)
 
 SWITCH = "idle_life"
 CAPABILITY = "idle_life"
+# A board that plays scenes, moves joined with "+", and her answer's moves over a call
+# (firmware 0.13.17); an older one gets the scene's own move alone.
+SCENE_CAPABILITY = "idle_scenes"
 CHANNEL = "idle"
 _COLL = "sandy_idle_life"
 
-GAP_MIN_S, GAP_MAX_S = 4 * 60, 11 * 60
+# She should always look alive (his words, 16 Dec 2026): a scene of ten to twenty seconds every
+# minute or three. The minute runner ticks once a minute, so a minute is the shortest gap.
+GAP_MIN_S, GAP_MAX_S = 90, 3 * 60
 # How often he wants her moves (`configure`, from the app, the chat or the call): the gap between
 # two of them, at random within the range.
-PACES: Dict[str, tuple] = {"calm": (10 * 60, 25 * 60), "normal": (GAP_MIN_S, GAP_MAX_S),
-                           "lively": (2 * 60, 5 * 60)}
+PACES: Dict[str, tuple] = {"calm": (4 * 60, 8 * 60), "normal": (GAP_MIN_S, GAP_MAX_S),
+                           "lively": (60, 90)}
 DEFAULT_PACE = "normal"
 MUTE_MAX_MIN = 24 * 60
 # Looked at again this soon when a beat could not go (quiet, busy, Focus): no beat is owed.
@@ -85,7 +90,47 @@ QUIRKS: Dict[str, tuple] = {
     "dizzy": (10, (1, 1, 2)),
     "wonder": (12, (2, 1, 2)),
     "nod": (14, (2, 2, 1)),
+    "blanket": (0, (1, 1, 2)),
+    # Only when he says good night (`react`) or asks for it: never on her own by day.
+    "sleep": (0, (0, 0, 0)),
 }
+# Each move as a short scene with the moves around it (`_scene`; a step's ":ms" is how long it
+# plays), so a beat lasts ten to twenty seconds and not two. Steps she has not learned yet drop.
+SCENES: Dict[str, str] = {
+    "look_around": "look_around:8000+think",
+    "wink": "side_eye+wink+giggle:3000",
+    "yawn": "stretch+yawn+sigh",
+    "stretch": "stretch+yawn+look_around:5600",
+    "think": "think+wonder:5000+nod",
+    "startle": "startle+look_around:5600+sigh",
+    "shy": "wink+shy+giggle:3000",
+    "side_eye": "side_eye:5200+stare+giggle:3000",
+    "hum": "hum:15000+dance:6000",
+    "sigh": "sigh+look_around:5600+side_eye",
+    "peekaboo": "peekaboo:6600+giggle:4000",
+    "sneeze": "sneeze:4400+shiver:3000+sigh",
+    "shiver": "shiver:5000+blanket:12000",
+    "hiccup": "hiccup:8100+startle+giggle:3000",
+    "nod_off": "yawn+nod_off+stretch",
+    "cross_eyed": "cross_eyed:5200+dizzy+giggle:3000",
+    "fly": "look_around+fly:16000+giggle:3000",
+    "bubble": "bubble:10800+giggle:3000",
+    "giggle": "giggle:6000+shy",
+    "dance": "hum:6000+dance:12000",
+    "stare": "stare+giggle:3000+wink",
+    "dizzy": "dizzy:6000+cross_eyed",
+    "wonder": "wonder:6000+think+nod",
+    "nod": "nod:4400+hum:6000",
+    "blanket": "shiver:3000+blanket:16000",
+}
+# At night (`NIGHT_FROM` to `NIGHT_TO` on his clock) her sleepy moves come far more often, and on
+# a cold day (the weather she already fetched, under `COLD_C`) her cold ones, the blanket most at
+# night. Her quiet hours still hold every move.
+NIGHT_FROM, NIGHT_TO = 21, 5
+SLEEPY_MOVES = ("yawn", "stretch", "nod_off", "sigh", "blanket")
+COLD_C = 12
+COLD_MOVES = ("shiver", "blanket")
+MOOD_WEIGHT = 4
 # What she does to music playing on her: she hums from the moment a station starts on her
 # (`radio_changed`) and on through it, a hum each minute that outlasts the next (`RADIO_HUM_MS`
 # against `RADIO_HUM_GAP_S`), and is still (`STILL_MOVE`) when it stops.
@@ -106,14 +151,30 @@ NEXT_WITHIN_H = 12
 # door every `WAIT_GAP_S`, and greets him when he is back (a call on the robot, or he says he is).
 # She stops waiting `COMING_LATE` after the time he gave, or `COMING_MAX` after he said it.
 WAIT_MOVE, WELCOME_MOVE, BORED_MOVE = "look_door", "welcome", "bounce"
+# Not a word from him for `BORED_SCENE_AFTER`: she is bored, and most of her beats
+# (`BORED_SHARE`, every `BORED_GAP_S`) are a long scene of her own, chasing a fly, blowing bubbles,
+# dancing alone, over her calm or sleepy face. Each scene by the move at its heart, which counts
+# as her move (never the same one close together).
+BORED_SCENE_AFTER = timedelta(minutes=20)
+BORED_SHARE = 0.75
+BORED_GAP_S = (60, 2 * 60)
+BORED_SCENES: Dict[str, str] = {
+    "fly": "sigh+look_around:5600+fly:18000+giggle:4000",
+    "bubble": "sigh+bubble:10800+giggle:4000",
+    "peekaboo": "stare+side_eye:5200+peekaboo:6600+giggle:4000",
+    "dance": "look_around:5600+hum:10000+dance:12000",
+    "dizzy": "sigh+dizzy:6000+cross_eyed:5200+giggle:4000",
+    "hiccup": "yawn+hiccup:8100+startle+giggle:3000",
+    "cross_eyed": "side_eye+cross_eyed:5200+stare+giggle:3000",
+}
 WAIT_GAP_S = (2 * 60, 4 * 60)
 WAIT_LINES = ("idle_waiting_1", "idle_waiting_2", "idle_waiting_3")
 COMING_LATE = timedelta(minutes=90)
 COMING_MAX = timedelta(hours=4)
 WELCOME_MS = 6000
 # Not a word from him for `BORED_AFTER` (chat or call): she bounces and asks a small question,
-# at most once every `BORED_EVERY`.
-BORED_AFTER = timedelta(hours=4)
+# then plays on, at most once every `BORED_EVERY`.
+BORED_AFTER = timedelta(hours=1)
 BORED_EVERY = timedelta(hours=2)
 BORED_LINES = ("idle_bored_1", "idle_bored_2", "idle_bored_3", "idle_bored_4")
 
@@ -168,22 +229,56 @@ def _pick(rng: random.Random, weighted: Dict[str, float]) -> str:
     return rng.choices(names, weights=[weighted[n] for n in names])[0]
 
 
+def night(local: datetime) -> bool:
+    return local.hour >= NIGHT_FROM or local.hour < NIGHT_TO
+
+
+def _cold(user_id: str) -> bool:
+    """The weather she already has for his city is cold (never fetched here: the minute runner
+    must not wait on the net; a glance fetches it)."""
+    from app.features import weather
+    city = weather.home_city(user_id) if user_id else ""
+    now = weather.cached(city) if city else None
+    try:
+        return now is not None and float(now.get("temp_c")) < COLD_C
+    except (TypeError, ValueError):
+        return False
+
+
+def _scene(steps: str, days: int) -> str:
+    """A scene's steps she has learned by now, joined with "+" as the board reads it."""
+    mine = set(unlocked(days))
+    return "+".join(step for step in steps.split("+") if step.split(":")[0] in mine)
+
+
 def _quirk(state: Dict[str, Any], local: datetime, days: int,
-           rng: random.Random) -> Dict[str, Any]:
+           rng: random.Random, cold: bool = False) -> Dict[str, Any]:
     """A move he has not seen just now; the first showing of a newly unlocked one says so."""
     from app.brain import lang
     learned = set(state.get("learned") or [])
-    new = [m for m in unlocked(days) if m not in learned]
+    new = [m for m in unlocked(days) if m not in learned and any(QUIRKS[m][1])]
     if new:
         move = new[0]
-        return {"key": move, "move": move, "line": lang.say("idle_learned"), "learned": move}
+        return {"key": move, "move": move, "line": lang.say("idle_learned"), "learned": move,
+                "scene": _scene(SCENES.get(move, move), days)}
     # Never the last few, but always a few left to pick from while she knows few moves.
     mine = unlocked(days)
     keep = min(RECENT_KEEP, max(len(mine) - 3, 0))
     recent = set((state.get("recent") or [])[-keep:]) if keep else set()
     part = part_of_day(local)
-    move = _pick(rng, {m: QUIRKS[m][1][part] for m in mine if m not in recent})
-    return {"key": move, "move": move, "line": ""}
+    dark = night(local)
+
+    def weight(m: str) -> float:
+        w = QUIRKS[m][1][part]
+        if w and dark and m in SLEEPY_MOVES:
+            w *= MOOD_WEIGHT
+        if w and cold and m in COLD_MOVES:
+            w *= MOOD_WEIGHT * (2 if dark else 1)
+        return w
+
+    move = _pick(rng, {m: weight(m) for m in mine if m not in recent})
+    return {"key": move, "move": move, "line": "",
+            "scene": _scene(SCENES.get(move, move), days) if move else ""}
 
 
 def _glance_line(kind: str, user_id: str, local: datetime, state: Optional[Dict[str, Any]] = None) -> str:
@@ -254,16 +349,20 @@ def choose(state: Dict[str, Any], local: datetime, days: int, rng: random.Random
         beat = _glance(state, user_id, local, rng)
         if beat:
             return beat
-    beat = _quirk(state, local, days, rng)
+    beat = _quirk(state, local, days, rng, _cold(user_id) if user_id else False)
     return beat if beat.get("move") or beat.get("line") else None
 
 
-def payload(beat: Dict[str, Any]) -> str:
+def payload(beat: Dict[str, Any], scenes: bool = False) -> str:
+    """The beat as the board reads it: its scene for a board that plays scenes, else its move;
+    `talk` when her answer sent it."""
     from app.features import robot_busy
     line = robot_busy._short(beat.get("line") or "") if beat.get("line") else ""
-    return json.dumps({"move": beat.get("move") or "", "line": line,
-                       "ms": int(beat.get("ms") or SHOW_MS)},
-                      ensure_ascii=False, separators=(",", ":"))
+    move = (beat.get("scene") if scenes and beat.get("scene") else beat.get("move")) or ""
+    out: Dict[str, Any] = {"move": move, "line": line, "ms": int(beat.get("ms") or SHOW_MS)}
+    if beat.get("talk") and scenes:
+        out["talk"] = True
+    return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
 
 def _send(node_ids: Iterable[str], beat: Dict[str, Any]) -> int:
@@ -274,9 +373,11 @@ def _send(node_ids: Iterable[str], beat: Dict[str, Any]) -> int:
     sent = 0
     for nid in node_ids:
         node = node_store.get_node(nid)   # scoped: only his own board
-        if node is None or not node.get("online") or CAPABILITY not in (node.get("capabilities") or []):
+        caps = (node or {}).get("capabilities") or []
+        if node is None or not node.get("online") or CAPABILITY not in caps:
             continue
-        sent += bool(client.publish_service(f"sandy/node/{nid}/{CHANNEL}", payload(beat)))
+        sent += bool(client.publish_service(f"sandy/node/{nid}/{CHANNEL}",
+                                            payload(beat, SCENE_CAPABILITY in caps)))
     return sent
 
 
@@ -300,8 +401,11 @@ def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
     if not beat.get("glance") and not beat.get("special"):
         # A glance, a wait or a question is not one of her moves: it pushes none out of `recent`.
         recent = [k for k in recent if k != beat["key"]] + [beat["key"]]
-    gap = WAIT_GAP_S if beat.get("key") == WAIT_MOVE else PACES.get(state.get("pace") or "",
-                                                                   PACES[DEFAULT_PACE])
+    pace = state.get("pace") or DEFAULT_PACE
+    # Bored, she plays on sooner, unless he asked for calm.
+    gap = (WAIT_GAP_S if beat.get("key") == WAIT_MOVE
+           else BORED_GAP_S if (beat.get("bored_scene") or beat.get("bored")) and pace != "calm"
+           else PACES.get(pace, PACES[DEFAULT_PACE]))
     fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:], "last_beat": now,
                               "next_at": now + timedelta(seconds=rng.randint(*gap)),
                               "glanced": bool(beat.get("glance"))}
@@ -370,7 +474,7 @@ def _moving(state: Dict[str, Any], now: datetime) -> bool:
 
 def configure(on: Optional[bool] = None, pace: Optional[str] = None,
               mute_minutes: Optional[int] = None, unmute: bool = False,
-              now: Optional[datetime] = None) -> None:
+              now: Optional[datetime] = None, talk: Optional[bool] = None) -> None:
     """His settings for her moves (in his scope), the same from the app, the chat and the call.
     Raises ValueError on a pace or a quiet time out of range."""
     now = now or datetime.now(timezone.utc)
@@ -392,6 +496,8 @@ def configure(on: Optional[bool] = None, pace: Optional[str] = None,
         fields["off"] = not on
         if on:
             fields["next_at"] = None
+    if talk is not None:
+        fields["talk_off"] = not talk
     if fields:
         _save(**fields)
 
@@ -424,6 +530,7 @@ def settings(user_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
     birthday = state.get("birthday") or {}
     return {
         "on": not state.get("off"),
+        "talk": not state.get("talk_off"),
         "pace": state.get("pace") or DEFAULT_PACE,
         "paces": list(PACES),
         "muted_until": muted if muted and now < muted else None,
@@ -458,6 +565,30 @@ def play(user_id: str, move: Optional[str] = None, now: Optional[datetime] = Non
     return "ok", move
 
 
+# Her moves as part of her answer (`react`, the `face_move` tool in the chat and on the call): she
+# yawns when he says good night, giggles at a joke, sleeps when he says sleep well. Any of her
+# moves, learned or not yet, and a few of her moments' own. They play over a call (firmware
+# 0.13.17) and even with her own moves off or quiet; he turns them off on their own (`talk`).
+TALK_MOVES = tuple(QUIRKS) + (BORED_MOVE, PARTY_MOVE, WELCOME_MOVE)
+TALK_MS = 8000
+
+
+def react(user_id: str, move: str) -> tuple:
+    """A move of hers with what she says (in his scope): ("ok", move), or ("unknown" | "off" |
+    "no_robot", move)."""
+    move = (move or "").strip()
+    if move not in TALK_MOVES:
+        return "unknown", move
+    if _state().get("talk_off"):
+        return "off", move
+    robots = [str(n.get("node_id") or "") for n in _robots()]
+    beat = {"key": move, "move": move, "line": "", "ms": TALK_MS, "talk": True}
+    if not robots or not _send(robots, beat):
+        return "no_robot", move
+    logger.info("[idle] user=%s talk=%s", user_id, move)
+    return "ok", move
+
+
 # Her moments, to try one now from the app, the chat or the call (`try_moment`), so he need not
 # wait hours for one: what he sees then is what she would show on her own.
 MOMENTS = ("bored", "welcome", "waiting", "clock", "next", "weather", "date",
@@ -470,7 +601,9 @@ def _moment(name: str, user_id: str, now: datetime, rng: random.Random) -> Optio
     local = now.astimezone(zone_for(user_id))
     if name == "bored":
         key = rng.choice(BORED_LINES)
-        return {"key": BORED_MOVE, "move": BORED_MOVE, "line": lang.say(key)}
+        days = _days_with_her(_boards(), now)
+        return {"key": BORED_MOVE, "move": BORED_MOVE, "line": lang.say(key),
+                "scene": f"{BORED_MOVE}+" + _bored_steps(_state(), days, rng)[1]}
     if name == "welcome":
         return {"key": WELCOME_MOVE, "move": WELCOME_MOVE, "ms": WELCOME_MS,
                 "line": lang.say(f"idle_welcome_{part_of_day(local)}")}
@@ -644,7 +777,8 @@ def _waiting_beat(state: Dict[str, Any], rng: random.Random) -> Dict[str, Any]:
     return {"key": WAIT_MOVE, "move": WAIT_MOVE, "line": lang.say(key), "said": key, "special": True}
 
 
-def _bored_beat(state: Dict[str, Any], now: datetime, rng: random.Random) -> Optional[Dict[str, Any]]:
+def _bored_beat(state: Dict[str, Any], now: datetime, rng: random.Random,
+                days: int = 0) -> Optional[Dict[str, Any]]:
     from app.brain import lang
     talk, bored = _aware(state.get("last_talk")), _aware(state.get("last_bored"))
     if not talk or now - talk < BORED_AFTER or (bored and now - bored < BORED_EVERY):
@@ -652,7 +786,34 @@ def _bored_beat(state: Dict[str, Any], now: datetime, rng: random.Random) -> Opt
     lines = [k for k in BORED_LINES if k != state.get("said")] or list(BORED_LINES)
     key = rng.choice(lines)
     return {"key": BORED_MOVE, "move": BORED_MOVE, "line": lang.say(key), "said": key,
-            "special": True, "bored": True}
+            "special": True, "bored": True,
+            "scene": f"{BORED_MOVE}+" + _bored_steps(state, days, rng)[1]}
+
+
+def _bored_steps(state: Dict[str, Any], days: int, rng: random.Random) -> tuple:
+    """(the move at its heart, the scene) of a bored scene she can play, not one just played."""
+    mine = set(unlocked(days))
+    recent = set((state.get("recent") or [])[-RECENT_KEEP:])
+    hearts = [m for m in BORED_SCENES if m in mine and m not in recent] or \
+        [m for m in BORED_SCENES if m in mine]
+    if not hearts:
+        return "look_around", _scene(SCENES["look_around"], days)
+    heart = rng.choice(hearts)
+    return heart, _scene(BORED_SCENES[heart], days)
+
+
+def _bored_scene_beat(state: Dict[str, Any], now: datetime, days: int,
+                      rng: random.Random) -> Optional[Dict[str, Any]]:
+    """Not a word from him for `BORED_SCENE_AFTER`: most beats are a long scene of her own."""
+    talk = _aware(state.get("last_talk"))
+    if not talk or now - talk < BORED_SCENE_AFTER or rng.random() >= BORED_SHARE:
+        return None
+    mine = set(unlocked(days))
+    recent = set((state.get("recent") or [])[-RECENT_KEEP:])
+    if not [m for m in BORED_SCENES if m in mine and m not in recent]:
+        return None   # every one played just now: a move of another kind
+    heart, scene = _bored_steps(state, days, rng)
+    return {"key": heart, "move": heart, "line": "", "scene": scene, "bored_scene": True}
 
 
 def _keep_humming(user_id: str, state: Dict[str, Any], nodes: List[Dict[str, Any]],
@@ -723,7 +884,8 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
             special = occasion(state, local) if rng.random() < OCCASION_SHARE else None
             if special:
                 special["special"] = True
-            beat = (_bored_beat(state, now, rng) or special
+            beat = (_bored_beat(state, now, rng, days) or special
+                    or _bored_scene_beat(state, now, days, rng)
                     or choose(state, local, days, rng, user_id))
     if beat:
         sent += _send(free, beat)

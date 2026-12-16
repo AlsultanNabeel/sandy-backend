@@ -77,7 +77,7 @@ def test_the_switch_off_sends_nothing(sent, brain_db, monkeypatch):  # noqa: F81
 def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain_db):  # noqa: F811
     run(brain_db, 8 * 60)
     moves = [b["move"] for b in beats(sent)]
-    assert 40 <= len(moves) <= 120            # one every 4 to 11 minutes
+    assert 120 <= len(moves) <= 330           # one every minute and a half to three
     assert "peek" in moves                    # glances come in between
     moves = [m for m in moves if m not in ("peek", "bounce")]
     for i in range(len(moves)):
@@ -296,10 +296,10 @@ def test_hours_without_a_word_she_asks_a_small_question_now_and_then(sent, brain
     from app.brain import stm
     run(brain_db, 1)                                 # her first beat: his last word counts from here
     sent.clear()
-    run(brain_db, 2 * 60, start=NOON + timedelta(hours=1))
+    run(brain_db, 58, start=NOON + timedelta(minutes=1))
     assert beats(sent) and all(b["move"] != "bounce" for b in beats(sent))
     sent.clear()
-    run(brain_db, 3 * 60, start=NOON + timedelta(hours=4))
+    run(brain_db, 3 * 60, start=NOON + idle_life.BORED_AFTER)
     bored = [b for b in beats(sent) if b["move"] == "bounce"]
     assert len(bored) == 2                           # one at once, the next two hours on
     assert all(b["line"] for b in bored)
