@@ -225,3 +225,20 @@ def test_the_runner_reads_only_sessions_whose_phase_is_over(brain_db):  # noqa: 
         {"_id": "c", "user_id": "userC", "state": "done", "phase_ends_at": now - timedelta(hours=1)},
     ])
     assert focus_store.users_with_phase_over(brain_db, now) == ["userA"]
+
+
+def test_the_face_is_told_how_many_rounds_are_finished(sent, brain_db):  # noqa: F811
+    """Her face draws a dot under the time for each finished focus round (16 Dec 2026)."""
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25, break_min=5, cycles=3)
+        assert focus_sent(sent)[-1]["rounds_done"] == 0
+        sent.clear()
+        _phase_over(brain_db)
+        focus_store.focus_status()   # the first round is over: its break
+        state, = focus_sent(sent)
+        assert state["phase"] == "break" and state["rounds_done"] == 1
+        sent.clear()
+        _phase_over(brain_db)
+        focus_store.focus_status()   # the second round starts: still one done
+        state, = focus_sent(sent)
+        assert state["phase"] == "focus" and state["rounds_done"] == 1
