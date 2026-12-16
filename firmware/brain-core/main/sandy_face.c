@@ -136,6 +136,46 @@ static lv_obj_t *s_busy;
 static char      s_busy_text[FACE_BUSY_LINES][128];   // the server sends at most 32 characters
 static int       s_busy_n;
 static bool      s_busy_dirty;
+
+// ─── Her small moves between tasks (`idle`, features/idle_life) ───
+// The server picks a move every few minutes and names it; she plays it here by herself, a frame
+// every LIFE_TICK_MS, with blink, drift and breathing waiting until it ends. A line with it
+// shows in the busy pill (when no busy line is up) for the beat's `ms`.
+typedef enum { LIFE_NONE, LIFE_LOOK_AROUND, LIFE_WINK, LIFE_YAWN, LIFE_STRETCH, LIFE_HUM,
+               LIFE_SNEEZE, LIFE_HICCUP, LIFE_FLY, LIFE_GIGGLE, LIFE_DIZZY, LIFE_PEEK,
+               LIFE_LOOK_DOOR, LIFE_WELCOME, LIFE_BOUNCE, LIFE_PARTY, LIFE_CRESCENT } life_t;
+static const struct { const char *name; life_t move; uint16_t ms; } LIFE_MOVES[] = {
+    {"look_around", LIFE_LOOK_AROUND, 2800}, {"wink",      LIFE_WINK,      1200},
+    {"yawn",        LIFE_YAWN,        3000}, {"stretch",   LIFE_STRETCH,   2400},
+    {"hum",         LIFE_HUM,         5000}, {"sneeze",    LIFE_SNEEZE,    2200},
+    {"hiccup",      LIFE_HICCUP,      2700}, {"fly",       LIFE_FLY,       4000},
+    {"giggle",      LIFE_GIGGLE,      2000}, {"dizzy",     LIFE_DIZZY,     3000},
+    {"peek",        LIFE_PEEK,        3000}, {"look_door", LIFE_LOOK_DOOR, 3000},
+    {"welcome",     LIFE_WELCOME,     3000}, {"bounce",    LIFE_BOUNCE,    2000},
+    {"party",       LIFE_PARTY,       4500}, {"crescent",  LIFE_CRESCENT,  5000},
+};
+#define LIFE_TICK_MS       40
+#define LIFE_LINE_MIN_MS   2000
+#define LIFE_LINE_MAX_MS   15000
+// Woken from a doze for a move, she dozes off again this long after it, not the full
+// FACE_SLEEP_AFTER_MS: a move every few minutes must not keep her up all day.
+#define LIFE_DOZE_AGAIN_MS 45000
+#define CONFETTI_N         10
+static life_t    s_life_pending = LIFE_NONE;   // from the MQTT task, under s_mutex
+static int       s_life_pending_ms;
+static char      s_glance_pending[128];        // the server sends at most 32 characters
+static life_t    s_life = LIFE_NONE;           // the move playing (LVGL task only)
+static int64_t   s_life_start_ms;
+static int       s_life_dur;
+static int       s_life_phase;                 // a move's step, so a one-off change runs once
+static volatile bool s_life_on;                // a move plays: blink, drift and breathing wait
+static char      s_glance_text[128];
+static int64_t   s_glance_until_ms;
+static bool      s_glance_dirty;
+static lv_obj_t *s_fly;                        // the fly she chases
+static lv_obj_t *s_confetti[CONFETTI_N];
+static int16_t   s_confetti_x[CONFETTI_N], s_confetti_v[CONFETTI_N];
+static lv_obj_t *s_moon, *s_moon_cut, *s_star; // a crescent and a star, low on her left cheek
 static volatile int     s_focus_phase = 0;       // 0 off, 1 focus, 2 break
 static volatile int     s_focus_remaining = 0;   // seconds, as last told by the cloud
 static volatile int     s_focus_total = 0;       // seconds in the current phase
@@ -285,6 +325,10 @@ static void anim_eye_h(lv_obj_t *e, int32_t from, int32_t to, uint16_t t, uint16
 
 // Slightly irregular blinks, sometimes double; none while asleep.
 static void blink_timer_cb(lv_timer_t *t) {
+    if (s_life_on) {   // a move moves her eyes itself
+        lv_timer_set_period(t, 1500);
+        return;
+    }
     if (s_mood == MOOD_SLEEPY) {
         lv_timer_set_period(t, 3000);
         return;
@@ -315,6 +359,10 @@ static void breathe_timer_cb(lv_timer_t *t) {
     (void)t;
     static int last = 99;
     int off = 0;
+    if (s_life_on) {   // a move shifts her face itself; repaint once it ends
+        last = 99;
+        return;
+    }
     if (!s_session_live) {
         const bool asleep = (s_mood == MOOD_SLEEPY);
         const float period = asleep ? 6500.0f : 4200.0f;
@@ -363,6 +411,10 @@ static void anim_axis(lv_obj_t *o, lv_anim_exec_xcb_t cb, int32_t from, int32_t 
 }
 
 static void drift_timer_cb(lv_timer_t *t) {
+    if (s_life_on) {   // a move points her eyes itself
+        lv_timer_set_period(t, 800);
+        return;
+    }
     // The pupil moves, the iris and the glints stay (the app's way).
     int dx = 10 - (int)(esp_random() % 21);   // -10..+10
     int dy = 6 - (int)(esp_random() % 13);    // -6..+6
@@ -547,7 +599,8 @@ static void mood_timer_cb(lv_timer_t *t) {
                               s_focus_total);
     }
     int key = face != FOCUS_FACE_NONE ? (int)MOOD_COUNT + face : (int)s_mood;
-    if (key != last) {
+    // A small move owns her face till it ends; it puts her mood's look back itself.
+    if (key != last && !s_life_on) {
         last = key;
         apply_look(face != FOCUS_FACE_NONE ? FOCUS_LOOK[face] : s_mood);
     }
@@ -587,12 +640,22 @@ static void screen_timer_cb(lv_timer_t *t) {
 // label owns the line above her brows while it shows, so the pill waits under it.
 static void busy_timer_cb(lv_timer_t *t) {
     (void)t;
-    static int shown = -1;          // the line drawn, -1 for none
+    static int shown = -1;          // the line drawn, -1 for none, -2 for a move's line
     static int64_t turned_ms = 0;
     if (s_busy == NULL) return;
     int64_t now = esp_timer_get_time() / 1000;
     int n = s_busy_n;
     bool covered = s_focus_phase != 0 && s_focus_label_text[0];
+    // A move's line (`idle`), for its time, only when nothing she is busy with needs the pill.
+    if (n == 0 && !covered && s_glance_text[0] && now < s_glance_until_ms) {
+        if (shown != -2 || s_glance_dirty || lv_obj_has_flag(s_busy, LV_OBJ_FLAG_HIDDEN)) {
+            s_glance_dirty = false;
+            lv_label_set_text(s_busy, s_glance_text);
+            lv_obj_clear_flag(s_busy, LV_OBJ_FLAG_HIDDEN);
+            shown = -2;
+        }
+        return;
+    }
     if (n == 0 || covered) {
         if (!lv_obj_has_flag(s_busy, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(s_busy, LV_OBJ_FLAG_HIDDEN);
         if (s_busy_dirty) s_busy_dirty = false;
@@ -612,6 +675,303 @@ static void busy_timer_cb(lv_timer_t *t) {
         shown = next;
         turned_ms = now;
     }
+}
+
+// ─── Her small moves: the engine (LVGL task) ───
+static void life_pupils(int dx, int dy) {
+    if (dx > GAZE_MAX) dx = GAZE_MAX;
+    if (dx < -GAZE_MAX) dx = -GAZE_MAX;
+    if (dy > GAZE_MAX) dy = GAZE_MAX;
+    if (dy < -GAZE_MAX) dy = -GAZE_MAX;
+    lv_obj_set_pos(s_pupil_l, PUPIL_X0 + dx, PUPIL_Y0 + dy);
+    lv_obj_set_pos(s_pupil_r, PUPIL_X0 + dx, PUPIL_Y0 + dy);
+}
+
+static void life_eyes(int pct_l, int pct_r) {
+    eye_h_cb(s_eye_l, pct_l < 9 * 100 / EYE_H ? 8 : EYE_H * pct_l / 100);
+    eye_h_cb(s_eye_r, pct_r < 9 * 100 / EYE_H ? 8 : EYE_H * pct_r / 100);
+}
+
+static void life_brows(int dy) {
+    lv_obj_set_y(s_brow_l, BROW_BASE_Y + dy);
+    lv_obj_set_y(s_brow_r, BROW_BASE_Y + dy);
+}
+
+// Her whole face moves together (a hop, a sway), by translate, so nothing is re-laid out.
+static void life_shift(int dx, int dy) {
+    lv_obj_t *parts[] = { s_eye_l, s_eye_r, s_brow_l, s_brow_r, s_mouth_arc, s_mouth_bar,
+                          s_mouth_o, s_blush_l, s_blush_r };
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        lv_obj_set_style_translate_x(parts[i], dx, 0);
+        lv_obj_set_style_translate_y(parts[i], dy, 0);
+    }
+}
+
+static void life_blush(bool on) {
+    if (on) {
+        lv_obj_clear_flag(s_blush_l, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(s_blush_r, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_blush_l, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_blush_r, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+// A move's step changed since the last frame: its one-off changes run on that frame only.
+static bool life_step(int phase) {
+    if (phase == s_life_phase) return false;
+    s_life_phase = phase;
+    return true;
+}
+
+static float life_sin(int el, int period) {
+    return sinf(2.0f * (float)M_PI * (float)(el % period) / (float)period);
+}
+
+// Back to her face as it was: everything a move touched, and the look of her mood.
+static void life_end(void) {
+    if (s_life == LIFE_NONE) return;
+    s_life = LIFE_NONE;
+    s_life_on = false;
+    life_shift(0, 0);
+    life_pupils(0, 0);
+    lv_obj_add_flag(s_fly, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < CONFETTI_N; i++) lv_obj_add_flag(s_confetti[i], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_moon, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_moon_cut, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_star, LV_OBJ_FLAG_HIDDEN);
+    if (!s_session_live) apply_look(s_mood);   // a call's own face is the call's
+}
+
+// Whether a move may start now: never over a call (but his welcome home), the app's mood, a
+// focus session or one of her reactions.
+static bool life_allowed(life_t move) {
+    if (s_mood_from_app || s_focus_phase != 0) return false;
+    if (s_session_live) return move == LIFE_WELCOME;
+    return s_mood == MOOD_IDLE || s_mood == MOOD_SLEEPY;
+}
+
+static void life_start(life_t move, int line_ms, int64_t now) {
+    life_end();
+    if (!life_allowed(move)) {
+        ESP_LOGI(TAG, "idle move %d skipped: she is not idle", (int)move);
+        return;
+    }
+    if (s_glance_pending[0]) {
+        if (line_ms < LIFE_LINE_MIN_MS) line_ms = LIFE_LINE_MIN_MS;
+        if (line_ms > LIFE_LINE_MAX_MS) line_ms = LIFE_LINE_MAX_MS;
+        memcpy(s_glance_text, s_glance_pending, sizeof(s_glance_text));
+        s_glance_until_ms = now + line_ms;
+        s_glance_dirty = true;
+    }
+    if (s_mood == MOOD_SLEEPY) {   // the move wakes her
+        s_mood = MOOD_IDLE;
+        g_current_mood = MOOD_IDLE;
+    }
+    int64_t doze = now - FACE_SLEEP_AFTER_MS + LIFE_DOZE_AGAIN_MS;
+    if (s_last_active_ms < doze) s_last_active_ms = doze;
+    s_life_dur = 3000;
+    for (size_t i = 0; i < sizeof(LIFE_MOVES) / sizeof(LIFE_MOVES[0]); i++) {
+        if (LIFE_MOVES[i].move == move) s_life_dur = LIFE_MOVES[i].ms;
+    }
+    if (move == LIFE_PEEK && s_glance_pending[0] && line_ms > s_life_dur) s_life_dur = line_ms;
+    if (!s_session_live) apply_look(MOOD_IDLE);   // every move starts from her resting face
+    // Her eyes are the move's now: whatever blink, glance or eye change was under way stops,
+    // and they open at once (woken from a doze, she is up straight away).
+    lv_anim_del(s_eye_l, NULL);
+    lv_anim_del(s_eye_r, NULL);
+    lv_anim_del(s_pupil_l, NULL);
+    lv_anim_del(s_pupil_r, NULL);
+    if (!s_session_live) life_eyes(100, 100);
+    s_life = move;
+    s_life_start_ms = now;
+    s_life_phase = -1;
+    s_life_on = true;
+}
+
+static void life_frame(life_t move, int el, int dur) {
+    const float half = sinf((float)M_PI * (float)el / (float)dur);   // 0 → 1 → 0 over the move
+    switch (move) {
+    case LIFE_LOOK_AROUND: {
+        static const int8_t at[][2] = { {-GAZE_MAX + 3, 0}, {GAZE_MAX - 3, 0}, {0, -GAZE_MAX + 4}, {0, 0} };
+        int k = el / 700 > 3 ? 3 : el / 700;
+        if (life_step(k)) life_pupils(at[k][0], at[k][1]);
+        break;
+    }
+    case LIFE_WINK: {
+        int h = el < 300 ? 100 - 92 * el / 300 : el < 700 ? 8 : el < 1000 ? 8 + 92 * (el - 700) / 300 : 100;
+        life_eyes(100, h);
+        if (life_step(0)) show_mouth(MO_SMIRK);
+        break;
+    }
+    case LIFE_YAWN:
+        if (life_step(0)) {
+            show_mouth(MO_OPEN);
+            life_brows(-8);
+        }
+        life_eyes(100 - (int)(60 * half), 100 - (int)(60 * half));
+        lv_obj_set_size(s_mouth_o, 40 + (int)(20 * half), 18 + (int)(34 * half));
+        lv_obj_align(s_mouth_o, LV_ALIGN_CENTER, 0, MOUTH_DY);
+        break;
+    case LIFE_STRETCH:
+        life_shift(0, -(int)(12 * half));
+        life_eyes(100 - (int)(50 * half), 100 - (int)(50 * half));
+        life_pupils(0, -(int)(10 * half));
+        break;
+    case LIFE_HUM:
+        if (life_step(0)) {
+            show_mouth(MO_SMILE);
+            life_eyes(70, 70);
+        }
+        life_shift((int)lroundf(6.0f * life_sin(el, 1250)), 0);
+        break;
+    case LIFE_SNEEZE:
+        if (el < 900) {            // it builds: eyes squeeze, brows up
+            life_eyes(100 - 50 * el / 900, 100 - 50 * el / 900);
+            life_brows(-10 * el / 900);
+            life_pupils(0, -6);
+        } else if (el < 1150) {    // atchoo
+            if (life_step(1)) {
+                life_shift(0, 10);
+                life_eyes(5, 5);
+                show_mouth(MO_OPEN);
+            }
+        } else {                   // back, blinking it off
+            if (life_step(2)) {
+                life_shift(0, 0);
+                life_brows(0);
+                life_pupils(0, 0);
+                show_mouth(MO_NEUTRAL);
+            }
+            int h = el < 1500 ? 8 + 92 * (el - 1150) / 350 : 100;
+            life_eyes(h, h);
+        }
+        break;
+    case LIFE_HICCUP: {
+        bool up = el % 900 < 150;
+        if (life_step(up ? 1 + el / 900 : 0)) {
+            life_shift(0, up ? -7 : 0);
+            show_mouth(up ? MO_OPEN : MO_NEUTRAL);
+        }
+        break;
+    }
+    case LIFE_FLY:
+        if (el < 3300) {           // she follows it with her eyes
+            int fx = TFT_WIDTH / 2 + (int)lroundf(80.0f * life_sin(el, 1700));
+            int fy = 40 + (int)lroundf(25.0f * life_sin(el, 900));
+            if (life_step(0)) lv_obj_clear_flag(s_fly, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(s_fly, fx - 4, fy - 4);
+            life_pupils((fx - TFT_WIDTH / 2) * GAZE_MAX / 80, (fy - EYE_CY) * GAZE_MAX / 70);
+        } else {                   // got it: a snap shut, then pleased
+            if (life_step(1)) {
+                lv_obj_add_flag(s_fly, LV_OBJ_FLAG_HIDDEN);
+                life_pupils(0, 0);
+                show_mouth(MO_BIG_SMILE);
+            }
+            int h = el < 3500 ? 8 : 8 + 92 * (el - 3500) / 300;
+            life_eyes(h > 100 ? 100 : h, h > 100 ? 100 : h);
+        }
+        break;
+    case LIFE_GIGGLE:
+        if (life_step(0)) {
+            show_mouth(MO_BIG_SMILE);
+            life_blush(true);
+            life_eyes(45, 45);
+        }
+        life_shift(0, (int)lroundf(3.0f * life_sin(el, 160)));
+        break;
+    case LIFE_DIZZY:
+        if (life_step(el < 2200 ? 0 : 1)) show_mouth(MO_SMIRK);
+        if (el < 2200) {           // her eyes go round
+            float a = 2.0f * (float)M_PI * (float)el / 550.0f;
+            life_pupils((int)lroundf(GAZE_MAX * cosf(a)), (int)lroundf(GAZE_MAX * sinf(a)));
+        } else {                   // and she shakes it off
+            life_pupils(0, 0);
+            life_shift((int)lroundf(6.0f * life_sin(el, 200) * (float)(dur - el) / 800.0f), 0);
+        }
+        break;
+    case LIFE_PEEK:                // up at the line in the pill
+        if (life_step(0)) {
+            life_pupils(0, -GAZE_MAX);
+            life_brows(-4);
+        }
+        break;
+    case LIFE_LOOK_DOOR:           // to the side, as at the door, and back for a moment
+        if (life_step(el < 1700 || el > 2200 ? 0 : 1)) {
+            life_pupils(s_life_phase ? 0 : GAZE_MAX, s_life_phase ? 0 : 6);
+            life_brows(-4);
+        }
+        break;
+    case LIFE_WELCOME:
+        if (life_step(0)) {
+            life_blush(true);
+            if (!s_session_live) {   // on a call her mouth is the call's
+                show_mouth(MO_BIG_SMILE);
+                life_brows(-8);
+            }
+        }
+        life_shift(0, el < 1500 ? -(int)fabsf(10.0f * sinf((float)M_PI * (float)el / 500.0f)) : 0);
+        break;
+    case LIFE_BOUNCE:
+        if (life_step(0)) {
+            show_mouth(MO_SMILE);
+            life_brows(-6);
+            life_pupils(0, 0);
+        }
+        life_shift(0, el < 1000 ? -(int)fabsf(8.0f * sinf((float)M_PI * (float)el / 500.0f)) : 0);
+        break;
+    case LIFE_PARTY:
+        if (life_step(0)) {
+            show_mouth(MO_BIG_SMILE);
+            life_blush(true);
+            for (int i = 0; i < CONFETTI_N; i++) {
+                s_confetti_x[i] = (int16_t)(12 + i * 22 + (int)(esp_random() % 10));
+                s_confetti_v[i] = (int16_t)(60 + (int)(esp_random() % 60));   // px a second
+                lv_obj_clear_flag(s_confetti[i], LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+        for (int i = 0; i < CONFETTI_N; i++) {
+            int y = (el * s_confetti_v[i] / 1000 + i * 37) % (TFT_HEIGHT + 20) - 12;
+            int x = s_confetti_x[i] + (int)lroundf(5.0f * life_sin(el + i * 90, 700));
+            lv_obj_set_pos(s_confetti[i], x, y);
+        }
+        break;
+    case LIFE_CRESCENT:
+        if (life_step(0)) {
+            show_mouth(MO_SMILE);
+            lv_obj_clear_flag(s_moon, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(s_moon_cut, LV_OBJ_FLAG_HIDDEN);
+        }
+        if ((el / 500) % 2) lv_obj_clear_flag(s_star, LV_OBJ_FLAG_HIDDEN);   // the star twinkles
+        else lv_obj_add_flag(s_star, LV_OBJ_FLAG_HIDDEN);
+        break;
+    default:
+        break;
+    }
+}
+
+// LVGL task, every LIFE_TICK_MS: starts a move the server sent and plays the one under way.
+static void life_timer_cb(lv_timer_t *t) {
+    (void)t;
+    int64_t now = esp_timer_get_time() / 1000;
+    if (s_life_pending != LIFE_NONE) {   // under s_mutex: the LVGL task holds it here
+        life_t move = s_life_pending;
+        s_life_pending = LIFE_NONE;
+        life_start(move, s_life_pending_ms, now);
+    }
+    if (s_life == LIFE_NONE) return;
+    // A call, the app's mood, a focus session or a reaction of hers came: the move gives way.
+    if ((s_session_live && s_life != LIFE_WELCOME) || s_mood_from_app || s_focus_phase != 0 ||
+        (s_mood != MOOD_IDLE && !s_session_live)) {
+        life_end();
+        return;
+    }
+    int el = (int)(now - s_life_start_ms);
+    if (el >= s_life_dur) {
+        life_end();
+        return;
+    }
+    life_frame(s_life, el, s_life_dur);
 }
 
 static void banner_timer_cb(lv_timer_t *t) {
@@ -914,6 +1274,32 @@ static void build_face(void) {
         lv_obj_add_flag(s_focus_dot[i], LV_OBJ_FLAG_HIDDEN);
     }
 
+    // Her small moves' props, hidden till a move shows them: a fly, confetti, a crescent and
+    // a star low on her left cheek, inside her head's round corner.
+    s_fly = lv_obj_create(lv_scr_act());
+    style_circle(s_fly, 8, lv_color_hex(0x8FA3B0));
+    lv_obj_add_flag(s_fly, LV_OBJ_FLAG_HIDDEN);
+    static const uint32_t CONFETTI_C[] = { 0x00D4FF, 0x21D07A, 0xFFB020, 0xFF5FA0, 0x35C6FF };
+    for (int i = 0; i < CONFETTI_N; i++) {
+        s_confetti[i] = lv_obj_create(lv_scr_act());
+        style_circle(s_confetti[i], 6, lv_color_hex(CONFETTI_C[i % 5]));
+        lv_obj_set_size(s_confetti[i], 6, 10);
+        lv_obj_set_style_radius(s_confetti[i], 2, 0);
+        lv_obj_add_flag(s_confetti[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    s_moon = lv_obj_create(lv_scr_act());
+    style_circle(s_moon, 30, lv_color_hex(0xFFD36B));
+    lv_obj_set_pos(s_moon, 24, 166);
+    lv_obj_add_flag(s_moon, LV_OBJ_FLAG_HIDDEN);
+    s_moon_cut = lv_obj_create(lv_scr_act());
+    style_circle(s_moon_cut, 26, C_BG);
+    lv_obj_set_pos(s_moon_cut, 32, 161);
+    lv_obj_add_flag(s_moon_cut, LV_OBJ_FLAG_HIDDEN);
+    s_star = lv_obj_create(lv_scr_act());
+    style_circle(s_star, 6, lv_color_hex(0xFFD36B));
+    lv_obj_set_pos(s_star, 60, 170);
+    lv_obj_add_flag(s_star, LV_OBJ_FLAG_HIDDEN);
+
     // What she is busy with: her cyan rim on her dark cyan, like the note's bubble, above her
     // brows; Arabic joined right to left, cut with dots.
     s_busy = lv_label_create(lv_scr_act());
@@ -954,6 +1340,7 @@ static void build_face(void) {
     lv_timer_create(focus_timer_cb, 250, NULL);
     lv_timer_create(banner_timer_cb, 200, NULL);
     lv_timer_create(busy_timer_cb, 250, NULL);
+    lv_timer_create(life_timer_cb, LIFE_TICK_MS, NULL);
     lv_timer_create(breathe_timer_cb, 120, NULL);
     lv_timer_create(lipsync_timer_cb, 50, NULL);
 
@@ -1179,5 +1566,28 @@ void face_set_busy(const char *const *lines, int n) {
     }
     s_busy_n = n;
     s_busy_dirty = true;
+    if (locked) xSemaphoreGive(s_mutex);
+}
+
+void face_idle_beat(const char *move, const char *line, int ms) {
+    // From the MQTT task: a bounded wait, as for the banner. The LVGL task starts it.
+    life_t m = LIFE_NONE;
+    for (size_t i = 0; move && i < sizeof(LIFE_MOVES) / sizeof(LIFE_MOVES[0]); i++) {
+        if (!strcmp(move, LIFE_MOVES[i].name)) m = LIFE_MOVES[i].move;
+    }
+    if (line == NULL) line = "";
+    if (m == LIFE_NONE && !line[0]) {   // a move from a newer server, and nothing to say
+        ESP_LOGI(TAG, "idle: move %.20s not known here", move ? move : "");
+        return;
+    }
+    const bool locked = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
+    if (s_mutex && !locked) {
+        ESP_LOGW(TAG, "idle move dropped: the display is busy");
+        return;
+    }
+    copy_letters(s_glance_pending, sizeof(s_glance_pending), line);
+    screen_text_western_digits(s_glance_pending);   // LVGL draws Arabic digits backwards
+    s_life_pending_ms = ms;
+    s_life_pending = m == LIFE_NONE ? LIFE_PEEK : m;   // a line with a move she lacks: she peeks
     if (locked) xSemaphoreGive(s_mutex);
 }
