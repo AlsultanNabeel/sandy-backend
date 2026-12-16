@@ -76,6 +76,21 @@ def test_a_long_search_goes_on_and_tells_him_in_his_chat(world, monkeypatch, bra
     assert said.startswith("هاد اللي لقيته على booking.com") and said.endswith("1. Hotel Sol, 95 EUR, 8.6")
 
 
+def test_a_long_searchs_result_is_in_what_she_remembers_of_the_chat(world, monkeypatch, brain_db):  # noqa: F811
+    # 16 Dec 2026: the hotels were told in his chat only, so «شو صار معك» ran the search again.
+    from app.brain import stm
+    _searching(monkeypatch, seconds=1.0)
+    monkeypatch.setattr(browser_job, "WAIT_S", 0.1)
+    _browse({"url": URL, "goal": GOAL}, language="ar", thread=C7)
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline and not stm.load(C7, "userA"):
+        time.sleep(0.1)
+    _, seen = stm.history(C7, "userA")
+    [told] = [m for m in context.history_messages(seen) if m["role"] == "assistant"]
+    assert told["content"].startswith("هاد اللي لقيته على booking.com")
+    assert told["content"].endswith("1. Hotel Sol, 95 EUR, 8.6")
+
+
 @pytest.mark.parametrize("language, words", [("ar", "على أي موقع"), ("en", "Which site")])
 def test_with_no_site_it_asks_which(world, monkeypatch, language, words):  # noqa: F811
     rows = _searching(monkeypatch)
