@@ -2405,9 +2405,10 @@ def _tell_as(user_id: str, job_id: str) -> None:
 
 def _tell(row: Dict[str, Any]) -> None:
     """A detached fill tells him what came of it in the chat he asked from (its question there,
-    which his next message answers, or its result) and on his phone; never as a task's result."""
+    which his next message answers, or its result), in what she remembers of that chat, and on
+    his phone; never as a task's result."""
     from app.api.conversations_api import drop_progress, say_in
-    from app.brain import confirm, lang, pending
+    from app.brain import confirm, lang, pending, stm
     uid, thread = str(row.get("user_id") or ""), str(row.get("thread_id") or "")
     coll = _coll()
     try:
@@ -2441,6 +2442,10 @@ def _tell(row: Dict[str, Any]) -> None:
             say_in(get_db(), uid, thread, body, live=watch)
             # Its progress line has said all it could: what came of it stands in its place.
             drop_progress(get_db(), uid, thread, job)
+            # And in what she remembers of that chat (`stm`), so his next message there reads it:
+            # on 16 Dec 2026 a search's hotels were only on his screen, and «شو صار معك» ran the
+            # whole search again.
+            stm.save(thread, uid, "", body, via="background")
         _push(uid, body)
 
 
