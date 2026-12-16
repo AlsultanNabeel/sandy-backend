@@ -248,7 +248,9 @@ def choose(state: Dict[str, Any], local: datetime, days: int, rng: random.Random
     """The next beat for the current tenant: ``{key, move, line}``, or None for nothing. A move
     just unlocked comes first; otherwise now and then a glance, else a move."""
     learned = set(state.get("learned") or [])
-    if user_id and all(m in learned for m in unlocked(days)) and rng.random() < GLANCE_SHARE:
+    # Never two glances in a row: her pill is not a clock.
+    if (user_id and not state.get("glanced") and all(m in learned for m in unlocked(days))
+            and rng.random() < GLANCE_SHARE):
         beat = _glance(state, user_id, local, rng)
         if beat:
             return beat
@@ -301,7 +303,8 @@ def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
     gap = WAIT_GAP_S if beat.get("key") == WAIT_MOVE else PACES.get(state.get("pace") or "",
                                                                    PACES[DEFAULT_PACE])
     fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:], "last_beat": now,
-                              "next_at": now + timedelta(seconds=rng.randint(*gap))}
+                              "next_at": now + timedelta(seconds=rng.randint(*gap)),
+                              "glanced": bool(beat.get("glance"))}
     if beat.get("said"):
         fields["said"] = beat["said"]
     if beat.get("bored"):
@@ -698,12 +701,14 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
             _send(state["humming"], _still())
             _save(humming=[])
         return 0
-    sent = _keep_humming(user_id, state, nodes, now)
+    hummed = _keep_humming(user_id, state, nodes, now)
+    sent = hummed
     next_at = _aware(state.get("next_at"))
-    if next_at and now < next_at:
-        return sent
-    if _quiet(user_id, now):
-        _save(next_at=now + timedelta(seconds=RETRY_S))
+    if (next_at and now < next_at) or _quiet(user_id, now):
+        if not (next_at and now < next_at):
+            _save(next_at=now + timedelta(seconds=RETRY_S))
+        if hummed:
+            logger.info("[idle] user=%s beat=- hum=%s sent=0", user_id, hummed)
         return sent
     ids = [str(n.get("node_id") or "") for n in nodes]
     free = [nid for nid in ids if not robot_busy.lines_for(nid)]
@@ -725,7 +730,9 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
         _remember(state, beat, now, rng)
     else:
         _save(next_at=now + timedelta(seconds=RETRY_S))
-    logger.info("[idle] user=%s beat=%s sent=%s", user_id, (beat or {}).get("key"), sent)
+    # A hum is its own count: a minute with only the radio's hum is "beat=- hum=1", not a beat.
+    logger.info("[idle] user=%s beat=%s hum=%s sent=%s", user_id, (beat or {}).get("key") or "-",
+                hummed, sent - hummed)
     return sent
 
 

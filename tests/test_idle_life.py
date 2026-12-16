@@ -364,3 +364,26 @@ def test_ramadan_the_eids_and_new_year_get_their_look(sent, brain_db, day, move,
     run(brain_db, 8 * 60, start=day)
     looks = [b for b in beats(sent) if b["move"] == move]
     assert len(looks) >= len(beats(sent)) // 4 and all(b["line"] == line for b in looks)
+
+
+def test_never_two_glances_in_a_row(sent, brain_db, monkeypatch):  # noqa: F811
+    # From his live log (16 Dec): «peek» twice running. A glance always wins its roll here.
+    monkeypatch.setattr(idle_life, "GLANCE_SHARE", 1.0)
+    run(brain_db, 240)
+    moves = [b["move"] for b in beats(sent)]
+    assert "peek" in moves
+    assert all(not (a == b == "peek") for a, b in zip(moves, moves[1:]))
+
+
+def test_the_log_says_a_minute_of_radio_is_a_hum_not_an_empty_beat(sent, brain_db, caplog):  # noqa: F811
+    # From his live log (16 Dec): «beat=None sent=1» was the radio's hum, read as an empty beat.
+    import logging
+    idle_life.tick(brain_db, now=NOON, rng=random.Random(1))
+    with active_user_profile_context(A):
+        radio_store.start(STATION, "robot", node_id=MINE)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.features.idle_life"):
+        run(brain_db, 3, start=NOON + timedelta(minutes=1))
+    lines = [r.getMessage() for r in caplog.records if "[idle] user=" in r.getMessage()]
+    assert lines and all("beat=None" not in ln for ln in lines)
+    assert any("beat=- hum=1 sent=0" in ln for ln in lines)
