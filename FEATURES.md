@@ -374,6 +374,12 @@ The robot's screen is her face, with 25 moods.
   often, quiet for an hour, every move with the day it unlocks, tap one to play it, your
   birthday, your way home). To see one of her moments without waiting hours (boredom, the
   welcome, a glance, an occasion), try it now from the page or by asking («وريني الملل»).
+  Since 16 Dec 2026 (firmware 0.13.17) she moves every couple of minutes in longer scenes (a fly
+  chase, a bubble), bored scenes take over after 20 quiet minutes, she gets sleepy at night and
+  wraps up in a blanket when it's cold, and she moves with what she says in the chat and on a
+  call (a yawn at «تصبحي ع خير», a giggle at a joke, sleep when you say good night). Turn the
+  talk moves off on their own («ما تتحركي مع كلامك», or the page's toggle). No text on her screen
+  is cut with dots any more.
 
 Switches: `face_show`, `face_events`, `ota_button`, `idle_life`. In the map: §2.4e, §3, §4.
 
