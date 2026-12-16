@@ -537,9 +537,14 @@ async def install(client, gate: Gate) -> None:
             gate.sent_status = int((event.get("response") or {}).get("status") or 0)
 
     def on_socket(event: Dict[str, Any], session: Optional[str] = None) -> None:
-        # Blocked before its handshake; one that was made anyway stops the fill.
-        gate.blocked.append(("WEBSOCKET", str(event.get("url") or "")))
-        gate.stop(SOCKET)
+        # Blocked before its handshake; one that was made anyway stops the fill. A search with
+        # nothing of his watched reads the site as anyone would (no sign-in of his, nothing he
+        # typed): its page's own websocket carries nothing of his, so it stays blocked and logged.
+        url = str(event.get("url") or "")
+        gate.blocked.append(("WEBSOCKET", url))
+        if gate.browsing and not gate.typed:
+            return
+        gate.stop(SOCKET, host_of(url))
 
     def on_attached(event: Dict[str, Any], session: Optional[str] = None) -> None:
         new = event.get("sessionId")

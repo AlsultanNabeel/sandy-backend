@@ -272,6 +272,33 @@ def test_a_websocket_made_anyway_stops_the_fill():
     assert gate.breach == G.SOCKET
 
 
+def test_a_websocket_in_a_search_is_blocked_and_the_search_goes_on():
+    # A search reads the site as anyone would (no sign-in of his, nothing of his typed), so a
+    # page's own websocket (a chat or analytics widget) carries nothing of his: it stays blocked
+    # and is logged, and the search goes on (Jumia, 16 Dec 2026).
+    client = FakeCDP()
+    gate = _gate(typed=())
+    gate.browsing = True
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Network.webSocketCreated", {"requestId": "w1", "url": "wss://chat.other.net/s"}, "s1")
+    asyncio.run(flow())
+    assert gate.breach is None and ("WEBSOCKET", "wss://chat.other.net/s") in gate.blocked
+
+
+def test_a_websocket_with_a_value_of_his_watched_stops_even_a_search():
+    client = FakeCDP()
+    gate = _gate()
+    gate.browsing = True
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Network.webSocketCreated", {"requestId": "w1", "url": "wss://chat.other.net/s"}, "s1")
+    asyncio.run(flow())
+    assert gate.breach == G.SOCKET and gate.breach_host == "chat.other.net"
+
+
 def test_a_paused_request_is_answered_as_the_gate_decides():
     client = FakeCDP()
     gate = _gate()
