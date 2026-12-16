@@ -6,6 +6,7 @@
   GET /api/nodes · POST /api/nodes/pair {code,label?} · POST /api/nodes/pair/confirm {code,presence,label?}
   PATCH/DELETE /api/nodes/<node_id> · POST /api/nodes/<node_id>/wifi {ssid,password}
   POST /api/nodes/<node_id>/ir/learn · GET /api/nodes/<node_id>/ir/last
+  POST /api/nodes/<node_id>/ota       his robot checks for a firmware update now
   GET /api/diagnose
 """
 
@@ -31,6 +32,10 @@ def _is_guest(claims) -> bool:
 # A free robot is claimed only with the code shown on its own screen; turning
 # this off means a photo of the box is enough to take someone's robot.
 PAIR_NEEDS_PRESENCE = True
+
+
+# What a «check for updates» that did not go out answers (`features/ota_check.check_now`).
+_OTA_CODES = {"off": 404, "not_found": 404, "offline": 409, "not_sent": 503}
 
 
 def _bad(error: str, extra: dict | None = None, code: int = 400):
@@ -164,6 +169,20 @@ def register_devices_api(app, mongo_db=None):
                              str(body.get("password", "")),
                              board=str(body.get("board", "brain")))
         return jsonify(res), (200 if res.get("ok") else 400)
+
+    @app.route("/api/nodes/<node_id>/ota", methods=["POST"])
+    @require_tenant
+    def api_node_ota(claims, node_id):
+        """Ask his robot to check for a firmware update now (`features/ota_check.py`).
+        Another account's robot, or the switch off, is not found; offline is 409."""
+        from app.features.ota_check import check_now
+
+        res = check_now(node_id, str(claims.get("user_id") or ""))
+        if res.get("ok"):
+            return jsonify(res), 200
+        code = _OTA_CODES.get(res.get("error", ""), 400)
+        return _bad(res.get("error", "not_sent"),
+                    {k: v for k, v in res.items() if k not in ("ok", "error")}, code=code)
 
     @app.route("/api/diagnose", methods=["GET"])
     @require_tenant
