@@ -1513,6 +1513,11 @@ PHRASES.update({
     "busy_browser": {"ar": "بتصفّح {site}", "en": "Browsing {site}"},
     # Her face between tasks (`features/idle_life`): a move shown for the first time.
     "idle_learned": {"ar": "تعلّمت حركة جديدة!", "en": "I learned a new move!"},
+    # Glances in her pill between tasks: the time, what is next, the weather, the date.
+    "idle_clock": {"ar": "الساعة {time}", "en": "It's {time}"},
+    "idle_next": {"ar": "{time}: {text}", "en": "{time}: {text}"},
+    "idle_weather": {"ar": "{temp} درجة برّا", "en": "{temp} degrees outside"},
+    "idle_date": {"ar": "{weekday} {day} {month}", "en": "{weekday} {day} {month}"},
     "radio_stopped": {"ar": "وقّفت الراديو.", "en": "Radio stopped."},
     "radio_no_more": {"ar": "ما لقيت محطة تانية من نفس النوع هلّق.", "en": "I couldn't find another station like it right now."},
     "radio_volume": {"ar": "صار صوت الراديو {n} من مية.", "en": "Radio volume is {n} out of 100."},
