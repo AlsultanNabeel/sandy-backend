@@ -143,7 +143,7 @@
 #define MQTT_STATUS_STACK          5120
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.10"
+#define SANDY_FW_VERSION "0.13.11"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
