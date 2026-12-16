@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 
 #include "nvs.h"
+#include "sandy_events.h"
 #include "sandy_nvs.h"
 #include "sandy_status.h"
 #if ENABLE_VOICE
@@ -136,6 +137,10 @@ bool health_safe_mode(void) {
     return s_safe;
 }
 
+const char *health_caught(void) {
+    return s_caught;
+}
+
 void health_watch(void) {
     esp_err_t e = esp_task_wdt_add(NULL);
     if (e != ESP_OK && e != ESP_ERR_INVALID_ARG) {   // INVALID_ARG: already watched
@@ -153,6 +158,7 @@ void health_unwatch(void) {
 
 void health_restart(const char *why) {
     ESP_LOGE(TAG, "restarting: %s", why);
+    events_note_restart(why);
     s_guard.ours = 1;
     nvs_flush_deferred();
     vTaskDelay(pdMS_TO_TICKS(300));   // the log line out first
@@ -232,10 +238,10 @@ static void monitor_task(void *arg) {
         if (in_call()) continue;
         if (low_since && now - low_since > HEALTH_LOW_MEM_MS) {
             status_set(SANDY_PART_SYSTEM, SANDY_ST_LOW_MEMORY);
-            health_restart("internal RAM stayed low");
+            health_restart("internal_ram_low");
         }
         if (status_since && now - status_since > HEALTH_LOW_STATUS_MS) {
-            health_restart("out of memory, as she said");
+            health_restart("out_of_memory");
         }
     }
 }

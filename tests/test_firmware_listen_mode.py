@@ -56,7 +56,7 @@ def test_the_listening_branch_comes_before_the_talk_limits_and_they_are_unchange
     branch = body[listen:talk_cap]
     for limit in ("VOICE_LISTEN_MAX_MS", "VOICE_LISTEN_IDLE_MS", "VOICE_LISTEN_DEAD_MS"):
         assert limit in branch
-    assert branch.count("session_end();") == 3
+    assert branch.count("session_end(\"") == 3
 
 
 def test_a_session_end_always_leaves_listening():

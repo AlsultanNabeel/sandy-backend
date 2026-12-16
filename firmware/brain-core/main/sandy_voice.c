@@ -10,6 +10,7 @@
 // Both mics and the speaker reference go through the esp-sr audio front end (echo cancelling,
 // the two mics separated into one voice, voice detection, the wake word); only speech goes up.
 
+#include "sandy_events.h"
 #include "sandy_clock.h"
 #include "sandy_reach.h"
 #include "sandy_voice.h"
@@ -2120,6 +2121,7 @@ static void proc_task(void *arg) {
                              s_ear_l, s_ear_r, bal, 90 + off);
                 }
 #endif
+                events_add("wake", over_radio ? "over_radio" : "heard", NULL);
                 if (!over_radio) s_wake_req = true;   // last: the session manager acts on it at once
             }
 #if SANDY_RADIO
@@ -2132,6 +2134,7 @@ static void proc_task(void *arg) {
                 if (confirm_ms >= RADIO_CONFIRM_SPEECH_MS) {
                     // His words: the call opens as always, the radio closes for it.
                     ESP_LOGI(TAG, "his words after the wake word: the call opens");
+                    events_add("wake", "radio_words", NULL);
                     s_radio_confirm_at = 0;
                     if (radio_turn >= 0) {
                         s_turn_by = now_ms() + VOICE_TURN_LATEST_MS;
@@ -2141,6 +2144,7 @@ static void proc_task(void *arg) {
                 } else if (since >= RADIO_WAKE_CONFIRM_MS) {
                     // Nothing from him: it was the song. The radio comes back up where it is.
                     ESP_LOGI(TAG, "no words after the wake word: the radio plays on");
+                    events_add("wake", "radio_song", NULL);
                     s_radio_confirm_at = 0;
                     if (s_preroll) xStreamBufferReset(s_preroll);
                     VOICE_FACE(MOOD_IDLE);
@@ -2326,8 +2330,9 @@ bool voice_play_local_pcm(const int16_t *pcm, size_t bytes) {
 
 #if ENABLE_WAKEWORD
 // The one way a session ends. Releases, in order: socket, network claim,
-// command model, face.
-static void session_end(void) {
+// command model, face. `why` is kept as the call's end event (sandy_events.h).
+static void session_end(const char *why) {
+    events_add("call", why, NULL);
     s_session_active = false;
     s_call_mode = CALL_TALK;   // no early return leaves her listening face (§4.4)
     VOICE_SESSION(false);
@@ -2342,8 +2347,10 @@ static void session_end(void) {
 }
 
 #if SANDY_RADIO
-// Closes the radio's socket; what he asked for is the caller's to keep or drop.
-static void radio_close(void) {
+// Closes the radio's socket; what he asked for is the caller's to keep or drop. `why` is
+// kept as the radio's close event (sandy_events.h).
+static void radio_close(const char *why) {
+    events_add("radio", why, NULL);
     health_unwatch();
     ws_close();
     health_watch();
@@ -2362,6 +2369,7 @@ static void radio_retry(const char *why) {
     if (s_radio_tries >= (int)(sizeof(backoff_ms) / sizeof(backoff_ms[0]))) {
         s_radio_want = false;
         ESP_LOGW(TAG, "radio %s again — stopped after %d tries", why, s_radio_tries);
+        events_add("radio", "gave_up", why);
         return;
     }
     s_radio_retry_at = now_ms() + backoff_ms[s_radio_tries];
@@ -2389,11 +2397,13 @@ static void radio_open(void) {
         s_radio_active = false;
         s_radio_wake_from_ms = 0;
         net_release(NET_OWNER_RADIO);
+        events_add("radio", "open_failed", NULL);
         radio_retry("did not open");
         return;
     }
     s_radio_open_ms = now_ms();
     ESP_LOGI(TAG, "radio socket opening");
+    events_add("radio", "open", NULL);
 }
 
 // From the session manager, each tick: the radio's socket opens when wanted and nothing else
@@ -2406,10 +2416,12 @@ static void radio_tick(void) {
         const radio_end_t end = s_radio_end;
         if (s_wake_req) {
             ESP_LOGI(TAG, "wake word: the radio closes for the call");
-            radio_close();   // still wanted: it opens again after the call
+            radio_close("wake");   // still wanted: it opens again after the call
         } else if (end != RADIO_END_NONE) {
             s_radio_end = RADIO_END_NONE;
-            radio_close();
+            radio_close(end == RADIO_END_RESTART ? "server_restart"
+                        : end == RADIO_END_SLEEP ? "sleep_timer"
+                                                 : "stopped");
             if (end == RADIO_END_RESTART) {
                 s_radio_tries = 0;
                 radio_retry("server restarting");
@@ -2420,17 +2432,17 @@ static void radio_tick(void) {
             }
         } else if (s_auth_refused || s_not_paired || s_server_ended || clock_refused()) {
             ESP_LOGW(TAG, "the server refused the radio");
-            radio_close();
+            radio_close("refused");
             s_radio_want = false;
             s_not_paired = false;
             s_server_ended = false;
             s_radio_flush = true;
         } else if (s_radio_dropped || (!s_authed && t - s_radio_open_ms > RADIO_AUTH_WAIT_MS)) {
-            radio_close();
+            radio_close(s_radio_dropped ? "dropped" : "no_auth");
             radio_retry("dropped");
         } else if (t - s_radio_since_ms > RADIO_MAX_MS) {
             ESP_LOGW(TAG, "radio reached the board's %d min cap", RADIO_MAX_MS / 60000);
-            radio_close();
+            radio_close("cap");
             s_radio_want = false;
             s_radio_fading = true;
         } else if (s_authed && t - s_radio_open_ms > 60000) {
@@ -2659,7 +2671,7 @@ static void voice_task(void *arg) {
             if (c) esp_websocket_client_stop(c);
             health_watch();
             session_heap_report();
-            session_end();
+            session_end("stuck");
             // Once in two minutes at most: on a link that stays this bad, every call would hang
             // the same way, and each one opens a paid model session.
             static int64_t s_redialed_at;
@@ -2672,7 +2684,9 @@ static void voice_task(void *arg) {
             // Refused or ended by the server: end now (a clock refusal resyncs; see clock_tick).
             ESP_LOGW(TAG, "closing the session the server refused or ended");
             session_heap_report();
-            session_end();
+            session_end(s_auth_refused || s_not_paired ? "refused"
+                        : clock_refused()             ? "clock_refused"
+                                                      : "server_ended");
             // Not faults to back off from: the next wake word asks again, so a pairing in the
             // app takes effect at once.
             s_server_ended = false;
@@ -2681,11 +2695,12 @@ static void voice_task(void *arg) {
         } else if (s_session_active && s_server_closed) {
             s_server_closed = false;
             session_heap_report();
-            session_end();
+            session_end("server_closed");
         } else if (!s_session_active && s_wake_req && !identity_complete()) {
             // No server to call and no name to call it with: say so, not "no internet".
             s_wake_req = false;
             ESP_LOGW(TAG, "wake word, but this board is not set up");
+            events_add("call", "not_opened", "not_set_up");
             status_set(SANDY_PART_IDENTITY, SANDY_ST_NOT_SET_UP);
 #if ENABLE_BUZZER
             buzzer_play(MELODY_ERROR);
@@ -2696,6 +2711,7 @@ static void voice_task(void *arg) {
             // Heard, but nowhere to send it: answer here, with a tone and a face.
             s_wake_req = false;
             ESP_LOGW(TAG, "wake word with no Wi-Fi");
+            events_add("call", "not_opened", "no_wifi");
             status_set(SANDY_PART_NET, wifi_sandy_password_rejected() ? SANDY_ST_WIFI_BAD_PASS
                                                                       : SANDY_ST_NO_WIFI);
 #if ENABLE_BUZZER
@@ -2707,6 +2723,7 @@ static void voice_task(void *arg) {
             // The hello would be refused: say so here instead of opening a doomed call.
             s_wake_req = false;
             ESP_LOGW(TAG, "wake ignored: the clock is not set yet");
+            events_add("call", "not_opened", "no_clock");
             status_set(SANDY_PART_CLOCK, SANDY_ST_NO_CLOCK);
 #if ENABLE_BUZZER
             buzzer_play(MELODY_ERROR);
@@ -2719,6 +2736,7 @@ static void voice_task(void *arg) {
                 s_wake_req = false;
                 ESP_LOGW(TAG, "wake ignored: the server refused this device %d s ago",
                          (int)((now_ms() - s_auth_refused_at) / 1000));
+                events_add("call", "not_opened", "refused_lately");
                 status_set(s_refused_part, s_refused_status);
 #if ENABLE_BUZZER
                 buzzer_play(MELODY_ERROR);
@@ -2748,6 +2766,7 @@ static void voice_task(void *arg) {
                 }
                 if (net_owner() != NET_OWNER_VOICE) {
                     ESP_LOGW(TAG, "wake ignored: update in progress");
+                    events_add("call", "not_opened", "updating");
                     VOICE_FACE(MOOD_IDLE);
                     VOICE_LED(LED_STATE_IDLE);
                     continue;
@@ -2772,20 +2791,26 @@ static void voice_task(void *arg) {
                     s_calm_replies = 0;
                     s_played_ms = 0;
                     VOICE_SESSION(true);
+                    events_add("call", "open", NULL);
                 } else {
                     // A failed open must clear the wake face and say why, or she stares, deaf.
                     unsigned largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
                     ESP_LOGE(TAG, "ws open failed (int free=%u largest=%u)",
                              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                              largest);
+                    const char *failed;
                     if (!wifi_sandy_is_connected()) {
+                        failed = "no_wifi";
                         status_set(SANDY_PART_NET, SANDY_ST_NO_WIFI);
                     } else if (largest < WS_TASK_MIN_BLOCK) {
                         // Not enough contiguous internal RAM for TLS.
+                        failed = "low_memory";
                         status_set(SANDY_PART_LINK, SANDY_ST_LOW_MEMORY);
                     } else {
+                        failed = "no_server";
                         status_set(SANDY_PART_LINK, SANDY_ST_NO_SERVER);
                     }
+                    events_add("call", "open_failed", failed);
                     net_release(NET_OWNER_VOICE);   // ws_open left no socket behind
                 }
             }
@@ -2799,7 +2824,7 @@ static void voice_task(void *arg) {
                 // Now, not on the next tick: the client's next failed reconnect lands first,
                 // sets the link lost again and starts a second grace.
                 session_heap_report();
-                session_end();
+                session_end("link_lost");
             }
         } else if (s_call_mode == CALL_LISTEN) {
             // Listening: the server keeps the clocks (two hours, ten quiet minutes). These are
@@ -2808,32 +2833,32 @@ static void voice_task(void *arg) {
             if (t - s_listen_since > VOICE_LISTEN_MAX_MS) {
                 ESP_LOGW(TAG, "listening passed its %d min cap, closing", VOICE_LISTEN_MAX_MS / 60000);
                 session_heap_report();
-                session_end();
+                session_end("listen_cap");
             } else if (t - s_session_voice_ms > VOICE_LISTEN_IDLE_MS) {
                 ESP_LOGW(TAG, "listening with nobody talking for %d min, closing",
                          VOICE_LISTEN_IDLE_MS / 60000);
                 session_heap_report();
-                session_end();
+                session_end("listen_idle");
             } else if (t - max_ms(s_last_rx_any_ms, s_listen_since) > VOICE_LISTEN_DEAD_MS) {
                 ESP_LOGW(TAG, "nothing from the server for %d s while listening, closing",
                          VOICE_LISTEN_DEAD_MS / 1000);
                 session_heap_report();
-                session_end();
+                session_end("listen_dead");
             }
         } else if (!s_playing && now_ms() - s_session_open_ms > VOICE_SESSION_MAX_MS) {
             ESP_LOGW(TAG, "session reached its %d min cap, closing", VOICE_SESSION_MAX_MS / 60000);
             session_heap_report();
-            session_end();
+            session_end("cap");
         } else if (!s_playing &&
                    now_ms() - max_ms(s_last_rx_audio_ms, s_session_open_ms) > VOICE_NO_REPLY_MS) {
             // Speech keeps a session open, but not talk she never answers.
             ESP_LOGW(TAG, "%d s of talk with no reply from her, closing", VOICE_NO_REPLY_MS / 1000);
             session_heap_report();
-            session_end();
+            session_end("no_reply");
         } else if ((now_ms() - s_session_voice_ms) > CALL_IDLE_MS() && !s_playing) {
             ESP_LOGI(TAG, "session idle, closing");
             session_heap_report();
-            session_end();
+            session_end("idle");
         }
         vTaskDelay(pdMS_TO_TICKS(100));
     }

@@ -1,3 +1,4 @@
+#include "sandy_events.h"
 #include "sandy_ota.h"
 #include "sandy_clock.h"
 #include "sandy_wifi.h"
@@ -498,6 +499,7 @@ static ota_result_t ota_check_once(void) {
         return OTA_RETRY;
     }
     ESP_LOGW(TAG, "update %s installed — restarting", version);
+    events_note_restart("update_installed");
     nvs_flush_deferred();
     vTaskDelay(pdMS_TO_TICKS(1000));
     esp_restart();

@@ -3,6 +3,7 @@
 #include "config.h"
 #if ENABLE_REMOTE
 
+#include "sandy_events.h"
 #include "sandy_remote.h"
 #include <string.h>
 #include <stdarg.h>
@@ -201,6 +202,7 @@ static esp_err_t update_write(httpd_req_t *req) {
     // Flush deferred settings before the restart or they are lost.
     nvs_flush_deferred();
     ESP_LOGI(TAG, "OTA done — rebooting");
+    events_note_restart("dev_update");
     vTaskDelay(pdMS_TO_TICKS(400));
     esp_restart();
     return ESP_OK;

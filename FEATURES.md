@@ -369,6 +369,23 @@ Switches: `face_show`, `face_events`, `ota_button`. In the map: §2.4e, §3, §4
 
 ---
 
+## What happened on the robot
+
+The robot keeps a history of what happened on it, so "why did the radio stop?" or "why did
+she restart?" has an answer with no cable.
+
+- Kept on the server for 30 days, per account: every start with its reason (power on, a crash,
+  the watchdog, a brownout, an update, a restart she chose and why), a crash's short summary
+  (which task, where), every wake word, every call and radio opening and closing with the
+  reason, every status change (LINK LOST, NO WIFI, LOW MEMORY and their end), and the Wi-Fi and
+  server dropping and coming back. The server adds when the robot went offline and came back.
+- The robot sends these itself from firmware 0.13.16. An older robot still gets its offline,
+  online and restarts from its heartbeat.
+
+In the map: §4 `sandy_events.c`, §4.5 `event`.
+
+---
+
 ## Devices and scenes
 
 **Devices.** Your devices are rows in a registry, never code. The robot's own parts (face,

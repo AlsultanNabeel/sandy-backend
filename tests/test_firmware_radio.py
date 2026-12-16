@@ -92,7 +92,7 @@ def test_the_wake_word_ducks_it_and_closes_it_and_the_call_runs_as_always():
     assert "(s_session_active || s_wake_req) ? RADIO_DUCK_PCT : 100" in chunk
     tick = _fn(v, "static void radio_tick(")
     wake = tick[tick.index("if (s_wake_req) {"):]
-    assert wake.index("radio_close();") < wake.index("} else if")
+    assert wake.index("radio_close(\"wake\");") < wake.index("} else if")
     assert "s_radio_want = false" not in wake[:wake.index("} else if")]     # opens again after
     assert "if (!s_radio_want || s_session_active || s_wake_req" in tick
     task = _fn(v, "static void voice_task(")
@@ -130,7 +130,7 @@ def test_the_wake_word_waits_out_the_radio_s_handshake():
     assert "s_radio_wake_from_ms = 0" in opener[opener.index("if (!opened)"):]
     auth = v[v.index('"auth ok, the radio plays"'):v.index('"auth ok, streaming"')]
     assert "s_radio_wake_from_ms = now_ms() + RADIO_WAKE_AFTER_MS" in auth
-    assert "s_radio_wake_from_ms = 0" in _fn(v, "static void radio_close(void)")
+    assert "s_radio_wake_from_ms = 0" in _fn(v, "static void radio_close(const char *why)")
     proc = _fn(v, "static void proc_task(void *arg)")
     guard = proc.index("now_ms() < s_radio_wake_from_ms")
     assert "wake = false" in proc[guard:guard + 400]
