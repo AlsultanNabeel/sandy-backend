@@ -242,3 +242,11 @@ def test_the_face_is_told_how_many_rounds_are_finished(sent, brain_db):  # noqa:
         focus_store.focus_status()   # the second round starts: still one done
         state, = focus_sent(sent)
         assert state["phase"] == "focus" and state["rounds_done"] == 1
+
+
+def test_the_face_is_told_how_many_rounds_were_planned(sent):
+    """A dot for each planned round, filled as each is finished (16 Dec 2026)."""
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25, break_min=5, cycles=4)
+    state, = focus_sent(sent)
+    assert state["rounds"] == 4 and state["rounds_done"] == 0
