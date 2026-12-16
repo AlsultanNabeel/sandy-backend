@@ -59,6 +59,7 @@ final class IdleStore: LoadableStore {
 }
 
 /// The page's words that hang on the server's values.
+@MainActor
 enum IdleText {
     static func refusal(_ code: String?) -> String? {
         switch code {
