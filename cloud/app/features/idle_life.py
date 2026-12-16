@@ -80,8 +80,13 @@ QUIRKS: Dict[str, tuple] = {
     "wonder": (12, (2, 1, 2)),
     "nod": (14, (2, 2, 1)),
 }
-# What she does to music playing on her.
+# What she does to music playing on her: she hums from the moment a station starts on her
+# (`radio_changed`) and on through it, a hum each minute that outlasts the next (`RADIO_HUM_MS`
+# against `RADIO_HUM_GAP_S`), and is still (`STILL_MOVE`) when it stops.
 RADIO_MOVE = "hum"
+RADIO_HUM_MS = 75 * 1000
+RADIO_HUM_GAP_S = 60
+STILL_MOVE = "still"
 
 # About one beat in three is a glance: she peeks up at her pill and it says something useful the
 # server knows (`GLANCES`), never the same kind twice in a row.
@@ -438,6 +443,43 @@ def heard_on_robot(user_id: str) -> None:
         logger.warning("[idle] welcome skipped for %s: %s", user_id, exc)
 
 
+def _hum() -> Dict[str, Any]:
+    return {"key": RADIO_MOVE, "move": RADIO_MOVE, "line": "", "ms": RADIO_HUM_MS}
+
+
+def _still() -> Dict[str, Any]:
+    return {"key": STILL_MOVE, "move": STILL_MOVE, "line": ""}
+
+
+def radio_changed() -> int:
+    """A station started, changed or stopped (`radio_store`, in his scope): she hums at once on
+    each of his robots it plays on alone, and is still on those it no longer does. Never fails
+    the radio; how many boards took it."""
+    from app.api.voice_ws import calls
+    from app.features import node_store, robot_busy
+    from app.utils.user_profiles import current_user_id
+    user_id = current_user_id() or ""
+    if not offered(user_id):
+        return 0
+    try:
+        state = _state()
+        ids = [str(n.get("node_id") or "") for n in node_store.list_nodes() or []]
+        humming = [nid for nid in ids if robot_busy._radio_line(nid, "ar")
+                   and len(robot_busy.lines_for(nid)) == 1]
+        stopped = [nid for nid in state.get("humming") or [] if nid not in humming]
+        sent = 0
+        if humming and not calls.live(user_id):
+            sent += _send(humming, _hum())
+        if stopped:
+            sent += _send(stopped, _still())
+        # The minute's hums carry on from here; one that comes while she hums only lengthens it.
+        _save(humming=humming if not calls.live(user_id) else [])
+        return sent
+    except (PyMongoError, OSError, RuntimeError) as exc:   # her face never fails the radio
+        logger.warning("[idle] hum not sent: %s", exc)
+        return 0
+
+
 def _waiting_beat(state: Dict[str, Any], rng: random.Random) -> Dict[str, Any]:
     from app.brain import lang
     lines = [k for k in WAIT_LINES if k != state.get("said")] or list(WAIT_LINES)
@@ -456,6 +498,34 @@ def _bored_beat(state: Dict[str, Any], now: datetime, rng: random.Random) -> Opt
             "special": True, "bored": True}
 
 
+def _keep_humming(user_id: str, state: Dict[str, Any], nodes: List[Dict[str, Any]],
+                  now: datetime) -> int:
+    """The radio's own clock, apart from her moves: each minute a fresh hum to every robot of his
+    that plays a station and shows nothing else (it lasts past the next one), and "still" to one
+    it stopped on. A call holds her mouth for the call."""
+    from app.api.voice_ws import calls
+    from app.features import robot_busy
+    ids = [str(n.get("node_id") or "") for n in nodes]
+    live = calls.live(user_id)
+    humming = [] if live else [nid for nid in ids if robot_busy._radio_line(nid, "ar")
+                               and len(robot_busy.lines_for(nid)) == 1]
+    stopped = [nid for nid in state.get("humming") or [] if nid not in humming]
+    sent = 0
+    last = _aware(state.get("hummed_at"))
+    fresh = [nid for nid in humming if nid not in (state.get("humming") or [])]
+    due = humming if (not last or now - last >= timedelta(seconds=RADIO_HUM_GAP_S)) else fresh
+    if due:
+        sent += _send(due, _hum())
+    if stopped and not live:
+        _send(stopped, _still())
+    if due or stopped:
+        fields: Dict[str, Any] = {"humming": humming}
+        if due:
+            fields["hummed_at"] = now
+        _save(**fields)
+    return sent
+
+
 def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
              rng: random.Random) -> int:
     """One tenant's turn on the minute (in his scope): a beat to his robots if one is due and
@@ -469,20 +539,15 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
         # later is news.
         state = {"learned": unlocked(days), "last_talk": now}
         _save(learned=state["learned"], next_at=now, last_talk=now)
+    sent = _keep_humming(user_id, state, nodes, now)
     next_at = _aware(state.get("next_at"))
     if next_at and now < next_at:
-        return 0
+        return sent
     if _quiet(user_id, now):
         _save(next_at=now + timedelta(seconds=RETRY_S))
-        return 0
+        return sent
     ids = [str(n.get("node_id") or "") for n in nodes]
-    busy = {nid: robot_busy.lines_for(nid) for nid in ids}
-    free = [nid for nid in ids if not busy[nid]]
-    # Only music on her and nothing else: her pill shows the station, she moves to it.
-    humming = [nid for nid in ids if len(busy[nid]) == 1 and robot_busy._radio_line(nid, "ar")]
-    sent = 0
-    if humming:
-        sent += _send(humming, {"key": RADIO_MOVE, "move": RADIO_MOVE, "line": ""})
+    free = [nid for nid in ids if not robot_busy.lines_for(nid)]
     beat = None
     if free:
         if _coming(state, now):
@@ -500,8 +565,7 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
         sent += _send(free, beat)
         _remember(state, beat, now, rng)
     else:
-        _save(next_at=now + timedelta(seconds=RETRY_S if not humming else
-                                      rng.randint(GAP_MIN_S, GAP_MAX_S)))
+        _save(next_at=now + timedelta(seconds=RETRY_S))
     logger.info("[idle] user=%s beat=%s sent=%s", user_id, (beat or {}).get("key"), sent)
     return sent
 

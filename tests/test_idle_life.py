@@ -155,8 +155,34 @@ def test_work_in_her_pill_holds_beats_and_the_radio_alone_gets_a_hum(sent, brain
         radio_store.start(STATION, "robot", node_id=MINE)
     sent.clear()
     run(brain_db, 30, start=NOON + timedelta(hours=1))
-    assert beats(sent) and all(b == {"move": "hum", "line": "", "ms": idle_life.SHOW_MS}
+    assert beats(sent) and all(b == {"move": "hum", "line": "", "ms": idle_life.RADIO_HUM_MS}
                                for b in beats(sent))
+
+
+def test_she_hums_as_soon_as_the_radio_starts_all_through_it_and_stops_with_it(sent, brain_db):  # noqa: F811
+    """16 Dec 2026: he put Fairuz on her and she never hummed. A hum came only when a beat was
+    due, five seconds once every 4 to 11 minutes. Now she starts the moment the station does,
+    hums on through it, and is still when it stops."""
+    idle_life.tick(brain_db, now=NOON, rng=random.Random(1))   # her first beat: the radio is off
+    sent.clear()
+    with active_user_profile_context(A):
+        radio_store.start(STATION, "robot", node_id=MINE)
+    assert beats(sent) == [{"move": "hum", "line": "", "ms": idle_life.RADIO_HUM_MS}]
+    sent.clear()
+    run(brain_db, 10, start=NOON + timedelta(minutes=1))
+    hums = beats(sent)
+    assert len(hums) >= 8 and all(b["move"] == "hum" for b in hums)
+    assert idle_life.RADIO_HUM_MS > idle_life.RADIO_HUM_GAP_S * 1000   # no gap between hums
+    sent.clear()
+    with active_user_profile_context(A):
+        radio_store.stop()
+    assert beats(sent) == [{"move": "still", "line": "", "ms": idle_life.SHOW_MS}]
+
+
+def test_a_station_on_his_phone_is_no_hum(sent, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        radio_store.start(STATION, "phone")
+    assert beats(sent) == []
 
 
 def test_the_idle_channel_is_a_service_channel():
