@@ -1465,6 +1465,7 @@ PHRASES.update({
 # Phase six (`ARCHITECTURE_MAP.md` §2.4f): the radio. Every sentence the code says of it is here.
 PHRASES.update({
     "tool_said_radio_play": {"ar": "تشغيل الراديو", "en": "playing the radio"},
+    "tool_said_focus": {"ar": "جلسة التركيز", "en": "your focus session"},
     "tool_said_radio_control": {"ar": "التحكّم بالراديو", "en": "controlling the radio"},
     "step_radio_play": {"ar": "بدوّر على محطة", "en": "Finding a station"},
     "radio_off": {"ar": "الراديو مش شغّال لحسابك لسا.", "en": "The radio isn't on for your account yet."},
