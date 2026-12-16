@@ -1375,6 +1375,9 @@ PHRASES.update({
     "job_nothing_found": {"ar": "ما لقيت إشي يستاهل.", "en": "I didn't find anything worth telling."},
     # Her face (`features/face_cards.py`): a card she cannot draw goes back to the model alone.
     "face_too_long": {"ar": "البطاقة أطول من اللي بتنعرض.", "en": "The card is longer than her screen shows."},
+    # His focus session from talk (`tools_focus.py`).
+    "focus_already": {"ar": "في جلسة تركيز شغّالة هلّق.", "en": "A focus session is already on."},
+    "focus_none": {"ar": "ما في جلسة تركيز شغّالة.", "en": "No focus session is on."},
     # The people he talks about (`features/people_store.py`).
     "person_saved": {"ar": "حفظت عن {name}: {what}", "en": "Noted about {name}: {what}"},
     "person_saved_name": {"ar": "حفظت {name}.", "en": "Noted {name}."},
