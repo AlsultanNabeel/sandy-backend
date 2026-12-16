@@ -29,6 +29,7 @@ struct ProfileView: View {
                     group("profile.group.knows") {
                         row("brain", "tabs.memory", counts.facts) { LogView(kind: "fact") }
                         if state.showsPeople { row("person.2", "people.title", counts.people) { PeopleView() } }
+                        if state.showsListen { row("ear", "listen.title", nil) { ListenView() } }
                         if state.showsRules {
                             row("text.badge.checkmark", "learning.rulesTitle", counts.rules) { RulesView() }
                         }
