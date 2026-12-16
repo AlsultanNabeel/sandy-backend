@@ -32,6 +32,16 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _later_today():
+    """A time still in his day: half an hour on, or halfway to his midnight when that is
+    sooner (CI ran this at 23:42 his time and the reminder fell on tomorrow)."""
+    from app.utils.time import USER_TZ
+    now = _now()
+    local = now.astimezone(USER_TZ)
+    midnight = datetime(local.year, local.month, local.day, tzinfo=USER_TZ) + timedelta(days=1)
+    return now + min(timedelta(minutes=30), (midnight - now) / 2)
+
+
 def _fill(profile=A, text="اجتماع الفريق"):
     with active_user_profile_context(profile):
         schedules.add("reminder", text, _now() + timedelta(minutes=5))
@@ -82,7 +92,7 @@ def test_the_second_greeting_the_same_day_gets_only_what_is_new(on):
         day_brief.told("userA")
         again = day_brief.compose("userA")
         assert again["again"] and day_brief.empty(again)
-        schedules.add("reminder", "موعد جديد", _now() + timedelta(minutes=30))
+        schedules.add("reminder", "موعد جديد", _later_today())
         assert [r["text"] for r in day_brief.compose("userA")["today"]] == ["موعد جديد"]
 
 
