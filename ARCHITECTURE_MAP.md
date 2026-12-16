@@ -2333,6 +2333,11 @@ The board side (`sandy_events.c`, §4 table): `call` whys are `open`, `open_fail
 call, it opens again after), `stopped`, `sleep_timer`, `server_restart`, `refused`, `dropped`,
 `no_auth`, `cap`. `wifi` whys are `lost` (reason and signal), `connected`, `server_lost` and
 `server_back`.
+A call's or the radio's end carries in its detail the socket's last error since it opened,
+when there was one (`WEBSOCKET_EVENT_ERROR`: `type`, the esp-tls error, the mbedtls code,
+`errno`): an mbedtls `-0x7180` is a record that came in damaged, a write or socket error her
+own send. Added after the radio dropped twice on 16 Dec 2026 with Heroku's router logging
+`H26 bad TLS record` from her, to tell the two apart on the next drop.
 
 `focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N,"rounds":N,
 "rounds_done":N,"label":"..."}` or `{"phase":"off"}`, compact; `rounds` and `rounds_done`
