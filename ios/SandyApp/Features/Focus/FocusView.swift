@@ -4,7 +4,7 @@ import SwiftUI
 /// line on top (sessions under a minute don't count), then the ring with the time and what he is
 /// working on in its middle, the numbers as one line that opens a bubble to change them, and the
 /// one button. No stats tab. Start and end scenes show only with the scenes switch on, as one
-/// line under the numbers.
+/// line under the numbers. Under the timer, the past sessions by day (owner, 16 Dec).
 struct FocusView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -12,12 +12,14 @@ struct FocusView: View {
     /// The scenes for the start and end line, read only (only with the switch on).
     @StateObject private var robot = RobotStore()
     @State private var week: FocusWeek?
+    @State private var log: [FocusLog.Day] = []
 
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.section) {
                 weekLine
                 TimerSection(scenes: state.showsScenes ? robot.scenes : [], ended: { Task { await loadWeek() } })
+                if !log.isEmpty { FocusHistoryList(days: log) }
             }
             .padding(Theme.Spacing.md)
             .padding(.bottom, Theme.Spacing.xxl)
@@ -49,7 +51,73 @@ struct FocusView: View {
     private func loadWeek() async {
         // The server's most (200), so a busy week is counted whole.
         guard let history = try? await state.api.getFocusHistory(limit: 200) else { return }
-        withAnimation(Animation.easeInOut(duration: 0.25).reduced) { week = FocusWeek.make(history) }
+        withAnimation(Animation.easeInOut(duration: 0.25).reduced) {
+            week = FocusWeek.make(history)
+            log = FocusLog.days(history)
+        }
+    }
+}
+
+// MARK: - Past sessions
+
+/// The sessions that ended, by day: the day and its minutes, then each session with what it was
+/// on, its minutes and when it began; one he stopped early says so.
+private struct FocusHistoryList: View {
+    @EnvironmentObject var lang: LanguageManager
+    let days: [FocusLog.Day]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            SectionHeader(title: lang.s("focus.history.title"))
+            ForEach(days) { day in
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    HStack {
+                        Text(dayName(day.day))
+                            .font(Theme.Typography.callout)
+                            .foregroundColor(Theme.Colors.primaryText)
+                        Spacer()
+                        Text(AppLocale.minutes(day.minutes, short: true))
+                            .font(Theme.Typography.subheadline)
+                            .foregroundColor(Theme.Colors.secondaryText)
+                            .monospacedDigit()
+                    }
+                    ForEach(day.entries) { entry in row(entry) }
+                }
+                .padding(Theme.Spacing.md)
+                .sandyCard()
+            }
+        }
+    }
+
+    private func row(_ entry: FocusLog.Entry) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+            Text(AppLocale.dateTime(entry.at, dateStyle: .none, timeStyle: .short))
+                .font(Theme.Typography.caption)
+                .foregroundColor(Theme.Colors.tertiaryText)
+                .monospacedDigit()
+            Text(entry.label.isEmpty ? lang.s("focus.history.noLabel") : entry.label)
+                .font(Theme.Typography.body)
+                .foregroundColor(Theme.Colors.primaryText)
+                .lineLimit(1)
+            Spacer(minLength: Theme.Spacing.sm)
+            if !entry.completed {
+                Text(lang.s("focus.history.stopped"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.tertiaryText)
+            }
+            Text(AppLocale.minutes(entry.minutes, short: true))
+                .font(Theme.Typography.subheadline)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func dayName(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return lang.s("focus.history.today") }
+        if calendar.isDateInYesterday(day) { return lang.s("focus.history.yesterday") }
+        return AppLocale.dateTime(day, dateStyle: .medium, timeStyle: .none)
     }
 }
 
