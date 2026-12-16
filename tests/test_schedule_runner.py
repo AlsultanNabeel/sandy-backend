@@ -457,6 +457,10 @@ def robot(monkeypatch):
             sent.append((topic, payload))
             return True
 
+        def publish_service(self, topic, payload):
+            sent.append((topic, payload[:8]))
+            return True
+
     monkeypatch.setattr(device_store, "devices_on_output", on_output)
     monkeypatch.setattr(device_publisher, "get_device_publisher", lambda: Client())
     return {"sent": sent, "state": state}
@@ -601,3 +605,25 @@ def test_something_else_on_her_face_is_not_taken_down(brain_db, robot, later, sc
     fn, _, _, args = later[0]
     fn(*args)
     assert robot["sent"] == []
+
+
+@pytest.mark.parametrize("card", [
+    {"kind": "number", "title": "الحرارة", "value": "21"},
+    {"kind": "image", "image_id": "pic1"},
+])
+def test_a_card_or_picture_shown_after_the_reminder_is_not_taken_down(brain_db, robot, later,  # noqa: F811
+                                                                      screen_state, monkeypatch, card):
+    """The board's dismiss takes cards and pictures down too: one shown within the thirty
+    seconds is recorded as the screen's state, so the reminder's dismiss leaves it."""
+    from app.features import face_cards, node_store, screen_sender
+    monkeypatch.setattr(node_store, "get_node", lambda node_id: {"capabilities": ["screen_card"]})
+    monkeypatch.setattr(face_cards, "_picture", lambda image_id: b"x")
+    monkeypatch.setattr(screen_sender, "to_rgb565", lambda data: b"\0" * 64)
+    _add(text="الدوا")
+    _tick()
+    with active_user_profile_context(A):
+        assert face_cards.send(card) == 1
+    robot["sent"].clear()
+    fn, _, _, args = later[0]
+    fn(*args)
+    assert ("sandy/node/n1/screen", "dismiss") not in robot["sent"]

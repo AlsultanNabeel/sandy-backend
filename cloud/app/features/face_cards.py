@@ -136,6 +136,8 @@ def send(card: Dict[str, Any]) -> int:
             caps = (node_store.get_node(node_id) or {}).get("capabilities") or []
             body = payload(card) if CAPABILITY in caps else line(card)
             if topic and device_publisher.get_device_publisher().send_to_topic(topic, body):
+                # Recorded as a command's line is, so a reminder's timed dismiss leaves it.
+                device_store.set_state(d["name"], body)
                 sent += 1
     except (PyMongoError, OSError, RuntimeError) as exc:  # her face never breaks the call
         logger.warning("[face] the card was not shown: %s", exc)
