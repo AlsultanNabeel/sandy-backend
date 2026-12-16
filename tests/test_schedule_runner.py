@@ -2,6 +2,7 @@
 entry, and the speaker gate on the brain's destructive tools."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -627,3 +628,82 @@ def test_a_card_or_picture_shown_after_the_reminder_is_not_taken_down(brain_db, 
     fn, _, _, args = later[0]
     fn(*args)
     assert ("sandy/node/n1/screen", "dismiss") not in robot["sent"]
+
+
+# ── a note on a board that draws one (firmware 0.13.11) ─────────────────────────
+
+@pytest.fixture
+def note_board(monkeypatch):
+    """The robot's board says it draws notes."""
+    from app.features import node_store
+    monkeypatch.setattr(node_store, "get_node",
+                        lambda node_id: {"capabilities": ["screen_card", "screen_note", "mood_hold"]})
+
+
+def _note(payload: str) -> dict:
+    assert payload.startswith("note:"), payload
+    return json.loads(payload[5:])
+
+
+def test_a_board_that_draws_notes_gets_the_reminder_with_its_time(brain_db, robot, note_board):  # noqa: F811
+    """Her small face stays on top and the reminder sits in a bubble under it, its time over it."""
+    from app.brain import lang
+    from app.utils.time import zone_for
+    sid = _add(text="الدوا")
+    _tick()
+    [(topic, payload)] = [s for s in robot["sent"] if s[0].endswith("/screen")]
+    note = _note(payload)
+    at = _get(sid)["fire_at"]
+    at = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(zone_for(A["chat_id"]))
+    with lang.using(lang.for_user(A["chat_id"])):
+        assert note == {"text": "الدوا", "time": lang.clock(at.hour, at.minute),
+                        "hold": R.FACE_HOLD_S, "id": sid}
+    assert ("sandy/node/n1/buzzer", "alert") in robot["sent"]
+
+
+def test_an_older_board_still_gets_the_line(brain_db, robot):  # noqa: F811
+    _add(text="الدوا")
+    _tick()
+    assert ("sandy/node/n1/screen", "text:الدوا") in robot["sent"]
+
+
+def test_a_note_leaves_by_itself_and_the_server_only_tidies_up_after(brain_db, robot, note_board,  # noqa: F811
+                                                                     later, screen_state):
+    """The board takes the note down with its own animation at its hold; the server's dismiss
+    comes a little later, so it never cuts that short, and only if the note is still shown."""
+    _add(text="الدوا")
+    _tick()
+    [(fn, trigger, run_date, args)] = later
+    assert run_date == NOW + timedelta(seconds=R.FACE_HOLD_S + R.NOTE_GRACE_S)
+    assert screen_state["sandy_screen"].startswith("note:")
+    robot["sent"].clear()
+    fn(*args)
+    assert robot["sent"] == [("sandy/node/n1/screen", "dismiss")]
+
+
+def test_done_or_snoozed_on_the_phone_takes_the_note_off_her_face(brain_db, robot, note_board,  # noqa: F811
+                                                                  later, screen_state):
+    sid = _add(text="الدوا")
+    _tick()
+    robot["sent"].clear()
+    with active_user_profile_context(A):
+        R.take_off_face("another")
+        assert robot["sent"] == []
+        R.take_off_face(sid)
+    assert robot["sent"] == [("sandy/node/n1/screen", "dismiss")]
+    assert screen_state["sandy_screen"] == "dismiss"
+
+
+def test_a_note_she_no_longer_shows_is_left_alone(brain_db, robot, note_board, later, screen_state):  # noqa: F811
+    sid = _add(text="الدوا")
+    _tick()
+    screen_state["sandy_screen"] = "text:أهلا"
+    robot["sent"].clear()
+    with active_user_profile_context(A):
+        R.take_off_face(sid)
+    assert robot["sent"] == []
+
+
+def test_the_board_reporting_notes_is_kept():
+    from app.features import node_store
+    assert node_store._clean_caps(["screen_note", "nonsense"]) == ["screen_note"]

@@ -31,6 +31,7 @@ ever. What firing means per kind:
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
@@ -42,7 +43,7 @@ from app.blocks import _base, schedules
 from app.features import notify_prefs, push_tokens_store
 from app.brain import lang
 from app.services import apns
-from app.utils.time import USER_TZ
+from app.utils.time import USER_TZ, zone_for
 from app.utils.user_profiles import active_user_profile_context
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,12 @@ REMINDER_ONLY = ("reminder",)
 # How long a reminder stays on her face. A `text:` line has no expiry on the board, so the
 # server takes it down; only if it is still the last thing put on that screen.
 FACE_HOLD_S = 30
+# A board with this draws a reminder as a note (`sandy_screen.c::screen_show_note`): her small
+# face on top, the reminder and its time in a bubble under it, gone by itself after its hold.
+NOTE_CAPABILITY = "screen_note"
+# The server's tidy-up dismiss of a note waits this long past the board's own, so it never cuts
+# her leaving short; it is sent only if the note is still what that screen shows.
+NOTE_GRACE_S = 5
 
 _started = False
 _scheduler = None
@@ -228,7 +235,7 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
     if kind == "weekly_summary":
         return _weekly(doc, uid, now)
     if kind == "reminder" and not late:
-        _ring_robot(uid, text, now)
+        _ring_robot(uid, text, now, doc)
     if not apns.is_configured():
         # A reminder still rings on the phone; a push-only nudge reached no one.
         return (True, "") if kind == "reminder" else (False, "apns not configured")
@@ -274,9 +281,10 @@ def _weekly(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
     return True, ""
 
 
-def _ring_robot(uid: str, text: str, now: datetime) -> None:
+def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]] = None) -> None:
     """A reminder rings on the user's robot too when it is on: the alert melody and the words
-    on its face; only the face in the quiet hours, nothing with reminders switched off.
+    on its face; only the face in the quiet hours, nothing with reminders switched off. A board
+    that draws notes gets the reminder with its time under her small face; an older one a line.
     Best effort: the phone is what rings it, so a miss here fails nothing."""
     wanted, silent = notify_prefs.push_rule(uid, "reminder", now)
     if not wanted:
@@ -285,23 +293,68 @@ def _ring_robot(uid: str, text: str, now: datetime) -> None:
         # Import here: the device stack pulls in MQTT (C9).
         from app.features import device_store
         from app.integrations import device_publisher
-        # The board shows a line only as «text:…» (`sandy_mqtt.c::_handle_screen`).
-        wanted_parts = [("screen", "text:" + _face_text(text))]
+        sends = []
         if not silent:
-            wanted_parts.insert(0, ("buzzer", "alert"))
-        sends = [(d, device_store.device_topic(d), payload) for output, payload in wanted_parts
-                 for d in device_store.devices_on_output(output) if d.get("online")]
+            sends += [(d, "alert") for d in device_store.devices_on_output("buzzer") if d.get("online")]
+        note = _face_note(doc, uid, text) if doc else ""
+        sends += [(d, _screen_payload(d, text, note))
+                  for d in device_store.devices_on_output("screen") if d.get("online")]
+        sends = [(d, device_store.device_topic(d), payload) for d, payload in sends]
         sends = [(d, topic, payload) for d, topic, payload in sends if topic]
         if sends:
             client = device_publisher.get_device_publisher()
             for d, topic, payload in sends:
-                if client.send_to_topic(topic, payload) and payload.startswith("text:"):
+                if client.send_to_topic(topic, payload) and payload.startswith(("text:", "note:")):
                     # Kept as the screen's state, as any line put up is, so a later one
                     # is seen and not taken down with it.
                     device_store.set_state(d["name"], payload)
-                    _later(now + timedelta(seconds=FACE_HOLD_S), _face_done, uid, d["name"], payload)
+                    hold = FACE_HOLD_S + (NOTE_GRACE_S if payload.startswith("note:") else 0)
+                    _later(now + timedelta(seconds=hold), _face_done, uid, d["name"], payload)
     except (PyMongoError, OSError, RuntimeError) as exc:  # the robot never fails a reminder
         logger.warning("[schedules] robot ring for %s failed: %s", uid, exc)
+
+
+def _screen_payload(d: Dict[str, Any], text: str, note: str) -> str:
+    """The board shows a line only as «text:…», a note as «note:{…}» (`sandy_mqtt.c`)."""
+    if note:
+        from app.features import node_store
+        node_id = str((d.get("transport") or {}).get("node_id") or "")
+        if NOTE_CAPABILITY in ((node_store.get_node(node_id) or {}).get("capabilities") or []):
+            return "note:" + note
+    return "text:" + _face_text(text)
+
+
+def _face_note(doc: Dict[str, Any], uid: str, text: str) -> str:
+    """The note's JSON: the reminder, the time it was set for on his clock in his words, how
+    long it stays, and its row's id, so done on the phone takes it down (`take_off_face`)."""
+    at = _aware(doc["fire_at"]).astimezone(zone_for(uid))
+    return json.dumps({"text": _face_text(text), "time": lang.clock(at.hour, at.minute),
+                       "hold": FACE_HOLD_S, "id": str(doc["_id"])},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def _note_id(state: str) -> str:
+    try:
+        return str(json.loads(state[len("note:"):]).get("id") or "")
+    except (ValueError, AttributeError):
+        return ""
+
+
+def take_off_face(schedule_id: str) -> None:
+    """The current tenant's reminder comes off her face when he is done with it on the phone
+    (done, snoozed, deleted), if its note is still what a screen shows. Best effort."""
+    try:
+        from app.features import device_store
+        from app.integrations import device_publisher
+        for d in device_store.devices_on_output("screen"):
+            state = str((device_store.get_device(d["name"]) or {}).get("state") or "")
+            if not state.startswith("note:") or _note_id(state) != schedule_id:
+                continue
+            topic = device_store.device_topic(d)
+            if topic and device_publisher.get_device_publisher().send_to_topic(topic, "dismiss"):
+                device_store.set_state(d["name"], "dismiss")
+    except (PyMongoError, OSError, RuntimeError) as exc:  # a note left up fails nothing
+        logger.warning("[schedules] taking reminder %s off her face failed: %s", schedule_id, exc)
 
 
 def _later(when: datetime, fn, *args: Any) -> None:

@@ -651,3 +651,33 @@ def test_the_schedules_route_cannot_make_a_task(c):
     at = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     _bad(c.post("/api/schedules", json={"kind": "task", "text": "x", "fire_at": at}, headers=_h()),
          "invalid_kind", 400)
+
+
+@pytest.mark.parametrize("act", ["done", "snooze", "delete"])
+def test_done_snoozed_or_deleted_takes_the_reminder_off_her_face(c, brain_db, monkeypatch, act):  # noqa: F811
+    """A reminder on her face goes when he taps done or snooze on the phone, or deletes it."""
+    from app.services import schedule_runner
+    taken = []
+    monkeypatch.setattr(schedule_runner, "take_off_face", taken.append)
+    sid = c.post("/api/schedules", json={"kind": "reminder", "text": "المي", "fire_at": _iso(1)},
+                 headers=_h()).get_json()["id"]
+    if act == "done":
+        r = c.patch(f"/api/schedules/{sid}", json={"status": "cancelled"}, headers=_h())
+    elif act == "snooze":
+        brain_db["sandy_schedules"].update_one({"_id": sid}, {"$set": {"status": "sent"}})
+        _rang(c, sid, brain_db)
+        r = c.post(f"/api/schedules/{sid}/snooze", json={"minutes": 10}, headers=_h())
+    else:
+        r = c.delete(f"/api/schedules/{sid}", headers=_h())
+    assert r.status_code == 200, r.get_json()
+    assert taken == [sid]
+
+
+def test_an_edit_that_keeps_it_pending_leaves_her_face(c, monkeypatch):
+    from app.services import schedule_runner
+    taken = []
+    monkeypatch.setattr(schedule_runner, "take_off_face", taken.append)
+    sid = c.post("/api/schedules", json={"kind": "reminder", "text": "المي", "fire_at": _iso(1)},
+                 headers=_h()).get_json()["id"]
+    c.patch(f"/api/schedules/{sid}", json={"text": "الشاي"}, headers=_h())
+    assert taken == []
