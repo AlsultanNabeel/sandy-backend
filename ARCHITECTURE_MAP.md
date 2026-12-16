@@ -2351,7 +2351,7 @@ every `GAP_MIN_S` to `GAP_MAX_S` (4 to 11 minutes) at random: a move from `idle_
 weighted by his part of the day, never one of the last `RECENT_KEEP` (8; fewer while she knows few, so three are always left), and only those
 unlocked by the days since his first robot was paired (24 moves: 8 from the first day, the rest by day 14); the first showing of one unlocked after
 the switch came on carries `lang` `idle_learned`. About one beat in three (`GLANCE_SHARE`) is a
-glance instead, move `peek`, never the same kind twice in a row (`glance`): the time
+glance instead, move `peek`, never the same kind twice in a row (`glance`) and never two glances running (`glanced`, since 16 Dec 2026): the time
 (`idle_clock`), the next pending reminder within `NEXT_WITHIN_H` (12) hours (`idle_next`), the
 weather in his home city (`idle_weather`, only what `weather.cached` already holds; a miss fetches
 it on the background pool for a later glance, so the minute runner never waits on the net), or
