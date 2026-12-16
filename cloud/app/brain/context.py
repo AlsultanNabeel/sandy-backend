@@ -19,6 +19,7 @@ from app.brain.tools_blocks import RANG_WINDOW
 from app.utils.ltm_crypto import decrypt_field
 from app.blocks import _base, entries, habits, vector_index
 from app.blocks.kinds import LIST, LOG, get_kind
+from app.features import focus_store
 from app.utils.thread_pool import at_once, at_once_inner
 from app.utils.time import USER_TZ
 from app.utils.time_awareness import time_awareness_block
@@ -492,7 +493,7 @@ def state_block(rows: int = STATE_ROWS) -> str:
     now = datetime.now(timezone.utc)
     # Every read at once (they are independent), each put where it always stood.
     # The soonest due and the newest, not the oldest: a long list must not hide either.
-    soon, newest, upcoming, logged, scenes, devices, fired = (f.result() for f in at_once(
+    soon, newest, upcoming, logged, scenes, devices, fired, focus = (f.result() for f in at_once(
         lambda: items.list_items(None, done=False, due_after=now - timedelta(days=30),
                                  order="due", limit=rows * 2),
         lambda: items.list_items(None, done=False, order="newest", limit=rows * 2),
@@ -501,7 +502,9 @@ def state_block(rows: int = STATE_ROWS) -> str:
         lambda: _logged_today(rows),
         lambda: schedules.list_schedules("scene", status="pending", limit=rows),
         devices_line,
-        lambda: schedules.list_schedules("reminder", fired_since=now - RANG_WINDOW, limit=rows)))
+        lambda: schedules.list_schedules("reminder", fired_since=now - RANG_WINDOW, limit=rows),
+        # His focus session, so «قديش ضايل؟» or «وقّفي التركيز» is about the one that runs.
+        focus_store.focus_status))
     seen: set = set()
     open_items = [i for i in soon + newest if not (i["id"] in seen or seen.add(i["id"]))]
     by_list: Dict[str, List[str]] = {}
@@ -533,12 +536,22 @@ def state_block(rows: int = STATE_ROWS) -> str:
         h = habits.progress()
         parts.append(f"التزامه بالعادات: {h['committed_days']} يوم التزم فيه بكل عادات اليوم، "
                      f"والسلسلة هلأ {h['streak']} يوم ورا بعض.")
+    if focus.get("active"):
+        parts.append(_focus_line(focus))
     jobs_open = _jobs_lines()
     if jobs_open:
         parts.append("شغل بالخلفية:\n" + "\n".join(jobs_open))
     if not parts:
         return "وضعه هلأ: ما عنده مهام مفتوحة ولا تذكيرات جاية."
     return "وضعه هلأ (استعملي الـ id لما تعدّلي):\n" + "\n\n".join(parts)
+
+
+def _focus_line(s: Dict[str, Any]) -> str:
+    """His running focus session (`focus_store.focus_status`) in one line."""
+    phase = "استراحة" if s.get("phase") == "break" else "تركيز"
+    label = f" على «{s['label']}»" if s.get("label") else ""
+    return (f"جلسة تركيز شغّالة{label}: {phase}، جولة {s.get('cycle_idx', 1)} من {s.get('cycles', 1)}، "
+            f"ضايل {s.get('remaining_min', 0)} دقيقة (focus؛ ما تبلّشي وحدة تانية).")
 
 
 def devices_line() -> str:

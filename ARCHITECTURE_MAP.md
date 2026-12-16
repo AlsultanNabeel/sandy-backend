@@ -1027,7 +1027,7 @@ carries an expiring token); two failures in a row bench a station (`fails_in_row
 |---|---|---|
 | Short-term conversation | `brain/stm.py` | `sandy_stm`, one doc per thread (`<thread>:<user>`), up to 24 messages, TTL 30 days; the model sees all of them (`context.RECENT_TURNS` = `stm.MAX_STM_MESSAGES`, chat and the call alike), so nothing older is lost unseen |
 | What she knows | `brain/context.py` | `fact` entries with their ids (the newest 30 distinct ones of two words or more; anything still ciphertext is left out) and the onboarding profile (`sandy_users.onboarding`: name, interests, notes, daily-question answers) |
-| What is open now | `brain/context.py::state_block` | open items per list (the soonest due and the newest, so a long list hides neither), pending reminders and today's log (not facts, moods, habit ticks or summaries), reminders that rang in the last two hours, with their ids and times in the user's zone, so a vague mention is resolved by the model and edited by id (messages to future self stay out) |
+| What is open now | `brain/context.py::state_block` | open items per list (the soonest due and the newest, so a long list hides neither), pending reminders and today's log (not facts, moods, habit ticks or summaries), reminders that rang in the last two hours, with their ids and times in the user's zone, so a vague mention is resolved by the model and edited by id (messages to future self stay out); his running focus session in one line (`_focus_line`: what he focuses on, focus or break, the round, the minutes left, since 16 Dec 2026), so «قديش ضايل؟» and «وقّفي التركيز» are about it |
 | Related past | `brain/context.py::similar_entries` | nothing for a message under three words; else the 8 nearest entries that are not facts, chat summaries or habit ticks, from the Atlas vector index `entries_vector` (tenant in its filter); text search when there is no vector or no hit |
 | Conversation summaries | `brain/stm.py::_summarize` | one `summary` entry (`data.thread_id`) per conversation, in the background: when a message comes after a 30-minute pause, or when a thread passes 24 messages and drops to its newest 12; turns are marked `summarized` so none is summarised twice. The chat prompt carries them (`context.conversation_block`): this thread's newest two, oldest first, and the two other conversations closest to the message (same embedding as the related entries, three words or more) |
 | Held actions | `brain/pending.py` | `sandy_pending_state`, keyed `<chat_id>:<thread_id>`, TTL 10 minutes (`pending.TTL_MINUTES`); the hub lists the live ones (`pending.waiting`) and answers one by its nonce (`pending.claim`, once) |
@@ -1047,7 +1047,7 @@ channels' last turns before its own, without repeating a line (`stm.history`).
 they ran one after another, some twenty round trips before the first model call). What his
 tasks found, the skills, his rules, the profile, the facts, the tables, the pages and the
 message's embedding go at once on the request's fan-out pool (`utils/thread_pool.at_once`,
-its own pool, never the background one, C3b), `state_block`'s seven reads at once from the
+its own pool, never the background one, C3b), `state_block`'s eight reads at once from the
 turn's thread once the four blocks before it are in (never from a job of the pool: one waiting
 on the pool it runs on could wait forever), then the related entries and the conversations with
 the embedding. Each block is put where it always stood, so the prompt is the same text; as before,
