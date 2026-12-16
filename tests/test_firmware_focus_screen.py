@@ -56,3 +56,12 @@ def test_ring_and_time_show_only_during_a_session():
     tick = _fn(_src(), "static void focus_timer_cb(")
     assert "lv_obj_add_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN);" in tick
     assert "lv_obj_add_flag(s_focus_time, LV_OBJ_FLAG_HIDDEN);" in tick
+
+
+def test_she_glances_at_the_ring_now_and_then():
+    drift = _fn(_src(), "static void drift_timer_cb(")
+    assert "s_focus_phase != 0" in drift and "s_next_glance_ms" in drift
+    assert "focus_ring_tip(" in drift          # towards where the ring ends now
+    assert "!s_session_live" in drift          # not in the middle of a call
+    tip = _fn(_src(), "static void focus_ring_tip(")
+    assert "sinf(" in tip and "cosf(" in tip and "GAZE_MAX" in tip

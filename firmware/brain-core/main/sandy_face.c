@@ -116,6 +116,7 @@ static volatile int     s_focus_phase = 0;       // 0 off, 1 focus, 2 break
 static volatile int     s_focus_remaining = 0;   // seconds, as last told by the cloud
 static volatile int     s_focus_total = 0;       // seconds in the current phase
 static _Atomic int64_t s_focus_set_ms = 0;       // when we received the above (local ms)
+static int64_t s_next_glance_ms = 0;             // her next look at the ring (LVGL task only)
 
 static int16_t  s_eye_target_h = EYE_H;
 static _Atomic int64_t s_last_active_ms;  // last interaction, for the sleep timer
@@ -303,6 +304,23 @@ static void breathe_timer_cb(lv_timer_t *t) {
     }
 }
 
+// Seconds left in the phase: counted down locally between cloud updates.
+static int focus_remaining_now(int64_t now_ms) {
+    int remaining = s_focus_remaining - (int)((now_ms - s_focus_set_ms) / 1000);
+    return remaining < 0 ? 0 : remaining;
+}
+
+// Where her pupil goes to look at the ring's moving end: the arc starts at the top and runs
+// clockwise for the share of the phase that is left.
+static void focus_ring_tip(int64_t now_ms, int *dx, int *dy) {
+    int total = s_focus_total > 0 ? s_focus_total : 1;
+    float left = (float)focus_remaining_now(now_ms) / (float)total;
+    if (left > 1.0f) left = 1.0f;
+    float a = 2.0f * (float)M_PI * left;
+    *dx = (int)lroundf(GAZE_MAX * sinf(a));
+    *dy = (int)lroundf(-GAZE_MAX * cosf(a));
+}
+
 // ─── Idle eye drift ───
 static void set_x_cb(void *o, int32_t v) { lv_obj_set_x((lv_obj_t *)o, (lv_coord_t)v); }
 static void set_y_cb(void *o, int32_t v) { lv_obj_set_y((lv_obj_t *)o, (lv_coord_t)v); }
@@ -329,6 +347,15 @@ static void drift_timer_cb(lv_timer_t *t) {
     }
     // Listening looks straight ahead and stays there.
     if (s_mood == MOOD_LISTENING) dx = dy = 0;
+    // In a focus session she glances at the ring now and then, and holds it a moment.
+    int hold = 900 + (int)(esp_random() % 1400);
+    int64_t now = esp_timer_get_time() / 1000;
+    if (s_focus_phase != 0 && !s_session_live && s_mood != MOOD_LISTENING &&
+        now >= s_next_glance_ms) {
+        focus_ring_tip(now, &dx, &dy);
+        hold = 1600;
+        s_next_glance_ms = now + 20000 + (int64_t)(esp_random() % 20000);   // 20-40 s
+    }
     if (dx > GAZE_MAX) dx = GAZE_MAX;
     if (dx < -GAZE_MAX) dx = -GAZE_MAX;
     if (dy > GAZE_MAX) dy = GAZE_MAX;
@@ -339,7 +366,7 @@ static void drift_timer_cb(lv_timer_t *t) {
     anim_axis(s_pupil_l, set_y_cb, lv_obj_get_y(s_pupil_l), py, 380);
     anim_axis(s_pupil_r, set_x_cb, lv_obj_get_x(s_pupil_r), px, 380);
     anim_axis(s_pupil_r, set_y_cb, lv_obj_get_y(s_pupil_r), py, 380);
-    lv_timer_set_period(t, 900 + (esp_random() % 1400));
+    lv_timer_set_period(t, (uint32_t)hold);
 }
 
 // ─── Apply a mood ───
@@ -522,12 +549,6 @@ static void banner_timer_cb(lv_timer_t *t) {
     lv_obj_clear_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
     // Always in front: the picture panel would hide it.
     lv_obj_move_foreground(s_banner);
-}
-
-// Seconds left in the phase: counted down locally between cloud updates.
-static int focus_remaining_now(int64_t now_ms) {
-    int remaining = s_focus_remaining - (int)((now_ms - s_focus_set_ms) / 1000);
-    return remaining < 0 ? 0 : remaining;
 }
 
 // LVGL task: the ring and the time around her face while a session is live.
