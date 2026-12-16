@@ -4,7 +4,7 @@ loop (16 Dec 2026).
 With nothing running her face only blinked, looked around and dozed off, the same few seconds
 over and over. Now every few minutes (`GAP_MIN_S` to `GAP_MAX_S`, at random) the minute runner
 (`services/schedule_runner.run_all_due` → `tick`) picks one beat for each of his online robots
-that draw it (`CAPABILITY`, firmware 0.13.15) and sends it on their `idle` service channel:
+that draw it (`CAPABILITY`, firmware 0.13.15; the long radio hum and `still` from 0.13.16) and sends it on their `idle` service channel:
 ``{"move": "sneeze", "line": "", "ms": 8000}``. About one beat in three is a glance
 (`GLANCES`): she peeks up and her pill says the time, the next reminder, the weather or the
 date. When he tells her in the chat he is on his way home (`brain/tools_idle.coming_home`) she
