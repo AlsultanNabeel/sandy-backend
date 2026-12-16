@@ -2175,6 +2175,8 @@ Rules:
 - The banner is still Latin (Montserrat 14), but Arabic fonts are in the build
   (DejaVu 16 with shaping, `fonts/sandy_font_ar_24.c` / `_32.c`, used by
   `sandy_screen.c`). An Arabic banner now only needs a font set on `s_banner`.
+- **«Update now» installs on a weak signal** (0.13.12, 16 Dec 2026, built, not flashed): the
+  MQTT `ota` value `force` skips the `OTA_MIN_RSSI` wait for that check (§ the OTA pull).
 - **Reminders under her small face** (0.13.11, 16 Dec 2026, built, not flashed): the `note:` command, numbers drawn in order, her small face and cyan on cards, pictures, QR and text, her eyes in the focus ring (`sandy_screen.c`, `sandy_mini_face.c`).
 - **She says the shown status out loud** (0.13.10, 15 Dec 2026), from clips inside the app
   image, so they reach a robot with a normal signed update and no partition change. `show()`
