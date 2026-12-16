@@ -65,3 +65,20 @@ def test_she_glances_at_the_ring_now_and_then():
     assert "!s_session_live" in drift          # not in the middle of a call
     tip = _fn(_src(), "static void focus_ring_tip(")
     assert "sinf(" in tip and "cosf(" in tip and "GAZE_MAX" in tip
+
+
+def test_her_face_follows_the_time():
+    src = _src()
+    pick = _fn(src, "static int focus_face_for(")
+    assert "phase == 2" in pick and "FOCUS_FACE_BREAK" in pick   # happy on a break
+    assert "remaining * 5 < total" in pick                       # tired in the last fifth
+    assert re.search(r"FOCUS_LOOK\[\] = \{\s*MOOD_FOCUSED, MOOD_BORED, MOOD_HAPPY\s*\}", src)
+    mood = _fn(src, "static void mood_timer_cb(")
+    assert "focus_face_for(" in mood and "!s_session_live" in mood
+    assert "s_mood == MOOD_IDLE" in mood   # a mood of her own (a call, the app) still wins
+
+
+def test_she_does_not_doze_off_in_a_session():
+    assert "if (s_focus_phase != 0) return;" in _fn(_src(), "static void sleep_timer_cb(")
+    setf = _fn(_src(), "void face_set_focus(")
+    assert "s_mood == MOOD_SLEEPY" in setf   # a session wakes her

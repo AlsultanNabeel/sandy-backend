@@ -499,11 +499,31 @@ static void backlight_step(void) {
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_2);
 }
 
+// Her face in a focus session follows the time: focused, a bit tired in the last fifth of a
+// focus, happy on a break. Existing looks, so no new mood goes on the wire.
+enum { FOCUS_FACE_NONE = -1, FOCUS_FACE_FOCUSED, FOCUS_FACE_TIRED, FOCUS_FACE_BREAK };
+static const sandy_mood_t FOCUS_LOOK[] = { MOOD_FOCUSED, MOOD_BORED, MOOD_HAPPY };
+
+static int focus_face_for(int phase, int remaining, int total) {
+    if (phase == 2) return FOCUS_FACE_BREAK;
+    if (phase != 1) return FOCUS_FACE_NONE;
+    if (total > 0 && remaining * 5 < total) return FOCUS_FACE_TIRED;
+    return FOCUS_FACE_FOCUSED;
+}
+
 static void mood_timer_cb(lv_timer_t *t) {
-    static sandy_mood_t last = 0xFF;
-    if (s_mood != last) {
-        last = s_mood;
-        apply_look(last);
+    (void)t;
+    static int last = -1;
+    int face = FOCUS_FACE_NONE;
+    // Only over her resting face: a call, the app's mood or a reaction of hers wins.
+    if (s_focus_phase != 0 && !s_session_live && !s_mood_from_app && s_mood == MOOD_IDLE) {
+        face = focus_face_for(s_focus_phase, focus_remaining_now(esp_timer_get_time() / 1000),
+                              s_focus_total);
+    }
+    int key = face != FOCUS_FACE_NONE ? (int)MOOD_COUNT + face : (int)s_mood;
+    if (key != last) {
+        last = key;
+        apply_look(face != FOCUS_FACE_NONE ? FOCUS_LOOK[face] : s_mood);
     }
     backlight_step();
 }
@@ -592,6 +612,7 @@ static void focus_timer_cb(lv_timer_t *t) {
 // Idle for FACE_SLEEP_AFTER_MS → doze; face_set_mood resets the clock.
 static void sleep_timer_cb(lv_timer_t *t) {
     if (s_mood != MOOD_IDLE) return;
+    if (s_focus_phase != 0) return;   // awake with him through a session
     int64_t now = esp_timer_get_time() / 1000;
     if (s_last_active_ms == 0) s_last_active_ms = now;   // boot counts as activity
     if (now - s_last_active_ms > FACE_SLEEP_AFTER_MS) {
@@ -963,6 +984,12 @@ void face_set_focus(int phase, int remaining_sec, int total_sec) {
     s_focus_remaining = remaining_sec < 0 ? 0 : remaining_sec;
     s_focus_total     = total_sec < 0 ? 0 : total_sec;
     s_focus_set_ms    = esp_timer_get_time() / 1000;
-    // A live focus session counts as activity.
-    if (phase != 0) s_last_active_ms = s_focus_set_ms;
+    // A live focus session counts as activity, and wakes her if she dozed off.
+    if (phase != 0) {
+        s_last_active_ms = s_focus_set_ms;
+        if (s_mood == MOOD_SLEEPY) {
+            s_mood = MOOD_IDLE;
+            g_current_mood = MOOD_IDLE;
+        }
+    }
 }
