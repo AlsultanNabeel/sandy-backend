@@ -1,6 +1,13 @@
 import AppIntents
 import SwiftUI
 
+/// «Check for updates» on his robot shows only with the `ota_button` switch (`ota_check.py`).
+enum RobotUpdateAccess {
+    static let flag = "ota_button"
+
+    static func shows(on: Set<String>) -> Bool { on.contains(flag) }
+}
+
 /// يملك الأجهزة + الوحدات والجلب والتحكّم والتعديلات، مستقل عن دورة حياة الشاشة.
 /// الجلب بمهمة مملوكة للستور فإلغاء السحب ما يلغيه، والتحكّم متفائل ثم مصالحة.
 @MainActor
@@ -222,6 +229,30 @@ final class DevicesStore: LoadableStore {
         } catch {
             notify("control.deleteFailed")
             await load(api: api)
+        }
+    }
+
+    /// The robot asked to check for an update, while the ask is on its way.
+    @Published var checkingUpdate: String?
+
+    /// «Check for updates», or with `force` «update now» (installs even on a weak signal): the
+    /// server asks his robot once a minute at most for each; what came of it is said in the
+    /// notice.
+    func checkForUpdate(api: APIClient, node: NodeItem, force: Bool = false) async {
+        guard checkingUpdate == nil else { return }
+        checkingUpdate = node.nodeId
+        defer { checkingUpdate = nil }
+        do {
+            try await api.checkNodeForUpdate(nodeId: node.nodeId, force: force)
+            notify(force ? "control.node.update.forced" : "control.node.update.asked")
+        } catch let error as APIError where error.code == "already_asked" {
+            notify("control.node.update.already")
+        } catch let error as APIError where error.code == "offline" {
+            notify("control.node.update.offline")
+        } catch let error where error.isCancellation {
+            return
+        } catch {
+            notify("control.node.update.failed")
         }
     }
 

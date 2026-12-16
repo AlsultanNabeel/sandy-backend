@@ -1253,6 +1253,20 @@ Now:
   it: the board holds a clean session, so the broker would take the command and drop it.
   `/api/devices/<name>/control` answers it 409 `device_offline`, apart from a send the broker
   refused (200, `sent: false`).
+- **«Check for updates» from the app** (`features/ota_check.py`, since 16 Dec 2026):
+  `POST /api/nodes/<node_id>/ota` sends `ota` with an empty payload on the robot's service
+  channel (`publish_service`; the board treats it as "check now", in safe mode too, and never
+  takes a URL from it). Behind the `ota_button` switch (`SANDY_FLAGS`), 404 `off` without it.
+  `{"force": true}` («update now») sends `force` instead (only a JSON true; anything else
+  is a plain check): the board installs even on a weak signal (0.13.12, §4 OTA pull). It has
+  its own minute (`<node_id>:force`), so it can follow a check that found the signal weak.
+  Only the caller's own robot (`get_node`, scoped): another account's is 404 `not_found` and
+  nothing is published. Offline (`online` false or never heard from) is 409 `offline`, nothing
+  sent; a send the broker refused is 503 `not_sent`. One ask a minute per robot
+  (`sandy_ota_asks`, keyed by node id, taken after ownership so a stranger cannot spend the
+  owner's minute): a second press is 429 `already_asked` and sends nothing, and a send that
+  never left gives the minute back. 200 carries the robot's
+  `firmware_version`. Every press is a background trace row (`routed_by` `ota_check`).
 - **A retired board's rows are passed over, never deleted** (`node_store.retired_output`: an
   output under a branch, `cam/…` or `room/…`). The device rows of the camera and the room node
   stay in `sandy_devices`, and every read (`list_devices`, `get_device`, `get_devices`,
@@ -2165,6 +2179,8 @@ Rules:
   (DejaVu 16 with shaping, `fonts/sandy_font_ar_24.c` / `_32.c`, used by
   `sandy_screen.c`). An Arabic banner now only needs a font set on `s_banner`.
 - **Her face stays on in focus** (0.13.13, 16 Dec 2026, built in CI, not flashed): a thin ring on the screen's edge around her face, the time under her mouth, a dot per planned round filled green when done, what he is focusing on above her brows, her look following the time and a glance at the ring now and then (`sandy_face.c`).
+- **«Update now» installs on a weak signal** (0.13.12, 16 Dec 2026, built, not flashed): the
+  MQTT `ota` value `force` skips the `OTA_MIN_RSSI` wait for that check (§ the OTA pull).
 - **Reminders under her small face** (0.13.11, 16 Dec 2026, built, not flashed): the `note:` command, numbers drawn in order, her small face and cyan on cards, pictures, QR and text, her eyes in the focus ring (`sandy_screen.c`, `sandy_mini_face.c`).
 - **She says the shown status out loud** (0.13.10, 15 Dec 2026), from clips inside the app
   image, so they reach a robot with a normal signed update and no partition change. `show()`
@@ -2263,6 +2279,7 @@ sandy/node/<node_id>/status                        heartbeat → ingest_status
 sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
 sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
 sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
+sandy/node/<node_id>/ota                           empty: «check for updates now»; `force`: install even on a weak signal (0.13.12). A service channel, never retained (`_is_one_shot`)
 ```
 
 `focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N,"rounds":N,
@@ -3313,7 +3330,11 @@ stopped being true.
    after the six-hour period; nothing downloads under `OTA_MIN_RSSI` (-80 dBm), and from
    the download to the restart her face says `UPDATING - DO NOT UNPLUG` (status
    `UPDATING`, part `UPDATE`, above every fault). The MQTT `ota`
-   command only triggers a check — it no longer takes a URL. Published images
+   command only triggers a check — it no longer takes a URL. Its value `force` (the app's
+   «update now», since 0.13.12) skips the `OTA_MIN_RSSI` wait for that one check and nothing
+   else: a call, an image on trial, a known-bad release and the signature still stop it, the
+   download is still hashed against what was signed, and a retry it schedules is unforced.
+   An older board treats `force` as a plain check. Published images
    are always the sale build, which since 6 Dec 2026 is also the plain `idf.py build`
    (the dev build is opt-in, `idf.py -B build-dev -DSANDY_DEV=1`, and its LAN `/update`
    takes only images carrying the release signature: `publish_firmware.py --flash-lan`).

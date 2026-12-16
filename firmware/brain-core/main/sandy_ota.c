@@ -255,6 +255,9 @@ static void ota_retry_in(int64_t ms) {
 }
 // Timer and MQTT tasks both start checks; atomic so only one downloads.
 static atomic_bool        s_ota_running;
+// The owner asked for this check to install even on a weak signal (`ota_check_now`). Taken
+// by the check that runs, so a retry it schedules waits for a better moment as usual.
+static atomic_bool        s_ota_force;
 
 static bool json_str(const char *js, const char *key, char *out, size_t cap) {
     char pat[32];
@@ -413,7 +416,13 @@ static ota_result_t ota_check_once(void) {
         return OTA_DONE;
     }
     const int rssi = wifi_sandy_rssi();
-    if (rssi != 0 && rssi < OTA_MIN_RSSI) {
+    if (atomic_exchange(&s_ota_force, false)) {
+        // He chose a download that may crawl over waiting: the hash check below still
+        // discards anything cut short, and a failure retries without the force.
+        if (rssi != 0 && rssi < OTA_MIN_RSSI)
+            ESP_LOGW(TAG, "update %s: signal %d dBm is weak, downloading anyway (asked)",
+                     version, rssi);
+    } else if (rssi != 0 && rssi < OTA_MIN_RSSI) {
         ESP_LOGW(TAG, "update %s: signal %d dBm too weak to download — later", version, rssi);
         return OTA_RETRY;
     }
@@ -525,6 +534,9 @@ static void ota_check_task(void *arg) {
                  (int)(OTA_RETRY_MS / 60000));
         ota_retry_in(OTA_RETRY_MS);
     }
+    // A check that never reached the signal test (offline, a call, on trial) leaves no force
+    // for the six-hourly one to inherit.
+    atomic_store(&s_ota_force, false);
     atomic_store(&s_ota_running, false);
     vTaskDelete(NULL);
 }
@@ -551,6 +563,10 @@ void ota_updates_start(void) {
     }
 }
 
-void ota_check_now(void) {
+void ota_check_now(bool force) {
+    // Set before the spawn so the check it starts sees it. A press while a check is already
+    // running is dropped with it, as an unforced one is.
+    if (atomic_load(&s_ota_running)) return;
+    atomic_store(&s_ota_force, force);
     spawn_check();
 }
