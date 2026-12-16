@@ -6,6 +6,7 @@
 #if ENABLE_FACE
 
 #include "sandy_screen.h"
+#include "sandy_screen_text.h"
 #include <stdio.h>
 #include <string.h>
 #include "esp_log.h"
@@ -385,6 +386,7 @@ void screen_show_text(const char *text) {
     if (!lock()) return;
     strncpy(s_text, text, sizeof(s_text) - 1);
     s_text[sizeof(s_text) - 1] = '\0';
+    screen_text_western_digits(s_text);
     s_want_text  = true;
     s_want_image = false;
     s_want_card  = false;
@@ -431,6 +433,7 @@ static void card_copy(char *dst, size_t cap, const cJSON *item) {
     }
     memcpy(dst, item->valuestring, n);
     dst[n] = '\0';
+    screen_text_western_digits(dst);
 }
 
 // Reads the card into `c`; false if it is not one this board draws.

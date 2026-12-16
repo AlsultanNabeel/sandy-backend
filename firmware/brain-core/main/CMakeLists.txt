@@ -29,6 +29,7 @@ idf_component_register(
         "sandy_health.c"
         "sandy_audio_ctl.c"
         "sandy_screen.c"
+        "sandy_screen_text.c"
         # Generated Arabic fonts (fonts/README.md), listed explicitly, not globbed.
         "fonts/sandy_font_ar_24.c"
         "fonts/sandy_font_ar_32.c"
