@@ -2,7 +2,7 @@ import SwiftUI
 
 /// «حركات ساندي» (owner, 16 Dec): her small moves on the robot between tasks. His controls first
 /// (on or off, how often, quiet for an hour), then his birthday and his way home, then every move
-/// with the day it unlocks; a tap on an unlocked one plays it on the robot now. Her moments (boredom,
+/// with the day it unlocks; each unlocked one is a button that plays it on the robot now. Her moments (boredom,
 /// a welcome, a glance, an occasion) can be tried now too, to see them without waiting. The same settings
 /// the chat and the call change, read from the server each time the page opens.
 struct IdleView: View {
@@ -114,8 +114,14 @@ struct IdleView: View {
     private func moments(_ s: IdleSettings) -> some View {
         Section {
             ForEach(s.moments, id: \.self) { moment in
-                Button(IdleText.moment(moment, lang)) {
+                Button {
                     Task { await store.act(api: state.api) { try await state.api.tryIdleMoment(moment) } }
+                } label: {
+                    HStack {
+                        Text(IdleText.moment(moment, lang)).foregroundColor(Theme.Colors.primaryText)
+                        Spacer()
+                        Image(systemName: "play.circle.fill").foregroundColor(Theme.Colors.accent)
+                    }
                 }
                 .disabled(!s.robot)
             }
@@ -127,25 +133,28 @@ struct IdleView: View {
     private func moves(_ s: IdleSettings) -> some View {
         Section {
             ForEach(s.moves) { move in
-                HStack {
-                    Text(move.label)
-                        .foregroundColor(move.unlocked ? Theme.Colors.primaryText : Theme.Colors.secondaryText)
-                    Spacer()
-                    if move.unlocked {
-                        Image(systemName: "play.circle").foregroundColor(Theme.Colors.secondaryText)
-                    } else {
+                if move.unlocked {
+                    // One button for each move: a press plays it on the robot now.
+                    Button {
+                        Task { await store.act(api: state.api) { try await state.api.playIdleMove(move.name) } }
+                    } label: {
+                        HStack {
+                            Text(move.label).foregroundColor(Theme.Colors.primaryText)
+                            Spacer()
+                            Image(systemName: "play.circle.fill").foregroundColor(Theme.Colors.accent)
+                        }
+                    }
+                    .disabled(!s.robot)
+                } else {
+                    HStack {
+                        Text(move.label).foregroundColor(Theme.Colors.secondaryText)
+                        Spacer()
                         Label(IdleText.locked(move, days: s.days, lang), systemImage: "lock")
                             .font(Theme.Typography.caption)
                             .foregroundColor(Theme.Colors.secondaryText)
                     }
+                    .accessibilityElement(children: .combine)
                 }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    guard move.unlocked, s.robot else { return }
-                    Task { await store.act(api: state.api) { try await state.api.playIdleMove(move.name) } }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(move.unlocked ? .isButton : [])
             }
         } header: {
             Text(String(format: lang.s("idle.movesHeader"),
