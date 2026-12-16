@@ -101,7 +101,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 7: a skill's when-to-use reaches the call, and the skills rule matches by it.
 # Rev 8: a reply that starts in a third language is cut and asked again (`speech_lang.redo`).
 # Rev 9: the browser's rule sends a request on a named site to `page_browse`.
-_PROMPT_REV = 9
+# Rev 10: `page_browse`'s goal holds no currency or language he did not ask for.
+_PROMPT_REV = 10
 
 
 def _variant(gate_on: bool) -> str:
