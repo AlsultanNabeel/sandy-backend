@@ -126,14 +126,14 @@ def _made_claim_en(words: List[str], i: int) -> bool:
 # away, so it backs any of them; on voice, `confirm` is the yes that ran a held bulk change.
 BACKED_BY: Dict[str, Set[str]] = {
     "delete": {"list_delete", "log_delete", "undo", "confirm", "skill_delete", "rule_delete",
-               "table_rows_delete", "table_change", "board_delete", "person_forget"},
+               "table_rows_delete", "table_change", "board_delete", "person_forget", "scene_delete"},
     "cancel": {"schedule_cancel", "undo", "confirm", "weekly_summary_set", "focus"},
     "edit": {"list_update", "log_update", "schedule_update", "list_add", "undo", "confirm",
              "skill_update", "skill_rollback", "rule_update", "weekly_summary_set",
              "table_rows_update", "table_change", "table_restore", "table_rows_add",
-             "board_change", "board_restore", "person_note"},
+             "board_change", "board_restore", "person_note", "scene_save"},
     "add": {"list_add", "remember", "schedule", "undo", "skill_write", "rule_save", "weekly_summary_set",
-            "table_rows_add", "table_create", "board_create", "person_note"},
+            "table_rows_add", "table_create", "board_create", "person_note", "scene_save"},
     "switch": {"device_control", "scene_apply", "room_restore", "confirm", "radio_play",
                "radio_control", "focus"},
 }

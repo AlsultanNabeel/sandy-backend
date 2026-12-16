@@ -207,6 +207,49 @@ def scene_apply(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                                               tail="." + tail if tail else " 🏠")}
 
 
+def scene_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """Save a scene from talk: a new name is a new scene, a name he has replaces its actions.
+    Every device must be one of his (`scene_store.unknown_devices`), so nothing is saved that
+    would only be passed over later."""
+    from app.features import scene_store
+
+    off = _scenes_off(ctx)
+    if off:
+        return off
+    label = str(args.get("name", "")).strip()
+    actions = args.get("actions") if isinstance(args.get("actions"), list) else []
+    actions = [a for a in actions if isinstance(a, dict)]
+    if not label or not scene_store._clean_actions(actions):
+        return _no(lang.say("scene_save_empty"))
+    unknown = scene_store.unknown_devices(actions)
+    if unknown:
+        return _no(lang.say("scene_save_unknown", names=lang.say("sep").join(unknown)))
+    if scene_store.get_scene(label):
+        r = scene_store.set_scene_actions(label, actions)
+        said = "scene_changed"
+    else:
+        r = scene_store.add_scene(label, label=label, actions=actions)
+        said = "scene_saved"
+    if not r.get("ok"):
+        return _no(lang.say("scene_save_empty"))
+    return {"ok": True, "name": r["name"], "reply": lang.say(said, label=label)}
+
+
+def scene_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    from app.features import scene_store
+
+    off = _scenes_off(ctx)
+    if off:
+        return off
+    label = str(args.get("name", "")).strip()
+    # What it held, so «رجّعه» can save it again with `scene_save` (`undo` keeps no scenes).
+    held = scene_store.get_scene(label)
+    if not held or not scene_store.delete_scene(label).get("ok"):
+        return _no(lang.say("scene_none", label=label))
+    return {"ok": True, "deleted": True, "actions": held["actions"],
+            "reply": lang.say("scene_deleted", label=label)}
+
+
 def _passed_over(r: Dict[str, Any]) -> str:
     """What a scene or a restore left out, by name: the devices whose board is gone, the
     legacy words no device of his answers to, and the ones the command did not reach."""

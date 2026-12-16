@@ -27,8 +27,8 @@ from app.utils.tenant_db import scoped
 logger = logging.getLogger(__name__)
 
 SWITCH = "scenes"
-# The tools that start a scene or take one back: offered only with the switch on.
-TOOLS = ("scene_apply", "room_restore")
+# The tools that start, take back, save or delete a scene: offered only with the switch on.
+TOOLS = ("scene_apply", "room_restore", "scene_save", "scene_delete")
 
 
 def offered(user_id: str) -> bool:
@@ -172,6 +172,16 @@ def add_scene(name: str, label: str = "", icon: str = "🎛️",
         "updated_at": _now(),
     })
     return {"ok": True, "name": name}
+
+
+def unknown_devices(actions: List[Dict[str, Any]]) -> List[str]:
+    """The device names in `actions` that are neither one of his devices nor a legacy word,
+    so a scene saved from talk never holds a device he does not have."""
+    from app.features.device_store import get_devices
+
+    names = [str(a.get("device", "")).strip().lower() for a in _clean_actions(actions)]
+    known = get_devices(names)
+    return [n for n in dict.fromkeys(names) if n not in known and n not in _LEGACY]
 
 
 def delete_scene(name: str) -> Dict[str, Any]:

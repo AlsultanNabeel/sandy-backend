@@ -63,7 +63,7 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     nine |= six
     robot = {"face_show"}
     never |= robot
-    nine |= {"scene_apply", "room_restore"}
+    nine |= {"scene_apply", "room_restore", "scene_save", "scene_delete"}
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - listening - pages - never - nine
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - listening - pages - never - nine

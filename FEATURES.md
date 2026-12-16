@@ -384,7 +384,9 @@ in the app once.
   light are on the body test.
 
 **Scenes.** A saved set of device states. «جهّزي جو الدراسة» applies one, and can switch things
-back after a time. «رجّعي الغرفة» puts the room back to how it was before the scene. Off for now
+back after a time. «رجّعي الغرفة» puts the room back to how it was before the scene. You can also
+make, change or delete one by talking, in the chat or on a call: «اعملي مشهد اسمه نوم: طفّي الضو»،
+«احذفي مشهد الفيلم». She saves only devices you have. Off for now
 (switch `scenes`, off by default, 14 Dec 2026): the old scenes were for boards that are gone, so
 she isn't offered them, and the app hides them. The code and your saved scenes stay for when
 there are real devices again.
