@@ -113,4 +113,5 @@ def register_life_api(app):
             limit = int(request.args.get("limit", 50))
         except (TypeError, ValueError):
             limit = 50
-        return jsonify({"sessions": focus_history(limit)}), 200
+        return jsonify({"sessions": focus_history(limit, before=request.args.get("before", ""),
+                                                  q=request.args.get("q", ""))}), 200

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -399,16 +400,33 @@ def _history_row(d: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def focus_history(limit: int = 50) -> List[Dict[str, Any]]:
-    """Finished sessions, newest first."""
+def focus_history(limit: int = 50, before: str = "", q: str = "") -> List[Dict[str, Any]]:
+    """Finished sessions, newest first. ``before`` (a session's ``started_at`` as the app got
+    it) gives the page older than that session, so the app's past-sessions page can read all of
+    them a page at a time (16 Dec 2026). ``q`` keeps the sessions whose label holds it, case
+    ignored. A ``before`` that does not read is ignored."""
     coll = _coll()
     if coll is None:
         return []
     limit = max(1, min(200, int(limit or 50)))
-    cur = (coll
-           .find({"state": {"$in": ["done", "cancelled"]}})
-           .sort("started_at", -1).limit(limit))
+    query: Dict[str, Any] = {"state": {"$in": ["done", "cancelled"]}}
+    cursor_at = _read_iso(before)
+    if cursor_at is not None:
+        query["started_at"] = {"$lt": cursor_at}
+    words = (q or "").strip()[:80]
+    if words:
+        query["label"] = {"$regex": re.escape(words), "$options": "i"}
+    cur = coll.find(query).sort("started_at", -1).limit(limit)
     return [_history_row(d) for d in cur]
+
+
+def _read_iso(value: str) -> Optional[datetime]:
+    """An ISO time with its offset, in UTC; None when empty or unreadable."""
+    try:
+        at = datetime.fromisoformat(str(value or "").strip())
+    except ValueError:
+        return None
+    return _aware(at).astimezone(timezone.utc)
 
 
 # How many of a period's sessions she is handed to name; the total counts them all.

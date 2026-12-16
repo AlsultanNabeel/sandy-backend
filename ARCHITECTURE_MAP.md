@@ -1343,7 +1343,8 @@ Who calls what:
   conversations (list, get, rename, delete, messages, search; a thread is made by its first message), the blocks
   (below), `/api/summary`, `/api/kinds`, daily nudge (+ answer), devices and nodes
   (control, IR learn, pairing, Wi-Fi), `/api/life/focus` (+ start /
-  stop / history), `/api/life/scenes` (+ actions / apply / delete), photos
+  stop / history; history takes `limit` (at most 200), `before`, a session's `started_at`, for the
+  page older than it, and `q`, kept to labels that hold it, case ignored, since 16 Dec 2026), `/api/life/scenes` (+ actions / apply / delete), photos
   (+ albums, file; `GET /api/photos` is a page of 200 newest first with `next` to pass back as `before`,
   its text search and the album counts run over the whole album in the database; an album is a
   tag, and the album he picks is saved as `albums` and as the first tags at upload, the background
