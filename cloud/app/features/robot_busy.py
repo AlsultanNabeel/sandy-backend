@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 CAPABILITY = "screen_busy"
 CHANNEL = "busy"
 LINES_MAX = 3
-# Her pill goes on to a second and third line (firmware 0.13.17), so a line shows whole up to
+# Her pill goes on to a second and third line (firmware 0.13.18), so a line shows whole up to
 # this much; the board's buffer holds it with room to spare (128 bytes).
 LINE_MAX = 48
 

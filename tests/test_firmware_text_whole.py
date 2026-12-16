@@ -1,4 +1,4 @@
-"""Every text on her screen shows whole (0.13.17, 16 Dec 2026).
+"""Every text on her screen shows whole (0.13.18, 16 Dec 2026).
 
 The pill above her brows cut a long line with dots (the date, «Wednesday 16 December», did not
 fit), so did what he focuses on, and the panel's lines and cards cut a text too long for their
