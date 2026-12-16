@@ -272,7 +272,7 @@ Live radio stations, on the phone or the robot. «شغّليلي راديو ها
 - A station that goes silent moves to its backup, then the next one.
 - Live stations only. No on-demand music services.
 - On the robot she streams it through the speaker (firmware 0.13.0 and up). The wake word
-  still works while it plays. Since firmware 0.13.16 a wake word over the radio only quiets it
+  still works while it plays. Since firmware 0.13.17 a wake word over the radio only quiets it
   for four seconds: if you speak, the call opens; if not (the song itself woke her), the radio
   carries on with no break.
 
@@ -389,7 +389,7 @@ she restart?" has an answer with no cable.
   (which task, where), every wake word, every call and radio opening and closing with the
   reason, every status change (LINK LOST, NO WIFI, LOW MEMORY and their end), and the Wi-Fi and
   server dropping and coming back. The server adds when the robot went offline and came back.
-- The robot sends these itself from firmware 0.13.16. An older robot still gets its offline,
+- The robot sends these itself from firmware 0.13.17. An older robot still gets its offline,
   online and restarts from its heartbeat.
 - Ask her in the chat or on a call, the robot's call included: "why did the radio stop?", "why
   did you restart?", "did the Wi-Fi drop?". She reads the same history (the newest 20 of the

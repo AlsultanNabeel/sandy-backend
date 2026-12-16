@@ -4,7 +4,7 @@ The robot keeps no log of its own a person can read without a cable, and the hea
 only the last of everything (its last reset reason, its uptime). So each thing worth knowing is
 kept here as it happens, one row each, per account, gone by itself after `KEEP_DAYS`:
 
-- from the board (firmware 0.13.16 on, capability `events`), on `sandy/node/<id>/event`
+- from the board (firmware 0.13.17 on, capability `events`), on `sandy/node/<id>/event`
   (`mqtt_ingest`): ``{"k": kind, "why": why, "d": detail?, "t": epoch?, "up": ms?}``. `boot`
   with its reset reason (and why it restarted itself, when it did), `crash` (the core dump's
   task and backtrace, read on the boot after), `wake`, `call`, `radio`, `status` (a part's

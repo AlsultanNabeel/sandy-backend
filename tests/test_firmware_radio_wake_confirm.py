@@ -1,5 +1,5 @@
 """A wake word over the playing radio mutes it and waits for his words, instead of closing it
-(0.13.16, 16 Dec 2026). The singer's voice from her own speaker woke the wake word at the start
+(0.13.17, 16 Dec 2026; main took 0.13.16 for the radio hum first). The singer's voice from her own speaker woke the wake word at the start
 of each song: the radio closed for an empty call, the call waited out RADIO_CALL_IDLE_MS, and
 the station opened again from a fresh connect. Now words from him in RADIO_WAKE_CONFIRM_MS open
 the call as before (what he said is kept), and none puts the radio back up where it was.
@@ -95,5 +95,5 @@ def test_the_radio_closes_only_for_a_call():
 def test_the_version_is_bumped():
     from app.features.firmware_store import version_key
     declared = re.search(r'#define SANDY_FW_VERSION "([^"]+)"', _src("include/config.h")).group(1)
-    assert version_key(declared) >= version_key("0.13.16")
+    assert version_key(declared) >= version_key("0.13.17")
     assert f"firmware `{declared}`" in (ROOT / "firmware" / "brain-core" / "HARDWARE.md").read_text()
