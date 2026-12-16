@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import random
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401 (fixture)
@@ -77,6 +78,8 @@ def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain
     run(brain_db, 8 * 60)
     moves = [b["move"] for b in beats(sent)]
     assert 40 <= len(moves) <= 120            # one every 4 to 11 minutes
+    assert "peek" in moves                    # glances come in between
+    moves = [m for m in moves if m != "peek"]
     for i in range(len(moves)):
         assert moves[i] not in moves[max(0, i - idle_life.RECENT_KEEP):i]
     assert len(set(moves)) >= 8               # a month in, she has most of her moves
@@ -85,20 +88,20 @@ def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain
 def test_moves_unlock_with_the_days_and_the_first_showing_says_so(sent, brain_db):  # noqa: F811
     brain_db["sandy_nodes"].update_many({}, {"$set": {"paired_at": NOON - timedelta(hours=2)}})
     run(brain_db, 6 * 60)
-    first_day = {b["move"] for b in beats(sent)}
-    assert first_day <= set(idle_life.unlocked(0))
-    assert all(b["line"] == "" for b in beats(sent))
+    first_day = [b for b in beats(sent) if b["move"] != "peek"]
+    assert {b["move"] for b in first_day} <= set(idle_life.unlocked(0))
+    assert all(b["line"] == "" for b in first_day)
     sent.clear()
     # Five days later the sneeze, the hiccup, humming and the fly are hers: each once with a line.
     run(brain_db, 6 * 60, start=NOON + timedelta(days=5))
-    told = [b["move"] for b in beats(sent) if b["line"]]
-    assert sorted(told) == sorted(set(idle_life.unlocked(5)) - set(idle_life.unlocked(0)))
-    assert all(b["line"] == "تعلّمت حركة جديدة!" for b in beats(sent) if b["line"])
+    told = [b for b in beats(sent) if b["line"] and b["move"] != "peek"]
+    assert sorted(b["move"] for b in told) == sorted(set(idle_life.unlocked(5)) - set(idle_life.unlocked(0)))
+    assert all(b["line"] == "تعلّمت حركة جديدة!" for b in told)
 
 
 def test_moves_she_already_had_when_the_switch_came_on_are_not_news(sent, brain_db):  # noqa: F811
     run(brain_db, 6 * 60)
-    assert all(b["line"] == "" for b in beats(sent))
+    assert all(b["line"] == "" for b in beats(sent) if b["move"] != "peek")
 
 
 def test_the_time_of_day_weighs_the_move():
@@ -152,3 +155,47 @@ def test_work_in_her_pill_holds_beats_and_the_radio_alone_gets_a_hum(sent, brain
 
 def test_the_idle_channel_is_a_service_channel():
     assert "idle" in device_publisher.DevicePublisher._SERVICE_CHANNELS
+
+
+def glance(state, kind_first, local, monkeypatch, user="userA"):
+    """The glance she would pick with ``kind_first`` tried first."""
+    monkeypatch.setattr(random.Random, "shuffle",
+                        lambda self, xs: xs.sort(key=lambda k: k != kind_first))
+    return idle_life._glance(state, user, local, random.Random(0))
+
+
+CAIRO_10AM = NOON.astimezone(ZoneInfo("Africa/Cairo"))
+
+
+def test_a_glance_tells_the_time_and_the_date(brain_db, monkeypatch):  # noqa: F811
+    with active_user_profile_context(A):
+        assert glance({}, "clock", CAIRO_10AM, monkeypatch)["line"] == "الساعة ١٠ الصبح"
+        got = glance({}, "date", CAIRO_10AM, monkeypatch)
+    assert got == {"key": "peek", "move": "peek", "line": "الأربعاء ١٦ كانون الأول", "glance": "date"}
+
+
+def test_a_glance_never_repeats_its_kind_twice_in_a_row(brain_db, monkeypatch):  # noqa: F811
+    with active_user_profile_context(A):
+        assert glance({"glance": "clock"}, "clock", CAIRO_10AM, monkeypatch)["glance"] != "clock"
+
+
+def test_a_glance_says_the_next_reminder_within_twelve_hours(brain_db, monkeypatch):  # noqa: F811
+    from app.blocks import schedules
+    with active_user_profile_context(A):
+        assert glance({}, "next", CAIRO_10AM, monkeypatch)["glance"] != "next"   # none yet
+        schedules.add("reminder", "اتصل بأمي", NOON + timedelta(hours=8, minutes=30))
+        assert glance({}, "next", CAIRO_10AM, monkeypatch)["line"] == "٦:٣٠ المسا: اتصل بأمي"
+
+
+def test_the_weather_glance_reads_only_what_was_fetched(brain_db, monkeypatch):  # noqa: F811
+    from app.features import weather
+    fetched = []
+    monkeypatch.setattr(weather, "home_city", lambda uid: "Cairo")
+    monkeypatch.setattr(weather, "cached", lambda city: None)
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, **k: fetched.append(a))
+    with active_user_profile_context(A):
+        assert glance({}, "weather", CAIRO_10AM, monkeypatch)["glance"] != "weather"
+        assert fetched == [("Cairo",)]     # fetched off the minute runner, for the next glance
+        monkeypatch.setattr(weather, "cached", lambda city: {"temp_c": "21", "city": "Cairo"})
+        assert glance({}, "weather", CAIRO_10AM, monkeypatch)["line"] == "٢١ درجة برّا"

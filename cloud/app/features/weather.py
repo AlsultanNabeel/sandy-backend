@@ -53,6 +53,14 @@ def home_city(user_id: Optional[str]) -> str:
     return str((users_store.get_user(user_id) or {}).get("city") or "").strip()
 
 
+def cached(city: str) -> Optional[Dict[str, Any]]:
+    """The weather already fetched for ``city`` in the last `_CACHE_TTL_S`, else None; never
+    goes out (her idle face reads it on the minute runner, which must not wait on the net)."""
+    with _cache_lock:
+        hit = _cache.get(city.strip().lower())
+    return dict(hit[1]) if hit and time.monotonic() - hit[0] < _CACHE_TTL_S else None
+
+
 def get_weather(city: str, **kwargs) -> Optional[Dict[str, Any]]:
     key = city.strip().lower()
     with _cache_lock:

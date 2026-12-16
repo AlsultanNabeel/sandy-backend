@@ -5,7 +5,9 @@ With nothing running her face only blinked, looked around and dozed off, the sam
 over and over. Now every few minutes (`GAP_MIN_S` to `GAP_MAX_S`, at random) the minute runner
 (`services/schedule_runner.run_all_due` → `tick`) picks one beat for each of his online robots
 that draw it (`CAPABILITY`, firmware 0.13.15) and sends it on their `idle` service channel:
-``{"move": "sneeze", "line": "", "ms": 8000}``. The board plays the move by itself and shows
+``{"move": "sneeze", "line": "", "ms": 8000}``. About one beat in three is a glance
+(`GLANCES`): she peeks up and her pill says the time, the next reminder, the weather or the
+date. The board plays the move by itself and shows
 the line, if any, in the pill above her brows for ``ms`` (`sandy_face.c::face_idle_beat`).
 
 Why the server picks and not the board: the board would repeat its own short list forever. The
@@ -62,6 +64,14 @@ QUIRKS: Dict[str, tuple] = {
 }
 # What she does to music playing on her.
 RADIO_MOVE = "hum"
+
+# About one beat in three is a glance: she peeks up at her pill and it says something useful the
+# server knows (`GLANCES`), never the same kind twice in a row.
+GLANCE_SHARE = 0.35
+GLANCE_MOVE = "peek"
+GLANCES = ("clock", "next", "weather", "date")
+# How far ahead «what is next» looks.
+NEXT_WITHIN_H = 12
 
 
 def offered(user_id: str) -> bool:
@@ -121,9 +131,65 @@ def _quirk(state: Dict[str, Any], local: datetime, days: int,
     return {"key": move, "move": move, "line": ""}
 
 
-def choose(state: Dict[str, Any], local: datetime, days: int,
-           rng: random.Random) -> Optional[Dict[str, Any]]:
-    """The next beat for the current tenant: ``{key, move, line}``, or None for nothing."""
+def _glance_line(kind: str, user_id: str, local: datetime) -> str:
+    """The line for a glance of ``kind`` in the turn's language, or "" when there is nothing to
+    say (no reminder ahead, no weather fetched yet)."""
+    from app.brain import lang
+    if kind == "clock":
+        return lang.say("idle_clock", time=lang.clock(local.hour, local.minute))
+    if kind == "date":
+        if lang.current() == lang.AR:
+            from app.utils.arabic_days import WEEKDAY_TO_AR_NAME
+            weekday, month = WEEKDAY_TO_AR_NAME[local.weekday()], lang.MONTHS[lang.AR][local.month - 1]
+        else:
+            import calendar
+            weekday, month = calendar.day_name[local.weekday()], lang.MONTHS[lang.EN][local.month - 1]
+        return lang.say("idle_date", weekday=weekday, day=lang.number(local.day), month=month)
+    if kind == "next":
+        from app.blocks import schedules
+        now = local.astimezone(timezone.utc)
+        rows = schedules.list_schedules("reminder", status="pending", since=now,
+                                        until=now + timedelta(hours=NEXT_WITHIN_H), limit=1)
+        at = _aware(rows[0].get("fire_at")) if rows else None
+        if not at or not str(rows[0].get("text") or "").strip():
+            return ""
+        at = at.astimezone(local.tzinfo)
+        return lang.say("idle_next", time=lang.clock(at.hour, at.minute), text=rows[0]["text"].strip())
+    if kind == "weather":
+        from app.features import weather
+        from app.utils.thread_pool import submit_background
+        city = weather.home_city(user_id)
+        if not city:
+            return ""
+        now = weather.cached(city)
+        if not now or str(now.get("temp_c", "")).strip() == "":
+            # Fetched off the minute runner; a later glance shows it.
+            submit_background(weather.get_weather, city, _label="idle_weather")
+            return ""
+        return lang.say("idle_weather", temp=lang.number(now["temp_c"]))
+    return ""
+
+
+def _glance(state: Dict[str, Any], user_id: str, local: datetime,
+            rng: random.Random) -> Optional[Dict[str, Any]]:
+    kinds = [k for k in GLANCES if k != state.get("glance")]
+    rng.shuffle(kinds)
+    for kind in kinds:
+        line = _glance_line(kind, user_id, local)
+        if line:
+            return {"key": GLANCE_MOVE, "move": GLANCE_MOVE, "line": line, "glance": kind}
+    return None
+
+
+def choose(state: Dict[str, Any], local: datetime, days: int, rng: random.Random,
+           user_id: str = "") -> Optional[Dict[str, Any]]:
+    """The next beat for the current tenant: ``{key, move, line}``, or None for nothing. A move
+    just unlocked comes first; otherwise now and then a glance, else a move."""
+    learned = set(state.get("learned") or [])
+    if user_id and all(m in learned for m in unlocked(days)) and rng.random() < GLANCE_SHARE:
+        beat = _glance(state, user_id, local, rng)
+        if beat:
+            return beat
     beat = _quirk(state, local, days, rng)
     return beat if beat.get("move") or beat.get("line") else None
 
@@ -166,11 +232,15 @@ def _days_with_her(nodes: List[Dict[str, Any]], now: datetime) -> int:
 
 def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
               rng: random.Random) -> None:
-    recent = [k for k in (state.get("recent") or []) if k != beat["key"]] + [beat["key"]]
+    recent = list(state.get("recent") or [])
+    if not beat.get("glance"):   # a glance is not a move: it never pushes a move out of `recent`
+        recent = [k for k in recent if k != beat["key"]] + [beat["key"]]
     fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:], "last_beat": now,
                               "next_at": now + timedelta(seconds=rng.randint(GAP_MIN_S, GAP_MAX_S))}
     if beat.get("learned"):
         fields["learned"] = sorted(set(state.get("learned") or []) | {beat["learned"]})
+    if beat.get("glance"):
+        fields["glance"] = beat["glance"]
     _save(**fields)
 
 
@@ -201,7 +271,7 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
     sent = 0
     if humming:
         sent += _send(humming, {"key": RADIO_MOVE, "move": RADIO_MOVE, "line": ""})
-    beat = choose(state, now.astimezone(zone_for(user_id)), days, rng) if free else None
+    beat = choose(state, now.astimezone(zone_for(user_id)), days, rng, user_id) if free else None
     if beat:
         sent += _send(free, beat)
         _remember(state, beat, now, rng)
@@ -215,6 +285,7 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
 def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] = None) -> int:
     """The minute runner's turn: each account with the switch on and an online robot that draws
     it. One account never stops the others; how many boards took a beat."""
+    from app.brain import lang
     from app.utils.user_profiles import active_user_profile_context
     if mongo_db is None:
         return 0
@@ -236,7 +307,8 @@ def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] 
     for uid, nodes in by_user.items():
         try:
             with active_user_profile_context({"chat_id": uid, "user_id": uid,
-                                              "permissions": "all", "relation": "user"}):
+                                              "permissions": "all", "relation": "user"}), \
+                    lang.using(lang.for_user(uid)):
                 sent += beat_for(uid, nodes, now, rng)
         except (PyMongoError, OSError, RuntimeError) as exc:  # her face never stops the tick
             logger.warning("[idle] user %s skipped: %s", uid, exc)

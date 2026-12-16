@@ -2340,10 +2340,15 @@ switch (`SANDY_FLAGS`) and an online robot whose heartbeat says `idle_life` (fir
 every `GAP_MIN_S` to `GAP_MAX_S` (4 to 11 minutes) at random: a move from `idle_life.QUIRKS`,
 weighted by his part of the day, never one of the last `RECENT_KEEP` (4), and only those
 unlocked by the days since his first robot was paired; the first showing of one unlocked after
-the switch came on carries `lang` `idle_learned`. None in his quiet hours (`notify_prefs.quiet`),
+the switch came on carries `lang` `idle_learned`. About one beat in three (`GLANCE_SHARE`) is a
+glance instead, move `peek`, never the same kind twice in a row (`glance`): the time
+(`idle_clock`), the next pending reminder within `NEXT_WITHIN_H` (12) hours (`idle_next`), the
+weather in his home city (`idle_weather`, only what `weather.cached` already holds; a miss fetches
+it on the background pool for a later glance, so the minute runner never waits on the net), or
+the date (`idle_date`); a glance never pushes a move out of `recent`. None in his quiet hours (`notify_prefs.quiet`),
 in a Focus session or on a call (`calls.live`), looked at again `RETRY_S` later; none to a robot
 whose busy pill shows work, and only `hum` with no line to one whose only line is its radio.
-Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `next_at`, `last_beat`).
+Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `next_at`, `last_beat`).
 Never retained: a stored copy would play again on the next boot.
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
