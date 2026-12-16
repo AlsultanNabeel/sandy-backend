@@ -10,6 +10,7 @@ import Foundation
 // NOTES on format keys (filled in code via String(format:)):
 //   "ir.buttonsCount"   → count of remote buttons     (one %@)
 //   "device.lastSeen"   → relative time string        (one %@)
+//   "node.firmware"     → the robot's firmware version (one %@)
 enum L10nControl {
     static let ns = "control"
 
@@ -23,6 +24,14 @@ enum L10nControl {
             "teach.needBoard":  .text("أول إشي اربط الروبوت، وبعدين بعلّمه ريموت أجهزتك."),
             "teach.start":      .text("يلا نبدأ"),
             "node.more":        .text("أكتر"),
+            "node.update.check":   .text("افحص التحديثات"),
+            "node.update.asked":   .text("الروبوت بيفحص هلّق، إذا في نسخة جديدة بيعيد تشغيل حاله خلال دقيقة"),
+            "node.update.already": .text("طلبت منه يفحص قبل شوي. استنّى دقيقة وجرّب كمان مرة."),
+            "node.update.offline": .text("الروبوت مش متصل هلّق. شغّله ووصّله بالواي فاي وجرّب كمان مرة."),
+            "node.update.failed":  .text("ما قدرت أوصّل الطلب للروبوت. جرّب كمان شوي."),
+            "node.update.now":     .text("حدّث هلّق"),
+            "node.update.forced":  .text("الروبوت بيبلّش التحديث هلّق حتى لو الإشارة ضعيفة، إذا في نسخة جديدة. بيعيد تشغيل حاله لما يخلص."),
+            "node.firmware":       .text("نسخة %@"),
             "device.open":      .text("افتح"),
             "state.on":         .text("شغّال"),
             "state.off":        .text("مطفي"),
@@ -154,6 +163,14 @@ enum L10nControl {
             "teach.needBoard":  .text("First link the robot, then I'll teach it your remotes."),
             "teach.start":      .text("Let's start"),
             "node.more":        .text("More"),
+            "node.update.check":   .text("Check for updates"),
+            "node.update.asked":   .text("The robot is checking now. If there's a new version, it will restart itself within a minute."),
+            "node.update.already": .text("You asked it to check a moment ago. Wait a minute and try again."),
+            "node.update.offline": .text("The robot isn't connected right now. Turn it on, connect it to Wi-Fi and try again."),
+            "node.update.failed":  .text("The request didn't reach the robot. Try again in a moment."),
+            "node.update.now":     .text("Update now"),
+            "node.update.forced":  .text("The robot is starting the update now, even on a weak signal, if there's a new version. It will restart itself when it's done."),
+            "node.firmware":       .text("Version %@"),
             "device.open":      .text("Open"),
             "state.on":         .text("On"),
             "state.off":        .text("Off"),

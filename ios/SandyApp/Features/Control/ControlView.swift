@@ -207,7 +207,8 @@ struct ControlView: View {
         }
     }
 
-    /// His Sandy boards: their state, and rename, Wi-Fi, the test and unlinking in a menu.
+    /// His Sandy boards: their state, and rename, Wi-Fi, the test, «check for updates» and
+    /// «update now» (with their switch) and unlinking in a menu.
     @ViewBuilder
     private var boards: some View {
         if !store.nodes.isEmpty {
@@ -236,6 +237,12 @@ struct ControlView: View {
                 Text(lang.s(node.online ? "control.online" : "control.offline"))
                     .font(Theme.Typography.caption)
                     .foregroundColor(node.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
+                // What its last heartbeat said it runs; a board never heard from says nothing.
+                if !node.firmwareVersion.isEmpty {
+                    Text(String(format: lang.s("control.node.firmware"), node.firmwareVersion))
+                        .font(Theme.Typography.caption)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                }
             }
             Spacer(minLength: 0)
             if !store.demo {
@@ -251,6 +258,22 @@ struct ControlView: View {
                     } label: { Label(lang.s("wifi.title"), systemImage: "wifi") }
                     NavigationLink { RobotTestView(store: store, node: node) } label: {
                         Label(lang.s("robot.test.title"), systemImage: "waveform.badge.magnifyingglass")
+                    }
+                    if RobotUpdateAccess.shows(on: state.serverFeatures.on) {
+                        Button {
+                            Task { await store.checkForUpdate(api: state.api, node: node) }
+                        } label: {
+                            Label(lang.s("control.node.update.check"),
+                                  systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(store.checkingUpdate != nil)
+                        Button {
+                            Task { await store.checkForUpdate(api: state.api, node: node, force: true) }
+                        } label: {
+                            Label(lang.s("control.node.update.now"),
+                                  systemImage: "arrow.down.circle")
+                        }
+                        .disabled(store.checkingUpdate != nil)
                     }
                     Button(role: .destructive) { unpairing = node } label: {
                         Label(lang.s("control.node.unpair"), systemImage: "minus.circle")
