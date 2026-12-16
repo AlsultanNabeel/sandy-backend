@@ -359,8 +359,11 @@ The robot's screen is her face, with 25 moods.
   runs, happy when it's done. At most one a minute, never in your quiet hours or during a call.
 - **She never speaks on her own.** No sound unless you're on a call with her or a reminder
   rings. A test holds this.
+- **Updates by talking** (`robot_update`): «شو نسخة الروبوت؟», «في تحديث؟», «حدّثي الروبوت».
+  She tells the version it runs and whether a newer one waits, and asks the robot to update,
+  the same as the app's «Check for updates» and «Update now». It restarts after installing.
 
-Switches: `face_show`, `face_events`. In the map: §2.4e, §3, §4.
+Switches: `face_show`, `face_events`, `ota_button`. In the map: §2.4e, §3, §4.
 
 ---
 

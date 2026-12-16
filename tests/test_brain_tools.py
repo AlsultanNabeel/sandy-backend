@@ -64,13 +64,15 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     robot = {"face_show"}
     never |= robot
     nine |= {"scene_apply", "room_restore", "scene_save", "scene_delete"}
+    # His robot's update from talk, behind the same switch as the app's update buttons.
+    nine |= {"robot_update"}
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - listening - pages - never - nine
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - listening - pages - never - nine
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - pages - never - nine
     # His pages need their own switch and the tables' too.
-    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"], "brief": ["u1"], "jobs": ["u1"], "people": ["u1"], "face_show": ["u1"], "radio": ["u1"], "scenes": ["u1"]}')
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"], "brief": ["u1"], "jobs": ["u1"], "people": ["u1"], "face_show": ["u1"], "radio": ["u1"], "scenes": ["u1"], "ota_button": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - never
     assert not never & {d["name"] for d in tools.declarations("u1")}
 
