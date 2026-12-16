@@ -1014,7 +1014,8 @@ It ends with `{"type":"radio_end","why":…}` (`stopped`, `sleep`, `limit`, `dea
 writes one background trace row (`tool radio_stream`, fee `radio_hour` × hours, `pricing.FEES`, 0.0
 today). Whatever ends the run, an error too (a database error reading his row, a frame the robot
 cannot take), the station's feeder thread and stream are closed (`Relay.run`'s `finally`, since
-9 Dec 2026). The wake word closes the radio socket and the call runs its old path untouched.
+9 Dec 2026). A call closes the radio socket and runs its old path untouched; a wake word over the
+playing radio first waits for his words (0.13.16, §4.1).
 
 **On the phone.** The app plays the link itself (§6); `POST /api/radio/event {event: dead, uuid}`
 counts a dead link (`radio_health.note_phone_dead`) and moves on.
@@ -2121,7 +2122,15 @@ it. Its PCM goes to `s_radio_stream` (512 KB PSRAM, `RADIO_PREBUF_BYTES` cushion
 `s_spk_stream`, and `spk_task` plays it where silence was and under her voice (`radio_chunk`: its
 `gain`, ducked to `RADIO_DUCK_PCT` 15 from the wake word to the call's end), never moving
 `s_playing`, `s_played_ms` or `s_out_level`, and into the echo reference like every sample. The
-wake word closes the socket (the buffer plays on, low) and the call opens its old way, except
+wake word over a radio that plays (its socket up, past its hold below) does not close it
+(0.13.16, 16 Dec 2026): the singer's voice from her own speaker woke her at the start of songs,
+and each time the radio closed for an empty call and came back from a fresh connect. It goes
+silent, still open, for `RADIO_WAKE_CONFIRM_MS` (4 s) with her curious face (`s_radio_confirm_at`);
+`RADIO_CONFIRM_SPEECH_MS` (300 ms) of his speech at `VOICE_NEAR_MIN` or louder, counted from
+`RADIO_CONFIRM_SETTLE_MS` (600 ms, the tone out and the radio down), asks for the call, which
+keeps what he said (the preroll) and turns the neck then; none, and the radio comes back up where
+it was, the preroll dropped and her face idle (`tests/test_firmware_radio_wake_confirm.py`). A call
+then closes the socket (the buffer plays on, low) and opens its old way, except
 while the socket connects and for `RADIO_WAKE_AFTER_MS` (2 s) after its `auth_ok`
 (`s_radio_wake_from_ms`, "wake word ignored: the radio is still connecting"): that handshake
 woke her 0.1 to 0.6 s after `auth_ok` in a quiet room and closed the radio for an empty call.

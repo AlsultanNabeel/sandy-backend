@@ -100,5 +100,7 @@ def test_a_line_is_copied_whole_under_the_display_lock_and_shows_in_the_pill():
 
 
 def test_the_version_is_bumped():
-    assert '#define SANDY_FW_VERSION "0.13.15"' in _src("include/config.h")
-    assert "firmware `0.13.15`" in (ROOT / "firmware" / "brain-core" / "HARDWARE.md").read_text()
+    from app.features.firmware_store import version_key
+    declared = re.search(r'#define SANDY_FW_VERSION "([^"]+)"', _src("include/config.h")).group(1)
+    assert version_key(declared) >= version_key("0.13.15")
+    assert f"firmware `{declared}`" in (ROOT / "firmware" / "brain-core" / "HARDWARE.md").read_text()

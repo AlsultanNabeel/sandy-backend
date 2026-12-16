@@ -272,7 +272,9 @@ Live radio stations, on the phone or the robot. «شغّليلي راديو ها
 - A station that goes silent moves to its backup, then the next one.
 - Live stations only. No on-demand music services.
 - On the robot she streams it through the speaker (firmware 0.13.0 and up). The wake word
-  still works while it plays.
+  still works while it plays. Since firmware 0.13.16 a wake word over the radio only quiets it
+  for four seconds: if you speak, the call opens; if not (the song itself woke her), the radio
+  carries on with no break.
 
 Switch: `radio`. In the map: §2.4f.
 
