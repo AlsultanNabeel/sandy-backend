@@ -117,6 +117,7 @@ KEPT = {
     "/api/browser/sites/<site>/session": {"POST", "DELETE"},
     "/api/browser/jobs": {"GET"},
     "/api/browser/jobs/<job_id>/live": {"GET"},
+    "/api/browser/jobs/<job_id>/shot": {"GET"},
     "/api/browser/jobs/<job_id>/takeover": {"POST"},
     "/api/browser/jobs/<job_id>/giveback": {"POST"},
     # The robot and the firmware tooling.

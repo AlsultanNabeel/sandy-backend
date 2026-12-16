@@ -11,7 +11,10 @@
   DELETE /api/browser/sites/<site>/hosts/<host>   his yes or no about a host the site talks to,
                                                   forgotten (she asks again): {site}
   GET    /api/browser/jobs                        {jobs: [{id, site, status, thread, created_at}]}: his open fills
-  GET    /api/browser/jobs/<id>                   {id, site, status, open, thread, ask}: the question it waits on
+  GET    /api/browser/jobs/<id>                   {id, site, status, open, thread, ask, ended, steps, shot}: the
+                                                  question it waits on; once it ended, why, its steps
+                                                  ({at, did, page}) and whether it kept a last look
+  GET    /api/browser/jobs/<id>/shot              image/jpeg: its last look at the page (404 with none)
   GET    /api/browser/jobs/<id>/live              {url}: «متصفح ساندي», to watch only
   POST   /api/browser/jobs/<id>/takeover          {url}: «خليني أكمّل أنا»: the agent stops, the view drives
   POST   /api/browser/jobs/<id>/giveback          {ok}: «رجّع التحكم لساندي»: the page he took over is hers again
@@ -27,7 +30,7 @@ from __future__ import annotations
 import functools
 import logging
 
-from flask import jsonify, request
+from flask import Response, jsonify, request
 
 from app.api.auth_handlers import require_tenant
 from app.brain import lang
@@ -132,6 +135,14 @@ def register_browser_api(app) -> None:
         if not shown:
             return jsonify({"error": "not_found", "message": lang.say("fill_gone")}), 404
         return jsonify(shown)
+
+    @app.route("/api/browser/jobs/<job_id>/shot", methods=["GET"])
+    @_switched
+    def browser_job_shot(job_id, claims):
+        picture = browser_job.shot(job_id)
+        if not picture:
+            return jsonify({"error": "not_found", "message": lang.say("fill_gone")}), 404
+        return Response(picture, mimetype="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
     @app.route("/api/browser/jobs/<job_id>/live", methods=["GET"])
     @_switched

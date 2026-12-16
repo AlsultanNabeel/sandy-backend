@@ -104,4 +104,38 @@ final class BrowserTests: XCTestCase {
         XCTAssertEqual(bodies[0]["client_msg_id"] as? String, bodies[1]["client_msg_id"] as? String)
         XCTAssertEqual(bodies[2]["text"] as? String, "انبعت ✅")
     }
+
+    func testAnEndedFillShowsWhyItsStepsAndItsLastLook() async throws {
+        let api = TestClient.make()
+        StubNetwork.install { request in
+            switch request.url?.path ?? "" {
+            case "/api/browser/jobs/j2":
+                return (200, Data(#"{"id":"j2","site":"shop.example","status":"failed","open":false,"thread":"c2","#
+                    .utf8) + Data(#""ask":null,"ended":"Stopped: 25 steps","steps":[{"at":"2026-12-15T20:00:00","#
+                    .utf8) + Data(#""did":"Pressed «Add to cart»","page":"shop.example/cart"}],"shot":true}"#.utf8))
+            case "/api/browser/jobs/j2/shot":
+                return (200, Data([0xFF, 0xD8, 0xFF, 0xD9]))
+            default:
+                return (200, Data("{}".utf8))
+            }
+        }
+        let job = try await api.browserJob(job: "j2")
+        XCTAssertFalse(job.open)
+        XCTAssertEqual(job.ended, "Stopped: 25 steps")
+        XCTAssertEqual(job.steps, [BrowserJobView.Step(at: "2026-12-15T20:00:00", did: "Pressed «Add to cart»",
+                                                       page: "shop.example/cart")])
+        XCTAssertEqual(job.shot, true)
+        let picture = try await api.browserShot(job: "j2")
+        XCTAssertEqual(picture, Data([0xFF, 0xD8, 0xFF, 0xD9]))
+        XCTAssertEqual(paths().suffix(2), ["GET /api/browser/jobs/j2", "GET /api/browser/jobs/j2/shot"])
+    }
+
+    func testAJobFromAnOlderServerStillReads() async throws {
+        let api = TestClient.make()
+        StubNetwork.install(json: #"{"id":"j3","site":"x.example","status":"held","open":true,"thread":"c","ask":null}"#)
+        let job = try await api.browserJob(job: "j3")
+        XCTAssertNil(job.ended)
+        XCTAssertNil(job.steps)
+        XCTAssertNil(job.shot)
+    }
 }

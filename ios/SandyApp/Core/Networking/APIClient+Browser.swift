@@ -61,10 +61,22 @@ struct BrowserJobView: Decodable, Equatable {
         let kind: String
         let text: String
     }
+    /// One step it took: what it did and on which page, never what it typed.
+    struct Step: Decodable, Equatable, Hashable {
+        let at: String
+        let did: String
+        let page: String
+    }
     let id: String
     let open: Bool
     let thread: String
     let ask: Ask?
+    /// Once it ended: why, in Sandy's words (a server from before sends none).
+    var ended: String?
+    /// Its last steps, oldest first.
+    var steps: [Step]?
+    /// Whether it kept a last look at the page (`browserShot`).
+    var shot: Bool?
 }
 
 /// Steel's view of a fill: to watch, or (`control`) to drive.
@@ -148,6 +160,11 @@ extension APIClient {
 
     func browserJob(job: String) async throws -> BrowserJobView {
         try await fetch("/api/browser/jobs/\(URLEscape.segment(job))")
+    }
+
+    /// An ended fill's last look at the page, a JPEG; never of a password or card page.
+    func browserShot(job: String) async throws -> Data {
+        try await rawGet("/api/browser/jobs/\(URLEscape.segment(job))/shot", timeout: 30)
     }
 
     func browserLive(job: String) async throws -> BrowserLive {

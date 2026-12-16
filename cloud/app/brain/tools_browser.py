@@ -411,6 +411,7 @@ def page_browse(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         browser_job.detach(job)
         _watched(ctx, job)
         return {"ok": True, "reply": lang.say("browse_background", site=site), "job": job, "verbatim": True}
+    _watched(ctx, job)
     if row.get("status") == browser_job.DONE and row.get("result"):
         _sourced(ctx, url)
         return {"ok": True, "note": _NOTE, "source": url, "site": site, "found": row["result"]}
@@ -526,6 +527,10 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
         return row["refused"]
     site, job = row.get("site", ""), row.get("id", "")
     status = row.get("status")
+    if job:
+        # Open or ended, «خليني أشوف» under the reply: the page, or why it ended, its steps and its
+        # last look.
+        _watched(ctx, job)
     if status == browser_job.RUNNING:
         browser_job.detach(job)
         _watched(ctx, job)
