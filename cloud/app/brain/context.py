@@ -484,6 +484,13 @@ def _jobs_lines() -> List[str]:
     return jobs.state_lines() if jobs.offered(current_user_id() or "") else []
 
 
+def _coming_line() -> str:
+    """He told her he is on his way home (`features/idle_life`), with the switch on."""
+    from app.features import idle_life
+    from app.utils.user_profiles import current_user_id
+    return idle_life.coming_line() if idle_life.offered(current_user_id() or "") else ""
+
+
 def state_block(rows: int = STATE_ROWS) -> str:
     """What is on his plate right now, with ids, so a vague mention («تذكير الأكل»)
     is resolved by understanding and acted on by id, not by matching words."""
@@ -541,6 +548,9 @@ def state_block(rows: int = STATE_ROWS) -> str:
     jobs_open = _jobs_lines()
     if jobs_open:
         parts.append("شغل بالخلفية:\n" + "\n".join(jobs_open))
+    coming = _coming_line()
+    if coming:
+        parts.append(coming)
     if not parts:
         return "وضعه هلأ: ما عنده مهام مفتوحة ولا تذكيرات جاية."
     return "وضعه هلأ (استعملي الـ id لما تعدّلي):\n" + "\n\n".join(parts)

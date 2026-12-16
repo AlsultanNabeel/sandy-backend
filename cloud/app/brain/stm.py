@@ -259,3 +259,7 @@ def save(thread_id: str, user_id: str, user_msg: str, reply: str, *,
                         upsert=True)
     except Exception as exc:  # noqa: BLE001 — memory is never worth a failed reply
         logger.warning("[stm] save failed: %s", exc)
+    if (user_msg or "").strip():
+        # He said something: her idle face's boredom counts from now (`features/idle_life`).
+        from app.features import idle_life
+        idle_life.heard(str(user_id))

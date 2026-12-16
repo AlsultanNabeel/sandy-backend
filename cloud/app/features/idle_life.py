@@ -7,7 +7,10 @@ over and over. Now every few minutes (`GAP_MIN_S` to `GAP_MAX_S`, at random) the
 that draw it (`CAPABILITY`, firmware 0.13.15) and sends it on their `idle` service channel:
 ``{"move": "sneeze", "line": "", "ms": 8000}``. About one beat in three is a glance
 (`GLANCES`): she peeks up and her pill says the time, the next reminder, the weather or the
-date. The board plays the move by itself and shows
+date. When he tells her in the chat he is on his way home (`brain/tools_idle.coming_home`) she
+looks at the door every few minutes, the chat's state block says so, and a call on the robot (or
+his «I'm home») gets a welcome; after hours without a word from him (`BORED_AFTER`) she bounces
+and asks a small question. The board plays the move by itself and shows
 the line, if any, in the pill above her brows for ``ms`` (`sandy_face.c::face_idle_beat`).
 
 Why the server picks and not the board: the board would repeat its own short list forever. The
@@ -72,6 +75,21 @@ GLANCE_MOVE = "peek"
 GLANCES = ("clock", "next", "weather", "date")
 # How far ahead «what is next» looks.
 NEXT_WITHIN_H = 12
+
+# He told her in the chat he is on his way home (`brain/tools_idle.coming_home`): she looks at the
+# door every `WAIT_GAP_S`, and greets him when he is back (a call on the robot, or he says he is).
+# She stops waiting `COMING_LATE` after the time he gave, or `COMING_MAX` after he said it.
+WAIT_MOVE, WELCOME_MOVE, BORED_MOVE = "look_door", "welcome", "bounce"
+WAIT_GAP_S = (2 * 60, 4 * 60)
+WAIT_LINES = ("idle_waiting_1", "idle_waiting_2", "idle_waiting_3")
+COMING_LATE = timedelta(minutes=90)
+COMING_MAX = timedelta(hours=4)
+WELCOME_MS = 6000
+# Not a word from him for `BORED_AFTER` (chat or call): she bounces and asks a small question,
+# at most once every `BORED_EVERY`.
+BORED_AFTER = timedelta(hours=4)
+BORED_EVERY = timedelta(hours=2)
+BORED_LINES = ("idle_bored_1", "idle_bored_2", "idle_bored_3", "idle_bored_4")
 
 
 def offered(user_id: str) -> bool:
@@ -233,15 +251,122 @@ def _days_with_her(nodes: List[Dict[str, Any]], now: datetime) -> int:
 def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
               rng: random.Random) -> None:
     recent = list(state.get("recent") or [])
-    if not beat.get("glance"):   # a glance is not a move: it never pushes a move out of `recent`
+    if not beat.get("glance") and not beat.get("special"):
+        # A glance, a wait or a question is not one of her moves: it pushes none out of `recent`.
         recent = [k for k in recent if k != beat["key"]] + [beat["key"]]
+    gap = WAIT_GAP_S if beat.get("key") == WAIT_MOVE else (GAP_MIN_S, GAP_MAX_S)
     fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:], "last_beat": now,
-                              "next_at": now + timedelta(seconds=rng.randint(GAP_MIN_S, GAP_MAX_S))}
+                              "next_at": now + timedelta(seconds=rng.randint(*gap))}
+    if beat.get("said"):
+        fields["said"] = beat["said"]
+    if beat.get("bored"):
+        fields["last_bored"] = now
     if beat.get("learned"):
         fields["learned"] = sorted(set(state.get("learned") or []) | {beat["learned"]})
     if beat.get("glance"):
         fields["glance"] = beat["glance"]
     _save(**fields)
+
+
+def _coming(state: Dict[str, Any], now: datetime) -> Optional[Dict[str, Any]]:
+    """His «on my way home», while it still stands."""
+    row = state.get("coming") or {}
+    at, eta = _aware(row.get("at")), _aware(row.get("eta"))
+    if not at:
+        return None
+    ends = min(at + COMING_MAX, eta + COMING_LATE) if eta else at + COMING_MAX
+    return {"at": at, "eta": eta} if now < ends else None
+
+
+def coming(minutes: Optional[int], now: Optional[datetime] = None) -> None:
+    """He is on his way home, in about ``minutes`` (None: he did not say)."""
+    now = now or datetime.now(timezone.utc)
+    eta = now + timedelta(minutes=int(minutes)) if minutes else None
+    # She looks at the door from the next minute on.
+    _save(coming={"at": now, "eta": eta}, next_at=now)
+
+
+def not_coming() -> None:
+    _save(coming={})
+
+
+def coming_line(now: Optional[datetime] = None) -> str:
+    """The state block's line while he is on his way home (`brain/context.state_block`), or ""."""
+    from app.brain import lang
+    from app.utils.time import zone_for
+    from app.utils.user_profiles import current_user_id
+    now = now or datetime.now(timezone.utc)
+    row = _coming(_state(), now)
+    if not row:
+        return ""
+    if not row["eta"]:
+        return "جاي عالبيت هلأ (قال إنه بالطريق)."
+    eta = row["eta"].astimezone(zone_for(current_user_id() or ""))
+    with lang.using(lang.AR):
+        return f"جاي عالبيت هلأ، قال بيوصل حوالي {lang.clock(eta.hour, eta.minute)}."
+
+
+def heard(user_id: str, now: Optional[datetime] = None) -> None:
+    """He said something to her (chat or call): her boredom counts from here."""
+    if not offered(user_id):
+        return
+    try:
+        _save(last_talk=now or datetime.now(timezone.utc))
+    except PyMongoError as exc:   # never worth a failed turn
+        logger.warning("[idle] last talk not kept: %s", exc)
+
+
+def welcome(user_id: str, now: Optional[datetime] = None) -> int:
+    """He is home: a welcome on his robots if she was waiting for him, and the wait ends. In the
+    current tenant; how many boards took it."""
+    from app.brain import lang
+    from app.features import node_store
+    from app.utils.time import zone_for
+    now = now or datetime.now(timezone.utc)
+    if not offered(user_id) or not _coming(_state(), now):
+        return 0
+    not_coming()
+    local = now.astimezone(zone_for(user_id))
+    beat = {"key": WELCOME_MOVE, "move": WELCOME_MOVE, "ms": WELCOME_MS,
+            "line": lang.say(f"idle_welcome_{part_of_day(local)}")}
+    ids = [str(n.get("node_id") or "") for n in node_store.list_nodes() or []]
+    sent = _send(ids, beat)
+    logger.info("[idle] user=%s welcome sent=%s", user_id, sent)
+    return sent
+
+
+def heard_on_robot(user_id: str) -> None:
+    """A call opened on his robot: he is home (`api/voice_ws/session`, on the background pool)."""
+    from app.brain import lang
+    from app.utils.user_profiles import active_user_profile_context
+    if not offered(user_id):
+        return
+    try:
+        with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
+                                          "permissions": "all", "relation": "user"}), \
+                lang.using(lang.for_user(user_id)):
+            heard(user_id)
+            welcome(user_id)
+    except (PyMongoError, OSError, RuntimeError) as exc:   # never worth a failed call
+        logger.warning("[idle] welcome skipped for %s: %s", user_id, exc)
+
+
+def _waiting_beat(state: Dict[str, Any], rng: random.Random) -> Dict[str, Any]:
+    from app.brain import lang
+    lines = [k for k in WAIT_LINES if k != state.get("said")] or list(WAIT_LINES)
+    key = rng.choice(lines)
+    return {"key": WAIT_MOVE, "move": WAIT_MOVE, "line": lang.say(key), "said": key, "special": True}
+
+
+def _bored_beat(state: Dict[str, Any], now: datetime, rng: random.Random) -> Optional[Dict[str, Any]]:
+    from app.brain import lang
+    talk, bored = _aware(state.get("last_talk")), _aware(state.get("last_bored"))
+    if not talk or now - talk < BORED_AFTER or (bored and now - bored < BORED_EVERY):
+        return None
+    lines = [k for k in BORED_LINES if k != state.get("said")] or list(BORED_LINES)
+    key = rng.choice(lines)
+    return {"key": BORED_MOVE, "move": BORED_MOVE, "line": lang.say(key), "said": key,
+            "special": True, "bored": True}
 
 
 def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
@@ -255,8 +380,8 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
     if not state:
         # What she can do the day the switch comes on is hers already: only what unlocks
         # later is news.
-        state = {"learned": unlocked(days)}
-        _save(learned=state["learned"], next_at=now)
+        state = {"learned": unlocked(days), "last_talk": now}
+        _save(learned=state["learned"], next_at=now, last_talk=now)
     next_at = _aware(state.get("next_at"))
     if next_at and now < next_at:
         return 0
@@ -271,7 +396,15 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
     sent = 0
     if humming:
         sent += _send(humming, {"key": RADIO_MOVE, "move": RADIO_MOVE, "line": ""})
-    beat = choose(state, now.astimezone(zone_for(user_id)), days, rng, user_id) if free else None
+    beat = None
+    if free:
+        if _coming(state, now):
+            beat = _waiting_beat(state, rng)
+        else:
+            if state.get("coming"):
+                not_coming()   # he never came: she stops looking at the door
+            beat = (_bored_beat(state, now, rng)
+                    or choose(state, now.astimezone(zone_for(user_id)), days, rng, user_id))
     if beat:
         sent += _send(free, beat)
         _remember(state, beat, now, rng)

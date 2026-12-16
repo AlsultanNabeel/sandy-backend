@@ -860,6 +860,11 @@ async def _live_session(ws, remote: str) -> None:
         from app.utils import prompt_prewarm
         prompt_prewarm.hold(_who)
         _held = _who
+        if _channel == _ROBOT_CHANNEL:
+            # He is talking to her at home: her face welcomes him if she was waiting for him.
+            from app.features import idle_life
+            from app.utils.thread_pool import submit_background
+            submit_background(idle_life.heard_on_robot, _who, _label="idle_welcome")
         # الاسم والتعليمات وآخر المحادثات بيتقرّوا بالتوازي بالمجمّع (قراءات حاجبة)،
         # والاسم بينحطّ بسياق الحلقة قبل أول جملة.
         _t_seed = time.monotonic()
