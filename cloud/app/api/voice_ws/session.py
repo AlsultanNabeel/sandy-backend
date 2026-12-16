@@ -1024,15 +1024,7 @@ async def _live_session(ws, remote: str) -> None:
                     _send_json(ws, {"type": "error", "msg": live_state["ended"]})
 
                 for t in pending:
-                    t.cancel()
-                    try:
-                        await t
-                    except asyncio.CancelledError:
-                        # Ours, not only the bridge's: the call itself is being cancelled.
-                        if asyncio.current_task().cancelling():
-                            raise
-                    except Exception:  # noqa: BLE001
-                        logging.getLogger(__name__).debug("ignoring non-critical error", exc_info=True)
+                    await _stop_side(t)
                 # Name which side ended and why (otherwise only the other task's CancelledError shows).
                 for t in done:
                     if t is t_end:
@@ -1127,6 +1119,26 @@ async def _keep_call_claim(account: str, token: str, device: str,
             logger.info("[voice_ws] a newer call of the same device took over — ending this one")
             state.setdefault("ended", "call_replaced")
             return
+
+
+# How long the bridge waits for a side it stopped before it stops it again (`_stop_side`).
+_STOP_AGAIN_S = 0.5
+
+
+async def _stop_side(t: "asyncio.Task") -> None:
+    """Stop one side of a bridge and wait until it has stopped. On Python 3.11 a stop sent to
+    the device side was now and then missed, and a bare `await` on it then waited for good:
+    the call never ended. So the stop is sent again every `_STOP_AGAIN_S` until it is done."""
+    try:
+        while not t.done():
+            t.cancel()
+            await asyncio.wait({t}, timeout=_STOP_AGAIN_S)
+    except asyncio.CancelledError:
+        # Ours, not only the bridge's: the call itself is being cancelled.
+        t.cancel()
+        raise
+    if not t.cancelled() and t.exception() is not None:
+        logging.getLogger(__name__).debug("ignoring non-critical error", exc_info=t.exception())
 
 
 async def _call_watchdog(state: Dict[str, Any]) -> None:
