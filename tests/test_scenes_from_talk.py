@@ -25,9 +25,9 @@ def on(brain_db, monkeypatch):  # noqa: F811
     yield brain_db
 
 
-def _run(name, user=A, **args):
+def _run(tool, user=A, **args):
     with active_user_profile_context(user):
-        return tools.execute(name, args, TurnCtx(user_id=user["chat_id"], message="x"))
+        return tools.execute(tool, args, TurnCtx(user_id=user["chat_id"], message="x"))
 
 
 def _scene(name, user=A):
