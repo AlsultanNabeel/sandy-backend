@@ -381,8 +381,13 @@ she restart?" has an answer with no cable.
   server dropping and coming back. The server adds when the robot went offline and came back.
 - The robot sends these itself from firmware 0.13.16. An older robot still gets its offline,
   online and restarts from its heartbeat.
+- Ask her in the chat or on a call, the robot's call included: "why did the radio stop?", "why
+  did you restart?", "did the Wi-Fi drop?". She reads the same history (the newest 20 of the
+  last 2 days unless you say more days or one kind) and tells you the reason in plain words.
+- Each radio or call drop carries the socket's own error code, so a broken connection says
+  which side broke it.
 
-In the map: §4 `sandy_events.c`, §4.5 `event`.
+In the map: §4 `sandy_events.c`, §4.5 `event`, §2.4 `robot_events`.
 
 ---
 
