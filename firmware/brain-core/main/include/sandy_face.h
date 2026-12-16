@@ -24,3 +24,6 @@ void      face_set_banner(const char *text);
 // phase: 0 off, 1 focus, 2 break. Only stores state; the LVGL task draws.
 void      face_set_focus(int phase, int remaining_sec, int total_sec, int rounds, int rounds_done);
 
+// What he is focusing on (UTF-8, "" for none), one line above her brows during a session.
+// Any task may call it; the LVGL task draws.
+void      face_set_focus_label(const char *text);

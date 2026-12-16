@@ -104,3 +104,23 @@ def test_the_board_reads_the_round_counts_and_old_servers_draw_none():
     handle = _fn(MQTT.read_text(encoding="utf-8"), "static void _handle_focus(")
     assert '"\\"rounds\\":"' in handle and '"\\"rounds_done\\":"' in handle
     assert "face_set_focus(phase, remaining, total, rounds, done);" in handle
+
+
+def test_what_he_is_focusing_on_shows_above_her_brows():
+    src = _src()
+    build = _fn(src, "static void build_face(")
+    assert "s_focus_label = lv_label_create(lv_scr_act());" in build
+    assert "lv_obj_set_style_text_font(s_focus_label, &lv_font_dejavu_16_persian_hebrew, 0);" in build
+    assert "lv_label_set_long_mode(s_focus_label, LV_LABEL_LONG_DOT);" in build   # cut cleanly
+    assert "lv_obj_set_style_base_dir(s_focus_label, LV_BASE_DIR_AUTO, 0);" in build   # RTL
+    assert "lv_obj_align(s_focus_label, LV_ALIGN_TOP_MID" in build
+    setl = _fn(src, "void face_set_focus_label(")
+    assert "xSemaphoreTake(s_mutex" in setl and "screen_text_western_digits(" in setl
+    tick = _fn(src, "static void focus_timer_cb(")
+    assert "lv_obj_add_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN);" in tick
+
+
+def test_the_board_reads_the_label_with_a_json_parser():
+    handle = _fn(MQTT.read_text(encoding="utf-8"), "static void _handle_focus(")
+    assert 'cJSON_GetObjectItemCaseSensitive(root, "label")' in handle
+    assert "face_set_focus_label(" in handle
