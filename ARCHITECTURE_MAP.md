@@ -3041,7 +3041,10 @@ so folders are organisation only.
   preselected, `DeviceSheet(startType:)`) is the screen, or «link the robot» with no board.
   «+» in the toolbar teaches a remote, adds another device or links a board. `DeviceSheet` and
   `NodePairSheet` are `SandySheet`s; a robot part's long press renames it in a bubble. The old
-  resizable `CardBoard` is gone. Scenes
+  resizable `CardBoard` is gone. Under his devices, the timed commands he asked for («طفّي المكيف
+  بعد ساعة»: pending `scene` schedules with `payload.asked`, read with `GET /api/schedules?kind=scene`)
+  as rows with the device's name, what it will do and when, each with «إلغاء» (`DELETE
+  /api/schedules/<id>`; `DeviceTimer`, `DeviceTimersSection`, since 16 Dec 2026). Scenes
   (`ScenesSection`, `DeviceScene`) are in home control, only for an account with `scenes` in
   `/api/features`' `on` (`ScenesAccess`, `state.showsScenes`, since 14 Dec 2026; a server without
   the switch reads as off): off, home control shows no scene card and Focus shows
