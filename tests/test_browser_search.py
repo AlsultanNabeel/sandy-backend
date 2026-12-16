@@ -96,6 +96,16 @@ def test_a_search_keeps_the_sites_currency_and_closes_its_pickers():
     assert "picker that opens: close it and go on" in task
 
 
+def test_a_search_answers_one_item_a_line_and_reads_what_the_list_hides():
+    # 16 Dec 2026, Booking: each hotel came back as a number with points under it, which his
+    # phone numbered 1 every time, and some details read «not clearly shown in the visible part».
+    task = browser_job._task({"mode": browser_job.BROWSE, "goal": GOAL, "lang": "en"})
+    assert "a numbered list, one item a line, its name in bold" in task
+    assert "Never put points under an item" in task
+    assert "open that item's page on this site, or scroll and read the whole page" in task
+    assert "rather than saying it is not shown" in task
+
+
 def test_a_search_ends_with_what_it_read_and_no_link(monkeypatch):
     a = _agent(monkeypatch, result="1. Hotel Sol, 95 EUR, 8.6 https://www.booking.com/hotel/x.html\n"
                                    "2. [Hostal Centro](https://evil.example/x), 99 EUR, 8.2")
