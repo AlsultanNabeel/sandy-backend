@@ -170,9 +170,14 @@ static const struct { const char *name; life_t move; uint16_t ms; } LIFE_MOVES[]
 // Woken from a doze for a move, she dozes off again this long after it, not the full
 // FACE_SLEEP_AFTER_MS: a move every few minutes must not keep her up all day.
 #define LIFE_DOZE_AGAIN_MS 45000
+// Over the radio the server sends a hum every minute, each one longer than the gap, so she hums
+// all through the station; a hum lasts its beat's `ms`, never longer than this.
+#define LIFE_HUM_MAX_MS    120000
+#define LIFE_HUM_BLINK_MS  4200
 #define CONFETTI_N         10
 static life_t    s_life_pending = LIFE_NONE;   // from the MQTT task, under s_mutex
 static int       s_life_pending_ms;
+static bool      s_life_stop;                  // "still": the move under way ends (under s_mutex)
 static char      s_glance_pending[128];        // the server sends at most 32 characters
 static life_t    s_life = LIFE_NONE;           // the move playing (LVGL task only)
 static int64_t   s_life_start_ms;
@@ -793,6 +798,9 @@ static void life_start(life_t move, int line_ms, int64_t now) {
         if (LIFE_MOVES[i].move == move) s_life_dur = LIFE_MOVES[i].ms;
     }
     if (move == LIFE_PEEK && s_glance_pending[0] && line_ms > s_life_dur) s_life_dur = line_ms;
+    if (move == LIFE_HUM && line_ms > s_life_dur) {   // the radio's hum: as long as it says
+        s_life_dur = line_ms > LIFE_HUM_MAX_MS ? LIFE_HUM_MAX_MS : line_ms;
+    }
     if (!s_session_live) apply_look(MOOD_IDLE);   // every move starts from her resting face
     // Her eyes are the move's now: whatever blink, glance or eye change was under way stops,
     // and they open at once (woken from a doze, she is up straight away).
@@ -836,13 +844,17 @@ static void life_frame(life_t move, int el, int dur) {
         life_eyes(100 - (int)(50 * half), 100 - (int)(50 * half));
         life_pupils(0, -(int)(10 * half));
         break;
-    case LIFE_HUM:
-        if (life_step(0)) {
+    case LIFE_HUM: {
+        // Only her pupils sway and her eyes blink now and then: small redraws, as the radio may
+        // play under it for minutes (a whole-face sway every 40 ms is too much there).
+        const int blink = el % LIFE_HUM_BLINK_MS > LIFE_HUM_BLINK_MS - 180;
+        if (life_step(blink)) {
             show_mouth(MO_SMILE);
-            life_eyes(70, 70);
+            life_eyes(blink ? 8 : 70, blink ? 8 : 70);
         }
-        life_shift((int)lroundf(6.0f * life_sin(el, 1250)), 0);
+        life_pupils((int)lroundf(5.0f * life_sin(el, 1250)), 3);
         break;
+    }
     case LIFE_SNEEZE:
         if (el < 900) {            // it builds: eyes squeeze, brows up
             life_eyes(100 - 50 * el / 900, 100 - 50 * el / 900);
@@ -1122,10 +1134,20 @@ static void life_frame(life_t move, int el, int dur) {
 static void life_timer_cb(lv_timer_t *t) {
     (void)t;
     int64_t now = esp_timer_get_time() / 1000;
+    if (s_life_stop) {   // under s_mutex, as below: "still" (the radio stopped)
+        s_life_stop = false;
+        life_end();
+    }
     if (s_life_pending != LIFE_NONE) {   // under s_mutex: the LVGL task holds it here
         life_t move = s_life_pending;
         s_life_pending = LIFE_NONE;
-        life_start(move, s_life_pending_ms, now);
+        if (move == LIFE_HUM && s_life == LIFE_HUM && !s_glance_pending[0]) {
+            // The minute's hum while she hums: it only lasts longer, no jump back to the start.
+            int left = s_life_pending_ms > LIFE_HUM_MAX_MS ? LIFE_HUM_MAX_MS : s_life_pending_ms;
+            s_life_dur = (int)(now - s_life_start_ms) + left;
+        } else {
+            life_start(move, s_life_pending_ms, now);
+        }
     }
     if (s_life == LIFE_NONE) return;
     // A call, the app's mood, a focus session or a reaction of hers came: the move gives way.
@@ -1751,6 +1773,14 @@ void face_idle_beat(const char *move, const char *line, int ms) {
         if (!strcmp(move, LIFE_MOVES[i].name)) m = LIFE_MOVES[i].move;
     }
     if (line == NULL) line = "";
+    if (move && !strcmp(move, "still")) {   // the radio stopped: whatever she plays ends
+        const bool held = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
+        if (s_mutex && !held) return;
+        s_life_stop = true;
+        s_life_pending = LIFE_NONE;
+        if (held) xSemaphoreGive(s_mutex);
+        return;
+    }
     if (m == LIFE_NONE && !line[0]) {   // a move from a newer server, and nothing to say
         ESP_LOGI(TAG, "idle: move %.20s not known here", move ? move : "");
         return;
