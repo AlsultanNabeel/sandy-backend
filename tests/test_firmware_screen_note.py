@@ -116,3 +116,13 @@ def test_the_small_face_is_the_big_one_in_her_colours():
 def test_a_size_change_redraws_only_a_line():
     set_size = _fn(_src("sandy_screen.c"), "void screen_set_size(")
     assert "if (s_text_up)" in set_size
+
+
+def test_the_build_with_notes_has_a_new_version():
+    """0.13.10 is on the robot; the build with notes must be newer to be offered."""
+    from app.features.firmware_store import version_key
+    root = Path(__file__).resolve().parents[1]
+    declared = re.search(r'#define SANDY_FW_VERSION "([^"]+)"',
+                         (root / "firmware/brain-core/main/include/config.h").read_text()).group(1)
+    assert version_key(declared) > version_key("0.13.10")
+    assert f"firmware `{declared}`" in (root / "firmware/brain-core/HARDWARE.md").read_text()
