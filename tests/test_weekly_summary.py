@@ -181,6 +181,11 @@ def _his_week(profile=A, word="خبز"):
         items.add("shopping", f"{word} done", done=True, done_at=now - timedelta(days=2))
         items.add("tasks", f"{word} late", due=now - timedelta(days=1))
         notify.deliver("t1", f"{word} watch", f"{word} found", "ar")
+        # Found an hour ago: a date is kept to the millisecond, so a result found in the same
+        # millisecond as the summary's own now fell outside its [start, now) (a flake, 16 Dec).
+        from app.blocks import _base
+        _base.coll(notify.RESULTS).update_many({"title": f"{word} watch"},
+                                              {"$set": {"at": now - timedelta(hours=1)}})
         suggestions_store.note({"key": f"k-{word}", "source": "event", "what": {"name": "add", "args": {}},
                                 "said": f"{word} routine", "cadence": "daily", "weekday": None,
                                 "at": "07:45", "seen": [now - timedelta(days=d) for d in range(1, 4)]},
