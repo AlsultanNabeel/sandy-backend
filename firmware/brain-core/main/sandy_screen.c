@@ -277,12 +277,32 @@ static bool digits_only(const char *t) {
     return true;
 }
 
+// The smallest Arabic font: what a text too long for its own font is drawn in, so it shows whole.
+static const lv_font_t *font_smallest(void) {
+#if LV_FONT_DEJAVU_16_PERSIAN_HEBREW
+    return &lv_font_dejavu_16_persian_hebrew;
+#else
+    return &sandy_font_ar_24;
+#endif
+}
+
+// `font`, or a smaller one when `t` is wider than `w` in it: never cut while a smaller font fits.
+static const lv_font_t *font_fitting(const char *t, const lv_font_t *font, int w) {
+    const lv_font_t *ladder[] = { font, &sandy_font_ar_24, font_smallest() };
+    for (size_t i = 0; i < sizeof(ladder) / sizeof(ladder[0]); i++) {
+        if (i > 0 && lv_font_get_line_height(ladder[i]) >= lv_font_get_line_height(font)) continue;
+        if (lv_txt_get_width(t, strlen(t), ladder[i], 0, LV_TEXT_FLAG_NONE) <= w) return ladder[i];
+    }
+    return font_smallest();
+}
+
 static lv_obj_t *card_label(const lv_font_t *font, int w) {
     lv_obj_t *l = lv_label_create(s_panel);
     lv_obj_set_width(l, w);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_color(l, lv_color_white(), 0);
     lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_user_data(l, (void *)font);   // its own font: card_put may draw smaller
     lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
     return l;
 }
@@ -299,6 +319,8 @@ static void card_hide(void) {
 }
 
 static void card_put(lv_obj_t *l, const char *text, lv_text_align_t align, int x, int y) {
+    const lv_font_t *own = lv_obj_get_user_data(l);
+    if (own) lv_obj_set_style_text_font(l, font_fitting(text, own, lv_obj_get_style_width(l, 0)), 0);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_align(l, align, 0);
     lv_obj_set_style_base_dir(l, has_arabic(text) ? LV_BASE_DIR_RTL : LV_BASE_DIR_LTR, 0);
@@ -392,11 +414,17 @@ static int text_h(const char *t, const lv_font_t *font) {
     return sz.y;
 }
 
-// `s_label` holds `t` in `font`: as tall as the text, or cut at `max_h` with dots.
+// `s_label` holds `t` in `font`, as tall as the text; too tall for `max_h`, in a smaller font,
+// and cut with dots only when even the smallest is too tall.
 static int label_put(const char *t, const lv_font_t *font, int y, int max_h) {
+    int h = text_h(t, font);
+    if (h > max_h && font != &sandy_font_ar_24 && text_h(t, &sandy_font_ar_24) <= max_h) {
+        font = &sandy_font_ar_24;
+    }
+    if (text_h(t, font) > max_h) font = font_smallest();
+    h = text_h(t, font);
     lv_obj_set_style_text_font(s_label, font, 0);
     lv_obj_set_style_base_dir(s_label, has_arabic(t) ? LV_BASE_DIR_RTL : LV_BASE_DIR_LTR, 0);
-    int h = text_h(t, font);
     if (h > max_h) {
         lv_label_set_long_mode(s_label, LV_LABEL_LONG_DOT);
         lv_obj_set_height(s_label, max_h);
@@ -472,8 +500,8 @@ static void card_draw(void) {
     if (c->title[0]) card_put(s_card_title, c->title, LV_TEXT_ALIGN_CENTER, 8, 12);
 
     if (c->kind == CARD_NUMBER) {
-        lv_obj_set_style_text_font(s_card_value,
-            digits_only(c->value) ? &sandy_font_digits_64 : &sandy_font_ar_32, 0);
+        lv_obj_set_user_data(s_card_value, (void *)(digits_only(c->value) ? &sandy_font_digits_64
+                                                                          : &sandy_font_ar_32));
         card_put(s_card_value, c->value, LV_TEXT_ALIGN_CENTER, 8, top + 30);
         if (c->unit[0]) card_put(s_card_unit, c->unit, LV_TEXT_ALIGN_CENTER, 8, top + 110);
         face_peek();
