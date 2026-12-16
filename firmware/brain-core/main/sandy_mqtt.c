@@ -619,7 +619,8 @@ static void _dispatch(const char *out, const char *val, bool retained) {
     else if (!strcmp(out, "ir"))           ir_handle(val);
 #endif
     else if (!strcmp(out, "ota"))
-        ota_check_now();   // never a URL from the message
+        // Never a URL from the message: "force" (the owner's «update now») or nothing.
+        ota_check_now(!strcmp(val, "force"));
     else
         ESP_LOGW(TAG, "unknown output: %s", out);
 }

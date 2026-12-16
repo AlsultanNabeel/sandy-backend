@@ -6,8 +6,10 @@ esp_err_t ota_init(void);
 
 // Signed OTA pull: first check a minute after boot, then every six hours.
 void      ota_updates_start(void);
-// Check now (MQTT "ota" command); only signed manifest releases are installed.
-void      ota_check_now(void);
+// Check now (MQTT "ota" command); only signed manifest releases are installed. `force`
+// (the owner pressed «update now») skips the weak-signal wait for this check only; a call,
+// an image on trial and the signature still stop it.
+void      ota_check_now(bool force);
 
 // True when `sig_hex` is the owner's ECDSA P-256 signature (fw_pubkey.pem) over
 // "sandy-fw|<version>|<size>|<sha_hex>": the OTA pull and the dev build's LAN upload both ask.

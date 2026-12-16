@@ -2273,7 +2273,7 @@ sandy/node/<node_id>/status                        heartbeat → ingest_status
 sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
 sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
 sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
-sandy/node/<node_id>/ota                           empty: «check for updates now», a service channel, never retained (`_is_one_shot`)
+sandy/node/<node_id>/ota                           empty: «check for updates now»; `force`: install even on a weak signal (0.13.12). A service channel, never retained (`_is_one_shot`)
 ```
 
 `focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N}` or
@@ -3320,7 +3320,11 @@ stopped being true.
    after the six-hour period; nothing downloads under `OTA_MIN_RSSI` (-80 dBm), and from
    the download to the restart her face says `UPDATING - DO NOT UNPLUG` (status
    `UPDATING`, part `UPDATE`, above every fault). The MQTT `ota`
-   command only triggers a check — it no longer takes a URL. Published images
+   command only triggers a check — it no longer takes a URL. Its value `force` (the app's
+   «update now», since 0.13.12) skips the `OTA_MIN_RSSI` wait for that one check and nothing
+   else: a call, an image on trial, a known-bad release and the signature still stop it, the
+   download is still hashed against what was signed, and a retry it schedules is unforced.
+   An older board treats `force` as a plain check. Published images
    are always the sale build, which since 6 Dec 2026 is also the plain `idf.py build`
    (the dev build is opt-in, `idf.py -B build-dev -DSANDY_DEV=1`, and its LAN `/update`
    takes only images carrying the release signature: `publish_firmware.py --flash-lan`).
