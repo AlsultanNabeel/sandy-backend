@@ -211,6 +211,8 @@ def create_app(*, mongo_db=None):
     register_radio_api(app)
     from app.api.listen_api import register_listen_api
     register_listen_api(app)
+    from app.api.idle_api import register_idle_api
+    register_idle_api(app)
 
     # Sign-in is Apple, Google or email (the shared owner-password /api/auth is gone).
     from app.api.metering import limit_response as _limit_response

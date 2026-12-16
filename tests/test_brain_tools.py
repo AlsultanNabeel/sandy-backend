@@ -62,7 +62,7 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     six = {"radio_play", "radio_control"}
     nine |= six
     # Her face between tasks (`idle_life`), behind its own switch.
-    nine |= {"coming_home", "birthday_set"}
+    nine |= {"coming_home", "birthday_set", "idle_moves"}
     robot = {"face_show"}
     never |= robot
     nine |= {"scene_apply", "room_restore", "scene_save", "scene_delete"}

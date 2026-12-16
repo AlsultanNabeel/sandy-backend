@@ -155,8 +155,34 @@ def test_work_in_her_pill_holds_beats_and_the_radio_alone_gets_a_hum(sent, brain
         radio_store.start(STATION, "robot", node_id=MINE)
     sent.clear()
     run(brain_db, 30, start=NOON + timedelta(hours=1))
-    assert beats(sent) and all(b == {"move": "hum", "line": "", "ms": idle_life.SHOW_MS}
+    assert beats(sent) and all(b == {"move": "hum", "line": "", "ms": idle_life.RADIO_HUM_MS}
                                for b in beats(sent))
+
+
+def test_she_hums_as_soon_as_the_radio_starts_all_through_it_and_stops_with_it(sent, brain_db):  # noqa: F811
+    """16 Dec 2026: he put Fairuz on her and she never hummed. A hum came only when a beat was
+    due, five seconds once every 4 to 11 minutes. Now she starts the moment the station does,
+    hums on through it, and is still when it stops."""
+    idle_life.tick(brain_db, now=NOON, rng=random.Random(1))   # her first beat: the radio is off
+    sent.clear()
+    with active_user_profile_context(A):
+        radio_store.start(STATION, "robot", node_id=MINE)
+    assert beats(sent) == [{"move": "hum", "line": "", "ms": idle_life.RADIO_HUM_MS}]
+    sent.clear()
+    run(brain_db, 10, start=NOON + timedelta(minutes=1))
+    hums = beats(sent)
+    assert len(hums) >= 8 and all(b["move"] == "hum" for b in hums)
+    assert idle_life.RADIO_HUM_MS > idle_life.RADIO_HUM_GAP_S * 1000   # no gap between hums
+    sent.clear()
+    with active_user_profile_context(A):
+        radio_store.stop()
+    assert beats(sent) == [{"move": "still", "line": "", "ms": idle_life.SHOW_MS}]
+
+
+def test_a_station_on_his_phone_is_no_hum(sent, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        radio_store.start(STATION, "phone")
+    assert beats(sent) == []
 
 
 def test_the_idle_channel_is_a_service_channel():
@@ -338,3 +364,26 @@ def test_ramadan_the_eids_and_new_year_get_their_look(sent, brain_db, day, move,
     run(brain_db, 8 * 60, start=day)
     looks = [b for b in beats(sent) if b["move"] == move]
     assert len(looks) >= len(beats(sent)) // 4 and all(b["line"] == line for b in looks)
+
+
+def test_never_two_glances_in_a_row(sent, brain_db, monkeypatch):  # noqa: F811
+    # From his live log (16 Dec): «peek» twice running. A glance always wins its roll here.
+    monkeypatch.setattr(idle_life, "GLANCE_SHARE", 1.0)
+    run(brain_db, 240)
+    moves = [b["move"] for b in beats(sent)]
+    assert "peek" in moves
+    assert all(not (a == b == "peek") for a, b in zip(moves, moves[1:]))
+
+
+def test_the_log_says_a_minute_of_radio_is_a_hum_not_an_empty_beat(sent, brain_db, caplog):  # noqa: F811
+    # From his live log (16 Dec): «beat=None sent=1» was the radio's hum, read as an empty beat.
+    import logging
+    idle_life.tick(brain_db, now=NOON, rng=random.Random(1))
+    with active_user_profile_context(A):
+        radio_store.start(STATION, "robot", node_id=MINE)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.features.idle_life"):
+        run(brain_db, 3, start=NOON + timedelta(minutes=1))
+    lines = [r.getMessage() for r in caplog.records if "[idle] user=" in r.getMessage()]
+    assert lines and all("beat=None" not in ln for ln in lines)
+    assert any("beat=- hum=1 sent=0" in ln for ln in lines)
