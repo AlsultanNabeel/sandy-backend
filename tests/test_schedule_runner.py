@@ -547,6 +547,57 @@ def test_the_runner_looks_at_reminders_every_few_seconds(brain_db, monkeypatch):
 
     monkeypatch.setattr(bg, "BackgroundScheduler", Sched)
     monkeypatch.setattr(R, "_started", False)
+    monkeypatch.setattr(R, "_scheduler", None)
     assert R.start_schedule_runner(brain_db)
     fn, trigger, kw = jobs["reminders_on_time"]
     assert fn is R.run_due_reminders and trigger == "interval" and kw["seconds"] <= 5
+
+
+# ── a reminder comes off her face by itself ─────────────────────────────────
+
+@pytest.fixture
+def later(monkeypatch):
+    """The runner's scheduler, holding the one-off jobs it is given so a test runs them."""
+    jobs = []
+
+    class Sched:
+        def add_job(self, fn, trigger, run_date=None, args=(), **kw):
+            jobs.append((fn, trigger, run_date, args))
+
+    monkeypatch.setattr(R, "_scheduler", Sched())
+    return jobs
+
+
+@pytest.fixture
+def screen_state(monkeypatch):
+    """The screen device's recorded state, as `device_store.set_state` keeps it."""
+    from app.features import device_store
+    state = {}
+    monkeypatch.setattr(device_store, "set_state", lambda name, payload: state.__setitem__(name, payload))
+    monkeypatch.setattr(device_store, "get_device", lambda name: (
+        {"name": name, "state": state.get(name, ""), "online": True,
+         "transport": {"kind": "node", "node_id": "n1", "output": "screen"}}))
+    return state
+
+
+def test_a_reminder_on_her_face_is_taken_down_after_thirty_seconds(brain_db, robot, later, screen_state):  # noqa: F811
+    """Plain text has no expiry on the board: a reminder stayed on her face until something
+    else cleared it."""
+    _add(text="الدوا")
+    _tick()
+    [(fn, trigger, run_date, args)] = later
+    assert trigger == "date" and run_date == NOW + timedelta(seconds=R.FACE_HOLD_S)
+    assert 20 <= R.FACE_HOLD_S <= 40
+    robot["sent"].clear()
+    fn(*args)
+    assert robot["sent"] == [("sandy/node/n1/screen", "dismiss")]
+
+
+def test_something_else_on_her_face_is_not_taken_down(brain_db, robot, later, screen_state):  # noqa: F811
+    _add(text="الدوا")
+    _tick()
+    screen_state["sandy_screen"] = "text:أهلا"   # he put a line up after it
+    robot["sent"].clear()
+    fn, _, _, args = later[0]
+    fn(*args)
+    assert robot["sent"] == []
