@@ -135,7 +135,7 @@ BACKED_BY: Dict[str, Set[str]] = {
     "add": {"list_add", "remember", "schedule", "undo", "skill_write", "rule_save", "weekly_summary_set",
             "table_rows_add", "table_create", "board_create", "person_note", "scene_save"},
     "switch": {"device_control", "scene_apply", "room_restore", "confirm", "radio_play",
-               "radio_control", "focus", "notifications"},
+               "radio_control", "focus", "notifications", "robot_update"},
 }
 _ANY = "done"
 

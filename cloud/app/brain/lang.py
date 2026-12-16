@@ -1385,6 +1385,10 @@ PHRASES.update({
     "face_too_long": {"ar": "البطاقة أطول من اللي بتنعرض.", "en": "The card is longer than her screen shows."},
     # His focus session from talk (`tools_focus.py`).
     "focus_already": {"ar": "في جلسة تركيز شغّالة هلّق.", "en": "A focus session is already on."},
+    "robot_update_none": {"ar": "ما عندك روبوت موصول.", "en": "You have no robot paired."},
+    "robot_update_offline": {"ar": "الروبوت مش متصل هلّق، فما بقدر أحدّثه.", "en": "Your robot is offline right now, so I can't update it."},
+    "robot_update_already_asked": {"ar": "طلبت منه يتحدّث من شوي، استنّى دقيقة.", "en": "I asked it to update a moment ago. Give it a minute."},
+    "robot_update_not_sent": {"ar": "ما وصل الطلب للروبوت، جرّب كمان شوي.", "en": "The request didn't reach your robot. Try again in a bit."},
     "notify_nothing": {"ar": "شو بدك غيّر بالإشعارات؟", "en": "What should I change in your notifications?"},
     "focus_none": {"ar": "ما في جلسة تركيز شغّالة.", "en": "No focus session is on."},
     # The people he talks about (`features/people_store.py`).
@@ -1474,6 +1478,7 @@ PHRASES.update({
 # Phase six (`ARCHITECTURE_MAP.md` §2.4f): the radio. Every sentence the code says of it is here.
 PHRASES.update({
     "tool_said_radio_play": {"ar": "تشغيل الراديو", "en": "playing the radio"},
+    "tool_said_robot_update": {"ar": "تحديث الروبوت", "en": "your robot's update"},
     "tool_said_notifications": {"ar": "إعدادات الإشعارات", "en": "your notification settings"},
     "tool_said_focus": {"ar": "جلسة التركيز", "en": "your focus session"},
     "tool_said_radio_control": {"ar": "التحكّم بالراديو", "en": "controlling the radio"},
