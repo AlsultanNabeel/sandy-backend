@@ -206,7 +206,9 @@ def test_an_expense_for_something_else_links_nothing(tenant):
     assert "item_ids" not in (entries.list_entries("expense")[0].get("data") or {})
     assert _turn("x", "remember", kind="expense", text="خبز",
                  data={"amount": 1, "item_ids": ["forged"]})[0]["ok"]
-    assert entries.list_entries("expense")[0]["data"]["item_ids"] == [bread]
+    # By its text, not by place: two expenses saved in one millisecond come back in either order.
+    [bought] = [e for e in entries.list_entries("expense") if e.get("text") == "خبز"]
+    assert bought["data"]["item_ids"] == [bread]
 
 
 def test_a_purchase_never_links_another_accounts_item(tenant):
