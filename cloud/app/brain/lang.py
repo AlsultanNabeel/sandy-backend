@@ -1486,6 +1486,7 @@ PHRASES.update({
     "tool_said_coming_home": {"ar": "استناك عالبيت", "en": "waiting for you to get home"},
     "tool_said_birthday_set": {"ar": "حفظ عيد ميلادك", "en": "keeping your birthday"},
     "tool_said_idle_moves": {"ar": "ضبط حركاتي", "en": "setting my moves"},
+    "tool_said_face_move": {"ar": "حركة على وجهي", "en": "a move on my face"},
     "step_radio_play": {"ar": "بدوّر على محطة", "en": "Finding a station"},
     "radio_off": {"ar": "الراديو مش شغّال لحسابك لسا.", "en": "The radio isn't on for your account yet."},
     "radio_playing": {"ar": "شغّلت «{name}».", "en": "Playing «{name}»."},

@@ -4,7 +4,7 @@ through `idle_moves`, `birthday_set` and `coming_home`, so every place shows the
 
   GET    /api/idle            {on, pace, paces, muted_until, birthday, coming, days, robot,
                                moves: [{name, label, day, unlocked}], moments}
-  PATCH  /api/idle            {on?, pace?, mute_minutes?, unmute?}: the page as it stands now
+  PATCH  /api/idle            {on?, pace?, mute_minutes?, unmute?, talk?}: the page as it stands now
   POST   /api/idle/play       {move?}: {ok, move, reply}; 400 {error: unknown|locked|no_robot}
   POST   /api/idle/try        {moment}: one of her moments now (`idle_life.MOMENTS`), to see it;
                               400 {error: unknown|empty|no_robot}
@@ -73,7 +73,8 @@ def register_idle_api(app):
             idle_life.configure(on=bool(on) if on is not None else None,
                                 pace=body.get("pace") if body.get("pace") is not None else None,
                                 mute_minutes=body.get("mute_minutes"),
-                                unmute=bool(body.get("unmute")))
+                                unmute=bool(body.get("unmute")),
+                                talk=bool(body["talk"]) if body.get("talk") is not None else None)
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "bad_value"}), 400
         return jsonify(_page(str(claims.get("user_id") or ""))), 200
