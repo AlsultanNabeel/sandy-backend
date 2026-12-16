@@ -935,9 +935,39 @@ static void on_ws_text(const char *msg, int len) {
     }
 }
 
+// The socket's last error, from the client's task, for the event that ends the call or the
+// radio (sandy_events.h): which side broke the link. 16 Dec 2026, his logs: the radio dropped
+// twice with the server's router seeing a bad TLS record from her; an mbedtls -0x7180 here
+// is a record that came in damaged (she then sends the alert the router reports), a write or
+// socket error is her own send. Cleared when a socket opens.
+static portMUX_TYPE s_ws_err_mux = portMUX_INITIALIZER_UNLOCKED;
+static char s_ws_err[96];
+
+static void ws_err_keep(const esp_websocket_event_data_t *ev) {
+    const esp_websocket_error_codes_t *e = &ev->error_handle;
+    char d[sizeof(s_ws_err)];
+    snprintf(d, sizeof(d), "type %d tls 0x%x mbedtls -0x%04x errno %d", (int)e->error_type,
+             (unsigned)e->esp_tls_last_esp_err, (unsigned)(-e->esp_tls_stack_err),
+             e->esp_transport_sock_errno);
+    portENTER_CRITICAL(&s_ws_err_mux);
+    memcpy(s_ws_err, d, sizeof(d));
+    portEXIT_CRITICAL(&s_ws_err_mux);
+    ESP_LOGW(TAG, "socket error: %s", d);
+}
+
+static void ws_err_take(char *out, size_t cap) {
+    portENTER_CRITICAL(&s_ws_err_mux);
+    snprintf(out, cap, "%s", s_ws_err);
+    s_ws_err[0] = '\0';
+    portEXIT_CRITICAL(&s_ws_err_mux);
+}
+
 static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *event_data) {
     esp_websocket_event_data_t *ev = (esp_websocket_event_data_t *)event_data;
     switch (id) {
+    case WEBSOCKET_EVENT_ERROR:
+        if (ev) ws_err_keep(ev);
+        break;
     case WEBSOCKET_EVENT_CONNECTED: {
         char hello[256];
         int n = build_hello(hello, sizeof(hello));
@@ -2252,6 +2282,8 @@ static void ws_transports_free(void) {
 // Fresh WS client per session (stop()+start() failed to reconnect); s_ws_mutex
 // keeps mic_send() off a client being torn down.
 static bool ws_open(void) {
+    char stale[96];
+    ws_err_take(stale, sizeof(stale));   // the last socket's
     esp_websocket_client_config_t cfg = {
         // The radio's socket: a drop is the session manager's to retry (3, 10, 30 s).
         .disable_auto_reconnect = RADIO_SOCKET(),
@@ -2332,7 +2364,9 @@ bool voice_play_local_pcm(const int16_t *pcm, size_t bytes) {
 // The one way a session ends. Releases, in order: socket, network claim,
 // command model, face. `why` is kept as the call's end event (sandy_events.h).
 static void session_end(const char *why) {
-    events_add("call", why, NULL);
+    char err[96];
+    ws_err_take(err, sizeof(err));
+    events_add("call", why, err[0] ? err : NULL);
     s_session_active = false;
     s_call_mode = CALL_TALK;   // no early return leaves her listening face (§4.4)
     VOICE_SESSION(false);
@@ -2350,7 +2384,9 @@ static void session_end(const char *why) {
 // Closes the radio's socket; what he asked for is the caller's to keep or drop. `why` is
 // kept as the radio's close event (sandy_events.h).
 static void radio_close(const char *why) {
-    events_add("radio", why, NULL);
+    char err[96];
+    ws_err_take(err, sizeof(err));
+    events_add("radio", why, err[0] ? err : NULL);
     health_unwatch();
     ws_close();
     health_watch();

@@ -105,8 +105,8 @@ def test_every_call_and_radio_close_carries_its_reason():
     src = _src("sandy_voice.c")
     assert "session_end();" not in src
     assert "radio_close();" not in src
-    assert 'events_add("call", why, NULL)' in _fn(src, "static void session_end(const char *why)")
-    assert 'events_add("radio", why, NULL)' in _fn(src, "static void radio_close(const char *why)")
+    assert 'events_add("call", why, err' in _fn(src, "static void session_end(const char *why)")
+    assert 'events_add("radio", why, err' in _fn(src, "static void radio_close(const char *why)")
     for why in ("link_lost", "idle", "no_reply", "server_ended", "stuck", "cap"):
         assert f'"{why}"' in src, why
     for why in ("wake", "dropped", "refused", "cap", "stopped", "server_restart"):
@@ -153,3 +153,21 @@ def test_sent_on_the_event_topic_at_qos1_under_the_servers_limit():
 def test_she_says_she_sends_events():
     assert '\\"events\\"' in _src("sandy_mqtt.c").split('"\\"capabilities\\":[', 1)[1][:120]
     assert robot_events.CAPABILITY in KNOWN_CAPABILITIES
+
+
+def test_a_dropped_socket_says_which_side_broke_it():
+    """16 Dec 2026, his logs: the radio dropped twice, 14 s and 43 s in, and the server's router
+    saw a bad TLS record from her each time. The socket's own error (esp-tls, mbedtls, errno) now
+    rides on the event that ends the radio or the call, so the next drop says whether a record
+    came in damaged (mbedtls -0x7180) or her own send failed."""
+    src = _src("sandy_voice.c")
+    handler = _fn(src, "static void on_ws_event(")
+    assert "case WEBSOCKET_EVENT_ERROR:" in handler and "ws_err_keep(ev)" in handler
+    keep = _fn(src, "static void ws_err_keep(")
+    for field in ("esp_tls_last_esp_err", "esp_tls_stack_err", "esp_transport_sock_errno"):
+        assert field in keep, field
+    for sig, kind in (("static void session_end(const char *why)", "call"),
+                      ("static void radio_close(const char *why)", "radio")):
+        body = _fn(src, sig)
+        assert body.index("ws_err_take(err") < body.index(f'events_add("{kind}", why, err[0] ? err : NULL)')
+    assert "ws_err_take(stale" in _fn(src, "static bool ws_open(void)")   # not the last socket's
