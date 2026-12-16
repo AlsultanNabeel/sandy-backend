@@ -82,3 +82,25 @@ def test_she_does_not_doze_off_in_a_session():
     assert "if (s_focus_phase != 0) return;" in _fn(_src(), "static void sleep_timer_cb(")
     setf = _fn(_src(), "void face_set_focus(")
     assert "s_mood == MOOD_SLEEPY" in setf   # a session wakes her
+
+
+MQTT = MAIN / "sandy_mqtt.c"
+
+
+def test_a_dot_for_each_planned_round_under_the_time():
+    src = _src()
+    build = _fn(src, "static void build_face(")
+    assert "s_focus_dot[i] = lv_obj_create(lv_scr_act());" in build
+    assert int(re.search(r"#define FOCUS_DOTS_MAX\s+(\d+)", src).group(1)) >= 12   # cycles cap
+    dy = int(re.search(r"#define FOCUS_DOTS_DY\s+(\d+)", src).group(1))
+    time_dy = int(re.search(r"#define FOCUS_TIME_DY\s+(\d+)", src).group(1))
+    assert dy > time_dy   # under the number
+    dots = _fn(src, "static void focus_dots_show(")
+    assert "rounds" in dots and "done" in dots
+    assert "0x21D07A" in dots   # a finished round fills green
+
+
+def test_the_board_reads_the_round_counts_and_old_servers_draw_none():
+    handle = _fn(MQTT.read_text(encoding="utf-8"), "static void _handle_focus(")
+    assert '"\\"rounds\\":"' in handle and '"\\"rounds_done\\":"' in handle
+    assert "face_set_focus(phase, remaining, total, rounds, done);" in handle
