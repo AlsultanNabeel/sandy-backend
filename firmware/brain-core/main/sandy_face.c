@@ -143,7 +143,10 @@ static bool      s_busy_dirty;
 // shows in the busy pill (when no busy line is up) for the beat's `ms`.
 typedef enum { LIFE_NONE, LIFE_LOOK_AROUND, LIFE_WINK, LIFE_YAWN, LIFE_STRETCH, LIFE_HUM,
                LIFE_SNEEZE, LIFE_HICCUP, LIFE_FLY, LIFE_GIGGLE, LIFE_DIZZY, LIFE_PEEK,
-               LIFE_LOOK_DOOR, LIFE_WELCOME, LIFE_BOUNCE, LIFE_PARTY, LIFE_CRESCENT } life_t;
+               LIFE_LOOK_DOOR, LIFE_WELCOME, LIFE_BOUNCE, LIFE_PARTY, LIFE_CRESCENT,
+               LIFE_THINK, LIFE_STARTLE, LIFE_SHY, LIFE_SIDE_EYE, LIFE_SIGH, LIFE_PEEKABOO,
+               LIFE_SHIVER, LIFE_NOD_OFF, LIFE_CROSS_EYED, LIFE_BUBBLE, LIFE_DANCE, LIFE_STARE,
+               LIFE_WONDER, LIFE_NOD } life_t;
 static const struct { const char *name; life_t move; uint16_t ms; } LIFE_MOVES[] = {
     {"look_around", LIFE_LOOK_AROUND, 2800}, {"wink",      LIFE_WINK,      1200},
     {"yawn",        LIFE_YAWN,        3000}, {"stretch",   LIFE_STRETCH,   2400},
@@ -153,6 +156,13 @@ static const struct { const char *name; life_t move; uint16_t ms; } LIFE_MOVES[]
     {"peek",        LIFE_PEEK,        3000}, {"look_door", LIFE_LOOK_DOOR, 3000},
     {"welcome",     LIFE_WELCOME,     3000}, {"bounce",    LIFE_BOUNCE,    2000},
     {"party",       LIFE_PARTY,       4500}, {"crescent",  LIFE_CRESCENT,  5000},
+    {"think",       LIFE_THINK,       2800}, {"startle",   LIFE_STARTLE,   1600},
+    {"shy",         LIFE_SHY,         2600}, {"side_eye",  LIFE_SIDE_EYE,  2600},
+    {"sigh",        LIFE_SIGH,        2600}, {"peekaboo",  LIFE_PEEKABOO,  2200},
+    {"shiver",      LIFE_SHIVER,      1800}, {"nod_off",   LIFE_NOD_OFF,   3600},
+    {"cross_eyed",  LIFE_CROSS_EYED,  2600}, {"bubble",    LIFE_BUBBLE,    3600},
+    {"dance",       LIFE_DANCE,       3600}, {"stare",     LIFE_STARE,     3000},
+    {"wonder",      LIFE_WONDER,      2800}, {"nod",       LIFE_NOD,       2200},
 };
 #define LIFE_TICK_MS       40
 #define LIFE_LINE_MIN_MS   2000
@@ -173,6 +183,7 @@ static char      s_glance_text[128];
 static int64_t   s_glance_until_ms;
 static bool      s_glance_dirty;
 static lv_obj_t *s_fly;                        // the fly she chases
+static lv_obj_t *s_bubble;                     // the bubble she blows
 static lv_obj_t *s_confetti[CONFETTI_N];
 static int16_t   s_confetti_x[CONFETTI_N], s_confetti_v[CONFETTI_N];
 static lv_obj_t *s_moon, *s_moon_cut, *s_star; // a crescent and a star, low on her left cheek
@@ -687,6 +698,12 @@ static void life_pupils(int dx, int dy) {
     lv_obj_set_pos(s_pupil_r, PUPIL_X0 + dx, PUPIL_Y0 + dy);
 }
 
+// Each eye its own way (crossed eyes).
+static void life_pupils2(int dxl, int dyl, int dxr, int dyr) {
+    lv_obj_set_pos(s_pupil_l, PUPIL_X0 + dxl, PUPIL_Y0 + dyl);
+    lv_obj_set_pos(s_pupil_r, PUPIL_X0 + dxr, PUPIL_Y0 + dyr);
+}
+
 static void life_eyes(int pct_l, int pct_r) {
     eye_h_cb(s_eye_l, pct_l < 9 * 100 / EYE_H ? 8 : EYE_H * pct_l / 100);
     eye_h_cb(s_eye_r, pct_r < 9 * 100 / EYE_H ? 8 : EYE_H * pct_r / 100);
@@ -736,6 +753,7 @@ static void life_end(void) {
     life_shift(0, 0);
     life_pupils(0, 0);
     lv_obj_add_flag(s_fly, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < CONFETTI_N; i++) lv_obj_add_flag(s_confetti[i], LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_moon, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_moon_cut, LV_OBJ_FLAG_HIDDEN);
@@ -944,6 +962,156 @@ static void life_frame(life_t move, int el, int dur) {
         }
         if ((el / 500) % 2) lv_obj_clear_flag(s_star, LV_OBJ_FLAG_HIDDEN);   // the star twinkles
         else lv_obj_add_flag(s_star, LV_OBJ_FLAG_HIDDEN);
+        break;
+    case LIFE_THINK:               // up and aside, as if working something out
+        if (life_step(el < 2000 ? 0 : 1)) {
+            life_pupils(s_life_phase ? 0 : -12, s_life_phase ? 0 : -14);
+            life_brows(s_life_phase ? 0 : -6);
+            show_mouth(s_life_phase ? MO_SMILE : MO_SMIRK);
+        }
+        break;
+    case LIFE_STARTLE:             // a jump at nothing, then calm
+        if (life_step(el < 600 ? 0 : 1)) {
+            life_shift(0, s_life_phase ? 0 : -8);
+            life_brows(s_life_phase ? 0 : -10);
+            show_mouth(s_life_phase ? MO_SMILE : MO_OPEN);
+        }
+        break;
+    case LIFE_SHY:
+        if (life_step(el < 1300 ? 0 : 1)) {
+            life_blush(true);
+            show_mouth(MO_SMILE);
+            life_eyes(70, 70);
+            life_pupils(s_life_phase ? 10 : 0, GAZE_MAX - 6);
+        }
+        life_shift(0, (int)(4 * half));
+        break;
+    case LIFE_SIDE_EYE: {          // a slow, suspicious look to the side
+        if (life_step(0)) {
+            life_eyes(55, 55);
+            life_brows(4);
+            show_mouth(MO_SMIRK);
+        }
+        int dx = el < 800 ? GAZE_MAX * el / 800 : el < 1900 ? GAZE_MAX : GAZE_MAX * (2600 - el) / 700;
+        life_pupils(dx, 0);
+        break;
+    }
+    case LIFE_SIGH:
+        if (life_step(0)) show_mouth(MO_NEUTRAL);
+        life_eyes(100 - (int)(45 * half), 100 - (int)(45 * half));
+        life_shift(0, (int)(6 * half));
+        break;
+    case LIFE_PEEKABOO: {          // hides behind closed eyes, then pops open
+        if (el < 1300) {
+            int h = el < 300 ? 100 - 92 * el / 300 : 8;
+            life_eyes(h, h);
+        } else if (life_step(1)) {
+            life_eyes(100, 100);
+            show_mouth(MO_BIG_SMILE);
+            life_brows(-8);
+            life_blush(true);
+        }
+        break;
+    }
+    case LIFE_SHIVER:
+        if (life_step(0)) {
+            show_mouth(MO_NEUTRAL);
+            life_eyes(80, 80);
+        }
+        life_shift((int)lroundf(3.0f * life_sin(el, 80)), 0);
+        break;
+    case LIFE_NOD_OFF:             // dozes off where she sits, then wakes with a start
+        if (el < 2400) {
+            int h = 100 - 85 * el / 2400;
+            life_eyes(h, h);
+            life_shift(0, 8 * el / 2400);
+            life_pupils(0, 8 * el / 2400);
+        } else if (el < 2600) {
+            if (life_step(1)) {
+                life_shift(0, -6);
+                life_eyes(100, 100);
+                life_pupils(0, 0);
+                life_brows(-10);
+                show_mouth(MO_OPEN);
+            }
+        } else if (life_step(2)) {
+            life_shift(0, 0);
+            life_brows(0);
+            show_mouth(MO_SMIRK);
+        }
+        break;
+    case LIFE_CROSS_EYED:
+        if (el < 1800) {
+            if (life_step(0)) {
+                life_pupils2(GAZE_MAX - 4, 4, -(GAZE_MAX - 4), 4);
+                show_mouth(MO_SMIRK);
+            }
+        } else {
+            if (life_step(1)) {
+                life_pupils(0, 0);
+                show_mouth(MO_BIG_SMILE);
+            }
+            life_shift(0, (int)lroundf(3.0f * life_sin(el, 160)));
+        }
+        break;
+    case LIFE_BUBBLE:              // blows a bubble from her mouth till it pops
+        if (el < 2800) {
+            int d = 8 + 40 * el / 2800;
+            if (life_step(0)) {
+                show_mouth(MO_OPEN);
+                lv_obj_set_size(s_mouth_o, 22, 22);
+                lv_obj_align(s_mouth_o, LV_ALIGN_CENTER, 0, MOUTH_DY);
+                lv_obj_clear_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
+            }
+            lv_obj_set_size(s_bubble, d, d);
+            lv_obj_set_pos(s_bubble, TFT_WIDTH / 2 + 14 - d / 2, TFT_HEIGHT / 2 + MOUTH_DY - d - el / 40);
+            life_pupils(8, GAZE_MAX - 4);
+        } else {
+            if (life_step(1)) {    // pop
+                lv_obj_add_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
+                show_mouth(MO_BIG_SMILE);
+                life_pupils(0, 0);
+            }
+            int h = el < 3000 ? 8 : 100;
+            life_eyes(h, h);
+        }
+        break;
+    case LIFE_DANCE:
+        if (life_step(0)) {
+            show_mouth(MO_BIG_SMILE);
+            life_blush(true);
+            life_eyes(75, 75);
+        }
+        life_shift((int)lroundf(10.0f * life_sin(el, 900)),
+                   -(int)fabsf(5.0f * life_sin(el, 900)));
+        life_pupils(-(int)lroundf(8.0f * life_sin(el, 900)), 0);
+        break;
+    case LIFE_STARE:               // a staring contest she loses: a flurry of blinks
+        if (el < 2000) {
+            if (life_step(0)) {
+                life_brows(-6);
+                show_mouth(MO_NEUTRAL);
+            }
+        } else {
+            if (life_step(1)) show_mouth(MO_SMILE);
+            int h = ((el - 2000) / 120) % 2 ? 8 : 100;
+            life_eyes(h, h);
+        }
+        break;
+    case LIFE_WONDER:              // looks up at something lovely
+        if (life_step(0)) {
+            life_pupils(0, -GAZE_MAX + 2);
+            show_mouth(MO_OPEN);
+            life_brows(-10);
+        }
+        life_shift(0, -(int)(4 * half));
+        break;
+    case LIFE_NOD:                 // nods along, yes, yes
+        if (life_step(0)) {
+            show_mouth(MO_SMILE);
+            life_pupils(0, 6);
+        }
+        life_shift(0, el < 1600 ? (int)fabsf(6.0f * sinf((float)M_PI * (float)el / 400.0f)) : 0);
         break;
     default:
         break;
@@ -1274,7 +1442,7 @@ static void build_face(void) {
         lv_obj_add_flag(s_focus_dot[i], LV_OBJ_FLAG_HIDDEN);
     }
 
-    // Her small moves' props, hidden till a move shows them: a fly, confetti, a crescent and
+    // Her small moves' props, hidden till a move shows them: a fly, a bubble, confetti, a crescent and
     // a star low on her left cheek, inside her head's round corner.
     s_fly = lv_obj_create(lv_scr_act());
     style_circle(s_fly, 8, lv_color_hex(0x8FA3B0));
@@ -1287,6 +1455,13 @@ static void build_face(void) {
         lv_obj_set_style_radius(s_confetti[i], 2, 0);
         lv_obj_add_flag(s_confetti[i], LV_OBJ_FLAG_HIDDEN);
     }
+    s_bubble = lv_obj_create(lv_scr_act());
+    style_circle(s_bubble, 8, C_CYAN);
+    lv_obj_set_style_bg_opa(s_bubble, LV_OPA_20, 0);
+    lv_obj_set_style_border_color(s_bubble, C_CYAN, 0);
+    lv_obj_set_style_border_width(s_bubble, 2, 0);
+    lv_obj_set_style_border_opa(s_bubble, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
     s_moon = lv_obj_create(lv_scr_act());
     style_circle(s_moon, 30, lv_color_hex(0xFFD36B));
     lv_obj_set_pos(s_moon, 24, 166);

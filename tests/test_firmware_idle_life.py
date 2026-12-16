@@ -54,6 +54,7 @@ def test_every_move_the_server_picks_is_known_on_the_board():
         idle_life.BORED_MOVE, idle_life.PARTY_MOVE, idle_life.CRESCENT_MOVE,
     }
     assert server <= known, server - known
+    assert len(known) >= 30   # twenty-odd moves of her own, plus peeks, welcomes and occasions
 
 
 def test_a_move_plays_in_a_light_timer_and_the_others_wait():

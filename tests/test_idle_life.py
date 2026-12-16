@@ -82,7 +82,13 @@ def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain
     moves = [m for m in moves if m not in ("peek", "bounce")]
     for i in range(len(moves)):
         assert moves[i] not in moves[max(0, i - idle_life.RECENT_KEEP):i]
-    assert len(set(moves)) >= 8               # a month in, she has most of her moves
+    assert len(set(moves)) >= 15              # a month in, she has most of her moves
+
+
+def test_she_has_many_moves_and_a_good_few_from_the_first_day():
+    assert len(idle_life.QUIRKS) >= 20
+    assert len(idle_life.unlocked(0)) >= 8
+    assert len(idle_life.unlocked(30)) == len(idle_life.QUIRKS)
 
 
 def test_moves_unlock_with_the_days_and_the_first_showing_says_so(sent, brain_db):  # noqa: F811
@@ -92,7 +98,7 @@ def test_moves_unlock_with_the_days_and_the_first_showing_says_so(sent, brain_db
     assert {b["move"] for b in first_day} <= set(idle_life.unlocked(0))
     assert all(b["line"] == "" for b in first_day)
     sent.clear()
-    # Five days later the sneeze, the hiccup, humming and the fly are hers: each once with a line.
+    # Five days later the moves unlocked since (the sneeze, the fly...) are hers: each once with a line.
     run(brain_db, 6 * 60, start=NOON + timedelta(days=5))
     told = [b for b in beats(sent) if b["line"] and b["move"] not in ("peek", "bounce")]
     assert sorted(b["move"] for b in told) == sorted(set(idle_life.unlocked(5)) - set(idle_life.unlocked(0)))

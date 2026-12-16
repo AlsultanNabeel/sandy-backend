@@ -49,7 +49,7 @@ _COLL = "sandy_idle_life"
 GAP_MIN_S, GAP_MAX_S = 4 * 60, 11 * 60
 # Looked at again this soon when a beat could not go (quiet, busy, Focus): no beat is owed.
 RETRY_S = 5 * 60
-RECENT_KEEP = 4
+RECENT_KEEP = 8
 SHOW_MS = 8000
 
 # Her small moves: the day (since his first robot was paired) each unlocks, and how likely it is
@@ -59,12 +59,26 @@ QUIRKS: Dict[str, tuple] = {
     "wink": (0, (2, 2, 2)),
     "yawn": (0, (3, 1, 3)),
     "stretch": (0, (3, 1, 1)),
+    "think": (0, (2, 2, 2)),
+    "startle": (0, (1, 2, 1)),
+    "shy": (0, (1, 1, 2)),
+    "side_eye": (0, (1, 2, 2)),
     "hum": (1, (1, 2, 2)),
+    "sigh": (1, (1, 2, 2)),
+    "peekaboo": (1, (1, 2, 2)),
     "sneeze": (2, (1, 2, 1)),
+    "shiver": (2, (2, 1, 2)),
     "hiccup": (3, (1, 2, 1)),
+    "nod_off": (3, (1, 2, 3)),
+    "cross_eyed": (4, (1, 2, 2)),
     "fly": (5, (1, 3, 2)),
+    "bubble": (6, (1, 2, 2)),
     "giggle": (7, (1, 2, 2)),
+    "dance": (7, (1, 2, 3)),
+    "stare": (9, (1, 2, 1)),
     "dizzy": (10, (1, 1, 2)),
+    "wonder": (12, (2, 1, 2)),
+    "nod": (14, (2, 2, 1)),
 }
 # What she does to music playing on her.
 RADIO_MOVE = "hum"
@@ -152,9 +166,12 @@ def _quirk(state: Dict[str, Any], local: datetime, days: int,
     if new:
         move = new[0]
         return {"key": move, "move": move, "line": lang.say("idle_learned"), "learned": move}
-    recent = set(state.get("recent") or [])
+    # Never the last few, but always a few left to pick from while she knows few moves.
+    mine = unlocked(days)
+    keep = min(RECENT_KEEP, max(len(mine) - 3, 0))
+    recent = set((state.get("recent") or [])[-keep:]) if keep else set()
     part = part_of_day(local)
-    move = _pick(rng, {m: QUIRKS[m][1][part] for m in unlocked(days) if m not in recent})
+    move = _pick(rng, {m: QUIRKS[m][1][part] for m in mine if m not in recent})
     return {"key": move, "move": move, "line": ""}
 
 
