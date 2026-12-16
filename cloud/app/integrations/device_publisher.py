@@ -112,6 +112,9 @@ class DevicePublisher:
         "wifi", "screen_img", "factory_reset", "pair_code",
         # «open your radio socket»: no link, no station (`features/radio_store.open_on_robot`).
         "radio",
+        # A focus session's ring on her face (`features/focus_store.show_on_robots`): a
+        # channel the board takes, not a part it declares, so no device row stands for it.
+        "focus",
     })
     _SERVICE_TOPIC = re.compile(r"^sandy/node/([a-z0-9]{1,64})/(.+)$")
 

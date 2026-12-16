@@ -34,6 +34,8 @@ ALLOWED = {
         "a fixed line on his robot's radio when a station dies, said once and kept",
     ("services/schedule_runner.py", "_ring_robot", "buzzer"):
         "the tone of a reminder he set",
+    ("features/focus_store.py", "show_on_robots", "buzzer"):
+        "the tones of a focus session he started: its start, its breaks and rounds, its end",
     # Names of the board's outputs and what they are called, not a sound played.
     ("features/node_provision.py", "<module>", "buzzer"): "the buzzer output's description",
     ("features/node_provision.py", "<module>", "speaker_test"): "the speaker output's description",

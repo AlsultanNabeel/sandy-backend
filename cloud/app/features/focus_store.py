@@ -1,13 +1,18 @@
-"""وضع التركيز (بومودورو) في sandy_focus؛ الأطوار بتتقدّم عند القراءة، بلا مؤقّت بالسيرفر."""
+"""وضع التركيز (بومودورو) في sandy_focus؛ الأطوار بتتقدّم عند القراءة، بلا مؤقّت بالسيرفر.
+
+The robot shows it (`show_on_robots`): on a start, every change of phase and a stop, his online
+robots get the session's state on their face's `focus` channel and its tone on their chime.
+"""
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.utils.tenant_db import scoped
 from app.utils.time import USER_TZ
@@ -21,6 +26,50 @@ _COLL = "sandy_focus"
 # timer, only the next read, so a session found over longer ago than this is closed without it:
 # opening the app the next morning must not switch the devices.
 END_SCENE_LATE = timedelta(minutes=2)
+
+
+# The board's melodies for a session (`sandy_mqtt.c::_handle_buzzer`).
+TONE_START, TONE_BREAK, TONE_END = "focus_start", "focus_break", "focus_end"
+
+
+def _focus_payload(s: Optional[Dict[str, Any]]) -> str:
+    """What her face draws (`sandy_mqtt.c::_handle_focus`, hand-parsed, so compact JSON):
+    the phase and its seconds, or ``{"phase":"off"}`` with no session."""
+    if not s or s.get("state") != "active":
+        return json.dumps({"phase": "off"}, separators=(",", ":"))
+    pe = _aware(s.get("phase_ends_at"))
+    remaining = max(0, int((pe - datetime.now(timezone.utc)).total_seconds())) if pe else 0
+    return json.dumps({"phase": s.get("phase", "focus"), "remaining_sec": remaining,
+                       "total_sec": _phase_total_sec(s)}, separators=(",", ":"))
+
+
+def show_on_robots(tone: str = "", node_id: str = "") -> int:
+    """The current tenant's session as it stands now, on each of his online robots' faces
+    (``focus``), with ``tone`` on their chimes; ``node_id``: only that board. Only boards he
+    has paired (`node_store.get_node`, scoped) and devices he owns (`send_to_topic`) are
+    sent to. Never fails the session: how many faces took it."""
+    from app.features import device_store, node_store
+    from app.integrations import device_publisher
+    shown = 0
+    try:
+        s = active_focus()
+        body = _focus_payload(s)
+        client = device_publisher.get_device_publisher()
+        faces = {str((d.get("transport") or {}).get("node_id") or "")
+                 for d in device_store.devices_on_output("screen") if d.get("online")}
+        for nid in sorted(n for n in faces if n and (not node_id or n == node_id)):
+            if node_store.get_node(nid) is None:
+                continue
+            shown += bool(client.publish_service(f"sandy/node/{nid}/focus", body))
+        if tone:
+            for d in device_store.devices_on_output("buzzer"):
+                nid = str((d.get("transport") or {}).get("node_id") or "")
+                topic = device_store.device_topic(d)
+                if d.get("online") and topic and (not node_id or nid == node_id):
+                    client.send_to_topic(topic, tone)
+    except (PyMongoError, OSError, RuntimeError) as exc:  # the robot never fails a session
+        logger.warning("[FocusStore] the robot was not told: %s", exc)
+    return shown
 
 
 def _apply_scene(name: str) -> Optional[Dict[str, Any]]:
@@ -121,6 +170,7 @@ def start_focus(focus_min: int = 25, label: str = "", break_min: int = 0,
             scene_result = _apply_scene(scene)
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[FocusStore] scene apply failed: {e}")
+    show_on_robots(TONE_START)
     return {
         "ok": True, "focus_min": focus_min, "break_min": break_min,
         "cycles": cycles, "label": label, "scene": scene,
@@ -134,8 +184,12 @@ def _aware(dt):
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
-def stop_focus(completed: bool = True, end_scene: bool = True) -> Dict[str, Any]:
-    """ينهي الجلسة: completed=True إنجاز (وبيطبّق end_scene إلا لو end_scene=False)، False إلغاء."""
+def stop_focus(completed: bool = True, end_scene: bool = True,
+               chime: bool = True) -> Dict[str, Any]:
+    """ينهي الجلسة: completed=True إنجاز (وبيطبّق end_scene إلا لو end_scene=False)، False إلغاء.
+
+    The robot's ring goes either way; its end tone only with ``chime`` (not for a session
+    found over long ago)."""
     coll = _coll()
     if coll is None:
         return {"ok": False, "error": "no_session"}
@@ -170,6 +224,7 @@ def stop_focus(completed: bool = True, end_scene: bool = True) -> Dict[str, Any]
             _apply_scene(s["end_scene"])
         except Exception:
             logger.debug("ignoring non-critical error", exc_info=True)
+    show_on_robots(TONE_END if chime else "")
 
     return {
         "ok": True,
@@ -201,7 +256,8 @@ def advance_focus_phase() -> Optional[Dict[str, Any]]:
     label = s.get("label", "")
 
     if phase == "focus" and cycle_idx >= cycles:
-        r = stop_focus(completed=True, end_scene=now - pe <= END_SCENE_LATE)
+        fresh = now - pe <= END_SCENE_LATE
+        r = stop_focus(completed=True, end_scene=fresh, chime=fresh)
         return {"event": "done", "label": label, "cycles": cycles,
                 "minutes": r.get("minutes", 0)}
 
@@ -211,6 +267,7 @@ def advance_focus_phase() -> Optional[Dict[str, Any]]:
             {"_id": s["_id"]},
             {"$set": {"phase": "break", "phase_ends_at": pe + timedelta(minutes=break_min)}},
         )
+        _show_phase(pe, pe + timedelta(minutes=break_min), now, TONE_BREAK)
         return {"event": "break", "break_min": break_min,
                 "cycle_idx": cycle_idx, "cycles": cycles, "label": label}
 
@@ -227,8 +284,16 @@ def advance_focus_phase() -> Optional[Dict[str, Any]]:
             _apply_scene(s["scene"])
         except Exception:
             logger.debug("ignoring non-critical error", exc_info=True)
+    _show_phase(pe, new_end, now, TONE_START)
     return {"event": "focus", "cycle_idx": cycle_idx, "cycles": cycles,
             "focus_min": focus_min, "label": label}
+
+
+def _show_phase(began: datetime, ends: datetime, now: datetime, tone: str) -> None:
+    """A new phase on the robot, only one running now: a late read passes the skipped ones
+    by. Its tone only when it began just now (`END_SCENE_LATE`)."""
+    if ends > now:
+        show_on_robots(tone if now - began <= END_SCENE_LATE else "")
 
 
 def _catch_up() -> None:

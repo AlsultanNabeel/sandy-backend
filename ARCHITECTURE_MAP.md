@@ -1218,8 +1218,9 @@ Now:
 - **`device_publisher.send_to_topic()`** (`integrations/device_publisher.py`, the
   server's one publisher) gates on that. Every registry-driven path goes through it: the
   `device_control` tool, `/api/devices/<name>/control`, IR learn, and scene actuation.
-  A node's service channels (`wifi`, `screen_img`, `factory_reset`, `pair_code`, named one
-  by one) go through `publish_service`, whose caller checks the node is the tenant's.
+  A node's service channels (`wifi`, `screen_img`, `factory_reset`, `pair_code`, `radio`,
+  `focus`, named one by one) go through `publish_service`, whose caller checks the node is
+  the tenant's.
 - **Scenes written in the old word «buzzer»** (saved before devices were rows) are read at
   apply time (`scene_store._resolve`, `_LEGACY`) as the tenant's one device on that output; two
   devices on it is passed over (`skipped`) rather than guessed. The room node's old words
@@ -2260,7 +2261,17 @@ sandy/node/<node_id>/volume · speaker_test
 sandy/node/<node_id>/status                        heartbeat → ingest_status
 sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
 sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
+sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
 ```
+
+`focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N}` or
+`{"phase":"off"}`, compact (`focus_store._focus_payload`; the board reads it by hand,
+`sandy_mqtt.c::_handle_focus`, and counts down by itself between messages). The server sends
+it (`focus_store.show_on_robots`, since 16 Dec 2026; nothing did before) to the tenant's
+online robots with a face (a `screen` device) on a start, on every change of phase that is
+running now, and on a stop, each with its tone on the robot's `buzzer` (`focus_start`,
+`focus_break`, `focus_end`); a phase found long over (`END_SCENE_LATE`) is passed by
+without a tone. Never retained: a stored copy's seconds would be stale.
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
 `mqtt_ingest._handle_message` reads a heartbeat only from `sandy/node/<id>/status`. A camera
@@ -3008,7 +3019,8 @@ so folders are organisation only.
   the ring with the time and what he works on in its middle (a field before it starts), the
   numbers as one line that opens a bubble of steppers (`FocusNumbersCard`), and the one button;
   no stats tab, and start and end scenes only with the scenes switch, as one line. Their phases advance
-  when the session is read (`focus_store._catch_up`, no timer); a session found over more than
+  when the session is read (`focus_store._catch_up`, no timer), and each change shows on the
+  robot's face with its tone (`focus_store.show_on_robots`, §4.5); a session found over more than
   `END_SCENE_LATE` (two minutes) ago is closed without its end scene, so opening the app the
   next day does not switch the room. The Live Activity is read again each time the app comes back
   to the front (`FocusLiveActivity.refresh`), is marked stale at its phase's end, and every change
