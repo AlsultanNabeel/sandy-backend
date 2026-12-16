@@ -319,6 +319,9 @@ static bool s_call_over_radio;               // this call opened while the radio
 // The wake word counts over the radio from this moment (RADIO_WAKE_AFTER_MS): INT64_MAX while
 // its socket connects, auth_ok + the hold once it is up, 0 with no radio socket.
 static _Atomic int64_t s_radio_wake_from_ms;
+// A wake word over the playing radio, waiting for his words (RADIO_WAKE_CONFIRM_MS): when it
+// came, else 0. The radio is silent meanwhile, its socket still open.
+static _Atomic int64_t s_radio_confirm_at;
 #define RADIO_SOCKET() (s_radio_active)
 // How long a quiet call stays open: shorter or longer over the radio (RADIO_CALL_IDLE_MS).
 #define CALL_IDLE_MS() (s_call_over_radio ? RADIO_CALL_IDLE_MS : VOICE_SESSION_IDLE_MS)
@@ -1203,7 +1206,7 @@ static bool radio_chunk(int16_t *out, int ns) {
     s_radio_cushioned = true;
     xStreamBufferReceive(s_radio_stream, out, want, 0);
     // Down within ~120 ms, back up over ~a second, out over RADIO_SLEEP_FADE_MS.
-    const int target = s_radio_fading ? 0 : (s_session_active || s_wake_req) ? RADIO_DUCK_PCT : 100;
+    const int target = s_radio_fading ? 0 : s_radio_confirm_at ? 0 : (s_session_active || s_wake_req) ? RADIO_DUCK_PCT : 100;
     if (s_radio_fading) {
         const int step = 100 * 40 / RADIO_SLEEP_FADE_MS + 1;
         s_radio_level = s_radio_level > step ? s_radio_level - step : 0;
@@ -1997,6 +2000,10 @@ static void proc_task(void *arg) {
 #if ENABLE_WAKEWORD
     bool was_talking = false;          // she was talking on the last chunk
 #endif
+#if SANDY_RADIO
+    int confirm_ms = 0;                // his speech since a wake word over the radio
+    int radio_turn = -1;               // the neck's angle, kept until his words come
+#endif
 
     health_watch();
     for (;;) {
@@ -2067,9 +2074,23 @@ static void proc_task(void *arg) {
         if (!s_session_active) {
             // Woken, the call not open yet (freeing memory, waiting out an update check, the
             // socket): keep what is said, or the start of the question is lost.
-            if (s_wake_req && s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
+            if ((s_wake_req || s_radio_confirm_at) && s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
             if (wake) {
                 ESP_LOGI(TAG, "wake word detected");
+                // Over a radio that plays, the song itself may have woken her: it goes silent,
+                // still open, and only his words ask for the call (RADIO_WAKE_CONFIRM_MS).
+#if SANDY_RADIO
+                const bool over_radio =
+                    RADIO_SOCKET() && s_authed && now_ms() >= s_radio_wake_from_ms;
+                if (over_radio) {
+                    s_radio_confirm_at = now_ms();
+                    confirm_ms = 0;
+                    radio_turn = -1;
+                    ESP_LOGI(TAG, "wake word over the radio: it goes quiet, waiting for his words");
+                }
+#else
+                const bool over_radio = false;
+#endif
                 if (s_preroll) xStreamBufferReset(s_preroll);  // fresh capture
                 // Local "heard you" cue, independent of the network.
 #if ENABLE_BUZZER
@@ -2088,14 +2109,44 @@ static void proc_task(void *arg) {
                     int off = bal * VOICE_EARS_SWING / 10;
                     if (off >  VOICE_EARS_SWING) off =  VOICE_EARS_SWING;
                     if (off < -VOICE_EARS_SWING) off = -VOICE_EARS_SWING;
-                    s_turn_by = now_ms() + VOICE_TURN_LATEST_MS;
-                    s_turn_to = 90 + off;
+#if SANDY_RADIO
+                    if (over_radio) radio_turn = 90 + off;   // turns once he speaks
+#endif
+                    if (!over_radio) {
+                        s_turn_by = now_ms() + VOICE_TURN_LATEST_MS;
+                        s_turn_to = 90 + off;
+                    }
                     ESP_LOGI(TAG, "ears: l=%d r=%d bal=%d -> angle=%d",
                              s_ear_l, s_ear_r, bal, 90 + off);
                 }
 #endif
-                s_wake_req = true;   // last: the session manager acts on it at once
+                if (!over_radio) s_wake_req = true;   // last: the session manager acts on it at once
             }
+#if SANDY_RADIO
+            if (s_wake_req) s_radio_confirm_at = 0;   // a call asked for some other way
+            if (s_radio_confirm_at && !s_wake_req) {
+                const int64_t since = now_ms() - s_radio_confirm_at;
+                if (since >= RADIO_CONFIRM_SETTLE_MS && vad && avg >= VOICE_NEAR_MIN) {
+                    confirm_ms += frames * 1000 / VOICE_IN_RATE;
+                }
+                if (confirm_ms >= RADIO_CONFIRM_SPEECH_MS) {
+                    // His words: the call opens as always, the radio closes for it.
+                    ESP_LOGI(TAG, "his words after the wake word: the call opens");
+                    s_radio_confirm_at = 0;
+                    if (radio_turn >= 0) {
+                        s_turn_by = now_ms() + VOICE_TURN_LATEST_MS;
+                        s_turn_to = radio_turn;
+                    }
+                    s_wake_req = true;
+                } else if (since >= RADIO_WAKE_CONFIRM_MS) {
+                    // Nothing from him: it was the song. The radio comes back up where it is.
+                    ESP_LOGI(TAG, "no words after the wake word: the radio plays on");
+                    s_radio_confirm_at = 0;
+                    if (s_preroll) xStreamBufferReset(s_preroll);
+                    VOICE_FACE(MOOD_IDLE);
+                }
+            }
+#endif
         } else {
             if (wake && sandy_talking) {
 #if ENABLE_BUZZER

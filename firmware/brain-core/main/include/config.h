@@ -143,7 +143,7 @@
 #define MQTT_STATUS_STACK          5120
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.15"
+#define SANDY_FW_VERSION "0.13.16"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
@@ -270,3 +270,13 @@
 // (the owner's choice, 9 Dec 2026), and the radio comes back; other calls keep
 // VOICE_SESSION_IDLE_MS.
 #define RADIO_CALL_IDLE_MS   10000
+// A wake word over the playing radio does not close it: the singer's voice from her own
+// speaker woke her at the start of songs (16 Dec 2026), and each time the radio closed for an
+// empty call and opened again from a fresh connect. The radio goes silent (not closed) this
+// long and she listens; his words in it open the call (what he said is kept), none and the
+// radio comes back up where it was.
+#define RADIO_WAKE_CONFIRM_MS    4000
+// This much of his speech in that window, at VOICE_NEAR_MIN or louder, is his call.
+#define RADIO_CONFIRM_SPEECH_MS  300
+// Counted only from this long after the wake word: the tone is out and the radio is down.
+#define RADIO_CONFIRM_SETTLE_MS  600
