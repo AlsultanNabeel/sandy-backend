@@ -125,6 +125,17 @@ static bool      s_focus_label_dirty;
 static lv_obj_t *s_banner;
 static char      s_banner_text[32];   // the longest, "UPDATING - DO NOT UNPLUG", is 24
 static bool      s_banner_dirty;
+
+// What she is busy with (radio, the browser, background jobs): one line at a time in a dark
+// pill with her cyan rim above her brows, the next every BUSY_TURN_MS. Written from the MQTT
+// task under s_mutex, drawn by the LVGL task.
+#define BUSY_TURN_MS   4000
+#define BUSY_W         150         // inside her head's round corners that high
+#define BUSY_Y         10
+static lv_obj_t *s_busy;
+static char      s_busy_text[FACE_BUSY_LINES][128];   // the server sends at most 32 characters
+static int       s_busy_n;
+static bool      s_busy_dirty;
 static volatile int     s_focus_phase = 0;       // 0 off, 1 focus, 2 break
 static volatile int     s_focus_remaining = 0;   // seconds, as last told by the cloud
 static volatile int     s_focus_total = 0;       // seconds in the current phase
@@ -572,6 +583,37 @@ static void screen_timer_cb(lv_timer_t *t) {
     screen_lvgl_tick();
 }
 
+// LVGL task: the busy pill, turning to the next line every BUSY_TURN_MS. A focus session's
+// label owns the line above her brows while it shows, so the pill waits under it.
+static void busy_timer_cb(lv_timer_t *t) {
+    (void)t;
+    static int shown = -1;          // the line drawn, -1 for none
+    static int64_t turned_ms = 0;
+    if (s_busy == NULL) return;
+    int64_t now = esp_timer_get_time() / 1000;
+    int n = s_busy_n;
+    bool covered = s_focus_phase != 0 && s_focus_label_text[0];
+    if (n == 0 || covered) {
+        if (!lv_obj_has_flag(s_busy, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(s_busy, LV_OBJ_FLAG_HIDDEN);
+        if (s_busy_dirty) s_busy_dirty = false;
+        shown = -1;
+        return;
+    }
+    int next = shown;
+    if (s_busy_dirty || shown < 0 || shown >= n) {
+        s_busy_dirty = false;
+        next = 0;
+    } else if (n > 1 && now - turned_ms >= BUSY_TURN_MS) {
+        next = (shown + 1) % n;
+    }
+    if (next != shown || lv_obj_has_flag(s_busy, LV_OBJ_FLAG_HIDDEN)) {
+        lv_label_set_text(s_busy, s_busy_text[next]);
+        lv_obj_clear_flag(s_busy, LV_OBJ_FLAG_HIDDEN);
+        shown = next;
+        turned_ms = now;
+    }
+}
+
 static void banner_timer_cb(lv_timer_t *t) {
     (void)t;
     if (!s_banner_dirty || s_banner == NULL) return;
@@ -872,6 +914,26 @@ static void build_face(void) {
         lv_obj_add_flag(s_focus_dot[i], LV_OBJ_FLAG_HIDDEN);
     }
 
+    // What she is busy with: her cyan rim on her dark cyan, like the note's bubble, above her
+    // brows; Arabic joined right to left, cut with dots.
+    s_busy = lv_label_create(lv_scr_act());
+    lv_obj_set_width(s_busy, BUSY_W);
+    lv_obj_set_style_text_font(s_busy, &lv_font_dejavu_16_persian_hebrew, 0);
+    lv_obj_set_style_text_color(s_busy, C_CYAN, 0);
+    lv_obj_set_style_text_align(s_busy, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_base_dir(s_busy, LV_BASE_DIR_AUTO, 0);
+    lv_obj_set_style_bg_color(s_busy, lv_color_hex(0x00192A), 0);
+    lv_obj_set_style_bg_opa(s_busy, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(s_busy, C_CYAN, 0);
+    lv_obj_set_style_border_width(s_busy, 2, 0);
+    lv_obj_set_style_radius(s_busy, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(s_busy, 10, 0);
+    lv_obj_set_style_pad_ver(s_busy, 2, 0);
+    lv_label_set_long_mode(s_busy, LV_LABEL_LONG_DOT);
+    lv_label_set_text(s_busy, "");
+    lv_obj_align(s_busy, LV_ALIGN_TOP_MID, 0, BUSY_Y);
+    lv_obj_add_flag(s_busy, LV_OBJ_FLAG_HIDDEN);
+
     // Status banner: bottom strip, amber on black, above the face.
     s_banner = lv_label_create(lv_scr_act());
     lv_obj_set_style_text_color(s_banner, lv_color_hex(0xFF8C00), 0);
@@ -891,6 +953,7 @@ static void build_face(void) {
     lv_timer_create(sleep_timer_cb, 10000, NULL);
     lv_timer_create(focus_timer_cb, 250, NULL);
     lv_timer_create(banner_timer_cb, 200, NULL);
+    lv_timer_create(busy_timer_cb, 250, NULL);
     lv_timer_create(breathe_timer_cb, 120, NULL);
     lv_timer_create(lipsync_timer_cb, 50, NULL);
 
@@ -1038,6 +1101,17 @@ void face_set_session_active(bool active) {
     s_session_live = active;
 }
 
+// `src` into `dst` (`cap` bytes with its end), never cutting a letter in half.
+static void copy_letters(char *dst, size_t cap, const char *src) {
+    size_t n = strlen(src);
+    if (n > cap - 1) {
+        n = cap - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;   // a whole letter
+    }
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
 void face_set_banner(const char *text) {
     // Called from Wi-Fi/websocket handlers: a bounded wait. The LVGL task reads the text in
     // banner_timer_cb under s_mutex, so it is copied under it too, never half old, half new.
@@ -1087,5 +1161,23 @@ void face_set_focus_label(const char *text) {
     s_focus_label_text[n] = '\0';
     screen_text_western_digits(s_focus_label_text);   // LVGL draws Arabic digits backwards
     s_focus_label_dirty = true;
+    if (locked) xSemaphoreGive(s_mutex);
+}
+
+void face_set_busy(const char *const *lines, int n) {
+    // From the MQTT task: a bounded wait, as for the banner.
+    if (lines == NULL || n < 0) n = 0;
+    if (n > FACE_BUSY_LINES) n = FACE_BUSY_LINES;
+    const bool locked = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
+    if (s_mutex && !locked) {
+        ESP_LOGW(TAG, "busy line not updated: the display is busy");
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        copy_letters(s_busy_text[i], sizeof(s_busy_text[i]), lines[i] ? lines[i] : "");
+        screen_text_western_digits(s_busy_text[i]);   // LVGL draws Arabic digits backwards
+    }
+    s_busy_n = n;
+    s_busy_dirty = true;
     if (locked) xSemaphoreGive(s_mutex);
 }

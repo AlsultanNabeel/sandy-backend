@@ -246,6 +246,34 @@ static void _handle_focus(const char *val) {
     face_set_focus(phase, remaining, total, rounds, done);
 }
 
+// What she is busy with (features/robot_busy): {"lines":["...", ...]}, at most FACE_BUSY_LINES
+// strings shown, anything else in the list passed over; [] takes the pill away. Broken JSON
+// leaves what is shown as it is.
+static void _handle_busy(const char *val) {
+#if ENABLE_FACE
+    cJSON *root = cJSON_Parse(val);
+    const cJSON *list = root ? cJSON_GetObjectItemCaseSensitive(root, "lines") : NULL;
+    if (!cJSON_IsArray(list)) {
+        ESP_LOGW(TAG, "busy: bad payload: %.60s", val);
+        cJSON_Delete(root);
+        return;
+    }
+    const char *lines[FACE_BUSY_LINES];
+    int n = 0;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, list) {
+        if (n >= FACE_BUSY_LINES) break;
+        if (cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
+            lines[n++] = item->valuestring;
+        }
+    }
+    face_set_busy(lines, n);   // copied in there, before the JSON goes
+    cJSON_Delete(root);
+#else
+    (void)val;
+#endif
+}
+
 static void _handle_base(const char *val) {
     if      (!strcmp(val, "forward"))  motors_command(MOTOR_FORWARD,  0);
     else if (!strcmp(val, "backward")) motors_command(MOTOR_BACKWARD, 0);
@@ -574,9 +602,10 @@ static void _handle_factory_reset(const char *val) {
     wifi_sandy_factory_reset();   // بتمسح وبتعيد التشغيل، ما بترجع
 }
 
-// What the face draws for the server: a card (face_cards.py) and a held mood (face_events.py).
+// What the face draws for the server: a card (face_cards.py), a reminder note, a held mood
+// (face_events.py) and the line of what she is busy with (robot_busy.py).
 #if ENABLE_FACE
-#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\""
+#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\",\"screen_busy\""
 #else
 #define FACE_CAPS ""
 #endif
@@ -606,6 +635,7 @@ static void _dispatch(const char *out, const char *val, bool retained) {
     else if (!strcmp(out, "factory_reset")) _handle_factory_reset(val);
     else if (!strcmp(out, "base"))         _handle_base(val);
     else if (!strcmp(out, "focus"))        _handle_focus(val);
+    else if (!strcmp(out, "busy"))         _handle_busy(val);
     else if (!strcmp(out, "led"))          _handle_led(val);
     else if (!strcmp(out, "mic_l"))        _handle_mic_mute(MIC_LEFT,  val);
     else if (!strcmp(out, "mic_r"))        _handle_mic_mute(MIC_RIGHT, val);

@@ -27,3 +27,8 @@ void      face_set_focus(int phase, int remaining_sec, int total_sec, int rounds
 // What he is focusing on (UTF-8, "" for none), one line above her brows during a session.
 // Any task may call it; the LVGL task draws.
 void      face_set_focus_label(const char *text);
+
+// What she is busy with (`busy`, features/robot_busy): up to FACE_BUSY_LINES short lines, shown
+// one at a time in a pill above her brows; n = 0 takes it away. From any task.
+#define FACE_BUSY_LINES 3
+void      face_set_busy(const char *const *lines, int n);
