@@ -422,6 +422,8 @@ def focus_between(start: datetime, end: datetime) -> Dict[str, Any]:
     coll = _coll()
     if coll is None:
         return {"minutes": 0, "count": 0, "sessions": []}
+    # بلا سقف: the total counts every session in the period, so a cap would report fewer
+    # minutes than he focused. One person's sessions in a year stay small.
     rows = [_history_row(d) for d in coll.find(
         {"state": {"$in": ["done", "cancelled"]}, "started_at": {"$gte": start, "$lt": end}}
     ).sort("started_at", -1)]
