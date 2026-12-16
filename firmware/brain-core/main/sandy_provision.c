@@ -282,7 +282,7 @@ static esp_err_t provision_post(httpd_req_t *req) {
     }
 
     ESP_LOGI(TAG, "trying '%s' from the setup page", ssid);
-    screen_show_text("Testing…");
+    screen_show_text("Testing...");
 
     // Reply first: wifi_sandy_switch tears down the link this page is served over.
     reply(req, "Connecting…",
