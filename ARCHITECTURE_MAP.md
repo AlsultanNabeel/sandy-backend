@@ -2355,10 +2355,16 @@ is coming (`context._coming_line`); it lapses `COMING_LATE` (90 minutes) after h
 `arrived` sends at once `{"move":"welcome","line":<idle_welcome_N by part of day>,"ms":6000}` and
 ends the wait. Each turn with words from him (`stm.save`) keeps `last_talk`; past `BORED_AFTER`
 (4 hours) without one, a beat is `bounce` with an `idle_bored_*` question, at most once every
-`BORED_EVERY` (2 hours). None in his quiet hours (`notify_prefs.quiet`),
+`BORED_EVERY` (2 hours). On his birthday (kept by the `birthday_set {month, day, clear?}` tool,
+same switch, as `birthday` `{month, day}`), in Ramadan, on Eid al-Fitr (1 to 3 Shawwal), on Eid
+al-Adha (10 to 13 Dhu al-Hijja) and on 1 January, about half the beats (`OCCASION_SHARE`) are the
+occasion's: `party` with `idle_birthday` or `idle_new_year`, `crescent` with `idle_ramadan` or
+`idle_eid` (`idle_life.occasion`; the Islamic dates from the tabular calendar, `idle_life.hijri`,
+which can be a day off the local sighting); in the week before his birthday a glance counts down
+(`idle_birthday_soon`, `idle_birthday_tomorrow`). None in his quiet hours (`notify_prefs.quiet`),
 in a Focus session or on a call (`calls.live`), looked at again `RETRY_S` later; none to a robot
 whose busy pill shows work, and only `hum` with no line to one whose only line is its radio.
-Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `last_talk`, `last_bored`, `next_at`, `last_beat`).
+Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `last_beat`).
 Never retained: a stored copy would play again on the next boot.
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
