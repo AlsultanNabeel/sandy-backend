@@ -10,6 +10,7 @@ enum L10nIdle {
         ar: [
             "title": .text("حركات ساندي"),
             "on": .text("تتحرّك بين المهام"),
+            "talk": .text("تتحرّك مع كلامها بالشات والمكالمة"),
             "pace": .text("قديش"),
             "pace.calm": .text("أقل"),
             "pace.normal": .text("عادي"),
@@ -56,6 +57,7 @@ enum L10nIdle {
         en: [
             "title": .text("Sandy's moves"),
             "on": .text("Moves between tasks"),
+            "talk": .text("Moves as she talks in chat and calls"),
             "pace": .text("How often"),
             "pace.calm": .text("Less"),
             "pace.normal": .text("Normal"),

@@ -1,11 +1,13 @@
 import Foundation
 
 // Her moves between tasks (`api/idle_api.py`, behind the `idle_life` switch): on or off, how
-// often, quiet for a while, the moves with which are unlocked, a move now, his birthday and his
+// often, her moves as she talks, quiet for a while, the moves with which are unlocked, a move now, his birthday and his
 // way home. The chat and the call reach the same settings (`idle_moves`), so every place agrees.
 
 struct IdleSettings: Decodable, Equatable {
     let on: Bool
+    /// Her moves as she talks in the chat and on the call (`face_move`); his to turn off on their own.
+    let talk: Bool
     let pace: String
     let paces: [String]
     let mutedUntil: Date?
@@ -35,13 +37,14 @@ struct IdleSettings: Decodable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case on, pace, paces, birthday, coming, days, robot, moves, moments
+        case on, talk, pace, paces, birthday, coming, days, robot, moves, moments
         case mutedUntil = "muted_until"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         on = try c.decodeIfPresent(Bool.self, forKey: .on) ?? true
+        talk = try c.decodeIfPresent(Bool.self, forKey: .talk) ?? true
         pace = try c.decodeIfPresent(String.self, forKey: .pace) ?? "normal"
         paces = try c.decodeIfPresent([String].self, forKey: .paces) ?? ["calm", "normal", "lively"]
         mutedUntil = IdleSettings.date(try c.decodeIfPresent(String.self, forKey: .mutedUntil))
@@ -82,9 +85,10 @@ private struct IdleChange: Encodable {
     var pace: String?
     var muteMinutes: Int?
     var unmute: Bool?
+    var talk: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case on, pace, unmute
+        case on, pace, unmute, talk
         case muteMinutes = "mute_minutes"
     }
 }
@@ -99,9 +103,10 @@ extension APIClient {
     }
 
     func setIdle(on: Bool? = nil, pace: String? = nil, muteMinutes: Int? = nil,
-                 unmute: Bool? = nil) async throws -> IdleSettings {
+                 unmute: Bool? = nil, talk: Bool? = nil) async throws -> IdleSettings {
         try await fetch("/api/idle", method: "PATCH",
-                        body: IdleChange(on: on, pace: pace, muteMinutes: muteMinutes, unmute: unmute))
+                        body: IdleChange(on: on, pace: pace, muteMinutes: muteMinutes, unmute: unmute,
+                                         talk: talk))
     }
 
     func playIdleMove(_ move: String?) async throws -> IdleOutcome {
