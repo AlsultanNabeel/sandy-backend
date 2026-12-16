@@ -195,3 +195,33 @@ def test_the_brokers_stored_heartbeat_is_not_a_robot_coming_online(sent):
     body = json.dumps({"online": True, "uptime": 5, "outputs": FACE}).encode()
     mqtt_ingest._handle_message(f"sandy/node/{MINE}/status", body, retained=True)
     assert sent == []
+
+
+# The phases moved only when something read the session, so with the phone locked the ring sat
+# at 0:00 and the break was never rung. The minute runner moves every tenant's session whose
+# phase is over, each in its own scope.
+
+def test_the_minute_runner_moves_a_phase_no_one_read(sent, brain_db):  # noqa: F811
+    from app.services import schedule_runner
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25, break_min=5, cycles=2)
+    with active_user_profile_context(B):
+        focus_store.start_focus(focus_min=50)
+    sent.clear()
+    brain_db["sandy_focus"].update_many({"user_id": "userA"}, {"$set": {
+        "phase_ends_at": datetime.now(timezone.utc) - timedelta(seconds=30)}})
+    schedule_runner.run_all_due(brain_db)
+    assert [s["phase"] for s in focus_sent(sent)] == ["break"]
+    assert tones(sent) == ["focus_break"]
+    assert focus_sent(sent, THEIRS) == [] and tones(sent, THEIRS) == []
+    assert brain_db["sandy_focus"].find_one({"user_id": "userB"})["phase"] == "focus"
+
+
+def test_the_runner_reads_only_sessions_whose_phase_is_over(brain_db):  # noqa: F811
+    now = datetime.now(timezone.utc)
+    brain_db["sandy_focus"].insert_many([
+        {"_id": "a", "user_id": "userA", "state": "active", "phase_ends_at": now - timedelta(seconds=1)},
+        {"_id": "b", "user_id": "userB", "state": "active", "phase_ends_at": now + timedelta(minutes=9)},
+        {"_id": "c", "user_id": "userC", "state": "done", "phase_ends_at": now - timedelta(hours=1)},
+    ])
+    assert focus_store.users_with_phase_over(brain_db, now) == ["userA"]
