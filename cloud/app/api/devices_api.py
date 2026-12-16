@@ -189,6 +189,23 @@ def register_devices_api(app, mongo_db=None):
         return _bad(res.get("error", "not_sent"),
                     {k: v for k, v in res.items() if k not in ("ok", "error")}, code=code)
 
+    @app.route("/api/robot/events", methods=["GET"])
+    @require_auth
+    def api_robot_events(claims):
+        """What happened on his robot (`features/robot_events`): `?days=` (1..30, 7), `?kind=`
+        (one or more, comma separated), newest first."""
+        if _is_guest(claims):
+            return jsonify({"events": [], "keep_days": 0}), 200
+        from app.features import robot_events
+
+        try:
+            days = int(request.args.get("days") or 7)
+        except ValueError:
+            days = 7
+        with active_user_profile_context(build_user_profile(claims)):
+            events = robot_events.recent(days=days, kind=request.args.get("kind") or "")
+        return jsonify({"events": events, "keep_days": robot_events.KEEP_DAYS}), 200
+
     @app.route("/api/diagnose", methods=["GET"])
     @require_tenant
     def api_diagnose(claims):

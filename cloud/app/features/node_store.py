@@ -30,10 +30,11 @@ MAX_NODES = 100
 # a time and goes back by itself (`features/face_events`), `radio` plays a station from its own
 # radio socket (`features/radio_store`), `screen_note` draws a reminder under her small face
 # (`services/schedule_runner`), `screen_busy` a line of what she is busy with (`features/robot_busy`),
-# `idle_life` a small move between tasks (`features/idle_life`).
+# `idle_life` a small move between tasks (`features/idle_life`), `events` what happens on it,
+# sent as it happens (`features/robot_events`).
 OUTPUT_KINDS = frozenset({"relay", "pwm", "servo", "buzzer", "ir", "audio"})
 KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "screen_note", "mood_hold", "radio", "screen_busy",
-                                     "idle_life"}
+                                     "idle_life", "events"}
 
 # A board nobody paired is heard here, keyed by its id (its heartbeat is otherwise dropped),
 # so pairing can say «not connected» instead of sending its face a code it will never show.
@@ -648,6 +649,10 @@ def ingest_status(node_id: str, online: bool = True,
         r = get_db()[_COLL].update_one({"node_id": node_id}, {"$set": update})
         if r.matched_count == 0:
             return {"ok": False}   # unpaired between the read and the write
+        # It went, it came back, it restarted: kept thirty days (`robot_events`).
+        from app.features import robot_events
+        robot_events.from_heartbeat(node_id, current, bool(online), telemetry, heard,
+                                    update.get("capabilities"))
 
         # New outputs become devices, so a firmware upgrade shows up without re-pairing.
         if update.get("outputs") and current.get("user_id"):
