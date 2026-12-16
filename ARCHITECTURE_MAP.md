@@ -2264,8 +2264,9 @@ sandy/node/<node_id>/radio                         "open": open the radio socket
 sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
 ```
 
-`focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N}` or
-`{"phase":"off"}`, compact (`focus_store._focus_payload`; the board reads it by hand,
+`focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N,"rounds_done":N}`
+or `{"phase":"off"}`, compact; `rounds_done` (since 16 Dec 2026) is the focus rounds finished
+in this session, a break counting its own round, and a board without it reads 0 (`focus_store._focus_payload`; the board reads it by hand,
 `sandy_mqtt.c::_handle_focus`, and counts down by itself between messages). The server sends
 it (`focus_store.show_on_robots`, since 16 Dec 2026; nothing did before) to the tenant's
 online robots with a face (a `screen` device) on a start, on every change of phase that is

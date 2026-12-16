@@ -36,13 +36,18 @@ TONE_START, TONE_BREAK, TONE_END = "focus_start", "focus_break", "focus_end"
 
 def _focus_payload(s: Optional[Dict[str, Any]]) -> str:
     """What her face draws (`sandy_mqtt.c::_handle_focus`, hand-parsed, so compact JSON):
-    the phase and its seconds, or ``{"phase":"off"}`` with no session."""
+    the phase, its seconds and the focus rounds finished so far (a dot each under the time),
+    or ``{"phase":"off"}`` with no session."""
     if not s or s.get("state") != "active":
         return json.dumps({"phase": "off"}, separators=(",", ":"))
     pe = _aware(s.get("phase_ends_at"))
     remaining = max(0, int((pe - datetime.now(timezone.utc)).total_seconds())) if pe else 0
-    return json.dumps({"phase": s.get("phase", "focus"), "remaining_sec": remaining,
-                       "total_sec": _phase_total_sec(s)}, separators=(",", ":"))
+    phase = s.get("phase", "focus")
+    # A break follows its round's focus, so that round is done; in a focus it is not yet.
+    rounds_done = int(s.get("cycle_idx", 1)) - (0 if phase == "break" else 1)
+    return json.dumps({"phase": phase, "remaining_sec": remaining,
+                       "total_sec": _phase_total_sec(s), "rounds_done": max(0, rounds_done)},
+                      separators=(",", ":"))
 
 
 def show_on_robots(tone: str = "", node_id: str = "") -> int:
