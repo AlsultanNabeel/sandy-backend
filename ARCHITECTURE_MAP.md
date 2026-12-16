@@ -1427,6 +1427,13 @@ Who calls what:
   /api/listen/<id>` (`{session}` with `lines`, 404 for an open, dropped or other account's one), `POST
   /<id>/save`, `/<id>/discard`, `/<id>/tasks` `{which?}` (`{ok, reply}`, a refusal 200 with `ok` false and her words) through
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
+  her moves between tasks (`api/idle_api.py`, `idle_life`, 404 without it, since 16 Dec 2026, §4.5):
+  `GET /api/idle` (`idle_life.settings`: `{on, pace, paces, muted_until, birthday, coming, days,
+  robot, moves: [{name, label, day, unlocked}]}`), `PATCH /api/idle` `{on?, pace?, mute_minutes?,
+  unmute?}` (the page as it stands, 400 `bad_value`), `POST /api/idle/play` `{move?}`, `PUT` and
+  `DELETE /api/idle/birthday` `{month, day}`, `POST /api/idle/coming` `{state, minutes?}` (`{ok, ...,
+  reply}`, 400 with `error` `unknown`, `locked`, `no_robot`, `bad_date`, `bad_state`) through
+  `tools_idle`'s own handlers (`idle_moves`, `birthday_set`, `coming_home`),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}` (`"scenes"` in `on` is the app's sign to show scenes, §2.4): what the owner hid app-wide
@@ -2371,7 +2378,15 @@ on her (`radio_store._on_her_face` → `idle_life.radio_changed`, in his scope) 
 its radio, the minute runner sends a fresh one every `RADIO_HUM_GAP_S` (60 s) while it plays
 there, whatever `next_at` says and in quiet hours too (he turned it on), and a robot it stops on
 gets `{"move":"still","line":"","ms":8000}`; no hum on a call (`idle_life._keep_humming`).
-Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `last_beat`, `humming`, `hummed_at`).
+His settings (since 16 Dec 2026), the same from every place: the `idle_moves` tool in the chat and
+on the call (`brain/tools_idle.py`, same switch, `action` status, on, off, pace, mute, unmute, play,
+with `pace`, `minutes`, `move`) and `/api/idle` in the app, both on `idle_life.configure`,
+`settings` and `play`. Off (`off`) or quiet till a time (`muted_until`, 1 minute to `MUTE_MAX_MIN`,
+24 hours) holds every beat and the hum, and stills a humming robot; `pace` (`PACES`: calm 10 to 25
+minutes, normal 4 to 11, lively 2 to 5) sets the gap from the next beat; `play` sends a move he names
+or any she knows at once, off or not, `{"move":...,"line":"","ms":8000}`, and refuses `unknown`,
+`locked` (not unlocked by the days since pairing) and `no_robot`.
+Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `last_beat`, `humming`, `hummed_at`, `off`, `pace`, `muted_until`).
 On the robot (`sandy_mqtt.c::_handle_idle` → `sandy_face.c::face_idle_beat`) a move she does not
 know is dropped, but with a line she peeks at it instead; the move plays in `life_timer_cb`
 (every `LIFE_TICK_MS`, 40 ms) while blink, drift and breathing wait, gives way to a call (but
@@ -2688,7 +2703,9 @@ so folders are organisation only.
   his listening sessions, `Features/Listen/ListenView.swift` with the `listen` switch since 16 Dec
   2026, each opening a sheet with its summary, points, tasks and words and «احفظها»، «امسحها»،
   «ضيف المهام» through `/api/listen`; rules; persona), what runs on its own (tasks, skills, suggestions, the browser) and devices
-  (the robot with «متّصل»/«مفصول», home control), each row with its count read now
+  (the robot with «متّصل»/«مفصول», her moves between tasks with the `idle_life` switch since 16 Dec 2026,
+  `Features/Idle/IdleView.swift` through `/api/idle`: on or off, how often, quiet for an hour, a move now,
+  his birthday, his way home and every move with the day it unlocks, a tap on one playing it; home control), each row with its count read now
   (`ProfileCounts`: one GET each in parallel, a failed or switched-off one shows no number,
   memory says «200+» at the read's limit), then «الإعدادات» (`ProfileSettingsView`: language,
   display, notifications, weather, premium, permissions, account, developer, help, version) and
