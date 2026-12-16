@@ -131,6 +131,19 @@ def latest(statuses=(ENDED,)) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+# How many of his sessions the app's page lists; they go thirty days after they end anyway.
+RECENT_SHOWN = 30
+
+
+def recent(limit: int = RECENT_SHOWN) -> List[Dict[str, Any]]:
+    """His ended and saved sessions, newest first, for the app's page (`api/listen_api`)."""
+    coll = _coll()
+    if coll is None:
+        return []
+    return list(coll.find({"status": {"$in": [ENDED, SAVED]}}).sort("started_at", -1)
+                .limit(max(1, min(int(limit), RECENT_SHOWN))))
+
+
 def lines(row: Optional[Dict[str, Any]]) -> List[str]:
     """The session's words for its owner, a line per sentence, in the order they were said."""
     out: List[str] = []

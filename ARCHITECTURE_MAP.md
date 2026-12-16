@@ -1416,6 +1416,13 @@ Who calls what:
   `bad_action`), `POST /api/radio/event` `{event: dead, uuid}`; the owner's own (404 to anyone
   else): `GET /api/owner/radio/health`, `POST /api/owner/radio/check` 202, `POST
   /api/owner/radio/kill` (with `dev_tools`, 409 when nothing plays),
+  his listening sessions (`api/listen_api.py`, `listen`, 404 without it, since 16 Dec 2026, §3.3):
+  `GET /api/listen` (`{sessions}`, his ended and saved ones newest first, at most
+  `listen_store.RECENT_SHOWN` (30), each `{id, status, channel, started_at, minutes, title, summary,
+  points, tasks: [{n, text, due, added}]}` from the summary kept on it, never made here), `GET
+  /api/listen/<id>` (`{session}` with `lines`, 404 for an open, dropped or other account's one), `POST
+  /<id>/save`, `/<id>/discard`, `/<id>/tasks` `{which?}` (`{ok, reply}`, a refusal 200 with `ok` false and her words) through
+  `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}` (`"scenes"` in `on` is the app's sign to show scenes, §2.4): what the owner hid app-wide
