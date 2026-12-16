@@ -2265,9 +2265,11 @@ sandy/node/<node_id>/focus                         a focus session's ring (below
 ```
 
 `focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N,"rounds":N,
-"rounds_done":N}` or `{"phase":"off"}`, compact; `rounds` and `rounds_done` (since 16 Dec 2026)
-are the focus rounds he planned for the session and how many are finished, a break counting
-its own round, and a board without them draws no dots (`focus_store._focus_payload`; the board reads it by hand,
+"rounds_done":N,"label":"..."}` or `{"phase":"off"}`, compact; `rounds` and `rounds_done`
+(since 16 Dec 2026) are the focus rounds he planned for the session and how many are
+finished, a break counting its own round, and a board without them draws no dots; `label`
+(since 16 Dec 2026) is what he typed in the app as what he is focusing on, one line of at
+most `FACE_LABEL_MAX` (40) characters, sent as UTF-8 (`ensure_ascii=False`), "" for none (`focus_store._focus_payload`; the board reads it by hand,
 `sandy_mqtt.c::_handle_focus`, and counts down by itself between messages). The server sends
 it (`focus_store.show_on_robots`, since 16 Dec 2026; nothing did before) to the tenant's
 online robots with a face (a `screen` device) on a start, on every change of phase that is
