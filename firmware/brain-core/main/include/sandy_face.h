@@ -32,3 +32,9 @@ void      face_set_focus_label(const char *text);
 // one at a time in a pill above her brows; n = 0 takes it away. From any task.
 #define FACE_BUSY_LINES 3
 void      face_set_busy(const char *const *lines, int n);
+
+// A small move between tasks (`idle`, features/idle_life): `move` names it ("sneeze", "fly",
+// "welcome"...; one she lacks is skipped unless a line comes with it), `line` ("" for none)
+// shows in that pill for `ms`. She plays it by herself; never over a call (but "welcome"), the
+// app's mood, a focus session or a reaction of hers. From any task.
+void      face_idle_beat(const char *move, const char *line, int ms);

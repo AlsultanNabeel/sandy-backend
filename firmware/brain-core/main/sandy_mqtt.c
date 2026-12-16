@@ -274,6 +274,26 @@ static void _handle_busy(const char *val) {
 #endif
 }
 
+// `{"move":"...","line":"...","ms":N}` (features/idle_life): one small move for her face.
+static void _handle_idle(const char *val) {
+#if ENABLE_FACE
+    cJSON *root = cJSON_Parse(val);
+    const cJSON *move = root ? cJSON_GetObjectItemCaseSensitive(root, "move") : NULL;
+    const cJSON *line = root ? cJSON_GetObjectItemCaseSensitive(root, "line") : NULL;
+    const cJSON *ms = root ? cJSON_GetObjectItemCaseSensitive(root, "ms") : NULL;
+    if (!cJSON_IsString(move)) {
+        ESP_LOGW(TAG, "idle: bad payload: %.60s", val);
+        cJSON_Delete(root);
+        return;
+    }
+    face_idle_beat(move->valuestring, cJSON_IsString(line) ? line->valuestring : "",
+                   cJSON_IsNumber(ms) ? ms->valueint : 0);   // copied in there, before the JSON goes
+    cJSON_Delete(root);
+#else
+    (void)val;
+#endif
+}
+
 static void _handle_base(const char *val) {
     if      (!strcmp(val, "forward"))  motors_command(MOTOR_FORWARD,  0);
     else if (!strcmp(val, "backward")) motors_command(MOTOR_BACKWARD, 0);
@@ -605,7 +625,7 @@ static void _handle_factory_reset(const char *val) {
 // What the face draws for the server: a card (face_cards.py), a reminder note, a held mood
 // (face_events.py) and the line of what she is busy with (robot_busy.py).
 #if ENABLE_FACE
-#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\",\"screen_busy\""
+#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\",\"screen_busy\",\"idle_life\""
 #else
 #define FACE_CAPS ""
 #endif
@@ -636,6 +656,7 @@ static void _dispatch(const char *out, const char *val, bool retained) {
     else if (!strcmp(out, "base"))         _handle_base(val);
     else if (!strcmp(out, "focus"))        _handle_focus(val);
     else if (!strcmp(out, "busy"))         _handle_busy(val);
+    else if (!strcmp(out, "idle"))         _handle_idle(val);
     else if (!strcmp(out, "led"))          _handle_led(val);
     else if (!strcmp(out, "mic_l"))        _handle_mic_mute(MIC_LEFT,  val);
     else if (!strcmp(out, "mic_r"))        _handle_mic_mute(MIC_RIGHT, val);
