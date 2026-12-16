@@ -1,4 +1,5 @@
-"""Once-a-minute runner for due `sandy_schedules` rows (§2.12): everything that fires.
+"""Once-a-minute runner for due `sandy_schedules` rows (§2.12): everything that fires. Due
+reminders are also fired every REMINDER_TICK_S seconds, so they ring on time.
 
 Each due row is claimed with a compare-and-set on (status "pending", its fire_at, its
 claim): the claim marks it being fired (`claimed_until`, CLAIM_LEASE ahead, and
@@ -55,13 +56,18 @@ MAX_PER_TICK = 50
 # How long a claim holds a row: firing takes seconds; past this the worker is taken as gone.
 CLAIM_LEASE = timedelta(minutes=5)
 MAX_FIRE_TRIES = 3
+# The reminders' own tick. The minute tick counts from the worker's boot, not the clock, so a
+# reminder at 10:00:00 rang on the robot up to a minute after the phone; this one runs every
+# few seconds and fires reminders only, so the rest of the minute's work is not read as often.
+REMINDER_TICK_S = 5
+REMINDER_ONLY = ("reminder",)
 
 _started = False
 _scheduler = None
 
 
-def _due_query(now: datetime) -> Dict[str, Any]:
-    return {"status": "pending", "kind": {"$in": list(RUNNABLE)}, "fire_at": {"$lte": now},
+def _due_query(now: datetime, kinds: Tuple[str, ...] = RUNNABLE) -> Dict[str, Any]:
+    return {"status": "pending", "kind": {"$in": list(kinds)}, "fire_at": {"$lte": now},
             "$or": [{"claimed_until": None}, {"claimed_until": {"$lte": now}}]}
 
 
@@ -74,13 +80,14 @@ def _profile_for(uid: str) -> dict:
             "tone": "casual", "permissions": "all"}
 
 
-def users_with_due(mongo_db, now: Optional[datetime] = None) -> List[str]:
+def users_with_due(mongo_db, now: Optional[datetime] = None,
+                   kinds: Tuple[str, ...] = RUNNABLE) -> List[str]:
     """Owners with a due row (raw cross-tenant read; only ids leave)."""
     if mongo_db is None:
         return []
     try:
         ids = mongo_db[_base.SCHEDULES].distinct(
-            "user_id", _due_query(now or datetime.now(timezone.utc)))
+            "user_id", _due_query(now or datetime.now(timezone.utc), kinds))
     except Exception as exc:  # noqa: BLE001 — one failed scan waits for the next tick
         logger.warning("[schedules] due scan failed: %s", exc)
         return []
@@ -315,20 +322,21 @@ def _settle_failure(coll, doc: Dict[str, Any], lease: datetime, nxt: Optional[da
     _settle(coll, doc, lease, {**change, "fired_at": now, "last_error": error})
 
 
-def run_due(uid: str, now: Optional[datetime] = None) -> Dict[str, int]:
-    """Fire the current tenant's due rows; {"fired", "failed"}. What it says (a push's
-    title) is in the user's own language."""
+def run_due(uid: str, now: Optional[datetime] = None,
+            kinds: Tuple[str, ...] = RUNNABLE) -> Dict[str, int]:
+    """Fire the current tenant's due rows of ``kinds``; {"fired", "failed"}. What it says (a
+    push's title) is in the user's own language."""
     with lang.using(lang.for_user(uid)):
-        return _run_due(uid, now)
+        return _run_due(uid, now, kinds)
 
 
-def _run_due(uid: str, now: Optional[datetime]) -> Dict[str, int]:
+def _run_due(uid: str, now: Optional[datetime], kinds: Tuple[str, ...]) -> Dict[str, int]:
     now = now or datetime.now(timezone.utc)
     coll = _base.coll(_base.SCHEDULES)
     counts = {"fired": 0, "failed": 0}
     if coll is None:
         return counts
-    for doc in list(coll.find(_due_query(now)).sort("fire_at", 1).limit(MAX_PER_TICK)):
+    for doc in list(coll.find(_due_query(now, kinds)).sort("fire_at", 1).limit(MAX_PER_TICK)):
         lease = _claim(coll, doc, now)
         if lease is None:
             if int(doc.get("fire_tries") or 0) >= MAX_FIRE_TRIES:
@@ -352,18 +360,30 @@ def _run_due(uid: str, now: Optional[datetime]) -> Dict[str, int]:
 def run_all_due(mongo_db) -> int:
     """One tick over every tenant with something due; returns how many fired. Then what the
     channels hold for a task's results goes, for each account it may (`notify.flush`)."""
-    total = 0
-    for uid in users_with_due(mongo_db):
-        try:
-            with active_user_profile_context(_profile_for(uid)):
-                total += run_due(uid)["fired"]
-        except Exception as exc:  # noqa: BLE001 — one tenant never stops the tick
-            logger.warning("[schedules] user %s failed: %s", uid, exc)
+    total = _fire_tenants(mongo_db, None, RUNNABLE)
     _flush_held(mongo_db)
     _scan_routines(mongo_db)
     _finish_listening(mongo_db)
     _sweep_jobs()
     return total
+
+
+def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> int:
+    """Every tenant with a due row of ``kinds``, each in its own scope; how many fired."""
+    total = 0
+    for uid in users_with_due(mongo_db, now, kinds):
+        try:
+            with active_user_profile_context(_profile_for(uid)):
+                total += run_due(uid, now, kinds)["fired"]
+        except Exception as exc:  # noqa: BLE001 — one tenant never stops the tick
+            logger.warning("[schedules] user %s failed: %s", uid, exc)
+    return total
+
+
+def run_due_reminders(mongo_db, now: Optional[datetime] = None) -> int:
+    """The reminders' tick: only due reminders, fired by the same claim as the minute tick's,
+    so the two never ring one twice. Returns how many fired."""
+    return _fire_tenants(mongo_db, now, REMINDER_ONLY)
 
 
 def _sweep_jobs() -> None:
@@ -417,6 +437,11 @@ def start_schedule_runner(mongo_db) -> bool:
             run_all_due, "interval", minutes=1, args=[mongo_db],
             id="block_schedules", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
+        )
+        _scheduler.add_job(
+            run_due_reminders, "interval", seconds=REMINDER_TICK_S, args=[mongo_db],
+            id="reminders_on_time", replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=30,
         )
         # The browser's sessions no one holds any more, closed and billed.
         from app.features import browser_job

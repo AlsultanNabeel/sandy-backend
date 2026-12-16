@@ -514,3 +514,39 @@ def test_the_robot_face_text_has_only_characters_her_font_draws():
     shown = R._face_text("خدي الدوا 10:30")
     missing = [c for c in shown if not any(lo <= ord(c) <= hi for lo, hi in spans)]
     assert missing == []
+
+
+# ── a reminder rings on time ─────────────────────────────────────────────────
+
+def test_a_reminder_rings_within_seconds_of_its_time_not_at_the_next_minute(brain_db, robot):  # noqa: F811
+    """The minute tick counts from the boot, not the clock: a reminder at 10:00:00 rang on the
+    robot up to a minute late. The reminders' own tick runs every few seconds."""
+    with active_user_profile_context(A):
+        schedules.add("reminder", "الدوا", NOW - timedelta(seconds=2))
+        schedules.add("task", "شوف الطقس", NOW - timedelta(seconds=2))
+    assert R.run_due_reminders(brain_db, NOW) == 1
+    assert ("sandy/node/n1/screen", "text:الدوا") in robot["sent"]
+    with active_user_profile_context(A):
+        left = schedules.list_schedules("task", status="pending")
+    assert [r["text"] for r in left] == ["شوف الطقس"]   # the rest waits for the minute tick
+
+
+def test_the_runner_looks_at_reminders_every_few_seconds(brain_db, monkeypatch):  # noqa: F811
+    import apscheduler.schedulers.background as bg
+    jobs = {}
+
+    class Sched:
+        def __init__(self, **kw):
+            pass
+
+        def add_job(self, fn, trigger, **kw):
+            jobs[kw["id"]] = (fn, trigger, kw)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(bg, "BackgroundScheduler", Sched)
+    monkeypatch.setattr(R, "_started", False)
+    assert R.start_schedule_runner(brain_db)
+    fn, trigger, kw = jobs["reminders_on_time"]
+    assert fn is R.run_due_reminders and trigger == "interval" and kw["seconds"] <= 5
