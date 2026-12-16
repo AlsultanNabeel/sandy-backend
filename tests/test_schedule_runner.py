@@ -465,7 +465,7 @@ def robot(monkeypatch):
 def test_a_reminder_rings_on_the_robot_when_it_is_on(brain_db, robot):  # noqa: F811
     _add(text="الدوا")
     assert _tick()["fired"] == 1
-    assert robot["sent"] == [("sandy/node/n1/buzzer", "alert"), ("sandy/node/n1/screen", "text:⏰ الدوا")]
+    assert robot["sent"] == [("sandy/node/n1/buzzer", "alert"), ("sandy/node/n1/screen", "text:الدوا")]
 
 
 def test_a_robot_that_is_off_is_left_alone(brain_db, robot):  # noqa: F811
@@ -480,7 +480,7 @@ def test_the_robot_keeps_the_users_switches(brain_db, robot):  # noqa: F811
     notify_prefs.save("userA", {"quiet_start": "00:00", "quiet_end": "23:59"})
     _add(text="الدوا")
     _tick()
-    assert robot["sent"] == [("sandy/node/n1/screen", "text:⏰ الدوا")]   # quiet hours: no sound
+    assert robot["sent"] == [("sandy/node/n1/screen", "text:الدوا")]   # quiet hours: no sound
     robot["sent"].clear()
     notify_prefs.save("userA", {"reminders": False})
     _add(text="المي")
@@ -492,3 +492,25 @@ def test_a_stale_reminder_does_not_ring_the_robot(brain_db, robot):  # noqa: F81
     _add(minutes_ago=R.LOOKBACK_MIN + 5)
     _tick()
     assert robot["sent"] == []
+
+
+def _font_ranges(name="sandy_font_ar_24.c"):
+    """The code points the robot's screen font draws, read from the generated file's own
+    `--range` line, so the test follows the font if it is generated again."""
+    import pathlib
+    import re
+    src = pathlib.Path(__file__).resolve().parents[1] / "firmware/brain-core/main/fonts" / name
+    spec = re.search(r"--range (\S+)", src.read_text(encoding="utf-8")).group(1)
+    spans = []
+    for part in spec.split(","):
+        lo, _, hi = part.partition("-")
+        spans.append((int(lo, 16), int(hi or lo, 16)))
+    return spans
+
+
+def test_the_robot_face_text_has_only_characters_her_font_draws():
+    """«⏰» is not in her font: on 16 Dec 2026 it showed as an empty box before every reminder."""
+    spans = _font_ranges()
+    shown = R._face_text("خدي الدوا 10:30")
+    missing = [c for c in shown if not any(lo <= ord(c) <= hi for lo, hi in spans)]
+    assert missing == []

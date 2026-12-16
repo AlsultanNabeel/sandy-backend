@@ -291,8 +291,10 @@ def _ring_robot(uid: str, text: str, now: datetime) -> None:
 
 
 def _face_text(text: str, limit: int = 250) -> str:
-    """The reminder as her face shows it, cut on a character to the screen's byte limit."""
-    shown = f"⏰ {text}".strip()
+    """The reminder as her face shows it, cut on a character to the screen's byte limit.
+    No symbol in front: her font draws Arabic and ASCII only, and an alarm clock glyph
+    came out as an empty box."""
+    shown = text.strip()
     while len(shown.encode("utf-8")) > limit:
         shown = shown[:-1]
     return shown
