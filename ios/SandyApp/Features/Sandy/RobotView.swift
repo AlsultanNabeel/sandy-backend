@@ -147,6 +147,8 @@ struct RobotView: View {
             link("person.wave.2", "robot.hub.voice") { VoiceLearnView() }
             divider
             link("stethoscope", "robot.hub.diagnose") { DiagnoseView() }
+            divider
+            link("list.bullet.rectangle", "robot.hub.events") { RobotEventsView() }
             if let node = store.live, !store.demo {
                 divider
                 RobotRekeyRow(store: store, node: node)
