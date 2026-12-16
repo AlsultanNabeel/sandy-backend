@@ -29,7 +29,8 @@ ever. What firing means per kind:
   message_to_future_self  not here: delivered into the next chat reply (`brain/future.py`).
 
 Not a row: each tick also moves every focus session whose phase is over (`_move_focus`), so
-the robot rings the break and the end on time.
+the robot rings the break and the end on time, and sends his robots' faces a small move now
+and then while nothing runs (`_idle_life`).
 """
 
 from __future__ import annotations
@@ -454,6 +455,7 @@ def run_all_due(mongo_db) -> int:
     _finish_listening(mongo_db)
     _sweep_jobs()
     _move_focus(mongo_db)
+    _idle_life(mongo_db)
     return total
 
 
@@ -489,6 +491,12 @@ def _move_focus(mongo_db) -> None:
             focus_store.advance(uid)
         except PyMongoError as exc:  # one account never stops the tick
             logger.warning("[schedules] focus for %s failed: %s", uid, exc)
+
+
+def _idle_life(mongo_db) -> None:
+    """A small move on his robots' faces between tasks (`features/idle_life.tick`)."""
+    from app.features import idle_life
+    idle_life.tick(mongo_db)
 
 
 def _sweep_jobs() -> None:

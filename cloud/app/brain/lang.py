@@ -1511,6 +1511,8 @@ PHRASES.update({
     "busy_radio": {"ar": "راديو: {station}", "en": "Radio: {station}"},
     "busy_job": {"ar": "بشتغل على: {title}", "en": "Working on: {title}"},
     "busy_browser": {"ar": "بتصفّح {site}", "en": "Browsing {site}"},
+    # Her face between tasks (`features/idle_life`): a move shown for the first time.
+    "idle_learned": {"ar": "تعلّمت حركة جديدة!", "en": "I learned a new move!"},
     "radio_stopped": {"ar": "وقّفت الراديو.", "en": "Radio stopped."},
     "radio_no_more": {"ar": "ما لقيت محطة تانية من نفس النوع هلّق.", "en": "I couldn't find another station like it right now."},
     "radio_volume": {"ar": "صار صوت الراديو {n} من مية.", "en": "Radio volume is {n} out of 100."},

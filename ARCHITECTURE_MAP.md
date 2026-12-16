@@ -2285,7 +2285,7 @@ left.** The robot is the only board on it: the camera's `cam/` branch and the ro
 `room/` branch went with those boards on 14 Oct 2026.
 
 ```
-sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · focus · busy · ota
+sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · focus · busy · idle · ota
                      · wifi · factory_reset · screen · screen_size · screen_img
 sandy/node/<node_id>/mic_l · mic_r                 mute (payload "on" = unmuted)
 sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
@@ -2295,6 +2295,7 @@ sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured 
 sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
 sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
 sandy/node/<node_id>/busy                          what she is busy with, a line on her face (below), a service channel
+sandy/node/<node_id>/idle                          a small move on her face between tasks (below), a service channel
 sandy/node/<node_id>/ota                           empty: «check for updates now»; `force`: install even on a weak signal (0.13.12). A service channel, never retained (`_is_one_shot`)
 ```
 
@@ -2330,6 +2331,20 @@ report the `screen_busy` capability (firmware 0.13.14) whenever a station starts
 with a `status`, `start`, `stop_for`, `sweep`, `close_held`, `close_orphans`); a robot that comes up
 gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). Never retained. A
 broker or store fault is logged and fails none of that work.
+
+`idle` (since 16 Dec 2026) carries `{"move":"sneeze","line":"","ms":8000}`, compact, UTF-8: one
+small move for her face to play by itself while nothing runs, and a line for the pill above her
+brows for `ms` ("" for none, at most `robot_busy.LINE_MAX` characters). The minute runner
+(`schedule_runner._idle_life` → `idle_life.tick`) picks it for each account with the `idle_life`
+switch (`SANDY_FLAGS`) and an online robot whose heartbeat says `idle_life` (firmware 0.13.15),
+every `GAP_MIN_S` to `GAP_MAX_S` (4 to 11 minutes) at random: a move from `idle_life.QUIRKS`,
+weighted by his part of the day, never one of the last `RECENT_KEEP` (4), and only those
+unlocked by the days since his first robot was paired; the first showing of one unlocked after
+the switch came on carries `lang` `idle_learned`. None in his quiet hours (`notify_prefs.quiet`),
+in a Focus session or on a call (`calls.live`), looked at again `RETRY_S` later; none to a robot
+whose busy pill shows work, and only `hum` with no line to one whose only line is its radio.
+Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `next_at`, `last_beat`).
+Never retained: a stored copy would play again on the next boot.
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
 `mqtt_ingest._handle_message` reads a heartbeat only from `sandy/node/<id>/status`. A camera

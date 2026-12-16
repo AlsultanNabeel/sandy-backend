@@ -1,0 +1,154 @@
+"""Her face between tasks: the server picks a small move now and then (16 Dec 2026).
+
+With nothing running, her face only blinked, looked around and dozed, the same few seconds over
+and over. The minute runner now picks one beat every few minutes for each of his online robots
+that draw it (`idle_life`), on their `idle` channel: never the same move twice close together,
+weighted by the time of day, with more moves unlocking the longer he has had her. Nothing in his
+quiet hours, in Focus, on a call or while her busy pill shows work; with only the radio on her
+she hums along.
+"""
+from __future__ import annotations
+
+import json
+import random
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from brain_fakes import A, brain_db  # noqa: F401 (fixture)
+
+from app.features import idle_life, notify_prefs, radio_store
+from app.integrations import device_publisher, mqtt_ingest
+from app.utils.user_profiles import active_user_profile_context
+
+MINE, OLD, THEIRS = "8421", "8422", "9001"
+FACE = [{"id": "screen", "kind": "pwm"}]
+# 10:00 in Cairo, a Wednesday.
+NOON = datetime(2026, 12, 16, 8, 0, tzinfo=timezone.utc)
+STATION = {"uuid": "s1", "name": "Monte Carlo", "name_ar": "مونت كارلو", "name_en": "Monte Carlo",
+           "url": "https://example.org/live"}
+
+
+def beat(node: str, caps=("idle_life", "screen_busy")) -> None:
+    body = {"online": True, "uptime": 100, "outputs": FACE, "capabilities": list(caps)}
+    mqtt_ingest._handle_message(f"sandy/node/{node}/status", json.dumps(body).encode())
+
+
+@pytest.fixture
+def sent(brain_db, monkeypatch):  # noqa: F811
+    out = []
+    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish",
+                        lambda self, topic, payload: out.append((topic, payload)) or True)
+    monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": ["userA"]}')
+    paired = NOON - timedelta(days=30)
+    for node, uid, caps in ((MINE, "userA", ("idle_life",)), (OLD, "userA", ()),
+                            (THEIRS, "userB", ("idle_life",))):
+        brain_db["sandy_nodes"].insert_one({"node_id": node, "user_id": uid, "label": "ساندي",
+                                            "outputs": [], "telemetry": {}, "paired_at": paired})
+        beat(node, caps)
+    out.clear()
+    return out
+
+
+def beats(sent, node=MINE):
+    return [json.loads(p) for t, p in sent if t == f"sandy/node/{node}/idle"]
+
+
+def run(brain_db, minutes: int, start=NOON, seed: int = 7):  # noqa: F811
+    rng = random.Random(seed)
+    for m in range(minutes):
+        idle_life.tick(brain_db, now=start + timedelta(minutes=m), rng=rng)
+
+
+def test_a_beat_goes_only_to_his_online_robots_that_draw_it(sent, brain_db):  # noqa: F811
+    idle_life.tick(brain_db, now=NOON, rng=random.Random(1))
+    assert len(beats(sent)) == 1
+    assert beats(sent, OLD) == [] and beats(sent, THEIRS) == []   # no capability; switch off
+    got = beats(sent)[0]
+    assert set(got) == {"move", "line", "ms"} and got["ms"] > 0
+
+
+def test_the_switch_off_sends_nothing(sent, brain_db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    run(brain_db, 30)
+    assert beats(sent) == []
+
+
+def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain_db):  # noqa: F811
+    run(brain_db, 8 * 60)
+    moves = [b["move"] for b in beats(sent)]
+    assert 40 <= len(moves) <= 120            # one every 4 to 11 minutes
+    for i in range(len(moves)):
+        assert moves[i] not in moves[max(0, i - idle_life.RECENT_KEEP):i]
+    assert len(set(moves)) >= 8               # a month in, she has most of her moves
+
+
+def test_moves_unlock_with_the_days_and_the_first_showing_says_so(sent, brain_db):  # noqa: F811
+    brain_db["sandy_nodes"].update_many({}, {"$set": {"paired_at": NOON - timedelta(hours=2)}})
+    run(brain_db, 6 * 60)
+    first_day = {b["move"] for b in beats(sent)}
+    assert first_day <= set(idle_life.unlocked(0))
+    assert all(b["line"] == "" for b in beats(sent))
+    sent.clear()
+    # Five days later the sneeze, the hiccup, humming and the fly are hers: each once with a line.
+    run(brain_db, 6 * 60, start=NOON + timedelta(days=5))
+    told = [b["move"] for b in beats(sent) if b["line"]]
+    assert sorted(told) == sorted(set(idle_life.unlocked(5)) - set(idle_life.unlocked(0)))
+    assert all(b["line"] == "تعلّمت حركة جديدة!" for b in beats(sent) if b["line"])
+
+
+def test_moves_she_already_had_when_the_switch_came_on_are_not_news(sent, brain_db):  # noqa: F811
+    run(brain_db, 6 * 60)
+    assert all(b["line"] == "" for b in beats(sent))
+
+
+def test_the_time_of_day_weighs_the_move():
+    morning = datetime(2026, 12, 16, 8, 0)
+    evening = datetime(2026, 12, 16, 21, 0)
+    assert idle_life.part_of_day(morning) == 0 and idle_life.part_of_day(evening) == 2
+    rng = random.Random(3)
+    state = {"learned": idle_life.unlocked(30)}
+    picks = [idle_life.choose(state, datetime(2026, 12, 16, 14, 0), 30, rng)["move"] for _ in range(400)]
+    # The afternoon favours the fly over stretching.
+    assert picks.count("fly") > 2 * picks.count("stretch")
+
+
+def test_nothing_in_his_quiet_hours(sent, brain_db):  # noqa: F811
+    from app.features import users_store
+    users_store.collection().insert_one({"_id": "userA"})
+    with active_user_profile_context(A):
+        notify_prefs.save("userA", {"quiet_start": "09:00", "quiet_end": "12:00"})
+    run(brain_db, 60)
+    assert beats(sent) == []
+
+
+def test_nothing_in_focus_or_on_a_call(sent, brain_db, monkeypatch):  # noqa: F811
+    from app.api.voice_ws import calls
+    from app.features import focus_store
+    monkeypatch.setattr(focus_store, "active_focus", lambda: {"state": "active"})
+    run(brain_db, 30)
+    assert beats(sent) == []
+    monkeypatch.setattr(focus_store, "active_focus", lambda: None)
+    monkeypatch.setattr(calls, "live", lambda account: True)
+    run(brain_db, 30, start=NOON + timedelta(hours=1))
+    assert beats(sent) == []
+
+
+def test_work_in_her_pill_holds_beats_and_the_radio_alone_gets_a_hum(sent, brain_db, monkeypatch):  # noqa: F811
+    from app.features import robot_busy
+    monkeypatch.setattr(robot_busy, "lines_for", lambda nid: ["بشتغل على: أسعار"])
+    run(brain_db, 30)
+    assert beats(sent) == []
+    monkeypatch.undo()
+    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish",
+                        lambda self, topic, payload: sent.append((topic, payload)) or True)
+    monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": ["userA"]}')
+    with active_user_profile_context(A):
+        radio_store.start(STATION, "robot", node_id=MINE)
+    sent.clear()
+    run(brain_db, 30, start=NOON + timedelta(hours=1))
+    assert beats(sent) and all(b == {"move": "hum", "line": "", "ms": idle_life.SHOW_MS}
+                               for b in beats(sent))
+
+
+def test_the_idle_channel_is_a_service_channel():
+    assert "idle" in device_publisher.DevicePublisher._SERVICE_CHANNELS
