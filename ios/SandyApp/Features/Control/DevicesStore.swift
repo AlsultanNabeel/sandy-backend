@@ -235,15 +235,16 @@ final class DevicesStore: LoadableStore {
     /// The robot asked to check for an update, while the ask is on its way.
     @Published var checkingUpdate: String?
 
-    /// «Check for updates»: the server asks his robot once a minute at most; what came of it
-    /// is said in the notice.
-    func checkForUpdate(api: APIClient, node: NodeItem) async {
+    /// «Check for updates», or with `force` «update now» (installs even on a weak signal): the
+    /// server asks his robot once a minute at most for each; what came of it is said in the
+    /// notice.
+    func checkForUpdate(api: APIClient, node: NodeItem, force: Bool = false) async {
         guard checkingUpdate == nil else { return }
         checkingUpdate = node.nodeId
         defer { checkingUpdate = nil }
         do {
-            try await api.checkNodeForUpdate(nodeId: node.nodeId)
-            notify("control.node.update.asked")
+            try await api.checkNodeForUpdate(nodeId: node.nodeId, force: force)
+            notify(force ? "control.node.update.forced" : "control.node.update.asked")
         } catch let error as APIError where error.code == "already_asked" {
             notify("control.node.update.already")
         } catch let error as APIError where error.code == "offline" {
