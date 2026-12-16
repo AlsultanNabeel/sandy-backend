@@ -206,7 +206,8 @@ def test_a_target_the_gate_cannot_cover_stops_the_fill_and_never_runs():
         if session_id == "s3":
             raise ConnectionError("gone")
         return {}
-    client = FakeCDP({"Fetch.enable": refuse})
+    client = FakeCDP({"Fetch.enable": refuse, "Target.getTargets": {"targetInfos": [
+        {"targetId": "t1", "type": "page"}, {"targetId": "t3", "type": "iframe"}]}})
     gate = _gate()
 
     async def flow():
@@ -216,6 +217,48 @@ def test_a_target_the_gate_cannot_cover_stops_the_fill_and_never_runs():
     asyncio.run(flow())
     assert gate.breach == "uncovered" and ("Runtime.runIfWaitingForDebugger", "s3") not in [
         (n, sid) for n, _, sid in client.sent]
+
+
+def test_a_frame_gone_before_the_gate_was_on_it_never_ran_and_stops_nothing():
+    # An ad or consent frame that closes while the gate is being put on it (Jumia, 16 Dec 2026):
+    # it waited for the gate and never ran, so nothing of his could leave by it.
+    def refuse(params, session_id):
+        if session_id == "s3":
+            raise ConnectionError("gone")
+        return {}
+    client = FakeCDP({"Fetch.enable": refuse})
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s3", "targetInfo": {
+            "targetId": "t3", "type": "iframe", "url": "https://ads.other.net/x"}, "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert gate.breach is None and ("Runtime.runIfWaitingForDebugger", "s3") not in [
+        (n, sid) for n, _, sid in client.sent]
+
+
+def test_a_frame_the_gate_cannot_cover_and_cannot_tell_is_gone_stops_the_fill():
+    def refuse(params, session_id):
+        if session_id == "s3":
+            raise ConnectionError("gone")
+        return {}
+    calls = []
+
+    def targets(params, session_id):
+        calls.append(1)
+        if len(calls) > 1:
+            raise ConnectionError("no answer")
+        return {"targetInfos": [{"targetId": "t1", "type": "page"}]}
+    client = FakeCDP({"Fetch.enable": refuse, "Target.getTargets": targets})
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s3", "targetInfo": {
+            "targetId": "t3", "type": "iframe", "url": "https://ads.other.net/x"}, "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert gate.breach == "uncovered" and gate.breach_host == "ads.other.net"
 
 
 def test_a_websocket_made_anyway_stops_the_fill():

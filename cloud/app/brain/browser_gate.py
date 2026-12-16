@@ -288,6 +288,8 @@ class Gate:
         # The request he was asked about ({method, address}), when it was one: his yes is for it alone.
         self.armed_for: Optional[Tuple[str, str]] = None
         self.breach: Optional[str] = None
+        # The host the stop was about, when there is one: what he is told (`browser_job`).
+        self.breach_host = ""
         self.on_breach: Optional[Callable[[str], None]] = None
         self.blocked: List[Tuple[str, str]] = []
         self.sent: List[Tuple[str, str]] = []
@@ -374,9 +376,9 @@ class Gate:
         """The moment of his yes is over, whether its send went or not."""
         self.armed = self.armed_for = None
 
-    def stop(self, why: str) -> None:
+    def stop(self, why: str, host: str = "") -> None:
         if self.breach is None:
-            self.breach = why
+            self.breach, self.breach_host = why, host
             logger.warning("[browser] a fill was stopped by its gate: %s", why)
             if self.on_breach is not None:
                 self.on_breach(why)
@@ -427,7 +429,7 @@ class Gate:
         if not own and not backend and self._carries(url, body):
             self.blocked.append((method, url))
             self._leaked.add(host_of(url))
-            self.stop(LEAK)
+            self.stop(LEAK, host_of(url))
             return STOP
         if (own or backend) and (self.his or self.browsing):
             return GO
@@ -489,6 +491,16 @@ async def _cover(client, gate: Gate, session: str, kind: str = "page") -> None:
         params={"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}, session_id=session))
 
 
+async def _still_there(client, target: str) -> bool:
+    """Whether a target is still in the session; True when the browser cannot say (fails closed)."""
+    from app.integrations.browser_cdp import within
+    try:
+        infos = (await within(client.send.Target.getTargets())).get("targetInfos") or []
+    except _WIRE_ERRORS:
+        return True
+    return any(t.get("targetId") == target for t in infos)
+
+
 async def install(client, gate: Gate) -> None:
     """The gate on every target of the session, now and later, once each (two gates on one tab
     would each judge its requests; seen on Steel, 2 Nov 2026); GateError when it cannot be."""
@@ -545,8 +557,12 @@ async def install(client, gate: Gate) -> None:
                 if fresh:
                     await _cover(client, gate, new, str(info.get("type") or ""))
             except _WIRE_ERRORS:
-                # A target the gate is not on never runs: the fill stops.
-                gate.stop("uncovered")
+                # A target the gate is not on never runs. One already gone (a frame that closed
+                # while the gate was put on it: ads and consent frames do) ran nothing; one still
+                # there, or one we cannot tell about, stops the fill.
+                if not await _still_there(client, target):
+                    return
+                gate.stop("uncovered", host_of(str(info.get("url") or "")))
                 return
             if event.get("waitingForDebugger"):
                 await client.send.Runtime.runIfWaitingForDebugger(session_id=new)
