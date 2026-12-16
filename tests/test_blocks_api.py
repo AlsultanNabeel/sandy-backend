@@ -681,3 +681,27 @@ def test_an_edit_that_keeps_it_pending_leaves_her_face(c, monkeypatch):
                  headers=_h()).get_json()["id"]
     c.patch(f"/api/schedules/{sid}", json={"text": "الشاي"}, headers=_h())
     assert taken == []
+
+
+def test_done_on_a_repeat_takes_it_off_her_face_and_keeps_the_series(c, monkeypatch):
+    """A repeat has no done on the server; the phone's done says only that he saw this ring."""
+    from app.services import schedule_runner
+    taken = []
+    monkeypatch.setattr(schedule_runner, "take_off_face", taken.append)
+    sid = c.post("/api/schedules", json={"kind": "reminder", "text": "المي", "fire_at": _iso(1),
+                                         "recurrence": "daily"}, headers=_h()).get_json()["id"]
+    r = c.post(f"/api/schedules/{sid}/seen", headers=_h())
+    assert r.status_code == 200, r.get_json()
+    assert taken == [sid]
+    row = c.get("/api/schedules", headers=_h()).get_json()
+    rows = row.get("items", row.get("schedules", []))
+    mine = [x for x in rows if x["id"] == sid]
+    assert mine and mine[0]["status"] == "pending" and mine[0]["recurrence"]
+
+
+def test_seen_on_no_reminder_is_not_found(c, monkeypatch):
+    from app.services import schedule_runner
+    taken = []
+    monkeypatch.setattr(schedule_runner, "take_off_face", taken.append)
+    _bad(c.post("/api/schedules/nope/seen", headers=_h()), "not_found", 404)
+    assert taken == []

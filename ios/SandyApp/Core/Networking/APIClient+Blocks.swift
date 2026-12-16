@@ -249,6 +249,12 @@ extension APIClient {
                          body: Snooze(minutes: minutes, id: copyId))
     }
 
+    /// Done on a repeat: the series stays, this ring is over, so it comes off her face.
+    /// Sent now, not through the outbox: sent late it could take down the next ring.
+    func seenSchedule(id: String) async throws {
+        try await send("/api/schedules/\(id)/seen", method: "POST")
+    }
+
     func deleteSchedule(id: String) async throws {
         try await queued("/api/schedules/\(id)", method: "DELETE")
     }

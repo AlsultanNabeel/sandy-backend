@@ -145,6 +145,7 @@ def test_another_account_never_reads_or_changes_my_log_lists_or_schedules(c):
     _refused(c.patch(f"/api/schedules/{ids['schedule']}", headers=_h(B), json={"text": "x"}))
     _refused(c.post(f"/api/schedules/{ids['schedule']}/snooze", headers=_h(B),
                     json={"minutes": 10}))
+    _refused(c.post(f"/api/schedules/{ids['schedule']}/seen", headers=_h(B)))
     _refused(c.delete(f"/api/schedules/{ids['schedule']}", headers=_h(B)))
 
     mine = "".join(_text(c.get(p, headers=_h(A)))
