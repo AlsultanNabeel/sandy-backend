@@ -364,9 +364,11 @@ def change(**fields: Any) -> Dict[str, Any]:
 
 
 def _on_her_face() -> None:
-    """A station that starts, changes or stops shows on his robots' faces (`robot_busy`)."""
-    from app.features import robot_busy
+    """A station that starts, changes or stops shows on his robots' faces (`robot_busy`), and she
+    hums along or is still (`idle_life`)."""
+    from app.features import idle_life, robot_busy
     robot_busy.show_on_robots()
+    idle_life.radio_changed()
 
 
 def stop() -> Dict[str, Any]:
