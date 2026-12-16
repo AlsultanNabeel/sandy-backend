@@ -1431,6 +1431,14 @@ Who calls what:
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
   what happened on his robot (`api/devices_api.py`, since 16 Dec 2026, §4.5): `GET /api/robot/events?days=&kind=`
   (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only, empty for a guest),
+  her moves between tasks (`api/idle_api.py`, `idle_life`, 404 without it, since 16 Dec 2026, §4.5):
+  `GET /api/idle` (`idle_life.settings`: `{on, pace, paces, muted_until, birthday, coming, days,
+  robot, moves: [{name, label, day, unlocked}], moments}`), `PATCH /api/idle` `{on?, pace?, mute_minutes?,
+  unmute?}` (the page as it stands, 400 `bad_value`), `POST /api/idle/play` `{move?}`, `PUT` and
+  `DELETE /api/idle/birthday` `{month, day}`, `POST /api/idle/coming` `{state, minutes?}`, `POST
+  /api/idle/try` `{moment}` (`{ok, ..., reply}`, 400 with `error` `unknown`, `locked`, `no_robot`,
+  `empty`, `bad_date`, `bad_state`) through
+  `tools_idle`'s own handlers (`idle_moves`, `birthday_set`, `coming_home`),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}` (`"scenes"` in `on` is the app's sign to show scenes, §2.4): what the owner hid app-wide
@@ -2073,7 +2081,7 @@ where the difficulty lives.
 |---|---|
 | `sandy_main.c` | boot order; each init wrapped in `TRY_INIT` so one failure never boot-loops the board |
 | `sandy_voice.c` | the esp-sr audio front end (input "MMR": both mics and the speaker reference; echo cancelling, two-mic separation, voice detection and the wake word in one pipeline), the WS link, the uplink buffer, the session manager. `mic_task` reads both mics (a 200 Hz high-pass, `VOICE_MIC_HPF_HZ`: the Wi-Fi's transmit bursts reach the left mic as a rumble under 300 Hz that the detector took for speech), pairs each sample with the reference and queues them; `feed_task` hands them to the front end (its `feed()` does the echo cancelling, about two thirds of a core) and `proc_task` reads it: only speech goes up (plus the detector's cached onset), and only at `VOICE_NEAR_PCT` of the caller's loudness (set by the wake word, then following his speech), kept between `VOICE_NEAR_MIN` (600) and `VOICE_NEAR_MAX` (850) by `near_bar()`: a loud close wake word once set it at 1258 and his normal voice went unheard all call. She is stopped by a voice only over her audible playing, after she has played `VOICE_BARGE_AFTER_MS` in the call (the cancelling has not learned the room before), for `VOICE_BARGE_MS` unbroken at `VOICE_BARGE_PCT` of the caller's own loudness; then the board silences her at once and sends `{"type":"barge_in"}`, which the server trusts for `_BARGE_TRUST_S` instead of its own bar. **CPU:** 240 MHz (at 160 the mic lost 14% of its samples); core 1 carries the amp, the mics and the feed, core 0 Wi-Fi, TLS, the socket task (pinned there), the uplink, the front-end reader and the face. While an image is written to flash (`voice_hold_for_update`: the LAN upload and `sandy_ota.c`) the feed pauses, or the starved tasks tripped the watchdog. The playback cushion carries over between calls (starts at 300 ms). The echo reference is every sample handed to the amp, which never stops (`spk_task` writes silence between replies), kept in a ring by its number on the amp's clock; `mic_task` pairs each mic sample with the one played as it was heard (`ref_measure`, from both I2S clocks, re-measured as each call opens) plus `VOICE_REF_LEAD_MS`. It used to take whatever was queued, which slid up to 300 ms behind the echo at every pause in a reply |
-| `sandy_face.c` | LVGL face — 25 moods, blink/drift/doze animations, focus ring, status banner. Since 13 Dec 2026 it is the app's and the film's Sandy (`SandyRobot.swift`, its head scaled 2.6 times to the 240×240 screen): dark sockets with a cyan ring and glow, a cyan iris that stays put (moods still tint it), a dark pupil that looks around under two fixed glints, thin pale brows, a thin cyan mouth, a dark pill with a cyan rim while she speaks, and the head's cyan outline on the screen's edge; `tests/test_firmware_face_matches_app.py` holds it to the app's numbers. Since 16 Dec 2026 (0.13.13) her real face stays on the screen all through a focus session: the countdown is a thin ring on the screen's edge, drawn behind her face, and the time is small under her mouth, both orange in a focus and green on a break, the ring's track her dark cyan; every 20 to 40 seconds she glances at the ring's moving end; over her resting face her look follows the time (focused, a bit tired in the last fifth of a focus, happy on a break, existing looks), and she never dozes off in a session; under the time a dot for each round he planned, hollow cyan, filled green as each is finished (`rounds`, `rounds_done`; none from a server that sends neither); and what he typed in the app as what he is focusing on, one line above her brows in the 16 px Arabic font, right to left, cut with dots (`label`, `face_set_focus_label`) (`tests/test_firmware_focus_screen.py`). Since 16 Dec 2026 (0.13.14) what she is busy with (`busy`, §4.5) shows in a dark pill with her cyan rim above her brows, one line at a time, the next every 4 s, under a focus label when one shows (`face_set_busy`, `tests/test_firmware_busy_line.py`). Since 16 Dec 2026 (0.13.15) she plays small moves between tasks by herself, a frame every 40 ms (`idle`, §4.5: 24 of her own, looking around, a wink, a yawn, a stretch, thinking, a startle, shyness, a side-eye, humming, a sigh, peekaboo, a sneeze, a shiver, hiccups, nodding off, crossed eyes, chasing a fly, blowing a bubble, a giggle, a dance, a staring contest, dizzy eyes, wonder and a nod; and a peek at a line, a look to the door, a welcome hop, a bounce, confetti, a crescent and a star on her cheek), and a move's line shows in the busy pill while no busy line needs it (`face_idle_beat`, `life_timer_cb`, `tests/test_firmware_idle_life.py`) |
+| `sandy_face.c` | LVGL face — 25 moods, blink/drift/doze animations, focus ring, status banner. Since 13 Dec 2026 it is the app's and the film's Sandy (`SandyRobot.swift`, its head scaled 2.6 times to the 240×240 screen): dark sockets with a cyan ring and glow, a cyan iris that stays put (moods still tint it), a dark pupil that looks around under two fixed glints, thin pale brows, a thin cyan mouth, a dark pill with a cyan rim while she speaks, and the head's cyan outline on the screen's edge; `tests/test_firmware_face_matches_app.py` holds it to the app's numbers. Since 16 Dec 2026 (0.13.13) her real face stays on the screen all through a focus session: the countdown is a thin ring on the screen's edge, drawn behind her face, and the time is small under her mouth, both orange in a focus and green on a break, the ring's track her dark cyan; every 20 to 40 seconds she glances at the ring's moving end; over her resting face her look follows the time (focused, a bit tired in the last fifth of a focus, happy on a break, existing looks), and she never dozes off in a session; under the time a dot for each round he planned, hollow cyan, filled green as each is finished (`rounds`, `rounds_done`; none from a server that sends neither); and what he typed in the app as what he is focusing on, one line above her brows in the 16 px Arabic font, right to left, cut with dots (`label`, `face_set_focus_label`) (`tests/test_firmware_focus_screen.py`). Since 16 Dec 2026 (0.13.14) what she is busy with (`busy`, §4.5) shows in a dark pill with her cyan rim above her brows, one line at a time, the next every 4 s, under a focus label when one shows (`face_set_busy`, `tests/test_firmware_busy_line.py`). Since 16 Dec 2026 (0.13.15) she plays small moves between tasks by herself, a frame every 40 ms (`idle`, §4.5: 24 of her own, looking around, a wink, a yawn, a stretch, thinking, a startle, shyness, a side-eye, humming, a sigh, peekaboo, a sneeze, a shiver, hiccups, nodding off, crossed eyes, chasing a fly, blowing a bubble, a giggle, a dance, a staring contest, dizzy eyes, wonder and a nod; and a peek at a line, a look to the door, a welcome hop, a bounce, confetti, a crescent and a star on her cheek), and a move's line shows in the busy pill while no busy line needs it (`face_idle_beat`, `life_timer_cb`, `tests/test_firmware_idle_life.py`). Since 16 Dec 2026 (0.13.16) she hums all through the radio: a hum lasts its beat's `ms`, the minute's next one only lengthens it, she blinks inside it, only her pupils sway, and `still` ends it (`tests/test_firmware_radio_hum.py`) |
 | `sandy_status.c` | **the health surface** — see §4.2 |
 | `sandy_say_rules.c` `sandy_clips.c` | when she says a status line, and the clip pack's reader, ADPCM decoder and 16 to 24 kHz step; pure C, compiled on the host by the tests (§4.2) |
 | `tools/build_feature_matrix.sh` | builds the brain once per enabled `ENABLE_*` flag with that one off; every one must build. A module whose feature is off keeps no-op versions of what other parts call (`sandy_screen.c`, `sandy_led.c`) |
@@ -2206,6 +2214,7 @@ Rules:
   (DejaVu 16 with shaping, `fonts/sandy_font_ar_24.c` / `_32.c`, used by
   `sandy_screen.c`). An Arabic banner now only needs a font set on `s_banner`.
 - **Small moves between tasks** (0.13.15, 16 Dec 2026, built in CI, not flashed): the `idle` channel names a move (`sneeze`, `fly`, `welcome`...) and she plays it by herself in `life_timer_cb`, a frame every 40 ms (30 moves: 24 of her own, from a sneeze, hiccups and a fly to a bubble, a dance and nodding off, and six for glances, his way home and occasions), with blink, drift and breathing waiting; never over a call (but `welcome`), the app's mood or a focus session; a line with it shows in the busy pill while no busy line needs it; the heartbeat says `idle_life` (`sandy_face.c::face_idle_beat`, `sandy_mqtt.c::_handle_idle`, `tests/test_firmware_idle_life.py`).
+- **Humming all through the radio** (0.13.16, 16 Dec 2026, built in CI, not flashed): a `hum` beat lasts its `ms` (the server sends 75 s every minute while a station plays alone on her pill), a new hum while she hums only lengthens it, she blinks inside it, only her pupils sway, and `still` ends the move under way (`sandy_face.c::life_timer_cb`, `face_idle_beat`, `tests/test_firmware_radio_hum.py`).
 - **What she is busy with, above her brows** (0.13.14, 16 Dec 2026, built in CI, not flashed): the `busy` channel's lines (the radio on her, the browser working, background jobs) one at a time in a dark pill with her cyan rim at the top of her face, the next every `BUSY_TURN_MS` (4 s), gone on an empty list; a focus label owns that line while it shows, and a card, a note or a picture covers it; the heartbeat says `screen_busy` (`sandy_face.c::busy_timer_cb`, `face_set_busy`, `sandy_mqtt.c::_handle_busy`, `tests/test_firmware_busy_line.py`).
 - **Her face stays on in focus** (0.13.13, 16 Dec 2026, built in CI, not flashed): a thin ring on the screen's edge around her face, the time under her mouth, a dot per planned round filled green when done, what he is focusing on above her brows, her look following the time and a glance at the ring now and then (`sandy_face.c`).
 - **«Update now» installs on a weak signal** (0.13.12, 16 Dec 2026, built, not flashed): the
@@ -2382,7 +2391,7 @@ every `GAP_MIN_S` to `GAP_MAX_S` (4 to 11 minutes) at random: a move from `idle_
 weighted by his part of the day, never one of the last `RECENT_KEEP` (8; fewer while she knows few, so three are always left), and only those
 unlocked by the days since his first robot was paired (24 moves: 8 from the first day, the rest by day 14); the first showing of one unlocked after
 the switch came on carries `lang` `idle_learned`. About one beat in three (`GLANCE_SHARE`) is a
-glance instead, move `peek`, never the same kind twice in a row (`glance`): the time
+glance instead, move `peek`, never the same kind twice in a row (`glance`) and never two glances running (`glanced`, since 16 Dec 2026): the time
 (`idle_clock`), the next pending reminder within `NEXT_WITHIN_H` (12) hours (`idle_next`), the
 weather in his home city (`idle_weather`, only what `weather.cached` already holds; a miss fetches
 it on the background pool for a later glance, so the minute runner never waits on the net), or
@@ -2404,15 +2413,37 @@ occasion's: `party` with `idle_birthday` or `idle_new_year`, `crescent` with `id
 which can be a day off the local sighting); in the week before his birthday a glance counts down
 (`idle_birthday_soon`, `idle_birthday_tomorrow`). None in his quiet hours (`notify_prefs.quiet`),
 in a Focus session or on a call (`calls.live`), looked at again `RETRY_S` later; none to a robot
-whose busy pill shows work, and only `hum` with no line to one whose only line is its radio.
-Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `last_beat`).
+whose busy pill shows work. The radio has its own clock (since 16 Dec 2026): a station that starts
+on her (`radio_store._on_her_face` → `idle_life.radio_changed`, in his scope) sends at once
+`{"move":"hum","line":"","ms":RADIO_HUM_MS}` (75 s) to each of his robots whose only busy line is
+its radio, the minute runner sends a fresh one every `RADIO_HUM_GAP_S` (60 s) while it plays
+there, whatever `next_at` says and in quiet hours too (he turned it on), and a robot it stops on
+gets `{"move":"still","line":"","ms":8000}`; no hum on a call (`idle_life._keep_humming`).
+His settings (since 16 Dec 2026), the same from every place: the `idle_moves` tool in the chat and
+on the call (`brain/tools_idle.py`, same switch, `action` status, on, off, pace, mute, unmute, play,
+with `pace`, `minutes`, `move`) and `/api/idle` in the app, both on `idle_life.configure`,
+`settings` and `play`. Off (`off`) or quiet till a time (`muted_until`, 1 minute to `MUTE_MAX_MIN`,
+24 hours) holds every beat and the hum, and stills a humming robot; `pace` (`PACES`: calm 10 to 25
+minutes, normal 4 to 11, lively 2 to 5) sets the gap from the next beat; `play` sends a move he names
+or any she knows at once, off or not, `{"move":...,"line":"","ms":8000}`, and refuses `unknown`,
+`locked` (not unlocked by the days since pairing) and `no_robot`. `try_moment` (`idle_moves`
+action `try`, `POST /api/idle/try`) shows one of her moments now so he can see it without waiting
+(`MOMENTS`: bored, welcome, waiting, the clock, next, weather and date glances, birthday, Ramadan,
+Eid, New Year, a new move), the same beat she would send on her own; it starts and ends no wait
+and counts nothing; `empty` when the moment has nothing to say now (no reminder ahead, no weather
+read yet).
+Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `last_beat`, `humming`, `hummed_at`, `off`, `pace`, `muted_until`).
 On the robot (`sandy_mqtt.c::_handle_idle` → `sandy_face.c::face_idle_beat`) a move she does not
 know is dropped, but with a line she peeks at it instead; the move plays in `life_timer_cb`
 (every `LIFE_TICK_MS`, 40 ms) while blink, drift and breathing wait, gives way to a call (but
 `welcome`, which keeps the call's face and only hops and blushes), the app's mood, a focus
 session or a reaction of hers, wakes her from a doze and lets her doze again
 `LIFE_DOZE_AGAIN_MS` (45 s) later, and puts her mood's look back when it ends; the line shows in
-the busy pill only while no busy line or focus label needs it.
+the busy pill only while no busy line or focus label needs it. Since 0.13.16 a `hum` lasts its
+`ms` (at most `LIFE_HUM_MAX_MS`, 120 s), a hum while she hums only lengthens it, she blinks every
+`LIFE_HUM_BLINK_MS` (4.2 s) inside it, it sways only her pupils (small redraws while audio plays),
+and `still` ends the move under way (`tests/test_firmware_radio_hum.py`); 0.13.15 hums 5 s and
+drops `still`.
 Never retained: a stored copy would play again on the next boot.
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
@@ -2718,7 +2749,10 @@ so folders are organisation only.
   his listening sessions, `Features/Listen/ListenView.swift` with the `listen` switch since 16 Dec
   2026, each opening a sheet with its summary, points, tasks and words and «احفظها»، «امسحها»،
   «ضيف المهام» through `/api/listen`; rules; persona), what runs on its own (tasks, skills, suggestions, the browser) and devices
-  (the robot with «متّصل»/«مفصول», home control), each row with its count read now
+  (the robot with «متّصل»/«مفصول», her moves between tasks with the `idle_life` switch since 16 Dec 2026,
+  `Features/Idle/IdleView.swift` through `/api/idle`: on or off, how often, quiet for an hour, a move now,
+  his birthday, his way home, her moments to try now, and every move with the day it unlocks, a tap on one
+  playing it; home control), each row with its count read now
   (`ProfileCounts`: one GET each in parallel, a failed or switched-off one shows no number,
   memory says «200+» at the read's limit), then «الإعدادات» (`ProfileSettingsView`: language,
   display, notifications, weather, premium, permissions, account, developer, help, version) and
