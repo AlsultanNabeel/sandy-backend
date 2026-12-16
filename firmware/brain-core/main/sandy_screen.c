@@ -6,6 +6,7 @@
 #if ENABLE_FACE
 
 #include "sandy_screen.h"
+#include "sandy_mini_face.h"
 #include "sandy_screen_text.h"
 #include <stdio.h>
 #include <string.h>
@@ -38,8 +39,10 @@ static char     s_qr_payload[128];
 static lv_obj_t *s_qr;          // built on first use
 static lv_obj_t *s_qr_caption;
 static bool     s_dirty;
-static bool     s_showing;
+// A line is what is drawn: a size change redraws only that (LVGL task writes it).
+static bool     s_text_up;
 static bool     s_want_card;
+static bool     s_want_note;
 // Moves with everything put on or taken off the screen (screen_shown).
 static volatile uint32_t s_shown_seq;
 
@@ -80,9 +83,42 @@ static int      s_have_count;
 
 // ── LVGL objects, touched only on the LVGL task ──
 static lv_obj_t     *s_panel;
-static lv_obj_t     *s_label;
+static lv_obj_t     *s_head;      // her head's cyan outline, behind what is shown
+static lv_obj_t     *s_bubble;    // a cyan bubble under the small face: a line or a note
+static lv_obj_t     *s_label;     // in the bubble
+static lv_obj_t     *s_note_time; // in the bubble, over a note's text
 static lv_obj_t     *s_img_obj;
 static lv_img_dsc_t  s_img_dsc;
+static mini_face_t   s_face;      // small Sandy: over the bubble, or peeking over the edge
+
+// ── Her look (sandy_face.c's colours) ──
+#define C_BG          lv_color_hex(0x020810)   // her dark head
+#define C_CYAN        lv_color_hex(0x00D4FF)   // the app's accent
+#define C_BUBBLE      lv_color_hex(0x00192A)   // a dark cyan
+#define HEAD_RADIUS   57
+#define FACE_D        40                       // the small face's socket
+#define FACE_Y        10
+#define BUBBLE_X      12
+#define BUBBLE_Y      82                       // under the small face
+#define BUBBLE_TOP    10                       // with no face, when the text is too long
+#define BUBBLE_W      (TFT_WIDTH - 2 * BUBBLE_X)
+#define BUBBLE_PAD    10
+#define BUBBLE_BORDER 2
+#define BUBBLE_IN_W   (BUBBLE_W - 2 * (BUBBLE_PAD + BUBBLE_BORDER))
+#define NOTE_TIME_H   30                       // the time's line in a note
+#define PEEK_UP       32                       // how much of her eyes peek over the edge
+#define PEEK_HOLD_MS  2600
+
+// ── A note (screen_show_note): a reminder under the small face ──
+#define NOTE_TIME_B     (24 * 4 + 1)
+#define NOTE_HOLD_MIN_S 5
+#define NOTE_HOLD_MAX_S 120
+#define NOTE_HOLD_DEF_S 30
+static char     s_note_time_text[NOTE_TIME_B];   // under s_lock
+static volatile bool    s_note_on;        // a note is what's shown
+static volatile int64_t s_note_until;     // esp_timer us it comes down at
+static volatile bool    s_note_in_call;   // shown on a call: a call starting doesn't end it
+static uint32_t s_exit_seq;               // what the leaving note was (screen_shown)
 
 // ── A card (screen_show_card) ──
 // Sizes are the server's (face_cards.py) in characters, kept here in UTF-8 bytes (four a
@@ -131,32 +167,68 @@ static void chunk_mark(int seq) {
 
 // ── Called by sandy_face, on the LVGL task ──
 
+static void style_plain(lv_obj_t *o) {
+    lv_obj_set_style_border_width(o, 0, 0);
+    lv_obj_set_style_pad_all(o, 0, 0);
+    lv_obj_set_style_radius(o, 0, 0);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+}
+
 void screen_lvgl_build(lv_obj_t *parent) {
     s_lock = xSemaphoreCreateMutex();
-
+    // Her dark head, not black: what covers the face is still her.
     s_panel = lv_obj_create(parent);
     lv_obj_set_size(s_panel, TFT_WIDTH, TFT_HEIGHT);
     lv_obj_set_pos(s_panel, 0, 0);
-    lv_obj_set_style_bg_color(s_panel, lv_color_black(), 0);
+    lv_obj_set_style_bg_color(s_panel, C_BG, 0);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_panel, 0, 0);
-    lv_obj_set_style_pad_all(s_panel, 0, 0);
-    lv_obj_set_style_radius(s_panel, 0, 0);
-    lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
+    style_plain(s_panel);
     lv_obj_add_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
+
+    // Her head's outline, as on the face (sandy_face.c), behind everything on the panel.
+    s_head = lv_obj_create(s_panel);
+    lv_obj_set_size(s_head, TFT_WIDTH, TFT_HEIGHT);
+    lv_obj_set_pos(s_head, 0, 0);
+    style_plain(s_head);
+    lv_obj_set_style_radius(s_head, HEAD_RADIUS, 0);
+    lv_obj_set_style_bg_opa(s_head, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(s_head, C_CYAN, 0);
+    lv_obj_set_style_border_opa(s_head, LV_OPA_50, 0);
+    lv_obj_set_style_border_width(s_head, 4, 0);
 
     s_img_obj = lv_img_create(s_panel);
     lv_obj_center(s_img_obj);
     lv_obj_add_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
 
-    s_label = lv_label_create(s_panel);
-    lv_obj_set_width(s_label, TFT_WIDTH - 24);
+    s_bubble = lv_obj_create(s_panel);
+    style_plain(s_bubble);
+    lv_obj_set_width(s_bubble, BUBBLE_W);
+    lv_obj_set_style_radius(s_bubble, 18, 0);
+    lv_obj_set_style_bg_color(s_bubble, C_BUBBLE, 0);
+    lv_obj_set_style_bg_opa(s_bubble, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(s_bubble, C_CYAN, 0);
+    lv_obj_set_style_border_width(s_bubble, BUBBLE_BORDER, 0);
+    lv_obj_set_style_pad_all(s_bubble, BUBBLE_PAD, 0);
+    lv_obj_add_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
+
+    s_note_time = lv_label_create(s_bubble);
+    lv_obj_set_width(s_note_time, BUBBLE_IN_W);
+    lv_label_set_long_mode(s_note_time, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(s_note_time, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(s_note_time, C_CYAN, 0);
+    lv_obj_set_style_text_font(s_note_time, &sandy_font_ar_24, 0);
+    lv_obj_set_pos(s_note_time, 0, 0);
+    lv_obj_add_flag(s_note_time, LV_OBJ_FLAG_HIDDEN);
+
+    s_label = lv_label_create(s_bubble);
+    lv_obj_set_width(s_label, BUBBLE_IN_W);
     lv_label_set_long_mode(s_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(s_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(s_label, lv_color_white(), 0);
     lv_obj_set_style_text_font(s_label, font_for(s_size), 0);
-    lv_obj_center(s_label);
-    lv_obj_add_flag(s_label, LV_OBJ_FLAG_HIDDEN);
+
+    // Last, so she is in front of a picture when she peeks over it.
+    mini_face_build(&s_face, s_panel, FACE_D, true);
 
     ESP_LOGI(TAG, "ready");
 }
@@ -165,8 +237,8 @@ void screen_set_size(sandy_screen_size_t size) {
     if (size < SCREEN_SIZE_SMALL || size > SCREEN_SIZE_LARGE) return;
     if (!lock()) return;
     s_size = size;
-    // Redraw only if a line is up; don't hide the face to show a size change.
-    if (s_showing) { s_want_text = true; s_dirty = true; }
+    // Redraw only if a line is up; don't hide the face, a card or a note for a size change.
+    if (s_text_up) { s_want_text = true; s_dirty = true; }
     unlock();
     ESP_LOGI(TAG, "text size = %d", (int)size);
 }
@@ -234,11 +306,160 @@ static void card_put(lv_obj_t *l, const char *text, lv_text_align_t align, int x
     lv_obj_clear_flag(l, LV_OBJ_FLAG_HIDDEN);
 }
 
-// Title on top, then the number (its unit under it), the table or the list. A card with
-// Arabic in it reads right to left: a table's first cell is on the right.
+// ── Laying out the panel (LVGL task) ──
+
+static void set_y_cb(void *o, int32_t v) { lv_obj_set_y((lv_obj_t *)o, (lv_coord_t)v); }
+
+static void slide_y(lv_obj_t *o, int32_t from, int32_t to, uint16_t t,
+                    lv_anim_path_cb_t path, lv_anim_ready_cb_t ready) {
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, set_y_cb);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_time(&a, t);
+    lv_anim_set_path_cb(&a, path);
+    if (ready) lv_anim_set_ready_cb(&a, ready);
+    lv_anim_start(&a);
+}
+
+// Everything off the panel, and anything still moving stopped (its end never runs).
+static void panel_clear(void) {
+    lv_anim_del(s_bubble, NULL);
+    lv_anim_del(s_face.box, NULL);
+    lv_obj_add_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_note_time, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_face.box, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(s_head, LV_OBJ_FLAG_HIDDEN);
+    card_hide();
+    if (s_qr) {
+        lv_obj_add_flag(s_qr, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_qr_caption, LV_OBJ_FLAG_HIDDEN);
+    }
+    s_text_up = false;
+}
+
+static int face_x(void) {
+    return (TFT_WIDTH - lv_obj_get_width(s_face.box)) / 2;
+}
+
+// Her small face over the bubble, eyes opening, looking down at what she shows.
+static void face_on_top(void) {
+    lv_obj_set_pos(s_face.box, face_x(), FACE_Y);
+    lv_obj_clear_flag(s_face.box, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_face.box);
+    mini_face_look(&s_face, 0, 4);
+    mini_face_open(&s_face, 120);
+}
+
+static void peek_done(lv_anim_t *a) {
+    lv_obj_add_flag((lv_obj_t *)a->var, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Her eyes come up over the bottom edge, look up at what she put up, and go back down.
+static void face_peek(void) {
+    lv_obj_set_pos(s_face.box, face_x(), TFT_HEIGHT);
+    lv_obj_clear_flag(s_face.box, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_face.box);
+    mini_face_look(&s_face, 0, -FACE_D);   // held inside the iris
+    mini_face_open(&s_face, 200);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_face.box);
+    lv_anim_set_exec_cb(&a, set_y_cb);
+    lv_anim_set_values(&a, TFT_HEIGHT, TFT_HEIGHT - PEEK_UP);
+    lv_anim_set_time(&a, 350);
+    lv_anim_set_delay(&a, 150);
+    lv_anim_set_playback_delay(&a, PEEK_HOLD_MS);
+    lv_anim_set_playback_time(&a, 350);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_ready_cb(&a, peek_done);
+    lv_anim_start(&a);
+}
+
+// The bubble `h` tall at `y`, rising into place from under the screen.
+static void bubble_show(int y, int h) {
+    lv_obj_set_height(s_bubble, h);
+    lv_obj_set_x(s_bubble, BUBBLE_X);
+    lv_obj_clear_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
+    slide_y(s_bubble, TFT_HEIGHT, y, 300, lv_anim_path_ease_out, NULL);
+}
+
+static int text_h(const char *t, const lv_font_t *font) {
+    lv_point_t sz;
+    lv_txt_get_size(&sz, t, font, 0, 0, BUBBLE_IN_W, LV_TEXT_FLAG_NONE);
+    return sz.y;
+}
+
+// `s_label` holds `t` in `font`: as tall as the text, or cut at `max_h` with dots.
+static int label_put(const char *t, const lv_font_t *font, int y, int max_h) {
+    lv_obj_set_style_text_font(s_label, font, 0);
+    lv_obj_set_style_base_dir(s_label, has_arabic(t) ? LV_BASE_DIR_RTL : LV_BASE_DIR_LTR, 0);
+    int h = text_h(t, font);
+    if (h > max_h) {
+        lv_label_set_long_mode(s_label, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(s_label, max_h);
+        h = max_h;
+    } else {
+        lv_label_set_long_mode(s_label, LV_LABEL_LONG_WRAP);
+        lv_obj_set_height(s_label, LV_SIZE_CONTENT);
+    }
+    lv_label_set_text(s_label, t);
+    lv_obj_set_pos(s_label, 0, y);
+    return h;
+}
+
+#define BUBBLE_EDGE   (2 * (BUBBLE_PAD + BUBBLE_BORDER))
+#define BUBBLE_BOTTOM (TFT_HEIGHT - 10)
+
+// A line: in the bubble under her small face; a line too long for that takes the panel's
+// height without the face.
+static void draw_text(void) {
+    const lv_font_t *font = font_for(s_size);
+    const int under_face = BUBBLE_BOTTOM - BUBBLE_Y - BUBBLE_EDGE;
+    const bool fits = text_h(s_text, font) <= under_face;
+    const int y = fits ? BUBBLE_Y : BUBBLE_TOP;
+    const int h = label_put(s_text, font, 0, BUBBLE_BOTTOM - y - BUBBLE_EDGE);
+    if (fits) face_on_top();
+    bubble_show(y, h + BUBBLE_EDGE);
+    s_text_up = true;
+}
+
+// A note: her small face, and under it the bubble with the time in cyan over the text.
+static void draw_note(void) {
+    const bool timed = s_note_time_text[0] != '\0';
+    const int top = timed ? NOTE_TIME_H : 0;
+    if (timed) {
+        lv_label_set_text(s_note_time, s_note_time_text);
+        lv_obj_clear_flag(s_note_time, LV_OBJ_FLAG_HIDDEN);
+    }
+    const int h = label_put(s_text, &sandy_font_ar_24, top,
+                            BUBBLE_BOTTOM - BUBBLE_Y - BUBBLE_EDGE - top);
+    face_on_top();
+    bubble_show(BUBBLE_Y, top + h + BUBBLE_EDGE);
+}
+
+static void note_left(lv_anim_t *a) {
+    (void)a;
+    if (screen_shown() == s_exit_seq) screen_dismiss();
+}
+
+// The note goes: her eyes close and the bubble drops away; then the big face is back.
+static void note_leave(void) {
+    s_exit_seq = screen_shown();
+    mini_face_close(&s_face);
+    lv_anim_del(s_bubble, NULL);
+    slide_y(s_bubble, lv_obj_get_y(s_bubble), TFT_HEIGHT, 260, lv_anim_path_ease_in, note_left);
+}
+
+// Title on top, in her cyan, then the number (its unit under it), the table or the list. A
+// card with Arabic in it reads right to left: a table's first cell is on the right. Under a
+// number her eyes peek up at it.
 static void card_draw(void) {
     if (!s_card_title) {
         s_card_title = card_label(&sandy_font_ar_24, TFT_WIDTH - 16);
+        lv_obj_set_style_text_color(s_card_title, C_CYAN, 0);
         s_card_value = card_label(&sandy_font_digits_64, TFT_WIDTH - 16);
         s_card_unit  = card_label(&sandy_font_ar_24, TFT_WIDTH - 16);
         for (int i = 0; i < CARD_ROWS; i++) {
@@ -246,9 +467,6 @@ static void card_draw(void) {
             s_card_cell[i][1] = card_label(&sandy_font_ar_24, (TFT_WIDTH - 24) / 2);
         }
     }
-    card_hide();
-    lv_obj_add_flag(s_label, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
     const card_t *c = &s_card;
     const int top = c->title[0] ? 52 : 14;
     if (c->title[0]) card_put(s_card_title, c->title, LV_TEXT_ALIGN_CENTER, 8, 12);
@@ -258,6 +476,7 @@ static void card_draw(void) {
             digits_only(c->value) ? &sandy_font_digits_64 : &sandy_font_ar_32, 0);
         card_put(s_card_value, c->value, LV_TEXT_ALIGN_CENTER, 8, top + 30);
         if (c->unit[0]) card_put(s_card_unit, c->unit, LV_TEXT_ALIGN_CENTER, 8, top + 110);
+        face_peek();
     } else {
         bool rtl = has_arabic(c->title);
         for (int i = 0; i < c->rows && !rtl; i++)
@@ -278,104 +497,93 @@ static void card_draw(void) {
             card_put(s_card_cell[i][1], c->cell[i][1], far, rtl ? 8 : 16 + half, y);
         }
     }
-    lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void draw_qr(void) {
+#if LV_USE_QRCODE
+    if (!s_qr) {
+        s_qr = lv_qrcode_create(s_panel, 170, lv_color_black(), lv_color_white());
+        // White quiet zone, or phones won't read it.
+        lv_obj_set_style_border_color(s_qr, lv_color_white(), 0);
+        lv_obj_set_style_border_width(s_qr, 8, 0);
+        lv_obj_align(s_qr, LV_ALIGN_TOP_MID, 0, 14);
+        s_qr_caption = lv_label_create(s_panel);
+        lv_obj_set_width(s_qr_caption, TFT_WIDTH - 16);
+        lv_obj_set_style_text_align(s_qr_caption, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(s_qr_caption, C_CYAN, 0);
+        lv_obj_align(s_qr_caption, LV_ALIGN_BOTTOM_MID, 0, -10);
+    }
+    lv_qrcode_update(s_qr, s_qr_payload, strlen(s_qr_payload));
+    lv_label_set_text(s_qr_caption, s_text);
+    lv_obj_clear_flag(s_qr, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(s_qr_caption, LV_OBJ_FLAG_HIDDEN);
+#endif
+}
+
+// A picture fills the screen; her eyes peek up over its bottom edge and go.
+static void draw_image(void) {
+    s_img_dsc.header.always_zero = 0;
+    s_img_dsc.header.w  = SCREEN_W;
+    s_img_dsc.header.h  = SCREEN_H;
+    s_img_dsc.header.cf = LV_IMG_CF_TRUE_COLOR;
+    s_img_dsc.data_size = IMG_BYTES;
+    s_img_dsc.data      = s_img;
+    lv_img_set_src(s_img_obj, &s_img_dsc);
+    lv_obj_center(s_img_obj);
+    lv_obj_add_flag(s_head, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
+    // Invalidate the cache or the old picture stays.
+    lv_img_cache_invalidate_src(&s_img_dsc);
+    lv_obj_invalidate(s_img_obj);
+    face_peek();
 }
 
 void screen_lvgl_tick(void) {
     if (!s_panel) return;
+    const int64_t now = esp_timer_get_time();
     // A card comes down by itself: after CARD_HOLD_MS, or when the call it came on ends.
-    if (s_card_on && (esp_timer_get_time() >= s_card_until || (s_card_in_call && !in_call()))) {
+    if (s_card_on && (now >= s_card_until || (s_card_in_call && !in_call()))) {
         s_card_on = false;
         screen_dismiss();
     }
+    // A note leaves by itself: after its hold, or when he starts talking to her.
+    if (s_note_on && (now >= s_note_until || (!s_note_in_call && in_call()))) {
+        s_note_on = false;
+        note_leave();
+    }
+    mini_face_tick(&s_face, now / 1000);
     if (!s_dirty) return;
     if (!lock()) return;
 
     bool want_text    = s_want_text;
-    bool want_image   = s_want_image;
+    bool want_image   = s_want_image && s_img;
     bool want_dismiss = s_want_dismiss;
     bool want_qr      = s_want_qr;
     bool want_card    = s_want_card;
-    s_want_text = s_want_image = s_want_dismiss = s_want_qr = s_want_card = false;
+    bool want_note    = s_want_note;
+    s_want_text = s_want_image = s_want_dismiss = s_want_qr = s_want_card = s_want_note = false;
     s_dirty = false;
-    // Anything else put up takes the card down.
-    if (want_dismiss || want_text || want_image || want_qr) card_hide();
-
-    // A QR stays only while it is what's shown.
-    if ((want_dismiss || want_text || want_image || want_card) && s_qr) {
-        lv_obj_add_flag(s_qr, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_qr_caption, LV_OBJ_FLAG_HIDDEN);
-    }
-#if LV_USE_QRCODE
-    if (want_qr) {
-        if (!s_qr) {
-            s_qr = lv_qrcode_create(s_panel, 170, lv_color_black(), lv_color_white());
-            // White quiet zone, or phones won't read it.
-            lv_obj_set_style_border_color(s_qr, lv_color_white(), 0);
-            lv_obj_set_style_border_width(s_qr, 8, 0);
-            lv_obj_align(s_qr, LV_ALIGN_TOP_MID, 0, 14);
-            s_qr_caption = lv_label_create(s_panel);
-            lv_obj_set_width(s_qr_caption, TFT_WIDTH - 16);
-            lv_obj_set_style_text_align(s_qr_caption, LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_set_style_text_color(s_qr_caption, lv_color_white(), 0);
-            lv_obj_align(s_qr_caption, LV_ALIGN_BOTTOM_MID, 0, -10);
-        }
-        lv_qrcode_update(s_qr, s_qr_payload, strlen(s_qr_payload));
-        lv_label_set_text(s_qr_caption, s_text);
-        lv_obj_clear_flag(s_qr, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(s_qr_caption, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_label, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
-        s_showing = true;
-    }
-#else
-    if (want_qr) want_text = true;   // no QR widget: caption only
+#if !LV_USE_QRCODE
+    if (want_qr) { want_qr = false; want_text = true; }   // no QR widget: caption only
 #endif
-
-    if (want_card) {
-        card_draw();
-        s_showing = true;
-    }
+    // Anything put up, or taken down, replaces what was on the panel.
+    if (want_dismiss || want_text || want_image || want_qr || want_card || want_note)
+        panel_clear();
 
     if (want_dismiss) {
         lv_obj_add_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_label, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
-        s_showing = false;
         unlock();
         ESP_LOGI(TAG, "dismissed — face is back");
         return;
     }
-
-    if (want_text) {
-        lv_obj_set_style_text_font(s_label, font_for(s_size), 0);
-        lv_label_set_text(s_label, s_text);
-        lv_obj_center(s_label);
-        lv_obj_clear_flag(s_label, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
+    if (want_qr)    draw_qr();
+    if (want_card)  card_draw();
+    if (want_text)  draw_text();
+    if (want_note)  draw_note();
+    if (want_image) draw_image();
+    if (want_qr || want_card || want_text || want_note || want_image) {
         lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
-        s_showing = true;
     }
-
-    if (want_image && s_img) {
-        s_img_dsc.header.always_zero = 0;
-        s_img_dsc.header.w  = SCREEN_W;
-        s_img_dsc.header.h  = SCREEN_H;
-        s_img_dsc.header.cf = LV_IMG_CF_TRUE_COLOR;
-        s_img_dsc.data_size = IMG_BYTES;
-        s_img_dsc.data      = s_img;
-        lv_img_set_src(s_img_obj, &s_img_dsc);
-        lv_obj_center(s_img_obj);
-        lv_obj_clear_flag(s_img_obj, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_label, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
-        // Invalidate the cache or the old picture stays.
-        lv_img_cache_invalidate_src(&s_img_dsc);
-        lv_obj_invalidate(s_img_obj);
-        s_showing = true;
-    }
-
     unlock();
 }
 
@@ -391,6 +599,8 @@ void screen_show_text(const char *text) {
     s_want_image = false;
     s_want_card  = false;
     s_card_on    = false;
+    s_note_on    = false;
+    s_want_note  = false;
     s_dirty      = true;
     s_shown_seq++;
     unlock();
@@ -407,6 +617,8 @@ void screen_show_qr(const char *payload, const char *caption) {
     s_want_image = false;
     s_want_card  = false;
     s_card_on    = false;
+    s_note_on    = false;
+    s_want_note  = false;
     s_dirty      = true;
     s_shown_seq++;
     unlock();
@@ -415,8 +627,9 @@ void screen_show_qr(const char *payload, const char *caption) {
 void screen_dismiss(void) {
     if (!lock()) return;
     s_want_dismiss = true;
-    s_want_text = s_want_image = s_want_card = false;
+    s_want_text = s_want_image = s_want_card = s_want_note = false;
     s_card_on = false;
+    s_note_on = false;
     s_dirty = true;
     s_shown_seq++;
     unlock();
@@ -478,8 +691,9 @@ bool screen_show_card(const char *json) {
     if (ok) {
         s_card         = next;
         s_want_card    = true;
-        s_want_text    = s_want_image = s_want_qr = s_want_dismiss = false;
+        s_want_text    = s_want_image = s_want_qr = s_want_dismiss = s_want_note = false;
         s_dirty        = true;
+        s_note_on      = false;
         s_card_on      = true;
         s_card_until   = esp_timer_get_time() + (int64_t)CARD_HOLD_MS * 1000;
         s_card_in_call = in_call();
@@ -488,6 +702,40 @@ bool screen_show_card(const char *json) {
     unlock();
     cJSON_Delete(root);
     if (!ok) ESP_LOGW(TAG, "card refused: not a number, table or list this board draws");
+    return ok;
+}
+
+bool screen_show_note(const char *json) {
+    if (!json) return false;
+    cJSON *root = cJSON_Parse(json);   // broker input: anything malformed is refused whole
+    if (!root) { ESP_LOGW(TAG, "note refused: not JSON"); return false; }
+    const cJSON *text = cJSON_GetObjectItemCaseSensitive(root, "text");
+    const cJSON *hold = cJSON_GetObjectItemCaseSensitive(root, "hold");
+    bool ok = cJSON_IsString(text) && text->valuestring && text->valuestring[0];
+    int hold_s = NOTE_HOLD_DEF_S;
+    if (cJSON_IsNumber(hold)) {
+        const double h = hold->valuedouble;
+        hold_s = h < NOTE_HOLD_MIN_S ? NOTE_HOLD_MIN_S
+               : h > NOTE_HOLD_MAX_S ? NOTE_HOLD_MAX_S : (int)h;
+    }
+    if (ok && lock()) {
+        card_copy(s_text, sizeof(s_text), text);
+        card_copy(s_note_time_text, sizeof(s_note_time_text),
+                  cJSON_GetObjectItemCaseSensitive(root, "time"));
+        s_want_note    = true;
+        s_want_text    = s_want_image = s_want_qr = s_want_dismiss = s_want_card = false;
+        s_card_on      = false;
+        s_dirty        = true;
+        s_note_on      = true;
+        s_note_until   = esp_timer_get_time() + (int64_t)hold_s * 1000000;
+        s_note_in_call = in_call();
+        s_shown_seq++;
+        unlock();
+    } else if (ok) {
+        ok = false;
+    }
+    cJSON_Delete(root);
+    if (!ok) ESP_LOGW(TAG, "note refused: no text");
     return ok;
 }
 
@@ -569,6 +817,8 @@ bool screen_image_end(void) {
         s_want_text    = false;
         s_want_card    = false;
         s_card_on      = false;
+        s_note_on      = false;
+        s_want_note    = false;
         s_want_dismiss = false;
         s_dirty        = true;
         s_shown_seq++;
@@ -596,5 +846,6 @@ void screen_show_text(const char *text) { (void)text; }
 void screen_show_qr(const char *payload, const char *caption) { (void)payload; (void)caption; }
 void screen_dismiss(void) {}
 bool screen_show_card(const char *json) { (void)json; return false; }
+bool screen_show_note(const char *json) { (void)json; return false; }
 
 #endif // ENABLE_FACE

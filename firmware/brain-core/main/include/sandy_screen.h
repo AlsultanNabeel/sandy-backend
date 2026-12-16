@@ -3,7 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Owner's text or picture over the face; stays until dismissed, then the face returns.
+// Owner's text or picture over the face, on her dark head with her small face or eyes; a line
+// stays until dismissed, then the big face returns.
 // Images arrive as raw 240×240 RGB565 (no decoder on the board), chunked over MQTT,
 // reassembled in PSRAM to keep internal RAM for voice.
 
@@ -25,6 +26,12 @@ void screen_show_text(const char *text);
 // list (five lines), right to left when it holds Arabic. Comes down by itself after 15 s, when
 // the call it came on ends, or when anything else is shown. False if it is not one it draws.
 bool screen_show_card(const char *json);
+
+// A note from the server (a reminder), the JSON after "note:": {"text","time"?,"hold"?}. Her
+// small face stays on top and the text sits in a cyan bubble under it, the time over it in
+// cyan. Leaves after `hold` seconds (5..120, 30 if missing), when a call starts after it came
+// up, or when anything else is shown. False if it has no text.
+bool screen_show_note(const char *json);
 
 // Setup QR with a caption; caption only on builds without the QR widget.
 void screen_show_qr(const char *payload, const char *caption);

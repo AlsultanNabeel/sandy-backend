@@ -2050,7 +2050,7 @@ Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the
 | `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_touch.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
 | `sandy_audio_ctl.c` | mic gain/mute, volume; persisted in NVS (noise is the front end's job now) |
 | `sandy_echo_probe.c` | dev builds only (`ENABLE_REMOTE`, so never the sale build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
-| `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32; the server's cards (`screen_show_card`, the 64 px digits font, §4.5) |
+| `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32; the server's cards (`screen_show_card`, the 64 px digits font, §4.5) and notes (`screen_show_note`, §4.5); every screen on her dark head and outline with her small face (`sandy_mini_face.c`): over a line or a note's bubble, peeking up over a picture or a number; Arabic-Indic digits drawn as 0-9 (`sandy_screen_text.c`, LVGL 8.3 draws them backwards) |
 | `sandy_ir.c` | IR learn + replay (§4.5) |
 | `sandy_provision.c` | first-run SoftAP setup (§4.5) |
 
@@ -2332,6 +2332,18 @@ or a list in the 24 px font, right to left when it holds Arabic; it comes down a
 then goes back to idle on its own timer, never over a call, and a plain `mood` from the app stops
 that timer; safe mode drops both before they get here. On the call, a `working` frame shows her
 thinking face while she is not speaking (`sandy_voice.c`).
+
+**Notes on the board** (16 Dec 2026, firmware 0.13.11, needs a signed flash to reach the robot).
+`capabilities` adds `screen_note`. `screen` `note:{"text","time"?,"hold"?}`
+(`sandy_screen.c::screen_show_note`, read with cJSON, refused without text) is a reminder: her
+small face (`sandy_mini_face.c`, the big face's eyes and smile scaled to a 40 px socket) stays on
+top and blinks, and the text sits in a cyan bubble under it, the time over it in cyan, sliding up
+into place. It leaves after `hold` seconds (5..120, 30 if missing), when a call starts after it
+came up, or with anything else shown; leaving, her eyes close and the bubble drops away, then
+`screen_dismiss` runs only if nothing was shown since (`screen_shown`). A line (`text:`) sits in
+the same bubble under her small face, or fills the panel without the face when it is too long; a
+card's title is cyan; her eyes peek up over a number card's or a picture's bottom edge for a few
+seconds; the panel is her dark head with its cyan outline, not black.
 
 #### One board, its whole outputs
 
