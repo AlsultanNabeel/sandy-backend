@@ -34,7 +34,9 @@ void      face_set_focus_label(const char *text);
 void      face_set_busy(const char *const *lines, int n);
 
 // A small move between tasks (`idle`, features/idle_life): `move` names it ("sneeze", "fly",
-// "welcome"...; one she lacks is skipped unless a line comes with it), `line` ("" for none)
-// shows in that pill for `ms`. She plays it by herself; never over a call (but "welcome"), the
-// app's mood, a focus session or a reaction of hers. From any task.
-void      face_idle_beat(const char *move, const char *line, int ms);
+// "welcome"...; one she lacks is skipped unless a line comes with it) or a scene of moves joined
+// with "+" ("sigh+fly:14000"), `line` ("" for none) shows in that pill for `ms`, and the move
+// lasts about `ms` too. She plays it by herself; never over a call (but "welcome"), the app's
+// mood, a focus session or a reaction of hers, unless `talk`: a move of her answer in a chat or a
+// call, which gives way only to the app's mood or a focus session. From any task.
+void      face_idle_beat(const char *move, const char *line, int ms, bool talk);
