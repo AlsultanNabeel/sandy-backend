@@ -315,11 +315,13 @@ static void _handle_led(const char *val) {
 }
 
 // ── The display ──
-// "text:..." shows a line, "card:<json>" a card (screen_show_card), "dismiss" clears it.
+// "text:..." shows a line, "card:<json>" a card (screen_show_card), "note:<json>" a reminder
+// under her small face (screen_show_note), "dismiss" clears it.
 static void _handle_screen(const char *val) {
 #if ENABLE_FACE
     if (!strncmp(val, "text:", 5))     { screen_show_text(val + 5); return; }
     if (!strncmp(val, "card:", 5))     { screen_show_card(val + 5); return; }
+    if (!strncmp(val, "note:", 5))     { screen_show_note(val + 5); return; }
     if (!strcmp(val, "dismiss"))       { screen_dismiss();          return; }
     if (!strcmp(val, "clear"))         { screen_dismiss();          return; }
     ESP_LOGW(TAG, "unknown screen command: %.24s", val);
@@ -564,7 +566,7 @@ static void _handle_factory_reset(const char *val) {
 
 // What the face draws for the server: a card (face_cards.py) and a held mood (face_events.py).
 #if ENABLE_FACE
-#define FACE_CAPS ",\"screen_card\",\"mood_hold\""
+#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\""
 #else
 #define FACE_CAPS ""
 #endif
