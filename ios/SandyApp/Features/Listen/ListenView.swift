@@ -61,6 +61,7 @@ struct ListenView: View {
 }
 
 /// The words a session shows by, shared by the list and the sheet.
+@MainActor
 enum ListenText {
     static func when(_ session: ListenSession) -> String {
         guard let at = NotificationManager.parseISO(session.startedAt) else { return "" }
