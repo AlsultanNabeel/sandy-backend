@@ -79,7 +79,7 @@ def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain
     moves = [b["move"] for b in beats(sent)]
     assert 40 <= len(moves) <= 120            # one every 4 to 11 minutes
     assert "peek" in moves                    # glances come in between
-    moves = [m for m in moves if m != "peek"]
+    moves = [m for m in moves if m not in ("peek", "bounce")]
     for i in range(len(moves)):
         assert moves[i] not in moves[max(0, i - idle_life.RECENT_KEEP):i]
     assert len(set(moves)) >= 8               # a month in, she has most of her moves
@@ -88,20 +88,20 @@ def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain
 def test_moves_unlock_with_the_days_and_the_first_showing_says_so(sent, brain_db):  # noqa: F811
     brain_db["sandy_nodes"].update_many({}, {"$set": {"paired_at": NOON - timedelta(hours=2)}})
     run(brain_db, 6 * 60)
-    first_day = [b for b in beats(sent) if b["move"] != "peek"]
+    first_day = [b for b in beats(sent) if b["move"] not in ("peek", "bounce")]
     assert {b["move"] for b in first_day} <= set(idle_life.unlocked(0))
     assert all(b["line"] == "" for b in first_day)
     sent.clear()
     # Five days later the sneeze, the hiccup, humming and the fly are hers: each once with a line.
     run(brain_db, 6 * 60, start=NOON + timedelta(days=5))
-    told = [b for b in beats(sent) if b["line"] and b["move"] != "peek"]
+    told = [b for b in beats(sent) if b["line"] and b["move"] not in ("peek", "bounce")]
     assert sorted(b["move"] for b in told) == sorted(set(idle_life.unlocked(5)) - set(idle_life.unlocked(0)))
     assert all(b["line"] == "تعلّمت حركة جديدة!" for b in told)
 
 
 def test_moves_she_already_had_when_the_switch_came_on_are_not_news(sent, brain_db):  # noqa: F811
     run(brain_db, 6 * 60)
-    assert all(b["line"] == "" for b in beats(sent) if b["move"] != "peek")
+    assert all(b["line"] == "" for b in beats(sent) if b["move"] not in ("peek", "bounce"))
 
 
 def test_the_time_of_day_weighs_the_move():
@@ -199,3 +199,79 @@ def test_the_weather_glance_reads_only_what_was_fetched(brain_db, monkeypatch): 
         assert fetched == [("Cairo",)]     # fetched off the minute runner, for the next glance
         monkeypatch.setattr(weather, "cached", lambda city: {"temp_c": "21", "city": "Cairo"})
         assert glance({}, "weather", CAIRO_10AM, monkeypatch)["line"] == "٢١ درجة برّا"
+
+
+def coming_home(brain_db, **args):  # noqa: F811
+    from app.brain import tools
+    from app.brain.ctx import TurnCtx
+    with active_user_profile_context(A):
+        return tools.execute("coming_home", args, TurnCtx(user_id="userA"))
+
+
+def test_coming_home_is_a_tool_only_with_the_switch(sent, brain_db, monkeypatch):  # noqa: F811
+    from app.brain import tools
+    names = {t["function"]["name"] for t in tools.openai_tools("userA")}
+    assert "coming_home" in names
+    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    assert "coming_home" not in {t["function"]["name"] for t in tools.openai_tools("userA")}
+    assert coming_home(brain_db, state="on_way")["ok"] is False
+
+
+def test_on_his_way_home_she_looks_at_the_door_and_the_chat_knows(sent, brain_db, monkeypatch):  # noqa: F811
+    from app.brain import context
+    real = datetime.now(timezone.utc)
+    got = coming_home(brain_db, state="on_way", minutes=30)
+    assert got == {"ok": True, "state": "on_way", "reply": "تمام، رح أستناك."}
+    with active_user_profile_context(A):
+        assert "جاي عالبيت هلأ، قال بيوصل حوالي" in context.state_block()
+    run(brain_db, 30, start=real)
+    waits = beats(sent)
+    assert len(waits) >= 7 and all(b["move"] == "look_door" for b in waits)   # every 2 to 4 minutes
+    assert all(b["line"] in {"ناطرتك!", "قرّبت توصل؟", "البيت ناطرك"} for b in waits)
+    assert all(waits[i]["line"] != waits[i + 1]["line"] for i in range(len(waits) - 1))
+
+
+def test_a_call_on_the_robot_welcomes_him_and_ends_the_wait(sent, brain_db):  # noqa: F811
+    from app.brain import context
+    coming_home(brain_db, state="on_way")
+    idle_life.heard_on_robot("userA")
+    welcome = beats(sent)
+    assert len(welcome) == 1 and welcome[0]["move"] == "welcome" and welcome[0]["line"]
+    with active_user_profile_context(A):
+        assert "جاي عالبيت" not in context.state_block()
+    idle_life.heard_on_robot("userA")      # not waiting any more: no second welcome
+    assert len(beats(sent)) == 1
+
+
+def test_he_says_he_is_home_or_not_coming(sent, brain_db):  # noqa: F811
+    assert coming_home(brain_db, state="arrived")["welcomed"] is False    # she was not waiting
+    coming_home(brain_db, state="on_way", minutes=10)
+    assert coming_home(brain_db, state="arrived")["welcomed"] is True
+    coming_home(brain_db, state="on_way", minutes=10)
+    coming_home(brain_db, state="cancel")
+    assert coming_home(brain_db, state="arrived")["welcomed"] is False
+    assert coming_home(brain_db, state="on_way", minutes=0)["ok"] is False
+
+
+def test_she_stops_waiting_well_after_the_time_he_gave(sent, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        idle_life.coming(20, now=NOON)
+    run(brain_db, 20, start=NOON + timedelta(minutes=115))
+    assert beats(sent) and all(b["move"] != "look_door" for b in beats(sent))
+
+
+def test_hours_without_a_word_she_asks_a_small_question_now_and_then(sent, brain_db):  # noqa: F811
+    from app.brain import stm
+    run(brain_db, 1)                                 # her first beat: his last word counts from here
+    sent.clear()
+    run(brain_db, 2 * 60, start=NOON + timedelta(hours=1))
+    assert beats(sent) and all(b["move"] != "bounce" for b in beats(sent))
+    sent.clear()
+    run(brain_db, 3 * 60, start=NOON + timedelta(hours=4))
+    bored = [b for b in beats(sent) if b["move"] == "bounce"]
+    assert len(bored) == 2                           # one at once, the next two hours on
+    assert all(b["line"] for b in bored)
+    with active_user_profile_context(A):
+        stm.save("userA", "userA", "صباح الخير", "صباح النور")
+        last = idle_life._state()["last_talk"]
+    assert idle_life._aware(last) > datetime.now(timezone.utc) - timedelta(minutes=1)

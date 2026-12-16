@@ -61,6 +61,8 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     # Phase six's radio, behind its own switch.
     six = {"radio_play", "radio_control"}
     nine |= six
+    # Her face between tasks (`idle_life`), behind its own switch.
+    nine |= {"coming_home"}
     robot = {"face_show"}
     never |= robot
     nine |= {"scene_apply", "room_restore", "scene_save", "scene_delete"}
@@ -72,7 +74,7 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - pages - never - nine
     # His pages need their own switch and the tables' too.
-    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"], "brief": ["u1"], "jobs": ["u1"], "people": ["u1"], "face_show": ["u1"], "radio": ["u1"], "scenes": ["u1"], "ota_button": ["u1"]}')
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"], "brief": ["u1"], "jobs": ["u1"], "people": ["u1"], "face_show": ["u1"], "radio": ["u1"], "scenes": ["u1"], "ota_button": ["u1"], "idle_life": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - never
     assert not never & {d["name"] for d in tools.declarations("u1")}
 

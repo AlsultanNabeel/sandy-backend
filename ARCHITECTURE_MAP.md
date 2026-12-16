@@ -2345,10 +2345,20 @@ glance instead, move `peek`, never the same kind twice in a row (`glance`): the 
 (`idle_clock`), the next pending reminder within `NEXT_WITHIN_H` (12) hours (`idle_next`), the
 weather in his home city (`idle_weather`, only what `weather.cached` already holds; a miss fetches
 it on the background pool for a later glance, so the minute runner never waits on the net), or
-the date (`idle_date`); a glance never pushes a move out of `recent`. None in his quiet hours (`notify_prefs.quiet`),
+the date (`idle_date`); a glance never pushes a move out of `recent`. While he is on his way
+home (the `coming_home` tool, `brain/tools_idle.py`, behind the same switch, `state` on_way with
+optional `minutes`, arrived, cancel; kept as `coming` `{at, eta}`) every beat is `look_door` with
+an `idle_waiting_*` line, every `WAIT_GAP_S` (2 to 4 minutes), and the chat's state block says he
+is coming (`context._coming_line`); it lapses `COMING_LATE` (90 minutes) after his time or
+`COMING_MAX` (4 hours) after he said it. A call opening on the robot
+(`voice_ws/session._live_session`, on the background pool, `idle_life.heard_on_robot`) or his
+`arrived` sends at once `{"move":"welcome","line":<idle_welcome_N by part of day>,"ms":6000}` and
+ends the wait. Each turn with words from him (`stm.save`) keeps `last_talk`; past `BORED_AFTER`
+(4 hours) without one, a beat is `bounce` with an `idle_bored_*` question, at most once every
+`BORED_EVERY` (2 hours). None in his quiet hours (`notify_prefs.quiet`),
 in a Focus session or on a call (`calls.live`), looked at again `RETRY_S` later; none to a robot
 whose busy pill shows work, and only `hum` with no line to one whose only line is its radio.
-Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `next_at`, `last_beat`).
+Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `last_talk`, `last_bored`, `next_at`, `last_beat`).
 Never retained: a stored copy would play again on the next boot.
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
