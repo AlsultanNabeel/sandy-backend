@@ -58,7 +58,7 @@ def test_the_pill_is_her_cyan_above_her_brows_and_turns_every_few_seconds():
     assert "s_busy = lv_label_create(lv_scr_act());" in _fn(face, "static void build_face(")
     assert "lv_obj_set_style_border_color(s_busy, C_CYAN, 0);" in face
     assert "lv_obj_align(s_busy, LV_ALIGN_TOP_MID, 0, BUSY_Y);" in face
-    assert "LV_LABEL_LONG_DOT" in face[face.index("s_busy = lv_label_create"):]
+    assert "lv_label_set_long_mode(s_busy, LV_LABEL_LONG_WRAP);" in face   # shows whole (16 Dec)
     # Built before the owner's panel, so a card, a note or a picture covers it.
     assert face.index("s_busy = lv_label_create") < face.index("screen_lvgl_build(lv_scr_act());")
     tick = _fn(face, "static void busy_timer_cb(")

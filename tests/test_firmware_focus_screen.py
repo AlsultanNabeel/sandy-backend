@@ -111,7 +111,7 @@ def test_what_he_is_focusing_on_shows_above_her_brows():
     build = _fn(src, "static void build_face(")
     assert "s_focus_label = lv_label_create(lv_scr_act());" in build
     assert "lv_obj_set_style_text_font(s_focus_label, &lv_font_dejavu_16_persian_hebrew, 0);" in build
-    assert "lv_label_set_long_mode(s_focus_label, LV_LABEL_LONG_DOT);" in build   # cut cleanly
+    assert "lv_label_set_long_mode(s_focus_label, LV_LABEL_LONG_WRAP);" in build   # shows whole (16 Dec)
     assert "lv_obj_set_style_base_dir(s_focus_label, LV_BASE_DIR_AUTO, 0);" in build   # RTL
     assert "lv_obj_align(s_focus_label, LV_ALIGN_TOP_MID" in build
     setl = _fn(src, "void face_set_focus_label(")
