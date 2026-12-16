@@ -2271,7 +2271,11 @@ it (`focus_store.show_on_robots`, since 16 Dec 2026; nothing did before) to the 
 online robots with a face (a `screen` device) on a start, on every change of phase that is
 running now, and on a stop, each with its tone on the robot's `buzzer` (`focus_start`,
 `focus_break`, `focus_end`); a phase found long over (`END_SCENE_LATE`) is passed by
-without a tone. Never retained: a stored copy's seconds would be stale.
+without a tone. Never retained: a stored copy's seconds would be stale. A robot that comes
+up while a session runs gets it as it stands, with no tone (`node_store._came_up`: a heard
+heartbeat after its will said it went, or with a lower uptime than the last, a restart the
+broker never saw; `focus_store.show_on_board`, in the owner's scope), and `{"phase":"off"}`
+when there is none, so a ring left from before it went is taken away.
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
 `mqtt_ingest._handle_message` reads a heartbeat only from `sandy/node/<id>/status`. A camera

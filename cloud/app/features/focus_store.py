@@ -72,6 +72,20 @@ def show_on_robots(tone: str = "", node_id: str = "") -> int:
     return shown
 
 
+def show_on_board(node_id: str, user_id: str) -> int:
+    """A board of his that has just come up (`node_store.ingest_status`, cross-tenant, so the
+    owner's scope is opened here): his session as it stands, no tone."""
+    from app.utils.user_profiles import active_user_profile_context
+    if not node_id or not user_id:
+        return 0
+    with active_user_profile_context({"chat_id": user_id, "user_id": user_id}):
+        try:
+            _catch_up()
+        except PyMongoError as exc:
+            logger.warning("[FocusStore] catch-up for a board failed: %s", exc)
+        return show_on_robots(node_id=node_id)
+
+
 def _apply_scene(name: str) -> Optional[Dict[str, Any]]:
     """A focus session's scene, only with the `scenes` switch on for him (`scene_store.offered`):
     off, the name stays on the session and nothing is switched."""

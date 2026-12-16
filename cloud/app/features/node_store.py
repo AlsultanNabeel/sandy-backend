@@ -591,6 +591,19 @@ def get_node_any_tenant(node_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _came_up(current: Dict[str, Any], telemetry: Optional[Dict[str, Any]]) -> bool:
+    """This heartbeat is a board that has just come up: it had said it went (its will), or
+    its uptime went back (a restart the broker never saw it leave)."""
+    if not current.get("online"):
+        return True
+    try:
+        before = int((current.get("telemetry") or {}).get("uptime"))
+        now = int((telemetry or {}).get("uptime"))
+    except (TypeError, ValueError):
+        return False
+    return now < before
+
+
 def ingest_status(node_id: str, online: bool = True,
                   capabilities: Optional[List[str]] = None,
                   outputs: Optional[List[Dict[str, Any]]] = None,
@@ -643,6 +656,10 @@ def ingest_status(node_id: str, online: bool = True,
         if telemetry and current.get("user_id"):
             from app.features.node_provision import states_for_owner
             states_for_owner(node_id, str(current["user_id"]), telemetry)
+        # A board that has just come up shows his focus session as it stands (or none).
+        if heard and online and current.get("user_id") and _came_up(current, telemetry):
+            from app.features.focus_store import show_on_board
+            show_on_board(node_id, str(current["user_id"]))
         return {"ok": True}
     except Exception as e:  # noqa: BLE001
         logger.debug("[NodeStore] ingest_status failed: %s", e)

@@ -11,7 +11,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from brain_fakes import A, brain_db  # noqa: F401 (fixture)
+from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
 
 from app.features import focus_store
 from app.integrations import device_publisher, mqtt_ingest
@@ -36,6 +36,7 @@ def sent(brain_db, monkeypatch):  # noqa: F811
         brain_db["sandy_nodes"].insert_one({"node_id": node, "user_id": uid, "label": "ساندي",
                                             "outputs": [], "telemetry": {}})
         beat(node)
+    out.clear()
     return out
 
 
@@ -136,3 +137,61 @@ def test_the_focus_channel_is_a_service_channel_only_for_that_name():
     p = device_publisher.DevicePublisher()
     assert "focus" in p._SERVICE_CHANNELS
     assert not p.publish_service(f"sandy/node/{MINE}/focus/extra", "{}")
+
+
+# A robot that comes online while a session runs (switched on, back on Wi-Fi, rebooted)
+# gets the session as it stands, with no tone.
+
+def test_a_robot_coming_online_mid_session_gets_the_ring(sent):
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25)
+    beat(MINE, online=False)
+    sent.clear()
+    beat(MINE, uptime=5)
+    state, = focus_sent(sent)
+    assert state["phase"] == "focus" and state["total_sec"] == 25 * 60
+    assert tones(sent) == []
+
+
+def test_a_robot_that_rebooted_without_saying_it_went_gets_the_ring(sent):
+    beat(MINE, uptime=4000)
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25)
+    sent.clear()
+    beat(MINE, uptime=6)          # its uptime went back: it started again
+    assert [s["phase"] for s in focus_sent(sent)] == ["focus"]
+
+
+def test_a_heartbeat_of_a_robot_already_on_sends_nothing(sent):
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25)
+    sent.clear()
+    beat(MINE, uptime=160)
+    assert sent == []
+
+
+def test_a_robot_coming_online_with_no_session_is_told_none(sent):
+    beat(MINE, online=False)
+    sent.clear()
+    beat(MINE, uptime=5)
+    assert focus_sent(sent) == [{"phase": "off"}]
+
+
+def test_a_robot_coming_online_gets_only_its_owners_session(sent):
+    with active_user_profile_context(B):
+        focus_store.start_focus(focus_min=50)
+    beat(MINE, online=False)
+    sent.clear()
+    beat(MINE, uptime=5)
+    assert focus_sent(sent) == [{"phase": "off"}]
+    assert focus_sent(sent, THEIRS) == []
+
+
+def test_the_brokers_stored_heartbeat_is_not_a_robot_coming_online(sent):
+    with active_user_profile_context(A):
+        focus_store.start_focus(focus_min=25)
+    beat(MINE, online=False)
+    sent.clear()
+    body = json.dumps({"online": True, "uptime": 5, "outputs": FACE}).encode()
+    mqtt_ingest._handle_message(f"sandy/node/{MINE}/status", body, retained=True)
+    assert sent == []
