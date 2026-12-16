@@ -362,8 +362,17 @@ The robot's screen is her face, with 25 moods.
 - **Updates by talking** (`robot_update`): «شو نسخة الروبوت؟», «في تحديث؟», «حدّثي الروبوت».
   She tells the version it runs and whether a newer one waits, and asks the robot to update,
   the same as the app's «Check for updates» and «Update now». It restarts after installing.
+- **Her moves between tasks** (`idle_life`): with nothing running she plays a small move every
+  few minutes by herself (24 of her own, more unlocking over her first two weeks), peeks at the
+  time, what's next or the weather, looks at the door while you're on your way home and welcomes
+  you, celebrates your birthday and the holidays, and hums all through the radio. Yours to
+  control from every place, all on the same settings: in the chat or on a call («وقّفي حركاتك»,
+  «تحرّكي أقل», «اهدي ساعة», «اعملي حركة», «اعملي عطسة», «شو حركاتك؟», «أنا جاي عالبيت»,
+  «عيد ميلادي ٣ نوفمبر»), and in the app's «حركات ساندي» page under Profile (on or off, how
+  often, quiet for an hour, every move with the day it unlocks, tap one to play it, your
+  birthday, your way home).
 
-Switches: `face_show`, `face_events`, `ota_button`. In the map: §2.4e, §3, §4.
+Switches: `face_show`, `face_events`, `ota_button`, `idle_life`. In the map: §2.4e, §3, §4.
 
 ---
 
@@ -489,6 +498,7 @@ missing is off. With it off, the feature's tools, rules and screens aren't there
 | `hub` | the hub |
 | `face_show` | cards on the robot's face |
 | `face_events` | the face reacting to what happens |
+| `idle_life` | her moves between tasks, and their page in the app |
 | `live_status` | the "what she's doing" line while she works |
 | `responses_api` | the chat on Azure's Responses API (the next chat model) |
 | `dev_tools` | the developer screen in the app |
