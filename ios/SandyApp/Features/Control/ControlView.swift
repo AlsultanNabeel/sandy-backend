@@ -237,6 +237,12 @@ struct ControlView: View {
                 Text(lang.s(node.online ? "control.online" : "control.offline"))
                     .font(Theme.Typography.caption)
                     .foregroundColor(node.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
+                // What its last heartbeat said it runs; a board never heard from says nothing.
+                if !node.firmwareVersion.isEmpty {
+                    Text(String(format: lang.s("control.node.firmware"), node.firmwareVersion))
+                        .font(Theme.Typography.caption)
+                        .foregroundColor(Theme.Colors.tertiaryText)
+                }
             }
             Spacer(minLength: 0)
             if !store.demo {
