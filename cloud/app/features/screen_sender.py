@@ -85,5 +85,7 @@ def send_image(node_id: str, image_bytes: bytes) -> Dict[str, Any]:
             logger.warning("[screen] chunk %d/%d not sent — abandoning", seq, total)
             return {"ok": False, "error": "not_sent", "sent": seq}
 
+    from app.features.device_store import set_screen_state
+    set_screen_state(node_id, "image")
     logger.info("[screen] image sent to %s in %d chunks", node_id, total)
     return {"ok": True, "chunks": total, "bytes": len(raw)}

@@ -325,6 +325,15 @@ def set_state(name: str, payload: str) -> None:
         logger.debug("[DeviceStore] set_state failed for %s: %s", name, e)
 
 
+def set_screen_state(node_id: str, payload: str) -> None:
+    """What a node's screen now shows, for what is put on it outside a device command (a
+    card, a picture): a reminder's timed dismiss (`schedule_runner._face_done`) reads it and
+    leaves a screen that has moved on, since the board's dismiss takes those down too."""
+    for d in devices_on_output("screen"):
+        if str((d.get("transport") or {}).get("node_id") or "") == node_id:
+            set_state(d["name"], payload)
+
+
 # A command's state stands this long against the board's own report: a heartbeat (retained,
 # every few seconds) may have left the board before the command reached it.
 BOARD_STATE_GRACE_S = 15
