@@ -1040,7 +1040,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                 _note("browser_blocked", {"method": method, "site": browser_gate.root_of(url)}, ok=False)
             if gate.breach is not None:
                 _note("browser_gate_stop", {"site": row["site"], "why": gate.breach}, ok=False)
-                outcome = {"status": FAILED, "reason": gate.breach}
+                outcome = _breach(gate)
             outcome = _ending(row["_id"], outcome or {"status": STOPPED})
             if outcome.get("status") == HANDED:
                 outcome = await _handing(row, gate, stopped, user_id)
@@ -1177,7 +1177,7 @@ async def _handing(row: Dict[str, Any], gate, stopped: asyncio.Event, user_id: s
         await asyncio.sleep(0.5)
     if gate.breach is not None:
         _note("browser_gate_stop", {"site": row["site"], "why": gate.breach}, ok=False)
-        return {"status": FAILED, "reason": gate.breach}
+        return _breach(gate)
     return {"status": HANDED}
 
 
@@ -1514,7 +1514,7 @@ async def _answered_page(gate, html: str, url: str, user_id: str) -> Dict[str, A
     why nothing went."""
     from app.features import web_page
     if gate.breach is not None:
-        return {"status": FAILED, "reason": gate.breach}
+        return _breach(gate)
     if not gate.sent:
         return {"status": FAILED, "reason": "unsent"}
     if gate.sent_status is None:
@@ -1547,6 +1547,11 @@ def _summary(filled: List[Dict[str, Any]], refused: Optional[List[Dict[str, str]
     from app.brain import fill_values
     said = fill_values.summary(filled)
     return f"{said}\n{fill_values.asked(refused)}" if refused else said
+
+
+def _breach(gate) -> Dict[str, Any]:
+    """A job the gate stopped: why, and the host it was about when there is one (what he is told)."""
+    return {"status": FAILED, "reason": gate.breach, **({"host": gate.breach_host} if gate.breach_host else {})}
 
 
 def _note(name: str, args: Dict[str, Any], ok: bool = True) -> None:
@@ -2466,9 +2471,12 @@ def _push(uid: str, body: str) -> None:
 
 
 # Why a fill stopped, by the gate or at his yes, as told to him.
-_TOLD = {"leak": "fill_leak", "socket": "fill_leak", "uncovered": "fill_leak",
-         "moved": "fill_moved", "unsent": "fill_unsent", "orders": "fill_orders", "cost": "fill_cost",
+_TOLD = {"moved": "fill_moved", "unsent": "fill_unsent", "orders": "fill_orders", "cost": "fill_cost",
          "steps": "fill_steps", "loop": "fill_loop", "more": "fill_more", "no_answer": "fill_no_answer"}
+
+
+# Why the gate stopped a job (`browser_gate`): each told as itself, with the host it was about.
+_GATE_STOPS = ("leak", "socket", "uncovered")
 
 
 # Why a search ended short of an answer, as told to him.
@@ -2487,8 +2495,8 @@ def _told_search(row: Dict[str, Any]) -> str:
         return lang.say("fill_handed", site=site)
     if reason in (browser_guard.PASSWORD, browser_guard.CARD, browser_guard.CAPTCHA, browser_guard.PAYMENT):
         return browser_guard.told(reason, site)
-    if reason in ("leak", "socket", "uncovered"):
-        return lang.say("fill_leak", site=site)
+    if reason in _GATE_STOPS:
+        return lang.say(f"browse_{reason}", site=site, host=row.get("host") or lang.say("another_site"))
     if reason == "orders":
         return lang.say("browse_orders", site=site)
     if reason in _SEARCH_SHORT:
@@ -2574,6 +2582,8 @@ def told(row: Dict[str, Any]) -> str:
         return lang.say("fill_cost", site=site, usd=_usd(config.SANDY_BROWSER_FILL_USD))
     if reason == "unfinished":
         return lang.say("fill_unfinished", site=site, times=lang.number(NUDGES))
+    if reason in _GATE_STOPS:
+        return lang.say(f"fill_{reason}", site=site, host=row.get("host") or lang.say("another_site"))
     if reason in _TOLD:
         return lang.say(_TOLD[reason], site=site)
     if reason in (browser_guard.PASSWORD, browser_guard.CARD, browser_guard.CAPTCHA, browser_guard.PAYMENT):

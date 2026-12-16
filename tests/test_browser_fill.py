@@ -236,7 +236,7 @@ def test_the_gate_stopping_a_fill_closes_its_session_and_tells_him(world, monkey
         pytest.fail("the agent went on")
     monkeypatch.setattr(browser_job, "AGENT", agent)
     out = _fill("en")
-    assert out["ok"] is False and "another site" in out["reply"] and world.released == ["st1"]
+    assert out["ok"] is False and "evil.example.org" in out["reply"] and world.released == ["st1"]
 
 
 def test_his_yes_on_a_fill_that_is_gone_says_so(world):

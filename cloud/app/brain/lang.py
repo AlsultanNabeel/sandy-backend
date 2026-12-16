@@ -853,9 +853,30 @@ PHRASES = {
                                 "en": "I tried to send the form on {site} but the site refused it."},
     "fill_no_answer": {"ar": "ضغطت إرسال على {site} بس ما وصلني رد من الموقع، فما بقدر أأكد إنه انبعت.",
                        "en": "I pressed send on {site} but got no answer from the site, so I can't confirm it went."},
-    "fill_leak": {"ar": "وقّفت التعبئة على {site} وسكّرت الصفحة: كانت بدها تبعت من معلوماتك لموقع تاني، وما طلع منها شي.",
-                  "en": "I stopped filling the form on {site} and closed the page: it tried to send your details to "
-                        "another site, and nothing left."},
+    "fill_leak": {"ar": "وقّفت التعبئة على {site} وسكّرت الصفحة: كانت بدها تبعت شي من معلوماتك لـ{host}، وما طلع منها شي.",
+                  "en": "I stopped filling the form on {site} and closed the page: it tried to send something you'd "
+                        "given me to {host}, and nothing left."},
+    "fill_socket": {"ar": "وقّفت التعبئة على {site} وسكّرت الصفحة: فتحت اتصال مع {host} ما بقدر راقب شو بيمرق فيه، "
+                          "وما طلع منها شي.",
+                    "en": "I stopped filling the form on {site} and closed the page: it opened a connection to "
+                          "{host} I can't watch, and nothing left."},
+    "fill_uncovered": {"ar": "وقّفت التعبئة على {site} وسكّرت الصفحة: جزء من الصفحة من {host} ما قدرت راقبه، "
+                             "فسكّرتها قبل ما يشتغل، وما طلع منها شي.",
+                       "en": "I stopped filling the form on {site} and closed the page: part of the page from {host} "
+                             "was one I couldn't watch, so I closed it before it ran, and nothing left."},
+    "another_site": {"ar": "موقع تاني", "en": "another site"},
+    "browse_leak": {"ar": "وقّفت البحث على {site} وسكّرت الصفحة: كانت بدها تبعت شي من طلبك لـ{host}. ما انبعت شي من "
+                          "معلوماتك. بدك أجرب كمان مرة؟",
+                    "en": "I stopped the search on {site} and closed the page: it tried to send part of your request "
+                          "to {host}. Nothing of yours went. Should I try again?"},
+    "browse_socket": {"ar": "وقّفت البحث على {site}: الصفحة فتحت اتصال مع {host} ما بقدر راقبه، فسكّرتها. ما انبعت شي "
+                            "من معلوماتك. بدك أجرب كمان مرة؟",
+                      "en": "I stopped the search on {site}: the page opened a connection to {host} I can't watch, so "
+                            "I closed it. Nothing of yours went. Should I try again?"},
+    "browse_uncovered": {"ar": "وقّفت البحث على {site}: جزء من الصفحة من {host} ما قدرت راقبه، فسكّرتها قبل ما يشتغل. "
+                               "ما انبعت شي من معلوماتك. بدك أجرب كمان مرة؟",
+                         "en": "I stopped the search on {site}: part of the page from {host} was one I couldn't watch, "
+                               "so I closed it before it ran. Nothing of yours went. Should I try again?"},
     "fill_moved": {"ar": "ما بعتت النموذج على {site}: الزر اللي وافقت عليه ما عاد مكانه، فما ضغطت شي.",
                    "en": "I didn't send the form on {site}: the button you said yes to isn't where it was, so I "
                          "clicked nothing."},

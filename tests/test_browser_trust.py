@@ -140,7 +140,7 @@ def test_a_host_a_value_of_his_was_stopped_on_is_never_asked_about(shop, monkeyp
         await asyncio.sleep(5)
     monkeypatch.setattr(browser_job, "AGENT", agent)
     out = _fill("en")
-    assert out["ok"] is False and not out.get("needs_confirmation") and "another site" in out["reply"]
+    assert out["ok"] is False and not out.get("needs_confirmation") and "firestore.googleapis.com" in out["reply"]
 
 
 def test_another_account_never_sees_or_uses_the_hosts_he_trusted(shop, monkeypatch, brain_db):  # noqa: F811
