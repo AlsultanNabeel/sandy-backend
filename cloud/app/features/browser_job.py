@@ -337,6 +337,19 @@ def _save(job_id: str, **fields: Any) -> None:
         coll.update_one({"_id": str(job_id)}, {"$set": {**sealed, "updated_at": _now()}})
     except PyMongoError:
         logger.warning("[browser] could not save job %s", job_id, exc_info=True)
+        return
+    if "status" in fields:
+        _on_her_face()
+
+
+def _on_her_face(user_id: str = "") -> None:
+    """A fill that starts working, waits or ends shows on his robots' faces (`robot_busy`);
+    ``user_id`` where his scope is not open."""
+    from app.features import robot_busy
+    if user_id:
+        robot_busy.show_for(user_id)
+    else:
+        robot_busy.show_on_robots()
 
 
 class Busy(RuntimeError):
@@ -465,6 +478,7 @@ def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
           values=json.dumps(fill_values.his_values(said, name), ensure_ascii=False),
           said=json.dumps([*said, *([f"name: {name}"] if name else [])], ensure_ascii=False))
     _on_pool(job_id, user_id)
+    _on_her_face()
     return job_id
 
 
@@ -561,6 +575,7 @@ def sweep() -> int:
         if lost:
             # Its holder died with it: no one else tells him.
             _tell_as(str(r.get("user_id") or ""), r["_id"])
+            _on_her_face(str(r.get("user_id") or ""))
     return len(rows)
 
 
@@ -627,6 +642,7 @@ def close_held() -> int:
         if time.monotonic() < ends:
             # The fill dies with the process: told where he asked, before it goes.
             _tell_as(h["user_id"], row["_id"])
+            _on_her_face(h["user_id"])
     if held:
         logger.info("[browser] %d of %d open session(s) closed before the process ended", done, len(held))
     return done
@@ -734,6 +750,7 @@ def close_orphans() -> int:
                 logger.warning("[browser] could not mark a fill ended by a restart", exc_info=True)
             with trace_store.background(str(row.get("user_id") or ""), "browser_orphan", keep=True):
                 closed = _release(row, timeout=CLOSE_S)
+            _on_her_face(str(row.get("user_id") or ""))
         if closed:
             done += 1
         else:
@@ -2383,6 +2400,8 @@ def stop_for(user_id: str, site: str = "") -> None:
         db[COLLECTION].update_one({"_id": r["_id"], "user_id": str(user_id)},
                                   {"$set": {"status": STOPPED, "updated_at": _now()}})
         _release(r)
+    if rows:
+        _on_her_face(str(user_id))
 
 
 def _forget_question(row: Optional[Dict[str, Any]]) -> None:

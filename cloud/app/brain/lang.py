@@ -1492,6 +1492,10 @@ PHRASES.update({
     "radio_busy": {"ar": "ما قدرت أشغّل الراديو هلّق. جرّب كمان شوي؟",
                    "en": "I couldn't start the radio just now. Try again in a bit?"},
     "radio_nothing": {"ar": "ما في راديو شغّال هلّق.", "en": "Nothing is playing right now."},
+    # Her face's busy line (`features/robot_busy`): one short line each, no full stop.
+    "busy_radio": {"ar": "راديو: {station}", "en": "Radio: {station}"},
+    "busy_job": {"ar": "بشتغل على: {title}", "en": "Working on: {title}"},
+    "busy_browser": {"ar": "بتصفّح {site}", "en": "Browsing {site}"},
     "radio_stopped": {"ar": "وقّفت الراديو.", "en": "Radio stopped."},
     "radio_no_more": {"ar": "ما لقيت محطة تانية من نفس النوع هلّق.", "en": "I couldn't find another station like it right now."},
     "radio_volume": {"ar": "صار صوت الراديو {n} من مية.", "en": "Radio volume is {n} out of 100."},

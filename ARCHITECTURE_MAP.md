@@ -2271,7 +2271,7 @@ left.** The robot is the only board on it: the camera's `cam/` branch and the ro
 `room/` branch went with those boards on 14 Oct 2026.
 
 ```
-sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · focus · ota
+sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · focus · busy · ota
                      · wifi · factory_reset · screen · screen_size · screen_img
 sandy/node/<node_id>/mic_l · mic_r                 mute (payload "on" = unmuted)
 sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
@@ -2280,6 +2280,7 @@ sandy/node/<node_id>/status                        heartbeat → ingest_status
 sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
 sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
 sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
+sandy/node/<node_id>/busy                          what she is busy with, a line on her face (below), a service channel
 sandy/node/<node_id>/ota                           empty: «check for updates now»; `force`: install even on a weak signal (0.13.12). A service channel, never retained (`_is_one_shot`)
 ```
 
@@ -2299,6 +2300,22 @@ up while a session runs gets it as it stands, with no tone (`node_store._came_up
 heartbeat after its will said it went, or with a lower uptime than the last, a restart the
 broker never saw; `focus_store.show_on_board`, in the owner's scope), and `{"phase":"off"}`
 when there is none, so a ring left from before it went is taken away.
+
+`busy` (since 16 Dec 2026) carries `{"lines":["...", ...]}`, compact, UTF-8: what she is busy
+with now, in his language (`lang` `busy_radio`, `busy_browser`, `busy_job`), at most
+`robot_busy.LINES_MAX` (3) lines of at most `LINE_MAX` (32) characters, radio first, then the
+browser, then background jobs, newest first; `[]` when nothing runs. A radio line only for a
+station playing on that robot (`where` `robot`), never one on his phone; a browser line for a
+fill running or sending on his yes (`running`, `approved`), not one held for his yes or a page he
+took over; a job line for each `running` background job. Built from the rows each time
+(`robot_busy.lines_for`), never kept, so a late or repeated message only says again what is true.
+The server sends it (`robot_busy.show_on_robots`) to the tenant's online robots with a face that
+report the `screen_busy` capability (firmware 0.13.14) whenever a station starts, changes or stops
+(`radio_store.start`, `change` with `state` or `station`), a background job starts or ends
+(`jobs.start`, `finish`, `stop_for`, `sweep`), and a fill's status changes (`browser_job._save`
+with a `status`, `start`, `stop_for`, `sweep`, `close_held`, `close_orphans`); a robot that comes up
+gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). Never retained. A
+broker or store fault is logged and fails none of that work.
 
 The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
 `mqtt_ingest._handle_message` reads a heartbeat only from `sandy/node/<id>/status`. A camera
