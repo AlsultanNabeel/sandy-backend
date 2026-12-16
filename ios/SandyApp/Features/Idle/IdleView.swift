@@ -2,7 +2,8 @@ import SwiftUI
 
 /// «حركات ساندي» (owner, 16 Dec): her small moves on the robot between tasks. His controls first
 /// (on or off, how often, quiet for an hour), then his birthday and his way home, then every move
-/// with the day it unlocks; a tap on an unlocked one plays it on the robot now. The same settings
+/// with the day it unlocks; a tap on an unlocked one plays it on the robot now. Her moments (boredom,
+/// a welcome, a glance, an occasion) can be tried now too, to see them without waiting. The same settings
 /// the chat and the call change, read from the server each time the page opens.
 struct IdleView: View {
     @EnvironmentObject var state: AppState
@@ -20,6 +21,7 @@ struct IdleView: View {
             if let s = store.settings {
                 controls(s)
                 personal(s)
+                moments(s)
                 moves(s)
             }
         }
@@ -105,6 +107,20 @@ struct IdleView: View {
                     Task { await store.act(api: state.api) { try await state.api.setIdleComing("on_way") } }
                 }
             }
+        }
+    }
+
+    /// Her moments, to see one now without waiting hours for it (nothing of his changes).
+    private func moments(_ s: IdleSettings) -> some View {
+        Section {
+            ForEach(s.moments, id: \.self) { moment in
+                Button(IdleText.moment(moment, lang)) {
+                    Task { await store.act(api: state.api) { try await state.api.tryIdleMoment(moment) } }
+                }
+                .disabled(!s.robot)
+            }
+        } header: {
+            Text(lang.s("idle.tryHeader"))
         }
     }
 

@@ -41,12 +41,14 @@ SCHEMAS: List[Dict[str, Any]] = [
      "description": ("حركاتك الصغيرة عالروبوت بين المهام. action=off لما يقول وقّفي حركاتك، on لترجع؛ "
                      "pace مع pace=calm (أقل) أو normal أو lively (أكتر)؛ mute مع minutes لما يقول اهدي شوي؛ "
                      "unmute؛ play لما يقول اعملي حركة، مع move إذا سمّاها (من moves بـ status)؛ "
-                     "status لما يسأل شو حركاتك أو شو وضعها."),
+                     "try مع moment لما يطلب يشوف لحظة من لحظاتك هلأ (ملل، ترحيب، استنا، الساعة، الجاي، الطقس، التاريخ، "
+                     "عيد الميلاد، رمضان، العيد، راس السنة، حركة جديدة)؛ status لما يسأل شو حركاتك أو شو وضعها."),
      "parameters": {"type": "object", "properties": {
-         "action": {"type": "string", "enum": ["status", "on", "off", "pace", "mute", "unmute", "play"]},
+         "action": {"type": "string", "enum": ["status", "on", "off", "pace", "mute", "unmute", "play", "try"]},
          "pace": {"type": "string", "enum": list(idle_life.PACES)},
          "minutes": {"type": "integer", "description": f"مع mute: من 1 لـ {idle_life.MUTE_MAX_MIN}"},
-         "move": {"type": "string", "enum": list(idle_life.QUIRKS)}},
+         "move": {"type": "string", "enum": list(idle_life.QUIRKS)},
+         "moment": {"type": "string", "enum": list(idle_life.MOMENTS)}},
          "required": ["action"]}},
 ]
 
@@ -130,12 +132,17 @@ def idle_moves(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if status != "ok":
             return refused(status)
         return {"ok": True, "move": move, "reply": lang.say("idle_moves_played", move=_label(move))}
+    if action == "try":
+        status, moment = idle_life.try_moment(ctx.user_id, str(args.get("moment") or ""))
+        if status != "ok":
+            return refused(status)
+        return {"ok": True, "moment": moment, "reply": lang.say("idle_moment_shown")}
     if action == "status":
         got = idle_life.settings(ctx.user_id)
         muted = got["muted_until"]
         return {"ok": True, "on": got["on"], "pace": got["pace"], "robot": got["robot"],
                 "muted_until": muted.isoformat() if muted else None, "birthday": got["birthday"],
-                "coming": bool(got["coming"]), "days": got["days"],
+                "coming": bool(got["coming"]), "days": got["days"], "moments": got["moments"],
                 "moves": [{"move": m["name"], "name": _label(m["name"]), "unlocked": m["unlocked"],
                            "day": m["day"]} for m in got["moves"]]}
     return refused("bad_action")

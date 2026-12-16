@@ -1553,6 +1553,7 @@ PHRASES.update({
     "idle_moves_muted": {"ar": "رح أهدى لحد {time}.", "en": "I'll keep still until {time}."},
     "idle_moves_unmuted": {"ar": "رجعت أتحرّك.", "en": "Moving again."},
     "idle_moves_played": {"ar": "{move}!", "en": "{move}!"},
+    "idle_moment_shown": {"ar": "هيك بتطلع عالشاشة.", "en": "That's how it looks on my screen."},
     "idle_move_look_around": {"ar": "تتطلّع حواليها", "en": "looking around"},
     "idle_move_wink": {"ar": "غمزة", "en": "a wink"},
     "idle_move_yawn": {"ar": "تتثاوب", "en": "a yawn"},

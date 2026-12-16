@@ -130,3 +130,32 @@ def test_the_call_has_the_tool_on_the_robot_and_in_the_app(sent, brain_db):  # n
     from app.brain import voice
     for end_call in (False, True):
         assert "idle_moves" in {d["name"] for d in voice.declarations(end_call, "userA")}
+
+
+@pytest.mark.parametrize("moment,move", [
+    ("bored", "bounce"), ("welcome", "welcome"), ("waiting", "look_door"), ("clock", "peek"),
+    ("date", "peek"), ("birthday", "party"), ("new_year", "party"), ("ramadan", "crescent"),
+    ("eid", "crescent"), ("learned", None)])
+def test_he_can_try_each_of_her_moments_now(sent, brain_db, moment, move):  # noqa: F811
+    status, shown = mine(idle_life.try_moment, "userA", moment)
+    assert (status, shown) == ("ok", moment)
+    got = beats(sent)
+    assert len(got) == 1 and got[0]["line"]
+    if move:
+        assert got[0]["move"] == move
+    else:
+        assert got[0]["move"] in idle_life.QUIRKS
+    assert mine(idle_life.settings, "userA")["coming"] is None   # a try changes nothing of his
+
+
+def test_a_moment_with_nothing_to_say_and_an_unknown_one(sent, brain_db):  # noqa: F811
+    assert mine(idle_life.try_moment, "userA", "next")[0] == "empty"   # no reminder ahead
+    assert mine(idle_life.try_moment, "userA", "backflip")[0] == "unknown"
+    assert beats(sent) == []
+    assert set(idle_life.MOMENTS) >= {"bored", "welcome", "clock", "birthday", "eid"}
+
+
+def test_the_chat_and_the_call_try_a_moment(sent, brain_db):  # noqa: F811
+    got = tool(action="try", moment="bored")
+    assert got["ok"] and beats(sent)[-1]["move"] == "bounce"
+    assert tool(action="try", moment="backflip")["ok"] is False

@@ -80,3 +80,10 @@ def test_his_birthday_and_his_way_home_from_the_page(c):
 def test_never_another_account_s(c, sent):  # noqa: F811
     c.patch("/api/idle", json={"on": False}, headers=_h("userA"))
     assert c.get("/api/idle", headers=_h("userB")).status_code == 404   # no switch for him
+
+
+def test_he_tries_a_moment_from_the_page(c, sent):  # noqa: F811
+    got = c.post("/api/idle/try", json={"moment": "welcome"}, headers=_h())
+    assert got.status_code == 200 and beats(sent)[-1]["move"] == "welcome"
+    assert c.post("/api/idle/try", json={"moment": "nope"}, headers=_h()).status_code == 400
+    assert c.get("/api/idle", headers=_h()).get_json()["moments"] == list(idle_life.MOMENTS)
