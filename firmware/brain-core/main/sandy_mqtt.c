@@ -220,7 +220,8 @@ static void _handle_buzzer(const char *val) {
     else ESP_LOGW(TAG, "unknown melody: %s", val);
 }
 
-// Focus state (compact JSON from focus_store._focus_payload); hand-parsed, three fields.
+// Focus state (compact JSON from focus_store._focus_payload); hand-parsed. The round counts
+// are newer: an older server sends none, and then no dots are drawn.
 static void _handle_focus(const char *val) {
     int phase = 0;   // 0 off, 1 focus, 2 break
     if      (strstr(val, "\"phase\":\"focus\"")) phase = 1;
@@ -233,7 +234,10 @@ static void _handle_focus(const char *val) {
         ESP_LOGW(TAG, "focus: bad numbers: %.60s", val);
         return;
     }
-    face_set_focus(phase, remaining, total);
+    int rounds = 0, done = 0;
+    if (!json_int(val, "\"rounds\":", 0, 99, &rounds)) rounds = 0;
+    if (!json_int(val, "\"rounds_done\":", 0, 99, &done)) done = 0;
+    face_set_focus(phase, remaining, total, rounds, done);
 }
 
 static void _handle_base(const char *val) {
