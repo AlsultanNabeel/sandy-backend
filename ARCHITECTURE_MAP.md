@@ -129,7 +129,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/api/` | HTTP routes and the `/voice` WebSocket (§2.9). |
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
 | `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, MQTT (`mqtt_ingest` in, `device_publisher` out), Sentry. |
-| `app/services/` | APNs, the `sandy_schedules` runner (once a minute) and the daily-nudge scheduler. |
+| `app/services/` | APNs, the `sandy_schedules` runner (once a minute; reminders every five seconds) and the daily-nudge scheduler. |
 | `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days. Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
 ### 2.3 The agent — `app/brain/`
@@ -1631,7 +1631,9 @@ The old pre-blocks stores were copied in once and dropped on 9 Dec 2026 (§8); r
 copied in still carry a `migrated_from: {collection, id}` field, which nothing reads.
 
 **The schedule runner** (`services/schedule_runner.py`) is the one job that fires
-anything, on the leader-elected scheduler (§2.1), once a minute. A due row
+anything, on the leader-elected scheduler (§2.1), once a minute, and due reminders alone every
+`REMINDER_TICK_S` (5) seconds as well (`run_due_reminders`, since 16 Dec 2026: the minute tick counts
+from the worker's boot, so a reminder rang on the robot up to a minute after its time). A due row
 (`status` pending, `fire_at` ≤ now, no live claim) is claimed by a compare-and-set on its
 own `(status, fire_at, claimed_until)`: the claim marks it being fired (`claimed_until`, five
 minutes ahead, and `fire_tries`) while it stays `pending`, so every screen, the brain and the
