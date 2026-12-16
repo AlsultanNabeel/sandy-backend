@@ -194,7 +194,7 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             // Pulling down fetches what was written here meanwhile (her lines from a job, a fill).
-            .pullToRefresh { await store.refresh(api: state.api) }
+            .pullToRefresh { _ = await store.refresh(api: state.api) }
             // إصلاح (1): سحب القائمة يخفي الكيبورد بسلاسة.
             .scrollDismissesKeyboard(.interactively)
             // The keyboard coming and going resizes the list: what was at its bottom stays there.

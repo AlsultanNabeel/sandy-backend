@@ -146,23 +146,51 @@ final class ChatStore: ObservableObject {
     func followFills(api: APIClient) async {
         guard let id = currentID, followingFill || messages.contains(where: { $0.liveJob != nil }) else {
             followingFill = false
+            closingLook = false
             return
         }
         // Not reached this time: it looks again at the next tick.
         guard let open = try? await api.browserJobs() else { return }
         let here = open.contains { $0.thread == id }
-        if here || followingFill { await refresh(api: api) }
+        var changed = false
+        if here || followingFill { changed = await refresh(api: api) }
+        // Its end is written just after it closes: a look between the two saw it closed with
+        // nothing new, and the chat stopped looking (16 Dec, a search's hotels never showed).
+        if !here, followingFill, !changed, !closingLook {
+            closingLook = true
+            return
+        }
+        closingLook = false
         followingFill = here
     }
 
-    /// The conversation on screen as the server has it, when it has more than is shown and no
-    /// reply of ours is coming (a line still being saved is never dropped). `endedJob`: background
+    /// The one more look a fill that just closed is given (`followFills`).
+    private var closingLook = false
+
+    /// Whether the server has a line the screen does not show, by who said what: one more, or one
+    /// rewritten in place. A background search's end takes its progress line's place, so the
+    /// count stays the same (16 Dec: its hotels showed only once he left the app and came back).
+    /// With fewer lines than are shown, a line of ours is still being saved: nothing is new.
+    static func hasNew(_ server: [ChatMessage], shown: [ChatMessage]) -> Bool {
+        guard server.count >= shown.count else { return false }
+        var unseen = shown.map { [$0.role, $0.text] }
+        for line in server {
+            guard let at = unseen.firstIndex(of: [line.role, line.text]) else { return true }
+            unseen.remove(at: at)
+        }
+        return false
+    }
+
+    /// The conversation on screen as the server has it, when it has a line not shown (`hasNew`)
+    /// and no reply of ours is coming (a line still being saved is never dropped); true when it
+    /// changed. `endedJob`: background
     /// work that just ended; the first new line of hers (what she wrote with its result) is put
     /// right under the reply that started it, where its card is.
-    func refresh(api: APIClient, endedJob: String? = nil) async {
+    @discardableResult
+    func refresh(api: APIClient, endedJob: String? = nil) async -> Bool {
         guard let id = currentID, !replying, !sending,
               let r = try? await api.getConversation(id: id),
-              id == currentID, !replying, r.messages.count > messages.count else { return }
+              id == currentID, !replying, Self.hasNew(r.messages, shown: messages) else { return false }
         // The rows already shown keep their ids: under new ones every row was taken out and put
         // back, and a pull to refresh jittered (11 Dec).
         var fresh = r.messages
@@ -188,6 +216,7 @@ final class ChatStore: ObservableObject {
         }
         messages = fresh
         saveLines(api, id: id)
+        return true
     }
 
     /// A reply still coming belongs to the conversation being left: it stops there and what

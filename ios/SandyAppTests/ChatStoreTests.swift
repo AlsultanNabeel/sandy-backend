@@ -157,6 +157,35 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertFalse(store.followingFill, "closed: the chat stops looking")
     }
 
+    /// 16 Dec: a search in the background ended while the chat was open and its hotels never
+    /// showed. Its end took its progress line's place, so the count stayed the same, and the look
+    /// that saw it closed came before its end was written. Both show now.
+    func testASearchsEndShowsInPlaceOfItsProgressLine() async {
+        var open = true
+        var said = [#"{"role":"user","text":"لاقيلي فندق"}"#,
+                    #"{"role":"sandy","text":"بلّشت دوّر","live":{"job":"j1"}}"#,
+                    #"{"role":"sandy","text":"⏳ لسا بدوّر على booking.com."}"#]
+        StubNetwork.install { request in
+            if request.url?.path == "/api/browser/jobs" {
+                let jobs = open ? #"[{"id":"j1","site":"booking.com","status":"running","thread":"c6"}]"# : "[]"
+                return (200, Data(#"{"jobs":\#(jobs)}"#.utf8))
+            }
+            return (200, Data(#"{"id":"c6","title":"","messages":[\#(said.joined(separator: ","))]}"#.utf8))
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        await store.open(api: api, id: "c6")
+        await store.followFills(api: api)
+        XCTAssertTrue(store.followingFill)
+        open = false
+        await store.followFills(api: api)
+        XCTAssertTrue(store.followingFill, "closed with nothing new yet: one more look")
+        said[2] = #"{"role":"sandy","text":"هاد اللي لقيته على booking.com"}"#
+        await store.followFills(api: api)
+        XCTAssertEqual(store.messages.map(\.text), ["لاقيلي فندق", "بلّشت دوّر", "هاد اللي لقيته على booking.com"])
+        XCTAssertFalse(store.followingFill)
+    }
+
     /// 11 Dec: pulling the chat to refresh jittered. A refresh rebuilt every row under new ids,
     /// so each one was taken out and put back; the rows already shown keep theirs.
     func testARefreshKeepsTheRowsAlreadyShown() async {
