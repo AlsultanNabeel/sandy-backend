@@ -207,8 +207,8 @@ struct ControlView: View {
         }
     }
 
-    /// His Sandy boards: their state, and rename, Wi-Fi, the test, «check for updates» (with
-    /// its switch) and unlinking in a menu.
+    /// His Sandy boards: their state, and rename, Wi-Fi, the test, «check for updates» and
+    /// «update now» (with their switch) and unlinking in a menu.
     @ViewBuilder
     private var boards: some View {
         if !store.nodes.isEmpty {
@@ -265,6 +265,13 @@ struct ControlView: View {
                         } label: {
                             Label(lang.s("control.node.update.check"),
                                   systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(store.checkingUpdate != nil)
+                        Button {
+                            Task { await store.checkForUpdate(api: state.api, node: node, force: true) }
+                        } label: {
+                            Label(lang.s("control.node.update.now"),
+                                  systemImage: "arrow.down.circle")
                         }
                         .disabled(store.checkingUpdate != nil)
                     }
