@@ -119,6 +119,8 @@
 
 // ─── MQTT ───
 #define MQTT_STATUS_INTERVAL_MS 5000
+// Events (sandy_events.h) sent per heartbeat: 4 every 5 s stays under the server's 60 a minute.
+#define EVENTS_PER_BEAT 4
 
 // ─── Health (sandy_health.c) ───
 // This many crash restarts (panic or watchdog) without a run of HEALTH_STABLE_MS between

@@ -27,6 +27,7 @@ idf_component_register(
         "sandy_say_rules.c"
         "sandy_clips.c"
         "sandy_health.c"
+        "sandy_events.c"
         "sandy_audio_ctl.c"
         "sandy_screen.c"
         "sandy_mini_face.c"
@@ -43,6 +44,7 @@ idf_component_register(
         "fw_pubkey.pem"
     REQUIRES
         esp_wifi
+        espcoredump
         esp_event
         mqtt
         nvs_flash

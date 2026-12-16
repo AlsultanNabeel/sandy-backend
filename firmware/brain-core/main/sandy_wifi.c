@@ -1,3 +1,4 @@
+#include "sandy_events.h"
 #include "sandy_wifi.h"
 #include "config.h"
 #include "sandy_provision.h"
@@ -88,6 +89,11 @@ static void _handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
             }
             ESP_LOGW(TAG, "disconnected (reason=%d rssi=%d%s)", reason, rssi,
                      refused ? ", password refused" : "");
+            if (was_up) {   // the drop, not every failed retry after it
+                char d[48];
+                snprintf(d, sizeof(d), "reason %d, rssi %d", reason, rssi);
+                events_add("wifi", "lost", d);
+            }
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *ev = (ip_event_got_ip_t *)data;
@@ -95,6 +101,7 @@ static void _handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
         // نحفظه للنبضة: العنوان بيتغيّر مع الراوتر.
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&ev->ip_info.ip));
         s_bad_pass_count = 0;
+        events_add("wifi", "connected", NULL);
         xEventGroupSetBits(s_eg, WIFI_CONNECTED_BIT);
         status_set(SANDY_PART_NET, SANDY_ST_OK);   // Wi-Fi owns its own recovery
     }
@@ -190,6 +197,7 @@ void wifi_sandy_factory_reset(void) {
                                                     : esp_err_to_name(e));
     // تأخير بسيط عشان يوصل الردّ للتطبيق قبل إعادة التشغيل.
     vTaskDelay(pdMS_TO_TICKS(500));
+    events_note_restart("factory_reset");
     esp_restart();
 }
 

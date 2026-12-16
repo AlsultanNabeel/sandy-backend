@@ -11,6 +11,10 @@
 void health_boot(void);
 bool health_safe_mode(void);
 
+// The tasks the watchdog caught before this boot's restart ("" if none), until the monitor
+// has said them. For the boot event (sandy_events.h).
+const char *health_caught(void);
+
 // Starts the monitor (internal RAM, a LOW_MEMORY left standing). After the settings store.
 void health_init(void);
 
@@ -21,6 +25,7 @@ void health_init(void);
 int health_json(char *out, size_t cap);
 
 // A clean restart: deferred settings saved first. Counts as a crash for safe mode.
+// `why` is a short word ([a-z0-9_]): it goes into the next boot event.
 void health_restart(const char *why) __attribute__((noreturn));
 
 // The calling task is now watched: it must call health_feed() at least every

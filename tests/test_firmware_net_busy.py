@@ -69,7 +69,7 @@ def test_voice_claims_before_opening_and_releases_on_every_exit():
     # Exit 2: the session closes — for any reason, however many there are — only through
     # one function that gives the socket back before the claim. Nothing else ends a
     # session or closes the socket, and nothing leaves the session loop holding it.
-    assert "session_end();" in body
+    assert "session_end(\"" in body
     assert "ws_close();" not in body
     end = _fn(v, "static void session_end(")
     assert end.index("ws_close();") < end.index("net_release(NET_OWNER_VOICE)")

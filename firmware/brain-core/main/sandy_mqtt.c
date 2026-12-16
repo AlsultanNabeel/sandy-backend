@@ -1,4 +1,5 @@
 #include "sandy_mqtt.h"
+#include "sandy_events.h"
 #include "sandy_types.h"
 #include "sandy_servo.h"
 #include "sandy_buzzer.h"
@@ -746,6 +747,7 @@ static int  s_new_fails;
 static bool s_own_disconnect;
 // Connected to the broker: the server is reachable from this network (sandy_reach.h).
 static volatile bool s_up;
+static bool s_was_up;   // connected once since boot: a later connect is a comeback
 #define NEW_CREDS_MAX_FAILS 3
 
 // نسخة كاملة من الإعداد: `esp_mqtt_set_config` بترجّع أي حقل ناقص للافتراضي.
@@ -762,7 +764,9 @@ static void _handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
         case MQTT_EVENT_CONNECTED: {
             ESP_LOGI(TAG, "connected");
             s_backoff_ms = 0;
+            if (s_was_up) events_add("wifi", "server_back", NULL);   // not the first connect
             s_up = true;
+            s_was_up = true;
             reach_mark();
             // A new credential is kept only once the broker also accepts the subscription
             // (MQTT_EVENT_SUBSCRIBED): connected with no permission on this tree hears nothing.
@@ -810,6 +814,7 @@ static void _handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
             break;
 
         case MQTT_EVENT_DISCONNECTED:
+            if (s_up && !s_own_disconnect) events_add("wifi", "server_lost", NULL);
             s_up = false;
             if (s_own_disconnect) {
                 s_own_disconnect = false;
@@ -985,7 +990,7 @@ void mqtt_publish_status(void) {
         // قوّة الإشارة: لتشخيص «النت بطيء».
         "\"rssi\":%d,"
         // Exact backend key names (mqtt_ingest ignores anything else).
-        "\"capabilities\":[\"servo\",\"pwm\",\"buzzer\",\"audio\"" FACE_CAPS RADIO_CAPS "],"
+        "\"capabilities\":[\"servo\",\"pwm\",\"buzzer\",\"audio\",\"events\"" FACE_CAPS RADIO_CAPS "],"
         "\"ip\":\"%s\",\"ssid\":\"%s\",\"board\":\"" SANDY_BOARD_ID "\","
         "\"firmware_version\":\"%s\",%s,\"outputs\":%s}",
         esp_timer_get_time() / 1000000LL,
@@ -1026,6 +1031,15 @@ bool mqtt_publish_node(const char *suffix, const char *payload) {
 
 static void _apply_pending_credentials(void);
 
+// One queued event to `<base>/event` (sandy_events.h), QoS 1 so a short drop loses none.
+// Enqueued, not sent here: the status task never waits on the socket for it.
+static bool send_event(const char *json) {
+    if (!s_client || s_base[0] == '\0') return false;
+    char topic[96];
+    snprintf(topic, sizeof(topic), "%s/event", s_base);
+    return esp_mqtt_client_enqueue(s_client, topic, json, 0, 1, 0, true) >= 0;
+}
+
 static void _status_task(void *arg) {
     health_watch();
     for (;;) {
@@ -1037,6 +1051,8 @@ static void _status_task(void *arg) {
         _apply_pending_credentials();
         mqtt_publish_status();
         if (s_up) reach_mark();   // still connected: still reachable
+        // A few per beat: the server keeps sixty a minute per board, and a boot has a burst.
+        if (s_up) events_flush(send_event, EVENTS_PER_BEAT);
         health_watch();
     }
 }

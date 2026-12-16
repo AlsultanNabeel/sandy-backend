@@ -24,6 +24,7 @@
 #include "sandy_led.h"
 #include "sandy_status.h"
 #include "sandy_health.h"
+#include "sandy_events.h"
 #include "sandy_audio_ctl.h"
 
 static const char *TAG = "main";
@@ -67,6 +68,8 @@ void app_main(void) {
     ESP_LOGI(TAG, "Sandy Brain S3 — booting (reset_reason=%d)", (int)esp_reset_reason());
     // Before anything that could crash again: decides safe mode.
     health_boot();
+    // Next: the boot event, with the reset reason and the crash summary (sandy_events.h).
+    events_boot();
     const bool safe = health_safe_mode();
 
     // ── Core services ──

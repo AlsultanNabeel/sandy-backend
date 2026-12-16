@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 
 #include "config.h"
+#include "sandy_events.h"
 #include "sandy_face.h"
 #include "sandy_led.h"
 #if ENABLE_VOICE
@@ -265,6 +266,8 @@ void status_set(sandy_part_t part, sandy_status_t st)
     s_shown = worst;
     portEXIT_CRITICAL(&s_lock);
 
+    // Kept for the «what happened» page: LINK LOST, NO WIFI, LOW MEMORY, and their end.
+    events_add("status", TABLE[st].id, PART_NAME[part]);
     if (st == SANDY_ST_OK) {
         ESP_LOGI(TAG, "%s recovered", PART_NAME[part]);
     } else {
