@@ -588,6 +588,18 @@ def register_blocks_api(app, mongo_db=None):
         _off_her_face(schedule_id)
         return _saved(rings, schedules.get, "payload")
 
+    @app.route("/api/schedules/<schedule_id>/seen", methods=["POST"])
+    @require_tenant
+    @_answers_invalid
+    def api_schedules_seen(claims, schedule_id):
+        """Done on a repeat's banner: the series stays, only this ring is over, so it comes
+        off his robot's face (`take_off_face`) and the row is left as it is."""
+        current = schedules.get(schedule_id)
+        if current is None or current.get("kind") != "reminder":
+            raise _Invalid("not_found", 404)
+        _off_her_face(schedule_id)
+        return jsonify({"ok": True}), 200
+
     @app.route("/api/schedules/<schedule_id>", methods=["DELETE"])
     @require_tenant
     @_answers_invalid

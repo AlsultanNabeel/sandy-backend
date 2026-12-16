@@ -419,6 +419,9 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                     if recurrence.isEmpty {
                         SchedulesStore.bannerRemoved(id: reminderId, userId: api.currentUserId)
                         try await api.updateSchedule(id: reminderId, status: "cancelled")
+                    } else {
+                        // Only this ring is over: it comes off her face.
+                        try await api.seenSchedule(id: reminderId)
                     }
                 case .delete:
                     SchedulesStore.bannerRemoved(id: reminderId, userId: api.currentUserId)
