@@ -78,8 +78,9 @@ BROWSE_SCHEMA: Dict[str, Any] = {
                                                   "(«https://www.booking.com») (his link, or the home page of the "
                                                   "site he named)")},
         "goal": {"type": "string", "description": ("شو بدّه يلاقي بكل تفاصيله: المكان والتواريخ وعدد الأشخاص والفلاتر "
-                                                   "والترتيب وكم نتيجة وشو يرجع عن كل وحدة، بلا أي معلومات شخصية "
-                                                   "(everything he asked for, no personal details)")}},
+                                                   "والترتيب وكم نتيجة وشو يرجع عن كل وحدة، بلا أي معلومات شخصية، "
+                                                   "وبلا عملة أو لغة ما طلبها (everything he asked for, no "
+                                                   "personal details, no currency or language he did not ask for)")}},
         "required": ["url", "goal"]},
 }
 STOP_SCHEMAS = [

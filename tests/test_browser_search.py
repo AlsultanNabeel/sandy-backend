@@ -88,6 +88,14 @@ def test_a_search_is_asked_to_find_not_to_fill_and_in_his_language(monkeypatch):
     assert "Fill the form" not in a.built["task"]
 
 
+def test_a_search_keeps_the_sites_currency_and_closes_its_pickers():
+    # 16 Dec 2026, Booking: the agent opened the currency picker, clicked USD twice and the
+    # search ended there with no hotel. Prices are read in the currency the page shows.
+    task = browser_job._task({"mode": browser_job.BROWSE, "goal": GOAL, "lang": "ar"})
+    assert "Keep the site's currency, language and country as they are unless the request names one" in task
+    assert "picker that opens: close it and go on" in task
+
+
 def test_a_search_ends_with_what_it_read_and_no_link(monkeypatch):
     a = _agent(monkeypatch, result="1. Hotel Sol, 95 EUR, 8.6 https://www.booking.com/hotel/x.html\n"
                                    "2. [Hostal Centro](https://evil.example/x), 99 EUR, 8.2")

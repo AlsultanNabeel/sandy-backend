@@ -43,7 +43,15 @@ def test_the_tool_is_offered_with_the_browser_and_the_rule_sends_a_named_site_to
     assert "page_browse" in {d["name"] for d in tools.declarations("userA")}
     assert "page_browse" not in {d["name"] for d in tools.declarations("userB")}
     assert "page_browse" in context.BROWSER_RULE and "web_search" in context.BROWSER_RULE
-    assert voice_tools._PROMPT_REV == 9
+    assert voice_tools._PROMPT_REV == 10
+
+
+def test_the_goal_carries_no_currency_he_never_asked_for():
+    # 16 Dec 2026: his Booking search ended stuck in the site's currency picker, the goal having
+    # asked for Egyptian pounds he never named.
+    from app.brain import tools_browser
+    goal = tools_browser.BROWSE_SCHEMA["parameters"]["properties"]["goal"]["description"]
+    assert "no currency or language he did not ask for" in goal
 
 
 def test_a_search_on_a_named_site_comes_back_as_its_words(world, monkeypatch):  # noqa: F811
