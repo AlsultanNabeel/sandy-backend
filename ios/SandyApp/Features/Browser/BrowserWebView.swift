@@ -188,6 +188,10 @@ struct LiveBrowserView: View {
             } else if gone, let ask = job?.ask {
                 // It closed asking for what it needs: asked here as in the chat.
                 asking(ask).frame(maxHeight: .infinity)
+            } else if gone, let job, let ended = job.ended {
+                // It ended: why, its last look at the page and its steps, so what happened is
+                // still there after the session closed.
+                BrowserEndedView(job: job, ended: ended, jobId: jobId)
             } else if gone {
                 VStack(spacing: Theme.Spacing.md) {
                     Image(systemName: "checkmark.circle")
@@ -285,5 +289,65 @@ struct LiveBrowserView: View {
             try await state.api.giveBackBrowserJob(job: jobId)
             live = try await state.api.browserLive(job: jobId)
         } catch { gone = true }
+    }
+}
+
+/// An ended fill, behind «خليني أشوف»: why it stopped, the page as it last was (never a password or
+/// card page: the server keeps none) and the steps it took.
+struct BrowserEndedView: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @Environment(\.dismiss) private var dismiss
+    let job: BrowserJobView
+    let ended: String
+    let jobId: String
+    @State private var picture: UIImage?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                Text(lang.s("browser.endedWhy"))
+                    .font(Theme.Typography.caption.weight(.semibold))
+                    .foregroundColor(Theme.Colors.secondaryText)
+                Text(ended)
+                    .font(Theme.Typography.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let picture {
+                    Text(lang.s("browser.lastLook"))
+                        .font(Theme.Typography.caption.weight(.semibold))
+                        .foregroundColor(Theme.Colors.secondaryText)
+                    Image(uiImage: picture)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble))
+                }
+                if let steps = job.steps, !steps.isEmpty {
+                    Text(lang.s("browser.steps"))
+                        .font(Theme.Typography.caption.weight(.semibold))
+                        .foregroundColor(Theme.Colors.secondaryText)
+                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(step.did).font(Theme.Typography.body)
+                            if !step.page.isEmpty {
+                                Text(step.page)
+                                    .font(Theme.Typography.caption)
+                                    .foregroundColor(Theme.Colors.secondaryText)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                    }
+                }
+                Button(lang.s("browser.back")) { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .task {
+            guard job.shot == true, picture == nil,
+                  let data = try? await state.api.browserShot(job: jobId) else { return }
+            picture = UIImage(data: data)
+        }
     }
 }

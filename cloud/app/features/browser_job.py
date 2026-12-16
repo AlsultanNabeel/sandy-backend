@@ -120,7 +120,15 @@ TRUST_AFTER = ("slow", "step_slow", "steps", "unfinished", "needs")
 # The agent's actions a fill never needs: scripts of its own, files, other sites, searches.
 EXCLUDED = ("evaluate", "navigate", "search", "read_file", "replace_file", "write_file", "save_as_pdf",
             "upload_file", "close")
-_SEALED = ("summary", "why", "live", "values", "asked", "said", "result", "error")
+_SEALED = ("summary", "why", "live", "values", "asked", "said", "result", "error", "shot")
+# What he can see of a job after it ends, behind «خليني أشوف» (since 15 Dec 2026, when a fill stopped
+# and nothing showed what it had done): its last `LOG_STEPS` steps, each what it did and on which
+# page, never a value typed (`_logged`), and its last look at the page as a JPEG (`shot`), never of
+# a page with a password or card field, a payment page or a captcha (`_look`). Both go with the row.
+LOG_STEPS = 30
+SHOT_QUALITY = 50
+# A look as a step begins is given this long, so it never eats the step's own time (`STEP_S`).
+LOOK_S = 3
 # What a job is: a form filled for him (his yes before it sends), or a search on a site for him.
 FILL, BROWSE = "fill", "browse"
 # What a search tells him of what it read, at most.
@@ -764,6 +772,85 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
             _tell(final)
 
 
+def _logged(job_id: str, act: str, what: str = "", page: str = "") -> None:
+    """One step of a job, for what he sees of it later: what it did (``act``, a word of the code's,
+    and ``what``, the element's or field's own name, never what was typed in it) and on which
+    page (host and path, never its query). Sealed, the last `LOG_STEPS` kept."""
+    from app.utils.ltm_crypto import encrypt_field
+    coll = _coll()
+    if coll is None or not job_id:
+        return
+    entry = {"at": _now().isoformat(), "act": act, "what": str(what or "")[:60], "page": _page_of(page)}
+    try:
+        coll.update_one({"_id": str(job_id)},
+                        {"$push": {"log": {"$each": [encrypt_field(json.dumps(entry))], "$slice": -LOG_STEPS}}})
+    except PyMongoError:
+        logger.warning("[browser] could not log a step of %s", job_id, exc_info=True)
+
+
+def _page_of(url: str) -> str:
+    """A page as the log names it: its host and path, never its query or fragment."""
+    if not url:
+        return ""
+    where = urlsplit(str(url))
+    return f"{where.hostname or ''}{where.path or ''}"[:120]
+
+
+def _log_of(row: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A job's steps as `_logged` kept them, oldest first."""
+    from app.utils.ltm_crypto import decrypt_field
+    out = []
+    for sealed in row.get("log") or []:
+        try:
+            out.append(json.loads(decrypt_field(sealed)))
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
+async def _look(job_id: str, client, tab: str, checked: bool = False) -> None:
+    """The page as it is now, kept on the job as its last look: never a page with a password or
+    card field, a payment page or a captcha (``checked`` when `browser_guard.forbidden` was just
+    asked of it). A look that fails keeps the one before."""
+    from app.brain import browser_guard
+    from app.integrations import browser_cdp
+    if not checked and browser_guard.forbidden(
+            json.loads(await browser_cdp.evaluate(client, tab, browser_guard.SNAPSHOT_JS) or "{}")):
+        return
+    taken = await browser_cdp.within(client.send.Page.captureScreenshot(
+        params={"format": "jpeg", "quality": SHOT_QUALITY}, session_id=tab))
+    data = (taken or {}).get("data") if isinstance(taken, dict) else None
+    if data:
+        _save(job_id, shot=data, shot_at=_now())
+
+
+# What a look at the page can fail with (a session gone, a call past its time, an odd answer).
+_LOOK_FAULTS = (asyncio.TimeoutError, OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError)
+
+
+async def _last_look(job_id: str, client, tab: Optional[str]) -> None:
+    """The page as the job ended, before its session closes; nothing when it cannot be had."""
+    if client is None or not tab:
+        return
+    try:
+        await asyncio.wait_for(_look(job_id, client, tab), STOP_S)
+    except _LOOK_FAULTS:
+        # A last look never stops a job from closing.
+        logger.info("[browser] no last look at %s", job_id)
+
+
+def shot(job_id: str) -> Optional[bytes]:
+    """A job's last look at the page as a JPEG; None with none."""
+    import base64
+    row = get(job_id)
+    if not row or not row.get("shot"):
+        return None
+    try:
+        return base64.b64decode(row["shot"])
+    except (ValueError, TypeError):
+        return None
+
+
 # What a browser call past its own time is told as: a fault, never the fill's time (`_drive`).
 CALL_FAULT = "TimeoutError: the browser did not answer a call in time"
 
@@ -843,6 +930,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     from app.features import browser_sites, web_page
     from app.integrations import browser_cdp, steel_client
     client, beat = None, asyncio.ensure_future(_beating(row["_id"]))
+    tab: Optional[str] = None
     outcome: Dict[str, Any] = {"status": FAILED, "reason": "broke"}
     try:
         client = await browser_cdp.connect(steel_client.connect_url(row["steel_id"]))
@@ -864,6 +952,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                          label=f"{where.hostname}{where.path}", filled=gate.filled,
                          request=(held["method"], held["url"]))
             _note("browser_asked", {"site": row["site"], "element": asked["label"]})
+            _logged(row["_id"], "asked", asked["label"])
             stopped.set()
         gate.on_hold = on_hold
         for part in re.split(r"[,،;\n]", str(row.get("args", {}).get("details") or "")):
@@ -875,6 +964,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             await browser_cdp.apply_state(client, tab, browser_sites.session(row["site"]))
         await browser_cdp.goto(client, tab, row["url"], LOAD_S)
         _note("browser_open", {"site": row["site"]})
+        _logged(row["_id"], "open", page=row["url"])
         why = browser_guard.forbidden(json.loads(await browser_cdp.evaluate(client, tab, browser_guard.SNAPSHOT_JS) or "{}"))
         if why:
             _note("browser_forbidden", {"site": row["site"], "why": why}, ok=False)
@@ -928,6 +1018,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                     # page's scripts were blocked on another host: that is asked as trust instead.
                     row["nudged"] = int(row.get("nudged") or 0) + 1
                     _note("browser_nudged", {"site": row["site"], "time": row["nudged"]})
+                    _logged(row["_id"], "nudged")
                     continue
                 if done_early:
                     # The agent stopped with nothing sent: its own words are never told as a result
@@ -975,7 +1066,9 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             stopped.clear()
     finally:
         # Whatever stopped it (a leak, the emergency stop, an error, its end, a handed page's
-        # time): Steel closes the session first, and only then does the gate come off it.
+        # time): its last look kept, then Steel closes the session, and only then does the gate
+        # come off it.
+        await _last_look(row["_id"], client, tab)
         await _shut(row)
         beat.cancel()
         if client is not None:
@@ -1908,6 +2001,7 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
                     held.pop("step", None)
                     asked.update(held)
                     _note("browser_asked", {"site": site, "element": held["label"]})
+                    _logged(row["_id"], "asked", held["label"])
                     return ActionResult(is_done=True, success=True,
                                         extracted_content="Stopped before sending: the user is asked first.")
             return await super().act(action, browser_session, *args, **kwargs)
@@ -1957,6 +2051,8 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
         # and where it is, for what she says of it (`state_line`).
         steps[0] = int(n or 0)
         _save(row["_id"], progress={"steps": steps[0], "field": gate.at})
+        for act, what in _acts(state, output):
+            _logged(row["_id"], act, what, getattr(state, "url", "") or "")
 
     async def should_stop() -> bool:
         began[0] = time.monotonic()           # asked as each step begins
@@ -1978,6 +2074,12 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
             reason.update(status=FAILED, reason=why)
             _note("browser_forbidden", {"site": site, "why": why}, ok=False)
             return True
+        # The page as this step begins, just found free of what is never kept.
+        try:
+            await asyncio.wait_for(_look(row["_id"], client, tab, checked=True), LOOK_S)
+        except _LOOK_FAULTS:
+            # A look never stops a step.
+            logger.info("[browser] no look at %s", row["_id"])
         return False
 
     task = _task(row)
@@ -2024,6 +2126,44 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
         from app.brain import fill_values
         return {"status": FAILED, "reason": "needs", "asked": fill_values.asked(gate.refused)}
     return {"status": DONE}
+
+
+# browser-use's actions as the log names them; any other is logged by its own name.
+_ACTS = {"click": "click", "input": "type", "select_dropdown": "select", "send_keys": "keys",
+         "scroll": "scroll", "navigate": "go", "go_back": "back", "switch": "tab", "done": "done",
+         "extract": "read", "wait": "wait"}
+
+
+def _acts(state, output) -> List[tuple]:
+    """What a step of the agent is about to do, as ``(act, what)``: each action's kind and the
+    name of the element it is on, never the text it types or picks."""
+    found = []
+    try:
+        chosen = getattr(output, "action", None) or []
+        elements = getattr(getattr(state, "dom_state", None), "selector_map", None) or {}
+        for one in chosen:
+            for name, params in one.model_dump(exclude_unset=True).items():
+                params = params if isinstance(params, dict) else {}
+                what = ""
+                if params.get("index") is not None and params["index"] in elements:
+                    what = _named(elements[params["index"]])
+                elif name == "navigate":
+                    what = _page_of(str(params.get("url") or ""))
+                found.append((_ACTS.get(name, name), what))
+    except (AttributeError, TypeError, ValueError, KeyError):
+        # The log never stops a step.
+        logger.info("[browser] a step was not logged")
+    return found
+
+
+def _named(node) -> str:
+    """An element as he would know it: its own words when it has a few, else its label."""
+    try:
+        words = " ".join(str(node.get_all_children_text(max_depth=2) or "").split())
+    except (AttributeError, TypeError, ValueError):
+        words = ""
+    attrs = getattr(node, "attributes", None) or {}
+    return (words if 0 < len(words) <= 40 else "") or str(attrs.get("aria-label") or "") or _label(node)
 
 
 def _task(row: Dict[str, Any]) -> str:
@@ -2142,9 +2282,25 @@ def view(job_id: str) -> Optional[Dict[str, Any]]:
                 lang.say("fill_summary", site=row.get("site", ""), fields=row.get("summary") or ""))}
         elif row.get("reason") == "needs" and row.get("asked"):
             ask = {"kind": "needs", "text": row["asked"]}
+        is_open = row.get("status") in OPEN and not row.get("closed_at")
+        # What he sees of it after: why it ended, in its own words, its steps and its last look.
+        ended = None if is_open else told(row)
+        steps = [{"at": s.get("at", ""), "did": _did(s), "page": s.get("page", "")} for s in _log_of(row)]
     return {"id": row["_id"], "site": row.get("site", ""), "status": row.get("status"),
-            "open": row.get("status") in OPEN and not row.get("closed_at"),
-            "thread": row.get("thread_id") or "", "ask": ask}
+            "open": is_open, "thread": row.get("thread_id") or "", "ask": ask,
+            "ended": ended, "steps": steps, "shot": bool(row.get("shot"))}
+
+
+def _did(step: Dict[str, Any]) -> str:
+    """One logged step as he reads it, in his language."""
+    from app.brain import lang
+    act, what = step.get("act") or "", step.get("what") or ""
+    key = f"log_{act}"
+    if key not in lang.PHRASES:
+        return lang.say("log_other", act=act, what=what).strip()
+    if not what and f"{key}_bare" in lang.PHRASES:
+        return lang.say(f"{key}_bare")
+    return lang.say(key, what=what)
 
 
 def last_job() -> Optional[Dict[str, Any]]:
@@ -2277,7 +2433,8 @@ def _tell(row: Dict[str, Any]) -> None:
         if thread:
             # A page still open is his to watch: the app's button under her message.
             job = str(row.get("_id") or row.get("id"))
-            watch = {"job": job} if row["status"] in (HELD, HANDED) else None
+            # An ended one too: «خليني أشوف» shows why it ended, its steps and its last look.
+            watch = {"job": job}
             say_in(get_db(), uid, thread, body, live=watch)
             # Its progress line has said all it could: what came of it stands in its place.
             drop_progress(get_db(), uid, thread, job)

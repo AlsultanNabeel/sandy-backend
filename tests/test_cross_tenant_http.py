@@ -186,5 +186,6 @@ def test_another_account_never_sees_or_watches_my_fill(c, monkeypatch):
     assert c.get("/api/browser/jobs", headers=_h(B)).get_json()["jobs"] == []
     _refused(c.get("/api/browser/jobs/job-a", headers=_h(B)))
     _refused(c.get("/api/browser/jobs/job-a/live", headers=_h(B)))
+    _refused(c.get("/api/browser/jobs/job-a/shot", headers=_h(B)))
     assert [j["id"] for j in c.get("/api/browser/jobs", headers=_h(A)).get_json()["jobs"]] == ["job-a"]
     assert c.get("/api/browser/jobs/job-a/live", headers=_h(A)).status_code == 200
