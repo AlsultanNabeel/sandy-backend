@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>   // strncpy for the status banner
 #include "sandy_screen.h"
+#include "sandy_screen_text.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
@@ -113,6 +114,12 @@ static lv_obj_t *s_focus_time;     // mm:ss under her mouth
 #define FOCUS_DOT_STEP 8           // twelve fit inside the ring that low (94 px)
 #define FOCUS_DOTS_DY  102
 static lv_obj_t *s_focus_dot[FOCUS_DOTS_MAX];
+// What he is focusing on, one line above her brows: written from the MQTT task under
+// s_mutex, drawn by the LVGL task.
+#define FOCUS_LABEL_W  100         // inside the ring that high
+static lv_obj_t *s_focus_label;
+static char      s_focus_label_text[192];   // the server sends at most 40 characters
+static bool      s_focus_label_dirty;
 
 // Status banner: written from any task, drawn by the LVGL task.
 static lv_obj_t *s_banner;
@@ -609,11 +616,21 @@ static void focus_timer_cb(lv_timer_t *t) {
         if (!lv_obj_has_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_add_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(s_focus_time, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN);
             focus_dots_show(0, 0);
         }
         shown_sec = -1;
         shown_dots = -1;
         return;
+    }
+    if (s_focus_label_dirty) {   // under s_mutex: the LVGL task holds it here
+        s_focus_label_dirty = false;
+        lv_label_set_text(s_focus_label, s_focus_label_text);
+    }
+    if (s_focus_label_text[0] && lv_obj_has_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_clear_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN);
+    } else if (!s_focus_label_text[0] && !lv_obj_has_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN);
     }
     int rounds = s_focus_rounds, done = s_focus_done;
     if (rounds * 100 + done != shown_dots) {
@@ -833,6 +850,18 @@ static void build_face(void) {
     lv_obj_align(s_focus_time, LV_ALIGN_CENTER, 0, FOCUS_TIME_DY);
     lv_obj_add_flag(s_focus_time, LV_OBJ_FLAG_HIDDEN);
 
+    // What he is focusing on, above her brows: Arabic joined right to left, cut with dots.
+    s_focus_label = lv_label_create(lv_scr_act());
+    lv_obj_set_size(s_focus_label, FOCUS_LABEL_W, 20);
+    lv_obj_set_style_text_font(s_focus_label, &lv_font_dejavu_16_persian_hebrew, 0);
+    lv_obj_set_style_text_color(s_focus_label, C_BROW, 0);
+    lv_obj_set_style_text_align(s_focus_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_base_dir(s_focus_label, LV_BASE_DIR_AUTO, 0);
+    lv_label_set_long_mode(s_focus_label, LV_LABEL_LONG_DOT);
+    lv_label_set_text(s_focus_label, "");
+    lv_obj_align(s_focus_label, LV_ALIGN_TOP_MID, 0, 18);
+    lv_obj_add_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN);
+
     for (int i = 0; i < FOCUS_DOTS_MAX; i++) {
         s_focus_dot[i] = lv_obj_create(lv_scr_act());
         style_circle(s_focus_dot[i], FOCUS_DOT_D, lv_color_hex(0x21D07A));
@@ -1039,4 +1068,24 @@ void face_set_focus(int phase, int remaining_sec, int total_sec, int rounds, int
             g_current_mood = MOOD_IDLE;
         }
     }
+}
+
+void face_set_focus_label(const char *text) {
+    // From the MQTT task: a bounded wait, as for the banner.
+    if (text == NULL) text = "";
+    const bool locked = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
+    if (s_mutex && !locked) {
+        ESP_LOGW(TAG, "focus label not updated: the display is busy");
+        return;
+    }
+    size_t n = strlen(text);
+    if (n > sizeof(s_focus_label_text) - 1) {
+        n = sizeof(s_focus_label_text) - 1;
+        while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80) n--;   // a whole letter
+    }
+    memcpy(s_focus_label_text, text, n);
+    s_focus_label_text[n] = '\0';
+    screen_text_western_digits(s_focus_label_text);   // LVGL draws Arabic digits backwards
+    s_focus_label_dirty = true;
+    if (locked) xSemaphoreGive(s_mutex);
 }

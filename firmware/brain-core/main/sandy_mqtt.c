@@ -19,6 +19,7 @@
 #include "config.h"
 #include "sandy_identity.h"
 #include "mqtt_client.h"
+#include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "nvs.h"          // بيانات دخول الوسيط الخاصة باللوح
 #include "esp_log.h"
@@ -237,6 +238,11 @@ static void _handle_focus(const char *val) {
     int rounds = 0, done = 0;
     if (!json_int(val, "\"rounds\":", 0, 99, &rounds)) rounds = 0;
     if (!json_int(val, "\"rounds_done\":", 0, 99, &done)) done = 0;
+    // What he is focusing on may hold any letter, quote or escape: a real parser for it.
+    cJSON *root = phase != 0 ? cJSON_Parse(val) : NULL;
+    const cJSON *l = root ? cJSON_GetObjectItemCaseSensitive(root, "label") : NULL;
+    face_set_focus_label(cJSON_IsString(l) && l->valuestring ? l->valuestring : "");
+    cJSON_Delete(root);
     face_set_focus(phase, remaining, total, rounds, done);
 }
 
