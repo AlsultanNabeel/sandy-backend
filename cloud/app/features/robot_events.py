@@ -26,6 +26,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from bson.errors import InvalidDocument
+from pymongo.errors import PyMongoError
+
 from app.db import get_db
 from app.utils.tenant_db import scoped
 
@@ -130,7 +133,7 @@ def record(node_id: str, user_id: str, kind: str, why: str = "", detail: str = "
         row["up_ms"] = up_ms
     try:
         db[COLL].insert_one(row)
-    except Exception as e:  # noqa: BLE001
+    except (PyMongoError, InvalidDocument) as e:  # one lost row never breaks the ingest
         logger.debug("[robot_events] insert failed: %s", e)
         return False
     logger.info("[robot_events] %s %s %s %s", node_id, kind, row["why"], row["detail"][:60])
@@ -180,7 +183,7 @@ def from_heartbeat(node_id: str, current: Dict[str, Any], online: bool,
         if isinstance(boots, int) and isinstance(before, int) and boots > before:
             record(node_id, user_id, "boot", reset_reason(tel.get("boot")),
                    f"restart {boots}")
-    except Exception as e:  # noqa: BLE001
+    except (PyMongoError, TypeError, ValueError, AttributeError) as e:  # a heartbeat is never failed by this
         logger.debug("[robot_events] heartbeat: %s", e)
 
 
@@ -208,7 +211,7 @@ def recent(days: int = 7, kind: str = "", limit: int = 200) -> List[Dict[str, An
     limit = max(1, min(int(limit or 200), 500))
     try:
         rows = list(coll.find(flt).sort([("at", -1), ("_id", -1)]).limit(limit))
-    except Exception as e:  # noqa: BLE001
+    except PyMongoError as e:  # an unreadable history reads as empty
         logger.debug("[robot_events] read failed: %s", e)
         return []
     return [_public(r) for r in rows]
