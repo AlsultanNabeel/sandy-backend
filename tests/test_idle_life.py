@@ -275,3 +275,60 @@ def test_hours_without_a_word_she_asks_a_small_question_now_and_then(sent, brain
         stm.save("userA", "userA", "صباح الخير", "صباح النور")
         last = idle_life._state()["last_talk"]
     assert idle_life._aware(last) > datetime.now(timezone.utc) - timedelta(minutes=1)
+
+
+def birthday(brain_db, **args):  # noqa: F811
+    from app.brain import tools
+    from app.brain.ctx import TurnCtx
+    with active_user_profile_context(A):
+        return tools.execute("birthday_set", args, TurnCtx(user_id="userA"))
+
+
+def test_the_tabular_islamic_calendar_lands_on_the_known_days():
+    from datetime import date
+    assert idle_life.hijri(date(2026, 2, 18)) == (1447, 9, 1)      # Ramadan 1447
+    assert idle_life.hijri(date(2026, 3, 20)) == (1447, 10, 1)     # Eid al-Fitr
+    assert idle_life.hijri(date(2026, 5, 27)) == (1447, 12, 10)    # Eid al-Adha
+    assert idle_life.hijri(date(2027, 2, 8)) == (1448, 9, 1)
+
+
+def test_his_birthday_is_kept_and_celebrated_on_the_day(sent, brain_db):  # noqa: F811
+    assert birthday(brain_db, month=2, day=30)["ok"] is False
+    got = birthday(brain_db, month=12, day=20)
+    assert got["ok"] and got["reply"] == "حفظت عيد ميلادك: ٢٠ كانون الأول."
+    run(brain_db, 8 * 60, start=NOON + timedelta(days=4))
+    party = [b for b in beats(sent) if b["move"] == "party"]
+    assert len(party) >= len(beats(sent)) // 4 and all(b["line"] == "عيد ميلاد سعيد!" for b in party)
+    sent.clear()
+    run(brain_db, 8 * 60, start=NOON + timedelta(days=5))
+    assert all(b["move"] != "party" for b in beats(sent))
+
+
+def test_the_week_before_his_birthday_a_glance_counts_down(brain_db, monkeypatch):  # noqa: F811
+    with active_user_profile_context(A):
+        assert glance({"birthday": {"month": 12, "day": 20}}, "birthday", CAIRO_10AM,
+                      monkeypatch)["line"] == "باقي ٤ أيام لعيد ميلادك"
+        assert glance({"birthday": {"month": 12, "day": 17}}, "birthday", CAIRO_10AM,
+                      monkeypatch)["line"] == "بكرا عيد ميلادك!"
+        assert glance({"birthday": {"month": 1, "day": 30}}, "birthday", CAIRO_10AM,
+                      monkeypatch)["glance"] != "birthday"
+
+
+def test_he_can_have_her_forget_his_birthday(sent, brain_db):  # noqa: F811
+    birthday(brain_db, month=12, day=16)
+    assert birthday(brain_db, clear=True)["cleared"] is True
+    run(brain_db, 4 * 60)
+    assert all(b["move"] != "party" for b in beats(sent))
+
+
+@pytest.mark.parametrize("day, move, line", [
+    (datetime(2027, 2, 15, 8, 0, tzinfo=timezone.utc), "crescent", "رمضان كريم"),
+    (datetime(2026, 3, 21, 8, 0, tzinfo=timezone.utc), "crescent", "عيد مبارك!"),
+    (datetime(2026, 5, 28, 8, 0, tzinfo=timezone.utc), "crescent", "عيد مبارك!"),
+    (datetime(2027, 1, 1, 8, 0, tzinfo=timezone.utc), "party", "سنة سعيدة!"),
+])
+def test_ramadan_the_eids_and_new_year_get_their_look(sent, brain_db, day, move, line):  # noqa: F811
+    brain_db["sandy_nodes"].update_many({}, {"$set": {"paired_at": day - timedelta(days=30)}})
+    run(brain_db, 8 * 60, start=day)
+    looks = [b for b in beats(sent) if b["move"] == move]
+    assert len(looks) >= len(beats(sent)) // 4 and all(b["line"] == line for b in looks)

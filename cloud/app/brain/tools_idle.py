@@ -1,12 +1,14 @@
-"""Her face between tasks, as a brain tool (`features/idle_life`): `coming_home` lets her know he
+"""Her face between tasks, as brain tools (`features/idle_life`): `coming_home` lets her know he
 is on his way home, so her face looks at the door while he comes and greets him when he is back,
-or that he is home now, or that he is not coming after all. With the ``idle_life`` switch on, in
-the chat and on the call (`tools._switched`).
+or that he is home now, or that he is not coming after all; `birthday_set` keeps his birthday so
+her face celebrates it. With the ``idle_life`` switch on, in the chat and on the call
+(`tools._switched`).
 
 No question first: nothing leaves his account, and only her own face changes.
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Dict, List
 
 from app.brain import lang
@@ -25,6 +27,14 @@ SCHEMAS: List[Dict[str, Any]] = [
          "state": {"type": "string", "enum": ["on_way", "arrived", "cancel"]},
          "minutes": {"type": "integer", "description": f"مع on_way: بعد قديش دقيقة بيوصل، من 1 لـ {MINUTES_MAX}"}},
          "required": ["state"]}},
+    {"name": "birthday_set",
+     "description": ("لما يقلك عيد ميلاده هو («عيد ميلادي ٣ أيار») month و day؛ لما يطلب تنسيه clear=true. "
+                     "وجهك عالروبوت بيحتفل فيه. Only his own birthday; someone else's goes to person_note."),
+     "parameters": {"type": "object", "properties": {
+         "month": {"type": "integer", "description": "من 1 لـ 12"},
+         "day": {"type": "integer", "description": "من 1 لـ 31"},
+         "clear": {"type": "boolean"}},
+         "required": []}},
 ]
 
 
@@ -55,4 +65,21 @@ def coming_home(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return refused("bad_state")
 
 
-HANDLERS = {"coming_home": coming_home}
+def birthday_set(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    if not offered(ctx.user_id):
+        return refused("off")
+    if args.get("clear"):
+        idle_life.forget_birthday()
+        return {"ok": True, "cleared": True, "reply": lang.say("idle_birthday_gone")}
+    try:
+        month, day = int(args.get("month")), int(args.get("day"))
+        date(2024, month, day)   # a leap year, so 29 February is a real day
+    except (TypeError, ValueError):
+        return refused("bad_date")
+    idle_life.set_birthday(month, day)
+    return {"ok": True, "month": month, "day": day,
+            "reply": lang.say("idle_birthday_kept", day=lang.number(day),
+                              month=lang.MONTHS[lang.current()][month - 1])}
+
+
+HANDLERS = {"coming_home": coming_home, "birthday_set": birthday_set}

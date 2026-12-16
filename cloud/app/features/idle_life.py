@@ -10,7 +10,8 @@ that draw it (`CAPABILITY`, firmware 0.13.15) and sends it on their `idle` servi
 date. When he tells her in the chat he is on his way home (`brain/tools_idle.coming_home`) she
 looks at the door every few minutes, the chat's state block says so, and a call on the robot (or
 his «I'm home») gets a welcome; after hours without a word from him (`BORED_AFTER`) she bounces
-and asks a small question. The board plays the move by itself and shows
+and asks a small question. On his birthday (`brain/tools_idle.birthday_set`), in Ramadan, on the
+two Eids and on New Year's Day about half her beats are the occasion's look. The board plays the move by itself and shows
 the line, if any, in the pill above her brows for ``ms`` (`sandy_face.c::face_idle_beat`).
 
 Why the server picks and not the board: the board would repeat its own short list forever. The
@@ -72,7 +73,7 @@ RADIO_MOVE = "hum"
 # server knows (`GLANCES`), never the same kind twice in a row.
 GLANCE_SHARE = 0.35
 GLANCE_MOVE = "peek"
-GLANCES = ("clock", "next", "weather", "date")
+GLANCES = ("clock", "next", "weather", "date", "birthday")
 # How far ahead «what is next» looks.
 NEXT_WITHIN_H = 12
 
@@ -90,6 +91,14 @@ WELCOME_MS = 6000
 BORED_AFTER = timedelta(hours=4)
 BORED_EVERY = timedelta(hours=2)
 BORED_LINES = ("idle_bored_1", "idle_bored_2", "idle_bored_3", "idle_bored_4")
+
+# Occasions: on his birthday, in Ramadan, on the two Eids and on New Year's Day about half her
+# beats (`OCCASION_SHARE`) are the occasion's look; in the week before his birthday a glance
+# counts down to it. The Islamic dates are the tabular calendar's (`hijri`), which can be a day
+# off the sighting where he lives.
+PARTY_MOVE, CRESCENT_MOVE = "party", "crescent"
+OCCASION_SHARE = 0.5
+BIRTHDAY_SOON_DAYS = 7
 
 
 def offered(user_id: str) -> bool:
@@ -149,10 +158,17 @@ def _quirk(state: Dict[str, Any], local: datetime, days: int,
     return {"key": move, "move": move, "line": ""}
 
 
-def _glance_line(kind: str, user_id: str, local: datetime) -> str:
+def _glance_line(kind: str, user_id: str, local: datetime, state: Optional[Dict[str, Any]] = None) -> str:
     """The line for a glance of ``kind`` in the turn's language, or "" when there is nothing to
-    say (no reminder ahead, no weather fetched yet)."""
+    say (no reminder ahead, no weather fetched yet, no birthday this week)."""
     from app.brain import lang
+    if kind == "birthday":
+        days = _birthday_in(state or {}, local.date())
+        if days == 1:
+            return lang.say("idle_birthday_tomorrow")
+        if days and days <= BIRTHDAY_SOON_DAYS:
+            return lang.say("idle_birthday_soon", n=lang.number(days))
+        return ""
     if kind == "clock":
         return lang.say("idle_clock", time=lang.clock(local.hour, local.minute))
     if kind == "date":
@@ -193,7 +209,7 @@ def _glance(state: Dict[str, Any], user_id: str, local: datetime,
     kinds = [k for k in GLANCES if k != state.get("glance")]
     rng.shuffle(kinds)
     for kind in kinds:
-        line = _glance_line(kind, user_id, local)
+        line = _glance_line(kind, user_id, local, state)
         if line:
             return {"key": GLANCE_MOVE, "move": GLANCE_MOVE, "line": line, "glance": kind}
     return None
@@ -266,6 +282,60 @@ def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
     if beat.get("glance"):
         fields["glance"] = beat["glance"]
     _save(**fields)
+
+
+def hijri(day) -> tuple:
+    """(year, month, day) on the tabular Islamic calendar for a Gregorian ``date``."""
+    jd = day.toordinal() + 1721425
+    rest = jd - 1948440 + 10632
+    cycle = (rest - 1) // 10631
+    rest = rest - 10631 * cycle + 354
+    j = ((10985 - rest) // 5316) * ((50 * rest) // 17719) + (rest // 5670) * ((43 * rest) // 15238)
+    rest = rest - ((30 - j) // 15) * ((17719 * j) // 50) - (j // 16) * ((15238 * j) // 43) + 29
+    month = (24 * rest) // 709
+    return 30 * cycle + j - 30, month, rest - (709 * month) // 24
+
+
+def _birthday_in(state: Dict[str, Any], today) -> Optional[int]:
+    """Days from ``today`` to his next birthday (0 on the day), or None when unknown."""
+    row = state.get("birthday") or {}
+    try:
+        month, day = int(row["month"]), int(row["day"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    for year in (today.year, today.year + 1):
+        # A 29 February birthday is kept on 28 February in a year without one.
+        try:
+            date = today.replace(year=year, month=month, day=day)
+        except ValueError:
+            date = today.replace(year=year, month=month, day=day - 1)
+        if date >= today:
+            return (date - today).days
+    return None
+
+
+def occasion(state: Dict[str, Any], local: datetime) -> Optional[Dict[str, Any]]:
+    """Today's occasion on his clock, as a beat, or None."""
+    from app.brain import lang
+    today = local.date()
+    if _birthday_in(state, today) == 0:
+        return {"key": "birthday", "move": PARTY_MOVE, "line": lang.say("idle_birthday")}
+    _, month, day = hijri(today)
+    if month == 10 and day <= 3 or month == 12 and 10 <= day <= 13:
+        return {"key": "eid", "move": CRESCENT_MOVE, "line": lang.say("idle_eid")}
+    if month == 9:
+        return {"key": "ramadan", "move": CRESCENT_MOVE, "line": lang.say("idle_ramadan")}
+    if today.month == 1 and today.day == 1:
+        return {"key": "new_year", "move": PARTY_MOVE, "line": lang.say("idle_new_year")}
+    return None
+
+
+def set_birthday(month: int, day: int) -> None:
+    _save(birthday={"month": int(month), "day": int(day)})
+
+
+def forget_birthday() -> None:
+    _save(birthday={})
 
 
 def _coming(state: Dict[str, Any], now: datetime) -> Optional[Dict[str, Any]]:
@@ -403,8 +473,12 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
         else:
             if state.get("coming"):
                 not_coming()   # he never came: she stops looking at the door
-            beat = (_bored_beat(state, now, rng)
-                    or choose(state, now.astimezone(zone_for(user_id)), days, rng, user_id))
+            local = now.astimezone(zone_for(user_id))
+            special = occasion(state, local) if rng.random() < OCCASION_SHARE else None
+            if special:
+                special["special"] = True
+            beat = (_bored_beat(state, now, rng) or special
+                    or choose(state, local, days, rng, user_id))
     if beat:
         sent += _send(free, beat)
         _remember(state, beat, now, rng)
