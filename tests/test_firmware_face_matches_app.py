@@ -75,7 +75,7 @@ def test_the_colours_are_the_app_s():
     assert "lv_obj_set_style_bg_color(brow, C_BROW, 0)" in build
     assert "lv_obj_set_style_bg_color(s_mouth_bar, C_CYAN, 0)" in build
     assert "lv_obj_set_style_arc_color(s_mouth_arc, C_CYAN, LV_PART_INDICATOR)" in build
-    assert "C_WHITE" not in build[:build.index("s_focus_panel")]   # nothing white on the face
+    assert "C_WHITE" not in build[:build.index("s_focus_time = lv_label_create")]   # nothing white on the face
     assert "LV_GRAD_DIR_VER" in _fn(f, "static void iris_set_color(")
 
 

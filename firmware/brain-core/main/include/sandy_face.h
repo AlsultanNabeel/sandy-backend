@@ -19,7 +19,7 @@ void      face_set_session_active(bool active);
 // Any task may call it; the LVGL task draws.
 void      face_set_banner(const char *text);
 
-// Focus countdown ring. phase: 0 off, 1 focus, 2 break. Only stores state;
-// the LVGL task alternates it with the face.
+// Focus countdown: a ring on the screen's edge around her face and the time under it.
+// phase: 0 off, 1 focus, 2 break. Only stores state; the LVGL task draws.
 void      face_set_focus(int phase, int remaining_sec, int total_sec);
 
