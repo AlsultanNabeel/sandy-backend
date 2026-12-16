@@ -29,9 +29,11 @@ MAX_NODES = 100
 # `screen_card` draws a card on its face (`features/face_cards`), `mood_hold` holds a face for
 # a time and goes back by itself (`features/face_events`), `radio` plays a station from its own
 # radio socket (`features/radio_store`), `screen_note` draws a reminder under her small face
-# (`services/schedule_runner`), `screen_busy` a line of what she is busy with (`features/robot_busy`).
+# (`services/schedule_runner`), `screen_busy` a line of what she is busy with (`features/robot_busy`),
+# `idle_life` a small move between tasks (`features/idle_life`).
 OUTPUT_KINDS = frozenset({"relay", "pwm", "servo", "buzzer", "ir", "audio"})
-KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "screen_note", "mood_hold", "radio", "screen_busy"}
+KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "screen_note", "mood_hold", "radio", "screen_busy",
+                                     "idle_life"}
 
 # A board nobody paired is heard here, keyed by its id (its heartbeat is otherwise dropped),
 # so pairing can say «not connected» instead of sending its face a code it will never show.

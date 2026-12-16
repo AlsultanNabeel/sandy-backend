@@ -118,6 +118,9 @@ class DevicePublisher:
         # What she is busy with (radio, background jobs, the browser), a line on her face
         # (`features/robot_busy.show_on_robots`), only to a board that says it draws it.
         "busy",
+        # A small move between tasks (`features/idle_life.tick`), only to a board that says it
+        # draws it; the board picks the frames, the server only names the move.
+        "idle",
         # «check for updates now» from the app (`features/ota_check.py`): an empty payload,
         # the board never takes a URL from it (`sandy_mqtt.c::_dispatch`).
         "ota",

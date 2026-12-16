@@ -1,0 +1,243 @@
+"""Her face between tasks: small moves and glances the server picks, so she never looks like a
+loop (16 Dec 2026).
+
+With nothing running her face only blinked, looked around and dozed off, the same few seconds
+over and over. Now every few minutes (`GAP_MIN_S` to `GAP_MAX_S`, at random) the minute runner
+(`services/schedule_runner.run_all_due` → `tick`) picks one beat for each of his online robots
+that draw it (`CAPABILITY`, firmware 0.13.15) and sends it on their `idle` service channel:
+``{"move": "sneeze", "line": "", "ms": 8000}``. The board plays the move by itself and shows
+the line, if any, in the pill above her brows for ``ms`` (`sandy_face.c::face_idle_beat`).
+
+Why the server picks and not the board: the board would repeat its own short list forever. The
+server knows the time of day (`QUIRKS` weights a move by morning, afternoon and evening), what
+she did last (`RECENT_KEEP` beats are never picked again soon), how long he has had her (a move
+unlocks on its day, `QUIRKS`, and its first showing says she learned it) and what is going on in
+his day.
+
+Never a beat in his quiet hours, in Focus, on a call, or while her busy pill shows something
+(the radio alone is the exception: she hums along, with no line). Never retained: a stored copy
+would play again on the next boot. Behind the ``idle_life`` switch.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import random
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Iterable, List, Optional
+
+from pymongo.errors import PyMongoError
+
+from app.db import get_db
+from app.utils import flags
+from app.utils.tenant_db import scoped
+
+logger = logging.getLogger(__name__)
+
+SWITCH = "idle_life"
+CAPABILITY = "idle_life"
+CHANNEL = "idle"
+_COLL = "sandy_idle_life"
+
+GAP_MIN_S, GAP_MAX_S = 4 * 60, 11 * 60
+# Looked at again this soon when a beat could not go (quiet, busy, Focus): no beat is owed.
+RETRY_S = 5 * 60
+RECENT_KEEP = 4
+SHOW_MS = 8000
+
+# Her small moves: the day (since his first robot was paired) each unlocks, and how likely it is
+# in the morning (5 to 12), the afternoon (12 to 18) and the evening.
+QUIRKS: Dict[str, tuple] = {
+    "look_around": (0, (3, 3, 3)),
+    "wink": (0, (2, 2, 2)),
+    "yawn": (0, (3, 1, 3)),
+    "stretch": (0, (3, 1, 1)),
+    "hum": (1, (1, 2, 2)),
+    "sneeze": (2, (1, 2, 1)),
+    "hiccup": (3, (1, 2, 1)),
+    "fly": (5, (1, 3, 2)),
+    "giggle": (7, (1, 2, 2)),
+    "dizzy": (10, (1, 1, 2)),
+}
+# What she does to music playing on her.
+RADIO_MOVE = "hum"
+
+
+def offered(user_id: str) -> bool:
+    return bool(user_id) and flags.on(SWITCH, user_id)
+
+
+def _coll():
+    return scoped(get_db(), _COLL, bump=False)
+
+
+def _state() -> Dict[str, Any]:
+    coll = _coll()
+    return (coll.find_one({}) if coll is not None else None) or {}
+
+
+def _save(**fields: Any) -> None:
+    coll = _coll()
+    if coll is not None:
+        coll.update_one({}, {"$set": fields}, upsert=True)
+
+
+def _aware(dt: Any) -> Optional[datetime]:
+    # Mongo hands datetimes back naive (UTC).
+    if not isinstance(dt, datetime):
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+def part_of_day(local: datetime) -> int:
+    """0 morning, 1 afternoon, 2 evening (and night), on his clock."""
+    return 0 if 5 <= local.hour < 12 else 1 if local.hour < 18 else 2
+
+
+def unlocked(days: int) -> List[str]:
+    return [m for m, (day, _) in QUIRKS.items() if day <= days]
+
+
+def _pick(rng: random.Random, weighted: Dict[str, float]) -> str:
+    names = [n for n, w in weighted.items() if w > 0]
+    if not names:
+        return ""
+    return rng.choices(names, weights=[weighted[n] for n in names])[0]
+
+
+def _quirk(state: Dict[str, Any], local: datetime, days: int,
+           rng: random.Random) -> Dict[str, Any]:
+    """A move he has not seen just now; the first showing of a newly unlocked one says so."""
+    from app.brain import lang
+    learned = set(state.get("learned") or [])
+    new = [m for m in unlocked(days) if m not in learned]
+    if new:
+        move = new[0]
+        return {"key": move, "move": move, "line": lang.say("idle_learned"), "learned": move}
+    recent = set(state.get("recent") or [])
+    part = part_of_day(local)
+    move = _pick(rng, {m: QUIRKS[m][1][part] for m in unlocked(days) if m not in recent})
+    return {"key": move, "move": move, "line": ""}
+
+
+def choose(state: Dict[str, Any], local: datetime, days: int,
+           rng: random.Random) -> Optional[Dict[str, Any]]:
+    """The next beat for the current tenant: ``{key, move, line}``, or None for nothing."""
+    beat = _quirk(state, local, days, rng)
+    return beat if beat.get("move") or beat.get("line") else None
+
+
+def payload(beat: Dict[str, Any]) -> str:
+    from app.features import robot_busy
+    line = robot_busy._short(beat.get("line") or "") if beat.get("line") else ""
+    return json.dumps({"move": beat.get("move") or "", "line": line,
+                       "ms": int(beat.get("ms") or SHOW_MS)},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def _send(node_ids: Iterable[str], beat: Dict[str, Any]) -> int:
+    """To each of these boards the current tenant owns that draws it; how many took it."""
+    from app.features import node_store
+    from app.integrations import device_publisher
+    client = device_publisher.get_device_publisher()
+    sent = 0
+    for nid in node_ids:
+        node = node_store.get_node(nid)   # scoped: only his own board
+        if node is None or not node.get("online") or CAPABILITY not in (node.get("capabilities") or []):
+            continue
+        sent += bool(client.publish_service(f"sandy/node/{nid}/{CHANNEL}", payload(beat)))
+    return sent
+
+
+def _quiet(user_id: str, now: datetime) -> bool:
+    """Not now: his quiet hours, a Focus session or a call open."""
+    from app.api.voice_ws import calls
+    from app.features import focus_store, notify_prefs
+    if notify_prefs.quiet(notify_prefs.get(user_id), now):
+        return True
+    return bool(focus_store.active_focus()) or calls.live(user_id)
+
+
+def _days_with_her(nodes: List[Dict[str, Any]], now: datetime) -> int:
+    paired = [p for p in (_aware(n.get("paired_at")) for n in nodes) if p]
+    return max(0, (now - min(paired)).days) if paired else 0
+
+
+def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
+              rng: random.Random) -> None:
+    recent = [k for k in (state.get("recent") or []) if k != beat["key"]] + [beat["key"]]
+    fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:], "last_beat": now,
+                              "next_at": now + timedelta(seconds=rng.randint(GAP_MIN_S, GAP_MAX_S))}
+    if beat.get("learned"):
+        fields["learned"] = sorted(set(state.get("learned") or []) | {beat["learned"]})
+    _save(**fields)
+
+
+def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
+             rng: random.Random) -> int:
+    """One tenant's turn on the minute (in his scope): a beat to his robots if one is due and
+    nothing stands in its way. How many boards took it."""
+    from app.features import robot_busy
+    from app.utils.time import zone_for
+    state = _state()
+    days = _days_with_her(nodes, now)
+    if not state:
+        # What she can do the day the switch comes on is hers already: only what unlocks
+        # later is news.
+        state = {"learned": unlocked(days)}
+        _save(learned=state["learned"], next_at=now)
+    next_at = _aware(state.get("next_at"))
+    if next_at and now < next_at:
+        return 0
+    if _quiet(user_id, now):
+        _save(next_at=now + timedelta(seconds=RETRY_S))
+        return 0
+    ids = [str(n.get("node_id") or "") for n in nodes]
+    busy = {nid: robot_busy.lines_for(nid) for nid in ids}
+    free = [nid for nid in ids if not busy[nid]]
+    # Only music on her and nothing else: her pill shows the station, she moves to it.
+    humming = [nid for nid in ids if len(busy[nid]) == 1 and robot_busy._radio_line(nid, "ar")]
+    sent = 0
+    if humming:
+        sent += _send(humming, {"key": RADIO_MOVE, "move": RADIO_MOVE, "line": ""})
+    beat = choose(state, now.astimezone(zone_for(user_id)), days, rng) if free else None
+    if beat:
+        sent += _send(free, beat)
+        _remember(state, beat, now, rng)
+    else:
+        _save(next_at=now + timedelta(seconds=RETRY_S if not humming else
+                                      rng.randint(GAP_MIN_S, GAP_MAX_S)))
+    logger.info("[idle] user=%s beat=%s sent=%s", user_id, (beat or {}).get("key"), sent)
+    return sent
+
+
+def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] = None) -> int:
+    """The minute runner's turn: each account with the switch on and an online robot that draws
+    it. One account never stops the others; how many boards took a beat."""
+    from app.utils.user_profiles import active_user_profile_context
+    if mongo_db is None:
+        return 0
+    now = now or datetime.now(timezone.utc)
+    rng = rng or random.Random()
+    try:
+        rows = list(mongo_db["sandy_nodes"].find(
+            {"online": True, "capabilities": CAPABILITY},
+            {"node_id": 1, "user_id": 1, "paired_at": 1}))
+    except PyMongoError as exc:
+        logger.warning("[idle] the robots could not be read: %s", exc)
+        return 0
+    by_user: Dict[str, List[Dict[str, Any]]] = {}
+    for row in rows:
+        uid = str(row.get("user_id") or "")
+        if uid and offered(uid):
+            by_user.setdefault(uid, []).append(row)
+    sent = 0
+    for uid, nodes in by_user.items():
+        try:
+            with active_user_profile_context({"chat_id": uid, "user_id": uid,
+                                              "permissions": "all", "relation": "user"}):
+                sent += beat_for(uid, nodes, now, rng)
+        except (PyMongoError, OSError, RuntimeError) as exc:  # her face never stops the tick
+            logger.warning("[idle] user %s skipped: %s", uid, exc)
+    return sent
