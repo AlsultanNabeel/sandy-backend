@@ -91,14 +91,28 @@ enum ChatMarkdown {
                 var items: [String] = []
                 while i < lines.count {
                     let t = lines[i].trimmingCharacters(in: .whitespaces)
-                    // A blank line between two items of one list keeps it one list (and its count).
+                    let indented = lines[i].first?.isWhitespace == true
+                    // A blank line between two items of one list keeps it one list (and its count),
+                    // and so does one before a point indented under a numbered item.
                     if t.isEmpty, i + 1 < lines.count,
-                       item(lines[i + 1].trimmingCharacters(in: .whitespaces))?.ordered == ordered {
+                       let after = item(lines[i + 1].trimmingCharacters(in: .whitespaces)),
+                       after.ordered == ordered
+                        || (ordered && !after.ordered && !items.isEmpty && lines[i + 1].first?.isWhitespace == true) {
                         i += 1
                         continue
                     }
-                    guard let found = item(t), found.ordered == ordered else { break }
-                    items.append(found.text)
+                    if let found = item(t), found.ordered == ordered {
+                        items.append(found.text)
+                    } else if ordered, !items.isEmpty, let found = item(t), !found.ordered {
+                        // Points under a numbered item are that item's own. Read as a list of
+                        // their own, every item after them was numbered 1 again (16 Dec 2026).
+                        items[items.count - 1] += "\n• " + found.text
+                    } else if ordered, !items.isEmpty, indented, !t.isEmpty {
+                        // A line indented under a numbered item goes on with it.
+                        items[items.count - 1] += "\n" + t
+                    } else {
+                        break
+                    }
                     i += 1
                 }
                 blocks.append(.list(ordered: ordered, items: items))

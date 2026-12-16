@@ -31,6 +31,28 @@ final class ChatMarkdownTests: XCTestCase {
         ])
     }
 
+    /// 16 Dec: Sandy's hotels came as numbered items with points under each, and every item was
+    /// numbered 1: the points ended the list and the next item began a new one. The points are
+    /// the item's own, indented or not, and the count goes on.
+    func testPointsUnderANumberedItemKeepItsCount() {
+        let text = """
+        1. **Hotel Sol**
+        - 95 EUR
+        - 8.6
+        2. **Hostal Centro**
+           - 99 EUR
+
+           - 8.2
+        3. **Hotel Mayor**
+           near the square
+        """
+        XCTAssertEqual(ChatMarkdown.blocks(text), [
+            .list(ordered: true, items: ["**Hotel Sol**\n• 95 EUR\n• 8.6",
+                                         "**Hostal Centro**\n• 99 EUR\n• 8.2",
+                                         "**Hotel Mayor**\nnear the square"]),
+        ])
+    }
+
     func testLinesOfOneParagraphStayTogether() {
         XCTAssertEqual(ChatMarkdown.blocks("سطر أول\nسطر تاني\n\nفقرة تانية"),
                        [.paragraph("سطر أول\nسطر تاني"), .paragraph("فقرة تانية")])
