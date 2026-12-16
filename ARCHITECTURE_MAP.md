@@ -1257,6 +1257,9 @@ Now:
   `POST /api/nodes/<node_id>/ota` sends `ota` with an empty payload on the robot's service
   channel (`publish_service`; the board treats it as "check now", in safe mode too, and never
   takes a URL from it). Behind the `ota_button` switch (`SANDY_FLAGS`), 404 `off` without it.
+  `{"force": true}` («update now») sends `force` instead (only a JSON true; anything else
+  is a plain check): the board installs even on a weak signal (0.13.12, §4 OTA pull). It has
+  its own minute (`<node_id>:force`), so it can follow a check that found the signal weak.
   Only the caller's own robot (`get_node`, scoped): another account's is 404 `not_found` and
   nothing is published. Offline (`online` false or never heard from) is 409 `offline`, nothing
   sent; a send the broker refused is 503 `not_sent`. One ask a minute per robot

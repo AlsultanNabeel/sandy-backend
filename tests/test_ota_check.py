@@ -190,3 +190,70 @@ def test_without_mongo_the_minute_still_holds_in_this_process(monkeypatch):
     assert ota_check._take_slot("8421") is False
     ota_check._give_back("8421")
     assert ota_check._take_slot("8421") is True
+
+
+# ── «Update now»: install even on a weak signal ─────────────────────────────
+
+def _force(db, uid, node_id="8421"):
+    from app.api.auth_handlers import make_token
+    from app.api.server import create_app
+
+    c = create_app(mongo_db=db).test_client()
+    return c.post(f"/api/nodes/{node_id}/ota", json={"force": True},
+                  headers={"Authorization": f"Bearer {make_token('user', uid)}"})
+
+
+def test_update_now_sends_force_and_nothing_else(robots):
+    db, sent = robots
+    assert _force(db, "u1").status_code == 200
+    assert sent == [("sandy/node/8421/ota", "force")]
+
+
+def test_only_a_true_force_forces(robots):
+    """A string or a number in `force` is a plain check: the board must never be forced by
+    something the app did not mean."""
+    from app.api.auth_handlers import make_token
+    from app.api.server import create_app
+
+    db, sent = robots
+    c = create_app(mongo_db=db).test_client()
+    r = c.post("/api/nodes/8421/ota", json={"force": "yes"},
+               headers={"Authorization": f"Bearer {make_token('user', 'u1')}"})
+    assert r.status_code == 200 and sent == [("sandy/node/8421/ota", "")]
+
+
+def test_update_now_is_for_the_owners_own_robot_only(robots):
+    db, sent = robots
+    assert _force(db, "u2", node_id="8421").status_code == 404
+    assert sent == []
+
+
+def test_update_now_on_an_offline_robot_is_said_and_not_sent(robots):
+    db, sent = robots
+    db["sandy_nodes"].update_one({"node_id": "8421"}, {"$set": {"online": False}})
+    r = _force(db, "u1")
+    assert r.status_code == 409 and r.get_json()["error"] == "offline" and sent == []
+
+
+def test_update_now_has_its_own_minute(robots):
+    """A check that found the signal too weak can be followed at once by «update now», and
+    «update now» held down is still one ask."""
+    db, sent = robots
+    assert _press(db, "u1").status_code == 200
+    assert _force(db, "u1").status_code == 200
+    r = _force(db, "u1")
+    assert r.status_code == 429 and r.get_json()["error"] == "already_asked"
+    assert sent == [("sandy/node/8421/ota", ""), ("sandy/node/8421/ota", "force")]
+
+
+def test_update_now_is_off_with_the_switch_off(robots, monkeypatch):
+    db, sent = robots
+    monkeypatch.delenv("SANDY_FLAGS")
+    assert _force(db, "u1").status_code == 404 and sent == []
+
+
+def test_update_now_is_on_its_trace_row(robots):
+    db, _ = robots
+    _force(db, "u1")
+    rows = list(db["sandy_traces"].find({"user_id": "u1"}))
+    assert len(rows) == 1 and rows[0]["routed_by"] == "ota_check"

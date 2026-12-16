@@ -6,7 +6,7 @@
   GET /api/nodes · POST /api/nodes/pair {code,label?} · POST /api/nodes/pair/confirm {code,presence,label?}
   PATCH/DELETE /api/nodes/<node_id> · POST /api/nodes/<node_id>/wifi {ssid,password}
   POST /api/nodes/<node_id>/ir/learn · GET /api/nodes/<node_id>/ir/last
-  POST /api/nodes/<node_id>/ota       his robot checks for a firmware update now
+  POST /api/nodes/<node_id>/ota {force?}  his robot checks for a firmware update now
   GET /api/diagnose
 """
 
@@ -174,12 +174,15 @@ def register_devices_api(app, mongo_db=None):
     @app.route("/api/nodes/<node_id>/ota", methods=["POST"])
     @require_tenant
     def api_node_ota(claims, node_id):
-        """Ask his robot to check for a firmware update now (`features/ota_check.py`).
+        """Ask his robot to check for a firmware update now (`features/ota_check.py`);
+        `{"force": true}` installs it even on a weak signal («update now»).
         Another account's robot, or the switch off, is not found; offline is 409; a second
         press within the minute is 429 and sends nothing."""
         from app.features.ota_check import check_now
 
-        res = check_now(node_id, str(claims.get("user_id") or ""))
+        body = request.get_json(silent=True) or {}
+        res = check_now(node_id, str(claims.get("user_id") or ""),
+                        force=body.get("force") is True)
         if res.get("ok"):
             return jsonify(res), 200
         code = _OTA_CODES.get(res.get("error", ""), 400)
