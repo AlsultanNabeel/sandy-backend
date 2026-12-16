@@ -61,6 +61,9 @@ MAX_FIRE_TRIES = 3
 # few seconds and fires reminders only, so the rest of the minute's work is not read as often.
 REMINDER_TICK_S = 5
 REMINDER_ONLY = ("reminder",)
+# How long a reminder stays on her face. A `text:` line has no expiry on the board, so the
+# server takes it down; only if it is still the last thing put on that screen.
+FACE_HOLD_S = 30
 
 _started = False
 _scheduler = None
@@ -286,15 +289,44 @@ def _ring_robot(uid: str, text: str, now: datetime) -> None:
         wanted_parts = [("screen", "text:" + _face_text(text))]
         if not silent:
             wanted_parts.insert(0, ("buzzer", "alert"))
-        sends = [(device_store.device_topic(d), payload) for output, payload in wanted_parts
+        sends = [(d, device_store.device_topic(d), payload) for output, payload in wanted_parts
                  for d in device_store.devices_on_output(output) if d.get("online")]
-        sends = [(topic, payload) for topic, payload in sends if topic]
+        sends = [(d, topic, payload) for d, topic, payload in sends if topic]
         if sends:
             client = device_publisher.get_device_publisher()
-            for topic, payload in sends:
-                client.send_to_topic(topic, payload)
+            for d, topic, payload in sends:
+                if client.send_to_topic(topic, payload) and payload.startswith("text:"):
+                    # Kept as the screen's state, as any line put up is, so a later one
+                    # is seen and not taken down with it.
+                    device_store.set_state(d["name"], payload)
+                    _later(now + timedelta(seconds=FACE_HOLD_S), _face_done, uid, d["name"], payload)
     except (PyMongoError, OSError, RuntimeError) as exc:  # the robot never fails a reminder
         logger.warning("[schedules] robot ring for %s failed: %s", uid, exc)
+
+
+def _later(when: datetime, fn, *args: Any) -> None:
+    """A one-off job on the runner's own scheduler; without it (a worker that is not the
+    leader) the line just stays, as it did before."""
+    if _scheduler is None:
+        logger.debug("[schedules] no scheduler for a later job; skipped")
+        return
+    _scheduler.add_job(fn, "date", run_date=when, args=list(args), misfire_grace_time=60)
+
+
+def _face_done(uid: str, name: str, payload: str) -> None:
+    """The reminder comes off her face, if it is still what that screen shows."""
+    try:
+        with active_user_profile_context(_profile_for(uid)):
+            from app.features import device_store
+            from app.integrations import device_publisher
+            d = device_store.get_device(name)
+            if not d or d.get("state") != payload:
+                return
+            topic = device_store.device_topic(d)
+            if topic and device_publisher.get_device_publisher().send_to_topic(topic, "dismiss"):
+                device_store.set_state(name, "dismiss")
+    except (PyMongoError, OSError, RuntimeError) as exc:  # a line left up fails nothing
+        logger.warning("[schedules] taking the reminder off %s failed: %s", uid, exc)
 
 
 def _face_text(text: str, limit: int = 250) -> str:
