@@ -254,6 +254,13 @@ def _saved(new_id: str, getter, extra_key: str):
     return jsonify({"ok": True, "id": new_id, "item": _shown(getter(new_id), extra_key)}), 200
 
 
+def _off_her_face(schedule_id: str) -> None:
+    """A reminder he is done with on the phone comes off his robot's face too."""
+    # Import here: the runner's robot path pulls in the device stack (C9).
+    from app.services import schedule_runner
+    schedule_runner.take_off_face(schedule_id)
+
+
 def _found(ok: bool, row_id: str, getter, extra_key: str):
     if not ok:
         raise _Invalid("not_found", 404)
@@ -536,6 +543,8 @@ def register_blocks_api(app, mongo_db=None):
         ok = schedules.update(schedule_id, text=text, fire_at=fire_at,
                               recurrence=_rule(body.get("recurrence")),
                               payload=payload, status=status)
+        if ok and status == "cancelled" and current["kind"] == "reminder":
+            _off_her_face(schedule_id)   # done on the phone
         return _found(ok, schedule_id, schedules.get, "payload")
 
     @app.route("/api/schedules/armed", methods=["POST"])
@@ -576,6 +585,7 @@ def register_blocks_api(app, mongo_db=None):
         rings = schedules.snooze(current, minutes, datetime.now(timezone.utc), copy_id=cid)
         if not rings:
             raise _Invalid("not_saved", 503)
+        _off_her_face(schedule_id)
         return _saved(rings, schedules.get, "payload")
 
     @app.route("/api/schedules/<schedule_id>", methods=["DELETE"])
@@ -588,7 +598,10 @@ def register_blocks_api(app, mongo_db=None):
         if current and current.get("kind") == tasks.KIND:
             # What it saw and its results go with it (`tasks.remove`).
             return _found(tasks.remove(schedule_id), schedule_id, lambda _i: None, "payload")
-        return _found(schedules.delete(schedule_id), schedule_id, lambda _i: None, "payload")
+        ok = schedules.delete(schedule_id)
+        if ok and current and current.get("kind") == "reminder":
+            _off_her_face(schedule_id)
+        return _found(ok, schedule_id, lambda _i: None, "payload")
 
     # ── summary ──────────────────────────────────────────────────────────────
     @app.route("/api/summary", methods=["POST"])
