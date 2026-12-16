@@ -49,6 +49,7 @@ struct ProfileView: View {
                     }
                     group("profile.group.devices") {
                         row("av.remote", "tabs.robot", nil, word: counts.robotWord(lang)) { RobotView() }
+                        if state.showsIdle { row("face.smiling", "idle.title", nil) { IdleView() } }
                         row("house", "control.title", counts.devices) { ControlView() }
                     }
                     VStack(spacing: 0) {

@@ -204,6 +204,7 @@ final class AppState: ObservableObject {
     var showsScenes: Bool { ScenesAccess.shows(on: serverFeatures.on) }
     var showsRadio: Bool { RadioAccess.shows(on: serverFeatures.on) }
     var showsListen: Bool { ListenAccess.shows(on: serverFeatures.on) }
+    var showsIdle: Bool { IdleAccess.shows(on: serverFeatures.on) }
 
     enum SwitchOutcome { case done, unsent }
 
