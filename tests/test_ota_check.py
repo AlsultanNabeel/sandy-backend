@@ -124,3 +124,69 @@ def test_the_publisher_takes_ota_as_a_service_channel(monkeypatch):
     monkeypatch.setattr(p, "_publish", lambda topic, payload: out.append(topic) or True)
     assert p.publish_service("sandy/node/8421/ota", "")
     assert out == ["sandy/node/8421/ota"]
+
+
+# ── One ask a minute per robot ──────────────────────────────────────────────
+
+def test_a_second_press_within_the_minute_sends_nothing(robots):
+    """A check downloads and may restart her: a held-down button is one ask, not a burst."""
+    db, sent = robots
+    assert _press(db, "u1").status_code == 200
+    r = _press(db, "u1")
+    assert r.status_code == 429 and r.get_json()["error"] == "already_asked"
+    assert sent == [("sandy/node/8421/ota", "")]
+
+
+def test_the_robot_can_be_asked_again_once_the_minute_is_over(robots):
+    from datetime import timedelta
+
+    db, sent = robots
+    assert _press(db, "u1").status_code == 200
+    db[ota_check.COLLECTION].update_one(
+        {"_id": "8421"},
+        {"$set": {"at": datetime.now(timezone.utc) - timedelta(seconds=ota_check.ASK_EVERY_S + 1)}})
+    assert _press(db, "u1").status_code == 200
+    assert len(sent) == 2
+
+
+def test_the_minute_is_each_robots_own(robots):
+    db, sent = robots
+    assert _press(db, "u1").status_code == 200
+    assert _press(db, "u2", node_id="9999").status_code == 200
+    assert [t for t, _ in sent] == ["sandy/node/8421/ota", "sandy/node/9999/ota"]
+
+
+def test_another_account_pressing_does_not_use_up_the_owners_minute(robots):
+    """Ownership is checked before the minute is taken, so a stranger hammering a robot id
+    cannot keep its owner from asking."""
+    db, sent = robots
+    assert _press(db, "u2", node_id="8421").status_code == 404
+    assert _press(db, "u1").status_code == 200
+    assert sent == [("sandy/node/8421/ota", "")]
+
+
+def test_an_ask_that_never_left_gives_the_minute_back(robots, monkeypatch):
+    db, sent = robots
+    answers = iter([False, True])
+
+    class _OnceRefusing:
+        def publish_service(self, topic, payload):
+            ok = next(answers)
+            if ok:
+                sent.append((topic, payload))
+            return ok
+
+    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
+                        lambda: _OnceRefusing())
+    assert _press(db, "u1").status_code == 503
+    assert _press(db, "u1").status_code == 200
+    assert sent == [("sandy/node/8421/ota", "")]
+
+
+def test_without_mongo_the_minute_still_holds_in_this_process(monkeypatch):
+    monkeypatch.setattr(ota_check, "get_db", lambda: None)
+    monkeypatch.setattr(ota_check, "_memory", {})
+    assert ota_check._take_slot("8421") is True
+    assert ota_check._take_slot("8421") is False
+    ota_check._give_back("8421")
+    assert ota_check._take_slot("8421") is True
