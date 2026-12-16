@@ -406,8 +406,9 @@ focus in a line on top (a session under a minute doesn't count). It can start an
 only with scenes on. The robot shows it too: the ring on her face, and a tone at the start, at
 each break and round, and at the end. You can also start, stop or ask about it by talking to her, in the chat or on a call (the
 robot's too): «بدي أركّز ساعة»، «وقّفي التركيز»، «قديش ضايل؟»، «قديش ركّزت هالأسبوع؟». It's the same session the app and the
-robot show. Under the timer, the page lists your past sessions by day, with what each was on and
-how long it ran.
+robot show. Under the timer, one row opens your past sessions on their own page: grouped by day,
+week or month with each group's total, a search by what a session was on, and older ones a page
+at a time.
 
 One robot per account. Pairing is done in the app with the code on the robot's screen.
 

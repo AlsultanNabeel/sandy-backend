@@ -3083,8 +3083,12 @@ so folders are organisation only.
   the ring with the time and what he works on in its middle (a field before it starts), the
   numbers as one line that opens a bubble of steppers (`FocusNumbersCard`), and the one button;
   no stats tab, and start and end scenes only with the scenes switch, as one line. Under the timer,
-  the past sessions by day, newest first, at most seven days (`FocusLog`, from the same history read,
-  since 16 Dec 2026), each with its label, minutes and start time, a stopped one marked. Their phases advance
+  one row opens the past sessions on their own page (`FocusHistoryView`, since 16 Dec 2026):
+  grouped by day, week or month (`FocusLog.groups`, a segmented picker, week first), each group
+  with its total and count, the newest open and the rest folded until tapped; a search over the
+  labels asked of the server (`q`, so old sessions are found too); and older sessions 100 at a
+  time on a «Show older» button (`before`, the last one's `started_at`), never an endless
+  scroll. Each session shows its label, minutes and start time, a stopped one marked. Their phases advance
   when the session is read (`focus_store._catch_up`) and on the minute runner's tick, which moves
   every tenant's session whose phase is over in its own scope (`schedule_runner._move_focus`,
   `focus_store.users_with_phase_over`, since 16 Dec 2026), and each change shows on the

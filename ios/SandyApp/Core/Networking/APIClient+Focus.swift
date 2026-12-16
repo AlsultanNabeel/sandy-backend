@@ -69,8 +69,14 @@ extension APIClient {
         }
     }
 
-    func getFocusHistory(limit: Int = 30) async throws -> [FocusSession] {
-        let r: FocusHistoryResponse = try await fetch("/api/life/focus/history?limit=\(limit)")
+    /// Finished sessions, newest first. `before` (a session's `startedAt`) gives the page older
+    /// than it; `search` keeps the sessions whose label holds it.
+    func getFocusHistory(limit: Int = 30, before: String? = nil, search: String = "") async throws -> [FocusSession] {
+        var path = "/api/life/focus/history?limit=\(limit)"
+        if let before, !before.isEmpty { path += "&before=\(URLEscape.query(before))" }
+        let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty { path += "&q=\(URLEscape.query(words))" }
+        let r: FocusHistoryResponse = try await fetch(path)
         return (r.sessions ?? []).map { row in
             FocusSession(label: row.label ?? "",
                          minutes: row.minutes ?? 0,

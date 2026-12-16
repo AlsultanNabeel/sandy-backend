@@ -120,6 +120,17 @@ enum AppLocale {
         return f.string(from: date)
     }
 
+    /// A month and its year ("ديسمبر ٢٠٢٦" / "December 2026").
+    static func month(_ date: Date) -> String {
+        let f: DateFormatter = cached("month") { loc in
+            let x = DateFormatter()
+            x.locale = loc
+            x.setLocalizedDateFormatFromTemplate("MMMMy")
+            return x
+        }
+        return f.string(from: date)
+    }
+
     // MARK: - Numbers
 
     /// An integer in the app language's digits. `minDigits` pads with zeros
