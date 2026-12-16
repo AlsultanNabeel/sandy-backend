@@ -24,3 +24,12 @@ def test_checking_is_said_only_after_the_server_said_it_went_out():
     assert body.index("try await api.checkNodeForUpdate(") < asked < body.index("} catch")
     for code, key in (("already_asked", "already"), ("offline", "offline")):
         assert f'error.code == "{code}"' in body and f'"control.node.update.{key}"' in body
+
+
+def test_the_robot_row_shows_its_firmware_version_when_it_has_one():
+    """`GET /api/nodes` carries `firmware_version`; a board never heard from has none, and
+    then nothing is shown rather than «Version »."""
+    start = VIEW.index("private func nodeRow(")
+    row = VIEW[start:VIEW.index("if !store.demo {", start)]
+    guard = row.index("if !node.firmwareVersion.isEmpty {")
+    assert guard < row.index('lang.s("control.node.firmware"), node.firmwareVersion')

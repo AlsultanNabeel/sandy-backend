@@ -10,6 +10,7 @@ import Foundation
 // NOTES on format keys (filled in code via String(format:)):
 //   "ir.buttonsCount"   → count of remote buttons     (one %@)
 //   "device.lastSeen"   → relative time string        (one %@)
+//   "node.firmware"     → the robot's firmware version (one %@)
 enum L10nControl {
     static let ns = "control"
 
@@ -28,6 +29,7 @@ enum L10nControl {
             "node.update.already": .text("طلبت منه يفحص قبل شوي. استنّى دقيقة وجرّب كمان مرة."),
             "node.update.offline": .text("الروبوت مش متصل هلّق. شغّله ووصّله بالواي فاي وجرّب كمان مرة."),
             "node.update.failed":  .text("ما قدرت أوصّل الطلب للروبوت. جرّب كمان شوي."),
+            "node.firmware":       .text("نسخة %@"),
             "device.open":      .text("افتح"),
             "state.on":         .text("شغّال"),
             "state.off":        .text("مطفي"),
@@ -164,6 +166,7 @@ enum L10nControl {
             "node.update.already": .text("You asked it to check a moment ago. Wait a minute and try again."),
             "node.update.offline": .text("The robot isn't connected right now. Turn it on, connect it to Wi-Fi and try again."),
             "node.update.failed":  .text("The request didn't reach the robot. Try again in a moment."),
+            "node.firmware":       .text("Version %@"),
             "device.open":      .text("Open"),
             "state.on":         .text("On"),
             "state.off":        .text("Off"),
