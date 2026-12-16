@@ -56,6 +56,7 @@ KEPT = {
     "/api/radio/event": {"POST"},
     "/api/idle": {"GET", "PATCH"},
     "/api/idle/play": {"POST"},
+    "/api/idle/try": {"POST"},
     "/api/idle/birthday": {"PUT", "DELETE"},
     "/api/idle/coming": {"POST"},
     "/api/listen": {"GET"},

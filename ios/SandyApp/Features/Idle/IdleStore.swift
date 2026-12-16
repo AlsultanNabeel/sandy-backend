@@ -66,12 +66,17 @@ enum IdleText {
         case "locked": return L10nIdle.s("locked")
         case "no_robot": return L10nIdle.s("noRobot")
         case "unknown": return L10nIdle.s("unknownMove")
+        case "empty": return L10nIdle.s("emptyMoment")
         default: return nil
         }
     }
 
     static func pace(_ pace: String, _ lang: LanguageManager) -> String {
         lang.s("idle.pace.\(pace)")
+    }
+
+    static func moment(_ name: String, _ lang: LanguageManager) -> String {
+        lang.s("idle.moment.\(name)")
     }
 
     static func month(_ m: Int, _ lang: LanguageManager) -> String {

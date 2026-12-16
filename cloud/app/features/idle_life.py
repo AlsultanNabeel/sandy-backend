@@ -429,6 +429,7 @@ def settings(user_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
         "coming": {"at": _aware(coming.get("at")), "eta": _aware(coming.get("eta"))} if coming else None,
         "days": days,
         "moves": [{"name": m, "day": day, "unlocked": day <= days} for m, (day, _) in QUIRKS.items()],
+        "moments": list(MOMENTS),
         "robot": bool(_robots()),
     }
 
@@ -452,6 +453,55 @@ def play(user_id: str, move: Optional[str] = None, now: Optional[datetime] = Non
     if not _send(robots, {"key": move, "move": move, "line": ""}):
         return "no_robot", move
     return "ok", move
+
+
+# Her moments, to try one now from the app, the chat or the call (`try_moment`), so he need not
+# wait hours for one: what he sees then is what she would show on her own.
+MOMENTS = ("bored", "welcome", "waiting", "clock", "next", "weather", "date",
+           "birthday", "ramadan", "eid", "new_year", "learned")
+
+
+def _moment(name: str, user_id: str, now: datetime, rng: random.Random) -> Optional[Dict[str, Any]]:
+    from app.brain import lang
+    from app.utils.time import zone_for
+    local = now.astimezone(zone_for(user_id))
+    if name == "bored":
+        key = rng.choice(BORED_LINES)
+        return {"key": BORED_MOVE, "move": BORED_MOVE, "line": lang.say(key)}
+    if name == "welcome":
+        return {"key": WELCOME_MOVE, "move": WELCOME_MOVE, "ms": WELCOME_MS,
+                "line": lang.say(f"idle_welcome_{part_of_day(local)}")}
+    if name == "waiting":
+        return {"key": WAIT_MOVE, "move": WAIT_MOVE, "line": lang.say(rng.choice(WAIT_LINES))}
+    if name in ("clock", "next", "weather", "date"):
+        line = _glance_line(name, user_id, local, _state())
+        return {"key": GLANCE_MOVE, "move": GLANCE_MOVE, "line": line} if line else None
+    if name in ("birthday", "new_year"):
+        return {"key": name, "move": PARTY_MOVE, "line": lang.say(f"idle_{name}")}
+    if name in ("ramadan", "eid"):
+        return {"key": name, "move": CRESCENT_MOVE, "line": lang.say(f"idle_{name}")}
+    if name == "learned":
+        move = rng.choice(unlocked(_days_with_her(_boards(), now)) or list(QUIRKS)[:1])
+        return {"key": move, "move": move, "line": lang.say("idle_learned")}
+    return None
+
+
+def try_moment(user_id: str, name: str, now: Optional[datetime] = None,
+               rng: Optional[random.Random] = None) -> tuple:
+    """One of her moments now, because he asked to see it (in his scope): it changes nothing of
+    his (no wait starts or ends, nothing is counted). ("ok", name), or ("unknown" | "empty" |
+    "no_robot", name); "empty" when the moment has nothing to say now (no reminder ahead, no
+    weather yet)."""
+    now = now or datetime.now(timezone.utc)
+    if name not in MOMENTS:
+        return "unknown", name
+    beat = _moment(name, user_id, now, rng or random.Random())
+    if beat is None:
+        return "empty", name
+    robots = [str(n.get("node_id") or "") for n in _robots()]
+    if not robots or not _send(robots, beat):
+        return "no_robot", name
+    return "ok", name
 
 
 def set_birthday(month: int, day: int) -> None:

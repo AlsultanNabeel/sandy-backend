@@ -370,7 +370,8 @@ The robot's screen is her face, with 25 moods.
   «تحرّكي أقل», «اهدي ساعة», «اعملي حركة», «اعملي عطسة», «شو حركاتك؟», «أنا جاي عالبيت»,
   «عيد ميلادي ٣ نوفمبر»), and in the app's «حركات ساندي» page under Profile (on or off, how
   often, quiet for an hour, every move with the day it unlocks, tap one to play it, your
-  birthday, your way home).
+  birthday, your way home). To see one of her moments without waiting hours (boredom, the
+  welcome, a glance, an occasion), try it now from the page or by asking («وريني الملل»).
 
 Switches: `face_show`, `face_events`, `ota_button`, `idle_life`. In the map: §2.4e, §3, §4.
 

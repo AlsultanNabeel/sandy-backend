@@ -8,7 +8,7 @@ final class IdleSettingsTests: XCTestCase {
     {"on": true, "pace": "lively", "paces": ["calm", "normal", "lively"],
      "muted_until": "2026-12-16T09:00:00+00:00", "birthday": {"month": 11, "day": 3},
      "coming": {"at": "2026-12-16T08:00:00.123+00:00", "eta": "2026-12-16T08:30:00+00:00"},
-     "days": 3, "robot": true,
+     "days": 3, "robot": true, "moments": ["bored", "welcome"],
      "moves": [{"name": "wink", "label": "Wink", "day": 0, "unlocked": true},
                {"name": "nod", "label": "Nod", "day": 14, "unlocked": false}]}
     """
@@ -20,6 +20,7 @@ final class IdleSettingsTests: XCTestCase {
         XCTAssertNotNil(s.coming?.eta)
         XCTAssertEqual(s.moves.map(\.name), ["wink", "nod"])
         XCTAssertEqual(s.moves.filter(\.unlocked).count, 1)
+        XCTAssertEqual(s.moments, ["bored", "welcome"])
     }
 
     func testQuietOnlyTillItsTime() throws {

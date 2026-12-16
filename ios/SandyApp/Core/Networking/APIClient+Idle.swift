@@ -14,6 +14,8 @@ struct IdleSettings: Decodable, Equatable {
     let days: Int
     let robot: Bool
     let moves: [Move]
+    /// Her moments he can try now (`/api/idle/try`), in the server's order.
+    let moments: [String]
 
     struct Birthday: Codable, Equatable {
         let month: Int
@@ -33,7 +35,7 @@ struct IdleSettings: Decodable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case on, pace, paces, birthday, coming, days, robot, moves
+        case on, pace, paces, birthday, coming, days, robot, moves, moments
         case mutedUntil = "muted_until"
     }
 
@@ -48,6 +50,7 @@ struct IdleSettings: Decodable, Equatable {
         days = try c.decodeIfPresent(Int.self, forKey: .days) ?? 0
         robot = try c.decodeIfPresent(Bool.self, forKey: .robot) ?? false
         moves = try c.decodeIfPresent([Move].self, forKey: .moves) ?? []
+        moments = try c.decodeIfPresent([String].self, forKey: .moments) ?? []
     }
 
     private struct ComingRaw: Decodable { let eta: String? }
@@ -87,6 +90,7 @@ private struct IdleChange: Encodable {
 }
 
 private struct IdlePlay: Encodable { let move: String? }
+private struct IdleTry: Encodable { let moment: String }
 private struct IdleComing: Encodable { let state: String; let minutes: Int? }
 
 extension APIClient {
@@ -102,6 +106,10 @@ extension APIClient {
 
     func playIdleMove(_ move: String?) async throws -> IdleOutcome {
         try await fetch("/api/idle/play", method: "POST", body: IdlePlay(move: move))
+    }
+
+    func tryIdleMoment(_ moment: String) async throws -> IdleOutcome {
+        try await fetch("/api/idle/try", method: "POST", body: IdleTry(moment: moment))
     }
 
     func setIdleBirthday(month: Int, day: Int) async throws -> IdleOutcome {

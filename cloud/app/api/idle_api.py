@@ -3,9 +3,11 @@ switch (404 without it, like no such route). The same settings the chat and the 
 through `idle_moves`, `birthday_set` and `coming_home`, so every place shows the same thing:
 
   GET    /api/idle            {on, pace, paces, muted_until, birthday, coming, days, robot,
-                               moves: [{name, label, day, unlocked}]}
+                               moves: [{name, label, day, unlocked}], moments}
   PATCH  /api/idle            {on?, pace?, mute_minutes?, unmute?}: the page as it stands now
   POST   /api/idle/play       {move?}: {ok, move, reply}; 400 {error: unknown|locked|no_robot}
+  POST   /api/idle/try        {moment}: one of her moments now (`idle_life.MOMENTS`), to see it;
+                              400 {error: unknown|empty|no_robot}
   PUT    /api/idle/birthday   {month, day}; DELETE forgets it
   POST   /api/idle/coming     {state: on_way|arrived|cancel, minutes?}
 """
@@ -81,6 +83,13 @@ def register_idle_api(app):
     def api_idle_play(claims):
         body = request.get_json(silent=True) or {}
         args = {"action": "play", "move": str(body.get("move") or "")}
+        return _answer(_tool("idle_moves", str(claims.get("user_id") or ""), args))
+
+    @app.route("/api/idle/try", methods=["POST"])
+    @_switched
+    def api_idle_try(claims):
+        body = request.get_json(silent=True) or {}
+        args = {"action": "try", "moment": str(body.get("moment") or "")}
         return _answer(_tool("idle_moves", str(claims.get("user_id") or ""), args))
 
     @app.route("/api/idle/birthday", methods=["PUT"])

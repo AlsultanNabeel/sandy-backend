@@ -1429,10 +1429,11 @@ Who calls what:
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
   her moves between tasks (`api/idle_api.py`, `idle_life`, 404 without it, since 16 Dec 2026, §4.5):
   `GET /api/idle` (`idle_life.settings`: `{on, pace, paces, muted_until, birthday, coming, days,
-  robot, moves: [{name, label, day, unlocked}]}`), `PATCH /api/idle` `{on?, pace?, mute_minutes?,
+  robot, moves: [{name, label, day, unlocked}], moments}`), `PATCH /api/idle` `{on?, pace?, mute_minutes?,
   unmute?}` (the page as it stands, 400 `bad_value`), `POST /api/idle/play` `{move?}`, `PUT` and
-  `DELETE /api/idle/birthday` `{month, day}`, `POST /api/idle/coming` `{state, minutes?}` (`{ok, ...,
-  reply}`, 400 with `error` `unknown`, `locked`, `no_robot`, `bad_date`, `bad_state`) through
+  `DELETE /api/idle/birthday` `{month, day}`, `POST /api/idle/coming` `{state, minutes?}`, `POST
+  /api/idle/try` `{moment}` (`{ok, ..., reply}`, 400 with `error` `unknown`, `locked`, `no_robot`,
+  `empty`, `bad_date`, `bad_state`) through
   `tools_idle`'s own handlers (`idle_moves`, `birthday_set`, `coming_home`),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
@@ -2385,7 +2386,12 @@ with `pace`, `minutes`, `move`) and `/api/idle` in the app, both on `idle_life.c
 24 hours) holds every beat and the hum, and stills a humming robot; `pace` (`PACES`: calm 10 to 25
 minutes, normal 4 to 11, lively 2 to 5) sets the gap from the next beat; `play` sends a move he names
 or any she knows at once, off or not, `{"move":...,"line":"","ms":8000}`, and refuses `unknown`,
-`locked` (not unlocked by the days since pairing) and `no_robot`.
+`locked` (not unlocked by the days since pairing) and `no_robot`. `try_moment` (`idle_moves`
+action `try`, `POST /api/idle/try`) shows one of her moments now so he can see it without waiting
+(`MOMENTS`: bored, welcome, waiting, the clock, next, weather and date glances, birthday, Ramadan,
+Eid, New Year, a new move), the same beat she would send on her own; it starts and ends no wait
+and counts nothing; `empty` when the moment has nothing to say now (no reminder ahead, no weather
+read yet).
 Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `last_beat`, `humming`, `hummed_at`, `off`, `pace`, `muted_until`).
 On the robot (`sandy_mqtt.c::_handle_idle` → `sandy_face.c::face_idle_beat`) a move she does not
 know is dropped, but with a line she peeks at it instead; the move plays in `life_timer_cb`
@@ -2705,7 +2711,8 @@ so folders are organisation only.
   «ضيف المهام» through `/api/listen`; rules; persona), what runs on its own (tasks, skills, suggestions, the browser) and devices
   (the robot with «متّصل»/«مفصول», her moves between tasks with the `idle_life` switch since 16 Dec 2026,
   `Features/Idle/IdleView.swift` through `/api/idle`: on or off, how often, quiet for an hour, a move now,
-  his birthday, his way home and every move with the day it unlocks, a tap on one playing it; home control), each row with its count read now
+  his birthday, his way home, her moments to try now, and every move with the day it unlocks, a tap on one
+  playing it; home control), each row with its count read now
   (`ProfileCounts`: one GET each in parallel, a failed or switched-off one shows no number,
   memory says «200+» at the read's limit), then «الإعدادات» (`ProfileSettingsView`: language,
   display, notifications, weather, premium, permissions, account, developer, help, version) and
