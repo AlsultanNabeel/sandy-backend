@@ -392,7 +392,8 @@ there are real devices again.
 **Focus.** Pomodoro sessions from the app, from the «تركيز» button on Today: a ring with the time
 and what you're working on, the minutes and rounds in one line you tap to change, and this week's
 focus in a line on top (a session under a minute doesn't count). It can start and end a scene
-only with scenes on.
+only with scenes on. The robot shows it too: the ring on her face, and a tone at the start, at
+each break and round, and at the end.
 
 One robot per account. Pairing is done in the app with the code on the robot's screen.
 
