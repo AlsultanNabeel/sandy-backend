@@ -38,8 +38,8 @@ def tenant_a(brain_db, monkeypatch):  # noqa: F811
 def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     specs = tools.openai_tools()
     # Twenty with the two scene tools, behind the `scenes` switch since 14 Dec 2026; his focus
-    # session's since 16 Dec 2026.
-    assert len(specs) == 18
+    # session's and his notification settings' since 16 Dec 2026.
+    assert len(specs) == 19
     # His album's tools for every account, while the album store is up (`tools_photos`).
     from app.brain import tools_photos
     monkeypatch.setattr(tools_photos, "offered", lambda user_id: bool(user_id))

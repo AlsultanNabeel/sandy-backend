@@ -80,6 +80,9 @@ How you use it, by talking:
 - «تذكري إني بحب القهوة بلا سكر» / "remember I take my coffee black": a fact.
 - «شو عندي اليوم؟», «شو صرفت هالشهر؟», "summarize my week": she reads it back, and the code
   does the sums, never the model.
+- «حطّي ساعات الهدوء من ١١ لـ ٧», «سكّري تنبيهاتك», "what are my quiet hours?": she reads and
+  changes your notification switches and quiet hours, the same ones as Profile › Notifications.
+  The phone shows the change the next time the app opens.
 - «انسي…» forgets a fact. «احذفي آخر مصروف» deletes the last expense.
 
 **Undo.** «تراجعي» / "undo" takes back her last change, however much you said since: a deleted

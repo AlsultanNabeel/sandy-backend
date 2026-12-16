@@ -1385,6 +1385,7 @@ PHRASES.update({
     "face_too_long": {"ar": "البطاقة أطول من اللي بتنعرض.", "en": "The card is longer than her screen shows."},
     # His focus session from talk (`tools_focus.py`).
     "focus_already": {"ar": "في جلسة تركيز شغّالة هلّق.", "en": "A focus session is already on."},
+    "notify_nothing": {"ar": "شو بدك غيّر بالإشعارات؟", "en": "What should I change in your notifications?"},
     "focus_none": {"ar": "ما في جلسة تركيز شغّالة.", "en": "No focus session is on."},
     # The people he talks about (`features/people_store.py`).
     "person_saved": {"ar": "حفظت عن {name}: {what}", "en": "Noted about {name}: {what}"},
@@ -1473,6 +1474,7 @@ PHRASES.update({
 # Phase six (`ARCHITECTURE_MAP.md` §2.4f): the radio. Every sentence the code says of it is here.
 PHRASES.update({
     "tool_said_radio_play": {"ar": "تشغيل الراديو", "en": "playing the radio"},
+    "tool_said_notifications": {"ar": "إعدادات الإشعارات", "en": "your notification settings"},
     "tool_said_focus": {"ar": "جلسة التركيز", "en": "your focus session"},
     "tool_said_radio_control": {"ar": "التحكّم بالراديو", "en": "controlling the radio"},
     "step_radio_play": {"ar": "بدوّر على محطة", "en": "Finding a station"},
