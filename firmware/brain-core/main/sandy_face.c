@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>   // strncpy for the status banner
 #include "sandy_screen.h"
+#include "sandy_mini_face.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
@@ -106,6 +107,9 @@ static lv_obj_t *s_focus_panel;    // full-screen cover that holds the ring
 static lv_obj_t *s_focus_ring;     // the countdown arc
 static lv_obj_t *s_focus_time;     // mm:ss in the middle
 static lv_obj_t *s_focus_status;   // "FOCUS" / "BREAK"
+static mini_face_t s_focus_eyes;   // her small eyes under the time
+#define FOCUS_EYES_D   24          // a socket of them
+#define FOCUS_TRACK    0x0A2533    // the ring's track: her dark cyan
 
 // Status banner: written from any task, drawn by the LVGL task.
 static lv_obj_t *s_banner;
@@ -534,6 +538,14 @@ static void focus_timer_cb(lv_timer_t *t) {
         if (!hidden) lv_obj_add_flag(s_focus_panel, LV_OBJ_FLAG_HIDDEN);
         return;
     }
+    // Her eyes close just before her big face comes back.
+    static bool closing;
+    if (!hidden && now % 5000 >= 4700) {
+        if (!closing) mini_face_close(&s_focus_eyes);
+        closing = true;
+    } else if (!hidden) {
+        mini_face_tick(&s_focus_eyes, now);
+    }
 
     int remaining = s_focus_remaining - (int)((now - s_focus_set_ms) / 1000);
     if (remaining < 0) remaining = 0;
@@ -552,7 +564,13 @@ static void focus_timer_cb(lv_timer_t *t) {
     snprintf(buf, sizeof(buf), "%d:%02d", remaining / 60, remaining % 60);
     lv_label_set_text(s_focus_time, buf);
 
-    if (hidden) lv_obj_clear_flag(s_focus_panel, LV_OBJ_FLAG_HIDDEN);
+    // Up at the time while he focuses, ahead on a break.
+    mini_face_look(&s_focus_eyes, 0, phase == 2 ? 0 : -FOCUS_EYES_D);
+    if (hidden) {
+        lv_obj_clear_flag(s_focus_panel, LV_OBJ_FLAG_HIDDEN);
+        closing = false;
+        mini_face_open(&s_focus_eyes, 150);   // they open as the ring comes in
+    }
 }
 
 // Idle for FACE_SLEEP_AFTER_MS → doze; face_set_mood resets the clock.
@@ -736,7 +754,7 @@ static void build_face(void) {
     lv_arc_set_bg_angles(s_focus_ring, 0, 360);
     lv_arc_set_range(s_focus_ring, 0, 1000);
     lv_arc_set_value(s_focus_ring, 1000);
-    lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(0x1A1A1A), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(FOCUS_TRACK), LV_PART_MAIN);
     lv_obj_set_style_arc_width(s_focus_ring, 14, LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(0xFF8C00), LV_PART_INDICATOR);
     lv_obj_set_style_arc_width(s_focus_ring, 14, LV_PART_INDICATOR);
@@ -759,6 +777,11 @@ static void build_face(void) {
     lv_obj_set_style_text_color(s_focus_status, lv_color_hex(0xFF8C00), 0);
     lv_label_set_text(s_focus_status, "FOCUS");
     lv_obj_align(s_focus_status, LV_ALIGN_CENTER, 0, -52);
+
+    // Her small eyes under the time, so the ring is still her.
+    mini_face_build(&s_focus_eyes, s_focus_panel, FOCUS_EYES_D, false);
+    lv_obj_align(s_focus_eyes.box, LV_ALIGN_CENTER, 0, 50);
+    lv_obj_clear_flag(s_focus_eyes.box, LV_OBJ_FLAG_HIDDEN);
 
     // Status banner: bottom strip, amber on black, above the face.
     s_banner = lv_label_create(lv_scr_act());
