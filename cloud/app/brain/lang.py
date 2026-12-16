@@ -1479,6 +1479,7 @@ PHRASES.update({
 PHRASES.update({
     "tool_said_radio_play": {"ar": "تشغيل الراديو", "en": "playing the radio"},
     "tool_said_robot_update": {"ar": "تحديث الروبوت", "en": "your robot's update"},
+    "tool_said_robot_events": {"ar": "سجل الروبوت", "en": "your robot's history"},
     "tool_said_notifications": {"ar": "إعدادات الإشعارات", "en": "your notification settings"},
     "tool_said_focus": {"ar": "جلسة التركيز", "en": "your focus session"},
     "tool_said_radio_control": {"ar": "التحكّم بالراديو", "en": "controlling the radio"},

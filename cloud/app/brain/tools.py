@@ -18,6 +18,7 @@ from app.brain import tools_face as FC
 from app.brain import tools_focus as FO
 from app.brain import tools_idle as ID
 from app.brain import tools_notify as NO
+from app.brain import tools_robot_events as RV
 from app.brain import tools_robot_update as RU
 from app.brain import tools_skills as SK
 from app.brain import tools_jobs as J
@@ -240,6 +241,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     **FO.HANDLERS,
     **NO.HANDLERS,
     **RU.HANDLERS,
+    **RV.HANDLERS,
     **ID.HANDLERS,
     # Offered on the robot's call alone (`voice.declarations`).
     **FC.HANDLERS,
@@ -279,10 +281,11 @@ def _spoken_task(d: Dict[str, Any]) -> Dict[str, Any]:
 def _offered_core(user_id: str) -> List[Dict[str, Any]]:
     """The tools every account has, but the scene ones only with the `scenes` switch on, and the
     album's while the album store is up. His focus session (`tools_focus`) and his notification
-    settings (`tools_notify`) are every account's, as the app's screens for them are."""
+    settings (`tools_notify`) are every account's, as the app's screens for them are, and so is
+    what happened on his robot (`tools_robot_events`), as the app's page for it is."""
     from app.features import scene_store
     # His album (`tools_photos`) whenever the album store is up.
-    more = [*FO.SCHEMAS, *NO.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
+    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
     if scene_store.offered(user_id):
         return _schemas() + more
     return [d for d in _schemas() if d["name"] not in scene_store.TOOLS] + more
