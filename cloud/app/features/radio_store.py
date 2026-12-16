@@ -350,12 +350,23 @@ def start(station: Dict[str, Any], where: str, *, node_id: str = "", gain: Optio
     now = {"station": station, "where": where, "node_id": node_id, "started_at": _now(), "stop_at": None,
            "gain": int(gain if gain is not None else keep_gain or GAIN_DEFAULT),
            "tried": (tried or [])[-TRIED_KEPT:], "state": PLAYING}
-    return _write({"$set": {"now": now, "last_talk_at": _now()}})
+    after = _write({"$set": {"now": now, "last_talk_at": _now()}})
+    _on_her_face()
+    return after
 
 
 def change(**fields: Any) -> Dict[str, Any]:
     """Some of the playing station's fields changed (``gain``, ``stop_at``, ``state``…)."""
-    return _write({"$set": {**{f"now.{k}": v for k, v in fields.items()}, "last_talk_at": _now()}})
+    after = _write({"$set": {**{f"now.{k}": v for k, v in fields.items()}, "last_talk_at": _now()}})
+    if "state" in fields or "station" in fields:
+        _on_her_face()
+    return after
+
+
+def _on_her_face() -> None:
+    """A station that starts, changes or stops shows on his robots' faces (`robot_busy`)."""
+    from app.features import robot_busy
+    robot_busy.show_on_robots()
 
 
 def stop() -> Dict[str, Any]:

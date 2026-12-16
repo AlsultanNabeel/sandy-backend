@@ -169,7 +169,20 @@ def finish(job_id: str, status: str, *, result: str = "", reason: str = "") -> O
     if result:
         change["result"] = encrypt_field(result[:RESULT_MAX])
     done = coll.update_one({"_id": str(job_id), "status": RUNNING}, {"$set": change}).modified_count
-    return get(job_id) if done else None
+    if not done:
+        return None
+    _on_her_face()
+    return get(job_id)
+
+
+def _on_her_face(user_id: str = "") -> None:
+    """A job that starts or ends shows on his robots' faces (`robot_busy`); ``user_id`` where
+    his scope is not open."""
+    from app.features import robot_busy
+    if user_id:
+        robot_busy.show_for(user_id)
+    else:
+        robot_busy.show_on_robots()
 
 
 # Jobs run on a pool of their own, never on the shared workers.
@@ -241,6 +254,7 @@ def start(request: str, title: str, *, user_id: str, thread_id: str, source: str
             logger.warning("[jobs] could not drop a job that never began", exc_info=True)
         raise
     _on_pool(job_id, user_id)
+    _on_her_face()
     return job_id
 
 
@@ -276,13 +290,16 @@ def stop_for(user_id: str) -> int:
     if db is None or not user_id:
         return 0
     try:
-        return db[COLLECTION].update_many(
+        stopped = db[COLLECTION].update_many(
             {"user_id": str(user_id), "status": RUNNING},
             {"$set": {"status": STOPPED, "reason": "his", "ended_at": _now(), "told_at": _now(),
                       "seen": True}}).modified_count
     except PyMongoError:
         logger.warning("[jobs] could not stop the jobs of %s", user_id, exc_info=True)
         return 0
+    if stopped:
+        _on_her_face(str(user_id))
+    return stopped
 
 
 def told_text(row: Dict[str, Any]) -> str:
@@ -411,6 +428,7 @@ def sweep() -> int:
                                                "ended_at": _now()}}).modified_count:
             ended += 1
             _tell_as(str(r.get("user_id") or ""), r["_id"])
+            _on_her_face(str(r.get("user_id") or ""))
     return ended
 
 
