@@ -270,6 +270,8 @@ _PROMPTS = {
 
 # Functions that write what the model alone reads: notes, context lines, tool descriptions.
 _PROMPT_FUNCTIONS = {
+    # The state block's line while he is on his way home: the model alone reads it.
+    "features/idle_life.py": {"coming_line"},
     "api/daily_nudge_api.py": {"_generate_agenda"},
     "api/voice_ws/memory.py": {"_channel_line", "_load_stm_context", "get_voice_channel",
                                "session_context", "_people_names"},
