@@ -117,7 +117,7 @@ static lv_obj_t *s_focus_time;     // mm:ss under her mouth
 static lv_obj_t *s_focus_dot[FOCUS_DOTS_MAX];
 // What he is focusing on, one line above her brows: written from the MQTT task under
 // s_mutex, drawn by the LVGL task.
-#define FOCUS_LABEL_W  100         // inside the ring that high
+#define FOCUS_LABEL_W  140         // inside the ring, from its top down
 static lv_obj_t *s_focus_label;
 static char      s_focus_label_text[192];   // the server sends at most 40 characters
 static bool      s_focus_label_dirty;
@@ -1571,14 +1571,15 @@ static void build_face(void) {
     lv_obj_align(s_focus_time, LV_ALIGN_CENTER, 0, FOCUS_TIME_DY);
     lv_obj_add_flag(s_focus_time, LV_OBJ_FLAG_HIDDEN);
 
-    // What he is focusing on, above her brows: Arabic joined right to left, cut with dots.
+    // What he is focusing on, above her brows: Arabic joined right to left, never cut (a long
+    // one goes on to the next line).
     s_focus_label = lv_label_create(lv_scr_act());
-    lv_obj_set_size(s_focus_label, FOCUS_LABEL_W, 20);
+    lv_obj_set_width(s_focus_label, FOCUS_LABEL_W);
     lv_obj_set_style_text_font(s_focus_label, &lv_font_dejavu_16_persian_hebrew, 0);
     lv_obj_set_style_text_color(s_focus_label, C_BROW, 0);
     lv_obj_set_style_text_align(s_focus_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_base_dir(s_focus_label, LV_BASE_DIR_AUTO, 0);
-    lv_label_set_long_mode(s_focus_label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s_focus_label, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_focus_label, "");
     lv_obj_align(s_focus_label, LV_ALIGN_TOP_MID, 0, 18);
     lv_obj_add_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN);
@@ -1639,7 +1640,7 @@ static void build_face(void) {
     lv_obj_add_flag(s_star, LV_OBJ_FLAG_HIDDEN);
 
     // What she is busy with: her cyan rim on her dark cyan, like the note's bubble, above her
-    // brows; Arabic joined right to left, cut with dots.
+    // brows; Arabic joined right to left. Never cut: a long line goes on to a second line.
     s_busy = lv_label_create(lv_scr_act());
     lv_obj_set_width(s_busy, BUSY_W);
     lv_obj_set_style_text_font(s_busy, &lv_font_dejavu_16_persian_hebrew, 0);
@@ -1650,10 +1651,10 @@ static void build_face(void) {
     lv_obj_set_style_bg_opa(s_busy, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(s_busy, C_CYAN, 0);
     lv_obj_set_style_border_width(s_busy, 2, 0);
-    lv_obj_set_style_radius(s_busy, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_hor(s_busy, 10, 0);
+    lv_obj_set_style_radius(s_busy, 12, 0);
+    lv_obj_set_style_pad_hor(s_busy, 6, 0);
     lv_obj_set_style_pad_ver(s_busy, 2, 0);
-    lv_label_set_long_mode(s_busy, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s_busy, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_busy, "");
     lv_obj_align(s_busy, LV_ALIGN_TOP_MID, 0, BUSY_Y);
     lv_obj_add_flag(s_busy, LV_OBJ_FLAG_HIDDEN);
