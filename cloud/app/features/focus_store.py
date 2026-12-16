@@ -1,4 +1,6 @@
-"""وضع التركيز (بومودورو) في sandy_focus؛ الأطوار بتتقدّم عند القراءة، بلا مؤقّت بالسيرفر.
+"""Focus (pomodoro) sessions in sandy_focus. A phase moves when the session is read and on the
+minute runner's tick (`users_with_phase_over`, `services/schedule_runner.py`), so a phase ends
+on time with the phone locked.
 
 The robot shows it (`show_on_robots`): on a start, every change of phase and a stop, his online
 robots get the session's state on their face's `focus` channel and its tone on their chime.
@@ -315,6 +317,24 @@ def _catch_up() -> None:
     for _ in range(64):  # 12 cycles × 2 phases, with room to spare
         if advance_focus_phase() is None:
             return
+
+
+def users_with_phase_over(mongo_db, now: Optional[datetime] = None) -> List[str]:
+    """Owners of an active session whose phase is over (raw cross-tenant read; only ids leave),
+    for the minute runner to move each in its own scope."""
+    if mongo_db is None:
+        return []
+    now = now or datetime.now(timezone.utc)
+    return sorted({str(d["user_id"]) for d in mongo_db[_COLL].find(
+        {"state": "active", "phase_ends_at": {"$lte": now}}, {"user_id": 1}).limit(500)
+        if d.get("user_id")})
+
+
+def advance(user_id: str) -> None:
+    """The minute runner's move for one tenant: every phase of his that is over."""
+    from app.utils.user_profiles import active_user_profile_context
+    with active_user_profile_context({"chat_id": user_id, "user_id": user_id}):
+        _catch_up()
 
 
 def focus_status() -> Dict[str, Any]:

@@ -3023,7 +3023,9 @@ so folders are organisation only.
   the ring with the time and what he works on in its middle (a field before it starts), the
   numbers as one line that opens a bubble of steppers (`FocusNumbersCard`), and the one button;
   no stats tab, and start and end scenes only with the scenes switch, as one line. Their phases advance
-  when the session is read (`focus_store._catch_up`, no timer), and each change shows on the
+  when the session is read (`focus_store._catch_up`) and on the minute runner's tick, which moves
+  every tenant's session whose phase is over in its own scope (`schedule_runner._move_focus`,
+  `focus_store.users_with_phase_over`, since 16 Dec 2026), and each change shows on the
   robot's face with its tone (`focus_store.show_on_robots`, §4.5); a session found over more than
   `END_SCENE_LATE` (two minutes) ago is closed without its end scene, so opening the app the
   next day does not switch the room. The Live Activity is read again each time the app comes back

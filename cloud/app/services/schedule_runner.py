@@ -27,6 +27,9 @@ ever. What firing means per kind:
   task             work Sandy does on her own (`brain/task_runner.py`): its run's failures are
                    its own, and it never rings; the row moves to its next time.
   message_to_future_self  not here: delivered into the next chat reply (`brain/future.py`).
+
+Not a row: each tick also moves every focus session whose phase is over (`_move_focus`), so
+the robot rings the break and the end on time.
 """
 
 from __future__ import annotations
@@ -450,6 +453,7 @@ def run_all_due(mongo_db) -> int:
     _scan_routines(mongo_db)
     _finish_listening(mongo_db)
     _sweep_jobs()
+    _move_focus(mongo_db)
     return total
 
 
@@ -469,6 +473,22 @@ def run_due_reminders(mongo_db, now: Optional[datetime] = None) -> int:
     """The reminders' tick: only due reminders, fired by the same claim as the minute tick's,
     so the two never ring one twice. Returns how many fired."""
     return _fire_tenants(mongo_db, now, REMINDER_ONLY)
+
+
+def _move_focus(mongo_db) -> None:
+    """Focus phases that are over, moved on time (`focus_store.advance`), so the robot rings
+    the break and the end with the phone locked."""
+    from app.features import focus_store
+    try:
+        owners = focus_store.users_with_phase_over(mongo_db)
+    except PyMongoError as exc:  # the scan never stops the tick
+        logger.warning("[schedules] focus scan failed: %s", exc)
+        return
+    for uid in owners:
+        try:
+            focus_store.advance(uid)
+        except PyMongoError as exc:  # one account never stops the tick
+            logger.warning("[schedules] focus for %s failed: %s", uid, exc)
 
 
 def _sweep_jobs() -> None:
