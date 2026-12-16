@@ -1,4 +1,4 @@
-"""`focus`: start, stop or read his focus (pomodoro) session from the chat and the call, the
+"""`focus`: start, stop, read or total his focus (pomodoro) session from the chat and the call, the
 robot's call included. It is the app's own session (`features/focus_store`): one per account, the
 same ring on the robot, the same phases on the minute runner, the same quiet for alerts and
 suggestions while it runs. Before 16 Dec 2026 only the app's focus screen could start one, and
@@ -14,23 +14,26 @@ from typing import Any, Dict, List
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
+from app.brain.when import PERIODS, period_range
 from app.features import focus_store
 
 _I = {"type": "integer"}
 
-ACTIONS = ("start", "stop", "status")
+ACTIONS = ("start", "stop", "status", "history")
 
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "focus",
      "description": ("جلسة تركيز (بومودورو)، نفسها اللي بصفحة التركيز وعلى الروبوت: start «بدي أركّز ساعة»، "
-                     "«ابدئي تركيز 25 دقيقة»؛ stop «وقّفي التركيز»؛ status «قديش ضايل؟». ابدئي فوراً بلا "
-                     "سؤال، 25 دقيقة لو ما حكى. Start, stop or read his focus session; start at once."),
+                     "«ابدئي تركيز 25 دقيقة»؛ stop «وقّفي التركيز»؛ status «قديش ضايل؟»؛ history «قديش ركّزت هالأسبوع؟» "
+                     "(period). ابدئي فوراً بلا سؤال، 25 دقيقة لو ما حكى. Start, stop, read or total "
+                     "his focus sessions; start at once."),
      "parameters": {"type": "object", "properties": {
          "action": {"type": "string", "enum": list(ACTIONS)},
          "minutes": {**_I, "description": "دقايق التركيز بكل جولة (1 لـ 240)"},
          "break_minutes": {**_I, "description": "دقايق الاستراحة بين الجولات (اختياري)"},
          "rounds": {**_I, "description": "قديش جولة (1 لـ 12)"},
-         "label": {"type": "string", "description": "على شو بيركّز، بكلامه (اختياري)"}},
+         "label": {"type": "string", "description": "على شو بيركّز، بكلامه (اختياري)"},
+         "period": {"type": "string", "enum": list(PERIODS), "description": "مع history: الفترة، week لو ما حكى"}},
          "required": ["action"]}},
 ]
 
@@ -49,6 +52,8 @@ def focus(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         s = focus_store.focus_status()
         return {"ok": True, "active": False} if not s.get("active") else {
             "ok": True, "active": True, **_state(s)}
+    if action == "history":
+        return _history(str(args.get("period") or "week"))
     if action == "stop":
         r = focus_store.stop_focus(completed=False)
         if not r.get("ok"):
@@ -67,6 +72,18 @@ def focus(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused(r.get("error") or "not started")
     return {"ok": True, "started": True, "minutes": r["focus_min"],
             "break_minutes": r["break_min"], "rounds": r["cycles"], "label": r["label"]}
+
+
+def _history(period: str) -> Dict[str, Any]:
+    """His finished sessions of a period (`focus_store.focus_between`): the minutes in all of
+    them and the newest few, each with its day. A running session is told by `status`."""
+    if period not in PERIODS:
+        period = "week"
+    start, end = period_range(period)
+    h = focus_store.focus_between(start, end)
+    return {"ok": True, "period": period, "minutes": h["minutes"], "sessions": h["count"],
+            "newest": [{"label": r["label"], "minutes": r["minutes"], "finished": r["completed"],
+                        "started_at": r["started_at"]} for r in h["sessions"]]}
 
 
 def _number(value: Any, default: int) -> int:
