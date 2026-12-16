@@ -115,6 +115,9 @@ class DevicePublisher:
         # A focus session's ring on her face (`features/focus_store.show_on_robots`): a
         # channel the board takes, not a part it declares, so no device row stands for it.
         "focus",
+        # «check for updates now» from the app (`features/ota_check.py`): an empty payload,
+        # the board never takes a URL from it (`sandy_mqtt.c::_dispatch`).
+        "ota",
     })
     _SERVICE_TOPIC = re.compile(r"^sandy/node/([a-z0-9]{1,64})/(.+)$")
 

@@ -1253,6 +1253,14 @@ Now:
   it: the board holds a clean session, so the broker would take the command and drop it.
   `/api/devices/<name>/control` answers it 409 `device_offline`, apart from a send the broker
   refused (200, `sent: false`).
+- **«Check for updates» from the app** (`features/ota_check.py`, since 16 Dec 2026):
+  `POST /api/nodes/<node_id>/ota` sends `ota` with an empty payload on the robot's service
+  channel (`publish_service`; the board treats it as "check now", in safe mode too, and never
+  takes a URL from it). Behind the `ota_button` switch (`SANDY_FLAGS`), 404 `off` without it.
+  Only the caller's own robot (`get_node`, scoped): another account's is 404 `not_found` and
+  nothing is published. Offline (`online` false or never heard from) is 409 `offline`, nothing
+  sent; a send the broker refused is 503 `not_sent`. 200 carries the robot's
+  `firmware_version`. Every press is a background trace row (`routed_by` `ota_check`).
 - **A retired board's rows are passed over, never deleted** (`node_store.retired_output`: an
   output under a branch, `cam/…` or `room/…`). The device rows of the camera and the room node
   stay in `sandy_devices`, and every read (`list_devices`, `get_device`, `get_devices`,
@@ -2262,6 +2270,7 @@ sandy/node/<node_id>/status                        heartbeat → ingest_status
 sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
 sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
 sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
+sandy/node/<node_id>/ota                           empty: «check for updates now», a service channel, never retained (`_is_one_shot`)
 ```
 
 `focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N}` or
