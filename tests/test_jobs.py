@@ -169,7 +169,9 @@ def test_three_begun_in_one_millisecond_keep_their_order(on, monkeypatch):
     were counted by id, so the third saw nobody before it and began (the limit test's flake)."""
     from app.blocks import _base
     monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
-    t0 = datetime(2026, 12, 9, 9, 0, 0, 500, tzinfo=timezone.utc)
+    # Today, not a fixed day: a job keeps for KEEP (seven days) under a TTL index, so a fixed
+    # date went stale on 16 Dec 2026 and the jobs had gone before the third was counted.
+    t0 = datetime.now(timezone.utc).replace(microsecond=500)
     times = iter([t0 + timedelta(microseconds=i) for i in range(3)])
     ids = iter(["c" * 32, "b" * 32, "a" * 32])
     monkeypatch.setattr(jobs, "_now", lambda: next(times))
