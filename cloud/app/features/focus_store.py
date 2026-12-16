@@ -381,30 +381,50 @@ def focus_status() -> Dict[str, Any]:
 # ── History ─────────────────────────────────────────────────────────────────
 
 
+def _history_row(d: Dict[str, Any]) -> Dict[str, Any]:
+    started = _aware(d.get("started_at"))
+    ended = _aware(d.get("ended_at"))
+    minutes = d.get("focused_min")
+    if minutes is None and started and ended:
+        minutes = int((ended - started).total_seconds() / 60)
+    return {
+        "id": d.get("_id"),
+        "label": d.get("label", ""),
+        "scene": d.get("scene", ""),
+        "completed": d.get("state") == "done",
+        "minutes": max(0, int(minutes or 0)),
+        "cycles": int(d.get("cycles", 1)),
+        "started_at": started.astimezone(USER_TZ).isoformat() if started else None,
+        "ended_at": ended.astimezone(USER_TZ).isoformat() if ended else None,
+    }
+
+
 def focus_history(limit: int = 50) -> List[Dict[str, Any]]:
     """Finished sessions, newest first."""
     coll = _coll()
     if coll is None:
         return []
     limit = max(1, min(200, int(limit or 50)))
-    out: List[Dict[str, Any]] = []
     cur = (coll
            .find({"state": {"$in": ["done", "cancelled"]}})
            .sort("started_at", -1).limit(limit))
-    for d in cur:
-        started = _aware(d.get("started_at"))
-        ended = _aware(d.get("ended_at"))
-        minutes = d.get("focused_min")
-        if minutes is None and started and ended:
-            minutes = int((ended - started).total_seconds() / 60)
-        out.append({
-            "id": d.get("_id"),
-            "label": d.get("label", ""),
-            "scene": d.get("scene", ""),
-            "completed": d.get("state") == "done",
-            "minutes": max(0, int(minutes or 0)),
-            "cycles": int(d.get("cycles", 1)),
-            "started_at": started.astimezone(USER_TZ).isoformat() if started else None,
-            "ended_at": ended.astimezone(USER_TZ).isoformat() if ended else None,
-        })
-    return out
+    return [_history_row(d) for d in cur]
+
+
+# How many of a period's sessions she is handed to name; the total counts them all.
+PERIOD_SESSIONS_SHOWN = 5
+
+
+def focus_between(start: datetime, end: datetime) -> Dict[str, Any]:
+    """His finished sessions begun in [start, end): the minutes focused in all of them and
+    the newest `PERIOD_SESSIONS_SHOWN`. A session under a minute is a start that didn't happen
+    and counts nowhere, as on the app's week line (`FocusWeek.swift`)."""
+    coll = _coll()
+    if coll is None:
+        return {"minutes": 0, "count": 0, "sessions": []}
+    rows = [_history_row(d) for d in coll.find(
+        {"state": {"$in": ["done", "cancelled"]}, "started_at": {"$gte": start, "$lt": end}}
+    ).sort("started_at", -1)]
+    rows = [r for r in rows if r["minutes"] >= 1]
+    return {"minutes": sum(r["minutes"] for r in rows), "count": len(rows),
+            "sessions": rows[:PERIOD_SESSIONS_SHOWN]}
