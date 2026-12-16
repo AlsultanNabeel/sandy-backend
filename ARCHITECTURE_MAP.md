@@ -2627,7 +2627,9 @@ so folders are organisation only.
   My Life. Profile opens from the avatar on Today (`Features/Profile/ProfileView.swift`, since
   14 Dec 2026): his name with his interests in a line and «عدّل» (`EditProfileSheet`, a
   `SandySheet`), then three groups, what she knows about him (memory, the `fact` log; people;
-  rules; persona), what runs on its own (tasks, skills, suggestions, the browser) and devices
+  his listening sessions, `Features/Listen/ListenView.swift` with the `listen` switch since 16 Dec
+  2026, each opening a sheet with its summary, points, tasks and words and «احفظها»، «امسحها»،
+  «ضيف المهام» through `/api/listen`; rules; persona), what runs on its own (tasks, skills, suggestions, the browser) and devices
   (the robot with «متّصل»/«مفصول», home control), each row with its count read now
   (`ProfileCounts`: one GET each in parallel, a failed or switched-off one shows no number,
   memory says «200+» at the read's limit), then «الإعدادات» (`ProfileSettingsView`: language,

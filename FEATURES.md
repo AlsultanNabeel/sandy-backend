@@ -284,6 +284,8 @@ and add the tasks she heard.
 
 - Saved as one note: title, when, summary, points, suggested tasks.
 - Adding the tasks waits for your yes.
+- The app lists your sessions (Profile, «جلسات الاستماع»): open one to read its summary and what
+  was said, save it, delete it, or add its tasks with a tap.
 - The first time, she reminds you that others should know she's listening.
 - Up to two hours at a time, four hours a day. Ten minutes with nothing heard ends it.
 
