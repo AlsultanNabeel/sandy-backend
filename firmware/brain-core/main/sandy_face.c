@@ -14,7 +14,6 @@
 #include <stdio.h>
 #include <string.h>   // strncpy for the status banner
 #include "sandy_screen.h"
-#include "sandy_mini_face.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
@@ -102,14 +101,12 @@ static lv_obj_t *s_blush_l, *s_blush_r;
 
 static volatile sandy_mood_t s_mood = MOOD_IDLE;
 
-// ─── Focus ring overlay (alternates with the face, 5 s on / 5 s off) ───
-static lv_obj_t *s_focus_panel;    // full-screen cover that holds the ring
-static lv_obj_t *s_focus_ring;     // the countdown arc
-static lv_obj_t *s_focus_time;     // mm:ss in the middle
-static lv_obj_t *s_focus_status;   // "FOCUS" / "BREAK"
-static mini_face_t s_focus_eyes;   // her small eyes under the time
-#define FOCUS_EYES_D   24          // a socket of them
+// ─── Focus: a ring on the screen's edge around her face, the time small under her mouth ───
+static lv_obj_t *s_focus_ring;     // the countdown arc, behind her face
+static lv_obj_t *s_focus_time;     // mm:ss under her mouth
 #define FOCUS_TRACK    0x0A2533    // the ring's track: her dark cyan
+#define FOCUS_RING_W   5           // thin, so it stays outside her eyes
+#define FOCUS_TIME_DY  88          // the time's centre below the screen's, under the mouth
 
 // Status banner: written from any task, drawn by the LVGL task.
 static lv_obj_t *s_banner;
@@ -523,32 +520,32 @@ static void banner_timer_cb(lv_timer_t *t) {
     }
     lv_label_set_text(s_banner, s_banner_text);
     lv_obj_clear_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
-    // Always in front: the picture and focus panels would hide it.
+    // Always in front: the picture panel would hide it.
     lv_obj_move_foreground(s_banner);
 }
 
-// LVGL task: alternate ring and face while a session is live; counts down locally
-// between cloud updates. face_set_focus only writes the volatiles.
+// Seconds left in the phase: counted down locally between cloud updates.
+static int focus_remaining_now(int64_t now_ms) {
+    int remaining = s_focus_remaining - (int)((now_ms - s_focus_set_ms) / 1000);
+    return remaining < 0 ? 0 : remaining;
+}
+
+// LVGL task: the ring and the time around her face while a session is live.
+// face_set_focus only writes the volatiles.
 static void focus_timer_cb(lv_timer_t *t) {
+    (void)t;
+    static int shown_sec = -1;
     int phase = s_focus_phase;
-    bool hidden = lv_obj_has_flag(s_focus_panel, LV_OBJ_FLAG_HIDDEN);
-    int64_t now = esp_timer_get_time() / 1000;
-    bool show = phase != 0 && ((now / 5000) % 2) == 0;   // 5 s ring / 5 s face
-    if (!show) {
-        if (!hidden) lv_obj_add_flag(s_focus_panel, LV_OBJ_FLAG_HIDDEN);
+    if (phase == 0) {
+        if (!lv_obj_has_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(s_focus_time, LV_OBJ_FLAG_HIDDEN);
+        }
+        shown_sec = -1;
         return;
     }
-    // Her eyes close just before her big face comes back.
-    static bool closing;
-    if (!hidden && now % 5000 >= 4700) {
-        if (!closing) mini_face_close(&s_focus_eyes);
-        closing = true;
-    } else if (!hidden) {
-        mini_face_tick(&s_focus_eyes, now);
-    }
-
-    int remaining = s_focus_remaining - (int)((now - s_focus_set_ms) / 1000);
-    if (remaining < 0) remaining = 0;
+    int64_t now = esp_timer_get_time() / 1000;
+    int remaining = focus_remaining_now(now);
     int total = s_focus_total > 0 ? s_focus_total : 1;
     int val = (int)((int64_t)remaining * 1000 / total);
     if (val < 0) val = 0;
@@ -557,19 +554,17 @@ static void focus_timer_cb(lv_timer_t *t) {
     uint32_t col = (phase == 2) ? 0x21D07A : 0xFF8C00;   // break green / focus orange
     lv_arc_set_value(s_focus_ring, val);
     lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(col), LV_PART_INDICATOR);
-    lv_obj_set_style_text_color(s_focus_status, lv_color_hex(col), 0);
-    lv_label_set_text(s_focus_status, phase == 2 ? "BREAK" : "FOCUS");
+    lv_obj_set_style_text_color(s_focus_time, lv_color_hex(col), 0);
 
-    char buf[16];
-    snprintf(buf, sizeof(buf), "%d:%02d", remaining / 60, remaining % 60);
-    lv_label_set_text(s_focus_time, buf);
-
-    // Up at the time while he focuses, ahead on a break.
-    mini_face_look(&s_focus_eyes, 0, phase == 2 ? 0 : -FOCUS_EYES_D);
-    if (hidden) {
-        lv_obj_clear_flag(s_focus_panel, LV_OBJ_FLAG_HIDDEN);
-        closing = false;
-        mini_face_open(&s_focus_eyes, 150);   // they open as the ring comes in
+    if (remaining != shown_sec) {   // a new label repaints, so only once a second
+        shown_sec = remaining;
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%d:%02d", remaining / 60, remaining % 60);
+        lv_label_set_text(s_focus_time, buf);
+    }
+    if (lv_obj_has_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_clear_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(s_focus_time, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -640,6 +635,23 @@ static void build_face(void) {
     lv_obj_set_style_border_width(head, 4, 0);
     lv_obj_set_style_pad_all(head, 0, 0);
     lv_obj_clear_flag(head, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    // Focus ring on the screen's edge, made before her face so it is drawn behind it.
+    s_focus_ring = lv_arc_create(lv_scr_act());
+    lv_obj_set_size(s_focus_ring, TFT_WIDTH, TFT_HEIGHT);
+    lv_obj_set_pos(s_focus_ring, 0, 0);
+    lv_arc_set_rotation(s_focus_ring, 270);
+    lv_arc_set_bg_angles(s_focus_ring, 0, 360);
+    lv_arc_set_range(s_focus_ring, 0, 1000);
+    lv_arc_set_value(s_focus_ring, 1000);
+    lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(FOCUS_TRACK), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(s_focus_ring, FOCUS_RING_W, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(0xFF8C00), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(s_focus_ring, FOCUS_RING_W, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(s_focus_ring, true, LV_PART_INDICATOR);
+    lv_obj_remove_style(s_focus_ring, NULL, LV_PART_KNOB);
+    lv_obj_clear_flag(s_focus_ring, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN);
 
     s_eye_l = make_eye(cx - EYE_DX - EYE_W / 2);
     s_eye_r = make_eye(cx + EYE_DX - EYE_W / 2);
@@ -735,53 +747,14 @@ static void build_face(void) {
     style_circle(s_blush_r, 18, C_BLUSH);
     lv_obj_align(s_blush_r, LV_ALIGN_CENTER, 82, 40);
 
-    // Focus overlay: full-screen cover toggled to alternate with the face.
-    s_focus_panel = lv_obj_create(lv_scr_act());
-    lv_obj_set_size(s_focus_panel, TFT_WIDTH, TFT_HEIGHT);
-    lv_obj_set_pos(s_focus_panel, 0, 0);
-    lv_obj_set_style_bg_color(s_focus_panel, C_BG, 0);
-    lv_obj_set_style_bg_opa(s_focus_panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_focus_panel, 0, 0);
-    lv_obj_set_style_pad_all(s_focus_panel, 0, 0);
-    lv_obj_set_style_radius(s_focus_panel, 0, 0);
-    lv_obj_clear_flag(s_focus_panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_focus_panel, LV_OBJ_FLAG_HIDDEN);
-
-    s_focus_ring = lv_arc_create(s_focus_panel);
-    lv_obj_set_size(s_focus_ring, 200, 200);
-    lv_obj_center(s_focus_ring);
-    lv_arc_set_rotation(s_focus_ring, 270);
-    lv_arc_set_bg_angles(s_focus_ring, 0, 360);
-    lv_arc_set_range(s_focus_ring, 0, 1000);
-    lv_arc_set_value(s_focus_ring, 1000);
-    lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(FOCUS_TRACK), LV_PART_MAIN);
-    lv_obj_set_style_arc_width(s_focus_ring, 14, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(0xFF8C00), LV_PART_INDICATOR);
-    lv_obj_set_style_arc_width(s_focus_ring, 14, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_rounded(s_focus_ring, true, LV_PART_INDICATOR);
-    lv_obj_remove_style(s_focus_ring, NULL, LV_PART_KNOB);
-    lv_obj_clear_flag(s_focus_ring, LV_OBJ_FLAG_CLICKABLE);
-
-    // mm:ss in Montserrat 14 (only Latin font), zoomed ~2× (256 = 1×).
-    s_focus_time = lv_label_create(s_focus_panel);
+    // The time, small under her mouth (Montserrat 14, the only Latin font).
+    s_focus_time = lv_label_create(lv_scr_act());
     lv_obj_set_width(s_focus_time, 80);
     lv_obj_set_style_text_align(s_focus_time, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_color(s_focus_time, C_WHITE, 0);
-    lv_obj_set_style_transform_pivot_x(s_focus_time, 40, 0);
-    lv_obj_set_style_transform_pivot_y(s_focus_time, 10, 0);
-    lv_obj_set_style_transform_zoom(s_focus_time, 512, 0);
+    lv_obj_set_style_text_color(s_focus_time, lv_color_hex(0xFF8C00), 0);
     lv_label_set_text(s_focus_time, "0:00");
-    lv_obj_align(s_focus_time, LV_ALIGN_CENTER, 0, 6);
-
-    s_focus_status = lv_label_create(s_focus_panel);
-    lv_obj_set_style_text_color(s_focus_status, lv_color_hex(0xFF8C00), 0);
-    lv_label_set_text(s_focus_status, "FOCUS");
-    lv_obj_align(s_focus_status, LV_ALIGN_CENTER, 0, -52);
-
-    // Her small eyes under the time, so the ring is still her.
-    mini_face_build(&s_focus_eyes, s_focus_panel, FOCUS_EYES_D, false);
-    lv_obj_align(s_focus_eyes.box, LV_ALIGN_CENTER, 0, 50);
-    lv_obj_clear_flag(s_focus_eyes.box, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_align(s_focus_time, LV_ALIGN_CENTER, 0, FOCUS_TIME_DY);
+    lv_obj_add_flag(s_focus_time, LV_OBJ_FLAG_HIDDEN);
 
     // Status banner: bottom strip, amber on black, above the face.
     s_banner = lv_label_create(lv_scr_act());

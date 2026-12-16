@@ -4,7 +4,7 @@
 
 // A small Sandy: her two eyes (a dark socket with a cyan ring, a cyan iris, a dark pupil
 // under a glint) and her thin cyan smile, for screens that cover the big face. The screen
-// panel and the focus ring each keep one. LVGL objects: build, move and tick it only on the
+// panel keeps one. LVGL objects: build, move and tick it only on the
 // LVGL task.
 
 struct _lv_obj_t;
