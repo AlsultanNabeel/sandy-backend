@@ -1430,7 +1430,8 @@ Who calls what:
   /<id>/save`, `/<id>/discard`, `/<id>/tasks` `{which?}` (`{ok, reply}`, a refusal 200 with `ok` false and her words) through
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
   what happened on his robot (`api/devices_api.py`, since 16 Dec 2026, §4.5): `GET /api/robot/events?days=&kind=`
-  (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only, empty for a guest),
+  (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only, empty for a guest; the app's
+  «شو صار عالروبوت؟» page in the robot's hub, `RobotEventsView.swift`, reads it),
   her moves between tasks (`api/idle_api.py`, `idle_life`, 404 without it, since 16 Dec 2026, §4.5):
   `GET /api/idle` (`idle_life.settings`: `{on, pace, paces, muted_until, birthday, coming, days,
   robot, moves: [{name, label, day, unlocked}], moments}`), `PATCH /api/idle` `{on?, pace?, mute_minutes?,

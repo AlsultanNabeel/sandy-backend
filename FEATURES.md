@@ -394,6 +394,9 @@ she restart?" has an answer with no cable.
 - Ask her in the chat or on a call, the robot's call included: "why did the radio stop?", "why
   did you restart?", "did the Wi-Fi drop?". She reads the same history (the newest 20 of the
   last 2 days unless you say more days or one kind) and tells you the reason in plain words.
+- In the app: the robot's page, "What happened on the robot?", lists the same history newest
+  first, for the last 1, 2, 7 or 30 days, each event with its reason in plain words and the
+  robot's short detail under it.
 - Each radio or call drop carries the socket's own error code, so a broken connection says
   which side broke it.
 
