@@ -289,6 +289,14 @@ extension APIClient {
         return r.window_min
     }
 
+    /// Asks his robot to check for a firmware update now (`POST /api/nodes/<id>/ota`). Throws
+    /// with `code` `already_asked` (asked within the minute), `offline` or `not_sent` when
+    /// nothing went out.
+    func checkNodeForUpdate(nodeId: String) async throws {
+        try await send("/api/nodes/\(URLEscape.segment(nodeId))/ota", method: "POST",
+                       body: [String: String]())
+    }
+
     // تضع الوحدة بوضع التعلّم (تلتقط الضغطة القادمة).
     func nodeIrLearnStart(nodeId: String) async throws {
         let r = try await request("/api/nodes/\(URLEscape.segment(nodeId))/ir/learn",
