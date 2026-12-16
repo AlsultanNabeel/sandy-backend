@@ -1259,7 +1259,10 @@ Now:
   takes a URL from it). Behind the `ota_button` switch (`SANDY_FLAGS`), 404 `off` without it.
   Only the caller's own robot (`get_node`, scoped): another account's is 404 `not_found` and
   nothing is published. Offline (`online` false or never heard from) is 409 `offline`, nothing
-  sent; a send the broker refused is 503 `not_sent`. 200 carries the robot's
+  sent; a send the broker refused is 503 `not_sent`. One ask a minute per robot
+  (`sandy_ota_asks`, keyed by node id, taken after ownership so a stranger cannot spend the
+  owner's minute): a second press is 429 `already_asked` and sends nothing, and a send that
+  never left gives the minute back. 200 carries the robot's
   `firmware_version`. Every press is a background trace row (`routed_by` `ota_check`).
 - **A retired board's rows are passed over, never deleted** (`node_store.retired_output`: an
   output under a branch, `cam/…` or `room/…`). The device rows of the camera and the room node

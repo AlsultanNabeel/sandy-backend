@@ -35,7 +35,8 @@ PAIR_NEEDS_PRESENCE = True
 
 
 # What a «check for updates» that did not go out answers (`features/ota_check.check_now`).
-_OTA_CODES = {"off": 404, "not_found": 404, "offline": 409, "not_sent": 503}
+_OTA_CODES = {"off": 404, "not_found": 404, "offline": 409, "already_asked": 429,
+              "not_sent": 503}
 
 
 def _bad(error: str, extra: dict | None = None, code: int = 400):
@@ -174,7 +175,8 @@ def register_devices_api(app, mongo_db=None):
     @require_tenant
     def api_node_ota(claims, node_id):
         """Ask his robot to check for a firmware update now (`features/ota_check.py`).
-        Another account's robot, or the switch off, is not found; offline is 409."""
+        Another account's robot, or the switch off, is not found; offline is 409; a second
+        press within the minute is 429 and sends nothing."""
         from app.features.ota_check import check_now
 
         res = check_now(node_id, str(claims.get("user_id") or ""))
