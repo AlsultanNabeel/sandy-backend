@@ -499,6 +499,7 @@ def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] 
     now = now or datetime.now(timezone.utc)
     rng = rng or random.Random()
     try:
+        # بلا سقف: every online robot that plays her moves gets its beat; one small row each.
         rows = list(mongo_db["sandy_nodes"].find(
             {"online": True, "capabilities": CAPABILITY},
             {"node_id": 1, "user_id": 1, "paired_at": 1}))
