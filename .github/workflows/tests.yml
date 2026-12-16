@@ -38,7 +38,9 @@ jobs:
         # stand-in has none, so those tests need the real engine, as a single-node replica set.
         run: |
           # Each wait fails the step when the engine is not ready in time, so the transaction
-          # tests never run against nothing.
+          # tests never run against nothing. The image comes from a mirror, not
+          # Docker Hub, which refuses GitHub runners at random (scripts/ci_pull_image.sh).
+          scripts/ci_pull_image.sh mongo:7.0
           docker run -d --name mongo -p 27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
           up=""
           for i in $(seq 1 30); do
@@ -132,6 +134,13 @@ jobs:
         # that declares it. The compiler catches it too — five minutes and a
         # Docker pull later.
         run: python3 scripts/check_c_decl_order.py
+
+      - name: Pull the ESP-IDF image from a mirror
+        # The build action below runs espressif/idf:<version> and would pull it
+        # from Docker Hub, which refuses GitHub runners at random. Pulled here
+        # from a mirror under the same name, the action finds it locally.
+        # Keep the version in step with esp_idf_version below.
+        run: scripts/ci_pull_image.sh espressif/idf:v6.0.1
 
       - name: Build the robot brain (ESP-IDF)
         uses: espressif/esp-idf-ci-action@v1
