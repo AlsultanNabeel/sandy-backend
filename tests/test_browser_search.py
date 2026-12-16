@@ -236,3 +236,43 @@ def test_a_search_runs_under_the_gate_without_his_sign_in_or_his_values(world, m
     assert seen == {"browsing": True, "mode": browser_job.BROWSE, "values": "[]"} and states == []
     assert row["status"] == browser_job.DONE and row["result"] == "Hotel Sol, 95 EUR"
     assert world.released
+
+
+@pytest.mark.parametrize("reason", ["socket", "uncovered", "leak"])
+def test_a_search_the_gate_stopped_says_why_names_the_host_and_offers_another_try(reason):
+    # Jumia, 16 Dec 2026: «it wanted to send your details to another site», with no site named,
+    # left him asking who and saying yes to nothing.
+    row = {"status": browser_job.FAILED, "reason": reason, "host": "chat.other.net", "site": SITE,
+           "mode": browser_job.BROWSE}
+    with lang.using("en"):
+        said = browser_job.told(row)
+    assert "chat.other.net" in said and "Nothing of yours went" in said and said.endswith("?")
+    assert "tried to send your details" not in said
+    with lang.using("ar"):
+        assert "chat.other.net" in browser_job.told(row)
+
+
+def test_a_search_the_gate_stopped_with_no_host_still_reads_whole():
+    row = {"status": browser_job.FAILED, "reason": "socket", "site": SITE, "mode": browser_job.BROWSE}
+    with lang.using("en"):
+        said = browser_job.told(row)
+    assert "another site" in said and "{" not in said
+
+
+@pytest.mark.parametrize("reason, words", [("leak", "something you'd given me"), ("socket", "connection"),
+                                           ("uncovered", "part of the page")])
+def test_a_fill_the_gate_stopped_names_the_host_and_its_own_reason(reason, words):
+    row = {"status": browser_job.FAILED, "reason": reason, "host": "ads.other.net", "site": SITE}
+    with lang.using("en"):
+        said = browser_job.told(row)
+    assert "ads.other.net" in said and words in said
+
+
+def test_the_gates_stop_keeps_its_host_on_the_job():
+    from app.brain import browser_gate
+    gate = browser_gate.Gate(SITE)
+    gate.stop("socket", "chat.other.net")
+    assert browser_job._breach(gate) == {"status": browser_job.FAILED, "reason": "socket", "host": "chat.other.net"}
+    gate = browser_gate.Gate(SITE)
+    gate.stop("uncovered")
+    assert browser_job._breach(gate) == {"status": browser_job.FAILED, "reason": "uncovered"}
