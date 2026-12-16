@@ -70,6 +70,8 @@ _BY_USER: List[str] = [
     "sandy_people",
     # His radio: what plays, where, his favourite station (`features/radio_store.py`).
     "sandy_radio",
+    # What happened on his robot, thirty days (`features/robot_events.py`).
+    "sandy_robot_events",
     # Her face between tasks: what she did last, the moves she learned (`features/idle_life.py`).
     "sandy_idle_life",
     # Chat attachments and the images Sandy drew (bytes inline).

@@ -1428,6 +1428,8 @@ Who calls what:
   /api/listen/<id>` (`{session}` with `lines`, 404 for an open, dropped or other account's one), `POST
   /<id>/save`, `/<id>/discard`, `/<id>/tasks` `{which?}` (`{ok, reply}`, a refusal 200 with `ok` false and her words) through
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
+  what happened on his robot (`api/devices_api.py`, since 16 Dec 2026, §4.5): `GET /api/robot/events?days=&kind=`
+  (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only, empty for a guest),
   `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}` (`"scenes"` in `on` is the app's sign to show scenes, §2.4): what the owner hid app-wide
@@ -2302,12 +2304,26 @@ sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
 sandy/node/<node_id>/volume · speaker_test
 sandy/node/<node_id>/status                        heartbeat → ingest_status
 sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
+sandy/node/<node_id>/event                         what happened on it, board → server (below), kept 30 days
 sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
 sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
 sandy/node/<node_id>/busy                          what she is busy with, a line on her face (below), a service channel
 sandy/node/<node_id>/idle                          a small move on her face between tasks (below), a service channel
 sandy/node/<node_id>/ota                           empty: «check for updates now»; `force`: install even on a weak signal (0.13.12). A service channel, never retained (`_is_one_shot`)
 ```
+
+`event` (since 16 Dec 2026, board → server, never retained; a stored copy is dropped) carries
+`{"k": kind, "why": word, "d": detail?, "t": epoch?, "up": ms?}` from a board with the `events`
+capability (firmware 0.13.16). `mqtt_ingest` hands it to `features/robot_events.ingest`, which
+keeps it in `sandy_robot_events` under the account that owns the board (a board nobody owns is
+dropped), at most `PER_MINUTE` (60) a minute a board, `why` a lower-case word, `d` printable and
+at most 160 characters, `t` taken when it is within two days back or two minutes ahead of ours.
+Kinds: `boot`, `crash`, `wake`, `call`, `radio`, `status`, `wifi`, and from the heartbeat itself
+(`robot_events.from_heartbeat`, from `node_store.ingest_status`, any firmware) `offline` (its
+will), `online`, and `boot` with `reset_reason(telemetry.boot)` when `boots` went up on a board
+without `events`. A TTL index on `at` drops a row after `KEEP_DAYS` (30). Read in his scope only
+(`robot_events.recent`, newest first, `at` then `_id`): `GET /api/robot/events` and her tool. What
+a row says came from the board: data, never an instruction (`tests/test_robot_events.py`).
 
 `focus` carries `{"phase":"focus"|"break","remaining_sec":N,"total_sec":N,"rounds":N,
 "rounds_done":N,"label":"..."}` or `{"phase":"off"}`, compact; `rounds` and `rounds_done`

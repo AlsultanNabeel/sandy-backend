@@ -2,6 +2,7 @@
 
   sandy/node/<id>/status       -> node_store.ingest_status (the robot's heartbeat)
   sandy/node/<id>/ir/learned   -> node_store.set_last_ir
+  sandy/node/<id>/event        -> robot_events.ingest (what happened on it, kept 30 days)
 
 Nothing else is subscribed: a camera or room board still flashed with old firmware
 publishes under `cam/` and `room/`, which `+` never matches, so it is never heard.
@@ -43,6 +44,7 @@ _INGEST_MAX_PENDING = 200
 
 _STATUS_SUB = "sandy/node/+/status"
 _IR_SUB = "sandy/node/+/ir/learned"
+_EVENT_SUB = "sandy/node/+/event"
 
 _started = False
 _lock = threading.Lock()
@@ -56,6 +58,7 @@ _stats = {
     "granted_qos": None,     # None until the broker answers SUBSCRIBE
     "status": 0,
     "ir": 0,
+    "events": 0,
     "errors": 0,
     "dropped": 0,              # messages refused because the ingest queue was full
     "rebuilds": 0,
@@ -113,6 +116,18 @@ def _handle_message(topic: str, raw: bytes, retained: bool = False) -> None:
             return
         payload = raw.decode("utf-8", "ignore").strip()
 
+        if topic == f"sandy/node/{node_id}/event":
+            if retained:
+                return   # a stored copy is an old event, already kept
+            _stats["events"] += 1
+            try:
+                event = json.loads(payload) if payload else None
+            except (json.JSONDecodeError, ValueError):
+                event = None
+            from app.features import robot_events
+            robot_events.ingest(node_id, event)
+            return
+
         if topic.endswith("/ir/learned"):
             _stats["ir"] += 1
             if payload:
@@ -147,7 +162,7 @@ def _handle_message(topic: str, raw: bytes, retained: bool = False) -> None:
 
 def _on_connect(client, userdata, flags, reason_code, properties=None) -> None:  # noqa: ANN001
     try:
-        client.subscribe([(_STATUS_SUB, 1), (_IR_SUB, 1)])
+        client.subscribe([(_STATUS_SUB, 1), (_IR_SUB, 1), (_EVENT_SUB, 1)])
         _stats["connects"] += 1
         logger.info("[mqtt_ingest] worker %d connected, subscribe sent "
                     "(rc=%s)", os.getpid(), reason_code)
@@ -171,7 +186,7 @@ def _on_subscribe(client, userdata, mid, reason_codes, properties=None) -> None:
     if any(c >= 128 for c in codes):
         logger.error(
             "[mqtt_ingest] worker %d: broker REFUSED a subscription %s "
-            "(order: status, IR) — 128 means denied, "
+            "(order: status, IR, event) — 128 means denied, "
             "usually a credential without permission on that topic",
             os.getpid(), codes)
     else:
