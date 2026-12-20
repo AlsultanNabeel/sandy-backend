@@ -2222,6 +2222,18 @@ next read. It reaches the transport's function table through tcp_transport's pri
 (`main/CMakeLists.txt`), so a new ESP-IDF means reading `esp_transport_internal.h` again. The
 transports are freed in `ws_close` after the client (`ws_transports_free`).
 
+**A write waits its turn as long as a read can hold it (20 Dec 2026, 0.13.20).** LINK LOST came
+mostly as her reply began, when the server sends up to `_OUT_AHEAD_MAX_S` (10 s) of her audio at
+once. One TLS read of it holds the turn for as long as one record takes to arrive, seconds on a
+slow moment of the Wi-Fi; the uplink's write waited only its own 4 s for the turn, gave up having
+sent nothing, and esp_websocket_client takes any failed write for a dead link and drops it. Now a
+write waits `TURN_WAIT_MAX_MS` (12 s, past the socket's 10 s `network_timeout_ms`) for its turn,
+`TX_SEND_TIMEOUT_MS` is the link's 10 s, and `TX_STUCK_MS` (30 s) comes after both. Each drop of
+a live call's link leaves a `call`/`link_dropped` event (`link_drop_event`, once per drop via
+`s_drop_due`) with `ws_tls_report`'s numbers: the longest a read held the turn and a write waited,
+the last call that failed (`turn_wait`, `write_timeout`, `write_err`, `read_err`, `read_fin`)
+with its time and code, then RSSI, ms since her audio last came, and free internal KB.
+
 ### 4.2 Failure reporting — `sandy_status.c`
 
 Added 14 Aug 2026 because **she had no way to report anything**. No Wi-Fi, an

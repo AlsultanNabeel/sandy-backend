@@ -23,9 +23,48 @@ static const char *TAG = "ws_tls";
 // How long a read lets waiting writes go first before it takes its own turn anyway.
 #define WRITE_FIRST_MAX_MS 50
 
+// How long a write waits for its turn, whatever its own timeout. A read holds the turn for
+// one TLS read, which the socket's own timeout bounds (the client's network_timeout_ms,
+// 10 s), and on a slow moment of the Wi-Fi one record of her audio can take seconds. A write
+// that gave up on the turn after its own 4 s had sent nothing, yet esp_websocket_client takes
+// any failed write for a dead link and drops it: LINK LOST just as her reply began, when her
+// audio comes fastest (20 Dec 2026, 0.13.20).
+#define TURN_WAIT_MAX_MS 12000
+
 static SemaphoreHandle_t s_turn;         // one call into the TLS session at a time
 static SemaphoreHandle_t s_write_done;   // a waiting write has had its turn
 static atomic_int s_writers;             // writes waiting for the turn or holding it
+
+// What the socket did since it opened or was last reported (ws_tls_report), for the event
+// a dropped link leaves: which side gave up, and after how long.
+typedef enum {
+    FAIL_NONE,
+    FAIL_TURN_WAIT,       // a write waited TURN_WAIT_MAX_MS for the turn and sent nothing
+    FAIL_WRITE_TIMEOUT,   // the socket took nothing for the write's whole timeout
+    FAIL_WRITE_ERROR,     // the TLS write failed (r is its code)
+    FAIL_READ_ERROR,      // the TLS read failed (r is its code): a damaged record, a reset
+    FAIL_READ_FIN,        // the other end closed the TCP connection
+} ws_tls_fail_t;
+static atomic_int s_hold_max_ms;   // the longest a read held the turn
+static atomic_int s_wait_max_ms;   // the longest a write waited for it
+static atomic_int s_fail;          // the last call that failed (ws_tls_fail_t)
+static atomic_int s_fail_ms;       // how long that call waited or held the turn
+static atomic_int s_fail_r;        // and what it returned
+
+static int ms_since(TickType_t start) {
+    return (int)((xTaskGetTickCount() - start) * portTICK_PERIOD_MS);
+}
+
+static void keep_max(atomic_int *v, int ms) {
+    int old = atomic_load(v);
+    while (ms > old && !atomic_compare_exchange_weak(v, &old, ms)) {}
+}
+
+static void keep_fail(ws_tls_fail_t kind, int ms, int r) {
+    atomic_store(&s_fail_ms, ms);
+    atomic_store(&s_fail_r, r);
+    atomic_store(&s_fail, kind);
+}
 
 // The TLS transport's own calls (the same functions for every TLS transport).
 static connect_func s_tls_connect;
@@ -42,13 +81,19 @@ static int turn_connect(esp_transport_handle_t t, const char *host, int port, in
 
 static int turn_write(esp_transport_handle_t t, const char *buf, int len, int timeout_ms) {
     atomic_fetch_add(&s_writers, 1);
-    const TickType_t wait = timeout_ms < 0 ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
+    const TickType_t wait = timeout_ms < 0 ? portMAX_DELAY : pdMS_TO_TICKS(TURN_WAIT_MAX_MS);
+    const TickType_t start = xTaskGetTickCount();
     int r = ERR_TCP_TRANSPORT_CONNECTION_TIMEOUT;
     if (xSemaphoreTake(s_turn, wait) == pdTRUE) {
+        keep_max(&s_wait_max_ms, ms_since(start));
+        const TickType_t wrote = xTaskGetTickCount();
         r = s_tls_write(t, buf, len, timeout_ms);
         xSemaphoreGive(s_turn);
+        if (r == 0 && len > 0) keep_fail(FAIL_WRITE_TIMEOUT, ms_since(wrote), r);
+        else if (r < 0) keep_fail(FAIL_WRITE_ERROR, ms_since(wrote), r);
     } else {
-        ESP_LOGW(TAG, "write waited %d ms for the TLS session", timeout_ms);
+        keep_fail(FAIL_TURN_WAIT, ms_since(start), r);
+        ESP_LOGW(TAG, "write waited %d ms for the TLS session", TURN_WAIT_MAX_MS);
     }
     atomic_fetch_sub(&s_writers, 1);
     xSemaphoreGive(s_write_done);
@@ -59,7 +104,10 @@ static int turn_read(esp_transport_handle_t t, char *buf, int len, int timeout_m
     // Wait for data outside the lock, as the TLS read itself does first: a write never
     // waits behind a quiet socket. Only this task reads, so nothing is taken meanwhile.
     const int poll = esp_transport_poll_read(t, timeout_ms);
-    if (poll < 0) return ERR_TCP_TRANSPORT_CONNECTION_FAILED;
+    if (poll < 0) {
+        keep_fail(FAIL_READ_ERROR, 0, ERR_TCP_TRANSPORT_CONNECTION_FAILED);
+        return ERR_TCP_TRANSPORT_CONNECTION_FAILED;
+    }
     if (poll == 0) return ERR_TCP_TRANSPORT_CONNECTION_TIMEOUT;
     // A waiting write goes first. The client task outranks the uplink on the same core and
     // would take the turn back before the uplink ever ran, for as long as her audio comes.
@@ -69,8 +117,13 @@ static int turn_read(esp_transport_handle_t t, char *buf, int len, int timeout_m
         xSemaphoreTake(s_write_done, pdMS_TO_TICKS(WRITE_FIRST_MAX_MS));
     }
     xSemaphoreTake(s_turn, portMAX_DELAY);
+    const TickType_t held = xTaskGetTickCount();
     int r = s_tls_read(t, buf, len, timeout_ms);
     xSemaphoreGive(s_turn);
+    const int ms = ms_since(held);
+    keep_max(&s_hold_max_ms, ms);
+    if (r == ERR_TCP_TRANSPORT_CONNECTION_CLOSED_BY_FIN) keep_fail(FAIL_READ_FIN, ms, r);
+    else if (r < 0) keep_fail(FAIL_READ_ERROR, ms, r);
     return r;
 }
 
@@ -92,6 +145,21 @@ static char *uri_path(const char *uri) {
     return asprintf(&out, "/%s", p) < 0 ? NULL : out;
 }
 
+int ws_tls_report(char *out, size_t cap) {
+    static const char *const NAMES[] = {
+        [FAIL_NONE] = "none",           [FAIL_TURN_WAIT] = "turn_wait",
+        [FAIL_WRITE_TIMEOUT] = "write_timeout", [FAIL_WRITE_ERROR] = "write_err",
+        [FAIL_READ_ERROR] = "read_err", [FAIL_READ_FIN] = "read_fin",
+    };
+    const int hold = atomic_exchange(&s_hold_max_ms, 0);
+    const int wait = atomic_exchange(&s_wait_max_ms, 0);
+    const int fail = atomic_exchange(&s_fail, FAIL_NONE);
+    const char *name = (fail >= 0 && fail <= FAIL_READ_FIN) ? NAMES[fail] : "?";
+    if (fail == FAIL_NONE) return snprintf(out, cap, "hold %d wait %d", hold, wait);
+    return snprintf(out, cap, "hold %d wait %d %s %d ms r %d", hold, wait, name,
+                    atomic_load(&s_fail_ms), atomic_load(&s_fail_r));
+}
+
 esp_transport_handle_t ws_tls_transport_new(const char *uri, esp_transport_list_handle_t *list) {
     *list = NULL;
     if (!uri || strncasecmp(uri, "wss://", 6) != 0) return NULL;
@@ -103,6 +171,10 @@ esp_transport_handle_t ws_tls_transport_new(const char *uri, esp_transport_list_
             return NULL;
         }
     }
+
+    // A new socket counts from zero: the last call's numbers are not this one's.
+    char none[2];
+    ws_tls_report(none, sizeof(none));
 
     char *path = NULL;
     esp_transport_list_handle_t l = esp_transport_list_init();

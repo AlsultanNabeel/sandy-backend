@@ -405,7 +405,8 @@ she restart?" has an answer with no cable.
   the watchdog, a brownout, an update, a restart she chose and why), a crash's short summary
   (which task, where), every wake word, every call and radio opening and closing with the
   reason, every status change (LINK LOST, NO WIFI, LOW MEMORY and their end), and the Wi-Fi and
-  server dropping and coming back. The server adds when the robot went offline and came back.
+  server dropping and coming back. From firmware 0.13.20 a call's link dropping mid-call is kept
+  too, with what the connection was doing when it dropped, so the next LINK LOST says why. The server adds when the robot went offline and came back.
 - The robot sends these itself from firmware 0.13.17. An older robot still gets its offline,
   online and restarts from its heartbeat.
 - Ask her in the chat or on a call, the robot's call included: "why did the radio stop?", "why

@@ -19,6 +19,7 @@
 #include "sandy_types.h"
 
 #include <ctype.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
@@ -209,8 +210,11 @@ static volatile bool s_mic_fault, s_spk_fault;
 // 128 KB PSRAM ≈ 4 s of uplink audio before drops (link stalls ~1 s here).
 #define TX_STREAM_BYTES        (128 * 1024)
 #define TX_CHUNK_BYTES         4096
-// Own task, so waiting out a stall costs nothing real-time.
-#define TX_SEND_TIMEOUT_MS     4000
+// Own task, so waiting out a stall costs nothing real-time. As long as the link's own
+// network_timeout_ms: a write that gave up sooner (4 s until 0.13.20) dropped the link
+// (esp_websocket_client takes any failed write for a dead one) while its reads still
+// waited, most often as her reply began and her audio filled the air.
+#define TX_SEND_TIMEOUT_MS     10000
 // Backlog of 2 s: the link isn't keeping up.
 #define TX_BACKLOG_WARN_BYTES  (TX_STREAM_BYTES / 2)
 // Hysteresis: must fall to 1/8 to clear, or the status flaps mid-sentence.
@@ -292,6 +296,10 @@ static _Atomic int64_t s_last_rx_any_ms;  // any frame from the server (its ping
 static volatile bool s_listen_end_pending;
 // This call got an auth_ok: a drop after it is the link, before it the server was never reached.
 static volatile bool s_call_authed;
+// Set by each auth_ok of a call, taken by the next disconnect: one link_dropped event per
+// drop, not one per failed reconnect after it, and not lost when the uplink saw the socket
+// gone first (ws_tx_task clears s_authed before the event comes).
+static _Atomic bool s_drop_due;
 
 #if SANDY_RADIO
 // ── The radio (phase six, ARCHITECTURE_MAP §2.4f) ──
@@ -821,6 +829,7 @@ static void on_ws_text(const char *msg, int len) {
 #endif
         } else {
             s_call_authed = true;
+            s_drop_due = true;
             s_preroll_due = true;       // the words said while we were connecting
             s_link_lost_ms = 0;         // back on the air, drop the grace timer
             VOICE_FACE(MOOD_FOCUSED);   // she's listening now
@@ -962,6 +971,22 @@ static void ws_err_take(char *out, size_t cap) {
     portEXIT_CRITICAL(&s_ws_err_mux);
 }
 
+// A live call's link just dropped: kept as an event (sandy_events.h) with what the socket was
+// doing, so the next LINK LOST names its cause with no cable. 20 Dec 2026: it came mostly as
+// her reply began. "hold"/"wait": the longest a read held the TLS session and a write waited
+// for it; then the call that failed; "rssi"; "aud": ms since her audio last came (small:
+// she was speaking); "heap": internal KB free.
+static void link_drop_event(void) {
+    char tls[64];
+    ws_tls_report(tls, sizeof(tls));
+    int64_t aud = s_last_rx_audio_ms ? now_ms() - s_last_rx_audio_ms : -1;
+    if (aud > 99999) aud = 99999;
+    char d[96];
+    snprintf(d, sizeof(d), "%s rssi %d aud %d heap %u", tls, wifi_sandy_rssi(), (int)aud,
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+    events_add("call", "link_dropped", d);
+}
+
 static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *event_data) {
     esp_websocket_event_data_t *ev = (esp_websocket_event_data_t *)event_data;
     switch (id) {
@@ -1061,8 +1086,9 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
 #endif
         ESP_LOGW(TAG, "the server closed the call");
         break;
-    case WEBSOCKET_EVENT_DISCONNECTED:
+    case WEBSOCKET_EVENT_DISCONNECTED: {
         s_authed = false;
+        if (atomic_exchange(&s_drop_due, false)) link_drop_event();
         // Stalled upload dropped the link; the client reconnects itself, so the
         // session manager waits instead of hanging up.
         if (s_session_active && !s_link_lost_ms) s_link_lost_ms = now_ms();
@@ -1074,6 +1100,7 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
         status_set(SANDY_PART_LINK, s_call_authed ? SANDY_ST_LINK_DROPPED : SANDY_ST_NO_SERVER);
         ESP_LOGW(TAG, "disconnected");
         break;
+    }
     default:
         break;
     }
@@ -1619,7 +1646,9 @@ static void mic_send(const void *pcm, size_t bytes) {
 // retried), and a failed write then waits for the client's lock with no limit while its task
 // reads. So the two sends are not watched; instead the time a send began is kept, and the
 // session manager hangs up and calls again when one has hung past TX_STUCK_MS.
-#define TX_STUCK_MS  20000
+// After the longest a send can take: its wait for the TLS turn (TURN_WAIT_MAX_MS, 12 s,
+// sandy_ws_tls.c) and then its own write (TX_SEND_TIMEOUT_MS).
+#define TX_STUCK_MS  30000
 static _Atomic int64_t s_tx_send_since;   // 0: no send in progress
 
 static void tx_send_begin(void) {
@@ -2324,6 +2353,7 @@ static bool ws_open(void) {
 
 static void ws_close(void) {
     s_authed = false;
+    s_drop_due = false;   // our own close: not a dropped link
     xSemaphoreTake(s_ws_mutex, portMAX_DELAY);
     if (s_client) {
         // Send a close frame so the server ends the paid Gemini session now; bounded.

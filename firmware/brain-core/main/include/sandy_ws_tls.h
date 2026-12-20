@@ -1,4 +1,5 @@
 #pragma once
+#include <stddef.h>
 #include "esp_transport.h"
 
 // The voice socket's transport for a wss:// address: the library's own chain (TLS, then
@@ -15,3 +16,9 @@
 // *list the transports to free with esp_transport_list_destroy() after the client is
 // destroyed. NULL for any other address (no TLS, nothing to lock): the client builds its own.
 esp_transport_handle_t ws_tls_transport_new(const char *uri, esp_transport_list_handle_t *list);
+
+// What the voice socket's TLS calls did since it opened or was last reported, in a few words
+// for the event a dropped link leaves: the longest a read held the session and a write waited
+// for it (ms), and the last call that failed, how long it took and what it returned, e.g.
+// "hold 6200 wait 4010 turn_wait 12000 ms r 0". Counts again from zero after each report.
+int ws_tls_report(char *out, size_t cap);
