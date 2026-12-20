@@ -115,6 +115,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         sendText = { _ in }
         mouthOpen = 0
         working = false
+        RobotVoice.shared.callEnded()
         // The radio plays on (back up from its duck): the session stays, as its own playback.
         if RadioPlayer.shared.isPlaying {
             RadioPlayer.shared.keepSession()
@@ -211,6 +212,9 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             workingLine = (m["line"] as? String) ?? ""
         case "mode":
             listeningMode = (m["mode"] as? String) == "listen"
+        case "robot_voice":
+            // His «reply on the robot» switch: her voice on this call comes from the robot.
+            RobotVoice.shared.callFrame(m)
         case "radio":
             // Her radio tool on this call: the phone's player does it.
             if let cmd = RadioCommand.from(m) { RadioPlayer.shared.apply(cmd) }

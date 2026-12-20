@@ -98,6 +98,7 @@ struct ChatView: View {
             withAnimation(Animation.easeInOut(duration: 0.25).reduced) { chromeHidden = focused }
         }
         .task { await store.bootstrap(api: state.api) }
+        .task { await RobotVoice.shared.pull(api: state.api) }
         // What a fill asked from here writes on its own shows while the chat is open: one look
         // when a conversation where a fill was started opens, then every five seconds only while
         // one is open.
@@ -260,6 +261,7 @@ struct ChatView: View {
         VStack(spacing: Theme.Spacing.xs) {
             if store.editingLast { editBanner }
             if !composer.items.isEmpty { AttachmentStrip(composer: composer) }
+            RobotVoiceNotice()
             inputRow
         }
         .padding(Theme.Spacing.md)
@@ -292,6 +294,8 @@ struct ChatView: View {
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
             AttachButton(composer: composer)
+            // His «reply on the robot» switch: she answers from the robot's speaker.
+            RobotVoiceButton(size: ChatMetrics.control)
             if inputFocused { hideKeyboardButton } else { liveCallButton }
 
             TextField(lang.s("chat.placeholder"), text: $input, axis: .vertical)
@@ -391,6 +395,13 @@ struct ChatView: View {
             }
             .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
         }
+        if m.role == "sandy", let heard = m.robotVoice {
+            Label(lang.s(heard.lineKey), systemImage: heard.spoken ? "hifispeaker" : "hifispeaker.slash")
+                .font(Theme.Typography.caption)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
         if let line = m.undoneLine {
             Label(line, systemImage: "arrow.uturn.backward")
                 .font(Theme.Typography.caption)
@@ -426,7 +437,8 @@ struct ChatView: View {
     private func speak(_ run: @escaping () async -> String?) {
         Task {
             let reply = await run()
-            if voiceReplies, let reply {
+            // Said by the robot already: the phone does not say it a second time.
+            if voiceReplies, let reply, !RobotVoice.shared.spokeLast {
                 let wav = try? await state.api.synthesizeVoice(text: reply)
                 speech.playReply(wav: wav, fallbackText: reply, localeID: voiceLocaleID)
             }

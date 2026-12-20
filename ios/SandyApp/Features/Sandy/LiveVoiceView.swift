@@ -11,6 +11,7 @@ struct LiveVoiceView: View {
     @Environment(\.dismiss) private var dismiss
 
     @ObservedObject private var live = GeminiLiveManager.shared
+    @ObservedObject private var robotVoice = RobotVoice.shared
 
     /// نبضة الهالة المستمرة.
     @State private var pulse = false
@@ -30,6 +31,8 @@ struct LiveVoiceView: View {
                     }
                     .accessibilityLabel(lang.s("chat.liveMinimize"))
                     Spacer()
+                    // His «reply on the robot» switch: from her next turn, her voice is the robot's.
+                    RobotVoiceButton()
                 }
                 Spacer()
                 sandyOrb
@@ -40,6 +43,7 @@ struct LiveVoiceView: View {
             }
             .padding(Theme.Spacing.lg)
         }
+        .task { await RobotVoice.shared.pull(api: state.api) }
         .onAppear {
             pulse = true
             if !live.inCall { live.start(baseURL: state.api.baseURL, token: state.api.token ?? "") }
@@ -100,6 +104,12 @@ struct LiveVoiceView: View {
                     .multilineTextAlignment(.center)
             } else if live.listeningMode {
                 listeningPanel
+            } else if robotVoice.onCall || (robotVoice.on && !robotVoice.why.isEmpty) {
+                Label(lang.s(robotVoice.onCall ? "chat.robotVoice.call" : "chat.robotVoice.\(robotVoice.why)"),
+                      systemImage: robotVoice.onCall ? "hifispeaker.fill" : "hifispeaker.slash")
+                    .font(Theme.Typography.subheadline)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .multilineTextAlignment(.center)
             } else if live.phase == .idle || live.phase == .connecting {
                 Text(lang.s("chat.liveHint"))
                     .font(Theme.Typography.subheadline)

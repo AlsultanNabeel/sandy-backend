@@ -343,6 +343,7 @@ final class ChatStore: ObservableObject {
                 var boards: [ChatBoardLink] = []
                 var job: String?
                 var parts: [ChatPart] = []
+                var robotVoice: RobotVoiceHeard?
                 do {
                     let result = try await withConnectionRetry(onRetry: {
                         // المحاولة الجديدة بتبدأ الرد من أوله: نشيل الفقاعة
@@ -393,6 +394,8 @@ final class ChatStore: ObservableObject {
                     boards = result.boards
                     job = result.job
                     parts = result.parts
+                    robotVoice = result.robotVoice
+                    RobotVoice.shared.heard(result.robotVoice)
                     if let made = result.undoForBar { ChatStep.offerUndo(made, api: api) }
                     if let radio = result.radio { RadioPlayer.shared.apply(radio) } else { RadioPlayer.shared.heard() }
                 } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty {
@@ -407,9 +410,10 @@ final class ChatStore: ObservableObject {
                     messages[idx].boards = boards
                     messages[idx].job = job
                     messages[idx].parts = parts
+                    messages[idx].robotVoice = robotVoice
                 } else if sandyID == nil {
                     messages.append(ChatMessage(role: "sandy", text: reply, attachments: drawn, liveJob: liveJob,
-                                                boards: boards, job: job, parts: parts))
+                                                boards: boards, job: job, parts: parts, robotVoice: robotVoice))
                 }
                 // A fill began with this reply: the chat follows it until it closes.
                 if liveJob != nil { followingFill = true }

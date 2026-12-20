@@ -9,6 +9,15 @@ extension APIClient {
         try await send("/api/notification-settings", method: "POST", body: prefs)
     }
 
+    /// His «reply on the robot» switch (ARCHITECTURE_MAP §2.4f).
+    func robotVoice() async throws -> RobotVoiceState {
+        try await fetch("/api/robot-voice")
+    }
+
+    func setRobotVoice(_ on: Bool) async throws -> RobotVoiceState {
+        try await fetch("/api/robot-voice", method: "POST", body: ["on": on])
+    }
+
     private struct Feedback: Encodable {
         let text: String
         let version: String

@@ -3109,7 +3109,17 @@ so folders are organisation only.
   and its two screens are gone). Search and pictures are requests in it: «دوّري…» is the agent's
   `web_search`, «ارسميلي…» its `image` (the drawn picture comes back as an attachment in the reply),
   a photo sent with a question is read by the model. The header is history and new only; «ساندي
-  تقرا ردودها بصوت» is a switch at the top of the history sheet (`sandy_voice_replies`). A picture
+  تقرا ردودها بصوت» is a switch at the top of the history sheet (`sandy_voice_replies`). **Reply
+  on the robot** (20 Dec 2026, §2.4f): a round speaker button in the input row and at the top of
+  the call screen (`RobotVoiceButton`, filled while on) turns his switch through
+  `/api/robot-voice`; `RobotVoice.shared` holds it for both, pulled when the chat or the call
+  opens and set again from each reply (`ChatReply.robotVoice`, `result["robot_voice"]`: none means
+  the switch was off) and each call frame (`{"type":"robot_voice"}`), so a switch turned by talk
+  shows too. A reply the robot said keeps its words in the chat, with «قالته من الروبوت» under it,
+  and is not read aloud on the phone as well; one it could not say says why under it
+  (`chat.robotVoice.<why>`), and while the switch is on with no robot that can speak, a line over
+  the input row says so (`RobotVoiceNotice`). On a call the screen says «صوتها طالع من الروبوت»
+  while the robot speaks for it. A picture
   opened full screen (`ImageViewer`) keeps it in his album (`POST /api/photos`, the album in
   Profile), saves it to the phone, shares it, or changes it by his words (`/api/image/edit`).
   The app no longer calls `/api/image` or `/api/analyze-image`; both stay for the web studio

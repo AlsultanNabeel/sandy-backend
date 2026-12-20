@@ -66,6 +66,15 @@ She does everything on a call that she does in chat. A few things to know:
   talking to the robot gets a polite Sandy with nothing private, and can't delete anything.
 - To end a robot call, say goodbye («سكّري», "hang up").
 
+**Reply on the robot.** The speaker button beside the chat's input, or at the top of the call
+screen, or just «خلي الروبوت يرد» in chat or on a call. While it's on, you type in the chat and
+the robot says her reply out loud in her voice; on a call from the app you talk into the phone
+and she answers from the robot. Her words still show in the chat, marked «قالته من الروبوت».
+If the robot is off, offline or on its own call, the reply stays on the phone and says why. On
+such a call, wait for her to finish before you speak: the phone can't tell her voice coming from
+the robot apart from yours, so it doesn't listen while she talks. «رجعي ردي عالجوال» turns it off.
+Works with any robot that has the radio (firmware 0.13.0 and up), no update needed.
+
 One memory across both: what you said on the robot she knows in chat, and the other way round.
 
 ---

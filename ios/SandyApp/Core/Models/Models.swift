@@ -25,6 +25,8 @@ struct ChatMessage: Identifiable {
     var parts: [ChatPart] = []
     /// Under a reply whose undo button was pressed: what came back, in a short line.
     var undoneLine: String?
+    /// With his «reply on the robot» switch on: the robot said it, or why it could not.
+    var robotVoice: RobotVoiceHeard?
 }
 
 /// What a reply deleted or changed, for the «تراجع» shown after it (`POST /api/undo`).

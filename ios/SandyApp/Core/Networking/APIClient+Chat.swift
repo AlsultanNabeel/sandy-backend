@@ -43,6 +43,8 @@ struct ChatReply {
     var radio: RadioCommand?
     /// What shows under the words: notes, charts, links and buttons (`parts`).
     var parts: [ChatPart] = []
+    /// With his «reply on the robot» switch on: said by the robot, or why not (`robot_voice`).
+    var robotVoice: RobotVoiceHeard?
 
     /// The «تراجع» bar for what the reply did, unless a button under it already offers that:
     /// never two undo buttons for one reply.
@@ -238,7 +240,8 @@ extension APIClient {
         // Background work it started: the job's card under the reply (`JobCard`).
         let job = (obj["job"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job,
-                         radio: RadioCommand.from(obj["radio"]), parts: ChatPart.list(obj["parts"]))
+                         radio: RadioCommand.from(obj["radio"]), parts: ChatPart.list(obj["parts"]),
+                         robotVoice: RobotVoiceHeard.from(obj["robot_voice"]))
     }
 
     // MARK: - المرفقات
