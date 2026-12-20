@@ -74,4 +74,7 @@ def test_between_moves_she_rests_a_little_then_plays_a_fill_move():
 
 def test_the_version_moved_on():
     cfg = (MAIN / "include" / "config.h").read_text(encoding="utf-8")
-    assert '#define SANDY_FW_VERSION "0.13.19"' in cfg
+    # At least the version that brought the fill: a later firmware carries it too.
+    from app.features.firmware_store import version_key
+    declared = re.search(r'#define SANDY_FW_VERSION "([^"]+)"', cfg).group(1)
+    assert version_key(declared) >= version_key("0.13.19")
