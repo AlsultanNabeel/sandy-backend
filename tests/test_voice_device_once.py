@@ -81,3 +81,31 @@ def test_voice_a_new_request_switches_it_again(monkeypatch, fan):
     gemini = _Again([[FAN], [{"device": "المروحة", "action": "off"}]])
     _call(monkeypatch, gemini)
     assert [p for _, p in fan.sent] == ["on", "off"]
+
+
+class _AskedAgain(_Again):
+    """He speaks before each round: each round is a request of its own."""
+
+    async def receive(self):
+        self.turns += 1
+        if self.turns > 1:
+            self.done.set()
+            await asyncio.sleep(3600)
+        for n, calls in enumerate(self.rounds):
+            yield _content(input_transcription=NS(text=self.heard))
+            self.answered.clear()
+            yield NS(server_content=None, go_away=None, session_resumption_update=None,
+                     tool_call=NS(function_calls=[NS(id=f"{n}-{i}", name="device_control", args=a)
+                                                  for i, a in enumerate(calls)]))
+            await self.answered.wait()
+            yield _content(turn_complete=True)
+        yield _content(output_transcription=NS(text="تم"))
+        yield _content(turn_complete=True)
+
+
+def test_voice_the_same_switch_asked_for_again_by_him_is_sent_again(monkeypatch, fan):
+    """«شغّليها», «طفّيها», «شغّليها» again, each answered in a tool's own turn: the second «on»
+    is his new request, not her repeat, so it is sent."""
+    gemini = _AskedAgain([[FAN], [{"device": "المروحة", "action": "off"}], [FAN]])
+    _call(monkeypatch, gemini)
+    assert [p for _, p in fan.sent] == ["on", "off", "on"]

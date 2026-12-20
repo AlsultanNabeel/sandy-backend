@@ -2151,6 +2151,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     _seen["user_text"] = True
                     logger.info("[voice_ws] Gemini heard the user (first "
                                 "transcript fragment)")
+                if not _user_buf:
+                    # He speaks again: a new request, so the same switch is sent again («on»,
+                    # «off», then «on» once more, each answered in a tool's own turn).
+                    _switched.clear()
                 _user_buf.append(t)
                 if _holding():
                     await _maybe_let_go()
