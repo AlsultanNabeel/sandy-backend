@@ -102,7 +102,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 8: a reply that starts in a third language is cut and asked again (`speech_lang.redo`).
 # Rev 9: the browser's rule sends a request on a named site to `page_browse`.
 # Rev 10: `page_browse`'s goal holds no currency or language he did not ask for.
-_PROMPT_REV = 10
+# Rev 11: `screen_layout` arranges every page with every verb of the app's editor.
+_PROMPT_REV = 11
 
 
 def _variant(gate_on: bool) -> str:
