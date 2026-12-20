@@ -777,6 +777,10 @@ PHRASES = {
                         "en": "I couldn't set up the voice model (it failed to download or load)."},
     "enroll_unclear": {"ar": "التسجيلات قصيرة أو مش واضحة — جرّب تسجيلات أطول وأوضح.",
                        "en": "The recordings are short or unclear — try longer, clearer ones."},
+    "enroll_mixed": {"ar": "المقاطع ما بتشبه بعض، يمكن حكى حدا تاني أو كان في تلفزيون أو صوتي أنا. "
+                           "ما حفظت إشي: جرّب كمان مرة وإنت لحالك وقريب من الروبوت.",
+                     "en": "The clips don't sound like one person; maybe someone else spoke, or the TV "
+                           "or my own voice got in. Nothing was saved: try again alone, close to the robot."},
     "enroll_broken": {"ar": "صار خلل ببناء البصمة.", "en": "Something went wrong building the voiceprint."},
     "enroll_not_saved": {"ar": "ما قدرت أحفظ بصمة صوتك بأمان هلق — جرّب بعدين.",
                          "en": "I couldn't save your voiceprint safely right now — try later."},

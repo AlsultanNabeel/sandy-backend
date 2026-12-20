@@ -199,6 +199,28 @@ def _cosine(a, b) -> float:
     return float(np.dot(a, b))
 
 
+# Each clip held against the mean of the others: one person's clips agree well above this; a
+# clip of someone else, the TV or her own voice from her speaker does not. A print built from
+# such a mix matches no one, the owner included.
+_CLIP_AGREE_MIN = float(os.getenv("SANDY_ENROLL_AGREE", "0.3"))
+
+
+def _agreeing(embeddings: list) -> Optional[list]:
+    """The clips that sound like one person, or None when fewer than three of them do. Fewer
+    than three clips (the laptop script can send two) are taken as they are."""
+    import numpy as np
+    if len(embeddings) < 3:
+        return embeddings
+    scores = []
+    for i, emb in enumerate(embeddings):
+        rest = _normalize(np.mean([e for j, e in enumerate(embeddings) if j != i], axis=0))
+        scores.append(_cosine(emb, rest) if rest is not None else 0.0)
+    logger.info("[speaker_id] enrollment clips agree with the others: %s",
+                ", ".join(f"{x:.2f}" for x in scores))
+    keep = [e for e, x in zip(embeddings, scores) if x >= _CLIP_AGREE_MIN]
+    return keep if len(keep) >= 3 else None
+
+
 def enroll_speaker(chat_id: int, pcm_samples: List[bytes]) -> Tuple[bool, int, str]:
     """يبني بصمة من متوسّط المقاطع ويخزّنها؛ يرجّع (تمّ؟، عدد المقاطع المقبولة، رسالة للمستخدم)."""
     if not is_available():
@@ -217,6 +239,9 @@ def enroll_speaker(chat_id: int, pcm_samples: List[bytes]) -> Tuple[bool, int, s
 
     if not embeddings:
         return False, 0, lang.say("enroll_unclear")
+    embeddings = _agreeing(embeddings)
+    if embeddings is None:
+        return False, 0, lang.say("enroll_mixed")
 
     mean = _normalize(np.mean(embeddings, axis=0))
     if mean is None:

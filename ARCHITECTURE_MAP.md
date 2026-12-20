@@ -2069,7 +2069,10 @@ teach her his voice again from the app, because such a print never reads again b
 failed download is retried after 30 s, doubling to 30 min, `speaker_id._get_extractor`) `_verify_owner` answers None, «cannot check»: no sensitive call runs and nothing private is
 said, but the owner is not called a stranger. The voiceprint is learned from the robot's own mic: the
 app (Robot › «صوتي») calls `POST /api/voice/enroll`, and the next five robot turns of three
-seconds or more are its clips (`sandy_voice_enroll`, deleted once the print is built; a
+seconds or more are its clips (each held against the mean of the others: one under
+`SANDY_ENROLL_AGREE`, 0.3, is someone else, the TV or her own voice and is left out, and with fewer
+than three alike nothing is saved and he hears `enroll_mixed`, since 20 Dec 2026, `speaker_id._agreeing`;
+`sandy_voice_enroll`, deleted once the print is built; a
 fifteen-minute window, after which a TTL index on `until` removes them even if the robot
 never speaks again; account deletion and reset remove them too); she says so in her reply. It is stored only encrypted
 (`SANDY_BIO_KEY`). The older `/voice/enroll` socket (the laptop script) still records one.

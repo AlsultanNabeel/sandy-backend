@@ -254,3 +254,29 @@ def test_a_clip_under_three_seconds_is_not_learned_from():
         assert sid.enrollment_progress("u1") == 1
     finally:
         appdb.reset()
+
+
+def test_clips_that_do_not_sound_like_one_person_are_not_learned(monkeypatch):
+    """A print averaged from his voice, someone else's, the TV or her own echo matches no one,
+    and every check afterwards scores near zero. A clip unlike the others is left out, and
+    with fewer than three alike nothing is saved and he is told to try again."""
+    def unit(*v):
+        return sid._normalize(np.array(v, dtype="float32"))
+
+    saved = []
+    monkeypatch.setattr(sid, "is_available", lambda: True)
+    monkeypatch.setattr(sid, "_get_extractor", lambda: object())
+    monkeypatch.setattr(sid, "_save_profile", lambda cid, raw, n: saved.append(n) or True)
+
+    his = [unit(1, 0.1 * i, 0, 0) for i in range(4)]
+    clips = iter(his + [unit(0, 0, 1, 0)])               # one clip is someone else
+    monkeypatch.setattr(sid, "_embed", lambda _b: next(clips))
+    ok, n, _ = sid.enroll_speaker("u1", [b"x"] * 5)
+    assert ok and n == 4 and saved == [4], "the odd clip went into the print"
+
+    mixed = iter([unit(1, 0, 0, 0), unit(0, 1, 0, 0), unit(0, 0, 1, 0), unit(0, 0, 0, 1),
+                  unit(1, 0.1, 0, 0)])
+    monkeypatch.setattr(sid, "_embed", lambda _b: next(mixed))
+    ok, n, message = sid.enroll_speaker("u1", [b"x"] * 5)
+    assert not ok and n == 0 and saved == [4], "a print of five different voices was saved"
+    assert message == sid.lang.say("enroll_mixed")
