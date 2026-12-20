@@ -181,6 +181,13 @@ jobs:
             -swift-version 5 \
             @/tmp/sources.txt
 
+      - name: Layout engine tests
+        # The customization engine (`ios/SandyApp/Features/Layout/Engine`) is Foundation only, so
+        # its XCTests run as a Swift package here with no simulator: the operations, the
+        # clamping, the migration of bad documents and the large-layout costs (UI_CUSTOMIZATION.md).
+        run: |
+          cd ios && swift test
+
       # Style comes after correctness on purpose. Ordered the other way, one
       # long line hid the answer to "does it still compile?" — which is the only
       # question that can actually block a merge.
