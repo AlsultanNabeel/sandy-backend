@@ -494,15 +494,13 @@ static void stop_ap(void) {
 // ─── The watcher ───
 // Up whenever she has been without a way out long enough, at boot or later, and down as
 // soon as it is back; never a restart either way.
-//   - at boot: PROVISION_WINDOW_MS, or at once with nothing saved;
-//   - the router refusing the password: the same window;
-//   - a network that worked and is gone: PROVISION_LOST_MS (a router reboot is not a move);
+//   - no network (at boot, the router refusing the password, or a network that worked and
+//     is gone): PROVISION_WINDOW_MS, or at once with nothing saved;
 //   - a network that works and reaches no server: PROVISION_NO_SERVER_MS, asked by a probe.
 
 static void provision_task(void *arg) {
     (void)arg;
     const int step_ms = 500;
-    bool ever_up = false;
     int64_t down_since = esp_timer_get_time() / 1000;
     int64_t up_since = 0;
     int64_t retry_at = 0;   // a page that could not start waits this long, not half a second
@@ -513,7 +511,6 @@ static void provision_task(void *arg) {
         const int64_t now = esp_timer_get_time() / 1000;
 
         if (wifi_sandy_is_connected()) {
-            ever_up = true;
             down_since = 0;
             if (!up_since) up_since = now;
             // Raised for no network: the network is back.
@@ -543,9 +540,7 @@ static void provision_task(void *arg) {
         if (!down_since) down_since = now;
         if (s_active || now < retry_at) continue;
 
-        int64_t wait = PROVISION_WINDOW_MS;
-        if (!wifi_sandy_ssid()[0]) wait = 0;
-        else if (ever_up && !wifi_sandy_password_rejected()) wait = PROVISION_LOST_MS;
+        const int64_t wait = wifi_sandy_ssid()[0] ? PROVISION_WINDOW_MS : 0;
         if (now - down_since >= wait) {
             ESP_LOGW(TAG, "no network for %lld s%s — raising the setup access point",
                      (long long)((now - down_since) / 1000),

@@ -3,8 +3,8 @@
 #include "esp_err.h"
 
 // First-run Wi-Fi setup: with no network, raise an AP named after the box code,
-// serve a network picker, test the credentials before saving, then reboot.
-// Triggers: no network within PROVISION_WINDOW_MS of boot, or the owner asks.
+// serve a network picker, test the credentials before saving; no reboot either way.
+// Triggers: no network for PROVISION_WINDOW_MS (at boot or later), or the owner asks.
 // Call once, after wifi_sandy_start(). Gated by ENABLE_PROVISION in config.h.
 esp_err_t provision_init(void);
 

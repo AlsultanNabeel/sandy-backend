@@ -23,10 +23,11 @@
 #define ENABLE_REMOTE   1   // OTA upload + serial log over WiFi (needs WIFI)
 #endif
 #define ENABLE_PROVISION 1  // needs WIFI: SoftAP setup page when no network answers
-// طويل بقصد: الراوتر ممكن يتأخر دقيقة بالصبح، والتزويد ما لازم يشتغل عالفاضي.
-#define PROVISION_WINDOW_MS  90000
-// A network that worked and then vanished gets longer: a router restarting is not a move.
-#define PROVISION_LOST_MS    (5 * 60 * 1000)
+// No network this long (at boot, password refused, or a network that worked is gone) raises
+// the setup network. Short so the owner can change the Wi-Fi soon; the station keeps trying
+// the saved networks the whole time, and the first one back takes the setup network down.
+// قصير بطلبه: يقدر يغيّر الواي فاي بعد ٣٠ ثانية، وهي بتضل تحاول تتصل.
+#define PROVISION_WINDOW_MS  30000
 // On a network that works and reaches nothing (no internet, a sign-in page), this long with
 // no word from the server (broker, call, update, a probe) raises it too; the server's next
 // answer takes it down. Long: an ordinary internet cut at home would raise it as well.
@@ -145,7 +146,7 @@
 #define MQTT_STATUS_STACK          5120
 
 // Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.20"
+#define SANDY_FW_VERSION "0.13.21"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.

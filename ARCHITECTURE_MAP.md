@@ -2700,9 +2700,9 @@ button.
 #### First-run network setup
 
 `main/sandy_provision.c`, added 23 Aug 2026, flag `ENABLE_PROVISION`. When no
-network answers within `PROVISION_WINDOW_MS` (90 s) — at boot, or any time the router
-refuses the password — or a network that worked has been gone `PROVISION_LOST_MS`
-(5 min), the board raises its own
+network answers within `PROVISION_WINDOW_MS` (30 s since 20 Dec 2026, firmware 0.13.21; it
+was 90 s, and 5 min for a network that worked and is gone), at boot, any time the router
+refuses the password, or once a network that worked is gone, the board raises its own
 access point — `Sandy-<last four of the pair code>`, WPA2, with a password made at
 random each boot — serves a scan-and-pick page on `192.168.4.1`, and shows a QR that
 joins it plus the name and password in text on its own screen (never in the log). It is a
@@ -2753,9 +2753,12 @@ Three things here are load-bearing and easy to undo by accident:
   network's password is shown only there; `setup_face_on` starts the face the first time the
   setup network comes up in safe mode, and not before.
 
-The window is long on purpose: a robot that enters setup whenever the router is
-slow is worse than one that never does. It doubles as the recovery path when an
-owner changes routers — previously the board retried a dead network for ever.
+The window is short at the owner's word (20 Dec 2026, `tests/test_firmware_provision_30s.py`):
+he wants to change the Wi-Fi after 30 s. The setup network does not stop the station: it
+still tries each saved network every half minute, and the first one that answers takes the
+setup network down, so a slow router or a router reboot ends with her back on it by herself.
+It doubles as the recovery path when an owner changes routers; previously the board retried
+a dead network for ever.
 
 Pairing is still separate: this hands over the network, the code is still typed
 in the app.

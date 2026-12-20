@@ -14,7 +14,6 @@ that must say something when the robot cannot reach anything.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -34,15 +33,6 @@ def test_setup_mode_exists_and_is_wired_into_boot():
     assert "provision_init()" in main
     # After the radio is up: it watches for an association that never comes.
     assert main.index("wifi_sandy_start()") < main.index("provision_init()")
-
-
-def test_the_window_is_long_enough_to_not_fire_on_a_slow_router():
-    """A robot that goes into setup whenever the router is slow is worse than one
-    that never does — the owner finds it in setup mode most mornings."""
-    cfg = _read("firmware/brain-core/main/include/config.h")
-    m = re.search(r"#define PROVISION_WINDOW_MS\s+(\d+)", cfg)
-    assert m, "the window is gone"
-    assert int(m.group(1)) >= 60_000, "short enough to fire on an ordinary reboot"
 
 
 def test_the_reconnect_loop_yields_while_the_radio_is_being_driven():
