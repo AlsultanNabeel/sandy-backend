@@ -40,3 +40,7 @@ void      face_set_busy(const char *const *lines, int n);
 // mood, a focus session or a reaction of hers, unless `talk`: a move of her answer in a chat or a
 // call, which gives way only to the app's mood or a focus session. From any task.
 void      face_idle_beat(const char *move, const char *line, int ms, bool talk);
+// What she may play by herself until the next beat (0.13.19): `moves` comma separated (a repeat
+// weighs more), a rest of about `gap_ms` after each move, for `for_ms` from now. A new fill
+// replaces the last; "still" or an empty one ends it. From any task.
+void      face_idle_fill(const char *moves, int gap_ms, int for_ms);

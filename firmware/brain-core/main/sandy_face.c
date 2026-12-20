@@ -182,6 +182,14 @@ static const struct { const char *name; life_t move; uint16_t ms; uint32_t max; 
 // A scene: moves the server joins with "+" ("sigh+look_around+fly:14000"), one after another,
 // each for its own ":ms" (or once). At most this many.
 #define LIFE_CHAIN_MAX     6
+// Between the server's beats (a minute apart) she keeps going by herself (0.13.19): the beat's
+// `fill` names moves she may play, a short rest (`gap`, from LIFE_FILL_GAP_MIN_MS) after each, one
+// at random for LIFE_FILL_MS, never the same twice running, until `for` runs out (at most
+// LIFE_FILL_FOR_MAX_MS, so a server or robot gone quiet never leaves her moving for ever).
+#define LIFE_FILL_MAX         16
+#define LIFE_FILL_MS          6000
+#define LIFE_FILL_GAP_MIN_MS  800
+#define LIFE_FILL_FOR_MAX_MS  180000
 #define LIFE_HUM_BLINK_MS  4200
 #define CONFETTI_N         10
 #define BLANKET_H          (TFT_HEIGHT / 2 - 25)   // from her chin to just under her eyes
@@ -192,6 +200,14 @@ static life_t    s_chain_pending[LIFE_CHAIN_MAX];
 static int       s_chain_pending_ms[LIFE_CHAIN_MAX];
 static int       s_chain_pending_n;
 static bool      s_life_stop;                  // "still": the move under way ends (under s_mutex)
+static life_t    s_fill_pending[LIFE_FILL_MAX];  // a beat's fill, from the MQTT task, under s_mutex
+static int       s_fill_pending_n, s_fill_pending_gap, s_fill_pending_for;
+static bool      s_fill_pending_set;
+static bool      s_fill_stop;                  // "still": the fill ends too (under s_mutex)
+static life_t    s_fill[LIFE_FILL_MAX];        // the fill in force (LVGL task only)
+static int       s_fill_n, s_fill_gap_ms;
+static int64_t   s_fill_until_ms, s_fill_next_ms;
+static life_t    s_fill_last = LIFE_NONE;
 static char      s_glance_pending[128];        // the server sends at most 32 characters
 static life_t    s_life = LIFE_NONE;           // the move playing (LVGL task only)
 static int64_t   s_life_start_ms;
@@ -885,6 +901,24 @@ static void life_next(int64_t now) {
     }
 }
 
+// Nothing plays: after a short rest, one of the fill's moves, while the fill holds. A move she may
+// not play now (a call, the app's mood, a focus) waits for the next rest.
+static void life_fill_next(int64_t now) {
+    if (s_fill_n == 0 || now >= s_fill_until_ms) return;
+    if (s_fill_next_ms == 0) {
+        s_fill_next_ms = now + s_fill_gap_ms / 2 + (int64_t)(esp_random() % (uint32_t)(s_fill_gap_ms + 1));
+        return;
+    }
+    if (now < s_fill_next_ms) return;
+    s_fill_next_ms = 0;
+    life_t move = s_fill[esp_random() % (uint32_t)s_fill_n];
+    for (int i = 0; i < 4 && move == s_fill_last && s_fill_n > 1; i++) {
+        move = s_fill[esp_random() % (uint32_t)s_fill_n];
+    }
+    s_fill_last = move;
+    life_start(move, 0, LIFE_FILL_MS, false, now);
+}
+
 static void life_frame(life_t move, int el, int dur) {
     const float half = sinf((float)M_PI * (float)el / (float)dur);   // 0 → 1 → 0 over the move
     switch (move) {
@@ -1243,6 +1277,19 @@ static void life_timer_cb(lv_timer_t *t) {
         s_life_reps = 0;
         life_end();
     }
+    if (s_fill_stop) {   // under s_mutex: "still" ends the fill as well
+        s_fill_stop = false;
+        s_fill_n = 0;
+        s_fill_until_ms = s_fill_next_ms = 0;
+    }
+    if (s_fill_pending_set) {   // under s_mutex: a beat's fill takes over from the last one
+        s_fill_pending_set = false;
+        memcpy(s_fill, s_fill_pending, sizeof(s_fill));
+        s_fill_n = s_fill_pending_n;
+        s_fill_gap_ms = s_fill_pending_gap;
+        s_fill_until_ms = now + s_fill_pending_for;
+        s_fill_next_ms = 0;
+    }
     if (s_life_pending != LIFE_NONE) {   // under s_mutex: the LVGL task holds it here
         life_t move = s_life_pending;
         s_life_pending = LIFE_NONE;
@@ -1264,8 +1311,13 @@ static void life_timer_cb(lv_timer_t *t) {
         } else {
             life_start(move, s_life_pending_ms, s_life_pending_ms, s_life_pending_talk, now);
         }
+        s_glance_pending[0] = '\0';   // shown once: a fill move after it is hers alone, no line
     }
-    if (s_life == LIFE_NONE) return;
+    if (s_life == LIFE_NONE) {
+        life_fill_next(now);
+        return;
+    }
+    s_fill_next_ms = 0;   // the rest is counted from the end of the move under way
     // A call, the app's mood, a focus session or a reaction of hers came: the move gives way.
     // Her answer's move gives way only to the app's mood or a focus session.
     const bool gives_way = s_life_talk
@@ -1926,6 +1978,9 @@ void face_idle_beat(const char *move, const char *line, int ms, bool talk) {
         s_life_stop = true;
         s_life_pending = LIFE_NONE;
         s_chain_pending_n = 0;
+        s_fill_stop = true;
+        s_fill_pending_set = false;
+        s_fill_pending_n = 0;
         if (held) xSemaphoreGive(s_mutex);
         return;
     }
@@ -1970,5 +2025,35 @@ void face_idle_beat(const char *move, const char *line, int ms, bool talk) {
         s_chain_pending_ms[i] = steps_ms[i];
     }
     s_life_pending = m == LIFE_NONE ? LIFE_PEEK : m;   // a line with a move she lacks: she peeks
+    if (locked) xSemaphoreGive(s_mutex);
+}
+
+void face_idle_fill(const char *moves, int gap_ms, int for_ms) {
+    // From the MQTT task, right after the beat it came with: "fly,bubble,fly,wink", the moves
+    // she lacks left out, at most LIFE_FILL_MAX. Empty, or no time: no fill.
+    life_t got[LIFE_FILL_MAX];
+    int n = 0;
+    const char *p = moves ? moves : "";
+    while (*p && n < LIFE_FILL_MAX) {
+        const char *end = strchr(p, ',');
+        size_t len = end ? (size_t)(end - p) : strlen(p);
+        life_t m = life_named(p, len);
+        if (m != LIFE_NONE) got[n++] = m;
+        if (!end) break;
+        p = end + 1;
+    }
+    if (gap_ms < LIFE_FILL_GAP_MIN_MS) gap_ms = LIFE_FILL_GAP_MIN_MS;
+    if (for_ms > LIFE_FILL_FOR_MAX_MS) for_ms = LIFE_FILL_FOR_MAX_MS;
+    if (for_ms < 0) for_ms = 0;
+    const bool locked = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
+    if (s_mutex && !locked) {
+        ESP_LOGW(TAG, "idle fill dropped: the display is busy");
+        return;
+    }
+    memcpy(s_fill_pending, got, sizeof(life_t) * (size_t)n);
+    s_fill_pending_n = for_ms > 0 ? n : 0;
+    s_fill_pending_gap = gap_ms;
+    s_fill_pending_for = for_ms;
+    s_fill_pending_set = true;
     if (locked) xSemaphoreGive(s_mutex);
 }

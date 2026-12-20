@@ -292,6 +292,14 @@ static void _handle_idle(const char *val) {
     face_idle_beat(move->valuestring, cJSON_IsString(line) ? line->valuestring : "",
                    cJSON_IsNumber(ms) ? ms->valueint : 0,
                    cJSON_IsTrue(talk));   // copied in there, before the JSON goes
+    // What she plays by herself until the next beat, from a server that sends it.
+    const cJSON *fill = cJSON_GetObjectItemCaseSensitive(root, "fill");
+    const cJSON *gap = cJSON_GetObjectItemCaseSensitive(root, "gap");
+    const cJSON *hold = cJSON_GetObjectItemCaseSensitive(root, "for");
+    if (cJSON_IsString(fill)) {
+        face_idle_fill(fill->valuestring, cJSON_IsNumber(gap) ? gap->valueint : 0,
+                       cJSON_IsNumber(hold) ? hold->valueint : 0);
+    }
     cJSON_Delete(root);
 #else
     (void)val;
@@ -629,7 +637,7 @@ static void _handle_factory_reset(const char *val) {
 // What the face draws for the server: a card (face_cards.py), a reminder note, a held mood
 // (face_events.py) and the line of what she is busy with (robot_busy.py).
 #if ENABLE_FACE
-#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\",\"screen_busy\",\"idle_life\",\"idle_scenes\""
+#define FACE_CAPS ",\"screen_card\",\"screen_note\",\"mood_hold\",\"screen_busy\",\"idle_life\",\"idle_scenes\",\"idle_fill\""
 #else
 #define FACE_CAPS ""
 #endif
