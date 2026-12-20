@@ -1,7 +1,9 @@
 """Her replies spoken by the robot (20 Dec 2026).
 
 His switch, `reply_on_robot` on his user row: while it is on, what she answers in the app's chat
-is spoken by the robot in her own voice (Gemini TTS, as the app's read-aloud), and on the app's
+is spoken by the robot in her own voice (Gemini TTS, as the app's read-aloud, made a few
+sentences at a time so a long story starts at once and never runs past Gemini's deadline), and
+on the app's
 call her live voice plays from the robot's speaker instead of the phone. The words still show in
 the chat: the conversation stays whole, and he can read what she said if he missed it.
 
@@ -26,8 +28,9 @@ import re
 import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from typing import Any, Deque, Dict, Iterator, Optional, Tuple
+from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
 
 from app.features import radio_stream
 
@@ -42,8 +45,16 @@ REOPEN_S = 5.0
 # estimate of when she is done speaking (`speaking`) counts it.
 OPEN_DELAY_S = 2.5
 CUSHION_S = 1.0
-# A reply's longest text read aloud, as `/api/voice/tts`.
-MAX_CHARS = 1200
+# Her speech is made a few sentences at a time (`pieces`): the first piece small, so the robot
+# starts within a second or two, the rest made while it speaks. One request for a whole story
+# ran past Gemini's deadline (`GEMINI_TTS_TIMEOUT_MS`) and the robot said nothing, or spoke
+# only after the whole reply was made.
+FIRST_CHARS = 120
+PIECE_CHARS = 400
+# Pieces made at once; they are pushed in order.
+MAKERS = 3
+# A reply's longest text read aloud: a story, not a book.
+MAX_CHARS = 4000
 _CACHE_S = 3.0
 
 # Why a reply stayed on the phone: `off` (his switch), `none` (no robot), `old` (no radio
@@ -255,25 +266,85 @@ def speakable(text: str) -> str:
     return text.strip()[:MAX_CHARS]
 
 
-def say(user_id: str, node_id: str, text: str) -> bool:
-    """``text`` in her voice on the robot; it spends voice minutes as `/api/voice/tts` does."""
-    from app.features.usage_store import add_voice_seconds
+_SENTENCE = re.compile(r"(?<=[.!?؟…])\s+|\n+")
+_BREAK = re.compile(r"[،,;:]\s")
+_makers = ThreadPoolExecutor(max_workers=MAKERS, thread_name_prefix="robot_voice_tts")
+
+
+def _cut(text: str, limit: int) -> Tuple[str, str]:
+    """``text`` cut before ``limit``: at its last comma, else its last space, else hard."""
+    head = text[:limit]
+    at = max((m.end() for m in _BREAK.finditer(head)), default=0) or head.rfind(" ") + 1
+    at = at or limit
+    return text[:at].strip(), text[at:].strip()
+
+
+def pieces(text: str) -> List[str]:
+    """``text`` as the pieces her speech is made in: whole sentences, the first piece at most
+    `FIRST_CHARS`, the others at most `PIECE_CHARS`; a sentence too long is cut at a comma."""
+    out: List[str] = []
+    cur = ""
+
+    def limit() -> int:
+        return FIRST_CHARS if not out else PIECE_CHARS
+    for sentence in (s.strip() for s in _SENTENCE.split(text or "")):
+        if not sentence:
+            continue
+        if cur and len(cur) + 1 + len(sentence) > limit():
+            out.append(cur)
+            cur = ""
+        cur = f"{cur} {sentence}" if cur else sentence
+        while len(cur) > limit():
+            head, cur = _cut(cur, limit())
+            out.append(head)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _speech(words: str) -> Optional[bytes]:
+    """One piece in her voice as 24 kHz PCM, or None."""
     from app.integrations.gemini_tts import synthesize_voice_with_gemini
-    words = speakable(text)
-    if not words:
-        return False
     wav = synthesize_voice_with_gemini(words)
     if not wav:
-        logger.warning("[robot_voice] no speech made for the robot's reply")
-        return False
+        return None
     try:
-        pcm = b"".join(radio_stream.pcm_chunks(io.BytesIO(wav)))
+        return b"".join(radio_stream.pcm_chunks(io.BytesIO(wav)))
     except radio_stream.StreamError as exc:
         logger.warning("[robot_voice] the reply's speech could not be read: %s", exc)
+        return None
+
+
+def say(user_id: str, node_id: str, text: str) -> bool:
+    """``text`` in her voice on the robot, piece by piece (`pieces`): each goes to the robot as
+    soon as it and those before it are made. A piece that cannot be made ends her words there,
+    so she never skips a part. It spends voice minutes as `/api/voice/tts` does."""
+    from app.features.usage_store import add_voice_seconds
+    parts = pieces(speakable(text))
+    if not parts:
         return False
-    push(node_id, pcm)
-    add_voice_seconds(user_id, len(pcm) / radio_stream.BYTES_PER_S)
-    return True
+    t0 = time.monotonic()
+    made = [_makers.submit(_speech, words) for words in parts]
+    said, first_ms = 0, 0.0
+    try:
+        for job in made:
+            pcm = job.result()
+            if not pcm:
+                logger.warning("[robot_voice] no speech made for piece %d of %d", said + 1,
+                               len(parts))
+                break
+            push(node_id, pcm)
+            add_voice_seconds(user_id, len(pcm) / radio_stream.BYTES_PER_S)
+            if not said:
+                first_ms = (time.monotonic() - t0) * 1000
+            said += 1
+    finally:
+        for job in made:
+            job.cancel()
+    logger.info("[robot_voice] %s: %d of %d pieces, %d chars, first speech after %.0f ms, "
+                "all after %.0f ms", node_id, said, len(parts), sum(map(len, parts)), first_ms,
+                (time.monotonic() - t0) * 1000)
+    return said > 0
 
 
 def reply(user_id: str, text: str) -> Optional[Dict[str, Any]]:

@@ -126,6 +126,61 @@ def test_what_is_read_aloud_has_no_markdown_or_links():
     assert V.speakable("**هلا** [هون](https://x.y/z) شوف `كود` https://a.b") == "هلا هون شوف كود"
 
 
+# ── a long reply, a few sentences at a time ──
+
+def _story(n=40):
+    return " ".join(f"وكان يا ما كان في قديم الزمان ولد اسمه {i}." for i in range(n))
+
+
+def _fake_speech(monkeypatch, made, before=lambda text: None):
+    """Gemini's speech, faked: each piece's words are kept, and its audio is a chunk per piece."""
+    import threading
+    from app.integrations import gemini_tts
+    lock = threading.Lock()
+
+    def synth(text, mood="neutral", api_key=""):
+        before(text)
+        with lock:
+            made.append(text)
+        return gemini_tts._pcm_to_wav(b"\x01\x00" * 960, 24000)
+    monkeypatch.setattr(gemini_tts, "synthesize_voice_with_gemini", synth)
+    monkeypatch.setattr("app.features.usage_store.add_voice_seconds", lambda uid, s: None)
+
+
+def test_a_long_story_is_made_a_few_sentences_at_a_time_and_said_whole(home, monkeypatch):
+    import threading
+    story = _story()
+    first_out = threading.Event()
+    waited = []
+
+    def before(text):
+        if not text.startswith("وكان يا ما كان في قديم الزمان ولد اسمه 0."):
+            waited.append(first_out.wait(5))   # the rest is made while the first plays
+    made, pushed = [], []
+    _fake_speech(monkeypatch, made, before)
+    monkeypatch.setattr(V, "push", lambda node, pcm: pushed.append(pcm) or first_out.set())
+    assert len(story) > 1200 and V.say("userA", "n1", story)
+    assert len(made) > 2 and all(len(t) <= V.PIECE_CHARS for t in made)
+    assert len(made[0]) <= V.FIRST_CHARS and all(waited)
+    assert " ".join(sorted(made, key=story.index)) == story   # every word, none cut off
+    assert len(pushed) == len(made)
+
+
+def test_a_piece_that_cannot_be_made_ends_her_words_there(home, monkeypatch):
+    from app.integrations import gemini_tts
+    story = _story()
+    second = V.pieces(V.speakable(story))[1]
+
+    def synth(text, mood="neutral", api_key=""):
+        return None if text == second else gemini_tts._pcm_to_wav(b"\x01\x00" * 960, 24000)
+    monkeypatch.setattr(gemini_tts, "synthesize_voice_with_gemini", synth)
+    monkeypatch.setattr("app.features.usage_store.add_voice_seconds", lambda uid, s: None)
+    pushed = []
+    monkeypatch.setattr(V, "push", lambda node, pcm: pushed.append(pcm))
+    V.say("userA", "n1", story)
+    assert len(pushed) == 1   # never a story with a hole in it
+
+
 # ── what waits for the robot's socket ──
 
 def test_words_ask_the_robot_once_to_open_and_old_ones_never_play_late(home, monkeypatch):

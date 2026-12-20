@@ -1045,8 +1045,13 @@ firmware 0.13.0 on, online) and no firmware change; a robot holding a call of it
 (`calls.device_on_call`) is `on_call`. Where it cannot, `why` is `none`, `old`, `offline`,
 `on_call` or `minutes`, and the reply stays on the phone. **The chat**: `/api/agent` and its stream
 call `robot_voice.reply` after the turn: off → nothing; else `result["robot_voice"]` is
-`{"spoken": true}` (Gemini TTS of `speakable(text)`, no markdown or links, at most 1200
-characters, made in the background, `say`, spending voice minutes like `/api/voice/tts`) or
+`{"spoken": true}` (Gemini TTS of `speakable(text)`, no markdown or links, at most 4000
+characters, made in the background, `say`, spending voice minutes like `/api/voice/tts`; made in
+`pieces` of whole sentences, the first at most `FIRST_CHARS`, 120, the rest at most
+`PIECE_CHARS`, 400, `MAKERS`, 3, at once, each pushed as soon as it and those before it are made,
+so the robot starts after the first short piece and a long story never runs past Gemini's
+deadline; a piece that cannot be made ends her words there; one `[robot_voice]` log line per
+reply gives the first and last piece's times) or
 `{"spoken": false, "why": …}`. The words are still the chat's reply. **The app's call**
 (§3): her live audio goes to `robot_voice.push` instead of the phone. **What waits** is kept per
 robot in this process (one worker, §2.1): `push` asks the robot to open its socket
