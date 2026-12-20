@@ -1056,14 +1056,22 @@ channels' last turns before its own, without repeating a line (`stm.history`).
 
 **The chat prompt's reads run side by side** (`context.build_system`, since 9 Dec 2026, when
 they ran one after another, some twenty round trips before the first model call). What his
-tasks found, the skills, his rules, the profile, the facts, the tables, the pages and the
-message's embedding go at once on the request's fan-out pool (`utils/thread_pool.at_once`,
-its own pool, never the background one, C3b), `state_block`'s eight reads at once from the
-turn's thread once the four blocks before it are in (never from a job of the pool: one waiting
-on the pool it runs on could wait forever), then the related entries and the conversations with
-the embedding. Each block is put where it always stood, so the prompt is the same text; as before,
-the first block that fails leaves it and every block after it out, and what his tasks found
-failing still fails the turn. Every job runs in a copy of the turn's context: the tenant, the
+tasks found (its two reads at once on the inner pool), the skills, his rules, the profile, the
+facts, the tables, the pages, the people the message names and the message's embedding go at
+once on the request's fan-out pool (`utils/thread_pool.at_once`, its own pool, never the
+background one, C3b), then `state_block` reads from the turn's thread once the four steady blocks
+are in (never from a job of the pool: one waiting on the pool it runs on could wait forever), all
+its reads at once: the
+open items, the reminders, today's log, the scenes, the devices, what rang, the focus session
+(`focus_store.focus_status`, its row read once, `_catch_up` handing back what it read), the
+habits' progress (read whether or not a habit is shown), his jobs and his way home. Then the
+related entries and the conversations with the embedding. Since 20 Dec 2026 the prompt waits on
+four round trips in a row at most (the steady blocks, the state block's batch, then the habits'
+check-ins; `tests/test_chat_round_trips.py`, over `tests/round_trips.py`, a database a round trip
+late per call); before, the habits, the jobs, the way home, the focus row's second read, the
+people and the results' jobs each waited one more, ten in a row. Each block is put where it
+always stood, so the prompt is the same text; as before, the first block that fails leaves it and
+every block after it out, and what his tasks found failing still fails the turn. Every job runs in a copy of the turn's context: the tenant, the
 turn's version memo, the language and the names `lang.naming` collects. The chat routes read
 the held confirmation and the conversation (`stm.history`) at once too, and hand the history to
 `run_turn` (`history=`; a caller without one has it read there).

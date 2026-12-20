@@ -274,14 +274,15 @@ def untold_results(user_id: str, *, spoken: bool, thread_id: str = "") -> List[D
 
     if spoken or not user_id:
         return []
-    rows = notify.unseen(limit=RESULTS_TOLD) if tools_tasks.offered(user_id) else []
-    if jobs.offered(user_id):
-        rows += [{"id": j["id"], "kind": "job", "title": j.get("title") or "",
-                  "body": jobs.told_text(j),
-                  "here": bool(thread_id) and j.get("thread_id") == thread_id
-                  and j.get("source") == "chat" and bool(j.get("told_at"))}
-                 for j in jobs.unseen(limit=RESULTS_TOLD)]
-    return rows
+    # Both read at once, on the inner pool: this runs as one of `build_system`'s jobs.
+    found, ended = (f.result() for f in at_once_inner(
+        (lambda: notify.unseen(limit=RESULTS_TOLD)) if tools_tasks.offered(user_id) else list,
+        (lambda: jobs.unseen(limit=RESULTS_TOLD)) if jobs.offered(user_id) else list))
+    return list(found) + [{"id": j["id"], "kind": "job", "title": j.get("title") or "",
+                           "body": jobs.told_text(j),
+                           "here": bool(thread_id) and j.get("thread_id") == thread_id
+                           and j.get("source") == "chat" and bool(j.get("told_at"))}
+                          for j in ended]
 
 
 def results_block(rows: List[Dict[str, Any]]) -> str:
@@ -499,9 +500,13 @@ def state_block(rows: int = STATE_ROWS) -> str:
 
     parts: List[str] = []
     now = datetime.now(timezone.utc)
-    # Every read at once (they are independent), each put where it always stood.
+    # Every read at once (they are independent), each put where it always stood: the habits'
+    # progress, his jobs and his way home too, which each waited a round trip of their own
+    # after the rest (20 Dec 2026). The progress is read whether or not a habit is shown; it
+    # costs no wait beside the others, and it is shown only under a habits list.
     # The soonest due and the newest, not the oldest: a long list must not hide either.
-    soon, newest, upcoming, logged, scenes, devices, fired, focus = (f.result() for f in at_once(
+    (soon, newest, upcoming, logged, scenes, devices, fired, focus, progress, jobs_open,
+     coming) = (f.result() for f in at_once(
         lambda: items.list_items(None, done=False, due_after=now - timedelta(days=30),
                                  order="due", limit=rows * 2),
         lambda: items.list_items(None, done=False, order="newest", limit=rows * 2),
@@ -512,7 +517,10 @@ def state_block(rows: int = STATE_ROWS) -> str:
         devices_line,
         lambda: schedules.list_schedules("reminder", fired_since=now - RANG_WINDOW, limit=rows),
         # His focus session, so «قديش ضايل؟» or «وقّفي التركيز» is about the one that runs.
-        focus_store.focus_status))
+        focus_store.focus_status,
+        habits.progress,
+        _jobs_lines,
+        _coming_line))
     seen: set = set()
     open_items = [i for i in soon + newest if not (i["id"] in seen or seen.add(i["id"]))]
     by_list: Dict[str, List[str]] = {}
@@ -541,15 +549,12 @@ def state_block(rows: int = STATE_ROWS) -> str:
         parts.append("رنّ قبل شوي:\n" + "\n".join(f"- {s.get('text', '')} #{s['id']}" for s in rang))
     if any(p.startswith("قائمة العادات") for p in parts):
         # The same numbers the app shows («كم يوم التزمت؟»), from one place.
-        h = habits.progress()
-        parts.append(f"التزامه بالعادات: {h['committed_days']} يوم التزم فيه بكل عادات اليوم، "
-                     f"والسلسلة هلأ {h['streak']} يوم ورا بعض.")
+        parts.append(f"التزامه بالعادات: {progress['committed_days']} يوم التزم فيه بكل عادات "
+                     f"اليوم، والسلسلة هلأ {progress['streak']} يوم ورا بعض.")
     if focus.get("active"):
         parts.append(_focus_line(focus))
-    jobs_open = _jobs_lines()
     if jobs_open:
         parts.append("شغل بالخلفية:\n" + "\n".join(jobs_open))
-    coming = _coming_line()
     if coming:
         parts.append(coming)
     if not parts:
@@ -769,6 +774,8 @@ def build_system(user_id: str, message: str,
         facts_block,
         tables_block if user_id and tools_tables.offered(user_id) else _nothing,
         boards_block if user_id and tools_boards.offered(user_id) else _nothing,
+        # The people he names: a round trip of its own after everything else, before.
+        (lambda: people_block(message)) if user_id and tools_people.offered(user_id) else _nothing,
         # One embedding serves both lookups.
         (lambda: entries.embed_text(message)) if looked_up else _nothing)
     with turn_timing.step("prompt.reads"):
@@ -801,7 +808,7 @@ def build_system(user_id: str, message: str,
         # the pool could wait forever.
         with turn_timing.step("prompt.state"):
             changing.append(state_block())
-        for block in blocks[4:]:
+        for block in blocks[4:6]:
             changing.append(block.result())
         # Started with the request when it could be (`lookup_ahead`), else here.
         with turn_timing.step("prompt.memory"):
@@ -810,9 +817,8 @@ def build_system(user_id: str, message: str,
         if related:
             changing.append("من سجلّه (ممكن يفيد):\n" + "\n".join(_entry_line(e) for e in related))
         changing.append(conversation)
-        if user_id and tools_people.offered(user_id):
-            with turn_timing.step("prompt.people"):
-                changing.append(people_block(message))
+        with turn_timing.step("prompt.people"):
+            changing.append(blocks[6].result())
     except Exception as exc:  # noqa: BLE001 — memory is never worth a failed reply
         logger.warning("[brain] memory context skipped: %s", exc)
     if memory is not None:

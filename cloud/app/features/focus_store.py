@@ -169,8 +169,7 @@ def start_focus(focus_min: int = 25, label: str = "", break_min: int = 0,
     coll = _coll()
     if coll is None:
         return {"ok": False}
-    _catch_up()
-    if active_focus():
+    if _catch_up():
         return {"ok": False, "error": "already_active"}
     focus_min = max(1, min(240, int(focus_min or 25)))
     break_min = max(0, min(120, int(break_min or 0)))
@@ -269,12 +268,11 @@ def stop_focus(completed: bool = True, end_scene: bool = True,
     }
 
 
-def advance_focus_phase() -> Optional[Dict[str, Any]]:
-    """ينقل الجلسة لطورها التالي لو خلص وقته؛ بيرجّع حدث {event: focus|break|done} أو None."""
+def _advance(s: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """ينقل الجلسة ``s`` لطورها التالي لو خلص وقته؛ بيرجّع حدث {event: focus|break|done} أو None."""
     coll = _coll()
     if coll is None:
         return None
-    s = active_focus()
     if not s or s.get("state") != "active":
         return None
     pe = _aware(s.get("phase_ends_at"))
@@ -330,11 +328,15 @@ def _show_phase(began: datetime, ends: datetime, now: datetime, tone: str) -> No
         show_on_robots(tone if now - began <= END_SCENE_LATE else "")
 
 
-def _catch_up() -> None:
-    """Advance through every phase that already ended (nothing does it on a timer)."""
+def _catch_up() -> Optional[Dict[str, Any]]:
+    """Advance through every phase that already ended (nothing does it on a timer); the session
+    as it stands then, or None. The row the last check read is the one returned: read again, it
+    was a second round trip on every chat prompt for the same row (20 Dec 2026)."""
     for _ in range(64):  # 12 cycles × 2 phases, with room to spare
-        if advance_focus_phase() is None:
-            return
+        s = active_focus()
+        if _advance(s) is None:
+            return s
+    return active_focus()
 
 
 def users_with_phase_over(mongo_db, now: Optional[datetime] = None) -> List[str]:
@@ -356,8 +358,7 @@ def advance(user_id: str) -> None:
 
 
 def focus_status() -> Dict[str, Any]:
-    _catch_up()
-    s = active_focus()
+    s = _catch_up()
     if not s:
         return {"active": False}
     pe = _aware(s.get("phase_ends_at"))
