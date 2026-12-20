@@ -1,7 +1,10 @@
-"""Profile › Notifications and Profile › Support.
+"""Profile › Notifications, Profile › Support, and the chat's «reply on the robot» button.
 
   GET/POST /api/notification-settings  {reminders, daily, proactive, quiet_start, quiet_end}
   POST     /api/feedback               {text, version, device, os}: a note to the team
+  GET/POST /api/robot-voice            {on}: {on, ready, why}: her replies spoken by the robot
+           (`features/robot_voice`); ``ready`` false with ``why`` (none|old|offline|on_call)
+           when no robot can speak now, and the replies stay on the phone meanwhile
 
 Feedback lands in `sandy_feedback` with who sent it and from which app and device.
 """
@@ -14,7 +17,7 @@ from flask import jsonify, request
 
 from app.api.auth_handlers import require_auth
 from app.db import get_db
-from app.features import notify_prefs
+from app.features import notify_prefs, robot_voice
 from app.brain import lang
 
 _MAX_FEEDBACK_CHARS = 4000
@@ -35,6 +38,27 @@ def register_settings_api(app):
         except ValueError:
             return jsonify({"error": "invalid_time", "message": lang.say("time_format")}), 400
         return jsonify(notify_prefs.save(claims.get("user_id") or "", changes)), 200
+
+    def _robot_voice(user_id: str):
+        on = robot_voice.wanted(user_id)
+        node_id, why = robot_voice.robot(user_id) if on else (None, "")
+        return jsonify({"on": on, "ready": bool(node_id), "why": why}), 200
+
+    @app.route("/api/robot-voice", methods=["GET"])
+    @require_auth
+    def api_robot_voice(claims):
+        return _robot_voice(claims.get("user_id") or "")
+
+    @app.route("/api/robot-voice", methods=["POST"])
+    @require_auth
+    def api_robot_voice_save(claims):
+        user_id = claims.get("user_id") or ""
+        on = (request.get_json(silent=True) or {}).get("on")
+        if not isinstance(on, bool):
+            return jsonify({"error": "bad_request"}), 400
+        if not robot_voice.set_wanted(user_id, on):
+            return jsonify({"error": "not_saved", "message": lang.say("not_saved")}), 503
+        return _robot_voice(user_id)
 
     @app.route("/api/feedback", methods=["POST"])
     @require_auth

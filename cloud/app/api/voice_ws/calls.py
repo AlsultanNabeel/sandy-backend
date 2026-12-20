@@ -100,6 +100,20 @@ def live(account: str) -> bool:
         return False
 
 
+def device_on_call(account: str) -> str:
+    """The device holding the account's call now, or "" (none, or it cannot be read)."""
+    try:
+        coll = _coll()
+        if coll is None or not account:
+            return ""
+        row = coll.find_one({"_id": account, "until": {"$gte": datetime.now(timezone.utc)}},
+                            {"device": 1})
+        return str((row or {}).get("device") or "")
+    except PyMongoError as exc:
+        logger.warning("[voice_ws] could not read which device is on a call: %s", exc)
+        return ""
+
+
 def release(account: str, token: str) -> None:
     """The call is over: its claim goes (never a newer call's)."""
     try:

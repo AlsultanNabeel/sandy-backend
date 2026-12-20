@@ -103,7 +103,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 9: the browser's rule sends a request on a named site to `page_browse`.
 # Rev 10: `page_browse`'s goal holds no currency or language he did not ask for.
 # Rev 11: `screen_layout` arranges every page with every verb of the app's editor.
-_PROMPT_REV = 11
+# Rev 12: `settings` turns his «reply on the robot» switch on and off.
+_PROMPT_REV = 12
 
 
 def _variant(gate_on: bool) -> str:

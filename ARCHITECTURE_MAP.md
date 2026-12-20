@@ -418,7 +418,7 @@ will not do (`task_skill_cannot`).
 | `notifications` | His notification switches and quiet hours from talk (`tools_notify.py`, every account, chat and call, the robot's call included, since 16 Dec 2026; before it only the app's Profile › Notifications screen read or changed them): `action` `status` is `notify_prefs.get`; `set` takes any of `reminders`, `daily`, `proactive` (bools) and `quiet_start`, `quiet_end` (`HH:MM`, or `""` to clear) through `notify_prefs.clean` and `save`, the same fields the screen sends, with no question first; a bad clock is refused (`bad_clock`, her words `time_format`), nothing to change too (`nothing_to_change`). The server's pushes follow the change at once; the phone shows it when the app next opens (`NotificationPrefs.pull`). Backs her «غيّرت» and «سكّرت» (`honesty.BACKED_BY`) |
 | `ir_remote` | A remote's buttons from talk (`tools_ir.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's device sheet learned a button): `action` `learn` takes `button` (and `device` when he has more than one `ir` device on a robot) and calls `ir_learn.start`, which sends `learn` on `sandy/node/<id>/ir` (the app's payload), keeps `ir_learn` `{device, button, until}` on his robot's row for `ir_learn.WINDOW_S` (20 s, the board's own timeout) and answers at once with `waiting` (her words `ir_press_now`); the next code on `ir/learned` inside the window is saved by `mqtt_ingest` through `ir_learn.captured` under that button with `device_store.learn_ir_button`, in the robot owner's scope, and the row keeps `ir_saved`. `buttons` lists `meta.buttons`, `forget` drops one through `update_device`. Not reached is `not_sent`. Her face says the button she waits for, then «saved» for `ir_learn.SAVED_SHOW_S` (`busy` channel, `lang` `busy_ir_learn`, `busy_ir_saved`, first line). A learned button is pressed with `device_control` |
 | `device_manage` | His devices and robot arranged from talk (`tools_devices.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's device sheet and the robot's page could): `action` `rename` takes `name` and a `device` (`update_device` `label`) or `robot` true (`node_store.rename_node` of his one robot); `room` sets `room` (`""` for none); `delete` waits for his yes (`needs_confirmation`, her words `device_held_delete`) and then calls `delete_device`. A part the robot declares comes back on its next heartbeat, as after the app's delete. An unknown device is refused with the names he has (`no_such_device`) |
-| `settings` | Her dialect and his monthly spending limit from talk (`tools_settings.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's Persona screen and My Life's budget field changed them): `action` `status` returns `dialect` and `budget`; `set` takes `dialect` (a `persona.DIALECT_PRESETS` key, `users_store.set_persona`) and/or `budget` (a number, 0 removes it, `users_store.set_budget`), with no question first. The Persona screen's free text is not offered (standing instructions from talk are rules he agrees to), nor the skills' auto permission (`skill_store.set_auto` refuses any tool) |
+| `settings` | Her dialect and his monthly spending limit from talk (`tools_settings.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's Persona screen and My Life's budget field changed them): `action` `status` returns `dialect`, `budget` and `reply_on_robot`; `set` takes `dialect` (a `persona.DIALECT_PRESETS` key, `users_store.set_persona`), `budget` (a number, 0 removes it, `users_store.set_budget`) and/or `reply_on_robot` (a bool, `robot_voice.set_wanted`, §2.4f: «خلي الروبوت يرد»; turned on with no robot that can speak, the result carries `robot_not_ready` and her words `robot_voice_<why>`), with no question first. The Persona screen's free text is not offered (standing instructions from talk are rules he agrees to), nor the skills' auto permission (`skill_store.set_auto` refuses any tool) |
 | `screen_layout` | How he arranged the app, from talk (`tools_layout.py`, every account, chat and call, the robot's call included, since 20 Dec 2026, his words: any feature, device or shortcut on any page, any size, from every place): every verb of the app's editor through the same engine, `features/screen_layout`: `show` (a page's items with their instance `id`, `what` as `kind:ref`, `span`, `style`, and his pages), `add` (a `device` by name or label through `tools_world._resolve_device`, a `feature`, a `section` of any built-in page, or a `link` to one of his pages; `place`, `position` from 1, `before`/`after` an item; `size` small, medium, large, full or `span` of 12, `height`, `style`, `icon_size`, `newline`, `label`), `remove`, `move` (on its page or `to_page`), `resize`, `duplicate`, `hide`, `unhide` (an `item` id picks one of two instances), `page_create`, `page_rename`, `page_delete`, `page_move` (his own pages; a built-in one is refused, `not_his_page`), `undo`, `redo` (the server's history, `screen_layout.step`) and `reset` (one `page`, or every page when none is named); `page` is `today` (the default), `home`, `life` or one of his pages by title. No question first. Another account's device is not found (the device read is scoped). The phone is told (`{"sync": "layout"}`). Refusals carry her words: `not_found`, `not_on_page`, `cannot_show`, `nothing_named`, `no_such_page`, `no_size`, `no_title`, `nothing_to_undo`, `nothing_to_redo`, `changed_meanwhile`. Backs her «حطّيت», «شلت», «غيّرت» (`honesty.BACKED_BY`) |
 | `robot_update` | His robot's firmware update from talk (`tools_robot_update.py`, chat and call, the robot's call included, behind the `ota_button` switch like the app's buttons, since 16 Dec 2026): `action` `status` tells his robot's `firmware_version`, whether it is online, and `update_waiting`, the version `firmware_store.manifest_for` offers it now ("" when it runs the newest it may have); `update` sends nothing when nothing newer waits (`up_to_date`), else is `ota_check.check_now` for his own robot (one per account, `node_store.list_nodes`, scoped), `weak_signal` true being «update now» (`force`); the ask's guarantees are the buttons' (empty or `force` payload, one a minute, nothing to an offline robot), and `offline`, `already_asked`, `not_sent` come back with her words; `no_robot` with none paired. The robot restarts after it installs, so on the robot's call she says the call will drop. Backs her «حدّثت» (`honesty.BACKED_BY` switch) |
 | `robot_events` | What happened on his robot, from talk (`tools_robot_events.py`, chat and call, the robot's call included, every account, since 16 Dec 2026): reads `robot_events.recent` in his scope, newest first, `days` 1 to 30 (2 when not given) and an optional `kind` from `robot_events.KINDS`; returns the newest 20 `events` (`at`, `kind`, `why`, `detail`, `up_s`) and `more`, how many older ones it left out. Read only; an unknown kind is refused |
@@ -1037,6 +1037,32 @@ playing radio first waits for his words (0.13.17, §4.1).
 **On the phone.** The app plays the link itself (§6); `POST /api/radio/event {event: dead, uuid}`
 counts a dead link (`radio_health.note_phone_dead`) and moves on.
 
+**Her replies on the robot (20 Dec 2026, `features/robot_voice.py`).** His switch
+`sandy_users.reply_on_robot` (the chat's and the call's button through `GET/POST /api/robot-voice`
+`{on}` → `{on, ready, why}`, and `settings` from talk, the robot's call included). The radio socket
+is the way down, so it needs what the radio needs (`radio_store.robot_for`: the `radio` capability,
+firmware 0.13.0 on, online) and no firmware change; a robot holding a call of its own
+(`calls.device_on_call`) is `on_call`. Where it cannot, `why` is `none`, `old`, `offline`,
+`on_call` or `minutes`, and the reply stays on the phone. **The chat**: `/api/agent` and its stream
+call `robot_voice.reply` after the turn: off → nothing; else `result["robot_voice"]` is
+`{"spoken": true}` (Gemini TTS of `speakable(text)`, no markdown or links, at most 1200
+characters, made in the background, `say`, spending voice minutes like `/api/voice/tts`) or
+`{"spoken": false, "why": …}`. The words are still the chat's reply. **The app's call**
+(§3): her live audio goes to `robot_voice.push` instead of the phone. **What waits** is kept per
+robot in this process (one worker, §2.1): `push` asks the robot to open its socket
+(`radio_store.open_on_robot`, at most every `REOPEN_S`, 5 s) when none is open; words no socket
+took within `OPEN_WAIT_S` (15 s) are dropped, never played late. `serve` takes a socket with words
+waiting even with the `radio` switch off: with no station it is `radio_relay.Speaking` (gain 100,
+paced `AHEAD_S` ahead like a station, then `_TAIL`, 1.2 s of silence, because the robot plays
+nothing until a second is buffered and its last chunk only with one behind it; `radio_end
+stopped` `LINGER_S`, 4 s, after the last word, or once a call stops holding it, `robot_voice.hold`;
+`{"type":"radio","want":false}` on a cut, which flushes the robot's buffer); a station that
+starts on that robot meanwhile ends it with `radio` and the same socket goes on as its `Relay`.
+Over a playing station her words go into its stream ahead of its next chunk, raised to her own
+level (`_louder`, × 100/gain, clipped), after what is already buffered (up to `AHEAD_S`). A socket
+that closed with words still waiting asks again `OPEN_DELAY_S` (2.5 s) later, once the robot has
+acted on the end (a `radio open` before that is undone by it).
+
 **Health** (`features/radio_health.py`). `check_all` every `SANDY_RADIO_CHECK_HOURS` (6) on the
 elected scheduler probes all 72 curated links (six at once; the http one through the same URL checks); a failure tries the directory's fresh
 link for that uuid and keeps the link that played as `url_now` (never a redirect target, which
@@ -1355,7 +1381,7 @@ paired the code. **A heartbeat cannot nominate its own owner.**
 
 ### 2.9 HTTP surface
 
-112 HTTP route handlers on 91 paths, plus two WebSockets (`/voice`, `/voice/enroll`).
+114 HTTP route handlers on 92 paths, plus two WebSockets (`/voice`, `/voice/enroll`).
 All under `/api/*` except `/health`, `/`, `/webhook/revenuecat` and the sockets.
 Registered by explicit `register_*_api(app, …)` calls in `api/server.py` — there
 are no Flask blueprints, so **route discovery means reading `server.py`'s
@@ -1464,7 +1490,8 @@ Who calls what:
   /api/idle/try` `{moment}` (`{ok, ..., reply}`, 400 with `error` `unknown`, `locked`, `no_robot`,
   `empty`, `bad_date`, `bad_state`) through
   `tools_idle`'s own handlers (`idle_moves`, `birthday_set`, `coming_home`),
-  `/api/voice/tts`, and the `/voice` socket for live calls. The share extension
+  `/api/voice/tts`, `GET/POST /api/robot-voice` (her replies spoken by the robot, §2.4f), and the
+  `/voice` socket for live calls. The share extension
   uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}` (`"scenes"` in `on` is the app's sign to show scenes, §2.4): what the owner hid app-wide
   (`SANDY_HIDDEN_FEATURES`) and the feature switches on for the caller (`utils/flags.py`:
@@ -3447,6 +3474,8 @@ Written today, and what reads it:
   thirty versions (the oldest go, never the current), a hundred skills, a name of 50 and a
   description of 80, fifteen steps of 300. Every write of his (`add`, `edit`, `restore`,
   `set_status`, `remove`, a version pruned) is kept for undo (`skill_store._kept` → `blocks.changes`).
+  `sandy_users.reply_on_robot` (his «reply on the robot» switch, §2.4f) is written by
+  `users_store.set_reply_on_robot` only, through `robot_voice.set_wanted`.
   `sandy_users.skills_auto` (his permission for a draft to turn on after two clean trials) is
   set by `skill_store.set_auto` only, which refuses under `ctx.IN_TOOL`. A change sends
   `{"sync": "skills"}` (`schedule_sync`). Erased with the account and with a reset.

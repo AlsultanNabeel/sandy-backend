@@ -1555,6 +1555,15 @@ PHRASES.update({
     "device_deleted": {"ar": "مسحت {label} من أجهزتك.", "en": "Removed {label} from your devices."},
     "settings_bad_dialect": {"ar": "اللهجات اللي بعرفها: {names}", "en": "The dialects I know: {names}"},
     "settings_bad_budget": {"ar": "قلّي المبلغ برقم، و0 بيشيل الميزانية.", "en": "Tell me the amount as a number; 0 removes the limit."},
+    # «Reply on the robot» turned on with no robot that can speak now (`robot_voice`).
+    "robot_voice_none": {"ar": "شغّلتها، بس ما عندك روبوت مربوط، فالرد بضل هون لحد ما تربطه.",
+                         "en": "Turned on, but you have no robot paired, so replies stay here until you pair one."},
+    "robot_voice_offline": {"ar": "شغّلتها، بس الروبوت مش متّصل هلّق، فالرد بضل هون لحد ما يرجع.",
+                            "en": "Turned on, but the robot isn't connected now, so replies stay here until it's back."},
+    "robot_voice_old": {"ar": "شغّلتها، بس الروبوت بدّه تحديث عشان يحكي الردود، فالرد بضل هون لهلّق.",
+                        "en": "Turned on, but the robot needs an update to speak replies, so they stay here for now."},
+    "robot_voice_on_call": {"ar": "شغّلتها. الروبوت بمكالمة هلّق، وبعدها بيصير هو يرد.",
+                            "en": "Turned on. The robot is on a call now; after it, replies come from the robot."},
     "image_no_photo": {"ar": "ما لقيت الصورة اللي بدك أعدّلها. ابعتها كمان مرة؟", "en": "I couldn't find the photo to edit. Send it again?"},
     "photo_held_delete": {"ar": "أمسح صورة «{name}» من الألبوم؟ ما بترجع", "en": "Delete the photo «{name}» from the album? It won't come back"},
     # A remote's buttons from talk (`tools_ir`).

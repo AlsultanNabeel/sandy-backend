@@ -104,6 +104,7 @@ USER_ROW_FORGOTTEN = frozenset({
     "notify_email",     # where a task's results are emailed (`notify/mail.py`)
     "stopped_at",       # the emergency stop (`features/stop_all.py`)
     "skills_auto",      # a draft skill may turn on by itself (`features/skill_store.py`)
+    "reply_on_robot",   # her replies spoken by the robot (`features/robot_voice.py`)
     "routine_scanned",  # the night his routines were last read (`features/routines.py`)
     "listen_consent_at",  # she told him once that others should know she listens (phase eight)
     "brief_told",       # when his day's brief was last given (`features/day_brief.py`)

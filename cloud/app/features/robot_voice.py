@@ -1,0 +1,299 @@
+"""Her replies spoken by the robot (20 Dec 2026).
+
+His switch, `reply_on_robot` on his user row: while it is on, what she answers in the app's chat
+is spoken by the robot in her own voice (Gemini TTS, as the app's read-aloud), and on the app's
+call her live voice plays from the robot's speaker instead of the phone. The words still show in
+the chat: the conversation stays whole, and he can read what she said if he missed it.
+
+No new path to the robot. Her audio goes down the robot's radio socket (§2.4f): the server
+publishes `sandy/node/<id>/radio` `open`, the robot opens its socket with ``"mode": "radio"``,
+and `voice_ws/radio_relay` plays what waits here, the same 24 kHz PCM a station is. So it needs a
+robot with the `radio` capability (firmware 0.13.0 on) and no firmware change. While a station
+plays there, her words go into the station's stream.
+
+What waits is kept per robot in this process: the app runs one worker (§2.1), and the socket
+and the turn that speaks are served by it. A robot that does not open its socket within
+`OPEN_WAIT_S` drops what was waiting, so old words never play late.
+
+The robot's own call already answers from the robot: nothing here touches it. A robot holding a
+call of its own (`calls`) is busy, and the reply stays on the phone.
+"""
+from __future__ import annotations
+
+import io
+import logging
+import re
+import threading
+import time
+from collections import deque
+from contextlib import contextmanager
+from typing import Any, Deque, Dict, Iterator, Optional, Tuple
+
+from app.features import radio_stream
+
+logger = logging.getLogger(__name__)
+
+CHUNK = radio_stream.CHUNK_BYTES
+# Words not taken by a robot's socket within this are dropped: never her answer minutes late.
+OPEN_WAIT_S = 15.0
+# The robot is asked to open its socket again at most this often while words wait.
+REOPEN_S = 5.0
+# How long the robot takes to open its socket and fill its one-second cushion: the
+# estimate of when she is done speaking (`speaking`) counts it.
+OPEN_DELAY_S = 2.5
+CUSHION_S = 1.0
+# A reply's longest text read aloud, as `/api/voice/tts`.
+MAX_CHARS = 1200
+_CACHE_S = 3.0
+
+# Why a reply stayed on the phone: `off` (his switch), `none` (no robot), `old` (no radio
+# socket in its firmware), `offline`, `on_call` (the robot holds a call of its own),
+# `minutes` (the day's voice minutes are spent).
+OFF, NONE, OLD, OFFLINE, ON_CALL, MINUTES = "off", "none", "old", "offline", "on_call", "minutes"
+
+
+class _Line:
+    """One robot's speaker: the words waiting for its socket."""
+
+    def __init__(self) -> None:
+        self.q: Deque[bytes] = deque()
+        self.since = 0.0          # when the oldest waiting chunk came
+        self.sockets = 0          # its socket is open (served by `radio_relay`)
+        self.asked_at = -REOPEN_S  # the last `radio open`
+        self.cut = False          # dropped: the robot is to drop what it holds too
+        self.held_until = 0.0     # a call keeps its socket open between her turns
+        self.busy_until = 0.0     # when the robot should be done saying what it was given
+
+
+_lines: Dict[str, _Line] = {}
+_lock = threading.Lock()
+_wanted: Dict[str, Tuple[bool, float]] = {}
+
+
+def _line(node_id: str) -> _Line:
+    line = _lines.get(node_id)
+    if line is None:
+        line = _lines[node_id] = _Line()
+    return line
+
+
+# ── His switch ───────────────────────────────────────────────────────────────
+
+def wanted(user_id: str) -> bool:
+    """His switch, read at most every `_CACHE_S` (a call asks it at every turn)."""
+    if not user_id:
+        return False
+    now = time.monotonic()
+    hit = _wanted.get(user_id)
+    if hit is not None and now - hit[1] < _CACHE_S:
+        return hit[0]
+    from app.features import users_store
+    on = users_store.reply_on_robot(user_id)
+    _wanted[user_id] = (on, now)
+    return on
+
+
+def set_wanted(user_id: str, on: bool) -> bool:
+    from app.features import users_store
+    if not users_store.set_reply_on_robot(user_id, on):
+        return False
+    _wanted[user_id] = (bool(on), time.monotonic())
+    return True
+
+
+# ── Which robot ──────────────────────────────────────────────────────────────
+
+def robot(user_id: str) -> Tuple[Optional[str], str]:
+    """``(node_id, "")`` of his robot that can speak now, or ``(None, why)``."""
+    from app.api.voice_ws import calls
+    from app.features import node_store
+    from app.features import radio_store as R
+    from app.utils.user_profiles import active_user_profile_context
+    with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
+                                      "permissions": "all", "relation": "user"}):
+        node, why = R.robot_for(node_store.list_nodes())
+    if node is None:
+        return None, why
+    node_id = str(node.get("node_id") or "")
+    if calls.device_on_call(user_id) == node_id:
+        return None, ON_CALL
+    return node_id, ""
+
+
+def route(user_id: str) -> Tuple[Optional[str], str]:
+    """Where her reply goes: ``(node_id, "")``, or ``(None, why)`` with `OFF` when his switch
+    is off."""
+    if not wanted(user_id):
+        return None, OFF
+    return robot(user_id)
+
+
+# ── Her words, in ────────────────────────────────────────────────────────────
+
+def push(node_id: str, pcm: bytes) -> None:
+    """Her audio (24 kHz 16-bit mono) for the robot; its socket is asked for when none is open."""
+    if not node_id or not pcm:
+        return
+    now = time.monotonic()
+    with _lock:
+        line = _line(node_id)
+        if not line.sockets and line.q and now - line.since > OPEN_WAIT_S:
+            logger.info("[robot_voice] %s never opened its socket: %d chunks dropped",
+                        node_id, len(line.q))
+            line.q.clear()
+            line.busy_until = 0.0
+        if not line.q:
+            line.since = now
+        for i in range(0, len(pcm), CHUNK):
+            line.q.append(pcm[i:i + CHUNK])
+        start = max(line.busy_until, now + (CUSHION_S if line.sockets else OPEN_DELAY_S))
+        line.busy_until = start + len(pcm) / radio_stream.BYTES_PER_S
+        ask = not line.sockets and now - line.asked_at >= REOPEN_S
+        if ask:
+            line.asked_at = now
+    if ask:
+        _open(node_id)
+
+
+def _open(node_id: str) -> None:
+    from app.features import radio_store as R
+    if not R.open_on_robot(node_id):
+        logger.warning("[robot_voice] %s was not asked to open its socket", node_id)
+
+
+def cut(node_id: str) -> None:
+    """He spoke over her: nothing more of this reply plays, and the robot drops what it holds."""
+    with _lock:
+        line = _lines.get(node_id)
+        if line is None:
+            return
+        line.q.clear()
+        line.cut = True
+        line.busy_until = 0.0
+
+
+def hold(node_id: str, seconds: float) -> None:
+    """Keep the robot's socket open this long past now (a call between her turns); 0 lets go."""
+    with _lock:
+        _line(node_id).held_until = time.monotonic() + max(0.0, seconds)
+
+
+def speaking(node_id: str) -> bool:
+    """The robot is, by estimate, still saying what it was given."""
+    line = _lines.get(node_id or "")
+    return line is not None and time.monotonic() < line.busy_until
+
+
+# ── Her words, out (the robot's socket, `radio_relay`) ───────────────────────
+
+@contextmanager
+def attached(node_id: str) -> Iterator[None]:
+    """The robot's socket is open for as long as this runs. Words that came as it closed ask
+    for it again shortly, once the robot has finished closing this one."""
+    with _lock:
+        _line(node_id).sockets += 1
+    try:
+        yield
+    finally:
+        with _lock:
+            line = _line(node_id)
+            line.sockets -= 1
+            again = not line.sockets and bool(line.q)
+            if again:
+                line.asked_at = time.monotonic()
+        if again:
+            # A `radio open` that lands before the robot acted on this socket's end is undone
+            # by that end, so it is sent once the robot is done with it.
+            timer = threading.Timer(OPEN_DELAY_S, _open, args=(node_id,))
+            timer.daemon = True
+            timer.start()
+
+
+def pending(node_id: str) -> bool:
+    line = _lines.get(node_id or "")
+    return line is not None and bool(line.q)
+
+
+def take(node_id: str) -> Optional[bytes]:
+    """The next chunk of her words for this robot, or None."""
+    with _lock:
+        line = _lines.get(node_id)
+        if line is None or not line.q:
+            return None
+        return line.q.popleft()
+
+
+def take_cut(node_id: str) -> bool:
+    """Whether her words were cut since the last ask (the socket then drops what the robot holds)."""
+    with _lock:
+        line = _lines.get(node_id)
+        if line is None or not line.cut:
+            return False
+        line.cut = False
+        return True
+
+
+def held(node_id: str) -> bool:
+    line = _lines.get(node_id or "")
+    return line is not None and time.monotonic() < line.held_until
+
+
+# ── The chat's reply ─────────────────────────────────────────────────────────
+
+_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_URL = re.compile(r"https?://\S+")
+_MARKS = re.compile(r"[*_#`>|~]+")
+_SPACE = re.compile(r"[ \t]+")
+
+
+def speakable(text: str) -> str:
+    """What of a chat reply is read aloud: no markdown, no links."""
+    text = _LINK.sub(r"\1", text or "")
+    text = _URL.sub("", text)
+    text = _MARKS.sub("", text)
+    text = "\n".join(_SPACE.sub(" ", ln).strip() for ln in text.splitlines())
+    return text.strip()[:MAX_CHARS]
+
+
+def say(user_id: str, node_id: str, text: str) -> bool:
+    """``text`` in her voice on the robot; it spends voice minutes as `/api/voice/tts` does."""
+    from app.features.usage_store import add_voice_seconds
+    from app.integrations.gemini_tts import synthesize_voice_with_gemini
+    words = speakable(text)
+    if not words:
+        return False
+    wav = synthesize_voice_with_gemini(words)
+    if not wav:
+        logger.warning("[robot_voice] no speech made for the robot's reply")
+        return False
+    try:
+        pcm = b"".join(radio_stream.pcm_chunks(io.BytesIO(wav)))
+    except radio_stream.StreamError as exc:
+        logger.warning("[robot_voice] the reply's speech could not be read: %s", exc)
+        return False
+    push(node_id, pcm)
+    add_voice_seconds(user_id, len(pcm) / radio_stream.BYTES_PER_S)
+    return True
+
+
+def reply(user_id: str, text: str) -> Optional[Dict[str, Any]]:
+    """A chat reply, on his robot when his switch is on: None when it is off, else
+    ``{"spoken": True}`` (the speech is made in the background, so the reply is not held up)
+    or ``{"spoken": False, "why": …}`` and the reply stays in the chat alone."""
+    from app.api.metering import voice_seconds_left
+    from app.utils.thread_pool import submit_background
+    if not text or not wanted(user_id):
+        return None
+    node_id, why = robot(user_id)
+    if node_id is None:
+        return {"spoken": False, "why": why}
+    if voice_seconds_left(user_id) <= 0:
+        return {"spoken": False, "why": MINUTES}
+    submit_background(say, user_id, node_id, text, _label="robot_voice")
+    return {"spoken": True}
+
+
+def _reset_for_tests() -> None:
+    with _lock:
+        _lines.clear()
+    _wanted.clear()

@@ -343,6 +343,25 @@ def set_skills_auto(user_id: str, on: bool) -> bool:
     return coll.update_one({"_id": user_id}, {"$set": {SKILLS_AUTO_FIELD: bool(on)}}).matched_count == 1
 
 
+# His «reply on the robot» switch (`features/robot_voice`): her chat replies spoken by the
+# robot, and the app's call heard from its speaker.
+REPLY_ON_ROBOT_FIELD = "reply_on_robot"
+
+
+def reply_on_robot(user_id: str) -> bool:
+    if _coll() is None or not user_id:
+        return False
+    return bool((get_user(user_id) or {}).get(REPLY_ON_ROBOT_FIELD))
+
+
+def set_reply_on_robot(user_id: str, on: bool) -> bool:
+    coll = _coll()
+    if coll is None or not user_id:
+        return False
+    return coll.update_one({"_id": user_id},
+                           {"$set": {REPLY_ON_ROBOT_FIELD: bool(on)}}).matched_count == 1
+
+
 # Where a task's results are emailed (`notify/mail.py`): {address, confirmed, token, asked_at}.
 NOTIFY_EMAIL_FIELD = "notify_email"
 

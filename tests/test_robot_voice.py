@@ -1,0 +1,268 @@
+"""Her replies spoken by the robot (`features/robot_voice`, 20 Dec 2026).
+
+His switch is his from the app's button, the chat and a call; with it on, a chat reply is said by
+the robot down its radio socket and still shows in the chat; with no robot that can speak, the
+reply stays in the chat and says why. On the socket, her words play with a silence after them so
+the robot's cushion lets their end out, a cut drops what the robot holds, the socket ends a
+moment after the last word unless a call holds it, a station that starts takes the same socket
+over, and over a playing station her words go in first. Nothing leaves this machine."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from brain_fakes import A, brain_db  # noqa: F401 (fixture)
+
+from app.api.voice_ws import radio_relay as RR
+from app.brain import tools
+from app.brain.ctx import TurnCtx
+from app.features import radio_store as R
+from app.features import radio_stream
+from app.features import robot_voice as V
+from app.utils.user_profiles import active_user_profile_context
+
+WORDS = b"\x10\x00" * 960 * 5   # five chunks of her voice
+
+
+@pytest.fixture()
+def home(monkeypatch, brain_db):  # noqa: F811
+    V._reset_for_tests()
+    brain_db["sandy_users"].insert_many([{"_id": "userA"}, {"_id": "userB"}])
+    opened = []
+    monkeypatch.setattr(R, "open_on_robot", lambda node_id: opened.append(node_id) or True)
+    brain_db.opened = opened
+    yield brain_db
+    V._reset_for_tests()
+
+
+def _robot(db, user="userA", **over):
+    db["sandy_nodes"].insert_one({"node_id": "n1", "user_id": user, "capabilities": ["radio"],
+                                  "firmware_version": "0.13.0", "online": True, **over})
+
+
+def _talk(**args):
+    with active_user_profile_context(A):
+        return tools.execute("settings", args, TurnCtx(user_id="userA", message="x"))
+
+
+# ── his switch ──
+
+def test_the_switch_from_talk_and_its_status(home):
+    _robot(home)
+    assert _talk(action="set", reply_on_robot=True)["ok"]
+    assert V.wanted("userA") and _talk(action="status")["reply_on_robot"] is True
+    assert not V.wanted("userB")
+    assert _talk(action="set", reply_on_robot=False)["ok"] and not V.wanted("userA")
+
+
+@pytest.mark.parametrize("over,why", [({"online": False}, "offline"), ({"capabilities": []}, "old")])
+def test_turned_on_with_no_robot_that_can_speak_she_says_so(home, over, why):
+    _robot(home, **over)
+    r = _talk(action="set", reply_on_robot=True)
+    assert r["ok"] and r["robot_not_ready"] == why and r["reply"]
+    assert V.wanted("userA")
+
+
+def test_a_switch_that_is_not_a_yes_or_no_is_refused(home):
+    assert not _talk(action="set", reply_on_robot="maybe")["ok"]
+    assert not V.wanted("userA")
+
+
+@pytest.fixture()
+def client(monkeypatch, home):
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    from app.api.server import create_app
+    from app.features import usage_store
+    monkeypatch.setattr("app.brain.loop.run_turn", lambda message, **kw: {"final_response": "**هلا** فيك"})
+    monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
+    said = []
+    monkeypatch.setattr(V, "say", lambda uid, node, text: said.append((uid, node, text)) or True)
+    monkeypatch.setattr("app.api.metering.voice_seconds_left", lambda uid: 60.0)
+    home.said = said
+    return create_app(mongo_db=home).test_client()
+
+
+def _h(uid="userA"):
+    from app.api.auth_handlers import make_token
+    return {"Authorization": f"Bearer {make_token('user', user_id=uid)}"}
+
+
+def test_the_apps_button_reads_and_sets_the_switch(client, home):
+    _robot(home)
+    assert client.get("/api/robot-voice", headers=_h()).get_json() == {"on": False, "ready": False, "why": ""}
+    assert client.post("/api/robot-voice", json={"on": True}, headers=_h()).get_json() == \
+        {"on": True, "ready": True, "why": ""}
+    assert client.post("/api/robot-voice", json={"on": "yes"}, headers=_h()).status_code == 400
+    assert client.get("/api/robot-voice", headers=_h("userB")).get_json()["on"] is False
+
+
+def test_a_chat_reply_is_said_on_the_robot_and_still_shown(client, home):
+    _robot(home)
+    assert "robot_voice" not in client.post("/api/agent", json={"message": "هلا"}, headers=_h()).get_json()
+    assert home.said == []
+    V.set_wanted("userA", True)
+    r = client.post("/api/agent", json={"message": "هلا"}, headers=_h()).get_json()
+    assert r["reply"] == "**هلا** فيك" and r["robot_voice"] == {"spoken": True}
+    assert home.said == [("userA", "n1", "**هلا** فيك")]
+
+
+def test_with_the_robot_offline_the_reply_stays_in_the_chat_and_says_why(client, home):
+    _robot(home, online=False)
+    V.set_wanted("userA", True)
+    r = client.post("/api/agent", json={"message": "هلا"}, headers=_h()).get_json()
+    assert r["reply"] and r["robot_voice"] == {"spoken": False, "why": "offline"}
+    assert home.said == []
+
+
+def test_a_robot_on_its_own_call_is_busy(client, home, monkeypatch):
+    _robot(home)
+    V.set_wanted("userA", True)
+    monkeypatch.setattr("app.api.voice_ws.calls.device_on_call", lambda account: "n1")
+    assert client.post("/api/agent", json={"message": "هلا"}, headers=_h()).get_json()["robot_voice"] == \
+        {"spoken": False, "why": "on_call"}
+
+
+def test_what_is_read_aloud_has_no_markdown_or_links():
+    assert V.speakable("**هلا** [هون](https://x.y/z) شوف `كود` https://a.b") == "هلا هون شوف كود"
+
+
+# ── what waits for the robot's socket ──
+
+def test_words_ask_the_robot_once_to_open_and_old_ones_never_play_late(home, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(V.time, "monotonic", lambda: clock[0])
+    V.push("n1", WORDS)
+    V.push("n1", WORDS)
+    assert home.opened == ["n1"] and V.pending("n1") and V.speaking("n1")
+    clock[0] += V.OPEN_WAIT_S + 1
+    V.push("n1", b"\x01\x00" * 960)
+    assert sum(1 for _ in iter(lambda: V.take("n1"), None)) == 1   # the stale ones were dropped
+    assert home.opened == ["n1", "n1"]
+
+
+def test_an_open_socket_is_not_asked_for_again(home):
+    with V.attached("n1"):
+        V.push("n1", WORDS)
+    assert home.opened == []
+
+
+# ── the socket ──
+
+class Board:
+    def __init__(self):
+        self.frames = []
+
+    def send(self, frame):
+        self.frames.append(frame)
+
+    def json(self):
+        return [json.loads(f) for f in self.frames if isinstance(f, str)]
+
+    def audio(self):
+        return b"".join(f for f in self.frames if isinstance(f, bytes))
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def nap(self, s):
+        self.t += s
+
+
+def _speaking(board, clock, user="userA"):
+    with active_user_profile_context(A):
+        return RR.Speaking(board.send, user, "n1", clock=clock, nap=clock.nap).run()
+
+
+def test_her_words_play_then_a_silence_then_the_socket_ends(home):
+    V.push("n1", WORDS)
+    board, clock = Board(), Clock()
+    assert _speaking(board, clock) == "stopped"
+    frames = board.json()
+    assert frames[0] == {"type": "radio", "gain": 100} and frames[-1] == {"type": "radio_end", "why": "stopped"}
+    audio = board.audio()
+    assert audio.startswith(WORDS) and audio[len(WORDS):] == RR._TAIL
+    assert clock.t >= len(audio) / radio_stream.BYTES_PER_S + RR.LINGER_S
+
+
+def test_a_call_holds_the_socket_open_between_her_turns(home):
+    board, clock = Board(), Clock()
+    V.hold("n1", 30)
+    V.push("n1", WORDS)
+    orig = V.held
+
+    def held(node_id):
+        # The call lets go once she has been quiet a while.
+        return orig(node_id) and clock.t < 20
+    V.held = held
+    try:
+        assert _speaking(board, clock) == "stopped"
+    finally:
+        V.held = orig
+    assert clock.t >= 20
+
+
+def test_a_cut_drops_what_the_robot_holds(home):
+    board, clock = Board(), Clock()
+    V.push("n1", WORDS)
+    V.cut("n1")
+    assert not V.pending("n1") and not V.speaking("n1")
+    assert _speaking(board, clock) == "stopped"
+    assert {"type": "radio", "want": False} in board.json()
+    assert board.audio() == b""
+
+
+def test_a_station_that_starts_takes_the_socket_over(home, monkeypatch):
+    monkeypatch.setenv("SANDY_FLAGS", '{"radio": ["userA"]}')
+    R.init_radio_store(home)
+    V.push("n1", WORDS)
+    with active_user_profile_context(A):
+        R.start({"uuid": "s0", "name": "s0", "url": "https://ok/0", "backups": []}, R.ROBOT, node_id="n1")
+    assert _speaking(Board(), Clock()) == "radio"
+
+
+def test_over_a_playing_station_her_words_go_in_first_at_her_own_level(home, monkeypatch):
+    station = b"\x02\x00" * 960
+    monkeypatch.setenv("SANDY_FLAGS", '{"radio": ["userA"]}')
+    R.init_radio_store(home)
+    monkeypatch.setattr(RR, "POLL_S", 0.05)
+    monkeypatch.setattr(RR, "AHEAD_S", 0.2)
+    monkeypatch.setattr("app.brain.stm.recent_turns_for_user", lambda uid, limit=6: [])
+
+    class Feeder:
+        def __init__(self, url):
+            import queue
+            self.q, self.cpu_s, self.failed, self.ended = queue.Queue(), 0.0, "", False
+            for _ in range(200):
+                self.q.put(station)
+
+        def dead(self, now):
+            return False
+
+        def close(self):
+            pass
+    monkeypatch.setattr(RR, "_Feeder", Feeder)
+    with active_user_profile_context(A):
+        R.start({"uuid": "s0", "name": "s0", "url": "https://ok/0", "backups": []}, R.ROBOT, node_id="n1")
+        R.change(gain=50)
+    V.push("n1", b"\x10\x00" * 960)
+    board, clock = Board(), Clock()
+    sent = []
+
+    def send(frame):
+        board.send(frame)
+        if isinstance(frame, bytes):
+            sent.append(frame)
+            if len(sent) == 4:
+                with active_user_profile_context(A):
+                    R.stop()
+    with active_user_profile_context(A):
+        relay = RR.Relay(send, "userA", "n1", clock=clock, wall=lambda: 0.0, nap=clock.nap)
+        relay.run()
+    assert sent[0] == b"\x20\x00" * 960   # her words first, twice as loud as a station at 50
+    assert sent[1] == station
+

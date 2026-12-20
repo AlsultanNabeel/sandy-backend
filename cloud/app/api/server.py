@@ -275,6 +275,7 @@ def create_app(*, mongo_db=None):
         """
         from app.brain import context, pending, stm
         from app.brain.loop import Writes, run_turn
+        from app.features import robot_voice
         from app.utils.thread_pool import at_once
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
 
@@ -348,6 +349,10 @@ def create_app(*, mongo_db=None):
             # Charts, warnings, links and buttons under the reply (`brain/parts.py`, the
             # `chat_parts` switch); absent otherwise, so an app that does not know them is as before.
             result["parts"] = state["parts"]
+        # His «reply on the robot» switch: the robot says it too (`robot_voice`); absent when off.
+        robot = robot_voice.reply(user_id, text)
+        if robot is not None:
+            result["robot_voice"] = robot
         img_bytes = made.get("image_bytes")
         if img_bytes:
             # Kept as an attachment: the chat shows it, and its history brings it back.

@@ -30,6 +30,8 @@ ALLOWED = {
         "who is speaking on his call, told to the live model",
     ("api/voice_api.py", "api_voice_tts", "synthesize_voice_with_gemini"):
         "the app asks to hear a reply it shows",
+    ("features/robot_voice.py", "say", "synthesize_voice_with_gemini"):
+        "her reply to his chat message, said on his robot because his switch asks for it",
     ("api/voice_ws/radio_relay.py", "_phrase", "synthesize_voice_with_gemini"):
         "a fixed line on his robot's radio when a station dies, said once and kept",
     ("services/schedule_runner.py", "_ring_robot", "buzzer"):

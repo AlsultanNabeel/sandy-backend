@@ -76,6 +76,8 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/agent": s(_CHAT),
     "POST /api/agent/stream": s(_CHAT),
     "GET /voice": s("the call itself (the app's and the robot's)"),
+    "GET /api/robot-voice": t("settings"),
+    "POST /api/robot-voice": t("settings"),
     "GET /api/conversations": a("the list of chats on the phone; inside one, its words are hers"),
     "GET /api/conversations/<cid>": a("one chat's screen; inside it, its words are hers"),
     "PATCH /api/conversations/<cid>": a("a chat's title on the phone"),

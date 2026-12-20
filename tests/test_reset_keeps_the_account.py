@@ -105,6 +105,7 @@ def _full_account():
         skill_store.set_auto(uid, True)
         from app.features import screen_layout as SL
         SL.change(uid, lambda doc: SL.add(doc, "today", SL.component("feature", "focus"), index=0))
+    users_store.set_reply_on_robot(uid, True)
     # The home-layout lists a phone may still hold from before 20 Dec 2026.
     d.sandy_users.update_one({"_id": uid}, {"$set": {"layouts": {"today": {"items": ["feature:focus"]}}}})
     from app.features import routines

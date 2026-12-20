@@ -2,6 +2,11 @@
 instead of a call (`session._voice_stream`), and the station plays on her speaker in her own
 voice's format, 24 kHz 16-bit mono, as binary frames.
 
+The same socket carries her replies when his «reply on the robot» switch is on
+(`features/robot_voice`, 20 Dec 2026): with a station playing they go into its stream (`Relay`),
+and with none the socket is hers alone (`Speaking`) until she has said all and a short while
+passed with nothing more, or a station starts on it.
+
 No Gemini, no call slot, no call lease: its own `RADIO_MAX` slots per worker. Nothing of the
 robot's mic comes up (the board sends none while its radio plays). What plays is the account's
 row (`radio_store`), read every `POLL_S`: a new station, the volume (`{"type": "radio", "gain":
@@ -38,6 +43,7 @@ from app.api.voice_ws._config import RADIO_MAX, RADIO_QUIET_MAX_S
 from app.brain import lang
 from app.features import radio_store as R
 from app.features import radio_stream
+from app.features import robot_voice
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +55,12 @@ POLL_S = 1.0
 QUIET_EVERY_S = 60.0
 _QUEUE_CHUNKS = 400          # 16 s of decoded audio between the decoder and the socket
 _STOPPING = threading.Event()
+# Her words on a socket with no station: it ends this long after the last of them played, unless
+# a call holds it (`robot_voice.hold`).
+LINGER_S = 4.0
+# Silence after her last words: the robot plays nothing until a second is buffered, and its last
+# chunk only with one more behind it, so a short reply would wait or lose its end.
+_TAIL = bytes(int(radio_stream.BYTES_PER_S * 1.2) & ~1)
 _phrases: Dict[str, List[bytes]] = {}
 _phrases_lock = threading.Lock()
 
@@ -92,6 +104,25 @@ def _phrase(key: str, language: str) -> List[bytes]:
     with _phrases_lock:
         _phrases[name] = chunks
     return chunks
+
+
+def _station_for(row: Dict[str, Any], device_id: str) -> Optional[Dict[str, Any]]:
+    """His station when it plays on this robot, else None."""
+    now = R.playing(row)
+    if now is None or now.get("where") != R.ROBOT:
+        return None
+    if now.get("node_id") and now["node_id"] != device_id:
+        return None
+    return now
+
+
+def _louder(chunk: bytes, gain: int) -> bytes:
+    """Her words at her own level over a station the robot plays at ``gain`` of 100."""
+    if gain >= 100 or gain <= 0:
+        return chunk
+    import numpy as np
+    samples = np.frombuffer(chunk[:len(chunk) & ~1], dtype="<i2").astype(np.int32) * 100 // gain
+    return np.clip(samples, -32768, 32767).astype("<i2").tobytes()
 
 
 class _Feeder:
@@ -206,12 +237,7 @@ class Relay:
     # What plays
 
     def _mine(self, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        now = R.playing(row)
-        if now is None or now.get("where") != R.ROBOT:
-            return None
-        if now.get("node_id") and now["node_id"] != self.device_id:
-            return None
-        return now
+        return _station_for(row, self.device_id)
 
     def _tune(self, station: Dict[str, Any]) -> None:
         """Play ``station``: its own link, then its backups."""
@@ -355,6 +381,15 @@ class Relay:
             if self._ahead() >= AHEAD_S:
                 self.nap(0.05)
                 continue
+            robot_voice.take_cut(self.device_id)   # the station's sound is not hers to drop
+            words = robot_voice.take(self.device_id)
+            if words is not None:
+                # Her reply goes in before the station's next chunk; the station waits.
+                try:
+                    self._audio(_louder(words, self.gain))
+                except (OSError, RuntimeError):
+                    return "gone"
+                continue
             try:
                 chunk = feeder.q.get(timeout=0.05)
             except queue.Empty:
@@ -378,6 +413,75 @@ class Relay:
             trace_store.note_fee("radio_hour", seconds / 3600)
 
 
+class Speaking:
+    """The socket with no station: her words as they come (`robot_voice`), paced like a
+    station's, then `LINGER_S` with nothing more and it ends (``stopped``). Ends ``radio`` when a
+    station starts on this robot, and the same socket goes on as its `Relay`."""
+
+    def __init__(self, send: Callable[[Any], None], user_id: str, device_id: str, *,
+                 is_open: Callable[[], bool] = lambda: True,
+                 clock: Callable[[], float] = time.monotonic,
+                 nap: Callable[[float], None] = time.sleep):
+        self.send, self.user_id, self.device_id = send, user_id, device_id
+        self.is_open, self.clock, self.nap = is_open, clock, nap
+        self.bytes_out = 0
+
+    def _json(self, payload: Dict[str, Any]) -> None:
+        self.send(json.dumps(payload))
+
+    def _station(self) -> bool:
+        return R.offered(self.user_id) and _station_for(R.row(), self.device_id) is not None
+
+    def run(self) -> str:
+        why = self._loop()
+        if why not in ("gone", "radio"):
+            try:
+                self._json({"type": "radio_end", "why": why})
+            except (OSError, RuntimeError):  # the robot may be gone already
+                pass
+        return why
+
+    def _loop(self) -> str:
+        dev = self.device_id
+        # Her words at the robot's own level: a station's gain does not apply to them.
+        self._json({"type": "radio", "gain": 100})
+        play_end = self.clock()   # when the robot will have played all it was sent
+        tailed = True             # the silence after her last words went
+        next_poll = self.clock() + POLL_S
+        while True:
+            if _STOPPING.is_set():
+                return "restart"
+            if not self.is_open():
+                return "gone"
+            now = self.clock()
+            if robot_voice.take_cut(dev):
+                # He spoke over her: the robot drops what it holds (`want: false` flushes it).
+                self._json({"type": "radio", "want": False})
+                play_end, tailed = now, True
+            if now >= next_poll:
+                next_poll = now + POLL_S
+                if self._station():
+                    return "radio"
+            ahead = play_end - now
+            piece = robot_voice.take(dev) if ahead < AHEAD_S else None
+            if piece is None and not tailed and ahead < 0.3:
+                piece, tailed = _TAIL, True
+            elif piece is not None:
+                tailed = False
+            if piece is not None:
+                try:
+                    self.send(piece)
+                except (OSError, RuntimeError):  # the robot hung up
+                    return "gone"
+                self.bytes_out += len(piece)
+                play_end = max(play_end, now) + len(piece) / radio_stream.BYTES_PER_S
+                continue
+            if (tailed and now - play_end >= LINGER_S and not robot_voice.pending(dev)
+                    and not robot_voice.held(dev)):
+                return "stopped"
+            self.nap(0.05)
+
+
 def serve(ws, remote: str, user_id: str, device_id: str) -> None:
     """A robot's radio socket, after its signed hello said ``mode: radio``."""
     from app.api.voice_ws.tools import _voice_profile
@@ -386,16 +490,25 @@ def serve(ws, remote: str, user_id: str, device_id: str) -> None:
     def send(payload: Any) -> None:
         ws.send(payload)
 
-    if not user_id or not R.offered(user_id):
+    words = robot_voice.pending(device_id)
+    if not user_id or not (words or R.offered(user_id)):
         send(json.dumps({"type": "radio_end", "why": "nothing"}))
         return
     if not slots.acquire(blocking=False):
         logger.warning("[radio] %s refused: this worker is at its radio limit", remote)
         send(json.dumps({"type": "radio_end", "why": "busy"}))
         return
+    is_open = lambda: bool(getattr(ws, "connected", True))  # noqa: E731
     try:
-        with active_user_profile_context(_voice_profile(user_id)):
-            relay = Relay(send, user_id, device_id, is_open=lambda: bool(getattr(ws, "connected", True)))
+        with active_user_profile_context(_voice_profile(user_id)), robot_voice.attached(device_id):
+            if words and not (R.offered(user_id) and _station_for(R.row(), device_id)):
+                speaking = Speaking(send, user_id, device_id, is_open=is_open)
+                why = speaking.run()
+                logger.info("[radio] %s: her words ended: %s, %d bytes", device_id, why,
+                            speaking.bytes_out)
+                if why != "radio":
+                    return
+            relay = Relay(send, user_id, device_id, is_open=is_open)
             why = relay.run()
             logger.info("[radio] %s ended: %s after %.0fs, %d bytes, %d switches", device_id, why,
                         relay.clock() - relay.t0, relay.bytes_out, relay.switches)

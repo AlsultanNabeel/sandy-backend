@@ -1,6 +1,7 @@
-"""`settings`: her dialect and his monthly spending limit, from the chat and the call, the
-robot's call included (20 Dec 2026). Before, only the app's Persona screen (`/api/persona`) and
-My Life's budget field (`/api/budget`) changed them.
+"""`settings`: her dialect, his monthly spending limit and his «reply on the robot» switch, from
+the chat and the call, the robot's call included (20 Dec 2026). Before, only the app's Persona
+screen (`/api/persona`) and My Life's budget field (`/api/budget`) changed the first two; the
+switch is also the chat's and the call's button (`/api/robot-voice`, `features/robot_voice`).
 
 The Persona screen's free text stays his to type: standing instructions from talk are rules,
 which he agrees to (`tools_learning`). The skills' permission to turn on by themselves stays on
@@ -13,26 +14,31 @@ from typing import Any, Dict, List
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
 from app.brain.persona import DIALECT_PRESETS
-from app.features import users_store
+from app.features import robot_voice, users_store
 
 ACTIONS = ("status", "set")
 
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "settings",
      "description": ("إعدادات ساندي، نفسها اللي بالتطبيق: status «شو لهجتك؟»، «قديش ميزانيتي؟»؛ set dialect "
-                     "«احكي مصري»، budget حد المصروف بالشهر «حطّلي ميزانية 3000 بالشهر» (0 بيشيلها). غيّري "
-                     "فوراً بلا سؤال. Read or change her dialect and his monthly spending limit."),
+                     "«احكي مصري»، budget حد المصروف بالشهر «حطّلي ميزانية 3000 بالشهر» (0 بيشيلها)، "
+                     "reply_on_robot ردودك بالشات والمكالمة بتطلع من سماعة الروبوت «خلي الروبوت يرد» true، "
+                     "«رجعي ردي عالجوال» false. غيّري فوراً بلا سؤال. Read or change her dialect, his monthly "
+                     "spending limit, and whether her replies are spoken by the robot."),
      "parameters": {"type": "object", "properties": {
          "action": {"type": "string", "enum": list(ACTIONS)},
          "dialect": {"type": "string", "enum": sorted(DIALECT_PRESETS)},
-         "budget": {"type": "number", "description": "حد المصروف بالشهر، 0 بيشيله"}},
+         "budget": {"type": "number", "description": "حد المصروف بالشهر، 0 بيشيله"},
+         "reply_on_robot": {"type": "boolean",
+                            "description": "true: الرد بيطلع من الروبوت بصوتها؛ false: من الجوال"}},
          "required": ["action"]}},
 ]
 
 
 def _status(user_id: str) -> Dict[str, Any]:
     return {"dialect": users_store.get_persona(user_id)["dialect"],
-            "budget": users_store.get_budget(user_id)}
+            "budget": users_store.get_budget(user_id),
+            "reply_on_robot": users_store.reply_on_robot(user_id)}
 
 
 def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -42,9 +48,11 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return {"ok": True, **_status(uid)}
     if action != "set":
         return refused(f"unknown action {action!r}")
-    dialect, budget = args.get("dialect"), args.get("budget")
-    if dialect is None and budget is None:
+    dialect, budget, on_robot = args.get("dialect"), args.get("budget"), args.get("reply_on_robot")
+    if dialect is None and budget is None and on_robot is None:
         return refused("nothing_to_change", reply=lang.say("notify_nothing"))
+    if on_robot is not None and not isinstance(on_robot, bool):
+        return refused("bad_switch")
     if dialect is not None and dialect not in DIALECT_PRESETS:
         names = lang.say("sep").join(p["label"] for p in DIALECT_PRESETS.values())
         return refused("bad_dialect", reply=lang.say("settings_bad_dialect", names=names))
@@ -55,7 +63,16 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("not_saved", reply=lang.say("ir_not_saved"))
     if budget is not None and not users_store.set_budget(uid, float(budget)):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
-    return {"ok": True, **_status(uid)}
+    if on_robot is not None and not robot_voice.set_wanted(uid, on_robot):
+        return refused("not_saved", reply=lang.say("ir_not_saved"))
+    out = {"ok": True, **_status(uid)}
+    if on_robot:
+        # On with no robot that can speak now: she says so, and replies stay on the phone.
+        node_id, why = robot_voice.robot(uid)
+        if node_id is None:
+            out["robot_not_ready"] = why
+            out["reply"] = lang.say(f"robot_voice_{why}")
+    return out
 
 
 HANDLERS = {"settings": settings}
