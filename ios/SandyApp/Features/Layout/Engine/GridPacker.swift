@@ -1,7 +1,7 @@
 import Foundation
 
 /// One row of a page: components side by side, their spans adding up to 12 at most.
-struct GridRow: Equatable, Identifiable {
+struct PackedRow: Equatable, Identifiable {
     let items: [LayoutComponent]
     /// The spans as drawn (a device's own width resolved).
     let spans: [Int]
@@ -16,15 +16,15 @@ struct GridRow: Equatable, Identifiable {
 enum GridPacker {
     /// `span` resolves a component's width (a device's 0 to its own width); it is clamped to
     /// 1...12 here as well, so a bad value can never make a row overflow.
-    static func rows(_ components: [LayoutComponent], span: (LayoutComponent) -> Int) -> [GridRow] {
-        var rows: [GridRow] = []
+    static func rows(_ components: [LayoutComponent], span: (LayoutComponent) -> Int) -> [PackedRow] {
+        var rows: [PackedRow] = []
         var items: [LayoutComponent] = []
         var spans: [Int] = []
         var used = 0
         for c in components {
             let width = min(ComponentCatalog.columns, max(1, span(c)))
             if !items.isEmpty && (c.newline || used + width > ComponentCatalog.columns) {
-                rows.append(GridRow(items: items, spans: spans))
+                rows.append(PackedRow(items: items, spans: spans))
                 items = []
                 spans = []
                 used = 0
@@ -33,7 +33,7 @@ enum GridPacker {
             spans.append(width)
             used += width
         }
-        if !items.isEmpty { rows.append(GridRow(items: items, spans: spans)) }
+        if !items.isEmpty { rows.append(PackedRow(items: items, spans: spans)) }
         return rows
     }
 
