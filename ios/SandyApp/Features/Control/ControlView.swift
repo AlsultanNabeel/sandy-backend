@@ -1,16 +1,19 @@
 import SwiftUI
 
 /// Home control (owner, 14 Dec): only what is really there. His own gear first, as tiles with
-/// their state in a word and their main one or two controls; the robot's parts as rows that open
+/// their state in a word and every control they have; the robot's parts as rows that open
 /// the robot screen; his Sandy boards under them. With no gear yet, «علّمني جهاز جديد» is the
-/// screen and its button the one coloured thing on it. «+» in the toolbar adds a device or links
-/// a board. Scenes show only with the `scenes` switch (`ScenesAccess`).
+/// screen and its button the one coloured thing on it. «+» in the toolbar adds a device, links
+/// a board or arranges the screen (20 Dec: any device or feature where he wants it,
+/// `ScreenLayoutStore`). Scenes show only with the `scenes` switch (`ScenesAccess`).
 struct ControlView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     /// Room scenes live here, with the devices they switch (hidden behind the switch).
     @StateObject private var scenes = RobotStore()
     @StateObject private var store = DevicesStore()
+    @StateObject private var layout = ScreenLayoutStore(screen: "home")
+    @State private var arranging = false
 
     @State private var adding: ControlType?
     @State private var editingDevice: DeviceItem?
@@ -52,6 +55,9 @@ struct ControlView: View {
                         Button { showPairNode = true } label: {
                             Label(lang.s("control.node.pair"), systemImage: "antenna.radiowaves.left.and.right")
                         }
+                        Button { arranging = true } label: {
+                            Label(lang.s("layout.edit"), systemImage: "slider.horizontal.3")
+                        }
                     } label: {
                         Image(systemName: "plus")
                             .scaledFont(Theme.Icon.md, weight: .semibold)
@@ -81,6 +87,14 @@ struct ControlView: View {
                 .environmentObject(state)
                 .environmentObject(lang)
         }
+        .sheet(isPresented: $arranging) {
+            LayoutEditor(store: layout, devices: store.devices)
+                .environmentObject(state)
+                .environmentObject(lang)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .sandyLayoutChanged)) { _ in
+            Task { await layout.load(api: state.api) }
+        }
         .sheet(isPresented: $showPairNode) {
             NodePairSheet(
                 onPair: { code, label in
@@ -108,6 +122,7 @@ struct ControlView: View {
             await store.load(api: state.api)
             await loadTimers()
         }
+        .task { await layout.load(api: state.api) }
         .pullToRefresh {
             await store.load(api: state.api)
             await loadTimers()
@@ -128,38 +143,31 @@ struct ControlView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.xxl)
         } else {
-            if store.homeDevices.isEmpty {
-                teachCard
-            } else {
-                let rooms = store.roomGroups
-                ForEach(rooms, id: \.room) { room in
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        // Rooms are named only when there are two or more.
-                        if rooms.count > 1 {
-                            Text(room.room.isEmpty ? lang.s("control.noRoom") : room.room)
-                                .scaledFont(13, weight: .semibold, design: .rounded)
-                                .foregroundColor(Theme.Colors.tertiaryText)
-                                .accessibilityAddTraits(.isHeader)
-                                .padding(.horizontal, Theme.Spacing.xs)
-                        }
-                        // Two squares a row, but a device with more buttons than a square holds
-                        // takes the row, so every button shows (`DeviceTile.isWide`).
-                        VStack(spacing: 12) {
-                            ForEach(DeviceTile.rows(room.devices)) { row in
-                                HStack(alignment: .top, spacing: 12) {
-                                    ForEach(row.devices) { device in
-                                        DeviceTile(device: device, store: store, open: { openDevice = device },
-                                                   edit: { editingDevice = device })
-                                    }
-                                    if row.devices.count == 1, let only = row.devices.first, !DeviceTile.isWide(only) {
-                                        Color.clear.frame(maxWidth: .infinity)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            // In his order (`ScreenLayoutStore`, the `home` screen): the screen's own parts, the
+            // devices and features he put on it; «رتّب الصفحة» in «+» changes it, and so does Sandy.
+            ForEach(LayoutBlock.of(layout.shown(state))) { block in
+                blockView(block)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: LayoutBlock) -> some View {
+        switch block {
+        case .section(let key): sectionView(key)
+        case .features(let keys): FeatureShortcuts(features: keys)
+        case .devices(let names):
+            DeviceTileRows(devices: names.compactMap { n in store.devices.first { $0.name == n } },
+                           store: store, open: { openDevice = $0 }, edit: { editingDevice = $0 })
+        }
+    }
+
+    /// The screen's own parts, by the keys the server knows (`screen_layout.SECTIONS["home"]`).
+    @ViewBuilder
+    private func sectionView(_ key: String) -> some View {
+        switch key {
+        case "devices": roomDevices
+        case "timers":
             if !timers.isEmpty {
                 group(lang.s("control.timers.title")) {
                     DeviceTimersSection(timers: timers, devices: store.devices) { timer in
@@ -167,11 +175,43 @@ struct ControlView: View {
                     }
                 }
             }
-            robotRows
+        case "robot": robotRows
+        case "scenes":
             if state.showsScenes {
                 group(lang.s("robot.scenes")) { ScenesSection(store: scenes, devices: store.devices) }
             }
-            boards
+        case "boards": boards
+        default: EmptyView()
+        }
+    }
+
+    /// His devices by room, but the ones he put on the screen by themselves.
+    @ViewBuilder
+    private var roomDevices: some View {
+        if store.homeDevices.isEmpty {
+            teachCard
+        } else {
+            let placed = layout.placedDevices
+            let rooms = store.roomGroups
+                .map { byRoom in
+                    DevicesStore.RoomGroup(room: byRoom.room,
+                                           devices: byRoom.devices.filter { !placed.contains($0.name) })
+                }
+                .filter { !$0.devices.isEmpty }
+            ForEach(rooms, id: \.room) { room in
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    // Rooms are named only when there are two or more.
+                    if rooms.count > 1 {
+                        Text(room.room.isEmpty ? lang.s("control.noRoom") : room.room)
+                            .scaledFont(13, weight: .semibold, design: .rounded)
+                            .foregroundColor(Theme.Colors.tertiaryText)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, Theme.Spacing.xs)
+                    }
+                    DeviceTileRows(devices: room.devices, store: store,
+                                   open: { openDevice = $0 }, edit: { editingDevice = $0 })
+                }
+            }
         }
     }
 
@@ -592,6 +632,32 @@ struct DeviceTile: View {
         case "ir": return "av.remote"
         case "text": return "text.bubble"
         default: return "switch.2"
+        }
+    }
+}
+
+/// Devices as their squares in rows, in their order (`DeviceTile.rows`): on Home control, and on
+/// «اليوم» when he put a device there.
+struct DeviceTileRows: View {
+    let devices: [DeviceItem]
+    @ObservedObject var store: DevicesStore
+    let open: (DeviceItem) -> Void
+    let edit: (DeviceItem) -> Void
+
+    var body: some View {
+        // Two squares a row, but a device with more buttons than a square holds takes the row,
+        // so every button shows (`DeviceTile.isWide`).
+        VStack(spacing: 12) {
+            ForEach(DeviceTile.rows(devices)) { row in
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(row.devices) { device in
+                        DeviceTile(device: device, store: store, open: { open(device) }, edit: { edit(device) })
+                    }
+                    if row.devices.count == 1, let only = row.devices.first, !DeviceTile.isWide(only) {
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                }
+            }
         }
     }
 }

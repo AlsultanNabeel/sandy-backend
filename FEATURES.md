@@ -23,7 +23,11 @@ She has three parts:
   (what she did and what waits for your answer), «الجاي» big (tomorrow's first thing when
   today has nothing left), the rest of the day, then Focus, Home and Robot by name (Home and
   Robot only when you have them). The ask bar sits at the bottom by your thumb; its starts of
-  sentences show when you tap it and change with the time of day.
+  sentences show when you tap it and change with the time of day. «رتّب الصفحة» at the bottom
+  of Today (and in «+» on Home) arranges the page your way: drag its parts into any order, take
+  one off, and add any of your devices (with every button it has) or a shortcut to any of
+  Sandy's features. Sandy can do the same when you ask her, in the chat, on a call or to the
+  robot, and the page follows. «رجّعها زي ما كانت» puts it back.
 - **The robot.** A small desk robot with two mics, a speaker, a screen that is her face, a
   neck servo, an LED, a buzzer and an infrared remote. You say "Hi Andy" and talk to her.
   It's one board (an ESP32-S3). It's optional: everything works from the app alone.

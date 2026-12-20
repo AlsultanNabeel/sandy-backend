@@ -143,6 +143,7 @@ let L10nRegistry: [String: L10nTable] = [
     L10nIdle.ns:          L10nIdle.table,
     L10nHub.ns:           L10nHub.table,
     L10nRadio.ns:         L10nRadio.table,
+    L10nLayout.ns:        L10nLayout.table,
     L10nErrors.ns:        L10nErrors.table,
 ]
 

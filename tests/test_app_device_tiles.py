@@ -31,9 +31,11 @@ def test_a_tile_with_more_than_two_buttons_takes_the_whole_row():
     assert 'case "ir": return device.irButtonNames.count > 2' in wide
     rows = tile[tile.index("static func rows("):]
     assert "isWide(device)" in rows
-    content = VIEW[VIEW.index("private var content: some View"):VIEW.index("private var teachCard")]
-    assert "DeviceTile.rows(room.devices)" in content
-    assert "LazyVGrid(columns: columns" not in content, "the room is still a plain two-column grid"
+    rows_view = VIEW[VIEW.index("struct DeviceTileRows: View {"):]
+    assert "ForEach(DeviceTile.rows(devices))" in rows_view
+    rooms = VIEW[VIEW.index("private var roomDevices"):VIEW.index("private var teachCard")]
+    assert "DeviceTileRows(devices: room.devices" in rooms
+    assert "LazyVGrid(columns: columns" not in VIEW, "the room is still a plain two-column grid"
 
 
 def test_an_enum_device_shows_its_choices_and_commands_on_the_tile():

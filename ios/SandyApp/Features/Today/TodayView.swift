@@ -17,7 +17,11 @@ struct TodayView: View {
     @StateObject private var expenses = LogStore(kind: "expense")
     @StateObject private var hub = HubStore()
     @StateObject private var devices = DevicesStore()
+    @StateObject private var layout = ScreenLayoutStore(screen: "today")
     @State private var showProfile = false
+    @State private var arranging = false
+    @State private var openDevice: DeviceItem?
+    @State private var editingDevice: DeviceItem?
     /// A robot is linked (a board that speaks): its button shows next to the home one.
     @AppStorage("today.hasRobot") private var hasRobot = false
     /// Devices of his home are there: the home button shows.
@@ -30,69 +34,12 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 header
-                sandyLine
-                if state.showsHub { WaitingSection(store: hub) }
-                if let next = upNext {
-                    UpNextCard(moment: next.moment, tomorrow: next.tomorrow,
-                               onOpen: { open(next.moment.source) },
-                               onDone: { done(next.moment.source) })
+                // In his order (`ScreenLayoutStore`): the page's own parts, the features and the
+                // devices he put on it; «رتّب الصفحة» at the bottom changes it, and so does Sandy.
+                ForEach(LayoutBlock.of(layout.shown(state))) { block in
+                    blockView(block)
                 }
-                if !moments.isEmpty || !anytime.isEmpty { OneTimeTip(tip: RowActionsTip()) }
-                if tasks.loading && !tasks.hasSnapshot && moments.isEmpty {
-                    SkeletonList(rows: 3)
-                } else if !restOfDay.isEmpty {
-                    section("today.restOfDay") {
-                        DayRibbon(moments: restOfDay,
-                                  onDone: done,
-                                  onOpen: open,
-                                  onSnooze: { r, minutes in
-                                      withAnimation { reminders.snooze(api: state.api, r, minutes: minutes) }
-                                  },
-                                  onDelete: { source in
-                                      switch source {
-                                      case .task(let t): withAnimation { tasks.delete(api: state.api, t) }
-                                      case .reminder(let r): withAnimation { reminders.delete(api: state.api, r) }
-                                      }
-                                  })
-                    }
-                }
-                if !anytime.isEmpty {
-                    section("today.anytime") {
-                        VStack(spacing: Theme.Spacing.sm) {
-                            ForEach(anytime) { item in anytimeRow(item) }
-                        }
-                    }
-                }
-                if !habits.today.isEmpty {
-                    section("today.habits", trailing: habitCount) {
-                        HabitProgressLine(habits: habits)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: Theme.Spacing.md) {
-                                ForEach(habits.today) { h in
-                                    HabitRing(title: h.text, checked: habits.checkedToday[h.id] != nil) {
-                                        habits.toggle(api: state.api, h)
-                                    }
-                                    .contextMenu {
-                                        Button { editingHabit = h } label: {
-                                            Label(lang.s("blocks.edit"), systemImage: "pencil")
-                                        }
-                                        Button(role: .destructive) { habits.delete(api: state.api, h) } label: {
-                                            Label(lang.s("blocks.delete"), systemImage: "trash")
-                                        }
-                                    }
-                                    .accessibilityAction(named: lang.s("a11y.edit")) { editingHabit = h }
-                                    .accessibilityAction(named: lang.s("a11y.delete")) {
-                                        habits.delete(api: state.api, h)
-                                    }
-                                }
-                            }
-                            .animation(Animation.spring(response: 0.5, dampingFraction: 0.8).reduced,
-                                       value: habits.today.map(\.id))
-                        }
-                    }
-                }
-                places
-                footer
+                arrangeButton
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.bottom, Theme.Spacing.xl)
@@ -115,6 +62,27 @@ struct TodayView: View {
             Task { await reload() }
         }
         .sheet(isPresented: $showProfile) { NavigationStack { ProfileView() } }
+        .sheet(isPresented: $arranging) {
+            LayoutEditor(store: layout, devices: devices.devices)
+                .environmentObject(state)
+                .environmentObject(lang)
+        }
+        .sheet(item: $openDevice) { device in
+            DeviceDetailSheet(name: device.name, store: devices, edit: { editingDevice = $0 })
+                .environmentObject(state)
+                .environmentObject(lang)
+        }
+        .sheet(item: $editingDevice) { device in
+            DeviceSheet(nodes: devices.nodes, existing: device) { draft in
+                try await devices.update(api: state.api, device: device, draft: draft)
+            }
+            .environmentObject(state)
+            .environmentObject(lang)
+        }
+        .task { await layout.load(api: state.api) }
+        .onReceive(NotificationCenter.default.publisher(for: .sandyLayoutChanged)) { _ in
+            Task { await layout.load(api: state.api) }
+        }
         .bubble(item: $editingTask) { t, close in
             let notes = ListItem.listsWithNotes.contains(t.list)
             BlockDetailCard(subject: .item(t, isHabit: false, hasNotes: notes), title: lang.s("today.task"),
@@ -245,6 +213,122 @@ struct TodayView: View {
             return lang.s(upNext == nil ? "today.brief.free" : "today.brief.freeToday")
         }
         return lang.s("today.brief.lead") + parts.joined(separator: lang.s("today.brief.join"))
+    }
+
+    // MARK: - His order
+
+    @ViewBuilder
+    private func blockView(_ block: LayoutBlock) -> some View {
+        switch block {
+        case .section(let key): sectionView(key)
+        case .features(let keys): FeatureShortcuts(features: keys)
+        case .devices(let names):
+            DeviceTileRows(devices: names.compactMap { n in devices.devices.first { $0.name == n } },
+                           store: devices, open: { openDevice = $0 }, edit: { editingDevice = $0 })
+        }
+    }
+
+    /// The page's own parts, by the keys the server knows (`screen_layout.SECTIONS["today"]`).
+    @ViewBuilder
+    private func sectionView(_ key: String) -> some View {
+        switch key {
+        case "sandy_line": sandyLine
+        case "waiting": if state.showsHub { WaitingSection(store: hub) }
+        case "up_next": upNextCard
+        case "rest_of_day": restOfDaySection
+        case "anytime": anytimeSection
+        case "habits": habitsSection
+        case "places": places
+        case "spent": footer
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var upNextCard: some View {
+        if let next = upNext {
+            UpNextCard(moment: next.moment, tomorrow: next.tomorrow,
+                       onOpen: { open(next.moment.source) },
+                       onDone: { done(next.moment.source) })
+        }
+    }
+
+    @ViewBuilder
+    private var restOfDaySection: some View {
+        if !moments.isEmpty || !anytime.isEmpty { OneTimeTip(tip: RowActionsTip()) }
+        if tasks.loading && !tasks.hasSnapshot && moments.isEmpty {
+            SkeletonList(rows: 3)
+        } else if !restOfDay.isEmpty {
+            section("today.restOfDay") {
+                DayRibbon(moments: restOfDay,
+                          onDone: done,
+                          onOpen: open,
+                          onSnooze: { r, minutes in
+                              withAnimation { reminders.snooze(api: state.api, r, minutes: minutes) }
+                          },
+                          onDelete: { source in
+                              switch source {
+                              case .task(let t): withAnimation { tasks.delete(api: state.api, t) }
+                              case .reminder(let r): withAnimation { reminders.delete(api: state.api, r) }
+                              }
+                          })
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var anytimeSection: some View {
+        if !anytime.isEmpty {
+            section("today.anytime") {
+                VStack(spacing: Theme.Spacing.sm) {
+                    ForEach(anytime) { item in anytimeRow(item) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var habitsSection: some View {
+        if !habits.today.isEmpty {
+            section("today.habits", trailing: habitCount) {
+                HabitProgressLine(habits: habits)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Theme.Spacing.md) {
+                        ForEach(habits.today) { h in
+                            HabitRing(title: h.text, checked: habits.checkedToday[h.id] != nil) {
+                                habits.toggle(api: state.api, h)
+                            }
+                            .contextMenu {
+                                Button { editingHabit = h } label: {
+                                    Label(lang.s("blocks.edit"), systemImage: "pencil")
+                                }
+                                Button(role: .destructive) { habits.delete(api: state.api, h) } label: {
+                                    Label(lang.s("blocks.delete"), systemImage: "trash")
+                                }
+                            }
+                            .accessibilityAction(named: lang.s("a11y.edit")) { editingHabit = h }
+                            .accessibilityAction(named: lang.s("a11y.delete")) {
+                                habits.delete(api: state.api, h)
+                            }
+                        }
+                    }
+                    .animation(Animation.spring(response: 0.5, dampingFraction: 0.8).reduced,
+                               value: habits.today.map(\.id))
+                }
+            }
+        }
+    }
+
+    /// «رتّب الصفحة»: what is on this page and in which order is his.
+    private var arrangeButton: some View {
+        Button { arranging = true } label: {
+            Label(lang.s("layout.edit"), systemImage: "slider.horizontal.3")
+                .font(Theme.Typography.subheadline)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .padding(.top, Theme.Spacing.sm)
     }
 
     // MARK: - Pieces

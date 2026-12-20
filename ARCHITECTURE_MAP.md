@@ -3215,6 +3215,20 @@ so folders are organisation only.
   tells him to call her within `window_min`; `robot.rekey.*`; `SandyAppTests/RobotKeyTests.swift`)
   and linking. The firmware version is a small line at the bottom. A dimmer card elsewhere says
   what its number is from `meta.unit` (`DeviceItem.dimmerUnit`).
+  **His screens in his order** (`Features/Layout/`, since 20 Dec 2026): «اليوم» (`TodayView`) and
+  Home control (`ControlView`) each draw `ScreenLayoutStore(screen:)`'s items, the server's
+  `GET /api/layout/<screen>` (`APIClient+Layout`, `ScreenLayout`), with the copy last saved on
+  the phone first: a `section:` is one of the screen's own parts (`LayoutCatalog.sections`, the
+  server's `screen_layout.SECTIONS`; Home's `devices` is his devices by room but those he put on
+  the screen by themselves, `placedDevices`), a `feature:` a shortcut that opens that feature's
+  screen (`LayoutCatalog.features`, `destination`, hidden while its switch is off, `available`;
+  `FeatureShortcuts`, three a row), a `device:` that device's square with every control
+  (`DeviceTileRows`), grouped by `LayoutBlock.of`. «رتّب الصفحة» (the bottom of Today, «+» on
+  Home) opens `LayoutEditor`: a list in edit mode to drag and take off, what can still go on it
+  a tap each, «خلص» posting the whole arrangement and «رجّعها زي ما كانت» the `DELETE`. Both
+  screens read it again on `{"sync": "layout"}` (`.sandyLayoutChanged`), sent when Sandy changed
+  it by talk (`screen_layout` tool). `tests/test_app_screen_layout.py` keeps the app's keys, names
+  and sections with the server's.
   Home control (`Features/Control/ControlView.swift`, since 14 Dec 2026) shows only what is
   there: his own devices as fixed tiles in two columns, grouped by room when there are two or
   more (`DeviceTile`: icon, name, state in a word, `DeviceTile.stateWord`, and its controls on
