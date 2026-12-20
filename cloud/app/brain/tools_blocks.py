@@ -18,6 +18,7 @@ from app.brain import when as W
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.matching import match_rows
 from app.brain.matching import match_key
+from app.utils.thread_pool import at_once
 
 logger = logging.getLogger(__name__)
 
@@ -417,39 +418,48 @@ def recall(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if _far(since, until):
         return refused("a date more than a year from today: ask him which date he means before "
                        "reading; for «this month», «last week» send period, never dates")
-    rows: List[Dict[str, Any]] = []
     if args.get("rang"):
         return _rang(since, until, query)
+    # Every read at once, each put where it always stood: one after another they were a round
+    # trip each, ten for «قديش صرفت؟» (20 Dec 2026). Each job hands back its rows.
+    reads: List[Any] = []
     if not list_name and (kind is None or get_kind(LOG, kind)):
         # Chat summaries are most of the log; they only come back when asked for.
         for k in [kind] if kind else [k for k in names(LOG) if k not in ("summary", "fact")]:
             # Every expense of the period, so the total is the server's, not the model's sum.
-            rows += [_entry_row(e) for e in entries.list_entries(
-                k, since=since, until=until, limit=_base.MAX_LIMIT if k == "expense" else SUMMARY_ROWS)]
+            reads.append(lambda k=k: [_entry_row(e) for e in entries.list_entries(
+                k, since=since, until=until,
+                limit=_base.MAX_LIMIT if k == "expense" else SUMMARY_ROWS)])
     if not kind:
         if list_name and args.get("done"):
             # «شو اشتريت هالشهر؟»: what was done in the period, hidden or not. A period alone
             # («لحد الجمعة») is the list as he sees it.
-            found = items.list_items(list_name, done=True, done_after=since, done_before=until,
-                                     limit=SUMMARY_ROWS)
+            def listed() -> List[Dict[str, Any]]:
+                return items.list_items(list_name, done=True, done_after=since,
+                                        done_before=until, limit=SUMMARY_ROWS)
         else:
             # The list as he sees it; a task's check reads it whole.
-            found = items.list_items(list_name, limit=SUMMARY_ROWS, visible=not ctx.whole)
-        rows += [_item_row(i) for i in sorted(found, key=lambda i: bool(i.get("done")))]
+            def listed() -> List[Dict[str, Any]]:
+                return items.list_items(list_name, limit=SUMMARY_ROWS, visible=not ctx.whole)
+        reads.append(lambda: [_item_row(i) for i in sorted(listed(), key=lambda i: bool(i.get("done")))])
     if not list_name and (kind is None or kind in USER_SCHEDULES):
-        rows += [_schedule_row(s) for s in schedules.list_schedules(
+        reads.append(lambda: [_schedule_row(s) for s in schedules.list_schedules(
             kind, status="pending", since=since, until=until, limit=SUMMARY_ROWS)
-            if s.get("kind") in USER_SCHEDULES]
+            if s.get("kind") in USER_SCHEDULES])
+    spends = not list_name and kind in (None, "expense")
+    if spends:
+        reads.append(lambda: _period_spending(since, until, lambda r: _matches_query(r, query),
+                                              keep_all=bool(kind)))
+    done = [f.result() for f in at_once(*reads)]
+    spent = done.pop() if spends else None
+    rows: List[Dict[str, Any]] = [r for found in done for r in found]
     narrowed = [r for r in rows if _matches_query(r, query)]
     # A filter already chose the rows; leftover words ("هالشهر") must not empty them.
     if narrowed or not (kind or list_name):
         rows = narrowed
     out = {"ok": True, "count": len(rows), "rows": rows if ctx.whole else rows[:MAX_ROWS]}
-    if not list_name and kind in (None, "expense"):
-        spent = _period_spending(since, until, lambda r: _matches_query(r, query),
-                                 keep_all=bool(kind))
-        if spent:
-            out["spending"] = spent
+    if spent:
+        out["spending"] = spent
     return out
 
 

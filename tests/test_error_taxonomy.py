@@ -25,7 +25,9 @@ APP_DIR = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
 # 171 -> 173 on 15 Dec 2026: the chat's writes after its reply (`loop._each`, and the stream's
 # worker in `api/server.py`) — the reply is out by then, so a failed write is logged, never a
 # broken turn or a ledger left saving.
-BROAD_EXCEPT_BASELINE = 173
+# 173 -> 171 on 20 Dec 2026: the chat's metering catches the database's errors only
+# (`usage_store.check_and_record`, its two counts written at once).
+BROAD_EXCEPT_BASELINE = 171
 
 
 def test_subtypes_have_expected_status_and_code():

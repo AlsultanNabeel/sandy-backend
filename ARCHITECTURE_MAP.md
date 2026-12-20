@@ -400,7 +400,7 @@ will not do (`task_skill_cannot`).
 | Tool | Does |
 |---|---|
 | `remember` | `entries.add(kind, text, data)`; `kind=mood` keeps a significant mood with the user's words sealed (`ltm_crypto`), once per turn. A purchase is one change: an expense and a list item ticked within `LINK_WINDOW` (10 min) of each other, in either order, and named alike (one's words all in the other's, `_alike`) are linked by the code, the expense keeping `data.item_ids` (the model's own is dropped); taking the expense back (`undo` takes the tick of the same turn with it, `_with_purchase`; `log_delete` reopens it) reopens that very item, and a «reopen the bread» of two «خبز» picks the one already reopened, the one done, or the one the newest expense bought, never asking (`_which_to_reopen`; since 13 Dec 2026) |
-| `recall` | entries + items + the user's own pending schedules (reminders, and messages to future self shown sealed until delivered; nudges and scene timers left out), filtered by kind / list / since / until / query words (an alias like «مهامي» becomes the filter); compact rows. Expense rows come with `spending` (total, count, per category over every matching expense of the range, read whole by `entries.each_in_range` rather than the capped rows shown, so the model never adds up); `rang` returns the reminders that already rang (the last day unless a range is given) |
+| `recall` | entries + items + the user's own pending schedules (reminders, and messages to future self shown sealed until delivered; nudges and scene timers left out), filtered by kind / list / since / until / query words (an alias like «مهامي» becomes the filter); compact rows. Every read at once (each kind of log, the list, the reminders, the period's spending; one round trip since 20 Dec 2026, ten in a row before), the rows in the order they always came. Expense rows come with `spending` (total, count, per category over every matching expense of the range, read whole by `entries.each_in_range` rather than the capped rows shown, so the model never adds up); `rang` returns the reminders that already rang (the last day unless a range is given) |
 | `list_add` | `items.add`; `due` parsed like `when`; the same open item again is not added: `qty` adds to its quantity («كمان حليب»), a `due` moves it, with neither it is reported |
 | `list_update` | by `id` or `match_text` (`matching.match_rows` over the whole list, `items.match_pool`, not one capped page: exact, contained, fuzzy ≥ 0.72; a fuzzy match is only a guess and is never acted on: the tool answers «ما لقيت «X»؛ أقرب إشي «Y»» and the model asks, in `log_update` and `schedule_update` too; a row by no name or id is «ما لقيت», `tools_blocks._not_found`): done / text / due / `no_due` (takes the due off) / priority / `data` merged (habit days and time, qty, repeat) / `move_to` another list. Done on a habit ticks today (a `habit` entry, once a day) and keeps the habit open |
 | `log_update` | a log row by `id` (`state_block` shows today's, `facts_block` the facts), `match_text`, or the newest of a `kind`: new text (an encrypted row is sealed again, never embedded), `amount`/`data` merged. A changed fact is updated, not logged again |
@@ -1067,14 +1067,22 @@ channels' last turns before its own, without repeating a line (`stm.history`).
 
 **The chat prompt's reads run side by side** (`context.build_system`, since 9 Dec 2026, when
 they ran one after another, some twenty round trips before the first model call). What his
-tasks found, the skills, his rules, the profile, the facts, the tables, the pages and the
-message's embedding go at once on the request's fan-out pool (`utils/thread_pool.at_once`,
-its own pool, never the background one, C3b), `state_block`'s eight reads at once from the
-turn's thread once the four blocks before it are in (never from a job of the pool: one waiting
-on the pool it runs on could wait forever), then the related entries and the conversations with
-the embedding. Each block is put where it always stood, so the prompt is the same text; as before,
-the first block that fails leaves it and every block after it out, and what his tasks found
-failing still fails the turn. Every job runs in a copy of the turn's context: the tenant, the
+tasks found (its two reads at once on the inner pool), the skills, his rules, the profile, the
+facts, the tables, the pages, the people the message names and the message's embedding go at
+once on the request's fan-out pool (`utils/thread_pool.at_once`, its own pool, never the
+background one, C3b), then `state_block` reads from the turn's thread once the four steady blocks
+are in (never from a job of the pool: one waiting on the pool it runs on could wait forever), all
+its reads at once: the
+open items, the reminders, today's log, the scenes, the devices, what rang, the focus session
+(`focus_store.focus_status`, its row read once, `_catch_up` handing back what it read), the
+habits' progress (read whether or not a habit is shown), his jobs and his way home. Then the
+related entries and the conversations with the embedding. Since 20 Dec 2026 the prompt waits on
+four round trips in a row at most (the steady blocks, the state block's batch, then the habits'
+check-ins; `tests/test_chat_round_trips.py`, over `tests/round_trips.py`, a database a round trip
+late per call); before, the habits, the jobs, the way home, the focus row's second read, the
+people and the results' jobs each waited one more, ten in a row. Each block is put where it
+always stood, so the prompt is the same text; as before, the first block that fails leaves it and
+every block after it out, and what his tasks found failing still fails the turn. Every job runs in a copy of the turn's context: the tenant, the
 turn's version memo, the language and the names `lang.naming` collects. The chat routes read
 the held confirmation and the conversation (`stm.history`) at once too, and hand the history to
 `run_turn` (`history=`; a caller without one has it read there).
@@ -1554,7 +1562,9 @@ claim's compare-and-set); a one-off keeps its moment. A row with `encrypted` in 
 **Every route that spends money on a provider is metered** through
 `api/metering.py` — the chat routes, image generation and analysis, web and
 place search, photo tagging, attachment uploads and `/api/summary`, one unit each against the
-caller's tier. Image generation, editing and analysis take their unit before the model runs (so parallel
+caller's tier. A unit is two counts written at once, the minute's window and the day's
+(`usage_store.check_and_record`, one round trip since 20 Dec 2026, two before); a message the
+minute refuses is taken off the day's count again. Image generation, editing and analysis take their unit before the model runs (so parallel
 requests cannot all pass the limit) and give it back on a failure (`metering.refund`); a FLUX
 image still drawing when the route gives up keeps it. A failed analysis answers 502 `vision_failed`. A new paid route calls `meter_claims`.
 
@@ -1667,7 +1677,8 @@ the route, the token check and the account read), `claim`, `meter`, `profile`, `
 `load` (the held question and the history), `before_turn`, `pending` (his answer to a held
 question), `fast_path`, `brief`, `prompt` (with its parts `prompt.reads`, `prompt.state`,
 `prompt.memory` the memory lookup's wait, `prompt.people`), `tools_spec`, `model` (each model
-step, the stream inside it), `stop_check` (the app's stop, read before every step and tool),
+step, the stream inside it), `stop_check` (the app's stop, asked before every step and tool;
+no round trip since 20 Dec 2026, `stops.Watch`),
 `tools` (with `tool.<name>` each), `suggestion`, `honesty`, `lang_guard` (a rewrite is a model
 call too), `after_reads`, `parts`, `image_save`, then after `done`: `saving_mark`, `persist`
 (what the next turn reads), `trace`, `ledger`. A name with a dot is part of the step before the
@@ -3194,7 +3205,10 @@ so folders are organisation only.
   (`blocks/_base.journal`, kept on the reply's STM turn as `effects`) and `_base.undo`
   reverses it (a log row it puts back is embedded again, unless sealed); device actions are not undone; an undo that would pass his tables' limits writes nothing and the rewind answers `kept` (phrase `rewind_kept`), which the chat shows once the new reply is in, never silent), a stop button that keeps what arrived, as does opening another conversation or a
   new one while a reply streams (`ChatStore.leave`)
-  (`POST …/stop`: a running turn stops before its next tool via `brain/stops.py`, and
+  (`POST …/stop`: a running turn stops before its next tool via `brain/stops.py`; the turn
+  asks `stops.Watch` before each step and tool, which knows at once a stop this process took
+  (`_heard`) and reads the database every `POLL_S`, 1 s, beside the turn for one another worker
+  took, so a check is no round trip (20 Dec 2026; before, one read at every check), and
   memory keeps only the shown part with a «cut here» note), and a failed line marked
   with «أعد المحاولة», which sends that line again as the same message: its `client_msg_id`
   (kept on the line, `ChatMessage.clientMsgId`), so a turn the server already ran, its reply

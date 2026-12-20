@@ -14,6 +14,7 @@ from typing import Optional
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db import configure, get_db
+from app.utils.thread_pool import at_once
 
 logger = logging.getLogger(__name__)
 
@@ -40,40 +41,46 @@ def _now() -> datetime:
 
 
 def check_and_record(user_id: str, *, daily_limit: int, per_min_limit: int) -> Optional[str]:
-    """Count one request; a rejection reason if over a limit, else None (fails open)."""
+    """Count one request; a rejection reason if over a limit, else None (fails open).
+
+    The minute's window and the day's count are written at once: one after the other, they
+    were two round trips before every chat message (20 Dec 2026). A message the minute refuses
+    is taken off the day's count again, so the day counts what the minute let through, as when
+    it was counted only after the minute passed."""
     if get_db() is None or not user_id:
         return None
-    from pymongo import ReturnDocument
-
     now = _now()
-    # Per-minute burst window.
-    try:
-        rl_key = f"{user_id}:{int(now.timestamp() // 60)}"
-        rl = get_db()[_RL].find_one_and_update(
-            {"_id": rl_key},
-            {"$inc": {"count": 1},
-             "$setOnInsert": {"user_id": user_id, "expire_at": now + timedelta(seconds=120)}},
-            upsert=True, return_document=ReturnDocument.AFTER,
-        )
-        if per_min_limit and int((rl or {}).get("count", 0)) > per_min_limit:
-            return "rate_limited"
-    except Exception:  # noqa: BLE001
-        logger.debug("ignoring non-critical error", exc_info=True)
-    # Daily quota.
-    try:
-        d_key = f"{user_id}:{now:%Y-%m-%d}"
-        d = get_db()[_DAILY].find_one_and_update(
-            {"_id": d_key},
-            {"$inc": {"count": 1},
-             "$set": {"updated_at": now},
-             "$setOnInsert": {"user_id": user_id, "date": f"{now:%Y-%m-%d}"}},
-            upsert=True, return_document=ReturnDocument.AFTER,
-        )
-        if daily_limit and int((d or {}).get("count", 0)) > daily_limit:
-            return "daily_quota_exceeded"
-    except Exception:  # noqa: BLE001
-        logger.debug("ignoring non-critical error", exc_info=True)
+    rl_key = f"{user_id}:{int(now.timestamp() // 60)}"
+    d_key = f"{user_id}:{now:%Y-%m-%d}"
+    minute, day = (f.result() for f in at_once(
+        lambda: _counted(_RL, rl_key, {"$setOnInsert": {
+            "user_id": user_id, "expire_at": now + timedelta(seconds=120)}}),
+        lambda: _counted(_DAILY, d_key, {"$set": {"updated_at": now}, "$setOnInsert": {
+            "user_id": user_id, "date": f"{now:%Y-%m-%d}"}})))
+    if per_min_limit and minute > per_min_limit:
+        if day:
+            try:
+                get_db()[_DAILY].update_one({"_id": d_key, "count": {"$gt": 0}},
+                                            {"$inc": {"count": -1}})
+            except PyMongoError:
+                logger.debug("[UsageStore] the day's count not given back", exc_info=True)
+        return "rate_limited"
+    if daily_limit and day > daily_limit:
+        return "daily_quota_exceeded"
     return None
+
+
+def _counted(coll: str, key: str, update: dict) -> int:
+    """One more on ``key``'s count, and the count; 0 when the database did not answer."""
+    from pymongo import ReturnDocument
+    try:
+        doc = get_db()[coll].find_one_and_update(
+            {"_id": key}, {"$inc": {"count": 1}, **update},
+            upsert=True, return_document=ReturnDocument.AFTER)
+    except PyMongoError:
+        logger.debug("[UsageStore] %s not counted", coll, exc_info=True)
+        return 0
+    return int((doc or {}).get("count", 0))
 
 
 def refund(user_id: str) -> None:
