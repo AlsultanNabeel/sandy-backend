@@ -28,6 +28,7 @@ enum SessionReset {
         NotificationPrefs.clear()
         ItemsStore.cancelLoads()
         LifeStatsStore.shared.reset()
+        LayoutStore.shared.reset()
         LogStore.forgetMade()
     }
 }

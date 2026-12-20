@@ -24,10 +24,14 @@ She has three parts:
   today has nothing left), the rest of the day, then Focus, Home and Robot by name (Home and
   Robot only when you have them). The ask bar sits at the bottom by your thumb; its starts of
   sentences show when you tap it and change with the time of day. «رتّب الصفحة» at the bottom
-  of Today (and in «+» on Home) arranges the page your way: drag its parts into any order, take
-  one off, and add any of your devices (with every button it has) or a shortcut to any of
-  Sandy's features. Sandy can do the same when you ask her, in the chat, on a call or to the
-  robot, and the page follows. «رجّعها زي ما كانت» puts it back.
+  of any page (Today, Home, My Life and pages of your own) arranges it your way: drag anything
+  to a new place, give each thing its own size (a quarter of a row up to the whole row, short or
+  tall, tile, icon, card or row, small or large icon), add any of your devices, any of Sandy's
+  features, a part of another page or a link to a page of yours, put the same thing on twice
+  with different sizes, hide something and bring it back, move it to another page, and undo or
+  redo while you work. «صفحاتي» makes, renames, reorders and deletes your own pages, and puts a
+  page, or all of them, back as they were. Sandy does all of it when you ask her, in the chat,
+  on a call or to the robot, and the page follows.
 - **The robot.** A small desk robot with two mics, a speaker, a screen that is her face, a
   neck servo, an LED, a buzzer and an infrared remote. You say "Hi Andy" and talk to her.
   It's one board (an ESP32-S3). It's optional: everything works from the app alone.
@@ -87,9 +91,9 @@ How you use it, by talking:
 - «حطّي ساعات الهدوء من ١١ لـ ٧», «سكّري تنبيهاتك», "what are my quiet hours?": she reads and
   changes your notification switches and quiet hours, the same ones as Profile › Notifications.
   The phone shows the change the next time the app opens.
-- «حطّيلي المروحة بالرئيسية فوق», «زيدي زر التركيز», «شيلي العادات من الرئيسية», «رجّعي الرئيسية
-  زي ما كانت»: she arranges your screens, the main one («اليوم») and Home, the same way the
-  app's editor does, and the screen follows at once.
+- «حطّيلي المروحة بالرئيسية فوق», «كبّري زر التركيز», «اعمليلي صفحة اسمها المطبخ وانقلي المروحة
+  عليها», «خبّي العادات», «رجّعي آخر تغيير», «رجّعي الرئيسية زي ما كانت»: she arranges any page,
+  with everything the app's editor can do, and the page follows at once.
 - «انسي…» forgets a fact. «احذفي آخر مصروف» deletes the last expense.
 
 **Undo.** «تراجعي» / "undo" takes back her last change, however much you said since: a deleted

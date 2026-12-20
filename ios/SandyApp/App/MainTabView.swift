@@ -81,6 +81,12 @@ struct MainTabView: View {
             RadioPlayer.shared.attach(server: state.api)
             await state.refreshOnboardingIfNeeded()
         }
+        // His pages (`LayoutStore`): read once here for every tab, and again when Sandy or
+        // another phone changed them (`{"sync": "layout"}`).
+        .task { await LayoutStore.shared.load(api: state.api) }
+        .onReceive(NotificationCenter.default.publisher(for: .sandyLayoutChanged)) { _ in
+            Task { await LayoutStore.shared.load(api: state.api) }
+        }
         .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: call.inCall)
         .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: radio.isPlaying)
         // A good moment came (tasks finished, a week of conversations): ask, a beat later.

@@ -302,21 +302,21 @@ def test_every_board_card_points_at_a_view_that_exists():
 def test_no_two_layout_systems():
     """One way to arrange a screen, not two.
 
-    This app went through three layout systems in one afternoon. The grid-based
-    `WidgetDashboard` is gone: its sizes were four fixed steps, and the owner
-    wanted every size. `CardBoard` replaced it everywhere, including the one tab
-    the old board owned.
+    This app went through three layout systems in one afternoon, then a fourth: the grid-based
+    `WidgetDashboard` (four fixed sizes), `CardBoard`, and on 20 Dec 2026 the home-layout lists
+    (`ScreenLayoutStore`, a list editor, three shortcuts a row). His words that morning: no new
+    system stacked on an old one. The one system now is the page engine (`Features/Layout`,
+    `UI_CUSTOMIZATION.md`): `LayoutStore`, `PageCanvas`, customize mode.
 
-    Two systems for one job do not stay equivalent. They drift, each grows a fix
-    the other lacks, and the app develops two personalities on adjacent screens.
+    Two systems for one job do not stay equivalent. They drift, each grows a fix the other
+    lacks, and the app develops two personalities on adjacent screens.
     """
     root = Path(__file__).resolve().parent.parent / "ios" / "SandyApp"
     rivals = [p.name for p in root.rglob("*.swift")
-              if p.name in {"ArrangeableStack.swift", "LayoutStore.swift",
-                            "PanelSize.swift", "WidgetDashboard.swift"}]
-    assert not rivals, (
-        "a second layout system is back alongside CardBoard — pick one: "
-        f"{rivals}")
+              if p.name in {"ArrangeableStack.swift", "PanelSize.swift", "WidgetDashboard.swift",
+                            "CardBoard.swift", "ScreenLayoutStore.swift", "LayoutViews.swift"}]
+    assert not rivals, f"a second layout system is back beside the page engine: {rivals}"
+    assert (root / "Features" / "Layout" / "LayoutStore.swift").exists()
 
 
 def test_no_expression_the_swift_compiler_will_refuse_to_solve():

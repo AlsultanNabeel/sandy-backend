@@ -495,6 +495,8 @@ struct LogView: View {
         List {
             if isLife {
                 if query.isEmpty {
+                    // The built-in page `life`: whatever he put above his cards (`LifePageCanvas`).
+                    LifePageCanvas().blockRow()
                     LifeCards(stats: lifeStats.stats, projects: lifeStats.projects,
                               route: $route) { spending = SpendingOpen() }
                     Text(lang.s("life.log"))

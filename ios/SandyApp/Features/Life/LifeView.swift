@@ -6,6 +6,43 @@ struct LifeView: View {
     var body: some View { LogView(isLife: true) }
 }
 
+/// The built-in page `life` (`UI_CUSTOMIZATION.md`): any feature, device, part of another page
+/// or page of his that he put on My Life, in his order and sizes, above its cards and its log.
+/// The log stays one list: its search and filters are over the whole of it (`UI_CUSTOMIZATION.md`
+/// 7.3). Devices are read only when one is on the page.
+struct LifePageCanvas: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var page = LayoutStore.shared.model("life")
+    @StateObject private var editor = PageEditor(pageID: "life")
+    @StateObject private var devices = DevicesStore()
+    @State private var openDevice: DeviceItem?
+    @State private var editingDevice: DeviceItem?
+
+    private var hasDevices: Bool { page.page.components.contains { $0.kind == .device } || editor.isEditing }
+
+    var body: some View {
+        PageCanvas(model: page, editor: editor, devices: devices, family: "life",
+                   part: { _ in EmptyView() },
+                   openDevice: { openDevice = $0 }, editDevice: { editingDevice = $0 })
+            .task(id: hasDevices) {
+                if hasDevices { await devices.load(api: state.api) }
+            }
+            .sheet(item: $openDevice) { device in
+                DeviceDetailSheet(name: device.name, store: devices, edit: { editingDevice = $0 })
+                    .environmentObject(state)
+                    .environmentObject(lang)
+            }
+            .sheet(item: $editingDevice) { device in
+                DeviceSheet(nodes: devices.nodes, existing: device) { draft in
+                    try await devices.update(api: state.api, device: device, draft: draft)
+                }
+                .environmentObject(state)
+                .environmentObject(lang)
+            }
+    }
+}
+
 /// My Life's numbers from the server (the whole log), kept on disk, plus what was made
 /// on the phone since they were counted.
 @MainActor

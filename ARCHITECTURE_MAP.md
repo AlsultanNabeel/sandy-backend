@@ -3250,20 +3250,35 @@ so folders are organisation only.
   tells him to call her within `window_min`; `robot.rekey.*`; `SandyAppTests/RobotKeyTests.swift`)
   and linking. The firmware version is a small line at the bottom. A dimmer card elsewhere says
   what its number is from `meta.unit` (`DeviceItem.dimmerUnit`).
-  **His screens in his order** (`Features/Layout/`, since 20 Dec 2026): «اليوم» (`TodayView`) and
-  Home control (`ControlView`) each draw `ScreenLayoutStore(screen:)`'s items, the server's
-  `GET /api/layout/<screen>` (`APIClient+Layout`, `ScreenLayout`), with the copy last saved on
-  the phone first: a `section:` is one of the screen's own parts (`LayoutCatalog.sections`, the
-  server's `screen_layout.SECTIONS`; Home's `devices` is his devices by room but those he put on
-  the screen by themselves, `placedDevices`), a `feature:` a shortcut that opens that feature's
-  screen (`LayoutCatalog.features`, `destination`, hidden while its switch is off, `available`;
-  `FeatureShortcuts`, three a row), a `device:` that device's square with every control
-  (`DeviceTileRows`), grouped by `LayoutBlock.of`. «رتّب الصفحة» (the bottom of Today, «+» on
-  Home) opens `LayoutEditor`: a list in edit mode to drag and take off, what can still go on it
-  a tap each, «خلص» posting the whole arrangement and «رجّعها زي ما كانت» the `DELETE`. Both
-  screens read it again on `{"sync": "layout"}` (`.sandyLayoutChanged`), sent when Sandy changed
-  it by talk (`screen_layout` tool). `tests/test_app_screen_layout.py` keeps the app's keys, names
-  and sections with the server's.
+  **His pages** (`Features/Layout/`, since 20 Dec 2026, `UI_CUSTOMIZATION.md`): «اليوم»
+  (`TodayView`), Home control (`ControlView`) and My Life (`LifePageCanvas` above the log) are the
+  built-in pages `today`, `home`, `life`; his own pages (`CustomPageView`) open from a link on any
+  page. Each draws `PageCanvas` over its `PageModel` (`LayoutStore.shared.model(_:)`): rows packed
+  by `GridPacker` from each component's 12-column span and new-row mark, laid out by `SpanRow` (a
+  `Layout`, no `GeometryReader`). A `section` is a built-in page's part, drawn by its own page's
+  code: by the host itself, or embedded through `ForeignPart` (`TodayView(only:)`,
+  `ControlView(only:)`) when placed on another page; a `feature` is a shortcut (`ShortcutFace`:
+  tile, icon, card or row, three heights, three icon sizes; `LayoutCatalog.destination`, hidden
+  while its switch is off, `available`); a `device` its `DeviceTile` (`mainOnly` for a copy set to
+  its main buttons; span 0 is its own width, `DeviceTile.isWide`); a `page` a link to his page.
+  The model is `Features/Layout/Engine/` (Foundation only: `LayoutDocument`, `ComponentCatalog`
+  mirroring the server's `CAPS`, the operations in `LayoutEngine`, `LayoutHistory`, `GridPacker`),
+  compiled into the app and into `ios/Package.swift`, whose XCTests CI runs (`cd ios && swift
+  test`). `LayoutStore` (not observed by views) opens on the disk copy (`LayoutRepository`, an
+  actor), then `GET /api/layout`, and publishes only the pages a change touched
+  (`changedPages`); an edit goes out debounced as one `PUT` against its revision, a 409 taking
+  the server's copy. «رتّب الصفحة» at the end of every page starts customize mode (`PageEditor`, a
+  draft of the whole document with its own undo and redo): each component outlined, untouchable,
+  with remove and settings buttons, dragged by id onto another (`draggable`/`dropDestination`,
+  the document changes only on the drop) or onto the end zone; `CustomizeBar` (cancel, undo,
+  redo, add, pages, done), `ComponentPicker` (this page's parts he took off, other pages' parts,
+  features, devices, his pages, with search), `ComponentSettingsSheet` (width, height, look, icon
+  size, new row, his own name, a device's buttons, duplicate, hide, move to a page, remove) and
+  `PagesSheet` (make, rename, reorder, delete his pages; reset this page or all). `MainTabView`
+  reads the layout once and again on `{"sync": "layout"}` (`.sandyLayoutChanged`), sent when
+  Sandy changed it by talk (`screen_layout` tool). `tests/test_app_screen_layout.py` keeps the
+  app's keys, names, ranges and hosts with the server's. Until that morning it was
+  `ScreenLayoutStore` with one ordered list per screen and a list editor; both are gone.
   Home control (`Features/Control/ControlView.swift`, since 14 Dec 2026) shows only what is
   there: his own devices as fixed tiles in two columns, grouped by room when there are two or
   more (`DeviceTile`: icon, name, state in a word, `DeviceTile.stateWord`, and its controls on

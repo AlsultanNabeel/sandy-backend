@@ -54,7 +54,7 @@ enum ComponentCatalog {
                         styles: [.tile, .icon, .card, .row], hasIcon: true)
         case .device:
             return Caps(minSpan: 4, maxSpan: 12, defaultSpan: 0, heights: [.regular, .large],
-                        styles: [.tile, .row], hasIcon: true)
+                        styles: [.tile], hasIcon: false)
         case .page:
             return Caps(minSpan: 3, maxSpan: 12, defaultSpan: 6, heights: [.regular, .compact, .large],
                         styles: [.tile, .icon, .card, .row], hasIcon: true)

@@ -3,17 +3,20 @@ import SwiftUI
 /// Home control (owner, 14 Dec): only what is really there. His own gear first, as tiles with
 /// their state in a word and every control they have; the robot's parts as rows that open
 /// the robot screen; his Sandy boards under them. With no gear yet, «علّمني جهاز جديد» is the
-/// screen and its button the one coloured thing on it. «+» in the toolbar adds a device, links
-/// a board or arranges the screen (20 Dec: any device or feature where he wants it,
-/// `ScreenLayoutStore`). Scenes show only with the `scenes` switch (`ScenesAccess`).
+/// screen and its button the one coloured thing on it. «+» in the toolbar adds a device or links
+/// a board. Scenes show only with the `scenes` switch (`ScenesAccess`).
+///
+/// Since 20 Dec 2026 it is the built-in page `home` (`UI_CUSTOMIZATION.md`): those parts and
+/// whatever else he puts here, in his order and sizes (`PageCanvas`), and the host of its parts on
+/// any other page (`ControlView(only:)`, `ForeignPart`).
 struct ControlView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     /// Room scenes live here, with the devices they switch (hidden behind the switch).
     @StateObject private var scenes = RobotStore()
     @StateObject private var store = DevicesStore()
-    @StateObject private var layout = ScreenLayoutStore(screen: "home")
-    @State private var arranging = false
+    @ObservedObject private var page = LayoutStore.shared.model("home")
+    @StateObject private var editor = PageEditor(pageID: "home")
 
     @State private var adding: ControlType?
     @State private var editingDevice: DeviceItem?
@@ -24,7 +27,75 @@ struct ControlView: View {
     /// His timed device commands («طفّي المكيف بعد ساعة»), read with the devices.
     @State private var timers: [DeviceTimer] = []
 
+    /// One part by itself, embedded on another page; nil for the whole page.
+    private let only: String?
+
+    init(only: String? = nil) {
+        self.only = only
+    }
+
     var body: some View {
+        whole
+            .sheet(item: $editingDevice) { device in
+                DeviceSheet(nodes: store.nodes, existing: device) { draft in
+                    try await store.update(api: state.api, device: device, draft: draft)
+                }
+                .environmentObject(state)
+                .environmentObject(lang)
+            }
+            .sheet(item: $openDevice) { device in
+                DeviceDetailSheet(name: device.name, store: store,
+                                  edit: { editingDevice = $0 })
+                    .environmentObject(state)
+                    .environmentObject(lang)
+            }
+            .task {
+                await store.load(api: state.api)
+                await loadTimers()
+            }
+            .sheet(item: $adding) { type in
+                DeviceSheet(nodes: store.nodes, startType: type) { draft in
+                    try await store.add(api: state.api, draft: draft)
+                }
+                .environmentObject(state)
+                .environmentObject(lang)
+            }
+            .sheet(isPresented: $showPairNode) {
+                NodePairSheet(
+                    onPair: { code, label in
+                        try await store.pair(api: state.api, code: code, label: label)
+                    },
+                    onConfirm: { code, presence, label in
+                        try await store.confirmPair(api: state.api, code: code,
+                                                    presence: presence, label: label)
+                    })
+                .environmentObject(lang)
+            }
+            .bubble(item: $renamingNode) { node, close in
+                RenameCard(heading: lang.s("control.node.renameTitle"), placeholder: lang.s("control.node.labelPlaceholder"),
+                           current: node.label, dismiss: close) { label in
+                    Task { try? await store.rename(api: state.api, node: node, label: label) }
+                }
+            }
+            .bubble(item: $unpairing) { node, close in
+                ConfirmCard(title: lang.s("control.node.unpairConfirm"), action: lang.s("control.node.unpair"),
+                            dismiss: close) {
+                    Task { await store.unpair(api: state.api, node: node) }
+                }
+            }
+    }
+
+    /// The whole page, or the one part asked for.
+    @ViewBuilder
+    private var whole: some View {
+        if let only {
+            sectionView(only)
+        } else {
+            screen
+        }
+    }
+
+    private var screen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 if store.demo { DemoBanner() }
@@ -55,9 +126,6 @@ struct ControlView: View {
                         Button { showPairNode = true } label: {
                             Label(lang.s("control.node.pair"), systemImage: "antenna.radiowaves.left.and.right")
                         }
-                        Button { arranging = true } label: {
-                            Label(lang.s("layout.edit"), systemImage: "slider.horizontal.3")
-                        }
                     } label: {
                         Image(systemName: "plus")
                             .scaledFont(Theme.Icon.md, weight: .semibold)
@@ -67,62 +135,6 @@ struct ControlView: View {
                 }
             }
         }
-        .sheet(item: $adding) { type in
-            DeviceSheet(nodes: store.nodes, startType: type) { draft in
-                try await store.add(api: state.api, draft: draft)
-            }
-            .environmentObject(state)
-            .environmentObject(lang)
-        }
-        .sheet(item: $editingDevice) { device in
-            DeviceSheet(nodes: store.nodes, existing: device) { draft in
-                try await store.update(api: state.api, device: device, draft: draft)
-            }
-            .environmentObject(state)
-            .environmentObject(lang)
-        }
-        .sheet(item: $openDevice) { device in
-            DeviceDetailSheet(name: device.name, store: store,
-                              edit: { editingDevice = $0 })
-                .environmentObject(state)
-                .environmentObject(lang)
-        }
-        .sheet(isPresented: $arranging) {
-            LayoutEditor(store: layout, devices: store.devices)
-                .environmentObject(state)
-                .environmentObject(lang)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .sandyLayoutChanged)) { _ in
-            Task { await layout.load(api: state.api) }
-        }
-        .sheet(isPresented: $showPairNode) {
-            NodePairSheet(
-                onPair: { code, label in
-                    try await store.pair(api: state.api, code: code, label: label)
-                },
-                onConfirm: { code, presence, label in
-                    try await store.confirmPair(api: state.api, code: code,
-                                                presence: presence, label: label)
-                })
-            .environmentObject(lang)
-        }
-        .bubble(item: $renamingNode) { node, close in
-            RenameCard(heading: lang.s("control.node.renameTitle"), placeholder: lang.s("control.node.labelPlaceholder"),
-                       current: node.label, dismiss: close) { label in
-                Task { try? await store.rename(api: state.api, node: node, label: label) }
-            }
-        }
-        .bubble(item: $unpairing) { node, close in
-            ConfirmCard(title: lang.s("control.node.unpairConfirm"), action: lang.s("control.node.unpair"),
-                        dismiss: close) {
-                Task { await store.unpair(api: state.api, node: node) }
-            }
-        }
-        .task {
-            await store.load(api: state.api)
-            await loadTimers()
-        }
-        .task { await layout.load(api: state.api) }
         .pullToRefresh {
             await store.load(api: state.api)
             await loadTimers()
@@ -143,22 +155,11 @@ struct ControlView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.xxl)
         } else {
-            // In his order (`ScreenLayoutStore`, the `home` screen): the screen's own parts, the
-            // devices and features he put on it; «رتّب الصفحة» in «+» changes it, and so does Sandy.
-            ForEach(LayoutBlock.of(layout.shown(state))) { block in
-                blockView(block)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func blockView(_ block: LayoutBlock) -> some View {
-        switch block {
-        case .section(let key): sectionView(key)
-        case .features(let keys): FeatureShortcuts(features: keys)
-        case .devices(let names):
-            DeviceTileRows(devices: names.compactMap { n in store.devices.first { $0.name == n } },
-                           store: store, open: { openDevice = $0 }, edit: { editingDevice = $0 })
+            // In his order and sizes (`PageCanvas`, the page `home`): this page's own parts, and
+            // any feature, device, part of another page or page of his he put here.
+            PageCanvas(model: page, editor: editor, devices: store, family: "home",
+                       part: { sectionView($0) },
+                       openDevice: { openDevice = $0 }, editDevice: { editingDevice = $0 })
         }
     }
 
@@ -185,13 +186,13 @@ struct ControlView: View {
         }
     }
 
-    /// His devices by room, but the ones he put on the screen by themselves.
+    /// His devices by room, but the ones he put on this page by themselves.
     @ViewBuilder
     private var roomDevices: some View {
         if store.homeDevices.isEmpty {
             teachCard
         } else {
-            let placed = layout.placedDevices
+            let placed = Set(page.page.visible.filter { $0.kind == .device }.map(\.ref))
             let rooms = store.roomGroups
                 .map { byRoom in
                     DevicesStore.RoomGroup(room: byRoom.room,
@@ -399,6 +400,9 @@ struct DeviceTile: View {
     @ObservedObject var store: DevicesStore
     let open: () -> Void
     let edit: () -> Void
+    /// A remote's two main buttons only, for a copy of the device he set to «الأساسية»
+    /// (`LayoutComponent.config["controls"]`); every button otherwise.
+    var mainOnly = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -471,7 +475,8 @@ struct DeviceTile: View {
         case "enum" where device.name != SandyMood.Device.face:
             enumControls
         case "ir":
-            let buttons = Self.orderedButtons(device.irButtonNames)
+            let ordered = Self.orderedButtons(device.irButtonNames)
+            let buttons = mainOnly ? Array(ordered.prefix(2)) : ordered
             if !buttons.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Theme.Spacing.xs)],
                           spacing: Theme.Spacing.xs) {
@@ -530,7 +535,7 @@ struct DeviceTile: View {
                 }
                 .disabled(store.demo || !device.online)
             }
-            if !device.momentaryValues.isEmpty {
+            if !device.momentaryValues.isEmpty && !mainOnly {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Theme.Spacing.xs)],
                           spacing: Theme.Spacing.xs) {
                     ForEach(device.momentaryValues, id: \.self) { v in

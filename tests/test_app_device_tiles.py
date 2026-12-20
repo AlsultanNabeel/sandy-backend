@@ -18,11 +18,14 @@ def _tile() -> str:
 
 def test_a_remote_tile_shows_every_learned_button():
     tile = _tile()
-    assert "prefix(2)" not in tile, "a remote's tile is cut to two buttons again"
     quick = tile[tile.index("private var quickControls"):]
     ir = quick[quick.index('case "ir":'):quick.index("default:")]
     assert "Self.orderedButtons(device.irButtonNames)" in ir
     assert "ForEach(buttons" in ir
+    # Two buttons only for a copy he set to its main buttons (`LayoutComponent.config`), and
+    # every button by default.
+    assert tile.count("prefix(2)") == 1 and "mainOnly ? Array(ordered.prefix(2)) : ordered" in ir
+    assert "var mainOnly = false" in tile
 
 
 def test_a_tile_with_more_than_two_buttons_takes_the_whole_row():

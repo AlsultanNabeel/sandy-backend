@@ -173,7 +173,7 @@ Limits, as safety caps and not product limits: 30 pages, 120 components a page, 
 `today` or `home` page: each item becomes a component with id `m_<kind>_<ref>` (made safe), its
 kind's default size; `hidden` becomes `dismissed`. A screen never arranged gets its default page.
 The migration runs when a document is first read and is written back on the first save. The app
-does the same with its own cached copy of the old format, so the screen it opens on is his order.
+opens on its cached v2 copy, or on the pages as they start until the server's first answer.
 
 ### 3.2 Reading a page
 
@@ -204,7 +204,7 @@ only if he removed it there.
 | --- | --- | --- | --- | --- |
 | section | 6 to 12 (12) | regular | none | none |
 | feature | 3 to 12 (4) | compact, regular, large | icon, tile, card, row (tile) | yes |
-| device | 4 to 12 (6, wide remotes 12) | regular, large | tile, row (tile) | yes |
+| device | 4 to 12 (its own width: half a row, a remote with many buttons the whole row) | regular, large | tile | no (its own icon) |
 | page | 3 to 12 (6) | compact, regular, large | icon, tile, card, row (tile) | yes |
 
 A size outside a kind's range is clamped on read, so an invalid configuration never draws.
@@ -282,7 +282,7 @@ removal is its own commit, with the tests that pinned the old behaviour rewritte
 | --- | --- | --- | --- |
 | `features/screen_layout.py` as ordered `items`/`hidden` lists per screen | a second model of the same thing | the same module rewritten around the page document | `sandy_users.layouts` read once by the migration, `$unset` on the first write |
 | `GET/POST/DELETE /api/layout/<screen>` | one screen's list; a v1 adapter would keep two write paths alive | `GET/PUT /api/layout` | none; an app built before this shows each screen's own order until he builds again |
-| `ScreenLayoutStore`, `ScreenLayout`, `LayoutItem`, `LayoutBlock` | per-screen list state and a fixed grouping (three shortcuts a row, devices two a row) | `LayoutStore`, `PageModel`, `GridPacker` | the phone's cached `layout.<screen>` copies are migrated once, then deleted |
+| `ScreenLayoutStore`, `ScreenLayout`, `LayoutItem`, `LayoutBlock` | per-screen list state and a fixed grouping (three shortcuts a row, devices two a row) | `LayoutStore`, `PageModel`, `GridPacker` | the phone's cached `layout.<screen>` copies are no longer read (two small files, cleared with the rest of the cache at sign-out); the server's migration is the one that counts |
 | `LayoutEditor` (the list sheet) | a second editor beside the canvas | customize mode on the page itself | |
 | `FeatureShortcuts` | fixed size and style | `ComponentView` feature styles | |
 | Today's «places» row (Focus, Home, robot) and its `place(...)` builder | a fixed shortcut row next to movable shortcuts | three `feature` components on the default «اليوم» | migrated: a layout that had `section:places` gets the three features in its place |

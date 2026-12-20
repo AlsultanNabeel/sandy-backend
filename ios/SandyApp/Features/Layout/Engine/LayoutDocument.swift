@@ -72,7 +72,8 @@ struct LayoutComponent: Codable, Equatable, Hashable, Identifiable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        kind = try c.decode(ComponentKind.self, forKey: .kind)
+        let kind = try c.decode(ComponentKind.self, forKey: .kind)
+        self.kind = kind
         ref = try c.decodeIfPresent(String.self, forKey: .ref) ?? ""
         let caps = ComponentCatalog.caps(kind)
         span = (try? c.decodeIfPresent(Int.self, forKey: .span)) ?? caps.defaultSpan
@@ -120,7 +121,8 @@ struct LayoutPage: Codable, Equatable, Identifiable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
+        let id = try c.decode(String.self, forKey: .id)
+        self.id = id
         kind = (try? c.decodeIfPresent(PageKind.self, forKey: .kind))
             ?? (ComponentCatalog.builtinPages.contains(id) ? .builtin : .custom)
         title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""

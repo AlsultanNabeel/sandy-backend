@@ -5,6 +5,11 @@ import SwiftUI
 /// «الجاي» big, the next timed thing (tomorrow's first when today has none left); the rest of
 /// today, what can happen any time, habits as rings; then Focus, Home and the robot by name.
 /// The ask bar sits at the bottom by the thumb, over the tabs.
+///
+/// Since 20 Dec 2026 it is the built-in page `today` (`UI_CUSTOMIZATION.md`): those parts and
+/// whatever else he puts here, in his order and sizes (`PageCanvas`). It is also the host of its
+/// parts on any other page: `TodayView(only:)` draws one of them by itself, with this screen's
+/// own data and editing, so a part works the same wherever he places it (`ForeignPart`).
 struct TodayView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -17,93 +22,109 @@ struct TodayView: View {
     @StateObject private var expenses = LogStore(kind: "expense")
     @StateObject private var hub = HubStore()
     @StateObject private var devices = DevicesStore()
-    @StateObject private var layout = ScreenLayoutStore(screen: "today")
+    @ObservedObject private var page = LayoutStore.shared.model("today")
+    @StateObject private var editor = PageEditor(pageID: "today")
     @State private var showProfile = false
-    @State private var arranging = false
     @State private var openDevice: DeviceItem?
     @State private var editingDevice: DeviceItem?
     /// A robot is linked (a board that speaks): its button shows next to the home one.
-    @AppStorage("today.hasRobot") private var hasRobot = false
+    @AppStorage(TodayView.hasRobotKey) private var hasRobot = false
     /// Devices of his home are there: the home button shows.
-    @AppStorage("today.hasHome") private var hasHome = false
+    @AppStorage(TodayView.hasHomeKey) private var hasHome = false
     @State private var editingTask: ListItem?
     @State private var editingHabit: ListItem?
     @State private var editingReminder: ScheduleItem?
 
+    static let hasRobotKey = "today.hasRobot"
+    static let hasHomeKey = "today.hasHome"
+
+    /// One part by itself, embedded on another page; nil for the whole page.
+    private let only: String?
+
+    init(only: String? = nil) {
+        self.only = only
+    }
+
     var body: some View {
+        whole
+            .task { await reload() }
+            .modifier(HubFollow(store: hub))
+            .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
+                Task { await reload() }
+            }
+            .sheet(item: $openDevice) { device in
+                DeviceDetailSheet(name: device.name, store: devices, edit: { editingDevice = $0 })
+                    .environmentObject(state)
+                    .environmentObject(lang)
+            }
+            .sheet(item: $editingDevice) { device in
+                DeviceSheet(nodes: devices.nodes, existing: device) { draft in
+                    try await devices.update(api: state.api, device: device, draft: draft)
+                }
+                .environmentObject(state)
+                .environmentObject(lang)
+            }
+            .bubble(item: $editingTask) { t, close in
+                let notes = ListItem.listsWithNotes.contains(t.list)
+                BlockDetailCard(subject: .item(t, isHabit: false, hasNotes: notes), title: lang.s("today.task"),
+                                save: { tasks.update(api: state.api, t, $0.itemDraft(isHabit: false, hasNotes: notes)) },
+                                delete: { tasks.delete(api: state.api, t) }, dismiss: close)
+            }
+            .bubble(item: $editingHabit) { h, close in
+                BlockDetailCard(subject: .item(h, isHabit: true, hasNotes: false), title: lang.s("today.habit"),
+                                save: { habits.update(api: state.api, h, $0.itemDraft(isHabit: true, hasNotes: false)) },
+                                delete: { habits.delete(api: state.api, h) }, dismiss: close)
+            }
+            .bubble(item: $editingReminder) { r, close in
+                BlockDetailCard(subject: .reminder(r, allowRepeat: true), title: lang.s("blocks.reminders"),
+                                save: { new in
+                                    Task { _ = await reminders.update(api: state.api, r, text: new.trimmed,
+                                                                     at: new.time ?? Date(),
+                                                                     recurrence: new.repeatRule.isEmpty ? nil : new.repeatRule,
+                                                                     alarm: new.alarm) }
+                                },
+                                delete: { reminders.delete(api: state.api, r) }, dismiss: close)
+            }
+    }
+
+    /// The whole page, or the one part asked for.
+    @ViewBuilder
+    private var whole: some View {
+        if let only {
+            sectionView(only)
+        } else {
+            screen
+        }
+    }
+
+    private var screen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 header
-                // In his order (`ScreenLayoutStore`): the page's own parts, the features and the
-                // devices he put on it; «رتّب الصفحة» at the bottom changes it, and so does Sandy.
-                ForEach(LayoutBlock.of(layout.shown(state))) { block in
-                    blockView(block)
-                }
-                arrangeButton
+                // In his order and sizes (`PageCanvas`, the page `today`): this page's own parts,
+                // and any feature, device, part of another page or page of his he put here.
+                PageCanvas(model: page, editor: editor, devices: devices, family: "today",
+                           part: { sectionView($0) },
+                           openDevice: { openDevice = $0 }, editDevice: { editingDevice = $0 })
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.bottom, Theme.Spacing.xl)
         }
         // The ask bar by the thumb: over the tabs, under everything it changes.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            AskBar { await reload() }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.bottom, Theme.Spacing.sm)
-                .padding(.top, Theme.Spacing.xs)
-                .background(Theme.Colors.background.ignoresSafeArea(edges: [.horizontal, .bottom]))
+            if !editor.isEditing {
+                AskBar { await reload() }
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.bottom, Theme.Spacing.sm)
+                    .padding(.top, Theme.Spacing.xs)
+                    .background(Theme.Colors.background.ignoresSafeArea(edges: [.horizontal, .bottom]))
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .toolbar(.hidden, for: .navigationBar)
-        .task { await reload() }
         .task { await weather.load(api: state.api) }
-        .modifier(HubFollow(store: hub))
         .pullToRefresh { await reload() }
-        .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
-            Task { await reload() }
-        }
         .sheet(isPresented: $showProfile) { NavigationStack { ProfileView() } }
-        .sheet(isPresented: $arranging) {
-            LayoutEditor(store: layout, devices: devices.devices)
-                .environmentObject(state)
-                .environmentObject(lang)
-        }
-        .sheet(item: $openDevice) { device in
-            DeviceDetailSheet(name: device.name, store: devices, edit: { editingDevice = $0 })
-                .environmentObject(state)
-                .environmentObject(lang)
-        }
-        .sheet(item: $editingDevice) { device in
-            DeviceSheet(nodes: devices.nodes, existing: device) { draft in
-                try await devices.update(api: state.api, device: device, draft: draft)
-            }
-            .environmentObject(state)
-            .environmentObject(lang)
-        }
-        .task { await layout.load(api: state.api) }
-        .onReceive(NotificationCenter.default.publisher(for: .sandyLayoutChanged)) { _ in
-            Task { await layout.load(api: state.api) }
-        }
-        .bubble(item: $editingTask) { t, close in
-            let notes = ListItem.listsWithNotes.contains(t.list)
-            BlockDetailCard(subject: .item(t, isHabit: false, hasNotes: notes), title: lang.s("today.task"),
-                            save: { tasks.update(api: state.api, t, $0.itemDraft(isHabit: false, hasNotes: notes)) },
-                            delete: { tasks.delete(api: state.api, t) }, dismiss: close)
-        }
-        .bubble(item: $editingHabit) { h, close in
-            BlockDetailCard(subject: .item(h, isHabit: true, hasNotes: false), title: lang.s("today.habit"),
-                            save: { habits.update(api: state.api, h, $0.itemDraft(isHabit: true, hasNotes: false)) },
-                            delete: { habits.delete(api: state.api, h) }, dismiss: close)
-        }
-        .bubble(item: $editingReminder) { r, close in
-            BlockDetailCard(subject: .reminder(r, allowRepeat: true), title: lang.s("blocks.reminders"),
-                            save: { new in
-                                Task { _ = await reminders.update(api: state.api, r, text: new.trimmed,
-                                                                 at: new.time ?? Date(),
-                                                                 recurrence: new.repeatRule.isEmpty ? nil : new.repeatRule,
-                                                                 alarm: new.alarm) }
-                            },
-                            delete: { reminders.delete(api: state.api, r) }, dismiss: close)
-        }
     }
 
     private var habitCount: String {
@@ -215,18 +236,7 @@ struct TodayView: View {
         return lang.s("today.brief.lead") + parts.joined(separator: lang.s("today.brief.join"))
     }
 
-    // MARK: - His order
-
-    @ViewBuilder
-    private func blockView(_ block: LayoutBlock) -> some View {
-        switch block {
-        case .section(let key): sectionView(key)
-        case .features(let keys): FeatureShortcuts(features: keys)
-        case .devices(let names):
-            DeviceTileRows(devices: names.compactMap { n in devices.devices.first { $0.name == n } },
-                           store: devices, open: { openDevice = $0 }, edit: { editingDevice = $0 })
-        }
-    }
+    // MARK: - Its parts
 
     /// The page's own parts, by the keys the server knows (`screen_layout.SECTIONS["today"]`).
     @ViewBuilder
@@ -238,7 +248,6 @@ struct TodayView: View {
         case "rest_of_day": restOfDaySection
         case "anytime": anytimeSection
         case "habits": habitsSection
-        case "places": places
         case "spent": footer
         default: EmptyView()
         }
@@ -319,18 +328,6 @@ struct TodayView: View {
         }
     }
 
-    /// «رتّب الصفحة»: what is on this page and in which order is his.
-    private var arrangeButton: some View {
-        Button { arranging = true } label: {
-            Label(lang.s("layout.edit"), systemImage: "slider.horizontal.3")
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .frame(maxWidth: .infinity, minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .padding(.top, Theme.Spacing.sm)
-    }
-
     // MARK: - Pieces
 
     /// The greeting on one line with the date and weather under it, and his initial that opens
@@ -405,36 +402,6 @@ struct TodayView: View {
             }
         }
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: nudge.isVisible)
-    }
-
-    /// Focus, Home and the robot, each by its name; Home and the robot only when they are there.
-    private var places: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            place("today.focus", "target") { FocusView() }
-            if hasHome { place("today.home", "house") { ControlView() } }
-            if hasRobot { place("today.robot", "face.smiling") { RobotView() } }
-        }
-        .padding(.top, Theme.Spacing.xs)
-    }
-
-    private func place<D: View>(_ key: String, _ icon: String,
-                                @ViewBuilder destination: @escaping () -> D) -> some View {
-        NavigationLink { destination() } label: {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .scaledFont(18, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                Text(lang.s(key))
-                    .scaledFont(14, weight: .semibold, design: .rounded)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity, minHeight: 64)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .fill(Theme.Colors.card))
-        }
-        .buttonStyle(PressScale())
     }
 
     private var greeting: String {

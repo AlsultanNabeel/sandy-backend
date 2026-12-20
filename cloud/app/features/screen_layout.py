@@ -76,7 +76,7 @@ CONTROLS = ("all", "main")
 CAPS: Dict[str, Dict[str, Any]] = {
     "section": {"span": (6, 12, 12), "heights": ("regular",), "styles": ("tile",)},
     "feature": {"span": (3, 12, 4), "heights": ("regular", "compact", "large"), "styles": STYLES},
-    "device": {"span": (4, 12, 0), "heights": ("regular", "large"), "styles": ("tile", "row")},
+    "device": {"span": (4, 12, 0), "heights": ("regular", "large"), "styles": ("tile",)},
     "page": {"span": (3, 12, 6), "heights": ("regular", "compact", "large"), "styles": STYLES},
 }
 
