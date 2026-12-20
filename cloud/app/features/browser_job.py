@@ -251,8 +251,9 @@ _BROWSE_TASK = (
     "Never book, reserve, buy, pay, order, sign in, sign up, create an account, subscribe, accept "
     "terms or send anything that commits the user. Never type a password, a card, an email address, "
     "a phone number or any other detail of the user: only the words of what he is looking for. A "
-    "cookie banner: pick its most private choice or close it. An offer to sign in: close it. If the "
-    "only way on is one of the steps you must never take, stop and say so.\n"
+    "cookie banner: pick its most private choice or close it. An offer to sign in or to subscribe: "
+    "close it. A banner or pop-up with no such choice: leave it and go on, the page under it still "
+    "reads. If the only way on is one of the steps you must never take, stop and say so.\n"
     "Keep the site's currency, language and country as they are unless the request names one: give "
     "each price in the currency the page shows, with that currency's name. A currency, language or "
     "country picker that opens: close it and go on. Do only what the request needs.\n"
@@ -279,9 +280,11 @@ _COMMITS_JS = r"""function () {
   if (/احجز|حجز|ادفع|دفع|اشتر|شراء|اطلب|سج[ّ]?ل|تسجيل|دخول|اشترك|اشتراك|موافق|وافق|تأكيد|أك[ّ]?د|ارسال|إرسال|ابعت|أرسل/.test(words)) return true;
   return /(sign-?in|log-?in|sign-?up|register|checkout|payment|\/pay\b|\/book\b)/.test(href);
 }"""
-# What the agent is told when a search would commit him: not done, and it finishes with what it has.
+# What the agent is told when a search would commit him: not done, and it goes on without that click
+# (a banner or pop-up left as it is), finishing with what it has only when there is no other way.
 COMMIT_ERROR = ("Not done: this would book, pay, sign in or send something for the user, and a search "
-                "never does that. Finish with what you have read so far.")
+                "never does that. If it is on a banner or a pop-up, close it or leave it and go on with the "
+                "search; finish with what you have read only when there is no other way.")
 # What a search never types: a value that looks like his, an email address, or a phone or card
 # number (nine digits or more in a run; a date, «2026-02-10», has eight).
 _NUMBERS = re.compile(r"\+?\d[\d\s().-]*\d")

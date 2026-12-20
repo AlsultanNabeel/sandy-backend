@@ -129,6 +129,16 @@ def test_a_search_never_clicks_what_would_commit_him(monkeypatch):
     assert out.error == browser_job.COMMIT_ERROR and a.done == [] and a.asked == {}
 
 
+def test_a_click_a_search_never_makes_sends_it_on_without_it_not_to_its_end():
+    # Jumia, live on 20 Dec 2026: the only button of its cookie banner is «Accept cookies», and a
+    # newsletter pop-up asks to «Subscribe». Told to finish at that click, a search ended with
+    # nothing read, though the results stood under the banner.
+    assert "Finish with what you have read so far" not in browser_job.COMMIT_ERROR
+    assert "close it or leave it and go on" in browser_job.COMMIT_ERROR
+    task = browser_job._task({"mode": browser_job.BROWSE, "goal": GOAL, "lang": "en"})
+    assert "A banner or pop-up with no such choice: leave it and go on" in task
+
+
 @pytest.mark.parametrize("text", ["Madrid", "Puerta del Sol", "2026-02-10", "10/02/2026"])
 def test_a_search_types_the_words_of_his_request(monkeypatch, text):
     a = _agent(monkeypatch, sends="")
