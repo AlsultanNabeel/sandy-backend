@@ -237,3 +237,20 @@ def test_the_model_is_warmed_when_verification_is_forced(monkeypatch):
     import mongomock
     monkeypatch.setenv("SANDY_REQUIRE_SPEAKER_AUTH", "1")
     assert _boot(monkeypatch, mongomock.MongoClient().db) == [1]
+
+
+def test_a_clip_under_three_seconds_is_not_learned_from():
+    """The app tells him «three seconds or more», and so does the map; the bar was a second
+    and a half, so short answers became the print."""
+    import mongomock
+    from app import db as appdb
+
+    appdb.configure(mongomock.MongoClient().db)
+    try:
+        assert sid.start_enrollment("u1")
+        assert sid.add_enrollment_clip("u1", b"\x00\x01" * 32000) is None   # two seconds
+        assert sid.enrollment_progress("u1") == 0, "a two-second clip was kept"
+        assert sid.add_enrollment_clip("u1", b"\x00\x01" * 48000) is None   # three seconds
+        assert sid.enrollment_progress("u1") == 1
+    finally:
+        appdb.reset()

@@ -24,7 +24,7 @@ def db(monkeypatch):
     appdb.reset()
 
 
-CLIP = b"\x01\x00" * 32000          # two seconds
+CLIP = b"\x01\x00" * 48000          # three seconds, the shortest she learns from
 
 
 def test_five_robot_turns_teach_her_and_the_audio_is_not_kept(db):

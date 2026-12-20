@@ -232,8 +232,9 @@ def enroll_speaker(chat_id: int, pcm_samples: List[bytes]) -> Tuple[bool, int, s
 _ENROLL_COLL = "sandy_voice_enroll"
 ENROLL_CLIPS = 5
 _ENROLL_WINDOW = timedelta(minutes=15)
-# A clip shorter than this (16 kHz, 16-bit) is too little voice to learn from.
-_ENROLL_MIN_BYTES = 32000 * 3 // 2
+# A clip shorter than three seconds (16 kHz, 16-bit: 32000 bytes a second) is too little voice
+# to learn from. It was a second and a half until 20 Dec 2026, though the app tells him three.
+_ENROLL_MIN_BYTES = 32000 * 3
 
 
 def start_enrollment(chat_id: str) -> bool:
