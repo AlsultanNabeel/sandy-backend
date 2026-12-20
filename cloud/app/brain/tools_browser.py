@@ -110,8 +110,22 @@ CHANGE_SCHEMA: Dict[str, Any] = {
         "value": {"type": "string", "description": "القيمة الجديدة بكلامه بالضبط (his new value, exactly as he said it)"}},
         "required": ["field", "value"]},
 }
+# His sites, the safe direction only (20 Dec 2026): a level is raised and a sign-in kept only from
+# his own session on the app's Sites screen (`browser_sites.set_level` refuses any tool).
+SITES_SCHEMA: Dict[str, Any] = {
+    "name": "browser_logins",
+    "description": ("مواقع المتصفح تبعه، متل شاشة المواقع بالتطبيق: list «من وين أنا مسجّل دخول؟»، «شو المواقع "
+                    "اللي بتعبّيلي فيها؟»؛ sign_out «طلّعني من أمازون»؛ forget_host «ما عاد تثقي بـ pay.example "
+                    "لهالموقع». رفع صلاحية موقع أو تسجيل الدخول بس من التطبيق. List his browser's sites, sign "
+                    "out of one, or stop trusting another host for one."),
+    "parameters": {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["list", "sign_out", "forget_host"]},
+        "site": {"type": "string", "description": "الموقع (example.com)"},
+        "host": {"type": "string", "description": "الموقع التاني اللي ما عاد يثق فيه (forget_host)"}},
+        "required": ["action"]},
+}
 # Every tool behind the switch, as offered.
-SCHEMAS = [SCHEMA, FILL_SCHEMA, BROWSE_SCHEMA, CHANGE_SCHEMA, STATUS_SCHEMA, *STOP_SCHEMAS]
+SCHEMAS = [SCHEMA, FILL_SCHEMA, BROWSE_SCHEMA, CHANGE_SCHEMA, STATUS_SCHEMA, *STOP_SCHEMAS, SITES_SCHEMA]
 # The tools whose answer is a fill's real state: what she says of one stands on them.
 FILL_STATE_TOOLS = ("page_fill", "fill_change", "fill_status")
 # The phrases that name the site.
@@ -246,6 +260,27 @@ def _level_refused(ctx: TurnCtx, key: str, site: str) -> Dict[str, Any]:
     if said not in notices:
         notices.append(said)
     return _no(said)
+
+
+def browser_logins(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """The Sites screen's list, sign out and forget a trusted host, from talk."""
+    from app.features import browser_sites as S
+    action = str(args.get("action") or "").strip()
+    if action == "list":
+        return {"ok": True, "sites": S.sites()}
+    site = S.site_of(str(args.get("site") or ""))
+    if not S.valid_site(site):
+        return refused("bad_site", reply=lang.say("browser_bad_site"))
+    if action == "sign_out":
+        if not S.sign_out(site):
+            return refused("not_done", reply=lang.say("stop_failed"))
+        return {"ok": True, "site": S.shown(site)}
+    if action == "forget_host":
+        host = str(args.get("host") or "").strip().lower()
+        if not host or not S.forget(site, host):
+            return refused("not_done", reply=lang.say("stop_failed"))
+        return {"ok": True, "site": S.shown(site)}
+    return refused(f"unknown action {action!r}")
 
 
 def offered(user_id: str) -> bool:
