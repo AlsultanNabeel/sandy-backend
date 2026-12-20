@@ -104,6 +104,9 @@ _OUT_BYTES_PER_S = 2 * 24000
 # How far ahead of the robot's playback her audio may run (its buffer holds about 21 s).
 _OUT_AHEAD_MAX_S = 10.0
 # What she is told when a tool gives no answer in time: it may still happen, so no claim.
+# The calls that switch a device: the same one twice for one request is answered with the
+# first's result, never sent again (a learned IR code toggles: on, then off; 20 Dec 2026).
+_SWITCH_ONCE = ("device_control", "scene_apply")
 _TOOL_TIMED_OUT = ("The tool gave no answer in time. Whether it happened is unknown: do not "
                    "say it was done; tell him it is taking too long.")
 
@@ -1769,6 +1772,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             said = f"{before} {said}".strip()
         return said, in_tool_turn
 
+    # The device switches of this request, by call (`_SWITCH_ONCE`), until she answers it.
+    _switched: Dict[str, "asyncio.Future[Dict[str, Any]]"] = {}
     _turn_id = {"id": uuid.uuid4().hex}
     # What the call read so far, pages and his data: its model keeps them all till it ends.
     _browsed: Dict[str, Any] = {}
@@ -2327,6 +2332,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 # What the tools did stands until she answers, past a tool's own turn.
                 if not in_tool_turn:
                     _turn_worked.clear()
+                    _switched.clear()
                 _tool_turn["said"].clear()
             if fix and not _is_listening(live_state):
                 # She has said it already; she is told at once to put it right.
@@ -2389,6 +2395,32 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         if fc.name == LISTEN_START:
             # The session's own: recording others is the account owner's call (gated above).
             return _tool_answer(fc, await _listen_start(dict(fc.args or {})))
+        if fc.name in _SWITCH_ONCE:
+            key = fc.name + json.dumps(dict(fc.args or {}), sort_keys=True, ensure_ascii=False,
+                                       default=str)
+            first = _switched.get(key)
+            if first is not None:
+                # The live model asked for the same switch again (twice in one round, or once
+                # more after its answer): what the first did is the answer.
+                logger.info("[voice_ws] %s asked again for one request — not sent twice", fc.name)
+                return _tool_answer(fc, (await first).get("reply", ""))
+            mine = _switched[key] = loop.create_future()
+            try:
+                result = await _run_tool(fc)
+            except BaseException:
+                result = {"ok": False, "reply": _TOOL_TIMED_OUT}
+                raise
+            finally:
+                mine.set_result(result)
+                if not result.get("ok"):
+                    # Not done: asked again, it is tried again.
+                    _switched.pop(key, None)
+        else:
+            result = await _run_tool(fc)
+        return _tool_answer(fc, result.get("reply", ""))
+
+    async def _run_tool(fc: Any) -> Dict[str, Any]:
+        """Run one call under `TOOL_TIMEOUT_S`; one that worked is kept as done this turn."""
         # Bulk changes (more than five rows) hold for `confirm` inside the brain.
         # The identity travels with the tool call.
         try:
@@ -2402,13 +2434,13 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         except asyncio.TimeoutError:
             logger.warning("[voice_ws] tool %s gave no answer in %.0fs — told her so",
                            fc.name, TOOL_TIMEOUT_S)
-            return _tool_answer(fc, _TOOL_TIMED_OUT)
+            return {"ok": False, "reply": _TOOL_TIMED_OUT}
         if result.get("ok"):
             _turn_worked.append(fc.name)
             _ran[fc.id] = str(result.get("reply") or "")
             if result.get("radio"):
                 await _radio_to_device(result["radio"])
-        return _tool_answer(fc, result.get("reply", ""))
+        return result
 
     async def _radio_to_device(radio: Dict[str, Any]) -> None:
         """The radio tool's change, to the device of this call (phase six). The robot's call is
