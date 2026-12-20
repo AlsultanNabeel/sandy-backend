@@ -1527,6 +1527,22 @@ PHRASES.update({
     "busy_radio": {"ar": "راديو: {station}", "en": "Radio: {station}"},
     "busy_job": {"ar": "بشتغل على: {title}", "en": "Working on: {title}"},
     "busy_browser": {"ar": "بتصفّح {site}", "en": "Browsing {site}"},
+    # A remote's buttons from talk (`tools_ir`).
+    "ir_press_now": {"ar": "وجّه الريموت عالروبوت واضغط زر «{button}» هلّق، عندك {seconds} ثانية وبحفظه لحالي.",
+                     "en": "Point the remote at the robot and press «{button}» now. You have {seconds} seconds and I'll save it."},
+    "ir_which_button": {"ar": "شو اسم الزر؟", "en": "What's the button called?"},
+    "ir_no_remote": {"ar": "ما عندك جهاز ريموت مربوط بساندي.", "en": "You have no remote device on Sandy."},
+    "ir_which_remote": {"ar": "أي ريموت؟ {names}", "en": "Which remote? {names}"},
+    "ir_no_such_remote": {"ar": "ما لقيت ريموت اسمه {said}. عندك: {names}", "en": "No remote called {said}. You have: {names}"},
+    "ir_buttons": {"ar": "{label} بيعرف: {names}", "en": "{label} knows: {names}"},
+    "ir_no_buttons": {"ar": "{label} لسا ما تعلّم ولا زر.", "en": "{label} hasn't learned any button yet."},
+    "ir_not_learned": {"ar": "{label} ما بيعرف زر «{button}».", "en": "{label} has no «{button}» button."},
+    "ir_forgot": {"ar": "مسحت زر «{button}» من {label}.", "en": "Removed «{button}» from {label}."},
+    "ir_not_reached": {"ar": "ما قدرت أوصل للروبوت هلّق، فما بلّشت أتعلّم. تأكّد إنه شغّال.",
+                       "en": "I couldn't reach the robot, so I didn't start learning. Check it's on."},
+    "ir_not_saved": {"ar": "ما زبط هلّق، جرّب كمان شوي.", "en": "That didn't work just now. Try again in a bit."},
+    "busy_ir_learn": {"ar": "بستنى زر الريموت: {button}", "en": "Press the remote: {button}"},
+    "busy_ir_saved": {"ar": "حفظت زر الريموت: {button}", "en": "Remote button saved: {button}"},
     # Her face between tasks (`features/idle_life`): a move shown for the first time.
     "idle_learned": {"ar": "تعلّمت حركة جديدة!", "en": "I learned a new move!"},
     # Glances in her pill between tasks: the time, what is next, the weather, the date.

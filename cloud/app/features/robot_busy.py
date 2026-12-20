@@ -1,5 +1,6 @@
 """What she is busy with, on her face: the radio playing on her, his background jobs running and
-the browser working on a site (16 Dec 2026).
+the browser working on a site (16 Dec 2026), and a remote's button she waits to learn or has just
+saved (`ir_learn`, 20 Dec 2026).
 
 Her screen showed a focus session, a reminder and the call's cards, and nothing of these three,
 so a radio playing on her or a job running for minutes left her face as if nothing happened.
@@ -74,7 +75,10 @@ def lines_for(node_id: str) -> List[str]:
     from app.utils.user_profiles import current_user_id
     language = lang.for_user(str(current_user_id() or ""))
     with lang.using(language):
-        found = [_radio_line(node_id, language), *_browser_lines(), *_job_lines()]
+        # A remote's button she waits for comes first: he is pointing the remote at her now.
+        from app.features import ir_learn
+        found = [ir_learn.face_line(node_id), _radio_line(node_id, language), *_browser_lines(),
+                 *_job_lines()]
     return [_short(line) for line in found if line][:LINES_MAX]
 
 

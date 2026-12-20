@@ -132,6 +132,9 @@ def _handle_message(topic: str, raw: bytes, retained: bool = False) -> None:
             _stats["ir"] += 1
             if payload:
                 set_last_ir(node_id, payload)
+                # Inside a learn he started from talk: saved under the button he named.
+                from app.features import ir_learn
+                ir_learn.captured(node_id, payload)
             return
 
         # status (retained JSON heartbeat): the robot's own, one level under its id, never
