@@ -3599,6 +3599,11 @@ CI (`.github/workflows/tests.yml`): pytest with coverage → Codecov → `bandit
 → `ruff check` → a secret scan that fails the build if a `.env`, key, or
 service-account JSON is ever tracked.
 
+The database backup (`.github/workflows/db-backup.yml`, `scripts/db_backup.sh`, [`BACKUPS.md`](BACKUPS.md)):
+nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), uploaded as an
+artifact kept 7 days, then restored into a throwaway server under `<db>_restore_check` and
+failed unless every document came back. Atlas M0 keeps no backups of its own.
+
 **CI gates the client and the firmware too**, which §9 used to say it did not:
 
 - `ios` job — `swiftc -typecheck` over every source, driven directly rather than

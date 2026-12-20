@@ -1,0 +1,78 @@
+name: Database backup
+
+# Atlas M0 (the free tier the production database runs on) keeps no backups of its own.
+# This takes one every night, encrypted, keeps the last seven, and restores each into a
+# throwaway server before calling it a backup. BACKUPS.md has the setup and the restore.
+on:
+  schedule:
+    - cron: "30 1 * * *"   # 03:30 in Cairo in winter, 04:30 in summer: the quietest hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs at once would upload two archives under the same name.
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Atlas runs MongoDB 8.0; the tools and the throwaway server match it.
+  MONGO_IMAGE: mongo:8.0
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: MongoDB tools from the mongo image
+        # The image carries mongodump and mongorestore, so there is no package to pin and
+        # download. It comes from a mirror, not Docker Hub (scripts/ci_pull_image.sh).
+        run: |
+          scripts/ci_pull_image.sh "$MONGO_IMAGE"
+          mkdir -p "$RUNNER_TEMP/bin"
+          for tool in mongodump mongorestore; do
+            printf '#!/bin/sh\nexec docker run --rm -i --network host %s %s "$@"\n' "$MONGO_IMAGE" "$tool" >"$RUNNER_TEMP/bin/$tool"
+            chmod +x "$RUNNER_TEMP/bin/$tool"
+          done
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          echo "ARCHIVE=sandy-db-$(date -u +%Y-%m-%d-%H%M).archive.gz.gpg" >>"$GITHUB_ENV"
+
+      - name: Dump and encrypt
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB_NAME: ${{ secrets.MONGODB_DB_NAME }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: scripts/db_backup.sh dump "$ARCHIVE"
+
+      - name: Keep the encrypted archive for seven days
+        # Uploaded before the restore check, so a night whose check fails still leaves its
+        # archive; the failed run is what says something is wrong. Artifacts of a public
+        # repository can be downloaded by any signed-in user, which is why only the
+        # encrypted file goes up.
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: ${{ env.ARCHIVE }}
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Restore into a throwaway server
+        env:
+          MONGODB_DB_NAME: ${{ secrets.MONGODB_DB_NAME }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          RESTORE_URI: mongodb://localhost:27018
+        run: |
+          docker run -d --name restore-check -p 27018:27017 "$MONGO_IMAGE" >/dev/null
+          up=""
+          for i in $(seq 1 30); do
+            docker exec restore-check mongosh --quiet --eval "db.adminCommand('ping')" >/dev/null 2>&1 && up=1 && break
+            sleep 1
+          done
+          [ -n "$up" ] || { echo "The throwaway server did not start"; exit 1; }
+          scripts/db_backup.sh verify "$ARCHIVE"

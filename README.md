@@ -171,6 +171,9 @@ CI (`.github/workflows/tests.yml`) runs the suite plus `ruff`, `bandit`, and a
 guard that fails the build if a secret-looking file is ever committed; it also
 builds the ESP-IDF firmware and type-checks the iPhone app.
 
+The database is backed up every night, encrypted, by `.github/workflows/db-backup.yml`;
+[`BACKUPS.md`](BACKUPS.md) has the setup and the restore.
+
 ## The iPhone app
 
 Everything is in `ios/`: the Xcode project (`SandyApp.xcodeproj`), the app
