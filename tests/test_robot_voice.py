@@ -77,6 +77,9 @@ def client(monkeypatch, home):
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
     said = []
     monkeypatch.setattr(V, "say", lambda uid, node, text: said.append((uid, node, text)) or True)
+    # The speech is made in the background; here at once, or a busy pool races the assert.
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, _label=None, **k: fn(*a, **k))
     monkeypatch.setattr("app.api.metering.voice_seconds_left", lambda uid: 60.0)
     home.said = said
     return create_app(mongo_db=home).test_client()
