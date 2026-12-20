@@ -133,7 +133,7 @@ BACKED_BY: Dict[str, Set[str]] = {
              "skill_update", "skill_rollback", "rule_update", "weekly_summary_set",
              "table_rows_update", "table_change", "table_restore", "table_rows_add",
              "board_change", "board_restore", "person_note", "scene_save", "notifications",
-             "photo_change", "ir_remote", "device_manage"},
+             "photo_change", "ir_remote", "device_manage", "settings"},
     "add": {"list_add", "remember", "schedule", "undo", "skill_write", "rule_save", "weekly_summary_set",
             "table_rows_add", "table_create", "board_create", "person_note", "scene_save",
             "ir_remote"},

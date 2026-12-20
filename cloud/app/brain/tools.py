@@ -22,6 +22,7 @@ from app.brain import tools_ir as IR
 from app.brain import tools_notify as NO
 from app.brain import tools_robot_events as RV
 from app.brain import tools_robot_update as RU
+from app.brain import tools_settings as ST
 from app.brain import tools_skills as SK
 from app.brain import tools_jobs as J
 from app.brain import tools_learning as L
@@ -244,6 +245,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     **NO.HANDLERS,
     **IR.HANDLERS,
     **DV.HANDLERS,
+    **ST.HANDLERS,
     **RU.HANDLERS,
     **RV.HANDLERS,
     **ID.HANDLERS,
@@ -288,10 +290,10 @@ def _offered_core(user_id: str) -> List[Dict[str, Any]]:
     settings (`tools_notify`) are every account's, as the app's screens for them are, and so is
     what happened on his robot (`tools_robot_events`), as the app's page for it is, and his remotes'
     buttons (`tools_ir`) and his devices' names, rooms and deletes (`tools_devices`), as the device
-    sheet's are."""
+    sheet's are, and her dialect and his budget (`tools_settings`), as the app's fields are."""
     from app.features import scene_store
     # His album (`tools_photos`) whenever the album store is up.
-    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS, *IR.SCHEMAS, *DV.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
+    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS, *IR.SCHEMAS, *DV.SCHEMAS, *ST.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
     if scene_store.offered(user_id):
         return _schemas() + more
     return [d for d in _schemas() if d["name"] not in scene_store.TOOLS] + more

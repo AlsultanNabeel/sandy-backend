@@ -1533,6 +1533,8 @@ PHRASES.update({
     "device_roomed": {"ar": "حطّيت {label} بـ {room}.", "en": "Put {label} in {room}."},
     "device_held_delete": {"ar": "أمسح {label} من أجهزتك؟", "en": "Remove {label} from your devices?"},
     "device_deleted": {"ar": "مسحت {label} من أجهزتك.", "en": "Removed {label} from your devices."},
+    "settings_bad_dialect": {"ar": "اللهجات اللي بعرفها: {names}", "en": "The dialects I know: {names}"},
+    "settings_bad_budget": {"ar": "قلّي المبلغ برقم، و0 بيشيل الميزانية.", "en": "Tell me the amount as a number; 0 removes the limit."},
     "photo_held_delete": {"ar": "أمسح صورة «{name}» من الألبوم؟ ما بترجع", "en": "Delete the photo «{name}» from the album? It won't come back"},
     # A remote's buttons from talk (`tools_ir`).
     "ir_press_now": {"ar": "وجّه الريموت عالروبوت واضغط زر «{button}» هلّق، عندك {seconds} ثانية وبحفظه لحالي.",
