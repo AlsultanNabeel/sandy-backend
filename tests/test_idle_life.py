@@ -75,6 +75,8 @@ def test_the_switch_off_sends_nothing(sent, brain_db, monkeypatch):  # noqa: F81
 
 
 def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        idle_life.configure(pace="normal")   # set before her first beat: glances still come
     run(brain_db, 8 * 60)
     moves = [b["move"] for b in beats(sent)]
     assert 120 <= len(moves) <= 330           # one every minute and a half to three

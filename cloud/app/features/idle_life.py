@@ -344,7 +344,10 @@ def choose(state: Dict[str, Any], local: datetime, days: int, rng: random.Random
     just unlocked comes first; otherwise now and then a glance, else a move."""
     learned = set(state.get("learned") or [])
     # Never two glances in a row: her pill is not a clock.
-    if (user_id and not state.get("glanced") and all(m in learned for m in unlocked(days))
+    # A move she never picks on her own (`sleep`) is never shown as new, so it cannot hold back
+    # her glances.
+    if (user_id and not state.get("glanced")
+            and all(m in learned for m in unlocked(days) if any(QUIRKS[m][1]))
             and rng.random() < GLANCE_SHARE):
         beat = _glance(state, user_id, local, rng)
         if beat:
