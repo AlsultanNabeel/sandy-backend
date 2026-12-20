@@ -111,7 +111,9 @@ struct ComponentSettingsSheet: View {
                             Picker(lang.s("layout.height"), selection: binding(c.height) { v, doc in
                                 try doc.resize(componentID, height: v)
                             }) {
-                                ForEach(caps.heights, id: \.self) { Text(lang.s("layout.height." + $0.rawValue)).tag($0) }
+                                ForEach(caps.heights, id: \.self) { h in
+                                    Text(lang.s("layout.height." + h.rawValue)).tag(h)
+                                }
                             }
                             .pickerStyle(.segmented)
                         }
@@ -126,7 +128,9 @@ struct ComponentSettingsSheet: View {
                             Picker(lang.s("layout.icon"), selection: binding(c.iconSize) { v, doc in
                                 try doc.resize(componentID, iconSize: v)
                             }) {
-                                ForEach(IconSize.allCases, id: \.self) { Text(lang.s("layout.icon." + $0.rawValue)).tag($0) }
+                                ForEach(IconSize.allCases, id: \.self) { size in
+                                    Text(lang.s("layout.icon." + size.rawValue)).tag(size)
+                                }
                             }
                             .pickerStyle(.segmented)
                         }
@@ -143,7 +147,8 @@ struct ComponentSettingsSheet: View {
                     }
                     if c.kind == .device {
                         Section {
-                            Picker(lang.s("layout.controls"), selection: binding(c.config["controls"] ?? "all") { v, doc in
+                            let controls = c.config["controls"] ?? "all"
+                            Picker(lang.s("layout.controls"), selection: binding(controls) { v, doc in
                                 try doc.configure(componentID, "controls", v == "all" ? nil : v)
                             }) {
                                 Text(lang.s("layout.controls.all")).tag("all")
@@ -175,7 +180,7 @@ struct ComponentSettingsSheet: View {
                     }
                 }
             }
-            .navigationTitle(component.map { LayoutText.title($0, lang: lang, devices: devices, doc: editor.draft) } ?? "")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -205,7 +210,12 @@ struct ComponentSettingsSheet: View {
     }
 
     /// A control bound to one value of the component: a change is one undoable edit.
-    private func binding<V: Equatable>(_ value: V, _ apply: @escaping (V, inout LayoutDocument) throws -> Void) -> Binding<V> {
+    private var title: String {
+        component.map { LayoutText.title($0, lang: lang, devices: devices, doc: editor.draft) } ?? ""
+    }
+
+    private func binding<V: Equatable>(_ value: V,
+                                       _ apply: @escaping (V, inout LayoutDocument) throws -> Void) -> Binding<V> {
         Binding(get: { value }, set: { new in
             guard new != value else { return }
             editor.edit { try apply(new, &$0) }
