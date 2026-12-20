@@ -78,10 +78,10 @@ def test_the_same_thing_twice_each_with_its_own_size():
     fan = SL.component("device", "fan", span=6)
     doc = SL.add(doc, "today", fan, index=0)
     doc, twin = SL.duplicate(doc, fan["id"])
-    doc = SL.resize(doc, twin, span=12, style="row", config={"controls": "main"})
+    doc = SL.resize(doc, twin, span=12, height="large", config={"controls": "main"})
     first, second = (SL.find(doc, fan["id"])[1], SL.find(doc, twin)[1])
-    assert (first["span"], first["style"], first["config"]) == (6, "tile", {})
-    assert (second["span"], second["style"], second["config"]) == (12, "row", {"controls": "main"})
+    assert (first["span"], first["height"], first["config"]) == (6, "regular", {})
+    assert (second["span"], second["height"], second["config"]) == (12, "large", {"controls": "main"})
     assert twin != fan["id"] and _what(_page(doc))[:2] == ["device:fan", "device:fan"]
 
 
