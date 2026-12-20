@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from typing import Any, Callable, Dict, List, Optional
 
+from pymongo.errors import PyMongoError
 from websockets.exceptions import WebSocketException
 from app.api.voice_ws._config import (
     logger,
@@ -78,7 +79,7 @@ from app.api.voice_ws.memory import (
 from app.api.metering import listen_seconds_left, voice_seconds_left
 from app.brain import honesty, lang
 from app.brain.voice import END_CALL, LISTEN_START, LISTEN_STOP
-from app.features import trace_store
+from app.features import robot_voice, trace_store
 from app.features.day_brief import greets as greeting
 from app.features.usage_store import add_listen_seconds, add_voice_seconds
 from app.api.voice_ws.tools import (
@@ -103,6 +104,9 @@ _RESUME_STORE_S = 2.0
 _OUT_BYTES_PER_S = 2 * 24000
 # How far ahead of the robot's playback her audio may run (its buffer holds about 21 s).
 _OUT_AHEAD_MAX_S = 10.0
+# With his «reply on the robot» on (`robot_voice`), the robot's socket stays open this long after
+# her last words on the call, so her next turn does not wait for it to open again.
+_ROBOT_HOLD_S = 60.0
 # What she is told when a tool gives no answer in time: it may still happen, so no claim.
 # The calls that switch a device: the same one twice for one request is answered with the
 # first's result, never sent again (a learned IR code toggles: on, then off; 20 Dec 2026).
@@ -1313,6 +1317,16 @@ def _she_is_really_answering(state: Dict[str, Any]) -> bool:
     return False
 
 
+def _without_her_echo(state: Dict[str, Any], chunk: bytes) -> bytes:
+    """The app's microphone while she speaks from the robot (`robot_voice`): silence. The
+    phone's echo cancelling knows nothing of that speaker, so what it hears then is her, and
+    taken as his turn it would cut her off. He speaks once she is done."""
+    robot = state.get("robot_node")
+    if robot and robot_voice.speaking(robot):
+        return bytes(len(chunk))
+    return chunk
+
+
 async def _device_to_live_auto(reader: "_DeviceReader", session,
                                recent: "_RecentAudio", *,
                                live_state: Optional[Dict[str, Any]] = None) -> None:
@@ -1335,6 +1349,8 @@ async def _device_to_live_auto(reader: "_DeviceReader", session,
         samples = np.frombuffer(chunk, dtype="<i2")
         if samples.size == 0:
             continue
+        chunk = _without_her_echo(state, chunk)
+        samples = np.frombuffer(chunk, dtype="<i2")
         rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
         ms = samples.size / 16000 * 1000
         heard_ms += ms
@@ -1532,6 +1548,8 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
             samples = np.frombuffer(chunk, dtype="<i2")
             if samples.size == 0:
                 continue
+            chunk = _without_her_echo(state, chunk)
+            samples = np.frombuffer(chunk, dtype="<i2")
             rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
             ms = samples.size / 16000 * 1000
             heard_ms += ms
@@ -1853,10 +1871,40 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     _ran: Dict[str, str] = {}
     _bad_mime: set = set()
 
+    # His «reply on the robot» on the app's call (`robot_voice`): the robot her audio goes to
+    # instead of the phone, and why not when his switch is on and none can (sent to the app).
+    _robot: Dict[str, Any] = {"node": None, "why": robot_voice.OFF}
+
+    async def _robot_route() -> None:
+        """Read again where her voice goes: at the call's start, after each of her turns, and
+        after his switch changed by talk. The robot's own call already speaks from it."""
+        if get_voice_channel() == _ROBOT_CHANNEL:
+            return
+        try:
+            node, why = await loop.run_in_executor(None, robot_voice.route, get_voice_identity())
+        except PyMongoError as exc:   # her voice stays where it was
+            logger.warning("[voice_ws] where her voice goes was not read: %s", exc)
+            return
+        live_state["robot_node"] = node
+        if (node, why) == (_robot["node"], _robot["why"]):
+            return
+        if _robot["node"] and _robot["node"] != node:
+            robot_voice.hold(_robot["node"], 0)
+        _robot.update(node=node, why=why)
+        frame: Dict[str, Any] = {"type": "robot_voice", "on": bool(node)}
+        if not node and why != robot_voice.OFF:
+            frame["why"] = why
+        await send_msg(frame)
+
     async def _paced_send(data: bytes) -> None:
         """Her audio to the device at most `_OUT_AHEAD_MAX_S` ahead of its playback: Gemini
-        makes it faster than real time, and the robot's buffer holds only about 21 s."""
+        makes it faster than real time, and the robot's buffer holds only about 21 s. With his
+        «reply on the robot» on, it goes to the robot's speaker instead (paced there)."""
         if _drop["on"]:
+            return
+        if _robot["node"]:
+            robot_voice.push(_robot["node"], data)
+            robot_voice.hold(_robot["node"], _ROBOT_HOLD_S)
             return
         now = time.monotonic()
         if _pace["t0"] is None or _pace["sent"] < now - _pace["t0"]:
@@ -1886,6 +1934,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         _pace["t0"] = None
         live_state["turn_suspect"] = False
         _face["mood"] = ""
+        if _robot["node"]:
+            robot_voice.cut(_robot["node"])
         task = asyncio.ensure_future(send_msg({"type": "interrupted"}))
         task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
@@ -2189,6 +2239,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             # The reply the robot cut is over on Gemini's side too: the next one plays.
             barged, _drop["on"] = _drop["on"], False
             if not barged:
+                if _robot["node"]:
+                    robot_voice.cut(_robot["node"])
                 await send_msg({"type": "interrupted"})
 
         # Audio plus text response: relay the audio, capture the text.
@@ -2273,6 +2325,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 done["mood"] = face.mood_of(sandy_text) or face.AFTER_DEFAULT
             _face["mood"] = ""
             await send_msg(done)
+            await _robot_route()
             lis = live_state.get("listen")
             if lis is not None and lis.phase == listen.ARMING and (sandy_text or _turn_audio["n"]):
                 # Her one word is said: from here nothing of his reaches the live model.
@@ -2491,6 +2544,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # written): she is told, so she neither says nothing of it nor does it twice.
         unheard = [ran[fc.id] for fc in calls if fc.id in _cancelled and fc.id in ran]
         _cancelled.difference_update(fc.id for fc in calls)
+        if any(fc.name == "settings" for fc in calls):
+            # «خلي الروبوت يرد»: her answer to it already comes from where he asked.
+            await _robot_route()
         if wanted:
             await session.send_tool_response(function_responses=wanted)
         if unheard:
@@ -2513,6 +2569,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             by = max(by, _goaway["tools_by"])
         return await asyncio.wait_for(stream.__anext__(), max(0.0, by - time.monotonic()))
 
+    await _robot_route()
     ka = asyncio.create_task(_keepalive())
     lt = asyncio.create_task(_listen_loop())
     ib = asyncio.create_task(_inbox_loop())
@@ -2558,6 +2615,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         ka.cancel()
         lt.cancel()
         ib.cancel()
+        if _robot["node"]:
+            robot_voice.hold(_robot["node"], 0)   # the robot's socket ends once she is done
         for task in list(_tool_rounds):
             task.cancel()
         if reader is not None:

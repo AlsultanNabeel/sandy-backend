@@ -1936,6 +1936,21 @@ device at once and every `_WORKING_EVERY_S` (3 s) until the tool calls return: t
 line, and the robot keeps the call open on each (`VOICE_WORKING_MAX_MS`, 60 s, at most), since
 its eight-second idle limit used to close a call before a slow tool's answer.
 
+**Her voice from the robot on the app's call** (`robot_voice`, his «reply on the robot» switch,
+§2.4f, 20 Dec 2026). `_live_to_device._robot_route` reads `robot_voice.route` at the call's start,
+after each of her turns, and after a tool round that ran `settings`; while it names a robot,
+`_paced_send` hands her audio to `robot_voice.push` instead of the phone (the robot's socket paces
+it) and holds that socket open `_ROBOT_HOLD_S` (60 s) past her last words, let go when the call
+ends. The app is told `{"type":"robot_voice","on":true}`, or `{"on":false,"why":…}` when his
+switch is on and no robot can speak (her voice then plays on the phone as before); with the switch
+off nothing is sent. A cut (the app's barge-in, Gemini's `interrupted`) calls `robot_voice.cut`,
+so the robot drops what it holds. While the robot is, by estimate, still speaking
+(`robot_voice.speaking`: what it was given, plus its open time and one-second cushion), the app's
+microphone reaches Gemini as silence (`_without_her_echo`): the phone's echo cancelling knows
+nothing of the robot's speaker, and her own voice heard back would open a turn and cut her off. So
+he cannot talk over her on such a call; he speaks once she is done. The robot's own call is
+untouched.
+
 **Not every voice is a turn** (`voice_ws/noise.py`, the robot's call, in any language): a voice
 under `NEAR_FACTOR` (40%) of his own level in this call (the median of his last turns) is far
 talk or the TV and opens no turn, so nothing reaches Gemini and the quiet clock runs on. A turn

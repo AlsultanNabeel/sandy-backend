@@ -266,3 +266,71 @@ def test_over_a_playing_station_her_words_go_in_first_at_her_own_level(home, mon
     assert sent[0] == b"\x20\x00" * 960   # her words first, twice as loud as a station at 50
     assert sent[1] == station
 
+
+# ── the app's call ──
+
+def _call_relay(monkeypatch, script, route=("n1", "")):
+    """The app's call with his switch on: real `_live_to_device`, fake Gemini (test_voice_relay)."""
+    import asyncio
+
+    pytest.importorskip("google.genai")
+    from test_voice_relay import _Gemini, _Ws
+
+    from app.api.voice_ws import memory
+    from app.api.voice_ws import session as sess
+    from app.api.voice_ws.speaker import _RecentAudio
+    pushed, cuts, holds = [], [], []
+    monkeypatch.setattr(V, "route", lambda uid: route)
+    monkeypatch.setattr(V, "push", lambda node, data: pushed.append((node, data)))
+    monkeypatch.setattr(V, "cut", lambda node: cuts.append(node))
+    monkeypatch.setattr(V, "hold", lambda node, s: holds.append((node, s)))
+    ws, state = _Ws(), {}
+    channel = memory._channel_name.set(sess._APP_CHANNEL)
+    try:
+        asyncio.run(sess._live_to_device(ws, _Gemini(script), _RecentAudio(), state))
+    finally:
+        memory._channel_name.reset(channel)
+    return ws, state, pushed, cuts, holds
+
+
+def test_on_the_apps_call_her_voice_plays_from_the_robot_not_the_phone(monkeypatch):
+    from test_voice_relay import _audio, _content
+    a, b = b"\x01\x00" * 100, b"\x02\x00" * 100
+    ws, state, pushed, _, holds = _call_relay(monkeypatch, [_audio(a), _audio(b), _content(turn_complete=True)])
+    assert ws.audio() == [] and pushed == [("n1", a), ("n1", b)]
+    assert {"type": "robot_voice", "on": True} in ws.frames() and state["robot_node"] == "n1"
+    assert holds[-1] == ("n1", 0), "the robot's socket was held past the call"
+
+
+def test_with_no_robot_that_can_speak_the_phone_plays_her_and_the_app_is_told_why(monkeypatch):
+    from test_voice_relay import _audio, _content
+    a = b"\x01\x00" * 100
+    ws, state, pushed, _, _ = _call_relay(monkeypatch, [_audio(a), _content(turn_complete=True)],
+                                          route=(None, "offline"))
+    assert ws.audio() == [a] and pushed == [] and state["robot_node"] is None
+    assert {"type": "robot_voice", "on": False, "why": "offline"} in ws.frames()
+
+
+def test_with_his_switch_off_nothing_changes_and_nothing_is_said(monkeypatch):
+    from test_voice_relay import _audio, _content
+    a = b"\x01\x00" * 100
+    ws, _, pushed, _, _ = _call_relay(monkeypatch, [_audio(a), _content(turn_complete=True)], route=(None, "off"))
+    assert ws.audio() == [a] and pushed == []
+    assert not [f for f in ws.frames() if f["type"] == "robot_voice"]
+
+
+def test_when_he_speaks_over_her_the_robot_drops_her_reply(monkeypatch):
+    from test_voice_relay import _audio, _content
+    a, b = b"\x01\x00" * 100, b"\x02\x00" * 100
+    _, _, pushed, cuts, _ = _call_relay(monkeypatch, [_audio(a), _content(interrupted=True), _audio(b),
+                                                      _content(turn_complete=True)])
+    assert cuts == ["n1"] and pushed[0] == ("n1", a)
+
+
+def test_while_the_robot_speaks_the_phones_microphone_is_silence(home, monkeypatch):
+    from app.api.voice_ws import session as sess
+    voice = b"\x00\x10" * 320
+    assert sess._without_her_echo({}, voice) == voice
+    assert sess._without_her_echo({"robot_node": "n1"}, voice) == voice   # nothing given to it
+    V.push("n1", WORDS)
+    assert sess._without_her_echo({"robot_node": "n1"}, voice) == bytes(len(voice))
