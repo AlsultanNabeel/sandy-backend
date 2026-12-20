@@ -322,30 +322,16 @@ def c(home):
     return create_app(mongo_db=home).test_client()
 
 
-def test_the_editor_reads_saves_and_resets(c):
+def test_the_editor_reads_and_saves_against_a_revision(c):
     doc = c.get("/api/layout", headers=_h()).get_json()
     assert doc["rev"] == 0 and [p["id"] for p in doc["pages"]] == list(SL.BUILTIN)
     doc["pages"][0]["components"].insert(0, {"id": "c_mine123456", "kind": "device", "ref": "fan", "span": 12})
     r = c.put("/api/layout", json={"doc": doc, "base_rev": 0}, headers=_h())
     assert r.status_code == 200 and r.get_json()["pages"][0]["components"][0]["id"] == "c_mine123456"
-    assert r.get_json()["rev"] == 1
+    assert r.get_json()["rev"] == 1 and r.get_json()["can_undo"]
     # The same save again began from an older revision.
     stale = c.put("/api/layout", json={"doc": doc, "base_rev": 0}, headers=_h())
     assert stale.status_code == 409 and stale.get_json()["doc"]["rev"] == 1
-    r = c.delete("/api/layout?page=today", headers=_h())
-    assert r.status_code == 200 and _what(r.get_json()["pages"][0])[0] == "section:sandy_line"
-    assert c.delete("/api/layout?page=nowhere", headers=_h()).status_code == 404
-
-
-def test_the_editor_undo_and_redo(c):
-    doc = c.get("/api/layout", headers=_h()).get_json()
-    assert c.post("/api/layout/history/undo", headers=_h()).status_code == 409
-    doc["pages"][0]["components"] = []
-    c.put("/api/layout", json={"doc": doc, "base_rev": 0}, headers=_h())
-    back = c.post("/api/layout/history/undo", headers=_h()).get_json()
-    assert back["pages"][0]["components"] and back["can_redo"]
-    assert c.post("/api/layout/history/redo", headers=_h()).status_code == 200
-    assert c.post("/api/layout/history/sideways", headers=_h()).status_code == 404
 
 
 def test_the_editor_refuses_a_bad_body(c):

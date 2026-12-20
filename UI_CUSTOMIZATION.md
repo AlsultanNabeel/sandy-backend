@@ -185,11 +185,12 @@ only if he removed it there.
 
 ## 4. Persistence and sync
 
-- **Server, per user**, under his tenant. `PUT /api/layout {doc, base_rev}` validates and cleans
-  the whole document, rejects a stale `base_rev` with 409 and the current document, pushes the
-  previous document on a capped history (20) and clears the redo stack. `POST
-  /api/layout/history/undo|redo` step through it. `DELETE /api/layout` resets every page, `DELETE
-  /api/layout?page=<id>` one page. Every write tells the phone (`{"sync": "layout"}`).
+- **Server, per user**, under his tenant. `GET /api/layout` reads it; `PUT /api/layout {doc,
+  base_rev}` validates and cleans the whole document, rejects a stale `base_rev` with 409 and the
+  current document, pushes the previous document on a capped history (20) and clears the redo
+  stack. The editor undoes, redoes and resets on its own draft and saves the result, so the app
+  needs no other route; talk's undo and redo step through the server's history. Every write
+  tells the phone (`{"sync": "layout"}`).
 - **Phone**: `LayoutRepository` keeps the last document on disk per account and opens on it, then
   reads the server's. An edit shows at once (optimistic), the save goes out debounced, and a 409
   takes the server's document and says the screen changed elsewhere. Sign-out clears it
@@ -280,7 +281,7 @@ removal is its own commit, with the tests that pinned the old behaviour rewritte
 | Old | Why it goes | Replaced by | Data |
 | --- | --- | --- | --- |
 | `features/screen_layout.py` as ordered `items`/`hidden` lists per screen | a second model of the same thing | the same module rewritten around the page document | `sandy_users.layouts` read once by the migration, `$unset` on the first write |
-| `GET/POST/DELETE /api/layout/<screen>` | one screen's list; a v1 adapter would keep two write paths alive | `GET/PUT/DELETE /api/layout`, `POST /api/layout/history/<undo|redo>` | none; an app built before this shows each screen's own order until he builds again |
+| `GET/POST/DELETE /api/layout/<screen>` | one screen's list; a v1 adapter would keep two write paths alive | `GET/PUT /api/layout` | none; an app built before this shows each screen's own order until he builds again |
 | `ScreenLayoutStore`, `ScreenLayout`, `LayoutItem`, `LayoutBlock` | per-screen list state and a fixed grouping (three shortcuts a row, devices two a row) | `LayoutStore`, `PageModel`, `GridPacker` | the phone's cached `layout.<screen>` copies are migrated once, then deleted |
 | `LayoutEditor` (the list sheet) | a second editor beside the canvas | customize mode on the page itself | |
 | `FeatureShortcuts` | fixed size and style | `ComponentView` feature styles | |
