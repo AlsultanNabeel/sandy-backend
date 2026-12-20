@@ -277,7 +277,9 @@ _COMMITS_JS = r"""function () {
   // A long text is a card or a block, not a button's name: judged by where it leads alone.
   if (words.length > 60) return /(sign-?in|log-?in|sign-?up|register|checkout|payment|\/pay\b|\/book\b)/.test(href);
   if (/\b(book now|book|reserve|reservation|pay|buy|purchase|order now|place order|checkout|sign ?in|log ?in|sign ?up|register|create (an )?account|subscribe|accept|agree|confirm|donate|send|submit|publish)\b/.test(words)) return true;
-  if (/احجز|حجز|ادفع|دفع|اشتر|شراء|اطلب|سج[ّ]?ل|تسجيل|دخول|اشترك|اشتراك|موافق|وافق|تأكيد|أك[ّ]?د|ارسال|إرسال|ابعت|أرسل/.test(words)) return true;
+  // A date's name in Arabic, «تسجيل الوصول» or «تسجيل المغادرة» (check-in, check-out), is no sign-up.
+  const ar = words.replace(/تسجيل\s*(ال)?(وصول|مغادرة)/g, " ");
+  if (/احجز|حجز|ادفع|دفع|اشتر|شراء|اطلب|سج[ّ]?ل|تسجيل|دخول|اشترك|اشتراك|موافق|وافق|تأكيد|أك[ّ]?د|ارسال|إرسال|ابعت|أرسل/.test(ar)) return true;
   return /(sign-?in|log-?in|sign-?up|register|checkout|payment|\/pay\b|\/book\b)/.test(href);
 }"""
 # What the agent is told when a search would commit him: not done, and it goes on without that click

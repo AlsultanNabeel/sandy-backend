@@ -190,6 +190,11 @@ def test_what_would_commit_him_is_known_by_its_words_or_where_it_leads():
         ({"text": "Search"}, False), ({"text": "Booking.com"}, False), ({"text": "Check-out date"}, False),
         ({"text": "See availability"}, False), ({"text": "Price (lowest first)"}, False),
         ({"text": "Decline"}, False), ({"text": "ابحث"}, False),
+        # Booking in Arabic names its dates «تسجيل الوصول» and «تسجيل المغادرة» (check-in, check-out):
+        # a date, never a sign-up, while «تسجيل الدخول» (sign in) stays one.
+        ({"text": "تاريخ تسجيل الوصول"}, False), ({"text": "تسجيل المغادرة"}, False),
+        ({"text": "الجمعة، 8 يناير 2027، تاريخ تسجيل الوصول"}, False),
+        ({"text": "تسجيل الدخول"}, True), ({"text": "تسجيل"}, True),
         # A whole card, its words long: judged by where it leads alone.
         ({"text": "Hotel Sol Madrid Centro 8.6 Very good 0.3 km from Puerta del Sol Pay at the property "
                   "No prepayment needed EUR 285", "attrs": {"href": "/hotel/es/sol.html"}}, False),
