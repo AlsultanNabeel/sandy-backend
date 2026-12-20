@@ -1666,7 +1666,8 @@ the route, the token check and the account read), `claim`, `meter`, `profile`, `
 `load` (the held question and the history), `before_turn`, `pending` (his answer to a held
 question), `fast_path`, `brief`, `prompt` (with its parts `prompt.reads`, `prompt.state`,
 `prompt.memory` the memory lookup's wait, `prompt.people`), `tools_spec`, `model` (each model
-step, the stream inside it), `stop_check` (the app's stop, read before every step and tool),
+step, the stream inside it), `stop_check` (the app's stop, asked before every step and tool;
+no round trip since 20 Dec 2026, `stops.Watch`),
 `tools` (with `tool.<name>` each), `suggestion`, `honesty`, `lang_guard` (a rewrite is a model
 call too), `after_reads`, `parts`, `image_save`, then after `done`: `saving_mark`, `persist`
 (what the next turn reads), `trace`, `ledger`. A name with a dot is part of the step before the
@@ -3192,7 +3193,10 @@ so folders are organisation only.
   (`blocks/_base.journal`, kept on the reply's STM turn as `effects`) and `_base.undo`
   reverses it (a log row it puts back is embedded again, unless sealed); device actions are not undone; an undo that would pass his tables' limits writes nothing and the rewind answers `kept` (phrase `rewind_kept`), which the chat shows once the new reply is in, never silent), a stop button that keeps what arrived, as does opening another conversation or a
   new one while a reply streams (`ChatStore.leave`)
-  (`POST …/stop`: a running turn stops before its next tool via `brain/stops.py`, and
+  (`POST …/stop`: a running turn stops before its next tool via `brain/stops.py`; the turn
+  asks `stops.Watch` before each step and tool, which knows at once a stop this process took
+  (`_heard`) and reads the database every `POLL_S`, 1 s, beside the turn for one another worker
+  took, so a check is no round trip (20 Dec 2026; before, one read at every check), and
   memory keeps only the shown part with a «cut here» note), and a failed line marked
   with «أعد المحاولة», which sends that line again as the same message: its `client_msg_id`
   (kept on the line, `ChatMessage.clientMsgId`), so a turn the server already ran, its reply

@@ -69,3 +69,50 @@ def test_a_message_over_the_minute_is_not_counted_for_the_day(brain_db):  # noqa
         usage_store.check_and_record("userA", daily_limit=40, per_min_limit=2)
     assert usage_store.check_and_record("userA", daily_limit=40, per_min_limit=2) == "rate_limited"
     assert brain_db["sandy_usage_daily"].find_one()["count"] == 2
+
+
+def test_the_turns_steps_wait_on_no_read_of_the_stop(brain_db, monkeypatch):  # noqa: F811
+    import time
+
+    from brain_fakes import ScriptedModel, call, text_reply, tools_reply
+    from round_trips import LATENCY
+
+    from app.brain import loop
+    with slow_db(monkeypatch) as trips:
+        model = ScriptedModel(tools_reply(call("recall", query="x"), call("weather", cid="c2")),
+                              text_reply("خلص"))
+        seen = []
+
+        def timed(messages, tools, on_text=None):
+            seen.append(time.perf_counter())
+            trips.on = True  # from the first model call to the last: the steps between them
+            return model(messages, tools, on_text=on_text)
+        monkeypatch.setattr("app.brain.tools.execute", lambda name, args, ctx: {"ok": True})
+        with active_user_profile_context(A):
+            loop.run_turn("دوري", user_id="userA", chat_id="userA", source="web",
+                          pending_state=None, complete=timed)
+    # Two tools and a second model step: before, a read of the stop before each of the three.
+    assert (seen[1] - seen[0]) / LATENCY < 0.5, [c for c in trips.calls if c[0] == "turn_stops"]
+
+
+def test_a_stop_another_worker_took_is_seen_within_a_poll(brain_db, monkeypatch):  # noqa: F811
+    import time
+    from datetime import datetime, timezone
+
+    from brain_fakes import ScriptedModel, call, text_reply, tools_reply
+
+    from app.brain import loop, stops
+    monkeypatch.setattr(stops, "POLL_S", 0.05)
+    scripted = ScriptedModel(tools_reply(call("list_add", list="shopping", text="حليب")),
+                             text_reply("خلص"))
+
+    def model(messages, tools, on_text=None):
+        # Another worker took the stop: it is in the database only, not in this one's memory.
+        brain_db["turn_stops"].replace_one(
+            {"_id": "userA:userA"}, {"partial": "كنت", "at": datetime.now(timezone.utc)}, upsert=True)
+        time.sleep(0.3)  # the model writes for a while after it
+        return scripted(messages, tools, on_text=on_text)
+    with active_user_profile_context(A):
+        loop.run_turn("ضيفي حليب", user_id="userA", chat_id="userA", source="web",
+                      pending_state=None, complete=model)
+        assert items.list_items("shopping") == []

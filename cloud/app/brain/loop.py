@@ -722,10 +722,11 @@ def _after_answer(ctx: TurnCtx, outcome: Dict[str, Any], told: List[Dict[str, An
         day_brief.told(ctx.user_id)
 
 
-def _stop_asked(user_id: str, thread_id: str, began) -> bool:
-    """Whether the app stopped this reply: read before every step and every tool, so timed."""
+def _stop_asked(watch: stops.Watch) -> bool:
+    """Whether the app stopped this reply: asked before every step and every tool, so timed
+    (no round trip since 20 Dec 2026, `stops.Watch`)."""
     with turn_timing.step("stop_check"):
-        return stops.requested(user_id, thread_id, since=began)
+        return watch()
 
 
 def _each(writes: List[Callable[[], None]]) -> None:
@@ -765,8 +766,11 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
                             *context.history_messages(history),
                             {"role": "system", "content": changing},
                             {"role": "user", "content": _user_content(message, list(attachments))}]
-            outcome = _run_loop(messages, ctx, complete,
-                                stopped=lambda: _stop_asked(user_id, thread_id, began))
+            watch = stops.Watch(user_id, thread_id, began)
+            try:
+                outcome = _run_loop(messages, ctx, complete, stopped=lambda: _stop_asked(watch))
+            finally:
+                watch.close()
             if outcome.get("pending") and outcome["pending"].get("action") != confirm.CHOOSE:
                 # The request it is asked in, for his yes to go on with (`_carry_note`).
                 outcome["pending"] = {**outcome["pending"], "request": message}
