@@ -1748,6 +1748,27 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     # The tools that worked since she last answered: what she may say she did (`honesty`); and the
     # turn's id, under which its writes are kept for «تراجعي» (`blocks.changes`).
     _turn_worked: List[str] = []
+    # A tool's own turn may not be her answer: the live model may speak in it («هلا بشغّلها»),
+    # end it, and answer the tool's result in the next. `on` while this turn holds a tool call;
+    # `said`, what she said in a turn that ended before its tools answered, waiting for them.
+    _tool_turn: Dict[str, Any] = {"on": False, "said": []}
+
+    def _her_answer(said: str) -> "tuple[str, bool]":
+        """At a turn's end: what she answered so far, and whether the turn held a tool call. A
+        tool's turn keeps what it did for her answer in the next: forgetting it told her «تم»
+        there that nothing did it, and she said «لم أتمكن» of a fan that went on (20 Dec
+        2026). One that ended before its tools answered is no answer yet: what she said in
+        it («هلا بشغّلها», even «تم») waits for their result, checked and kept with it."""
+        in_tool_turn, _tool_turn["on"] = _tool_turn["on"], False
+        if in_tool_turn and _inflight:
+            if said:
+                _tool_turn["said"].append(said)
+            return "", True
+        if _tool_turn["said"]:
+            before = " ".join(_tool_turn["said"])
+            said = f"{before} {said}".strip()
+        return said, in_tool_turn
+
     _turn_id = {"id": uuid.uuid4().hex}
     # What the call read so far, pages and his data: its model keeps them all till it ends.
     _browsed: Dict[str, Any] = {}
@@ -2271,6 +2292,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             if user_text:
                 _heard.append(user_text)
             _trace["t"].end_live_turn()
+            sandy_text, in_tool_turn = _her_answer(sandy_text)
             fix = honesty.voice_correction(sandy_text, _turn_worked, spoken)
             redone, _lang_cut["on"] = _lang_cut["on"], False
             _lang_cut["again"] = redone
@@ -2302,8 +2324,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     live_state["briefed"] = True
                     loop.run_in_executor(None, brief_told, get_voice_identity(), live_state.get("brief"))
                 _finish_trace(heard, sandy_text)
-                # What the tools did stands until she answers.
-                _turn_worked.clear()
+                # What the tools did stands until she answers, past a tool's own turn.
+                if not in_tool_turn:
+                    _turn_worked.clear()
+                _tool_turn["said"].clear()
             if fix and not _is_listening(live_state):
                 # She has said it already; she is told at once to put it right.
                 await _tell(fix, True, "honesty correction")
@@ -2322,6 +2346,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # Tool calls run as their own task: the relay keeps reading (a cancellation, his
         # barge-in, her next words) while they work.
         if response.tool_call:
+            _tool_turn["on"] = True
             calls = list(response.tool_call.function_calls or [])
             _inflight.update(fc.id for fc in calls)
             task = asyncio.ensure_future(_tool_round(calls))

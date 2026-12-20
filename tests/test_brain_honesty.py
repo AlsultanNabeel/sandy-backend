@@ -297,6 +297,50 @@ def test_voice_a_tool_in_one_turn_backs_the_claim_in_the_next(monkeypatch, brain
     assert notes == []
 
 
+
+class _SpokenSplitGemini(_SplitGemini):
+    """The call as he heard it on 20 Dec 2026: she speaks in the tool's own turn («هلا
+    بشغّلها»), the tool runs, and «تم» comes in the next turn. ``early``: the tool's turn
+    ends before its answer is back."""
+
+    def __init__(self, tool, heard, before, said, early=False):
+        super().__init__(tool, heard, said)
+        self.before, self.early = before, early
+
+    async def receive(self):
+        self.turns += 1
+        if self.turns > 1:
+            self.done.set()
+            await asyncio.sleep(3600)
+        yield _content(input_transcription=NS(text=self.heard))
+        yield _content(output_transcription=NS(text=self.before))
+        yield NS(server_content=None, go_away=None, session_resumption_update=None,
+                 tool_call=NS(function_calls=[NS(id="1", name=self.tool[0], args=self.tool[1])]))
+        if not self.early:
+            await self.answered.wait()
+        yield _content(turn_complete=True)
+        await self.answered.wait()
+        yield _content(output_transcription=NS(text=self.said))
+        yield _content(turn_complete=True)
+
+
+# «شغّلي المروحة»: «هلا بشغّلها», the fan went on, «تم التشغيل», then «لم أتمكن» (20 Dec 2026).
+# Her words in the tool's own turn ended the turn of ours, the tool that worked was forgotten
+# with it, and her «تم» in the next turn was told it had no tool behind it. A claim said in
+# the tool's turn itself, before its answer, waits for that answer too.
+@pytest.mark.parametrize("before, said, early", [
+    ("هلا بضيفه", "تم، ضفت الحليب للقائمة", False),
+    ("هلا بضيفه", "تم، ضفت الحليب للقائمة", True),
+    ("تم", "ضفت الحليب للقائمة", True),
+    ("Adding it now.", "Done, I added the milk.", False),
+])
+def test_voice_her_words_in_the_tools_turn_keep_what_it_did(monkeypatch, brain_db,  # noqa: F811
+                                                           before, said, early):
+    notes = _call(monkeypatch, _SpokenSplitGemini(
+        ("list_add", {"list": "shopping", "text": "حليب"}), "ضيفي حليب", before, said, early))
+    assert notes == []
+
+
 # One voice turn is one trace row (29 Oct 2026): his words, her answer and the tool came as
 # two rows, one with no reply and one with no request, and the turn was never kept in
 # memory, which needs both.
