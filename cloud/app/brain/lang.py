@@ -1527,6 +1527,7 @@ PHRASES.update({
     "busy_radio": {"ar": "راديو: {station}", "en": "Radio: {station}"},
     "busy_job": {"ar": "بشتغل على: {title}", "en": "Working on: {title}"},
     "busy_browser": {"ar": "بتصفّح {site}", "en": "Browsing {site}"},
+    "photo_held_delete": {"ar": "أمسح صورة «{name}» من الألبوم؟ ما بترجع", "en": "Delete the photo «{name}» from the album? It won't come back"},
     # A remote's buttons from talk (`tools_ir`).
     "ir_press_now": {"ar": "وجّه الريموت عالروبوت واضغط زر «{button}» هلّق، عندك {seconds} ثانية وبحفظه لحالي.",
                      "en": "Point the remote at the robot and press «{button}» now. You have {seconds} seconds and I'll save it."},

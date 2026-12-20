@@ -278,6 +278,20 @@ def update_photo(chat_id: Any, photo_id: Any, *, name: Optional[str] = None,
     return doc
 
 
+def delete_photo(chat_id: Any, photo_id: Any) -> bool:
+    """Delete one of his photos and its file; False when it is not his or was not deleted."""
+    doc = get_photo(chat_id, photo_id)
+    if doc is None:
+        return False
+    if doc.get("grid_id") is not None and _gridfs is not None:
+        try:
+            _gridfs.delete(doc["grid_id"])
+        except Exception as e:  # noqa: BLE001 — the row goes even if its file stays
+            logger.debug("[photo_album] gridfs delete: %s", e)
+    res = get_db()[_META].delete_one({"_id": doc["_id"], "chat_id": str(chat_id)})
+    return res.deleted_count > 0
+
+
 def photo_bytes(doc: Dict[str, Any]) -> Optional[bytes]:
     """The photo's bytes from GridFS; None when they cannot be read."""
     if not doc or doc.get("grid_id") is None or _gridfs is None:

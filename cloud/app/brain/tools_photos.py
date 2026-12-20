@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from app.brain.ctx import TurnCtx, refused
+from app.brain import lang
+from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.features import attachments as AT
 from app.features import photo_album as PA
 
@@ -67,6 +68,16 @@ SCHEMAS: List[Dict[str, Any]] = [
     {"name": "photo_group_delete",
      "description": "شيلي مجموعة صور لما يطلب؛ الصور نفسها بتضل بالألبوم.",
      "parameters": {"type": "object", "properties": {"id": _S}, "required": ["id"]}},
+    {"name": "photo_change",
+     "description": ("غيّري صورة من ألبومه بالـ id (من photos_find): rename «سمّي صورة البحر رحلة دهب»، "
+                     "move لألبوم تاني («حطّيها بألبوم السفر»، album فاضي = بلا ألبوم)، delete «امسحي "
+                     "هالصورة» (بتستنى موافقته، ما بترجع). Rename, move or delete one photo."),
+     "parameters": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["rename", "move", "delete"]},
+         "id": _S,
+         "name": {**_S, "description": "الاسم الجديد (rename)"},
+         "album": {**_S, "description": "الألبوم الجديد (move)، فاضي = بلا ألبوم"}},
+         "required": ["action", "id"]}},
 ]
 NAMES = tuple(s["name"] for s in SCHEMAS)
 
@@ -184,6 +195,30 @@ def photo_group_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return {"ok": True}
 
 
+def photo_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """The viewer's rename, move and delete, from talk; a delete waits for his yes."""
+    action = str(args.get("action") or "").strip()
+    doc = PA.get_photo(ctx.user_id, args.get("id"))
+    if doc is None:
+        return refused("no such photo in his album: find it with photos_find first")
+    if action == "rename":
+        name = str(args.get("name") or "").strip()
+        if not name:
+            return refused("say the new name")
+        return {"ok": True, **photo_row(PA.update_photo(ctx.user_id, doc["_id"], name=name))}
+    if action == "move":
+        album = str(args.get("album") or "").strip()
+        return {"ok": True, **photo_row(PA.update_photo(ctx.user_id, doc["_id"],
+                                                         albums=[album] if album else []))}
+    if action != "delete":
+        return refused(f"unknown action {action!r}")
+    if not ctx.confirmed:
+        return needs_confirmation(lang.say("photo_held_delete", name=doc.get("name") or "…"))
+    if not PA.delete_photo(ctx.user_id, doc["_id"]):
+        return refused("the photo was not deleted")
+    return {"ok": True, "deleted": str(doc["_id"])}
+
+
 def photo_look(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     doc = PA.get_photo(ctx.user_id, args.get("id"))
     if doc is None:
@@ -197,5 +232,5 @@ def photo_look(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return {"ok": True, **photo_row(doc), "seen": seen}
 
 
-HANDLERS = {"photos_find": photos_find, "photo_look": photo_look, "photo_keep": photo_keep,
+HANDLERS = {"photo_change": photo_change, "photos_find": photos_find, "photo_look": photo_look, "photo_keep": photo_keep,
             "photo_group_save": photo_group_save, "photo_group_delete": photo_group_delete}
