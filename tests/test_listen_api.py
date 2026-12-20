@@ -7,6 +7,8 @@ switch, and never another account's sessions.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
 
@@ -52,6 +54,11 @@ def test_off_is_no_such_page(c, monkeypatch):
 
 def test_the_list_shows_ended_sessions_with_their_summary_newest_first(c):
     first = _session()
+    # Begun a minute earlier: two sessions opened in the same millisecond have no order (CI).
+    with active_user_profile_context(A):
+        row = LS.get(first)
+        LS._coll().update_one({"_id": row["_id"]},
+                              {"$set": {"started_at": row["started_at"] - timedelta(minutes=1)}})
     second = _session(digest=False)
     _session(ended=False)                    # still open: not on the page
     got = c.get("/api/listen", headers=_h()).get_json()["sessions"]
