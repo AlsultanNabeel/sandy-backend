@@ -144,7 +144,7 @@ struct LayoutDocument: Codable, Equatable, Sendable {
     /// The server's revision; a save names the one it began from.
     var rev: Int
     var pages: [LayoutPage]
-    /// The server's history (talk's undo and redo, `POST /api/layout/history/...`).
+    /// Whether the server keeps a change to undo or redo (talk steps through it, `screen_layout`).
     var canUndo: Bool
     var canRedo: Bool
 
