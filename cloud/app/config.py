@@ -57,6 +57,10 @@ AZURE_OPENAI_CHAT_FALLBACK_DEPLOYMENT = os.getenv("AZURE_OPENAI_CHAT_FALLBACK_DE
 # in SANDY_FLAGS): the deployment (unset means the path is off), and how hard it thinks.
 SANDY_RESPONSES_DEPLOYMENT = os.getenv("SANDY_RESPONSES_DEPLOYMENT", "").strip()
 SANDY_REASONING_EFFORT = os.getenv("SANDY_REASONING_EFFORT", "low").strip().lower() or "low"
+# The chat turn's first step (`brain/router.py`): a light chat completions deployment that
+# answers plain talk, the big model taking over once a tool is needed. Unset means the chat
+# deployment while the Responses path is on; "off" turns it off.
+SANDY_LIGHT_DEPLOYMENT = os.getenv("SANDY_LIGHT_DEPLOYMENT", "").strip()
 # text-embedding-3-small deployment (1536-dim index); set = embed via Azure.
 AZURE_OPENAI_EMBEDDING_DEPLOYMENT = os.getenv(
     "AZURE_OPENAI_EMBEDDING_DEPLOYMENT", ""

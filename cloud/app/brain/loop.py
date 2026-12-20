@@ -23,7 +23,7 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, responses,
+from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, router,
                        step_lines, stm, stops, tools, tools_browser, tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
@@ -356,7 +356,7 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
             state = _run_turn(message, user_id, chat_id, pending_state=pending_state,
                               source=source, image_state=image_state,
                               conversation_id=conversation_id, attachments=attachments or [],
-                              complete=complete or responses.for_user(user_id),
+                              complete=complete or router.for_user(user_id),
                               client_msg_id=client_msg_id, history=history,
                               turn_id=trace.id, answer=answer)
         finally:

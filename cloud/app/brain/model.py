@@ -189,19 +189,30 @@ def _within(deadline: Optional[float], opts: Dict[str, Any]) -> Dict[str, Any]:
     return {**opts, "timeout": min(left, opts.get("timeout") or DEFAULT_CHAT_TIMEOUT_S)}
 
 
+def _sendable(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """What only the Responses API reads (`_items`) is never sent to chat completions."""
+    return [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages]
+
+
+def primary(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
+            on_text: Optional[Callable[[str], None]] = None, *, model_hint: Optional[str] = None,
+            deadline: Optional[float] = None) -> Reply:
+    """One model step on the chat deployment alone (``model_hint``: another deployment), raising
+    when it fails: `complete` falls back from it, the light step (`router`) hands off instead."""
+    messages = _sendable(messages)
+    opts = _within(deadline, {"model_hint": model_hint} if model_hint else {})
+    if on_text is not None:
+        return _from_stream(_primary(messages, tools, stream=True, **opts), on_text)
+    return _from_message(_primary(messages, tools, stream=False, **opts).choices[0].message)
+
+
 def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
              on_text: Optional[Callable[[str], None]] = None, *,
              deadline: Optional[float] = None) -> Optional[Reply]:
     """One model step, or None when every provider failed. ``deadline`` (`time.monotonic`)
     bounds the whole chain: each provider waits only what is left, none starts past it."""
-    # What only the Responses API reads (`_items`) is never sent here.
-    messages = [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages]
     try:
-        if on_text is not None:
-            return _from_stream(_primary(messages, tools, stream=True, **_within(deadline, {})),
-                                on_text)
-        resp = _primary(messages, tools, stream=False, **_within(deadline, {}))
-        return _from_message(resp.choices[0].message)
+        return primary(messages, tools, on_text, deadline=deadline)
     except Exception as exc:  # noqa: BLE001 — provider boundary; fall back below
         from app.integrations import openai_client
         if not openai_client.azure_is_primary():
@@ -209,6 +220,7 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
                          exc)
             return None
         logger.warning("[brain] primary model failed, trying the fallback deployment: %s", exc)
+    messages = _sendable(messages)
     # The larger Azure deployment streams as the primary did; OpenAI direct answers whole.
     streamed = on_text is not None
     reply, _failure = _first((
