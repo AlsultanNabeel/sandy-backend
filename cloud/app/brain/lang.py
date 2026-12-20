@@ -1527,6 +1527,12 @@ PHRASES.update({
     "busy_radio": {"ar": "راديو: {station}", "en": "Radio: {station}"},
     "busy_job": {"ar": "بشتغل على: {title}", "en": "Working on: {title}"},
     "busy_browser": {"ar": "بتصفّح {site}", "en": "Browsing {site}"},
+    # His devices and robot arranged from talk (`tools_devices`).
+    "device_which_name": {"ar": "شو الاسم الجديد؟", "en": "What's the new name?"},
+    "device_renamed": {"ar": "صار اسمه {name}.", "en": "It's called {name} now."},
+    "device_roomed": {"ar": "حطّيت {label} بـ {room}.", "en": "Put {label} in {room}."},
+    "device_held_delete": {"ar": "أمسح {label} من أجهزتك؟", "en": "Remove {label} from your devices?"},
+    "device_deleted": {"ar": "مسحت {label} من أجهزتك.", "en": "Removed {label} from your devices."},
     "photo_held_delete": {"ar": "أمسح صورة «{name}» من الألبوم؟ ما بترجع", "en": "Delete the photo «{name}» from the album? It won't come back"},
     # A remote's buttons from talk (`tools_ir`).
     "ir_press_now": {"ar": "وجّه الريموت عالروبوت واضغط زر «{button}» هلّق، عندك {seconds} ثانية وبحفظه لحالي.",
