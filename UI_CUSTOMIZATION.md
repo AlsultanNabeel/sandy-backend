@@ -7,8 +7,10 @@ undo, redo and reset. Customization must never freeze the app or change what a f
 
 This document is Phase 1 of his plan: the audit, the architecture and the data model, written
 before any interface code. It starts from `sandy-task-home-layout`, which made «اليوم» and Home
-control ordered lists of `kind:ref` strings with a list editor. That model is replaced, and its
-stored layouts migrate.
+control ordered lists of `kind:ref` strings with a list editor. That model is replaced, not
+built on: his words the same morning were no layering of a new system over an old one, so every
+old arrangement path is removed in its own commit and only its stored data is migrated (section
+9).
 
 ## 1. Audit of the app as it stands
 
@@ -41,7 +43,7 @@ shared between pages.
 
 | Kind | Refs | State it needs | Today drawn by |
 | --- | --- | --- | --- |
-| `section` | the 13 keys above. Keys are unique across screens, so a key alone says which screen family it belongs to | the family's stores: Today parts read `ItemsStore` (tasks, habits), `SchedulesStore`, `DailyNudgeStore`, `WeatherStore`, `LogStore(expense)`, `HubStore`; Home parts read `DevicesStore`, device timers, `RobotStore` (scenes), boards | private builders inside `TodayView` and `ControlView` |
+| `section` | the 13 keys above (12 once «places» becomes three shortcuts). Keys are unique across screens, so a key alone says which screen family it belongs to | the family's stores: Today parts read `ItemsStore` (tasks, habits), `SchedulesStore`, `DailyNudgeStore`, `WeatherStore`, `LogStore(expense)`, `HubStore`; Home parts read `DevicesStore`, device timers, `RobotStore` (scenes), boards | private builders inside `TodayView` and `ControlView` |
 | `feature` | 18 shortcuts (`focus`, `focus_history`, `home`, `robot`, `weather`, `photos`, `reminders`, `expenses`, `tasks`, `people`, `skills`, `rules`, `suggestions`, `idle`, `browser`, `listen`, `tables`, `persona`) | `AppState` switches (a feature switched off is not shown or offered) | `FeatureShortcuts` |
 | `device` | any of his devices by name | `DevicesStore` | `DeviceTile` through `DeviceTileRows` |
 | `page` (new) | a custom page id | the layout itself | new: a link that opens the page |
@@ -188,8 +190,6 @@ only if he removed it there.
   previous document on a capped history (20) and clears the redo stack. `POST
   /api/layout/history/undo|redo` step through it. `DELETE /api/layout` resets every page, `DELETE
   /api/layout?page=<id>` one page. Every write tells the phone (`{"sync": "layout"}`).
-- **v1 routes kept** for an app built before this change: `GET/POST/DELETE /api/layout/<screen>`
-  read and write the same document as an ordered list, keeping the sizes of items that stay.
 - **Phone**: `LayoutRepository` keeps the last document on disk per account and opens on it, then
   reads the server's. An edit shows at once (optimistic), the save goes out debounced, and a 409
   takes the server's document and says the screen changed elsewhere. Sign-out clears it
@@ -226,8 +226,8 @@ catalog for this page (its own parts he removed, parts of other screens, feature
 devices, his pages), with search. Pages lists custom pages to make, rename, reorder and delete,
 and resets a page or all of them.
 
-The list editor from `sandy-task-home-layout` is replaced by this; VoiceOver users get the same
-actions as accessibility actions on each component (move up, move down, size, remove).
+The list editor from `sandy-task-home-layout` is removed (section 9); VoiceOver users get the
+same actions as accessibility actions on each component (move up, move down, size, remove).
 
 ## 6. From talk (chat, the app's call, the robot's call)
 
@@ -271,3 +271,21 @@ guest, other tenants) and the tool from talk.
 3. Scroll «اليوم» with edit mode off: same smoothness as before.
 4. Change something by voice while «اليوم» is open: only that page redraws.
 5. Kill the app and open it in airplane mode: the last arrangement shows.
+
+## 9. What is removed
+
+His words, 20 Dec 2026: no new system stacked on an old one; old arrangement code goes. Each
+removal is its own commit, with the tests that pinned the old behaviour rewritten for the new.
+
+| Old | Why it goes | Replaced by | Data |
+| --- | --- | --- | --- |
+| `features/screen_layout.py` as ordered `items`/`hidden` lists per screen | a second model of the same thing | the same module rewritten around the page document | `sandy_users.layouts` read once by the migration, `$unset` on the first write |
+| `GET/POST/DELETE /api/layout/<screen>` | one screen's list; a v1 adapter would keep two write paths alive | `GET/PUT/DELETE /api/layout`, `POST /api/layout/history/<undo|redo>` | none; an app built before this shows each screen's own order until he builds again |
+| `ScreenLayoutStore`, `ScreenLayout`, `LayoutItem`, `LayoutBlock` | per-screen list state and a fixed grouping (three shortcuts a row, devices two a row) | `LayoutStore`, `PageModel`, `GridPacker` | the phone's cached `layout.<screen>` copies are migrated once, then deleted |
+| `LayoutEditor` (the list sheet) | a second editor beside the canvas | customize mode on the page itself | |
+| `FeatureShortcuts` | fixed size and style | `ComponentView` feature styles | |
+| Today's «places» row (Focus, Home, robot) and its `place(...)` builder | a fixed shortcut row next to movable shortcuts | three `feature` components on the default «اليوم» | migrated: a layout that had `section:places` gets the three features in its place |
+| `screen_layout` tool's v1 arguments that only made sense for lists | | the verbs of section 6 | |
+
+What stays, because it is a part's own content and not page arrangement: the device squares of
+the `devices` part, grouped by room (`DeviceTileRows`), and each screen's own drawing of its parts.
