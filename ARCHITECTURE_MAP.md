@@ -1050,8 +1050,11 @@ characters, made in the background, `say`, spending voice minutes like `/api/voi
 `pieces` of whole sentences, the first at most `FIRST_CHARS`, 120, the rest at most
 `PIECE_CHARS`, 400, `MAKERS`, 3, at once, each pushed as soon as it and those before it are made,
 so the robot starts after the first short piece and a long story never runs past Gemini's
-deadline; a piece that cannot be made ends her words there; one `[robot_voice]` log line per
-reply gives the first and last piece's times) or
+deadline; a piece that cannot be made ends her words there; while pieces are being made the
+robot is `coming`: asked to open its socket at once, so the socket's opening overlaps the first
+piece's making, and `pending` holds the socket open between pieces; one `[robot_voice]` log line
+per reply gives the first and last piece's times, and one when the socket opens how long after it
+was asked) or
 `{"spoken": false, "why": …}`. The words are still the chat's reply. **The app's call**
 (§3): her live audio goes to `robot_voice.push` instead of the phone. **What waits** is kept per
 robot in this process (one worker, §2.1): `push` asks the robot to open its socket

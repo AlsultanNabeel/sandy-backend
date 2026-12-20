@@ -74,6 +74,7 @@ class _Line:
         self.cut = False          # dropped: the robot is to drop what it holds too
         self.held_until = 0.0     # a call keeps its socket open between her turns
         self.busy_until = 0.0     # when the robot should be done saying what it was given
+        self.coming_until = 0.0   # her speech is being made (`coming`): its socket waits for it
 
 
 _lines: Dict[str, _Line] = {}
@@ -166,6 +167,21 @@ def push(node_id: str, pcm: bytes) -> None:
         _open(node_id)
 
 
+def coming(node_id: str, seconds: float) -> None:
+    """Her speech for this robot is being made and comes within ``seconds`` (0: no more comes).
+    The robot is asked to open its socket now, so it is open by the time her first words are,
+    and its socket waits for them."""
+    now = time.monotonic()
+    with _lock:
+        line = _line(node_id)
+        line.coming_until = now + max(0.0, seconds)
+        ask = seconds > 0 and not line.sockets and now - line.asked_at >= REOPEN_S
+        if ask:
+            line.asked_at = now
+    if ask:
+        _open(node_id)
+
+
 def _open(node_id: str) -> None:
     from app.features import radio_store as R
     if not R.open_on_robot(node_id):
@@ -202,7 +218,11 @@ def attached(node_id: str) -> Iterator[None]:
     """The robot's socket is open for as long as this runs. Words that came as it closed ask
     for it again shortly, once the robot has finished closing this one."""
     with _lock:
-        _line(node_id).sockets += 1
+        line = _line(node_id)
+        line.sockets += 1
+        waited = time.monotonic() - line.asked_at
+    if waited < OPEN_WAIT_S:
+        logger.info("[robot_voice] %s opened its socket %.1f s after it was asked", node_id, waited)
     try:
         yield
     finally:
@@ -221,8 +241,9 @@ def attached(node_id: str) -> Iterator[None]:
 
 
 def pending(node_id: str) -> bool:
+    """Words wait for this robot, or are being made for it (`coming`)."""
     line = _lines.get(node_id or "")
-    return line is not None and bool(line.q)
+    return line is not None and (bool(line.q) or time.monotonic() < line.coming_until)
 
 
 def take(node_id: str) -> Optional[bytes]:
@@ -324,6 +345,7 @@ def say(user_id: str, node_id: str, text: str) -> bool:
     if not parts:
         return False
     t0 = time.monotonic()
+    coming(node_id, OPEN_WAIT_S)
     made = [_makers.submit(_speech, words) for words in parts]
     said, first_ms = 0, 0.0
     try:
@@ -334,6 +356,7 @@ def say(user_id: str, node_id: str, text: str) -> bool:
                                len(parts))
                 break
             push(node_id, pcm)
+            coming(node_id, OPEN_WAIT_S)   # the next piece is on its way
             add_voice_seconds(user_id, len(pcm) / radio_stream.BYTES_PER_S)
             if not said:
                 first_ms = (time.monotonic() - t0) * 1000
@@ -341,6 +364,7 @@ def say(user_id: str, node_id: str, text: str) -> bool:
     finally:
         for job in made:
             job.cancel()
+        coming(node_id, 0)
     logger.info("[robot_voice] %s: %d of %d pieces, %d chars, first speech after %.0f ms, "
                 "all after %.0f ms", node_id, said, len(parts), sum(map(len, parts)), first_ms,
                 (time.monotonic() - t0) * 1000)

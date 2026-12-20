@@ -181,6 +181,17 @@ def test_a_piece_that_cannot_be_made_ends_her_words_there(home, monkeypatch):
     assert len(pushed) == 1   # never a story with a hole in it
 
 
+def test_the_robots_socket_is_asked_for_while_her_first_words_are_made(home, monkeypatch):
+    seen = []
+    _fake_speech(monkeypatch, [], before=lambda text: seen.append((list(home.opened), V.pending("n1"))))
+    assert V.say("userA", "n1", "هلا. كيفك؟")
+    assert seen[0] == (["n1"], True)       # it opens while the speech is made, not after
+    assert home.opened == ["n1"]           # and only once
+    while V.take("n1"):
+        pass
+    assert not V.pending("n1")             # nothing more is coming: the socket may end
+
+
 # ── what waits for the robot's socket ──
 
 def test_words_ask_the_robot_once_to_open_and_old_ones_never_play_late(home, monkeypatch):
