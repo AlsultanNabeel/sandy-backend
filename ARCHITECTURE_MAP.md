@@ -1551,7 +1551,9 @@ claim's compare-and-set); a one-off keeps its moment. A row with `encrypted` in 
 **Every route that spends money on a provider is metered** through
 `api/metering.py` — the chat routes, image generation and analysis, web and
 place search, photo tagging, attachment uploads and `/api/summary`, one unit each against the
-caller's tier. Image generation, editing and analysis take their unit before the model runs (so parallel
+caller's tier. A unit is two counts written at once, the minute's window and the day's
+(`usage_store.check_and_record`, one round trip since 20 Dec 2026, two before); a message the
+minute refuses is taken off the day's count again. Image generation, editing and analysis take their unit before the model runs (so parallel
 requests cannot all pass the limit) and give it back on a failure (`metering.refund`); a FLUX
 image still drawing when the route gives up keeps it. A failed analysis answers 502 `vision_failed`. A new paid route calls `meter_claims`.
 

@@ -49,3 +49,23 @@ def test_the_prompt_waits_on_four_trips_at_most(brain_db, every_switch, monkeypa
     # The steady blocks, then what is open now: its batch, then the habits' check-ins (the
     # progress reads its habits first). Everything else goes beside them. Ten before.
     assert waited < 4.5, (waited, trips.calls)
+
+
+def test_metering_a_message_waits_on_one_trip(brain_db, monkeypatch):  # noqa: F811
+    from app.features import usage_store
+    with slow_db(monkeypatch) as trips:
+        waited = in_a_row(trips, lambda: usage_store.check_and_record(
+            "userA", daily_limit=40, per_min_limit=12))
+    assert waited < 1.5, (waited, trips.calls)
+    assert brain_db["sandy_usage_rl"].find_one()["count"] == 1
+    assert brain_db["sandy_usage_daily"].find_one()["count"] == 1
+
+
+def test_a_message_over_the_minute_is_not_counted_for_the_day(brain_db):  # noqa: F811
+    # The minute's window and the day's count go together now; a message the minute refuses
+    # is still not one of the day's, as when the day was counted only after the minute passed.
+    from app.features import usage_store
+    for _ in range(3):
+        usage_store.check_and_record("userA", daily_limit=40, per_min_limit=2)
+    assert usage_store.check_and_record("userA", daily_limit=40, per_min_limit=2) == "rate_limited"
+    assert brain_db["sandy_usage_daily"].find_one()["count"] == 2
