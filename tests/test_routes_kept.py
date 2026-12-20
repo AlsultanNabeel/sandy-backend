@@ -35,6 +35,7 @@ KEPT = {
     "/api/entries/<entry_id>": {"PATCH", "DELETE"},
     "/api/items": {"GET", "POST"},
     "/api/items/lists": {"GET"},
+    "/api/layout/<screen>": {"GET", "POST", "DELETE"},
     "/api/items/<item_id>": {"PATCH", "DELETE"},
     "/api/undo": {"POST"},
     "/api/schedules": {"GET", "POST"},

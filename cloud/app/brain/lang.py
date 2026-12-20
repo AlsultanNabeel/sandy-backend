@@ -1401,6 +1401,11 @@ PHRASES.update({
     "robot_update_already_asked": {"ar": "طلبت منه يتحدّث من شوي، استنّى دقيقة.", "en": "I asked it to update a moment ago. Give it a minute."},
     "robot_update_not_sent": {"ar": "ما وصل الطلب للروبوت، جرّب كمان شوي.", "en": "The request didn't reach your robot. Try again in a bit."},
     "notify_nothing": {"ar": "شو بدك غيّر بالإشعارات؟", "en": "What should I change in your notifications?"},
+    # His screens' arrangement (`features/screen_layout.py`, `brain/tools_layout.py`).
+    "layout_reset": {"ar": "رجّعت الشاشة زي ما كانت.", "en": "I put the screen back the way it was."},
+    "layout_which": {"ar": "شو بدك أحط أو أشيل؟", "en": "What should I put on or take off?"},
+    "layout_cannot": {"ar": "هاد ما بينحط على هالشاشة.", "en": "That can't go on this screen."},
+    "layout_not_there": {"ar": "هاد مش على الشاشة أصلاً.", "en": "That isn't on the screen."},
     "focus_none": {"ar": "ما في جلسة تركيز شغّالة.", "en": "No focus session is on."},
     # The people he talks about (`features/people_store.py`).
     "person_saved": {"ar": "حفظت عن {name}: {what}", "en": "Noted about {name}: {what}"},
@@ -1498,6 +1503,7 @@ PHRASES.update({
     "tool_said_settings": {"ar": "إعدادات ساندي", "en": "Sandy's settings"},
     "tool_said_browser_logins": {"ar": "مواقع المتصفح", "en": "your browser's sites"},
     "tool_said_listen_sessions": {"ar": "جلسات الاستماع", "en": "your listening sessions"},
+    "tool_said_screen_layout": {"ar": "ترتيب الشاشات", "en": "how your screens are arranged"},
     "tool_said_focus": {"ar": "جلسة التركيز", "en": "your focus session"},
     "tool_said_radio_control": {"ar": "التحكّم بالراديو", "en": "controlling the radio"},
     "tool_said_coming_home": {"ar": "استناك عالبيت", "en": "waiting for you to get home"},

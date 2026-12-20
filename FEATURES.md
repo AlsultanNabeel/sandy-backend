@@ -83,6 +83,9 @@ How you use it, by talking:
 - «حطّي ساعات الهدوء من ١١ لـ ٧», «سكّري تنبيهاتك», "what are my quiet hours?": she reads and
   changes your notification switches and quiet hours, the same ones as Profile › Notifications.
   The phone shows the change the next time the app opens.
+- «حطّيلي المروحة بالرئيسية فوق», «زيدي زر التركيز», «شيلي العادات من الرئيسية», «رجّعي الرئيسية
+  زي ما كانت»: she arranges your screens, the main one («اليوم») and Home, the same way the
+  app's editor does, and the screen follows at once.
 - «انسي…» forgets a fact. «احذفي آخر مصروف» deletes the last expense.
 
 **Undo.** «تراجعي» / "undo" takes back her last change, however much you said since: a deleted

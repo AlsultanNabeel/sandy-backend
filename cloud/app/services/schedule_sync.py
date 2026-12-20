@@ -4,7 +4,7 @@ and a task changed anywhere, or a result it found, shows at once on the Tasks sc
 skill changed anywhere does on the Skills screen.
 
 A silent background push (`apns.send_background`, `{"sync": "schedules"}` or
-`{"sync": "tasks"}`, `{"sync": "skills"}`, `{"sync": "tables"}` after a write to his tables); the phone reloads what it names. Changes of one kind within DEBOUNCE_S
+`{"sync": "tasks"}`, `{"sync": "skills"}`, `{"sync": "tables"}` after a write to his tables, `{"sync": "layout"}` after his screens were arranged); the phone reloads what it names. Changes of one kind within DEBOUNCE_S
 of each other go as one push. Idle with no push keys, like every push.
 """
 
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 # What the phone is told for each kind it shows: the reminders it rings, the Tasks screen.
 SYNC_BY_KIND = {"reminder": "schedules", "task": "tasks", "skill": "skills", "table": "tables", "board": "boards",
-                "hub": "hub"}
+                "hub": "hub", "layout": "layout"}
 DEBOUNCE_S = 2.0
 
 _waiting: set = set()
