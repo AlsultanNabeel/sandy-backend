@@ -380,6 +380,10 @@ The robot's screen is her face, with 25 moods.
   call (a yawn at «تصبحي ع خير», a giggle at a joke, sleep when you say good night). Turn the
   talk moves off on their own («ما تتحركي مع كلامك», or the page's toggle). No text on her screen
   is cut with dots any more.
+  Since 20 Dec 2026 (firmware 0.13.19) she is on for every account without a switch and moves
+  nearly all the time: a beat every minute and her own moves a few seconds apart in between,
+  half of them her bored ones. Turn her down from the page's «قديش» or by asking («تحرّكي أقل»):
+  all the time, more, normal, less.
 
 Switches: `face_show`, `face_events`, `ota_button`, `idle_life`. In the map: §2.4e, §3, §4.
 
@@ -532,7 +536,7 @@ missing is off. With it off, the feature's tools, rules and screens aren't there
 | `hub` | the hub |
 | `face_show` | cards on the robot's face |
 | `face_events` | the face reacting to what happens |
-| `idle_life` | her moves between tasks, and their page in the app |
+| `idle_life` | her moves between tasks, and their page in the app (on unless set, since 20 Dec 2026) |
 | `live_status` | the "what she's doing" line while she works |
 | `responses_api` | the chat on Azure's Responses API (the next chat model) |
 | `dev_tools` | the developer screen in the app |

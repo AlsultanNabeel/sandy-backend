@@ -1445,7 +1445,8 @@ Who calls what:
   `/api/items`. `/api/features` answers `{hidden, on}` (`"scenes"` in `on` is the app's sign to show scenes, §2.4): what the owner hid app-wide
   (`SANDY_HIDDEN_FEATURES`) and the feature switches on for the caller (`utils/flags.py`:
   `SANDY_FLAGS`, a JSON object, `"all"` or a list of account ids per switch; missing or
-  unreadable is off; `flags.on(name, user_id)` is the one way the code asks). The owner's
+  unreadable is off, but a switch in `flags.DEFAULT_ON` (`idle_life`, since 20 Dec 2026) is on
+  until `SANDY_FLAGS` names it; `flags.on(name, user_id)` is the one way the code asks). The owner's
   account is `9125cd8fafb74c5e820e2bd8636759cd`; on production `SANDY_FLAGS` is
   `{"dev_tools": ["9125cd8fafb74c5e820e2bd8636759cd"], "tasks": ["9125cd8fafb74c5e820e2bd8636759cd"]}`
   for phase one's acceptance (phase seven's adds `"browser": [<the owner's account>]`, with
@@ -2224,6 +2225,7 @@ Rules:
   (DejaVu 16 with shaping, `fonts/sandy_font_ar_24.c` / `_32.c`, used by
   `sandy_screen.c`). An Arabic banner now only needs a font set on `s_banner`.
 - **Small moves between tasks** (0.13.15, 16 Dec 2026, built in CI, not flashed): the `idle` channel names a move (`sneeze`, `fly`, `welcome`...) and she plays it by herself in `life_timer_cb`, a frame every 40 ms (30 moves: 24 of her own, from a sneeze, hiccups and a fly to a bubble, a dance and nodding off, and six for glances, his way home and occasions), with blink, drift and breathing waiting; never over a call (but `welcome`), the app's mood or a focus session; a line with it shows in the busy pill while no busy line needs it; the heartbeat says `idle_life` (`sandy_face.c::face_idle_beat`, `sandy_mqtt.c::_handle_idle`, `tests/test_firmware_idle_life.py`).
+- **Moving between beats** (0.13.19, 20 Dec 2026, built in CI, not flashed): a beat's `fill`, `gap` and `for` let her play moves by herself between the server's beats, one at random after a short rest, never the same twice running, until `for` runs out (at most 3 minutes); `still` ends it; the heartbeat adds `idle_fill` (`face_idle_fill`, `life_fill_next`, `tests/test_firmware_idle_fill.py`).
 - **Scenes, talk moves and whole text** (0.13.18, 16 Dec 2026, built in CI, not flashed): a beat's `move` can be a scene (`a+b:ms+c`), a sustained move lasts its `ms` and a short one repeats, `blanket` and `sleep` are new, a `talk` beat plays over a call, and she dozes again 3 minutes after a move woke her; the heartbeat adds `idle_scenes` (`face_idle_beat`, `life_next`, `tests/test_firmware_idle_scenes.py`). No text on her screen is cut with dots any more: the busy pill and the focus label wrap, and the owner's panel steps down to a smaller font before it would cut (`sandy_screen.c::font_fitting`, `tests/test_firmware_text_whole.py`); `robot_busy.LINE_MAX` is 48.
 - **Humming all through the radio** (0.13.16, 16 Dec 2026, built in CI, not flashed): a `hum` beat lasts its `ms` (the server sends 75 s every minute while a station plays alone on her pill), a new hum while she hums only lengthens it, she blinks inside it, only her pupils sway, and `still` ends the move under way (`sandy_face.c::life_timer_cb`, `face_idle_beat`, `tests/test_firmware_radio_hum.py`).
 - **What she is busy with, above her brows** (0.13.14, 16 Dec 2026, built in CI, not flashed): the `busy` channel's lines (the radio on her, the browser working, background jobs) one at a time in a dark pill with her cyan rim at the top of her face, the next every `BUSY_TURN_MS` (4 s), gone on an empty list; a focus label owns that line while it shows, and a card, a note or a picture covers it; the heartbeat says `screen_busy` (`sandy_face.c::busy_timer_cb`, `face_set_busy`, `sandy_mqtt.c::_handle_busy`, `tests/test_firmware_busy_line.py`).
@@ -2397,7 +2399,7 @@ broker or store fault is logged and fails none of that work.
 small move for her face to play by itself while nothing runs, and a line for the pill above her
 brows for `ms` ("" for none, at most `robot_busy.LINE_MAX` characters). The minute runner
 (`schedule_runner._idle_life` → `idle_life.tick`) picks it for each account with the `idle_life`
-switch (`SANDY_FLAGS`) and an online robot whose heartbeat says `idle_life` (firmware 0.13.15),
+switch (`SANDY_FLAGS`, on by default since 20 Dec 2026) and an online robot whose heartbeat says `idle_life` (firmware 0.13.15),
 every `GAP_MIN_S` to `GAP_MAX_S` (90 s to 3 minutes since 16 Dec 2026, 0.13.18; was 4 to 11 minutes) at random: a move from `idle_life.QUIRKS`,
 weighted by his part of the day, never one of the last `RECENT_KEEP` (8; fewer while she knows few, so three are always left), and only those
 unlocked by the days since his first robot was paired (24 moves: 8 from the first day, the rest by day 14); the first showing of one unlocked after
@@ -2435,7 +2437,7 @@ on the call (`brain/tools_idle.py`, same switch, `action` status, on, off, pace,
 with `pace`, `minutes`, `move`) and `/api/idle` in the app, both on `idle_life.configure`,
 `settings` and `play`. Off (`off`) or quiet till a time (`muted_until`, 1 minute to `MUTE_MAX_MIN`,
 24 hours) holds every beat and the hum, and stills a humming robot; `pace` (`PACES`: calm 4 to 8
-minutes, normal 90 s to 3 minutes, lively 60 to 90 s) sets the gap from the next beat; `play` sends a move he names
+minutes, normal 90 s to 3 minutes, lively 60 to 90 s, always 50 to 60 s, the default) sets the gap from the next beat; `play` sends a move he names
 or any she knows at once, off or not, `{"move":...,"line":"","ms":8000}`, and refuses `unknown`,
 `locked` (not unlocked by the days since pairing) and `no_robot`. `try_moment` (`idle_moves`
 action `try`, `POST /api/idle/try`) shows one of her moments now so he can see it without waiting
@@ -2443,6 +2445,22 @@ action `try`, `POST /api/idle/try`) shows one of her moments now so he can see i
 Eid, New Year, a new move), the same beat she would send on her own; it starts and ends no wait
 and counts nothing; `empty` when the moment has nothing to say now (no reminder ahead, no weather
 read yet).
+Always alive (since 20 Dec 2026, firmware 0.13.19, heartbeat capability `idle_fill`): the default
+pace is `always` (`PACES` 50 to 60 s, so a beat on every minute's tick), half its beats a bored
+scene even while he talks (`BORED_SHARE_ALWAYS`). To a board that says `idle_fill`, each beat
+under `always` or `lively` also carries `"fill":"fly,wink,bubble,..."` (`FILL_MAX` 16 names, a
+repeat weighing more, half from `BORED_SCENES` and half her moves of the hour, sleepier at night
+and colder on a cold day, never `sleep` or `hum`; `idle_life._fill`), `"gap"` (`FILL_GAP_MS`:
+2500 ms under always, 10000 under lively) and `"for"` (`FILL_FOR_MS`, 90 s). The board then plays
+one fill move at random (`LIFE_FILL_MS`, 6 s, never the same twice running) after a rest of half
+to one and a half `gap` (at least `LIFE_FILL_GAP_MIN_MS`, 800 ms) whenever nothing else plays,
+until `for` runs out (capped at `LIFE_FILL_FOR_MAX_MS`, 3 minutes), so she is moving most of the
+time and stops soon after the server stops sending (quiet hours, busy pill, Focus, a call).
+`still` ends the fill too; `configure` sends it to fill boards when he turns her off, makes her
+quiet or picks a pace with no fill, so a moving robot stops at once. The fill frames are the
+moves' own, a frame every 40 ms over the face's dirty areas only, and never over a call (the
+audio path keeps its CPU). The `idle_life` switch is on for every account unless `SANDY_FLAGS`
+names it (`flags.DEFAULT_ON`; `{"idle_life": []}` turns it off).
 Scenes and talk (since 16 Dec 2026, firmware 0.13.18, heartbeat capability `idle_scenes`): to a
 robot that says `idle_scenes`, a beat's `move` may be a scene, moves joined with `+`, each with an
 optional `:ms` (`"look_around+fly:16000+giggle:3000"`, at most `LIFE_CHAIN_MAX` 6 steps); a single
