@@ -21,8 +21,6 @@ struct ControlView: View {
     /// His timed device commands («طفّي المكيف بعد ساعة»), read with the devices.
     @State private var timers: [DeviceTimer] = []
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
@@ -144,10 +142,19 @@ struct ControlView: View {
                                 .accessibilityAddTraits(.isHeader)
                                 .padding(.horizontal, Theme.Spacing.xs)
                         }
-                        LazyVGrid(columns: columns, spacing: 12) {
-                            ForEach(room.devices) { device in
-                                DeviceTile(device: device, store: store, open: { openDevice = device },
-                                           edit: { editingDevice = device })
+                        // Two squares a row, but a device with more buttons than a square holds
+                        // takes the row, so every button shows (`DeviceTile.isWide`).
+                        VStack(spacing: 12) {
+                            ForEach(DeviceTile.rows(room.devices)) { row in
+                                HStack(alignment: .top, spacing: 12) {
+                                    ForEach(row.devices) { device in
+                                        DeviceTile(device: device, store: store, open: { openDevice = device },
+                                                   edit: { editingDevice = device })
+                                    }
+                                    if row.devices.count == 1, let only = row.devices.first, !DeviceTile.isWide(only) {
+                                        Color.clear.frame(maxWidth: .infinity)
+                                    }
+                                }
                             }
                         }
                     }
@@ -421,10 +428,13 @@ struct DeviceTile: View {
             pair(("control.action.open", "open", nil), ("control.action.close", "close", nil))
         case "media":
             pair(("control.action.play", "on", nil), ("control.action.off", "off", nil))
+        case "enum" where device.name != SandyMood.Device.face:
+            enumControls
         case "ir":
-            let buttons = Self.mainButtons(device.irButtonNames)
+            let buttons = Self.orderedButtons(device.irButtonNames)
             if !buttons.isEmpty {
-                HStack(spacing: Theme.Spacing.xs) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Theme.Spacing.xs)],
+                          spacing: Theme.Spacing.xs) {
                     ForEach(buttons, id: \.self) { name in
                         chip(name) { store.control(api: state.api, device: device, action: "send", value: name) }
                     }
@@ -461,11 +471,73 @@ struct DeviceTile: View {
         .disabled(store.demo || !device.online)
     }
 
-    /// A remote's power buttons first, then the rest by name; two at most.
-    static func mainButtons(_ names: [String]) -> [String] {
+    /// Its choices as a menu and its one-shot commands as buttons, every one of them.
+    @ViewBuilder
+    private var enumControls: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            if !device.choiceValues.isEmpty {
+                Menu {
+                    ForEach(device.choiceValues, id: \.self) { v in
+                        Button(v) { store.control(api: state.api, device: device, action: "set", value: v) }
+                    }
+                } label: {
+                    Label(device.state.isEmpty ? lang.s("control.device.choose") : device.state,
+                          systemImage: "chevron.up.chevron.down")
+                        .font(Theme.Typography.caption.weight(.semibold))
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Capsule().fill(Theme.Colors.background.opacity(0.6)))
+                }
+                .disabled(store.demo || !device.online)
+            }
+            if !device.momentaryValues.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Theme.Spacing.xs)],
+                          spacing: Theme.Spacing.xs) {
+                    ForEach(device.momentaryValues, id: \.self) { v in
+                        chip(v) { store.control(api: state.api, device: device, action: "set", value: v) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A remote's power buttons first, then the rest by name; all of them (the tile used to
+    /// show two, and his fan's other buttons were hidden).
+    static func orderedButtons(_ names: [String]) -> [String] {
         let power = ["power", "on", "off", "تشغيل", "طفي", "شغل", "طفّي", "شغّل"]
         let first = names.filter { name in power.contains { name.lowercased().contains($0) } }
-        return Array((first + names.filter { !first.contains($0) }).prefix(2))
+        return first + names.filter { !first.contains($0) }
+    }
+
+    /// A device whose buttons don't fit two to a square: a remote with more than two, any
+    /// device with choices or commands. It takes the whole row.
+    static func isWide(_ device: DeviceItem) -> Bool {
+        switch device.controlType {
+        case "ir": return device.irButtonNames.count > 2
+        case "enum": return device.name != SandyMood.Device.face
+            && !(device.momentaryValues.isEmpty && device.choiceValues.isEmpty)
+        default: return false
+        }
+    }
+
+    /// A room's devices in rows, in their order: two squares a row, a wide one alone.
+    static func rows(_ devices: [DeviceItem]) -> [TileRow] {
+        var out: [TileRow] = []
+        var waiting: DeviceItem?
+        for device in devices {
+            if isWide(device) {
+                if let w = waiting { out.append(TileRow(devices: [w])) }
+                waiting = nil
+                out.append(TileRow(devices: [device]))
+            } else if let w = waiting {
+                out.append(TileRow(devices: [w, device]))
+                waiting = nil
+            } else {
+                waiting = device
+            }
+        }
+        if let w = waiting { out.append(TileRow(devices: [w])) }
+        return out
     }
 
     /// What it is doing, in a word in his language.
@@ -522,6 +594,12 @@ struct DeviceTile: View {
         default: return "switch.2"
         }
     }
+}
+
+/// One row of the Home screen's squares: two devices, or one that takes the row.
+struct TileRow: Identifiable {
+    let devices: [DeviceItem]
+    var id: String { devices.map(\.id).joined(separator: "|") }
 }
 
 /// Every control one device has (all its remote buttons, teaching a new one), and editing,

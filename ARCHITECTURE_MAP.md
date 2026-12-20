@@ -3215,9 +3215,12 @@ so folders are organisation only.
   what its number is from `meta.unit` (`DeviceItem.dimmerUnit`).
   Home control (`Features/Control/ControlView.swift`, since 14 Dec 2026) shows only what is
   there: his own devices as fixed tiles in two columns, grouped by room when there are two or
-  more (`DeviceTile`: icon, name, state in a word, `DeviceTile.stateWord`, and one or two main
-  controls: power for a switch or light, open/close, play/off, a remote's first two buttons with
-  power ones first); a tap opens `DeviceDetailSheet` (every control through `DeviceCard`
+  more (`DeviceTile`: icon, name, state in a word, `DeviceTile.stateWord`, and its controls on
+  the square: power for a switch or light, open/close, play/off, every button of a remote with
+  power ones first, an `enum` device's choices as a menu and its one-shot commands as buttons. A
+  square whose buttons don't fit two to a row, a remote with more than two or an `enum` with any,
+  takes the whole row, `DeviceTile.isWide` and `DeviceTile.rows`, in the devices' order; until
+  20 Dec 2026 a remote showed its first two buttons only and his fan's others were hidden); a tap opens `DeviceDetailSheet` (every control through `DeviceCard`
   without its own card, edit, delete with undo), a long press edits or deletes. The robot's
   face, neck, screen and voice are rows with their value that open the robot screen; his
   boards are rows with a menu (rename in a `RenameCard` bubble, Wi-Fi, body test, unlink after

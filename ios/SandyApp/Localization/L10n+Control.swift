@@ -84,6 +84,7 @@ enum L10nControl {
             "device.delete":     .text("حذف"),
             "device.unsupported": .text("مش مدعوم: طريقة وصل هالجهاز انشالت، فما بيوصله أمر. احذفه وضيفه من جديد على وحدة ساندي."),
             "device.play":       .text("شغّل"),
+            "device.choose":     .text("اختار"),
             "device.edit":       .text("تعديل"),
 
             "field.label":       .text("الاسم"),
@@ -229,6 +230,7 @@ enum L10nControl {
             "device.delete":     .text("Delete"),
             "device.unsupported": .text("Not supported: this device's connection was removed, so no command reaches it. Delete it and add it again on a Sandy node."),
             "device.play":       .text("Play"),
+            "device.choose":     .text("Choose"),
             "device.edit":       .text("Edit"),
 
             "field.label":       .text("Name"),

@@ -1,0 +1,44 @@
+"""A device's square on the Home screen (`ControlView.DeviceTile`) shows every button it has.
+
+Until 20 Dec 2026 a remote's tile showed its first two buttons only (`mainButtons`, power ones
+first): his fan showed «on» and «off» and every other button it had learned was hidden behind a
+tap. A tile whose buttons don't fit two to a square now takes the whole row and shows them all,
+and a device with choices or one-shot commands (an `enum`) shows them on the tile too.
+"""
+from pathlib import Path
+
+CONTROL = Path(__file__).resolve().parent.parent / "ios" / "SandyApp" / "Features" / "Control"
+VIEW = (CONTROL / "ControlView.swift").read_text(encoding="utf-8")
+
+
+def _tile() -> str:
+    start = VIEW.index("struct DeviceTile: View {")
+    return VIEW[start:VIEW.index("\n}\n", start)]
+
+
+def test_a_remote_tile_shows_every_learned_button():
+    tile = _tile()
+    assert "prefix(2)" not in tile, "a remote's tile is cut to two buttons again"
+    quick = tile[tile.index("private var quickControls"):]
+    ir = quick[quick.index('case "ir":'):quick.index("default:")]
+    assert "Self.orderedButtons(device.irButtonNames)" in ir
+    assert "ForEach(buttons" in ir
+
+
+def test_a_tile_with_more_than_two_buttons_takes_the_whole_row():
+    tile = _tile()
+    wide = tile[tile.index("static func isWide("):]
+    assert 'case "ir": return device.irButtonNames.count > 2' in wide
+    rows = tile[tile.index("static func rows("):]
+    assert "isWide(device)" in rows
+    content = VIEW[VIEW.index("private var content: some View"):VIEW.index("private var teachCard")]
+    assert "DeviceTile.rows(room.devices)" in content
+    assert "LazyVGrid(columns: columns" not in content, "the room is still a plain two-column grid"
+
+
+def test_an_enum_device_shows_its_choices_and_commands_on_the_tile():
+    tile = _tile()
+    quick = tile[tile.index("private var quickControls"):]
+    assert "enumControls" in quick[quick.index('case "enum"'):quick.index('case "ir":')]
+    body = tile[tile.index("private var enumControls"):tile.index("static func orderedButtons(")]
+    assert "ForEach(device.choiceValues" in body and "ForEach(device.momentaryValues" in body
