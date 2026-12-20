@@ -208,8 +208,13 @@ def _schemas() -> List[Dict[str, Any]]:
                                             "المدينة («كيف الجو بكرا؟»، «what's the weather like "
                                             "tomorrow?»): the user's city is saved; never ask which one."),
          "parameters": _obj({"city": {**_S, "description": "فاضية = مدينته المحفوظة"}}, [])},
-        {"name": "image", "description": "ولّدي صورة من وصف.",
-         "parameters": _obj({"prompt": _S}, ["prompt"])},
+        {"name": "image",
+         "description": ("ولّدي صورة من وصف، أو عدّلي صورة بعتها بالشات (attachment_id من «[صورة … id=…]») أو "
+                         "من ألبومه (photo_id من photos_find): «خلّي السما زرقا بهالصورة». Draw an image, or "
+                         "edit his photo."),
+         "parameters": _obj({"prompt": _S,
+                             "attachment_id": {**_S, "description": "صورة بعتها بالشات لتتعدّل"},
+                             "photo_id": {**_S, "description": "صورة من ألبومه لتتعدّل"}}, ["prompt"])},
         {"name": "undo",
          "description": ("تراجعي عن آخر تغيير («تراجعي»، «لا رجّعيه»، «غلطت رجّعيها»، «لا غلط ارجعي عنه»، "
                          "«take it back»)، حتى لو صار كلام بالنص: المحذوف بيرجع زي ما كان، المعدّل "

@@ -298,16 +298,36 @@ def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return {"ok": True, "reply": format_weather_for_prompt(data)}
 
 
+def _source_photo(args: Dict[str, Any], ctx: TurnCtx) -> Tuple[Optional[bytes], bool]:
+    """(the photo to edit, whether one was named): his chat photo or album photo, else None."""
+    from app.features import attachments, photo_album
+    if args.get("attachment_id"):
+        doc = attachments.get(str(args["attachment_id"]))
+        ok = doc is not None and doc.get("kind") == "image" and doc.get("data")
+        return (bytes(doc["data"]) if ok else None), True
+    if args.get("photo_id"):
+        doc = photo_album.get_photo(ctx.user_id, args["photo_id"])
+        return (photo_album.photo_bytes(doc) if doc else None), True
+    return None, False
+
+
 def image(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    """One image a turn: each is a paid call, and the reply carries only one."""
-    from app.features.vision import generate_image_with_azure
+    """One image a turn: each is a paid call, and the reply carries only one. With his photo
+    (`attachment_id`, `photo_id`) it is edited, as the app's editor does (since 20 Dec 2026)."""
+    from app.features import vision
     from app.integrations.azure_flux import FluxTimedOut
 
     if ctx.artifacts.get("image_bytes"):
         return _no(lang.say("image_one_at_a_time"))
     prompt = str(args.get("prompt") or ctx.message or "").strip()
+    source, named = _source_photo(args, ctx)
+    if named and source is None:
+        return _no(lang.say("image_no_photo"))
     try:
-        image_bytes = generate_image_with_azure(prompt) if prompt else None
+        if source is not None:
+            image_bytes = vision.edit_image_with_azure(source, prompt) if prompt else None
+        else:
+            image_bytes = vision.generate_image_with_azure(prompt) if prompt else None
     except FluxTimedOut:
         image_bytes = None
     if not image_bytes:
