@@ -346,6 +346,13 @@ PHRASES = {
                                    "إنك مش قادرة تتأكدي من صوته هلّق، وخلّيه يجرّب كمان شوي.",
                              "en": "[not done] Voice checking isn't ready right now. Don't run it — say "
                                    "you can't confirm their voice right now, and to try again shortly."},
+    "voice_gate_relearn": {"ar": "[لم يُنفَّذ] بصمة صوته المحفوظة ما عادت تنقرا، فما في طريقة تتأكدي إنه هو. "
+                                 "لا تنفّذي الأمر، وقوليله إنك بحاجة يعلّمك صوته من جديد: من التطبيق، "
+                                 "صفحة الروبوت، «صوتي»، وبعدها يحكي معك خمس جمل عالروبوت.",
+                           "en": "[not done] Their saved voiceprint can no longer be read, so there is no "
+                                 "way to confirm it's them. Don't run it; tell them you need them to teach "
+                                 "you their voice again: in the app, the robot's page, «My voice», then five "
+                                 "sentences to you on the robot."},
     "voice_gate_refused": {"ar": "ما قدرت أتأكد إنه صوتك. لا تنفّذي الأمر — اسألي بلطف: مين معي؟",
                            "en": "I couldn't confirm it's their voice. Don't run it — kindly ask who is speaking."},
     # The honesty check on the call: what she is told when she said she did what no tool did.

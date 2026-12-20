@@ -128,7 +128,13 @@ def test_a_voiceprint_that_cannot_be_read_keeps_the_gate_shut(monkeypatch):
         monkeypatch.setattr(sid, "_fernet", Fernet(Fernet.generate_key()))
 
         assert sid.has_profile("u1"), "an unreadable voiceprint read as none"
-        assert speaker._verify_owner(b"\x00\x01" * 16000, "u1") is False
+        assert sid.profile_state("u1") == "unreadable"
+        # Shut, but not «a stranger»: nothing sensitive runs (None is refused at the gate),
+        # and she asks him to teach her his voice again instead of failing in silence.
+        assert speaker._verify_owner(b"\x00\x01" * 16000, "u1") is None
+        assert speaker._print_unreadable("u1")
+        note = speaker._speaker_directive(None, relearn=True)
+        assert "شخص آخر" not in note and "«صوتي»" in note
 
         from pymongo.errors import PyMongoError
 

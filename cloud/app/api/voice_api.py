@@ -60,7 +60,10 @@ def register_voice_api(app) -> None:
         from app.features import speaker_id
 
         uid = str(claims.get("user_id") or "")
-        return jsonify({"enrolled": speaker_id.has_profile(uid),
+        state = speaker_id.profile_state(uid)
+        # A print that no longer reads is not «she knows you»: the app offers to learn it again.
+        return jsonify({"enrolled": state in ("ok", "error"),
+                        "needs_relearn": state == "unreadable",
                         "collecting": speaker_id.enrollment_progress(uid),
                         "needed": speaker_id.ENROLL_CLIPS}), 200
 

@@ -58,6 +58,7 @@ from app.api.voice_ws.speaker import (
     _is_sensitive_call,
     speaker_gate,
     _learn_voice,
+    _print_unreadable,
     _verify_and_inject,
     _verify_owner,
 )
@@ -2354,7 +2355,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 None, _verify_owner, recent.snapshot(), get_voice_identity()
             )
             if verified is None:
-                return _tool_answer(fc, _in_turn_language("voice_gate_not_ready"))
+                relearn = await loop.run_in_executor(
+                    None, _print_unreadable, get_voice_identity())
+                return _tool_answer(fc, _in_turn_language(
+                    "voice_gate_relearn" if relearn else "voice_gate_not_ready"))
             if not verified:
                 return _tool_answer(fc, _in_turn_language("voice_gate_refused"))
         if fc.name == LISTEN_START:

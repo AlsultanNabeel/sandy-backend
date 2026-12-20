@@ -79,6 +79,13 @@ def _verify_owner(pcm: bytes, user_id: str = "") -> Optional[bool]:
         if not chat_id or not speaker_id.has_profile(chat_id):
             logger.info("[voice_ws] no voiceprint enrolled — allowing sensitive command")
             return True
+        if speaker_id.profile_state(chat_id) == "unreadable":
+            # Not a stranger: the print itself is gone (its key changed). Nothing sensitive runs
+            # and nothing private is said, and she asks him to teach her his voice again.
+            logger.warning("[voice_ws] the voiceprint on record cannot be read "
+                           "(SANDY_BIO_KEY missing or changed): cannot check the voice "
+                           "until it is learned again")
+            return None
         if not pcm or speaker_id.get_profile_vector(chat_id) is None:
             return False
         if not speaker_id.can_verify():
@@ -92,16 +99,33 @@ def _verify_owner(pcm: bytes, user_id: str = "") -> Optional[bool]:
         return False
 
 
-def _speaker_directive(is_owner: Optional[bool]) -> str:
+def _print_unreadable(user_id: str) -> bool:
+    """Whether the owner's voiceprint is on record but can no longer be read (a pool thread:
+    a Mongo read)."""
+    from app.features import speaker_id
+    return bool(user_id) and speaker_id.profile_state(user_id) == "unreadable"
+
+
+def _speaker_directive(is_owner: Optional[bool], relearn: bool = False) -> str:
     """توجيه الشخصية حسب مين بيحكي؛ الاسم من ملف صاحب الجهاز، وبلا اسم بالوصف (توجيه أمني ضد الانتحال).
 
     `is_owner` None: the voice could not be checked — not called a stranger, but nothing
-    private either until it can be."""
+    private either until it can be. `relearn`: it cannot be checked because the voiceprint on
+    record no longer reads, so she tells him to teach her his voice again (it never comes back
+    by itself)."""
     from app.api.voice_ws.memory import voice_speaker_label
     from app.utils.user_profiles import HAS_NO_NAME
 
     name = voice_speaker_label()
     owner_ref = f"«{name}»" if name != HAS_NO_NAME else "صاحب الحساب"
+    if is_owner is None and relearn:
+        return (
+            "[المتحدث الحالي: ما قدرتي تتأكدي من صوته، لأنّ بصمة صوت "
+            f"{owner_ref} المحفوظة ما عادت تنقرا (لازم تنعاد). ضلّي لطيفة ومحايدة وبدون "
+            f"أي خصوصيات تخصّ {owner_ref}، ولا تقولي إنه شخص غريب. إذا ما حكيتيها بهالمكالمة، "
+            "قوليله بجملة قصيرة إنك بحاجة يعلّمك صوته من جديد: من التطبيق، صفحة الروبوت، "
+            "«صوتي»، وبعدها يحكي معك خمس جمل عالروبوت.]"
+        )
     if is_owner is None:
         return (
             "[المتحدث الحالي: ما قدرتي تتأكدي من صوته هلّق (التحقق من الصوت مش "
@@ -164,10 +188,12 @@ async def _verify_and_inject(session, pcm: bytes) -> None:
     loop = asyncio.get_event_loop()
     is_owner = await loop.run_in_executor(
         None, _verify_owner, pcm, get_voice_identity())
+    relearn = is_owner is None and await loop.run_in_executor(
+        None, _print_unreadable, get_voice_identity())
     try:
         await session.send_client_content(
             turns=[types.Content(role="user", parts=[types.Part(
-                text="[تحديث — لا تردي على هذا]\n" + _speaker_directive(is_owner))])],
+                text="[تحديث — لا تردي على هذا]\n" + _speaker_directive(is_owner, relearn))])],
             turn_complete=False,
         )
     except Exception as exc:  # noqa: BLE001

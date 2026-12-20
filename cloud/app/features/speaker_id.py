@@ -395,6 +395,23 @@ def get_profile_vector(chat_id: int):
     return np.frombuffer(raw, dtype="float32").copy()
 
 
+def profile_state(chat_id) -> str:
+    """What is on record for this owner, in one read: "none"; "ok" (a voiceprint that reads);
+    "unreadable" (one is on record but cannot be decrypted or decoded, SANDY_BIO_KEY missing or
+    changed since it was made: only teaching her the voice again replaces it); "error" (the
+    lookup failed, so nothing is known: `has_profile` counts it as on record)."""
+    if not chat_id or get_db() is None:
+        return "none"
+    try:
+        doc = get_db()[_COLLECTION].find_one({"_id": str(chat_id)}, {"profile": 1})
+    except PyMongoError as e:
+        logger.warning("[speaker_id] voiceprint lookup failed: %s", e)
+        return "error"
+    if not doc or not doc.get("profile"):
+        return "none"
+    return "ok" if _decode_profile(doc["profile"]) else "unreadable"
+
+
 def has_profile(chat_id: int) -> bool:
     """A voiceprint is on record, readable or not.
 
