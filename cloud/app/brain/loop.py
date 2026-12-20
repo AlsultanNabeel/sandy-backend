@@ -29,6 +29,7 @@ from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
 from app.features import day_brief, jobs, trace_store
 from app.utils.tenant_version import turn_scope
+from app.utils import turn_timing
 from app.utils.thread_pool import at_once
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
     used: List[str] = []
     replies: List[str] = []
     held: Optional[Dict[str, Any]] = None
-    specs = tools.openai_tools(ctx.user_id)
+    with turn_timing.step("tools_spec"):
+        specs = tools.openai_tools(ctx.user_id)
     on_step = model.step_hook()
     lines = step_lines.offered(ctx.user_id)
     for step in range(MAX_STEPS):
@@ -97,7 +99,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
         # Once something is held the reply is ours, so nothing of the model's is streamed.
         shown = None if held or on_text is None else _after(said, on_text)
-        reply = complete(messages, specs, on_text=shown)
+        with turn_timing.step("model"):
+            reply = complete(messages, specs, on_text=shown)
         if reply is None:
             if held is not None:
                 return _settled(replies, held, used)
@@ -122,7 +125,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         if on_step and lines and len(slow) >= 2:
             # Run side by side, said in one line before they run.
             on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
-        early = _run_side_by_side(reply.tool_calls, ctx)
+        with turn_timing.step("tools"):
+            early = _run_side_by_side(reply.tool_calls, ctx)
         all_answered = True
         # A table made in this step comes before what checks it (its alert) or shows it (a page),
         # and a table's new field before the page that shows it, whatever the order the model
@@ -135,7 +139,10 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 on_step(call.name)
             elif on_step and call.id not in early:
                 on_step(call.name, step_lines.line(call.name, call.args))
-            result = early.get(call.id) or tools.execute(call.name, call.args, ctx)
+            result = early.get(call.id)
+            if not result:
+                with turn_timing.step("tools"):
+                    result = tools.execute(call.name, call.args, ctx)
             all_answered &= call.name in ANSWER_TOOLS and bool(result.get("ok")) and bool(result.get("reply"))
             held, waiting = _hold(held, call.name, call.args, result)
             if waiting:
@@ -342,6 +349,7 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
     trace = trace_store.Trace(user_id, "voice" if source == "voice" else "chat",
                               thread_id=str(conversation_id or chat_id))
     state = None
+    turn_timing.label(trace.id)
     with turn_scope(), trace_store.using(trace), lang.using(lang.of(message)), \
             lang.naming(), events.using_source("voice" if source == "voice" else "chat"):
         try:
@@ -437,20 +445,22 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     ctx = TurnCtx(user_id=str(user_id), message=message, thread_id=thread_id,
                   source="voice" if source == "voice" else "chat", image_state=image_state,
                   turn_id=turn_id)
-    held = confirm.live(pending_state)
-    if history is None:
-        _, history = stm.history(thread_id, user_id)
-    # A message with no letters («2», «👍») answers in the language the conversation is in.
-    lang.settle(lang.of(message, fallback=lang.of(_last_user_line(history))))
-    # A draft's trial in this conversation is counted by this message (`tools_skills`).
-    tools_skills.before_turn(ctx)
+    with turn_timing.step("before_turn"):
+        held = confirm.live(pending_state)
+        if history is None:
+            _, history = stm.history(thread_id, user_id)
+        # A message with no letters («2», «👍») answers in the language the conversation is in.
+        lang.settle(lang.of(message, fallback=lang.of(_last_user_line(history))))
+        # A draft's trial in this conversation is counted by this message (`tools_skills`).
+        tools_skills.before_turn(ctx)
     # Everything the turn writes is journaled, a confirmed «yes» included, so a rewritten
     # or edited reply can take it all back.
     with blocks_base.journal() as effects, changes.recording(ctx.turn_id):
         try:
-            outcome = _with_suggestion(_settle(held, message, ctx, image_state, user_id, thread_id,
-                                               history, complete, attachments, began, answer),
-                                       ctx, message, history)
+            settled = _settle(held, message, ctx, image_state, user_id, thread_id,
+                              history, complete, attachments, began, answer)
+            with turn_timing.step("suggestion"):
+                outcome = _with_suggestion(settled, ctx, message, history)
         except Exception:
             # Once something was written the turn has happened: it is answered, never raised,
             # or the app's resend of the same message would run its tools again.
@@ -461,13 +471,15 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
 
     if not (outcome.get("error") or outcome.get("stopped")):
         # Nothing is said to be done that no tool of the turn did (`honesty`).
-        question = confirm.ask(outcome["pending"]) if outcome.get("pending") and not outcome.get("quiet") else ""
-        text = _stood(honesty.correct(outcome["text"], ctx.worked, ctx.results, question), ctx, question)
+        with turn_timing.step("honesty"):
+            question = confirm.ask(outcome["pending"]) if outcome.get("pending") and not outcome.get("quiet") else ""
+            text = _stood(honesty.correct(outcome["text"], ctx.worked, ctx.results, question), ctx, question)
         # In the message's language (`language_guard`); the held question is ours, already in it.
         body = _without(question, text)
-        rewritten = language_guard.ensure(body, complete,
-                                          language_guard.names_of(message, ctx.results,
-                                                                  lang.named()))
+        with turn_timing.step("lang_guard"):
+            rewritten = language_guard.ensure(body, complete,
+                                              language_guard.names_of(message, ctx.results,
+                                                                      lang.named()))
         if rewritten != body:
             # The rewrite is the model's words too: what it says was done is checked again.
             body = _without(question, _stood(honesty.correct(_joined(rewritten, question), ctx.worked,
@@ -488,27 +500,30 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     # Three reads that need nothing of one another, side by side as `context.build_system`'s:
     # the stream's `done` waits for one round trip after the last word, not three.
     whole = not (outcome.get("error") or outcome.get("stopped"))
-    taken, due_read, undo_read = at_once(
-        lambda: stops.take(user_id, thread_id, since=began),
-        future.due if whole else (lambda: None),
-        lambda: _undo_offer(ctx.turn_id))
-    try:
-        # Stopped from the app: memory keeps what was shown, marked as cut.
-        shown = taken.result()
-        if whole and shown is None:
-            # Due messages to your future self ride on a reply that went out whole.
-            due = due_read.result()
-            if due:
-                outcome = {**outcome, "text": f"{outcome['text']}\n\n{due[0]}"}
-                future.mark_delivered(due[1])
-    except Exception:  # noqa: BLE001 — the turn is done: what rides on it never undoes it
-        logger.exception("[brain] after the turn: the stop or the future-self check failed")
+    with turn_timing.step("after_reads"):
+        taken, due_read, undo_read = at_once(
+            lambda: stops.take(user_id, thread_id, since=began),
+            future.due if whole else (lambda: None),
+            lambda: _undo_offer(ctx.turn_id))
+        try:
+            # Stopped from the app: memory keeps what was shown, marked as cut.
+            shown = taken.result()
+            if whole and shown is None:
+                # Due messages to your future self ride on a reply that went out whole.
+                due = due_read.result()
+                if due:
+                    outcome = {**outcome, "text": f"{outcome['text']}\n\n{due[0]}"}
+                    future.mark_delivered(due[1])
+        except Exception:  # noqa: BLE001 — the turn is done: what rides on it never undoes it
+            logger.exception("[brain] after the turn: the stop or the future-self check failed")
+        undo = undo_read.result()
     text = outcome["text"]
     remembered = stops.cut(shown) if shown is not None else text
     logger.info("[turn] %.0fms total — brain%s tools=%s",
                 (time.perf_counter() - t0) * 1000, " (fast)" if outcome.get("fast") else "",
                 outcome["tools"])
-    undo = undo_read.result()
+    with turn_timing.step("parts"):
+        made_parts = _parts(ctx, outcome, text, undo, shown is not None)
     memory = _in_this_context(lambda: stm.save(
         thread_id, user_id, _remembered_line(message, attachments), remembered,
         via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
@@ -520,7 +535,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
         "undo": undo,
         "pending_state": outcome["pending"],
         # Charts, warnings, links and buttons under the reply, from what the tools read.
-        "parts": _parts(ctx, outcome, text, undo, shown is not None),
+        "parts": made_parts,
         "routed_by": "fast_path" if outcome.get("fast") else "brain",
         "tools_used": outcome["tools"],
         "live": ctx.artifacts.get("live"),
@@ -598,7 +613,8 @@ def _settle(held, message, ctx, image_state, user_id, thread_id, history, comple
         result = tools.execute("stop_everything", {}, ctx)
         return {"text": result.get("reply") or lang.say("stop_failed"), "pending": None,
                 "tools": ["stop_everything"]}
-    resolved = _resolve_pending(held, message, ctx, answer) if held else None
+    with turn_timing.step("pending"):
+        resolved = _resolve_pending(held, message, ctx, answer) if held else None
     settled = resolved if resolved is not None and resolved.get("rest") else None
     outcome = _answer(None if settled else resolved, message, ctx, image_state, user_id,
                       thread_id, history, complete, attachments, began,
@@ -706,6 +722,12 @@ def _after_answer(ctx: TurnCtx, outcome: Dict[str, Any], told: List[Dict[str, An
         day_brief.told(ctx.user_id)
 
 
+def _stop_asked(user_id: str, thread_id: str, began) -> bool:
+    """Whether the app stopped this reply: read before every step and every tool, so timed."""
+    with turn_timing.step("stop_check"):
+        return stops.requested(user_id, thread_id, since=began)
+
+
 def _each(writes: List[Callable[[], None]]) -> None:
     """Every write, one failing never stopping the others: the reply may be out already."""
     for write in writes:
@@ -721,27 +743,30 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
     A line with attachments, or with `note` (what an answer already settled), always goes
     to the model."""
     if outcome is None and not attachments and not note:
-        outcome = _fast(message, ctx, image_state)
+        with turn_timing.step("fast_path"):
+            outcome = _fast(message, ctx, image_state)
     if outcome is None:
         try:
-            brief = _brief(message, ctx)
+            with turn_timing.step("brief"):
+                brief = _brief(message, ctx)
             told: List[Dict[str, Any]] = []
             memory: List[str] = []
-            steady, changing = context.build_system(user_id, message, history,
-                                                    spoken=ctx.source == "voice", thread_id=thread_id,
-                                                    told=told, memory=memory,
-                                                    brief=day_brief.brief_block(brief))
-            tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
-            if note:
-                changing += "\n\n" + note
-            # The steady part first and the changing one after the conversation: the provider
-            # caches everything before the first message that changed (`context.build_system`).
-            messages = [{"role": "system", "content": steady},
-                        *context.history_messages(history),
-                        {"role": "system", "content": changing},
-                        {"role": "user", "content": _user_content(message, list(attachments))}]
+            with turn_timing.step("prompt"):
+                steady, changing = context.build_system(user_id, message, history,
+                                                        spoken=ctx.source == "voice", thread_id=thread_id,
+                                                        told=told, memory=memory,
+                                                        brief=day_brief.brief_block(brief))
+                tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
+                if note:
+                    changing += "\n\n" + note
+                # The steady part first and the changing one after the conversation: the provider
+                # caches everything before the first message that changed (`context.build_system`).
+                messages = [{"role": "system", "content": steady},
+                            *context.history_messages(history),
+                            {"role": "system", "content": changing},
+                            {"role": "user", "content": _user_content(message, list(attachments))}]
             outcome = _run_loop(messages, ctx, complete,
-                                stopped=lambda: stops.requested(user_id, thread_id, since=began))
+                                stopped=lambda: _stop_asked(user_id, thread_id, began))
             if outcome.get("pending") and outcome["pending"].get("action") != confirm.CHOOSE:
                 # The request it is asked in, for his yes to go on with (`_carry_note`).
                 outcome["pending"] = {**outcome["pending"], "request": message}

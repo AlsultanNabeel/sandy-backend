@@ -14,6 +14,7 @@ from pymongo.errors import PyMongoError
 
 from app import config
 from app.brain import lang, stm
+from app.utils import turn_timing
 from app.brain.persona import build_effective_persona
 from app.brain.tools_blocks import RANG_WINDOW
 from app.utils.ltm_crypto import decrypt_field
@@ -770,7 +771,8 @@ def build_system(user_id: str, message: str,
         boards_block if user_id and tools_boards.offered(user_id) else _nothing,
         # One embedding serves both lookups.
         (lambda: entries.embed_text(message)) if looked_up else _nothing)
-    results = untold.result()
+    with turn_timing.step("prompt.reads"):
+        results = untold.result()
     if told is not None:
         told.extend(results)
     parts = [build_effective_persona(user_id or None), address_instruction(), _RULES,
@@ -797,17 +799,20 @@ def build_system(user_id: str, message: str,
             parts.append(block.result())
         # Here, not on the pool: its own reads go at once, and a job of the pool waiting on
         # the pool could wait forever.
-        changing.append(state_block())
+        with turn_timing.step("prompt.state"):
+            changing.append(state_block())
         for block in blocks[4:]:
             changing.append(block.result())
         # Started with the request when it could be (`lookup_ahead`), else here.
-        related, conversation = (ahead.result() if ahead is not None
-                                 else _memory_lookup(message, thread_id, vector.result() or None))
+        with turn_timing.step("prompt.memory"):
+            related, conversation = (ahead.result() if ahead is not None
+                                     else _memory_lookup(message, thread_id, vector.result() or None))
         if related:
             changing.append("من سجلّه (ممكن يفيد):\n" + "\n".join(_entry_line(e) for e in related))
         changing.append(conversation)
         if user_id and tools_people.offered(user_id):
-            changing.append(people_block(message))
+            with turn_timing.step("prompt.people"):
+                changing.append(people_block(message))
     except Exception as exc:  # noqa: BLE001 — memory is never worth a failed reply
         logger.warning("[brain] memory context skipped: %s", exc)
     if memory is not None:

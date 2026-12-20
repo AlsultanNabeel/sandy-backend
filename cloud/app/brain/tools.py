@@ -37,6 +37,7 @@ from app.brain import tools_world as X
 from app.brain.ctx import IN_TOOL, TurnCtx, refused
 from app.brain.when import PERIODS
 from app.features import trace_store
+from app.utils import turn_timing
 
 logger = logging.getLogger(__name__)
 
@@ -363,7 +364,9 @@ def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         result = {"ok": False, "broke": True, "error": f"tool failed: {type(exc).__name__}"}
     finally:
         IN_TOOL.reset(running)
-    trace_store.note_tool(name, dict(args or {}), result, ms=(time.perf_counter() - t0) * 1000)
+    took = (time.perf_counter() - t0) * 1000
+    trace_store.note_tool(name, dict(args or {}), result, ms=took)
+    turn_timing.add(f"tool.{name}", took)
     if name == "device_control":
         # A device command's own values are no secret, and without them a «turn your head»
         # that did nothing can't be told from a misheard number.

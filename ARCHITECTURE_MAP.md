@@ -130,7 +130,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
 | `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, MQTT (`mqtt_ingest` in, `device_publisher` out), Sentry. |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute; reminders every five seconds) and the daily-nudge scheduler. |
-| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days. Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
+| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
 ### 2.3 The agent — `app/brain/`
 
@@ -291,7 +291,8 @@ thread that runs the turn.
 
 `run_turn` returns `final_response`, `pending_state` (the route saves it for the
 next turn) and `execution_result` (image bytes and caption when a tool made one).
-The `[turn] …ms total — brain tools=[…]` log line says where a slow turn went.
+The `[turn] …ms total — brain tools=[…]` log line says how long the brain took; the
+`[timing]` line (below, §2.11) says where every millisecond of the request went.
 
 **The trace** (`features/trace_store.py`): every turn leaves one row in `sandy_traces` —
 chat (`loop.run_turn`, its id is the turn's `turn_id`), voice (one per turn of ours, which
@@ -1640,6 +1641,28 @@ refused parameter costs one round trip, not one per message.
 **Where a chat turn's time goes** is one log line: `[turn] …ms total — brain
 tools=[…]`, from `brain/loop.py` (`(fast)` when the fast path answered). Grep it
 before theorising.
+
+**Where a chat request's time goes, step by step** (since 20 Dec 2026, when a greeting took
+about ten seconds, its model call about three, and some four seconds were timed by nothing):
+`utils/turn_timing` gives each request of `/api/agent` and `/api/agent/stream` one timer, from
+the request's arrival (`g.arrived`, set first in `before_request`), carried by the context to the
+worker thread and every thread it fans out to, and the worker logs it once, last, after the
+ledger: `[timing] route=stream|agent turn=<trace id> total= first_step= first_text= done= |
+<step>=<ms>[xN] … other=<ms>`, every figure in milliseconds. The marks are since arrival
+(`first_step` the first step line, `first_text` the first piece of the reply as it goes out
+after `language_guard.streamed`, `done` the whole reply); a step is its time summed over the
+request, `xN` when it ran N times, in the order each first ran. The steps: `auth` (arrival to
+the route, the token check and the account read), `claim`, `meter`, `profile`, `wait_saves`,
+`load` (the held question and the history), `before_turn`, `pending` (his answer to a held
+question), `fast_path`, `brief`, `prompt` (with its parts `prompt.reads`, `prompt.state`,
+`prompt.memory` the memory lookup's wait, `prompt.people`), `tools_spec`, `model` (each model
+step, the stream inside it), `stop_check` (the app's stop, read before every step and tool),
+`tools` (with `tool.<name>` each), `suggestion`, `honesty`, `lang_guard` (a rewrite is a model
+call too), `after_reads`, `parts`, `image_save`, then after `done`: `saving_mark`, `persist`
+(what the next turn reads), `trace`, `ledger`. A name with a dot is part of the step before the
+dot. `other` is `done` less every top-level step that ended before it: what nothing timed. A
+turn outside these routes (the call, a job, a test calling `run_turn`) has no timer and logs no
+line. Read it with `heroku logs -a sandy-robot -n 1500 | grep "\[timing\]"`.
 
 ### 2.12 `app/blocks/` — the data layer
 

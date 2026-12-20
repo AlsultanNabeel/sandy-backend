@@ -2,6 +2,7 @@
 
 import base64
 import contextvars
+import functools
 import json
 import logging
 import os
@@ -14,6 +15,7 @@ from flask_cors import CORS
 
 from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
+from app.utils import turn_timing
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +94,9 @@ def create_app(*, mongo_db=None):
     def _source_is_the_app():
         g.event_source = events.using_source("app")
         g.event_source.__enter__()
+        # When it arrived, for the chat's timing line (`utils/turn_timing`): its ``auth`` is
+        # from here to the route, the token check and the account read included.
+        g.arrived = time.perf_counter()
 
     @app.teardown_request
     def _source_done(_exc):
@@ -242,6 +247,20 @@ def create_app(*, mongo_db=None):
         except (binascii.Error, ValueError):
             return None
 
+    def _timed(route: str):
+        """The chat route under a timer (`utils/turn_timing`), from its request's arrival. Inside
+        `require_auth`, so the token check is the line's ``auth``."""
+        def wrap(view):
+            @functools.wraps(view)
+            def timed_view(*args, **kwargs):
+                arrived = g.get("arrived")
+                with turn_timing.timing(route, t0=arrived):
+                    if arrived is not None:
+                        turn_timing.add("auth", (time.perf_counter() - arrived) * 1000)
+                    return view(*args, **kwargs)
+            return timed_view
+        return wrap
+
     def _run_authenticated_agent(claims: dict, body: dict, *, saves_after: bool = False):
         """Run one brain turn for the caller and format the reply: (the result, what the next
         turn reads still to write, the turn's trace to write once the caller has answered).
@@ -261,9 +280,11 @@ def create_app(*, mongo_db=None):
         role = claims.get("role", "guest")
         message = (body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
 
-        _profile = build_user_profile(claims)
+        with turn_timing.step("profile"):
+            _profile = build_user_profile(claims)
         # A turn answered just before may still be writing what this one reads.
-        wait_for_saves(mongo_db, user_id)
+        with turn_timing.step("wait_saves"):
+            wait_for_saves(mongo_db, user_id)
         # Optional chat session: each conversation gets its own memory thread.
         conversation_id = (body.get("conversation_id") or "").strip()
         # Must match run_turn's thread_id so the held action round-trips.
@@ -273,8 +294,10 @@ def create_app(*, mongo_db=None):
         # (`context.lookup_ahead`): after the wait above, so it sees what the last turn wrote.
         with active_user_profile_context(_profile), context.lookup_ahead(message, thread_id):
             # The held confirmation and the conversation so far, read at once.
-            loaded_pending, (_, history) = (f.result() for f in at_once(
-                lambda: pending.load(thread_id, user_id, mongo_db), lambda: stm.history(thread_id, user_id)))
+            with turn_timing.step("load"):
+                loaded_pending, (_, history) = (f.result() for f in at_once(
+                    lambda: pending.load(thread_id, user_id, mongo_db),
+                    lambda: stm.history(thread_id, user_id)))
             state = run_turn(
                 message,
                 user_id=user_id,
@@ -291,9 +314,11 @@ def create_app(*, mongo_db=None):
         writes = state.pop("writes", Writes())
 
         def _saves():
-            for done in at_once(writes.memory, writes.after,
-                                lambda: pending.save(thread_id, user_id, mongo_db, state.get("pending_state"))):
-                done.result()
+            with turn_timing.step("persist"):
+                for done in at_once(writes.memory, writes.after,
+                                    lambda: pending.save(thread_id, user_id, mongo_db,
+                                                         state.get("pending_state"))):
+                    done.result()
         if not saves_after:
             _saves()
         text = state.get("final_response") or ""
@@ -324,13 +349,23 @@ def create_app(*, mongo_db=None):
         img_bytes = made.get("image_bytes")
         if img_bytes:
             # Kept as an attachment: the chat shows it, and its history brings it back.
-            with active_user_profile_context(_profile):
+            with active_user_profile_context(_profile), turn_timing.step("image_save"):
                 try:
                     result["image"] = attachments.save(img_bytes, "sandy.png", "image/png",
                                                        source="generated")
                 except attachments.AttachmentError:
                     logger.warning("[web_agent] generated image not saved")
         return result, (_saves if saves_after else (lambda: None)), writes.trace
+
+    def _emit_timing() -> None:
+        # The line must never break the turn it describes.
+        timer = turn_timing.current()
+        if timer is None:
+            return
+        try:
+            timer.emit()
+        except (ValueError, TypeError, KeyError):
+            logger.warning("[timing] the line could not be written", exc_info=True)
 
     from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn,
                                            release_turn, saving_turn, turn_status, valid_client_id,
@@ -353,6 +388,7 @@ def create_app(*, mongo_db=None):
 
     @app.route("/api/agent", methods=["POST"])
     @require_auth
+    @_timed("agent")
     def web_agent(claims):
         body = request.get_json(silent=True) or {}
 
@@ -374,7 +410,8 @@ def create_app(*, mongo_db=None):
         cmid = _client_msg_id(body)
         cid = (body.get("conversation_id") or "").strip()
         if cmid:
-            turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
+            with turn_timing.step("claim"):
+                turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
             if turn == "done":
                 return jsonify(cached), 200
             if turn == "processing":
@@ -385,7 +422,8 @@ def create_app(*, mongo_db=None):
             if cmid:
                 release_turn(mongo_db, user_id, cmid, cid)
             return jsonify({"error": "busy", "message": lang.say("still_answering")}), 429
-        _over = _meter_or_error(role, user_id)
+        with turn_timing.step("meter"):
+            _over = _meter_or_error(role, user_id)
         if _over:
             _agent_turns.give_back(user_id)
             if cmid:
@@ -398,16 +436,20 @@ def create_app(*, mongo_db=None):
         def _worker():
             try:
                 outcome["result"], _, trace = _run_authenticated_agent(claims, body)
-                trace()
+                turn_timing.mark("done")
+                with turn_timing.step("trace"):
+                    trace()
             except Exception:
                 logger.exception("[web_agent] user pipeline failed")
             try:
                 if cmid:
-                    finish_turn(mongo_db, user_id, cmid, outcome.get("result"),
-                                error="result" not in outcome, cid=cid)
+                    with turn_timing.step("ledger"):
+                        finish_turn(mongo_db, user_id, cmid, outcome.get("result"),
+                                    error="result" not in outcome, cid=cid)
             finally:
                 _agent_turns.give_back(user_id)
                 finished.set()
+                _emit_timing()
 
         # A turn with tools can outlast Heroku's 30 s (H12, the turn going on unseen): past
         # `_ROUTE_BUDGET_S` the caller is told it is still answering, and the turn it paid for
@@ -421,6 +463,7 @@ def create_app(*, mongo_db=None):
 
     @app.route("/api/agent/stream", methods=["POST"])
     @require_auth
+    @_timed("stream")
     def web_agent_stream(claims):
         """/api/agent with the chat reply streamed token by token over SSE (accounts only)."""
         from app.brain.model import clear_stream_hooks, set_stream_hooks
@@ -449,7 +492,8 @@ def create_app(*, mongo_db=None):
         cmid = _client_msg_id(body)
         cid = (body.get("conversation_id") or "").strip()
         if cmid:
-            turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
+            with turn_timing.step("claim"):
+                turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
             if turn == "done":
                 return Response(_sse({**cached, "done": True}),
                                 mimetype="text/event-stream", headers=sse_headers)
@@ -477,7 +521,8 @@ def create_app(*, mongo_db=None):
                 return Response(_await_first_run(), mimetype="text/event-stream",
                                 headers=sse_headers)
 
-        _over = _meter_or_error(role, user_id)
+        with turn_timing.step("meter"):
+            _over = _meter_or_error(role, user_id)
         if _over:
             if cmid:
                 release_turn(mongo_db, user_id, cmid, cid)
@@ -486,20 +531,30 @@ def create_app(*, mongo_db=None):
         chunk_queue: "queue.Queue" = queue.Queue()
         outcome: dict = {}
 
+        def _text_out(piece) -> None:
+            # Marked as it goes out, after `language_guard.streamed` held what it holds.
+            turn_timing.mark("first_text")
+            chunk_queue.put(piece)
+
+        def _step_out(name, line=None) -> None:
+            turn_timing.mark("first_step")
+            chunk_queue.put({"step": name, **({"line": line} if line else {})})
+
         def _worker():
             # Stream hooks and the profile are thread-local: set them in this thread.
             # A piece in the wrong language is never sent (`language_guard.streamed`).
             set_stream_hooks(on_start=lambda: None,
-                             on_chunk=language_guard.streamed(chunk_queue.put, message),
-                             on_step=lambda name, line=None: chunk_queue.put(
-                                 {"step": name, **({"line": line} if line else {})}))
+                             on_chunk=language_guard.streamed(_text_out, message),
+                             on_step=_step_out)
             trace = saves = None
             try:
                 # With the ledger, `done` goes out before the writes the next turn reads: the
                 # turn is marked saving and his next message waits on it (`wait_for_saves`).
                 outcome["result"], saves, trace = _run_authenticated_agent(
                     claims, body, saves_after=bool(cmid))
-                if cmid and not saving_turn(mongo_db, user_id, cmid, cid):
+                with turn_timing.step("saving_mark"):
+                    marked = not cmid or saving_turn(mongo_db, user_id, cmid, cid)
+                if not marked:
                     # Not marked, so nothing would hold the next turn: written before `done`.
                     saves()
                     saves = None
@@ -509,6 +564,7 @@ def create_app(*, mongo_db=None):
             finally:
                 clear_stream_hooks()
                 # The reply is whole: done goes out now.
+                turn_timing.mark("done")
                 chunk_queue.put(None)  # sentinel: no more chunks
             if saves is not None:
                 try:
@@ -516,11 +572,14 @@ def create_app(*, mongo_db=None):
                 except Exception:  # noqa: BLE001 — the reply is out: logged, the turn stays answered
                     logger.exception("[web_agent_stream] the writes after the reply failed")
             if trace is not None:
-                trace()
+                with turn_timing.step("trace"):
+                    trace()
             if cmid:
                 # Last: a resend of this message waits on the ledger until the turn wrote it all.
-                finish_turn(mongo_db, user_id, cmid, outcome.get("result"),
-                            error=bool(outcome.get("error")), cid=cid)
+                with turn_timing.step("ledger"):
+                    finish_turn(mongo_db, user_id, cmid, outcome.get("result"),
+                                error=bool(outcome.get("error")), cid=cid)
+            _emit_timing()
 
         # Not fire-and-forget (C3b): the request waits on this thread, and a
         # shared-pool worker per stream would starve background work. In a copy of the
