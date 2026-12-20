@@ -56,7 +56,7 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     # A suggestion's yes is never the model's to call: only an offer's question or the app's button.
     never = {"suggestion_accept"}
     weekly = {"weekly_summary_set"}
-    listening = {"listen_save", "listen_discard", "listen_tasks_add"}
+    listening = {"listen_save", "listen_discard", "listen_tasks_add", "listen_sessions"}
     pages = {n for n in tools.HANDLERS if n.startswith("board_")}
     # Phase nine's, each behind its own switch; `face_show` only ever on the robot's call.
     nine = {"day_brief", "work_later", "job_stop", "person_note", "person_recall", "person_forget"}

@@ -55,6 +55,12 @@ SCHEMAS: List[Dict[str, Any]] = [
          "which": {"type": "array", "items": {"type": "integer"},
                    "description": "أرقام المهام من واحد؛ بلاها: كلهم"}},
          "required": []}},
+    {"name": "listen_sessions",
+     "description": ("اقري جلسات الاستماع المنتهية، متل صفحتها بالتطبيق: بلا رقم = القائمة («شو كانت آخر جلسة؟»، "
+                     "«شو الجلسات اللي سمعتيها؟»)؛ مع listen_id = ملخصها ونقاطها ومهامها. List his ended "
+                     "listening sessions, or read one's summary."),
+     "parameters": {"type": "object", "properties": {
+         "listen_id": {**_S, "description": "رقم الجلسة لتفتحيها؛ بلاه: القائمة"}}, "required": []}},
 ]
 NAMES = tuple(s["name"] for s in SCHEMAS)
 
@@ -65,6 +71,32 @@ _PROMPT = (
     '{{"title": a short title, "summary": three to five sentences, "points": at most '
     '{points} key points, "tasks": at most {tasks} suggested tasks as {{"text": ..., "due": '
     'when it is due in words, or ""}}}}. Only what was actually said; nothing invented.')
+
+
+def _row(row: Dict[str, Any]) -> Dict[str, Any]:
+    """A session as the app's page shows it, without the words heard."""
+    d = LS.digest(row) or {}
+    added = set(row.get("tasks_added") or [])
+    started = row.get("started_at")
+    return {"id": str(row["_id"]), "status": row.get("status", ""), "channel": row.get("channel", ""),
+            "started_at": started.isoformat() if hasattr(started, "isoformat") else "",
+            "minutes": max(1, round(float(row.get("listened_s") or 0) / 60)),
+            "title": d.get("title", ""), "summary": d.get("summary", ""),
+            "points": list(d.get("points") or []),
+            "tasks": [{"n": i, "text": t.get("text", ""), "due": t.get("due", ""), "added": i in added}
+                      for i, t in enumerate(d.get("tasks") or [], start=1)]}
+
+
+def listen_sessions(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    sid = str(args.get("listen_id") or "").strip()
+    if not sid:
+        return {"ok": True, "sessions": [{k: v for k, v in _row(r).items() if k in
+                                          ("id", "status", "channel", "started_at", "minutes", "title")}
+                                         for r in LS.recent()]}
+    row = LS.get(sid)
+    if row is None or row.get("status") not in (LS.ENDED, LS.SAVED):
+        return refused("no such ended session of his")
+    return {"ok": True, "session": _row(row)}
 
 
 def offered(user_id: str) -> bool:
@@ -272,4 +304,4 @@ def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 HANDLERS = {"listen_save": listen_save, "listen_discard": listen_discard,
-            "listen_tasks_add": listen_tasks_add}
+            "listen_tasks_add": listen_tasks_add, "listen_sessions": listen_sessions}
