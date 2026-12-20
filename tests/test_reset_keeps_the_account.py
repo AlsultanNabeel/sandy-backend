@@ -103,8 +103,10 @@ def _full_account():
     from app.utils.user_profiles import active_user_profile_context
     with active_user_profile_context({"chat_id": uid, "relation": "user", "permissions": "all"}):
         skill_store.set_auto(uid, True)
-        from app.features import screen_layout
-        screen_layout.add(uid, "today", "feature:focus", index=0)
+        from app.features import screen_layout as SL
+        SL.change(uid, lambda doc: SL.add(doc, "today", SL.component("feature", "focus"), index=0))
+    # The home-layout lists a phone may still hold from before 20 Dec 2026.
+    d.sandy_users.update_one({"_id": uid}, {"$set": {"layouts": {"today": {"items": ["feature:focus"]}}}})
     from app.features import routines
     routines._claim(d, uid, "2026-12-06")
     push_tokens_store.register_token(uid, "tok-1")

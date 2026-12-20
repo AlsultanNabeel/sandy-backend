@@ -194,6 +194,8 @@ def create_app(*, mongo_db=None):
     register_attachments_api(app)
     from app.api.settings_api import register_settings_api
     register_settings_api(app)
+    from app.api.layout_api import register_layout_api
+    register_layout_api(app)
     from app.api.tasks_api import register_tasks_api
     register_tasks_api(app)
     from app.api.tables_api import register_tables_api

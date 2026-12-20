@@ -99,7 +99,8 @@ USER_ROW_KEPT = frozenset({
 USER_ROW_FORGOTTEN = frozenset({
     "onboarding",       # preferred name, interests, notes, daily-question answers
     "persona", "budget", "city", "notifications",
-    "layouts",          # how he arranged the app's screens (`features/screen_layout.py`)
+    "ui_layout", "ui_layout_history",  # his pages and their undo (`features/screen_layout.py`)
+    "layouts",          # the same before 20 Dec 2026, until his first change migrates it
     "notify_email",     # where a task's results are emailed (`notify/mail.py`)
     "stopped_at",       # the emergency stop (`features/stop_all.py`)
     "skills_auto",      # a draft skill may turn on by itself (`features/skill_store.py`)

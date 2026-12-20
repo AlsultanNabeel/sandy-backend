@@ -1404,8 +1404,16 @@ PHRASES.update({
     # His screens' arrangement (`features/screen_layout.py`, `brain/tools_layout.py`).
     "layout_reset": {"ar": "رجّعت الشاشة زي ما كانت.", "en": "I put the screen back the way it was."},
     "layout_which": {"ar": "شو بدك أحط أو أشيل؟", "en": "What should I put on or take off?"},
-    "layout_cannot": {"ar": "هاد ما بينحط على هالشاشة.", "en": "That can't go on this screen."},
-    "layout_not_there": {"ar": "هاد مش على الشاشة أصلاً.", "en": "That isn't on the screen."},
+    "layout_cannot": {"ar": "ما بيزبط هيك على هالصفحة.", "en": "That can't go on that page."},
+    "layout_not_there": {"ar": "هاد مش على هالصفحة أصلاً.", "en": "That isn't on that page."},
+    "layout_which_size": {"ar": "قدّيش بدك ياه؟ صغير، وسط، كبير، ولا عرض الصفحة؟", "en": "How big? Small, medium, large or the page's full width?"},
+    "layout_page_title": {"ar": "شو بدك نسمّي الصفحة؟", "en": "What should the page be called?"},
+    "layout_page_missing": {"ar": "ما لقيت هالصفحة بين صفحاتك.", "en": "I couldn't find that page among yours."},
+    "layout_undo": {"ar": "رجّعت آخر تغيير.", "en": "I undid the last change."},
+    "layout_redo": {"ar": "رجّعت التغيير اللي لغيته.", "en": "I redid the change."},
+    "layout_nothing_undo": {"ar": "ما في تغيير أرجّعه.", "en": "There's no change to undo."},
+    "layout_nothing_redo": {"ar": "ما في تغيير ألغيته لأرجّعه.", "en": "There's nothing to redo."},
+    "layout_changed_meanwhile": {"ar": "الترتيب تغيّر هلأ من مكان تاني، احكيلي كمان مرة.", "en": "The layout just changed somewhere else. Say it again."},
     "focus_none": {"ar": "ما في جلسة تركيز شغّالة.", "en": "No focus session is on."},
     # The people he talks about (`features/people_store.py`).
     "person_saved": {"ar": "حفظت عن {name}: {what}", "en": "Noted about {name}: {what}"},

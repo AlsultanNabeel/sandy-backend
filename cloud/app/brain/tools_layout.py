@@ -1,10 +1,12 @@
-"""`screen_layout`: arrange the app's screens from the chat and the call, the robot's call
-included: put a device, a feature or one of the screen's own parts on «اليوم» or on Home control,
-take one off, move one, or put the screen back as it was (`features/screen_layout`).
+"""`screen_layout`: arrange the app from the chat and the call, the robot's call included, with
+every verb the app's editor has (`features/screen_layout`): put a device, a feature, a part of a
+page or a link to one of his pages on any page, take it off, move it (on its page or to another),
+size it, duplicate it, hide it and show it again; make, rename, move and delete his own pages;
+undo, redo, and put a page or all of them back as they were.
 
-His words, 20 Dec 2026: every feature, however small, from every place; the app's editor and
-this tool write the same arrangement. No question first: a layout is one word away from back,
-and nothing leaves the phone. The phone is told at once, so the screen follows.
+His words, 20 Dec 2026: every feature, however small, from every place; the editor and this tool
+write the same document through the same engine. No question first: a layout is one word away
+from back (`undo`), and nothing leaves the phone. The phone is told at once, so the screen follows.
 """
 from __future__ import annotations
 
@@ -14,112 +16,238 @@ from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
 from app.features import screen_layout as SL
 
-ACTIONS = ("show", "add", "remove", "move", "reset")
-_ALL_SECTIONS = sorted({s for sections in SL.SECTIONS.values() for s in sections})
+ACTIONS = ("show", "add", "remove", "move", "resize", "duplicate", "hide", "unhide",
+           "page_create", "page_rename", "page_delete", "page_move", "undo", "redo", "reset")
+SIZES = ("small", "medium", "large", "full")
+_ALL_SECTIONS = sorted(SL.SECTION_HOME)
 _THING = {"type": "string", "description": (
-    "جهاز باسمه أو اسم من features أو sections. A device by name, a feature or a section key.")}
+    "جهاز باسمه، أو مفتاح من features أو sections، أو id عنصر من show. "
+    "A device by name, a feature or section key, or an item id from show.")}
 
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "screen_layout",
      "description": (
-         "ترتيب شاشات التطبيق: today «اليوم» (الرئيسية) وhome «البيت» (الأجهزة). add «حطّيلي المروحة "
-         "بالرئيسية»، «زيدي زر التركيز فوق»؛ remove «شيلي العادات من الرئيسية»؛ move «طلّعي الطقس لفوق»؛ "
-         "reset «رجّعي الرئيسية زي ما كانت»؛ show شو عليها. اعملي فوراً بلا سؤال. "
-         f"features: {', '.join(SL.FEATURES)}. sections today: {', '.join(SL.SECTIONS['today'])}; "
-         f"home: {', '.join(SL.SECTIONS['home'])}. "
-         "Arrange the app's screens: any device, feature or section, anywhere."),
+         "ترتيب صفحات التطبيق كلها: today «اليوم» (الرئيسية)، home «البيت»، life «حياتي»، وصفحاته "
+         "الخاصة باسمها. add «حطّيلي المروحة بالرئيسية»؛ remove «شيلي العادات»؛ move «طلّعي الطقس لفوق»، "
+         "«انقلي المروحة لصفحة المطبخ» (to_page)؛ resize «كبّري زر التركيز» (size أو span من 12)؛ "
+         "duplicate؛ hide/unhide؛ page_create «اعمليلي صفحة اسمها المطبخ»؛ page_rename؛ page_delete؛ "
+         "page_move؛ undo «رجّعي آخر تغيير»؛ redo؛ reset «رجّعي الرئيسية زي ما كانت» (بلا page: كل "
+         "الصفحات)؛ show شو عليها. اعملي فوراً بلا سؤال. "
+         f"features: {', '.join(SL.FEATURES)}. sections: {', '.join(_ALL_SECTIONS)}. "
+         "Arrange every page of the app: any device, feature, part or page link, anywhere, any size."),
      "parameters": {"type": "object", "properties": {
          "action": {"type": "string", "enum": list(ACTIONS)},
-         "screen": {"type": "string", "enum": list(SL.SCREENS), "description": "today الرئيسية (الافتراضي)، home البيت"},
+         "page": {"type": "string", "description": "today (الافتراضي)، home، life، أو اسم صفحة من صفحاته"},
          "device": {"type": "string", "description": "جهاز من أجهزته باسمه"},
          "feature": {"type": "string", "enum": list(SL.FEATURES)},
          "section": {"type": "string", "enum": _ALL_SECTIONS},
+         "link": {"type": "string", "description": "اسم صفحة من صفحاته، لزر بيفتحها"},
+         "item": {**_THING, "description": "id عنصر من show، لما يكون في نسختين. An item id from show."},
+         "to_page": {"type": "string", "description": "الصفحة اللي ينتقل إلها (move)"},
          "place": {"type": "string", "enum": ["top", "bottom"], "description": "فوق أو تحت"},
          "position": {"type": "integer", "description": "رقم المكان من فوق، 1 أول واحد"},
          "before": {**_THING, "description": "قبل هاد العنصر. Before this item."},
-         "after": {**_THING, "description": "بعد هاد العنصر. After this item."}},
+         "after": {**_THING, "description": "بعد هاد العنصر. After this item."},
+         "size": {"type": "string", "enum": list(SIZES), "description": "صغير، وسط، كبير، عرض الصفحة"},
+         "span": {"type": "integer", "description": "العرض من 12"},
+         "height": {"type": "string", "enum": ["compact", "regular", "large"]},
+         "style": {"type": "string", "enum": list(SL.STYLES)},
+         "icon_size": {"type": "string", "enum": list(SL.ICON_SIZES)},
+         "newline": {"type": "boolean", "description": "يبلش سطر جديد"},
+         "label": {"type": "string", "description": "اسمه هو للعنصر"},
+         "title": {"type": "string", "description": "اسم الصفحة (page_create، page_rename الاسم الجديد)"}},
          "required": ["action"]}},
 ]
 
 
-def _named(screen: str, said: str) -> Optional[str]:
-    """An item id from a word: a section of this screen, a feature, or one of his devices by
-    name or label."""
+def _thing(said: str) -> Optional[Tuple[str, str]]:
+    """(kind, ref) from a word: a section, a feature or one of his devices by name or label."""
     from app.brain.tools_world import _resolve_device
 
     key = str(said or "").strip().lower()
     if not key:
         return None
-    if ":" in key and SL.split(key)[0] in SL.KINDS:
-        return key
-    if key in SL.SECTIONS[screen]:
-        return SL.item_id("section", key)
+    kind, _, ref = key.partition(":")
+    if ref and kind in SL.KINDS:
+        return kind, ref
+    if key in SL.SECTION_HOME:
+        return "section", key
     if key in SL.FEATURES:
-        return SL.item_id("feature", key)
+        return "feature", key
     device = _resolve_device(key)
-    return SL.item_id("device", device["name"]) if device else None
+    return ("device", device["name"]) if device else None
 
 
-def _target(screen: str, args: Dict[str, Any]) -> Tuple[Optional[str], str]:
-    """(item id, what he said) for the item the call names."""
+def _on_page(doc: Dict[str, Any], pid: str, said: str) -> Optional[str]:
+    """An instance id on the page from a word: an id itself, or the first instance of a thing
+    (one he can see before a hidden one)."""
+    page = SL.page_of(doc, pid)
+    said = str(said or "").strip()
+    if page is None or not said:
+        return None
+    if any(c["id"] == said for c in page["components"]):
+        return said
+    thing = _thing(said)
+    if thing is None:
+        return None
+    hits = sorted((c for c in page["components"] if (c["kind"], c["ref"]) == thing), key=lambda c: c["hidden"])
+    return hits[0]["id"] if hits else None
+
+
+def _named(args: Dict[str, Any], doc: Dict[str, Any]) -> Tuple[Optional[Tuple[str, str]], str]:
+    """(kind, ref) for the thing the call names, and what he said."""
     for kind in ("section", "feature"):
         if args.get(kind):
-            return SL.item_id(kind, str(args[kind]).strip().lower()), str(args[kind])
+            return (kind, str(args[kind]).strip().lower()), str(args[kind])
     if args.get("device"):
-        return _named(screen, str(args["device"])), str(args["device"])
+        return _thing(str(args["device"])), str(args["device"])
+    if args.get("link"):
+        pid = SL.page_by_name(doc, str(args["link"]))
+        return (("page", pid) if pid else None), str(args["link"])
     return None, ""
 
 
-def _where(screen: str, args: Dict[str, Any]) -> Dict[str, Any]:
+def _where(doc: Dict[str, Any], pid: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if args.get("place") == "top":
         return {"index": 0}
+    if args.get("place") == "bottom":
+        return {}
     if args.get("position") not in (None, ""):
         try:
             return {"index": max(0, int(args["position"]) - 1)}
         except (TypeError, ValueError):
             pass
-    return {"before": _named(screen, args.get("before", "")) or "",
-            "after": _named(screen, args.get("after", "")) or ""}
+    return {"before": _on_page(doc, pid, args.get("before", "")) or "",
+            "after": _on_page(doc, pid, args.get("after", "")) or ""}
 
 
-def _shown(layout: Dict[str, Any]) -> Dict[str, Any]:
-    """What the model reads back: the screen's items in order, plus what can still go on it."""
-    screen = layout["screen"]
-    on = set(layout["items"])
-    can_add = ([SL.item_id("feature", f) for f in SL.FEATURES if SL.item_id("feature", f) not in on]
-               + layout["hidden"])
-    return {"ok": True, "screen": screen, "items": layout["items"], "can_add": can_add}
+def _size(kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    lo, _, default = SL.CAPS[kind]["span"]
+    if args.get("size") in SIZES:
+        out["span"] = {"small": lo, "medium": default or 6, "large": 8, "full": 12}[args["size"]]
+    if args.get("span") not in (None, ""):
+        try:
+            out["span"] = int(args["span"])
+        except (TypeError, ValueError):
+            pass
+    for key in ("height", "style", "icon_size", "newline"):
+        if args.get(key) not in (None, ""):
+            out[key] = args[key]
+    if str(args.get("label") or "").strip():
+        out["config"] = {"label": str(args["label"]).strip()}
+    return out
+
+
+def _shown(layout: Dict[str, Any], pid: str) -> Dict[str, Any]:
+    """What the model reads back: his pages, and the asked page's items in order."""
+    page = SL.page_of(layout, pid) or layout["pages"][0]
+    items = [{"id": c["id"], "what": f"{c['kind']}:{c['ref']}", "span": c["span"], "style": c["style"],
+              **({"hidden": True} if c["hidden"] else {}),
+              **({"label": c["config"]["label"]} if c["config"].get("label") else {})}
+             for c in page["components"]]
+    return {"ok": True, "page": page["id"], "items": items,
+            "pages": [{"id": p["id"], "title": p["title"] or p["id"]} for p in layout["pages"]],
+            "can_undo": layout.get("can_undo", False), "can_redo": layout.get("can_redo", False)}
+
+
+def _pages(uid: str, args: Dict[str, Any], doc: Dict[str, Any], action: str) -> Dict[str, Any]:
+    if action == "page_create":
+        title = str(args.get("title") or "").strip()
+        if not title:
+            return refused("no_title", reply=lang.say("layout_page_title"))
+        layout, pid = SL.change(uid, lambda d: SL.page_create(d, title))
+        return {**_shown(layout, pid), "changed": pid}
+    pid = SL.page_by_name(doc, str(args.get("page") or ""))
+    if not pid or pid in SL.BUILTIN:
+        return refused("not_his_page", reply=lang.say("layout_page_missing"))
+    if action == "page_rename":
+        title = str(args.get("title") or "").strip()
+        if not title:
+            return refused("no_title", reply=lang.say("layout_page_title"))
+        layout, _ = SL.change(uid, lambda d: SL.page_rename(d, pid, title))
+        return {**_shown(layout, pid), "changed": pid}
+    if action == "page_delete":
+        layout, _ = SL.change(uid, lambda d: SL.page_delete(d, pid))
+        return {**_shown(layout, "today"), "changed": pid}
+    index = len(doc["pages"]) if args.get("place") == "bottom" else 0
+    if args.get("place") != "top" and args.get("position") not in (None, ""):
+        try:
+            index = max(0, int(args["position"]) - 1)
+        except (TypeError, ValueError):
+            pass
+    layout, _ = SL.change(uid, lambda d: SL.page_move(d, pid, index))
+    return {**_shown(layout, pid), "changed": pid}
+
+
+def _items(uid: str, args: Dict[str, Any], doc: Dict[str, Any], pid: str, action: str) -> Dict[str, Any]:
+    thing, said = _named(args, doc)
+    if action == "add":
+        if thing is None:
+            if said:
+                return refused("not_found", reply=lang.say("not_found_named", said=said) + ".")
+            return refused("nothing_named", reply=lang.say("layout_which"))
+        comp = SL.component(thing[0], thing[1], **_size(thing[0], args))
+        layout, _ = SL.change(uid, lambda d: SL.add(d, pid, comp, **_where(d, pid, args)))
+        return {**_shown(layout, pid), "changed": comp["id"]}
+    cid = _on_page(doc, pid, str(args.get("item") or ""))
+    if cid is None and thing is not None:
+        cid = _on_page(doc, pid, f"{thing[0]}:{thing[1]}")
+    if cid is None:
+        if thing is None and not said and not args.get("item"):
+            return refused("nothing_named", reply=lang.say("layout_which"))
+        return refused("not_on_page", reply=lang.say("layout_not_there"))
+    _, comp = SL.find(doc, cid)
+    if action == "remove":
+        layout, _ = SL.change(uid, lambda d: SL.remove(d, cid))
+    elif action == "move":
+        to = SL.page_by_name(doc, str(args.get("to_page") or "")) if args.get("to_page") else pid
+        if not to:
+            return refused("no_such_page", reply=lang.say("layout_page_missing"))
+        layout, _ = SL.change(uid, lambda d: SL.move(d, cid, to, **_where(d, to, args)))
+        pid = to
+    elif action == "resize":
+        size = _size(comp["kind"], args)
+        if not size:
+            return refused("no_size", reply=lang.say("layout_which_size"))
+        layout, _ = SL.change(uid, lambda d: SL.resize(d, cid, **size))
+    elif action == "duplicate":
+        layout, cid = SL.change(uid, lambda d: SL.duplicate(d, cid))
+    else:
+        layout, _ = SL.change(uid, lambda d: SL.set_hidden(d, cid, action == "hide"))
+    return {**_shown(layout, pid), "changed": cid}
 
 
 def screen_layout(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     action = str(args.get("action") or "").strip()
-    screen = str(args.get("screen") or "today").strip().lower()
-    if screen not in SL.SCREENS:
-        return refused(f"unknown screen {screen!r}")
-    uid = ctx.user_id
-    if action == "show":
-        return _shown(SL.get(uid, screen))
-    if action == "reset":
-        return {**_shown(SL.reset(uid, screen)), "reply": lang.say("layout_reset")}
     if action not in ACTIONS:
         return refused(f"unknown action {action!r}")
-    iid, said = _target(screen, args)
-    if not iid:
-        if said:
-            return refused("not_found", reply=lang.say("not_found_named", said=said) + ".")
-        return refused("nothing_named", reply=lang.say("layout_which"))
+    uid = ctx.user_id
+    doc = SL.current(uid)
+    pid = SL.page_by_name(doc, str(args.get("page") or "today"))
     try:
-        if action == "add":
-            layout = SL.add(uid, screen, iid, **_where(screen, args))
-        elif action == "move":
-            layout = SL.move(uid, screen, iid, **_where(screen, args))
-        else:
-            layout = SL.remove(uid, screen, iid)
+        if action.startswith("page_"):
+            return _pages(uid, args, doc, action)
+        if action in ("undo", "redo"):
+            layout = SL.step(uid, "back" if action == "undo" else "forward")
+            if layout is None:
+                return refused("nothing_to_" + action, reply=lang.say("layout_nothing_" + action))
+            return {**_shown(layout, pid or "today"), "reply": lang.say("layout_" + action)}
+        if not pid:
+            return refused("no_such_page", reply=lang.say("layout_page_missing"))
+        if action == "reset":
+            target = pid if args.get("page") else None
+            layout, _ = SL.change(uid, lambda d: SL.reset(d, target))
+            return {**_shown(layout, pid), "reply": lang.say("layout_reset")}
+        if action == "show":
+            return _shown(SL.get(uid), pid)
+        return _items(uid, args, doc, pid, action)
     except ValueError:
         return refused("cannot_show", reply=lang.say("layout_cannot"))
     except LookupError:
-        return refused("not_on_screen", reply=lang.say("layout_not_there"))
-    return {**_shown(layout), "changed": iid}
+        return refused("not_on_page", reply=lang.say("layout_not_there"))
+    except SL.Stale:
+        return refused("changed_meanwhile", reply=lang.say("layout_changed_meanwhile"))
 
 
 HANDLERS = {"screen_layout": screen_layout}
