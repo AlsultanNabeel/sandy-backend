@@ -72,8 +72,13 @@ TASK_SCHEMAS: List[Dict[str, Any]] = [
          **_HOW, **_CHANGES,
          "first_in_minutes": {"type": "integer", "description": "بعد قديش أول مرة (اختياري)"}},
          "required": ["title", "instructions", "every_minutes", "check_tool"]}},
-    {"name": "task_list", "description": "المهام اللي شغّالة أو موقّفة («شو المهام الشغّالة؟»).",
-     "parameters": {"type": "object", "properties": {}, "required": []}},
+    {"name": "task_list",
+     "description": ("المهام اللي شغّالة أو موقّفة («شو المهام الشغّالة؟»)؛ مع id أو match_text: شو لقت هالمهمة "
+                     "آخر مرات («شو لقت مهمة مستقل آخر مرة؟»)."),
+     "parameters": {"type": "object", "properties": {
+         "id": {"type": "string", "description": "id المهمة لنتايجها"},
+         "match_text": {"type": "string", "description": "اسم المهمة بكلامه لنتايجها"}},
+         "required": []}},
     {"name": "task_update",
      "description": ("وقّفي أو رجّعي أو غيّري وقت مهمة أو طريقة تبليغها أو شو بتعمل («وقّفيها»، "
                      "«خلّيها كل ساعتين»، «بلّغيني فوراً»، «ابعتيلي ملخص الساعة تسعة»، «خلّيها تتابع "
@@ -418,9 +423,23 @@ def _rows() -> List[Dict[str, Any]]:
     return tasks.running()
 
 
+# Results read back for one task: its newest, as the Tasks screen opens them.
+MAX_RESULTS = 5
+
+
 def task_list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("tasks are not on for this account")
+    if args.get("id") or args.get("match_text"):
+        from app import notify
+        one = _one(args)
+        if "row" not in one:
+            return one
+        found = notify.of_task(one["row"]["id"], limit=MAX_RESULTS)
+        return {"ok": True, "task": one["row"].get("text", ""),
+                "results": [{"title": r.get("title", ""), "body": r.get("body", ""),
+                             "at": r["at"].isoformat() if hasattr(r.get("at"), "isoformat") else ""}
+                            for r in found]}
     rows = _rows()
     if not rows:
         return {"ok": True, "tasks": [], "reply": lang.say("task_none")}
