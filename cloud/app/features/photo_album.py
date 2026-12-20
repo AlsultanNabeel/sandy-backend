@@ -284,9 +284,11 @@ def delete_photo(chat_id: Any, photo_id: Any) -> bool:
     if doc is None:
         return False
     if doc.get("grid_id") is not None and _gridfs is not None:
+        from gridfs.errors import GridFSError
+        from pymongo.errors import PyMongoError
         try:
             _gridfs.delete(doc["grid_id"])
-        except Exception as e:  # noqa: BLE001 — the row goes even if its file stays
+        except (GridFSError, PyMongoError, OSError) as e:   # the row goes even if its file stays
             logger.debug("[photo_album] gridfs delete: %s", e)
     res = get_db()[_META].delete_one({"_id": doc["_id"], "chat_id": str(chat_id)})
     return res.deleted_count > 0
