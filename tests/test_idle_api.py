@@ -29,14 +29,14 @@ def _h(uid="userA"):
 
 
 def test_off_is_no_such_page(c, monkeypatch):
-    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": []}')   # on by default: off only when set
     assert c.get("/api/idle", headers=_h()).status_code == 404
     assert c.post("/api/idle/play", json={}, headers=_h()).status_code == 404
 
 
 def test_the_page_shows_where_her_moves_stand(c):
     got = c.get("/api/idle", headers=_h()).get_json()
-    assert got["on"] is True and got["pace"] == "normal" and got["paces"] == list(idle_life.PACES)
+    assert got["on"] is True and got["pace"] == "always" and got["paces"] == list(idle_life.PACES)
     assert got["robot"] is True and got["muted_until"] is None and got["birthday"] is None
     assert len(got["moves"]) == len(idle_life.QUIRKS)
     assert got["moves"][0] == {"name": "look_around", "label": "تتطلّع حواليها", "day": 0, "unlocked": True}

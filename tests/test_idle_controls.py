@@ -121,7 +121,7 @@ def test_the_chat_and_the_call_reach_the_same_settings(sent, brain_db):  # noqa:
 def test_the_tool_needs_the_switch(sent, brain_db, monkeypatch):  # noqa: F811
     from app.brain import tools
     assert "idle_moves" in {t["function"]["name"] for t in tools.openai_tools("userA")}
-    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": []}')   # on by default: off only when set
     assert "idle_moves" not in {t["function"]["name"] for t in tools.openai_tools("userA")}
     assert tool(action="off")["ok"] is False
 

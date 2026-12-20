@@ -69,14 +69,14 @@ def test_a_beat_goes_only_to_his_online_robots_that_draw_it(sent, brain_db):  # 
 
 
 def test_the_switch_off_sends_nothing(sent, brain_db, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": []}')   # on by default: off only when set
     run(brain_db, 30)
     assert beats(sent) == []
 
 
 def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain_db):  # noqa: F811
     with active_user_profile_context(A):
-        idle_life.configure(pace="normal")   # set before her first beat: glances still come
+        idle_life.configure(pace="normal")   # the default is a beat every minute (`always`)
     run(brain_db, 8 * 60)
     moves = [b["move"] for b in beats(sent)]
     assert 120 <= len(moves) <= 330           # one every minute and a half to three
@@ -246,7 +246,7 @@ def test_coming_home_is_a_tool_only_with_the_switch(sent, brain_db, monkeypatch)
     from app.brain import tools
     names = {t["function"]["name"] for t in tools.openai_tools("userA")}
     assert "coming_home" in names
-    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": []}')   # on by default: off only when set
     assert "coming_home" not in {t["function"]["name"] for t in tools.openai_tools("userA")}
     assert coming_home(brain_db, state="on_way")["ok"] is False
 

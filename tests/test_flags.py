@@ -11,7 +11,8 @@ from app.utils import flags
 def test_off_by_default(monkeypatch):
     monkeypatch.delenv("SANDY_FLAGS", raising=False)
     assert flags.on("tasks", "u1") is False
-    assert flags.enabled_for("u1") == []
+    # Only the switches the code turns on by default (her moves, 20 Dec 2026).
+    assert flags.enabled_for("u1") == sorted(flags.DEFAULT_ON)
 
 
 def test_on_for_everyone(monkeypatch):
@@ -24,8 +25,8 @@ def test_on_for_one_account_only(monkeypatch):
     assert flags.on("skills", "u1") is True
     assert flags.on("skills", "u2") is False
     assert flags.on("skills", "") is False
-    assert flags.enabled_for("u1") == ["skills", "tasks"]
-    assert flags.enabled_for("u2") == ["tasks"]
+    assert flags.enabled_for("u1") == sorted({"skills", "tasks", *flags.DEFAULT_ON})
+    assert flags.enabled_for("u2") == sorted({"tasks", *flags.DEFAULT_ON})
 
 
 @pytest.mark.parametrize("raw", ["not json", "[1, 2]", '{"tasks": 3}', '{"tasks": "u1"}'])
@@ -46,5 +47,5 @@ def test_features_route_returns_the_callers_switches(monkeypatch):
     def get(uid):
         return c.get("/api/features",
                      headers={"Authorization": f"Bearer {make_token('user', user_id=uid)}"}).get_json()
-    assert get("u1") == {"hidden": ["weather"], "on": ["dev_tools"]}
-    assert get("u2") == {"hidden": ["weather"], "on": []}
+    assert get("u1") == {"hidden": ["weather"], "on": sorted({"dev_tools", *flags.DEFAULT_ON})}
+    assert get("u2") == {"hidden": ["weather"], "on": sorted(flags.DEFAULT_ON)}

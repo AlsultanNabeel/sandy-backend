@@ -35,6 +35,7 @@ final class IdleSettingsTests: XCTestCase {
         let s = try JSONDecoder().decode(IdleSettings.self, from: Data("{}".utf8))
         XCTAssertTrue(s.on)
         XCTAssertTrue(s.talk)
+        XCTAssertEqual(s.pace, "always")
         XCTAssertNil(s.birthday)
         XCTAssertNil(s.mutedUntil)
         XCTAssertTrue(s.moves.isEmpty)

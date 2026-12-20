@@ -5,7 +5,8 @@ a list of account ids for those accounts only.
 
     {"dev_tools": ["9125cd8fafb74c5e820e2bd8636759cd"], "tasks": ["9125cd8fafb74c5e820e2bd8636759cd"]}
 
-A switch that is missing, or a value that cannot be read, is off; a setting that is not a
+A switch that is missing, or a value that cannot be read, is off, except those in `DEFAULT_ON`,
+which are on for every account until SANDY_FLAGS names them (``[]`` turns one off); a setting that is not a
 JSON object turns every switch off and is logged, never a crash. `on` is the one way the
 code asks.
 """
@@ -18,6 +19,10 @@ import os
 from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
+
+# On for everyone unless SANDY_FLAGS sets them: her moves between tasks (his words, 20 Dec 2026,
+# that she should be alive nearly all the time).
+DEFAULT_ON = frozenset({"idle_life"})
 
 
 def _switches() -> Dict[str, Any]:
@@ -43,10 +48,13 @@ def _allows(value: Any, user_id: str) -> bool:
 
 def on(name: str, user_id: str) -> bool:
     """Whether switch ``name`` is on for this account."""
-    return _allows(_switches().get(name), str(user_id or ""))
+    switches = _switches()
+    value = switches[name] if name in switches else ("all" if name in DEFAULT_ON else None)
+    return _allows(value, str(user_id or ""))
 
 
 def enabled_for(user_id: str) -> List[str]:
     """Every switch on for this account, sorted."""
     uid = str(user_id or "")
-    return sorted(name for name, value in _switches().items() if _allows(value, uid))
+    switches = {**{name: "all" for name in DEFAULT_ON}, **_switches()}
+    return sorted(name for name, value in switches.items() if _allows(value, uid))

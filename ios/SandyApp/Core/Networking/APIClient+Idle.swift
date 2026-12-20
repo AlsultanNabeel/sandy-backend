@@ -45,8 +45,8 @@ struct IdleSettings: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         on = try c.decodeIfPresent(Bool.self, forKey: .on) ?? true
         talk = try c.decodeIfPresent(Bool.self, forKey: .talk) ?? true
-        pace = try c.decodeIfPresent(String.self, forKey: .pace) ?? "normal"
-        paces = try c.decodeIfPresent([String].self, forKey: .paces) ?? ["calm", "normal", "lively"]
+        pace = try c.decodeIfPresent(String.self, forKey: .pace) ?? "always"
+        paces = try c.decodeIfPresent([String].self, forKey: .paces) ?? ["calm", "normal", "lively", "always"]
         mutedUntil = IdleSettings.date(try c.decodeIfPresent(String.self, forKey: .mutedUntil))
         birthday = try c.decodeIfPresent(Birthday.self, forKey: .birthday)
         coming = try c.decodeIfPresent(ComingRaw.self, forKey: .coming).map { Coming(eta: IdleSettings.date($0.eta)) }

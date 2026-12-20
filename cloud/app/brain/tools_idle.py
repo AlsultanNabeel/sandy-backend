@@ -41,7 +41,7 @@ SCHEMAS: List[Dict[str, Any]] = [
          "required": []}},
     {"name": "idle_moves",
      "description": ("حركاتك الصغيرة عالروبوت بين المهام. action=off لما يقول وقّفي حركاتك، on لترجع؛ "
-                     "pace مع pace=calm (أقل) أو normal أو lively (أكتر)؛ mute مع minutes لما يقول اهدي شوي؛ "
+                     "pace مع pace=calm (أقل) أو normal أو lively (أكتر) أو always (طول الوقت، الافتراضي)؛ mute مع minutes لما يقول اهدي شوي؛ "
                      "unmute؛ talk_on أو talk_off لما يقول تتحركي أو لا مع كلامك؛ play لما يقول اعملي حركة، مع move إذا سمّاها (من moves بـ status)؛ "
                      "try مع moment لما يطلب يشوف لحظة من لحظاتك هلأ (ملل، ترحيب، استنا، الساعة، الجاي، الطقس، التاريخ، "
                      "عيد الميلاد، رمضان، العيد، راس السنة، حركة جديدة)؛ status لما يسأل شو حركاتك أو شو وضعها."),

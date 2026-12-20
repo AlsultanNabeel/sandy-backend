@@ -46,6 +46,8 @@ CAPABILITY = "idle_life"
 # A board that plays scenes, moves joined with "+", and her answer's moves over a call
 # (firmware 0.13.18); an older one gets the scene's own move alone.
 SCENE_CAPABILITY = "idle_scenes"
+# A board that plays a beat's `fill` by itself between beats (firmware 0.13.19).
+FILL_CAPABILITY = "idle_fill"
 CHANNEL = "idle"
 _COLL = "sandy_idle_life"
 
@@ -54,9 +56,19 @@ _COLL = "sandy_idle_life"
 GAP_MIN_S, GAP_MAX_S = 90, 3 * 60
 # How often he wants her moves (`configure`, from the app, the chat or the call): the gap between
 # two of them, at random within the range.
+# `always` (his words, 20 Dec 2026: «بدي معظم الوقت ٩٥ فالمية واكتر بتتفاعل»): a beat every minute,
+# and a board that plays fills keeps moving between them (`FILL_GAP_MS`).
 PACES: Dict[str, tuple] = {"calm": (4 * 60, 8 * 60), "normal": (GAP_MIN_S, GAP_MAX_S),
-                           "lively": (60, 90)}
-DEFAULT_PACE = "normal"
+                           "lively": (60, 90), "always": (50, 60)}
+DEFAULT_PACE = "always"
+# Between two beats a fill board plays the beat's `fill` by itself: a move of about six seconds,
+# a rest of about `FILL_GAP_MS` (half to one and a half of it), for `FILL_FOR_MS` from the beat, so
+# a missed minute still leaves her moving and a server gone quiet stops her soon. At most
+# `FILL_MAX` names, half of them her bored moves (`BORED_SCENES`), the rest her moves of the hour.
+FILL_GAP_MS: Dict[str, int] = {"lively": 10000, "always": 2500}
+FILL_FOR_MS = 90 * 1000
+FILL_MAX = 16
+FILL_NEVER = ("sleep", "hum")
 MUTE_MAX_MIN = 24 * 60
 # Looked at again this soon when a beat could not go (quiet, busy, Focus): no beat is owed.
 RETRY_S = 5 * 60
@@ -157,6 +169,7 @@ WAIT_MOVE, WELCOME_MOVE, BORED_MOVE = "look_door", "welcome", "bounce"
 # as her move (never the same one close together).
 BORED_SCENE_AFTER = timedelta(minutes=20)
 BORED_SHARE = 0.75
+BORED_SHARE_ALWAYS = 0.5
 BORED_GAP_S = (60, 2 * 60)
 BORED_SCENES: Dict[str, str] = {
     "fly": "sigh+look_around:5600+fly:18000+giggle:4000",
@@ -338,6 +351,34 @@ def _glance(state: Dict[str, Any], user_id: str, local: datetime,
     return None
 
 
+def _fill(state: Dict[str, Any], local: datetime, days: int, rng: random.Random,
+          cold: bool = False) -> List[str]:
+    """What a fill board plays by itself until the next beat: `FILL_MAX` names, a repeat
+    weighing more, half her bored moves and half her moves of the hour (sleepier at night,
+    colder on a cold day)."""
+    mine = [m for m in unlocked(days) if m not in FILL_NEVER]
+    bored = [m for m in BORED_SCENES if m in mine]
+    part, dark = part_of_day(local), night(local)
+
+    def weight(m: str) -> float:
+        w = QUIRKS[m][1][part]
+        if w and dark and m in SLEEPY_MOVES:
+            w *= MOOD_WEIGHT
+        if w and cold and m in COLD_MOVES:
+            w *= MOOD_WEIGHT * (2 if dark else 1)
+        return w
+
+    others = {m: weight(m) for m in mine if m not in bored}
+    half = FILL_MAX // 2 if bored and any(others.values()) else FILL_MAX
+    out = [rng.choice(bored) for _ in range(half)] if bored else []
+    while len(out) < FILL_MAX and any(others.values()):
+        out.append(_pick(rng, others))
+    while len(out) < FILL_MAX and bored:
+        out.append(rng.choice(bored))
+    rng.shuffle(out)
+    return out
+
+
 def choose(state: Dict[str, Any], local: datetime, days: int, rng: random.Random,
            user_id: str = "") -> Optional[Dict[str, Any]]:
     """The next beat for the current tenant: ``{key, move, line}``, or None for nothing. A move
@@ -356,20 +397,23 @@ def choose(state: Dict[str, Any], local: datetime, days: int, rng: random.Random
     return beat if beat.get("move") or beat.get("line") else None
 
 
-def payload(beat: Dict[str, Any], scenes: bool = False) -> str:
+def payload(beat: Dict[str, Any], scenes: bool = False, fill: bool = False) -> str:
     """The beat as the board reads it: its scene for a board that plays scenes, else its move;
-    `talk` when her answer sent it."""
+    `talk` when her answer sent it; its `fill`, `gap` and `for` for a board that plays fills."""
     from app.features import robot_busy
     line = robot_busy._short(beat.get("line") or "") if beat.get("line") else ""
     move = (beat.get("scene") if scenes and beat.get("scene") else beat.get("move")) or ""
     out: Dict[str, Any] = {"move": move, "line": line, "ms": int(beat.get("ms") or SHOW_MS)}
     if beat.get("talk") and scenes:
         out["talk"] = True
+    if fill and beat.get("fill"):
+        out.update({"fill": beat["fill"], "gap": int(beat["gap"]), "for": FILL_FOR_MS})
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
 
-def _send(node_ids: Iterable[str], beat: Dict[str, Any]) -> int:
-    """To each of these boards the current tenant owns that draws it; how many took it."""
+def _send(node_ids: Iterable[str], beat: Dict[str, Any], only: str = "") -> int:
+    """To each of these boards the current tenant owns that draws it (and says `only`, when
+    given); how many took it."""
     from app.features import node_store
     from app.integrations import device_publisher
     client = device_publisher.get_device_publisher()
@@ -377,10 +421,10 @@ def _send(node_ids: Iterable[str], beat: Dict[str, Any]) -> int:
     for nid in node_ids:
         node = node_store.get_node(nid)   # scoped: only his own board
         caps = (node or {}).get("capabilities") or []
-        if node is None or not node.get("online") or CAPABILITY not in caps:
+        if node is None or not node.get("online") or CAPABILITY not in caps or (only and only not in caps):
             continue
         sent += bool(client.publish_service(f"sandy/node/{nid}/{CHANNEL}",
-                                            payload(beat, SCENE_CAPABILITY in caps)))
+                                            payload(beat, SCENE_CAPABILITY in caps, FILL_CAPABILITY in caps)))
     return sent
 
 
@@ -406,9 +450,9 @@ def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
         recent = [k for k in recent if k != beat["key"]] + [beat["key"]]
     pace = state.get("pace") or DEFAULT_PACE
     # Bored, she plays on sooner, unless he asked for calm.
-    gap = (WAIT_GAP_S if beat.get("key") == WAIT_MOVE
-           else BORED_GAP_S if (beat.get("bored_scene") or beat.get("bored")) and pace != "calm"
-           else PACES.get(pace, PACES[DEFAULT_PACE]))
+    own = PACES.get(pace, PACES[DEFAULT_PACE])
+    bored = (beat.get("bored_scene") or beat.get("bored")) and pace != "calm" and own[1] > BORED_GAP_S[1]
+    gap = WAIT_GAP_S if beat.get("key") == WAIT_MOVE else BORED_GAP_S if bored else own
     fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:], "last_beat": now,
                               "next_at": now + timedelta(seconds=rng.randint(*gap)),
                               "glanced": bool(beat.get("glance"))}
@@ -503,6 +547,9 @@ def configure(on: Optional[bool] = None, pace: Optional[str] = None,
         fields["talk_off"] = not talk
     if fields:
         _save(**fields)
+    if on is False or mute_minutes is not None or (pace is not None and pace not in FILL_GAP_MS):
+        # A robot playing a fill would go on by itself for a while: it stops now.
+        _send([str(n.get("node_id") or "") for n in _robots()], _still(), only=FILL_CAPABILITY)
 
 
 def _boards() -> List[Dict[str, Any]]:
@@ -809,7 +856,11 @@ def _bored_scene_beat(state: Dict[str, Any], now: datetime, days: int,
                       rng: random.Random) -> Optional[Dict[str, Any]]:
     """Not a word from him for `BORED_SCENE_AFTER`: most beats are a long scene of her own."""
     talk = _aware(state.get("last_talk"))
-    if not talk or now - talk < BORED_SCENE_AFTER or rng.random() >= BORED_SHARE:
+    if (state.get("pace") or DEFAULT_PACE) == "always":
+        # Her boredom shows all the time (his words, 20 Dec 2026), even while he talks.
+        if rng.random() >= BORED_SHARE_ALWAYS:
+            return None
+    elif not talk or now - talk < BORED_SCENE_AFTER or rng.random() >= BORED_SHARE:
         return None
     mine = set(unlocked(days))
     recent = set((state.get("recent") or [])[-RECENT_KEEP:])
@@ -890,6 +941,11 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
             beat = (_bored_beat(state, now, rng, days) or special
                     or _bored_scene_beat(state, now, days, rng)
                     or choose(state, local, days, rng, user_id))
+    pace = state.get("pace") or DEFAULT_PACE
+    if beat and pace in FILL_GAP_MS and beat.get("key") != WAIT_MOVE:
+        local = now.astimezone(zone_for(user_id))
+        beat["fill"] = ",".join(_fill(state, local, days, rng, _cold(user_id)))
+        beat["gap"] = FILL_GAP_MS[pace]
     if beat:
         sent += _send(free, beat)
         _remember(state, beat, now, rng)

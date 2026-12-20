@@ -1563,6 +1563,7 @@ PHRASES.update({
     "idle_moves_pace_calm": {"ar": "رح أتحرّك أقل.", "en": "I'll move less often."},
     "idle_moves_pace_normal": {"ar": "رجعت لوتيرتي العادية.", "en": "Back to my usual pace."},
     "idle_moves_pace_lively": {"ar": "رح أتحرّك أكتر.", "en": "I'll move more often."},
+    "idle_moves_pace_always": {"ar": "رح أضل أتحرّك طول الوقت.", "en": "I'll keep moving all the time."},
     "idle_moves_muted": {"ar": "رح أهدى لحد {time}.", "en": "I'll keep still until {time}."},
     "idle_moves_unmuted": {"ar": "رجعت أتحرّك.", "en": "Moving again."},
     "idle_moves_talk_on": {"ar": "رح أتحرّك مع كلامي.", "en": "I'll move as I talk."},

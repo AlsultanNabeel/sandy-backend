@@ -59,7 +59,7 @@ def test_the_tool_is_in_the_chat_and_the_call_behind_the_switch(sent, brain_db, 
     assert "face_move" in {t["function"]["name"] for t in tools.openai_tools("userA")}
     for end_call in (False, True):
         assert "face_move" in {d["name"] for d in voice.declarations(end_call, "userA")}
-    monkeypatch.setenv("SANDY_FLAGS", "{}")
+    monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": []}')   # on by default: off only when set
     assert "face_move" not in {t["function"]["name"] for t in tools.openai_tools("userA")}
     assert call("face_move", move="nod")["ok"] is False
 

@@ -53,6 +53,10 @@ def test_a_board_that_plays_scenes_gets_scenes_an_older_one_the_move(sent, brain
 
 
 def test_she_moves_every_minute_and_a_half_to_three(sent, brain_db):  # noqa: F811
+    from app.utils.user_profiles import active_user_profile_context
+    from test_idle_life import A
+    with active_user_profile_context(A):
+        idle_life.configure(pace="normal")   # the default is a beat every minute (`always`)
     run(brain_db, 60)
     assert 18 <= len(beats(sent)) <= 42
 

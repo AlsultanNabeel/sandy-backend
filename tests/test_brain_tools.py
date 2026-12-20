@@ -61,8 +61,8 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     # Phase six's radio, behind its own switch.
     six = {"radio_play", "radio_control"}
     nine |= six
-    # Her face between tasks (`idle_life`), behind its own switch.
-    nine |= {"coming_home", "birthday_set", "idle_moves", "face_move"}
+    # Her face between tasks (`idle_life`): its switch is on by default since 20 Dec 2026, so its
+    # tools are offered with no SANDY_FLAGS at all.
     robot = {"face_show"}
     never |= robot
     nine |= {"scene_apply", "room_restore", "scene_save", "scene_delete"}
