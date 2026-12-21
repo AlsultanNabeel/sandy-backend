@@ -15,13 +15,14 @@ from app.brain import lang, task_runner, tools, voice
 from app.brain.ctx import TurnCtx
 from app.features import stop_all
 from app.utils.user_profiles import active_user_profile_context
+from accounts import agreed
 
 
 @pytest.fixture
 def on(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA", "userB"], "browser": ["userA", "userB"]}')
     for uid in ("userA", "userB"):
-        brain_db["sandy_users"].insert_one({"_id": uid})
+        brain_db["sandy_users"].insert_one(agreed(_id=uid))
     return brain_db
 
 

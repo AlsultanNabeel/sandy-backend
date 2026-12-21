@@ -57,16 +57,22 @@ def _fresh_account_generations(monkeypatch):
 def _a_token_has_an_account(monkeypatch):
     """A token is only ever issued to an account that exists, and the server now refuses
     one whose account is gone. Tests mint tokens directly, so minting one makes sure its
-    account row is there (never touching one that is, so a test's generation stays)."""
+    account row is there (never touching one that is, so a test's generation stays). A row
+    made here has agreed to the AI services, as every account the app reaches past its
+    consent screen has; a test about the consent makes its account first
+    (`tests/test_ai_consent.py`)."""
     from app import db as appdb
     from app.api import auth_handlers
+    from app.features import users_store
 
     real = auth_handlers.make_token
+    agreed = {"version": users_store.AI_CONSENT_VERSION}
 
     def make_token(role, user_id=None, gen=0):
         db = appdb.get_db()
         if user_id and role != "guest" and db is not None:
-            db["sandy_users"].update_one({"_id": user_id}, {"$setOnInsert": {"_id": user_id}},
+            db["sandy_users"].update_one({"_id": user_id}, {"$setOnInsert": {
+                "_id": user_id, users_store.AI_CONSENT_FIELD: agreed}},
                                          upsert=True)
         return real(role, user_id=user_id, gen=gen)
 

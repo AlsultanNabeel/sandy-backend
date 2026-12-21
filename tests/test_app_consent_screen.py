@@ -47,3 +47,14 @@ def test_each_service_is_named_in_both_languages():
     ar, en = table.split("en: [")
     for name in ("Microsoft Azure OpenAI", "OpenAI", "Google Gemini", "Exa", "Steel"):
         assert name in ar and name in en, name
+
+
+def test_the_server_s_refusal_brings_him_back_to_the_consent_screen():
+    # A new version of what is sent, or a yes the phone thought it had: the server answers
+    # 403 `consent_needed` to everything but the consent screen's own routes, and the app
+    # goes to that screen rather than showing an error on every tab.
+    client = _read("Core/Networking/APIClient.swift")
+    assert 'code == 403 && auth && machine == "consent_needed"' in client
+    assert "onConsentNeeded?()" in client
+    state = _read("App/AppState.swift")
+    assert "api.onConsentNeeded" in state

@@ -13,6 +13,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 from app import db as appdb
+from accounts import agreed
 
 SECRET = "x" * 32
 EMAIL = "sara@example.com"
@@ -27,8 +28,8 @@ def api(monkeypatch):
     db = mongomock.MongoClient().db
     appdb.configure(db)
     monkeypatch.setattr(auth_handlers, "_ip_hits", {})
-    db.sandy_users.insert_one({"_id": "u1", "provider": "email", "provider_sub": EMAIL,
-                               "email": EMAIL, "password_hash": generate_password_hash(PASSWORD)})
+    db.sandy_users.insert_one(agreed(_id="u1", provider="email", provider_sub=EMAIL, email=EMAIL,
+                                      password_hash=generate_password_hash(PASSWORD)))
     yield create_app(mongo_db=db).test_client(), db
     appdb.reset()
 

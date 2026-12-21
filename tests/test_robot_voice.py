@@ -20,6 +20,7 @@ from app.features import radio_store as R
 from app.features import radio_stream
 from app.features import robot_voice as V
 from app.utils.user_profiles import active_user_profile_context
+from accounts import agreed
 
 WORDS = b"\x10\x00" * 960 * 5   # five chunks of her voice
 
@@ -27,7 +28,7 @@ WORDS = b"\x10\x00" * 960 * 5   # five chunks of her voice
 @pytest.fixture()
 def home(monkeypatch, brain_db):  # noqa: F811
     V._reset_for_tests()
-    brain_db["sandy_users"].insert_many([{"_id": "userA"}, {"_id": "userB"}])
+    brain_db["sandy_users"].insert_many([agreed(_id="userA"), agreed(_id="userB")])
     opened = []
     monkeypatch.setattr(R, "open_on_robot", lambda node_id: opened.append(node_id) or True)
     brain_db.opened = opened

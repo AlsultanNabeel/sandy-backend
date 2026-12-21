@@ -170,6 +170,31 @@ def _claims_from_request() -> Optional[dict]:
     return verify_token(token_str)
 
 
+# What an account that has not agreed to the AI services may still reach: the consent screen
+# itself and what the app does around it (its features, push, the subscription, leaving or
+# erasing the account). Everything else answers 403 `consent_needed`, so no surface (Siri, the
+# share sheet, an old build) sends his words to a model before his yes (App Store 5.1.2(i)).
+CONSENT_FREE = frozenset({
+    ("GET", "/api/onboarding"), ("POST", "/api/consent"),
+    ("GET", "/api/features"), ("GET", "/api/subscription"),
+    ("GET", "/api/notification-settings"),
+    ("POST", "/api/push/register"), ("POST", "/api/push/unregister"),
+    ("GET", "/api/account"), ("DELETE", "/api/account"), ("POST", "/api/account/reset"),
+})
+
+
+def _waits_for_consent(uid: str) -> bool:
+    """True for an account whose row says it has not agreed. A row that cannot be read lets the
+    request through, as the generation check does: a database hiccup must not send everyone
+    back to the consent screen."""
+    rule = request.url_rule.rule if request.url_rule else ""
+    if (request.method, rule) in CONSENT_FREE:
+        return False
+    from app.features import users_store
+    user = users_store.get_user(uid)
+    return user is not None and users_store.needs_ai_consent(user)
+
+
 def require_auth(view):
     """401 unless a valid token is present; passes the claims as ``claims=``. A token due
     for renewal gets its successor in the ``RENEWED_HEADER`` of the response."""
@@ -187,6 +212,8 @@ def require_auth(view):
                 note_zone(claims.get("user_id"), request.headers["X-Timezone"])
             from app.brain import lang
             uid = str(claims.get("user_id") or "")
+            if _waits_for_consent(uid):
+                return jsonify({"error": "consent_needed"}), 403
             if claims.get("role") != "guest" and request.headers.get("X-Lang"):
                 # The app's language setting (the phone's at first); kept only when it changed.
                 lang.note(uid, request.headers["X-Lang"])

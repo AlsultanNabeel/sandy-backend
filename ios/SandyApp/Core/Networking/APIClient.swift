@@ -24,6 +24,9 @@ final class APIClient: APIClientProtocol {
     private let mirrorsShared: Bool
 
     var onUnauthorized: (() -> Void)?
+    /// The account has not agreed to the AI services (a new version of what is sent, or a yes
+    /// this phone only thought it had): the server refuses with 403 `consent_needed`.
+    var onConsentNeeded: (() -> Void)?
 
     /// مفكوكة من حمولة الـJWT بلا تحقّق — للعرض والربط فقط (مثلاً app_user_id لـRevenueCat).
     var currentUserId: String? {
@@ -165,6 +168,9 @@ final class APIClient: APIClientProtocol {
             if let s = sentToken, s == token { onUnauthorized?() }
             throw APIError(message: human ?? L10nErrors.s("sessionEnded"),
                            code: machine, kind: .unauthorized, status: code)
+        }
+        if code == 403 && auth && machine == "consent_needed" {
+            if let s = sentToken, s == token { onConsentNeeded?() }
         }
         if code >= 400 {
             // `message` للعرض، `error` رمز آلي للتفريع.

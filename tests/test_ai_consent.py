@@ -70,3 +70,57 @@ def test_a_reset_keeps_his_yes(env):
     users_store.set_ai_consent(uid)
     assert account_delete.wipe_account_data(uid)["ok"]
     assert not users_store.needs_ai_consent(db.sandy_users.find_one({"_id": uid}))
+
+
+# ── Every surface waits for it, not only the app's screens ─────────────────────────────
+# Siri's «اسأل ساندي» and the share sheet use a kept token without the app; the server is
+# the one place every surface passes, so it refuses there.
+
+def test_the_chat_refuses_an_account_that_has_not_agreed(env):
+    client, _, uid = env
+    for path, body in (("/api/agent", {"message": "مرحبا"}), ("/api/summary", {"text": "x"})):
+        r = client.post(path, json=body, headers=_h(uid))
+        assert r.status_code == 403 and r.get_json()["error"] == "consent_needed", path
+
+
+def test_his_data_waits_too(env):
+    client, _, uid = env
+    assert client.get("/api/items", headers=_h(uid)).status_code == 403
+    client.post("/api/consent", headers=_h(uid))
+    assert client.get("/api/items", headers=_h(uid)).status_code == 200
+
+
+def test_what_the_consent_screen_needs_stays_open(env):
+    client, _, uid = env
+    for path in ("/api/onboarding", "/api/features", "/api/account"):
+        assert client.get(path, headers=_h(uid)).status_code == 200, path
+
+
+def test_every_open_route_exists(env):
+    from app.api import auth_handlers
+    client, _, _ = env
+    routes = {(m, r.rule) for r in client.application.url_map.iter_rules() for m in r.methods}
+    assert auth_handlers.CONSENT_FREE <= routes
+
+
+def test_the_app_s_call_waits_for_it(env):
+    import json
+
+    from app.api.voice_ws import session as sess
+    _, _, uid = env
+
+    class _WS:
+        def __init__(self):
+            self.sent = []
+
+        def receive(self, timeout=None):
+            return json.dumps({"type": "hello", "token": make_token("user", user_id=uid)})
+
+        def send(self, data):
+            self.sent.append(json.loads(data))
+
+    ws = _WS()
+    assert not sess._authenticate(ws, "t")
+    assert ws.sent[-1] == {"type": "error", "msg": "consent_needed"}
+    users_store.set_ai_consent(uid)
+    assert sess._authenticate(_WS(), "t")

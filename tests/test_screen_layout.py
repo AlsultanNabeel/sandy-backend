@@ -15,12 +15,13 @@ from app.brain import tools
 from app.brain.ctx import TurnCtx
 from app.features import device_store, screen_layout as SL
 from app.utils.user_profiles import active_user_profile_context
+from accounts import agreed
 
 
 @pytest.fixture()
 def home(brain_db, monkeypatch):  # noqa: F811
     monkeypatch.setenv("JWT_SECRET", "x" * 32)
-    brain_db["sandy_users"].insert_many([{"_id": "userA"}, {"_id": "userB"}])
+    brain_db["sandy_users"].insert_many([agreed(_id="userA"), agreed(_id="userB")])
     with active_user_profile_context(A):
         device_store.add_device("fan", "المروحة", "ir", on_node("fan"), room="الصالة")
         device_store.add_device("lamp", "ضو الصالة", "dimmer", on_node("lamp"), room="الصالة")

@@ -38,6 +38,9 @@ final class AppState: ObservableObject {
                 self?.signOut(keepingUnsent: true)
             }
         }
+        api.onConsentNeeded = { [weak self] in
+            Task { @MainActor in self?.consentNeededAgain() }
+        }
         // Pick the first screen before the first frame so a known user skips the launch screen.
         if api.token != nil && onboardingDoneCached && consentGivenCached {
             stage = .chat
@@ -152,6 +155,14 @@ final class AppState: ObservableObject {
         verifyTask = nil
         route(onboardingDone: arrival.onboardingDone, consentNeeded: arrival.consentNeeded)
         setupPush()
+    }
+
+    /// The server says this account has not agreed (yet, or to a new version): back to the
+    /// consent screen, whatever was on screen.
+    private func consentNeededAgain() {
+        onboarding.consentNeeded = true
+        consentGivenCached = false
+        stage = .consent
     }
 
     /// His yes on the consent screen: kept on the account first, then the app goes on.

@@ -8,13 +8,14 @@ from brain_fakes import brain_db  # noqa: F401
 
 from app.features import notify_prefs
 from app.utils.time import USER_TZ
+from accounts import agreed
 
 
 @pytest.fixture()
 def c(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setenv("JWT_SECRET", "x" * 32)
     from app.api.server import create_app
-    brain_db["sandy_users"].insert_one({"_id": "userA"})
+    brain_db["sandy_users"].insert_one(agreed(_id="userA"))
     return create_app(mongo_db=brain_db).test_client()
 
 

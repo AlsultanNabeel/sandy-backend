@@ -25,6 +25,7 @@ from app.brain.ctx import TurnCtx
 from app.features import browser_job, browser_sites, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
+from accounts import agreed
 
 URL = "https://forms.example.com/apply"
 FORM = {"url": URL, "fields": [{"type": "text", "name": "name"}, {"type": "email", "name": "email"}],
@@ -37,7 +38,7 @@ def world(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"browser": ["userA"]}')
     monkeypatch.setenv("SANDY_LTM_KEY", base64.urlsafe_b64encode(b"k" * 32).decode())
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
-    brain_db["sandy_users"].insert_one({"_id": "userA"})
+    brain_db["sandy_users"].insert_one(agreed(_id="userA"))
     browser_sites.init_browser_sites(brain_db)
     w = NS(snapshot=FORM, clients=[], opened=[], released=[], timeouts=[], answered=200, mode="submit", sent_notes=[], pressed=[], here=True,
            order=[], refuse=0, shut=set(), points=[], quad=[0, 0, 20, 0, 20, 40, 0, 40], scrolled=0,

@@ -296,6 +296,12 @@ def _authenticate(ws, remote: str) -> bool:
                 if not uid:
                     ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
                     return False
+                from app.features import users_store
+                user = users_store.get_user(uid)
+                if user is not None and users_store.needs_ai_consent(user):
+                    # His voice goes to Gemini: not before his yes (`auth_handlers.CONSENT_FREE`).
+                    ws.send(json.dumps({"type": "error", "msg": "consent_needed"}))
+                    return False
                 set_voice_identity(uid)
                 set_voice_channel(_APP_CHANNEL)
                 # `duplex`: افتح المايك وهي بتحكي؛ القرار بالسيرفر عشان التراجع يكون بلا بناء.

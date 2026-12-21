@@ -1657,9 +1657,16 @@ Mongo is down. Every sign-in answer carries `onboarding_done` and `consent_neede
 `AI_CONSENT_VERSION`; move that when the screen names a new service or a new kind of data, and
 everyone is asked again. A reset keeps it; deleting the account removes it. The app routes from
 the server's word: sign-in, `GET /api/onboarding` and the launch's background check all say
-`consent_needed`, and a missing answer is taken as needed, never as a yes. The server does not
-refuse a model call without it: the app's screens reach none before it, but Siri's «اسأل ساندي»
-and the share sheet, which use a kept token without the app, are not gated yet.
+`consent_needed`, and a missing answer is taken as needed, never as a yes.
+The server holds the line for every surface: `require_auth` answers 403 `consent_needed` to an
+account that has not agreed on every route but `auth_handlers.CONSENT_FREE` (the consent screen's
+own and what the app does around it: features, push, the subscription, leaving or erasing the
+account), and the app's call (`/voice` JWT hello) is refused with the same code. So Siri's
+«اسأل ساندي», the share sheet and an old build reach no model before the yes, and the app goes back
+to the consent screen on that answer (`APIClient.onConsentNeeded`). A row that cannot be read lets
+the request through, as the generation check does. The robot needs no gate of its own: it is
+paired from the app (a gated route), and every account that reaches pairing has agreed; an
+account paired before 21 Dec 2026 keeps its robot until its owner answers the screen.
 
 `JWT_SECRET` has no default —
 an empty secret would let anyone forge a token, so it refuses rather than degrade.
