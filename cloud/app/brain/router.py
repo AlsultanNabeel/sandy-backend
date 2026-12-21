@@ -5,7 +5,8 @@ Why: once the database sat next to the server, a «مرحبا» spent nearly all
 model, and the big model (a reasoning model on the Responses API) thinks even when there is
 nothing to do. So the turn's first step goes to the light deployment with the same prompt and
 tools, and its answer stands when it is plain text. When it calls a tool, fails, says nothing,
-or claims a write no tool made (`honesty.claims`), its answer is dropped and the same step is
+claims a write no tool made (`honesty.claims`) or only promises to look or do
+(`honesty.promises`), its answer is dropped and the same step is
 asked of the big model, which keeps the rest of the turn: which tool runs, with what, and the
 words after it are always the big model's. The light model's tool calls are never run, so
 its stream is closed at the first tool-call delta: reading the arguments to the end cost
@@ -73,9 +74,10 @@ def for_user(user_id: str) -> Step:
 
 
 def _stands(reply: Optional[Reply]) -> bool:
-    """A light answer goes out as it is only when it is plain text that claims nothing."""
+    """A light answer goes out as it is only when it is plain text that claims nothing done and
+    promises nothing: «let me check» with no tool call would be the whole answer."""
     return reply is not None and not reply.tool_calls and bool(reply.text) \
-        and not honesty.claims(reply.text)
+        and not honesty.claims(reply.text) and not honesty.promises(reply.text)
 
 
 class _Turn:

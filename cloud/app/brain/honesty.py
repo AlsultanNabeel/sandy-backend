@@ -205,6 +205,44 @@ def unbacked(text: str, worked: Iterable[str]) -> Set[str]:
     return {k for k in claims(text) if not (done if k == _ANY else BACKED_BY[k] & done)}
 
 
+# A line that says she is about to look or do («خليني أشوف», «هلأ بضيفها», «let me check»), as
+# `_norm` leaves its words: the verb, and what makes it a promise and not a remark («بشوف إنه…»).
+_WILL_DO = re.compile(
+    r"(?:ب|ا|با)(شوف|دور|فحص|تاكد|تفقد|جيب|بحث|راجع|طلع|سال|حسب|شيك|لاقي|ضيف|سجل|حط|عمل|طفي|شغل|"
+    r"حذف|شيل|زبط|جهز|ذكر|ولد|رسم|بعت|غير|عدل|لغي)(لك|لكم)?(ها|ه|هم|ياها|ياه)?")
+_ABOUT_TO = {"خليني", "خلني", "خلينا", "رح", "راح", "عم", "هلا", "هلق", "هسا", "حالا"}
+_WAIT = {"لحظه", "لحظات", "ثانيه", "ثواني", "دقيقه", "استني", "استنا"}
+_PROMISE_EN = re.compile(
+    r"\blet me (?:just |quickly |go )?(?:check|look|see|find|search|pull|get|grab|fetch|dig|add|do|"
+    r"set|turn|make|take a look)\b"
+    r"|\b(?:i'll|i will|i'm going to|i'm gonna) (?:just |quickly |go )?(?:check|look|see|find|search|"
+    r"pull|get|grab|fetch|dig|add|do|set|turn|make|take a look)\b"
+    r"|\bi'm (?:just |now )?(?:checking|looking|searching|pulling|getting|fetching|adding|setting)\b"
+    r"|^\W*(?:checking|looking|searching)\b"
+    r"|\b(?:(?:one|just a|give me a) (?:sec|second|moment|minute)|hold on|hang on)\b", re.I)
+
+
+def promises(text: str) -> bool:
+    """Whether a sentence of ``text`` says she is about to look something up or do it. With no
+    tool called beside it, it is a promise nothing keeps: on 21 Dec 2026 «خليني أشوف» was the
+    whole answer. A question («بدك أشوفلك؟») offers, and is none."""
+    for sentence in _sentences(text):
+        if re.search(r"[?؟]\s*$", sentence):
+            continue
+        for clause in _clauses(sentence):
+            words = _norm(clause)
+            if words and words[0] in _WAIT:
+                return True
+            for i, w in enumerate(words):
+                verb = _WILL_DO.fullmatch(w)
+                if verb and (_ABOUT_TO & set(words[max(0, i - 2):i]) or
+                             (w[0] == "ب" and verb.group(2))):
+                    return True
+            if _PROMISE_EN.search(clause.replace("’", "'")):
+                return True
+    return False
+
+
 def _sentences(text: str) -> List[str]:
     return [s for s in re.split(r"(?<=[.!؟?\n])", text) if s.strip()]
 

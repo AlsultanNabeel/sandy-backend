@@ -293,8 +293,9 @@ thread that runs the turn.
 light chat completions deployment (`model.primary`, no fallback chain), `SANDY_LIGHT_DEPLOYMENT`
 or, unset, the chat deployment itself while the Responses path is on (off it, the big step
 already is that deployment, so there is no light step); `off` turns it off. Its answer goes out
-only when it is plain text that claims no write (`honesty.claims`). A tool call, a failure, an
-empty answer or such a claim drops it, and the same step is asked of the big model (the
+only when it is plain text that claims no write (`honesty.claims`) and promises none and no
+lookup (`honesty.promises`: on 21 Dec 2026 its «خليني أشوف», with no tool called, was the whole
+answer). A tool call, a failure, an empty answer, such a claim or such a promise drops it, and the same step is asked of the big model (the
 Responses path or `model.complete`), which keeps every later step of the turn: the light
 model's tool calls are never run, so its stream is closed at the first tool-call delta
 (`primary(until_tool=True)`) rather than read to the end of the arguments. What it streamed before handing off is overwritten by the big
