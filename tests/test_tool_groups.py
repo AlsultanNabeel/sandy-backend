@@ -51,6 +51,59 @@ def test_a_hello_is_sent_a_fraction_of_the_tools(everything_on):  # noqa: F811
     assert "list_add" in _names(sent) and "board_change" not in _names(sent)
 
 
+# Said as he says them; each must send its group with the step.
+_SAID = {
+    "tables": ["سجليلي بنزين 200 شيكل بجدول السيارة", "كم صرفت على البنزين هالشهر بجدول المصاريف؟",
+               "track my inventory in a table", "اعمليلي جدول للأدوية مع المواعيد"],
+    "tasks": ["كل ساعة شوفي سعر الدولار وقليلي اذا نزل", "تابعيلي سعر الايفون",
+              "نبهيني اذا الطقس صار مطر", "track the bitcoin price and tell me if it drops"],
+    "browser": ["اقري هالرابط https://x.com/a", "احجزيلي غرفة على بوكينج", "اطلبيلي سماعة من جوميا",
+                "read this https://example.com"],
+    "home": ["علمي زر تشغيل المروحة", "سمي اللمبة ضو الصالون", "احفظي مشهد السهرة",
+             "حطي المروحة بغرفة النوم"],
+    "photos": ["وين صورة البحر؟", "احفظي هالصور بالألبوم", "find my beach photos"],
+    "radio": ["شغلي اذاعة القرآن", "play some jazz radio", "وقفي الراديو", "علّي الصوت"],
+    "listen": ["شو حكينا بالاجتماع امبارح؟", "احفظي جلسة الاستماع", "what did the lecture say"],
+    "pages": ["اعمليلي صفحة للمصاريف", "زيدي رسم بياني على صفحة البيت", "make me a dashboard for my gym"],
+    "app": ["غيري لهجتك للشامية", "خلي ميزانيتي 3000", "رتبي الشاشة الرئيسية", "وقت تركيز ساعتين",
+            "طفي الإشعارات"],
+    "robot": ["حدّثي الروبوت", "حركي راسك", "عيد ميلادي 14 فبراير", "رحبي فيي لما ارجع عالبيت"],
+    "rules": ["شو قواعدك؟", "امسحي القاعدة تبعت الايموجي", "بعتيلي ملخص أسبوعي كل جمعة"],
+    "skills": ["اكتبي بدفترك طريقة حساب المصاريف", "عدلي الطريقة بدفترك"],
+}
+
+
+@pytest.mark.parametrize("group, message", [(g, m) for g, ms in _SAID.items() for m in ms])
+def test_what_he_says_sends_its_group(group, message):
+    assert group in tool_groups.pointed_at(message)
+
+
+def test_every_group_is_said_somewhere():
+    assert set(_SAID) == set(tool_groups.GROUPS)
+
+
+@pytest.mark.parametrize("message, group", [("شو صار بالمؤتمر؟", "photos"), ("سكّريه", "radio"),
+                                            ("وكمان واحد", "tables")])
+def test_a_request_with_no_word_of_its_group_still_sees_its_tools_named(everything_on, message,  # noqa: F811
+                                                                         group):
+    # With no word to send the group, the model only knows the tool exists from `more_tools`:
+    # every tool of every group not sent is named there, with what it is for and which core
+    # tool it is not.
+    turn = tool_groups.Turn(tools.openai_tools(USER), message)
+    assert group not in turn.groups
+    more = next(s["function"] for s in turn.specs if s["function"]["name"] == tool_groups.MORE)
+    assert group in more["parameters"]["properties"]["group"]["enum"]
+    for name in tool_groups.GROUPS[group][1]:
+        assert name in more["description"]
+
+
+@pytest.mark.parametrize("group, core_tool", [("tables", "list_add"), ("tasks", "schedule"),
+                                              ("browser", "web_search"), ("home", "device_control"),
+                                              ("photos", "recall"), ("listen", "recall")])
+def test_a_group_near_a_core_tool_says_it_is_not_that_tool(group, core_tool):
+    assert core_tool in tool_groups.GROUPS[group][0]
+
+
 @pytest.mark.parametrize("message, group, tool", [
     ("ضيفي صف للجدول تبع المصاريف", "tables", "table_rows_add"),
     ("add a row to my gym table", "tables", "table_rows_add"),

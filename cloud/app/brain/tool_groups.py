@@ -49,52 +49,53 @@ CORE = frozenset({
 # Words match at a word's start, so «جدول» finds «جدولي» and «بالجدول» does not: both spellings
 # with the usual prefixes are listed where they matter.
 GROUPS: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = {
-    "tasks": ("مهام بتشتغل لحالها: متابعة وفحص ونبّهيني إذا، وشغل طويل بالخلفية", (
+    "tasks": ("مهام بتشتغل لحالها كل فترة («تابعي…»، «نبّهيني إذا…»)، وشغل طويل بالخلفية؛ مش schedule، هداك لوقت واحد", (
         "task_create", "task_update", "task_cancel", "task_list", "work_later", "job_stop"), (
         "مهم", "المهم", "تابع", "راقب", "نبه", "نبّه", "خبرين", "خبريني", "بالخلفية",
         "كل يوم", "كل ساعة", "كل اسبوع", "كل أسبوع", "task", "monitor", "watch", "notify",
-        "remind me when", "keep an eye", "background", "job", "every day", "every hour")),
-    "home": ("بيته: المشاهد، أزرار الريموت، أجهزته وغرفه", (
+        "remind me when", "keep an eye", "background", "job", "every day", "every hour", "track",
+        "tell me if", "let me know if")),
+    "home": ("تعليم زر ريموت، تسمية جهاز أو نقله لغرفة أو حذفه، حفظ مشهد أو حذفه؛ مش device_control، هداك للتشغيل والإطفاء", (
         "scene_save", "scene_delete", "room_restore", "ir_remote", "device_manage"), (
         "مشهد", "ريموت", "مكيف", "المكيف", "تكييف", "تلفزيون", "التلفزيون", "جهاز", "الجهاز",
         "اجهز", "أجهز", "غرف", "الغرف", "ضو", "الضو", "ضوء", "لمب", "مروح", "المروح", "زر", "زرار",
         "scene", "remote", "tv", "device", "room", "light", "lamp", "fan", "button")),
-    "tables": ("جداوله: إنشاء وتعديل وصفوف وبحث وتصدير", (
+    "tables": ("جداوله (إشي إله أكتر من خانة: سعر، كمية، تاريخ): إنشاء وصفوف وبحث ومجاميع وتصدير؛ مش list_add ولا recall ولا summarize لجدول", (
         "table_create", "table_change", "table_rows_add", "table_rows_update", "table_rows_delete",
         "table_query", "table_export", "table_list", "table_restore"), (
         "جدول", "الجدول", "بالجدول", "للجدول", "صف", "صفوف", "عمود", "اعمد", "أعمد", "تصدير",
         "صدر", "اكسل", "إكسل", "table", "row", "column", "export", "csv", "excel", "sheet")),
-    "pages": ("صفحاته اللي بتنرسم من جداوله", (
+    "pages": ("صفحاته بالتطبيق (لوحة، رسم، أرقام من جداوله): إنشاء وتعديل وحذف", (
         "board_create", "board_change", "board_delete", "board_list", "board_restore"), (
         "صفح", "الصفح", "بصفح", "لوح", "اللوح", "page", "board", "dashboard")),
-    "browser": ("المتصفح: يقرا رابط، يحجز أو يعبّي على موقع، ودخوله للمواقع", (
+    "browser": ("رابط يتقرا، أو شغل على موقع (حجز، طلب، تعبية)، ودخوله للمواقع؛ مش web_search، هداك بحث عام", (
         "page_read", "page_browse", "page_fill", "fill_change", "fill_status", "browser_logins"), (
         "http", "www", "رابط", "الرابط", "لينك", "موقع", "الموقع", "احجز", "حجز", "الحجز", "اطلب",
         "عبي", "عبّي", "استمار", "فندق", "جوميا", "بوكينج", "دخول", "link", "site", "book",
         "order", "fill", "form", "hotel", "jumia", "login", "sign in")),
-    "skills": ("دفتر طرقه: كتابة طريقة وتعديلها وحذفها", (
+    "skills": ("دفتر طرقها: كتابة طريقة وتعديلها وحذفها ورجوعها", (
         "skill_write", "skill_update", "skill_delete", "skill_rollback"), (
         "دفتر", "الدفتر", "طريق", "خطوات", "notebook", "skill", "steps")),
-    "rules": ("قواعده لإلي، والملخص الأسبوعي", (
+    "rules": ("قواعده إلها (عرضها، تعديلها، حذفها) وملخصه الأسبوعي؛ قاعدة جديدة rule_save موجودة", (
         "rule_update", "rule_delete", "rule_list", "weekly_summary_set"), (
         "قاعد", "القاعد", "قواعد", "ملخص", "rule", "weekly", "summary")),
-    "photos": ("ألبوم صوره: بحث وحفظ ومجموعات وتعديل", (
+    "photos": ("ألبوم صوره: بحث بالصور وقصصها («شو صار بالرحلة؟»)، حفظ صور بعتها، مجموعات، تعديل؛ مش recall ولا remember للصور", (
         "photos_find", "photo_keep", "photo_look", "photo_change", "photo_group_save",
         "photo_group_delete"), (
         "صور", "الصور", "صورة", "الصورة", "صوره", "ألبوم", "البوم", "photo", "picture", "album")),
-    "radio": ("الراديو: محطات وتشغيل ووقف وصوت", ("radio_play", "radio_control"), (
+    "radio": ("الراديو: محطة تتشغّل، وقف، صوته، مؤقّته", ("radio_play", "radio_control"), (
         "راديو", "الراديو", "محط", "اذاع", "إذاع", "قرآن", "قران", "اغان", "أغان", "اغني", "أغني",
-        "موسيق", "radio", "station", "music", "song", "quran", "fm")),
-    "listen": ("جلسات الاستماع اللي سمعتها: حفظ ومهام منها وحذف", (
+        "موسيق", "صوت", "الصوت", "radio", "station", "music", "song", "quran", "fm", "volume")),
+    "listen": ("جلسات الاستماع (اجتماع، محاضرة سمعتها بالمكالمة): شو انحكى، حفظ، مهام منها، حذف؛ مش recall", (
         "listen_save", "listen_tasks_add", "listen_sessions", "listen_discard"), (
         "استماع", "الاستماع", "سمعت", "جلس", "الجلس", "اجتماع", "الاجتماع", "محاضر", "listen",
         "session", "meeting", "lecture")),
-    "robot": ("الروبوت نفسه: تحديثه، وجهها وحركاتها، أحداثه، ترحيبها لما يرجع، عيد ميلاده", (
+    "robot": ("الروبوت نفسه: تحديثه، وجهها وحركاتها وهي فاضية، شو صار عنده، ترحيبها لما يرجع، عيد ميلاده", (
         "robot_update", "robot_events", "idle_moves", "face_move", "coming_home", "birthday_set"), (
         "روبوت", "الروبوت", "تحديث", "التحديث", "فيرموير", "وجه", "وجهك", "حرك", "تحرك", "راس",
-        "راسك", "رأس", "عيد ميلاد", "رجعت", "وصلت", "robot", "update", "firmware", "face", "move",
+        "راسك", "رأس", "عيد ميلاد", "رجعت", "وصلت", "ارجع", "رحب", "robot", "update", "firmware", "face", "move",
         "head", "birthday", "came home", "back home")),
-    "app": ("التطبيق: إعداداتها ولهجتها وميزانيته، ترتيب شاشاته، الإشعارات، وقت التركيز", (
+    "app": ("إعداداتها (لهجتها، ميزانيته)، ترتيب شاشات التطبيق، الإشعارات، وقت التركيز؛ مش remember لإعداد", (
         "settings", "screen_layout", "notifications", "focus"), (
         "اعداد", "إعداد", "الاعداد", "الإعداد", "لهج", "ميزاني", "شاش", "الشاش", "الرئيسي", "ترتيب",
         "رتب", "اشعار", "إشعار", "الاشعار", "الإشعار", "تركيز", "ازعاج", "إزعاج", "setting",
@@ -165,7 +166,8 @@ class Turn:
         core = [s for s in self._offered if self._name(s) in CORE]
         more = [s for s in self._offered if group_of(self._name(s)) in self.groups]
         left = self._left()
-        return core + ([_more_spec(left)] if left else []) + more
+        names = {self._name(s) for s in self._offered}
+        return core + ([_more_spec(left, names)] if left else []) + more
 
     def load(self, group: Any) -> Dict[str, Any]:
         """`more_tools`'s answer: the group's tools are sent from the next step on."""
@@ -182,11 +184,16 @@ class Turn:
         _keep(self._thread_id, self.groups)
 
 
-def _more_spec(left: List[str]) -> Dict[str, Any]:
-    listed = "؛ ".join(f"{g}: {GROUPS[g][0]}" for g in left)
+def _more_spec(left: List[str], offered: Set[str]) -> Dict[str, Any]:
+    """Every group not sent, by what it does, what near tool it is not, and its tools by name:
+    with nothing but the core in front of it the model reached for the nearest core tool (a
+    list for a table, a reminder for a check) instead of the one that does it."""
+    listed = "\n".join(f"- {g}: {GROUPS[g][0]} ({', '.join(n for n in GROUPS[g][1] if n in offered)})"
+                       for g in left)
     return {"type": "function", "function": {
         "name": MORE,
-        "description": ("أدوات كمان مش مبعوتة هالمرة. إذا طلبه بدّه أداة مش موجودة عندك، حمّلي "
-                        f"مجموعتها أول وبعدين استعمليها بالخطوة الجاية. المجموعات: {listed}"),
+        "description": ("أدوات كمان مش مبعوتة هالمرة. قبل ما تستعملي أداة قريبة من طلبه، شوفي "
+                        "إذا وحدة من هدول هي اللي بتعمله؛ إذا آه حمّلي مجموعتها هون، وبتوصلك "
+                        f"بالخطوة الجاية:\n{listed}"),
         "parameters": {"type": "object", "properties": {
             "group": {"type": "string", "enum": left}}, "required": ["group"]}}}
