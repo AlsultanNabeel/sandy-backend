@@ -22,6 +22,7 @@ struct PersonaView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     dialectCard
+                    replyLengthCard
                     replyModelCard
                     customInstructionsCard
 
@@ -41,7 +42,8 @@ struct PersonaView: View {
                                    style: .primary, fillWidth: true) { form.save(api: state.api) }
                             .disabled(!form.canSave)
 
-                        if form.loaded && (!form.customInstructions.isEmpty || form.dialect != "palestinian") {
+                        if form.loaded && (!form.customInstructions.isEmpty || form.dialect != "palestinian"
+                                            || form.replyLength != "auto") {
                             SandyButton(title: lang.s("persona.reset"), systemImage: "arrow.counterclockwise",
                                        style: .secondary, fillWidth: true) { form.reset(api: state.api) }
                                 .disabled(!form.canSave)
@@ -67,6 +69,25 @@ struct PersonaView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(!form.loaded || form.availableDialects.isEmpty)
+            }
+        }
+    }
+
+    private var replyLengthCard: some View {
+        SandyCard {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SectionHeader(title: lang.s("persona.lengthLabel"))
+                Picker(lang.s("persona.lengthLabel"), selection: $form.replyLength) {
+                    Text(lang.s("persona.lengthAuto")).tag("auto")
+                    Text(lang.s("persona.lengthShort")).tag("short")
+                    Text(lang.s("persona.lengthNormal")).tag("normal")
+                    Text(lang.s("persona.lengthLong")).tag("long")
+                }
+                .pickerStyle(.segmented)
+                .disabled(!form.loaded)
+                Text(lang.s("persona.lengthHint"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.tertiaryText)
             }
         }
     }
@@ -125,6 +146,7 @@ final class PersonaForm: ObservableObject {
     @Published var dialect = "palestinian"
     @Published var customInstructions = ""
     @Published var replyModel = "auto"
+    @Published var replyLength = "auto"
     @Published private(set) var availableDialects: [DialectOption] = []
     @Published private(set) var loading = false
     @Published private(set) var loaded = false
@@ -144,6 +166,7 @@ final class PersonaForm: ObservableObject {
             dialect = persona.dialect
             customInstructions = persona.customInstructions
             replyModel = persona.replyModel
+            replyLength = persona.replyLength
             availableDialects = persona.availableDialects
             loaded = true
             loadFailed = false
@@ -161,7 +184,7 @@ final class PersonaForm: ObservableObject {
         Task {
             do {
                 try await api.savePersona(dialect: dialect, customInstructions: customInstructions,
-                                          replyModel: replyModel)
+                                          replyModel: replyModel, replyLength: replyLength)
                 withAnimation { savedNotice = true }
             } catch {
                 withAnimation { errorKey = "persona.saveError" }
@@ -174,6 +197,7 @@ final class PersonaForm: ObservableObject {
         guard canSave else { return }
         dialect = "palestinian"
         customInstructions = ""
+        replyLength = "auto"
         save(api: api)
     }
 }

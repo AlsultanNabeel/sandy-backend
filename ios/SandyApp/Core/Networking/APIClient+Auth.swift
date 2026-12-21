@@ -15,6 +15,7 @@ private struct PersonaResponse: Decodable {
     let dialect: String?
     let customInstructions: String?
     let replyModel: String?
+    let replyLength: String?
     let dialects: [DialectRow]?
 
     struct DialectRow: Decodable {
@@ -26,6 +27,7 @@ private struct PersonaResponse: Decodable {
         case dialect
         case customInstructions = "custom_instructions"
         case replyModel = "reply_model"
+        case replyLength = "reply_length"
         case dialects
     }
 }
@@ -177,13 +179,15 @@ extension APIClient {
         return PersonaData(dialect: r.dialect ?? "palestinian",
                            customInstructions: r.customInstructions ?? "",
                            replyModel: r.replyModel ?? "auto",
+                           replyLength: r.replyLength ?? "auto",
                            availableDialects: dialects)
     }
 
     /// تعليمات فاضية = رجوع للشخصية الافتراضية.
-    func savePersona(dialect: String, customInstructions: String, replyModel: String) async throws {
+    func savePersona(dialect: String, customInstructions: String, replyModel: String,
+                     replyLength: String) async throws {
         try await send("/api/persona", method: "POST",
                        body: ["dialect": dialect, "custom_instructions": customInstructions,
-                              "reply_model": replyModel])
+                              "reply_model": replyModel, "reply_length": replyLength])
     }
 }

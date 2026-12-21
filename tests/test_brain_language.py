@@ -254,7 +254,7 @@ _PROMPTS = {
     "brain/job_runner.py": {"_RESULT_COMPARE"},
     "brain/loop.py": {"PROMISE_NOTE", "HELD_NOTE"},
     "brain/persona.py": {"_ANTI_INJECTION", "LANGUAGE_RULE", "NO_PROMISES_RULE"},
-    "brain/reply_length.py": {"TITLE", "_COMMAND", "_AUTO", "_HERSELF", "_NOW"},
+    "brain/reply_length.py": {"TITLE", "_COMMAND", "_CHOICE", "_HERSELF", "_HERSELF_SHORT", "_NOW"},
     "brain/stm.py": {"_SUMMARY_PROMPT"},
     "brain/stops.py": {"CUT_NOTE"},
     "brain/tools_blocks.py": {"_ASK_TIME"},

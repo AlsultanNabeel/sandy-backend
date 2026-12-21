@@ -447,12 +447,14 @@ def record_nudge_answer(user_id: str, qid: str, answer: str) -> bool:
 # Who writes a chat reply that needs no tool: the light model (auto) or the big one, always
 # (`brain/router.py`; a step with a tool is the big one's either way).
 REPLY_MODELS = ("auto", "big")
+# How long she answers (`brain/reply_length.py`).
+REPLY_LENGTHS = ("auto", "short", "normal", "long")
 _DEFAULT_PERSONA: Dict[str, Any] = {"dialect": "palestinian", "custom_instructions": "",
-                                    "reply_model": "auto"}
+                                    "reply_model": "auto", "reply_length": "auto"}
 
 
 def get_persona(user_id: str) -> Dict[str, Any]:
-    """Dialect, custom instructions and which model replies, or the defaults."""
+    """Dialect, custom instructions, which model replies and how long, or the defaults."""
     if _coll() is None or not user_id:
         return dict(_DEFAULT_PERSONA)
     persona = (get_user(user_id) or {}).get("persona") or {}
@@ -460,6 +462,7 @@ def get_persona(user_id: str) -> Dict[str, Any]:
         "dialect": str(persona.get("dialect") or _DEFAULT_PERSONA["dialect"]),
         "custom_instructions": str(persona.get("custom_instructions") or ""),
         "reply_model": str(persona.get("reply_model") or _DEFAULT_PERSONA["reply_model"]),
+        "reply_length": str(persona.get("reply_length") or _DEFAULT_PERSONA["reply_length"]),
     }
 
 
@@ -468,6 +471,7 @@ def set_persona(
     dialect: Optional[str] = None,
     custom_instructions: Optional[str] = None,
     reply_model: Optional[str] = None,
+    reply_length: Optional[str] = None,
 ) -> bool:
     """Pass ``""`` for custom_instructions to reset it."""
     coll = _coll()
@@ -482,6 +486,10 @@ def set_persona(
         if reply_model not in REPLY_MODELS:
             return False
         sets["persona.reply_model"] = reply_model
+    if reply_length is not None:
+        if reply_length not in REPLY_LENGTHS:
+            return False
+        sets["persona.reply_length"] = reply_length
     if not sets:
         return True
     res = coll.update_one({"_id": user_id}, {"$set": sets})

@@ -490,6 +490,9 @@ In the map: §2.7, §2.8, §4.5.
 - «جاوبيني دايماً بالموديل الكبير» / "always use the big model": which model writes her chat
   replies, automatic (light for plain talk, big for anything that needs a tool) or always the big
   one. Also in the app under Sandy's Personality.
+- «خلي ردودك أطول» / "keep your replies shorter": how long she always answers (short, medium,
+  long, or by the question), in the chat, on a call and on the robot. A command is always confirmed
+  in one short sentence. Also in the app under Sandy's Personality.
 - «كيف الطقس؟», «وبكرا؟»: weather for your city (the one the app last showed), today and the
   next two days.
 - «ارسميلي…» / "draw me…": one image per turn. She can also describe a photo you send.
