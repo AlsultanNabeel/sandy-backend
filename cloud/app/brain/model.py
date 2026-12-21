@@ -95,8 +95,12 @@ def _from_message(msg: Any) -> Reply:
     return Reply(text=(getattr(msg, "content", None) or "").strip(), tool_calls=calls)
 
 
-def _from_stream(stream: Any, on_text: Callable[[str], None]) -> Reply:
-    """Accumulate a streamed answer; text deltas go out as they arrive (cumulative)."""
+def _from_stream(stream: Any, on_text: Callable[[str], None], until_tool: bool = False) -> Reply:
+    """Accumulate a streamed answer; text deltas go out as they arrive (cumulative).
+
+    ``until_tool``: stop at the first tool-call delta and close the stream. The reply then
+    only says that a tool was asked for (its arguments are cut short); the light step uses
+    it, whose tool calls are never run (`router`)."""
     text = ""
     parts: Dict[int, Dict[str, str]] = {}
     for chunk in stream:
@@ -107,6 +111,14 @@ def _from_stream(stream: Any, on_text: Callable[[str], None]) -> Reply:
         if piece:
             text += piece
             on_text(text)
+        if until_tool and getattr(delta, "tool_calls", None):
+            tc = delta.tool_calls[0]
+            fn = getattr(tc, "function", None)
+            close = getattr(stream, "close", None)
+            if close is not None:
+                close()
+            return Reply(text=text.strip(), tool_calls=[ToolCall(
+                getattr(tc, "id", None) or "call_0", getattr(fn, "name", None) or "", {})])
         for tc in getattr(delta, "tool_calls", None) or []:
             slot = parts.setdefault(getattr(tc, "index", 0) or 0,
                                     {"id": "", "name": "", "args": ""})
@@ -196,13 +208,16 @@ def _sendable(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def primary(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
             on_text: Optional[Callable[[str], None]] = None, *, model_hint: Optional[str] = None,
-            deadline: Optional[float] = None) -> Reply:
+            deadline: Optional[float] = None, until_tool: bool = False) -> Reply:
     """One model step on the chat deployment alone (``model_hint``: another deployment), raising
-    when it fails: `complete` falls back from it, the light step (`router`) hands off instead."""
+    when it fails: `complete` falls back from it, the light step (`router`) hands off instead.
+    ``until_tool`` streams even with no one watching the text, to stop at the first tool call
+    (`_from_stream`)."""
     messages = _sendable(messages)
     opts = _within(deadline, {"model_hint": model_hint} if model_hint else {})
-    if on_text is not None:
-        return _from_stream(_primary(messages, tools, stream=True, **opts), on_text)
+    if on_text is not None or until_tool:
+        return _from_stream(_primary(messages, tools, stream=True, **opts),
+                            on_text or (lambda _text: None), until_tool)
     return _from_message(_primary(messages, tools, stream=False, **opts).choices[0].message)
 
 

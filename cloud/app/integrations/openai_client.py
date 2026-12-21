@@ -89,7 +89,7 @@ def create_chat_completion(
     except CircuitOpenError:
         raise RuntimeError("[OpenAI] Circuit OPEN — AI service temporarily unavailable")
     if stream:
-        return _counting_stream(resp, provider, str(model_name or ""), t0)
+        return _CountingStream(resp, provider, str(model_name or ""), t0)
     # Priced by the model that answered: an Azure deployment has a name of its own.
     _note_usage(provider, str(getattr(resp, "model", None) or model_name or ""),
                 getattr(resp, "usage", None), t0)
@@ -103,12 +103,26 @@ def _note_usage(provider: str, model: str, usage: Any, t0: float) -> None:
     trace_store.note_usage(provider, model, usage, ms=(time.perf_counter() - t0) * 1000)
 
 
-def _counting_stream(stream: Any, provider: str, model: str, t0: float) -> Iterator[Any]:
-    for chunk in stream:
-        usage = getattr(chunk, "usage", None)
-        if usage is not None:
-            _note_usage(provider, str(getattr(chunk, "model", None) or model), usage, t0)
-        yield chunk
+class _CountingStream:
+    """The chunks of ``stream``, each answer's tokens noted from its last chunk. ``close`` closes
+    the HTTP stream itself: a reader that stops early (the light step at its first tool call)
+    would otherwise leave the connection open and the model writing until GC."""
+
+    def __init__(self, stream: Any, provider: str, model: str, t0: float) -> None:
+        self._stream, self._provider, self._model, self._t0 = stream, provider, model, t0
+
+    def __iter__(self) -> Iterator[Any]:
+        for chunk in self._stream:
+            usage = getattr(chunk, "usage", None)
+            if usage is not None:
+                _note_usage(self._provider, str(getattr(chunk, "model", None) or self._model),
+                            usage, self._t0)
+            yield chunk
+
+    def close(self) -> None:
+        close = getattr(self._stream, "close", None)
+        if close is not None:
+            close()
 
 
 # Scanned by name so 'error' in the error repr is never mistaken for a param.

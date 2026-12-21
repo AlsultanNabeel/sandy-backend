@@ -296,7 +296,8 @@ already is that deployment, so there is no light step); `off` turns it off. Its 
 only when it is plain text that claims no write (`honesty.claims`). A tool call, a failure, an
 empty answer or such a claim drops it, and the same step is asked of the big model (the
 Responses path or `model.complete`), which keeps every later step of the turn: the light
-model's tool calls are never run. What it streamed before handing off is overwritten by the big
+model's tool calls are never run, so its stream is closed at the first tool-call delta
+(`primary(until_tool=True)`) rather than read to the end of the arguments. What it streamed before handing off is overwritten by the big
 step's cumulative stream. Timed as `model.light` in the `[timing]` line. Chat only: a voice call
 and the robot are on the live voice model.
 

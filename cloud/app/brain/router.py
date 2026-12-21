@@ -7,7 +7,9 @@ nothing to do. So the turn's first step goes to the light deployment with the sa
 tools, and its answer stands when it is plain text. When it calls a tool, fails, says nothing,
 or claims a write no tool made (`honesty.claims`), its answer is dropped and the same step is
 asked of the big model, which keeps the rest of the turn: which tool runs, with what, and the
-words after it are always the big model's. The light model's tool calls are never run.
+words after it are always the big model's. The light model's tool calls are never run, so
+its stream is closed at the first tool-call delta: reading the arguments to the end cost
+0.7 to 1.5 s of every tool turn (Dec 2026 audit).
 
 The light deployment is `SANDY_LIGHT_DEPLOYMENT` on chat completions; unset, it is the chat
 deployment itself (`AZURE_OPENAI_CHAT_DEPLOYMENT`), and only while the big model is the
@@ -96,7 +98,8 @@ class _Turn:
     def _ask_light(self, messages, tools, on_text) -> Optional[Reply]:
         with turn_timing.step("model.light"):
             try:
-                return model.primary(messages, tools, on_text, model_hint=self._model_hint)
+                return model.primary(messages, tools, on_text, model_hint=self._model_hint,
+                                     until_tool=True)
             # A refused or broken call (an OpenAIError, the breaker's RuntimeError, no such
             # deployment set up: ConfigError) costs the light try only.
             except (OpenAIError, RuntimeError, ValueError, ConfigError) as exc:

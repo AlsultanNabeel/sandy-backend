@@ -18,7 +18,11 @@ def steps(monkeypatch):
     monkeypatch.setattr("app.config.SANDY_LIGHT_DEPLOYMENT", "", raising=False)
     asked, light, big = [], [], []
 
-    def light_step(messages, tools, on_text=None, *, model_hint=None, deadline=None):
+    def light_step(messages, tools, on_text=None, *, model_hint=None, deadline=None,
+                   until_tool=False):
+        # Stopping at its first tool call is what makes a handed-off turn cost no more than
+        # the light model's first tokens (`model._from_stream`).
+        assert until_tool, "the light step must stop at its first tool call"
         asked.append(("light", model_hint))
         out = light.pop(0)
         if isinstance(out, Exception):
