@@ -172,6 +172,8 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    has none), without its own sentences about the waiting step (`confirm.unasked`: «…ناطرة
    موافقتك», «want me to…»), plus one question, which is ours (nothing of the model's is streamed once
    something is held, and it is told not to say the held action happened).
+   An answer that only promises («لحظة، بشوفلك», `honesty.promises`) with no tool called is asked
+   once to be kept (`loop.PROMISE_NOTE`), whichever model wrote it.
    When every call of the turn is an answer tool (`loop.ANSWER_TOOLS`: device_control,
    scene_apply, room_restore, image) and each worked with a `reply`, that reply is the
    answer and no second model call restates it. Two or more slow independent calls of one

@@ -252,7 +252,7 @@ _PROMPTS = {
                          "TABLES_RULE", "LISTEN_RULE", "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE",
                          "RADIO_RULE", "SCENES_RULE", "COMPARE_RULE"},
     "brain/job_runner.py": {"_RESULT_COMPARE"},
-    "brain/loop.py": {"HELD_NOTE"},
+    "brain/loop.py": {"PROMISE_NOTE", "HELD_NOTE"},
     "brain/persona.py": {"_ANTI_INJECTION", "LANGUAGE_RULE", "NO_PROMISES_RULE"},
     "brain/stm.py": {"_SUMMARY_PROMPT"},
     "brain/stops.py": {"CUT_NOTE"},

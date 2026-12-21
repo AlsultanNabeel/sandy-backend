@@ -72,6 +72,11 @@ def _assistant_msg(reply: model.Reply) -> Dict[str, Any]:
 HELD_NOTE = ("مستنّي تأكيده؛ النظام بيسأله بآخر الرد. ما تسأليه انتِ، وما تحكي إنه انعمل، "
              "وما تعيدي هالأداة، وكمّلي باقي طلبه إذا في.")
 
+# What the model reads when its whole answer was a promise («خليني أشوف») with no tool called.
+PROMISE_NOTE = ("[حكيتي إنك رح تشوفي أو تعملي وما ناديتي أداة، والدور بيخلص هون. نادي الأداة هلأ، أو "
+                "جاوبي جواب كامل بلا وعد. You promised and called no tool: call it now, or answer "
+                "in full. Reply in his language.]")
+
 
 def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
               complete: Callable, stopped: Callable[[], bool] = lambda: False) -> Dict[str, Any]:
@@ -88,6 +93,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         on_text = hooks[1]
     # The line the first step streamed ahead of its lookups, kept above the answer (`LOOKUP_TOOLS`).
     said = ""
+    nudged = False
     used: List[str] = []
     replies: List[str] = []
     held: Optional[Dict[str, Any]] = None
@@ -111,6 +117,11 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                     return _settled(replies, held, used)
                 return {"text": lang.say("error"), "pending": None, "tools": used, "error": True}
             if not reply.tool_calls:
+                if held is None and not nudged and honesty.promises(reply.text):
+                    nudged = True
+                    messages += [{"role": "assistant", "content": reply.text},
+                                 {"role": "system", "content": PROMISE_NOTE}]
+                    continue
                 if held is not None:
                     # The model's answer to the rest of the line stays (it has the tools'
                     # results), then the question; its own words replace the tools' replies. What
