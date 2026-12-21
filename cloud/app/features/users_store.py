@@ -444,17 +444,22 @@ def record_nudge_answer(user_id: str, qid: str, answer: str) -> bool:
     return res.matched_count > 0
 
 
-_DEFAULT_PERSONA: Dict[str, Any] = {"dialect": "palestinian", "custom_instructions": ""}
+# Who writes a chat reply that needs no tool: the light model (auto) or the big one, always
+# (`brain/router.py`; a step with a tool is the big one's either way).
+REPLY_MODELS = ("auto", "big")
+_DEFAULT_PERSONA: Dict[str, Any] = {"dialect": "palestinian", "custom_instructions": "",
+                                    "reply_model": "auto"}
 
 
 def get_persona(user_id: str) -> Dict[str, Any]:
-    """Dialect + custom instructions, or the defaults."""
+    """Dialect, custom instructions and which model replies, or the defaults."""
     if _coll() is None or not user_id:
         return dict(_DEFAULT_PERSONA)
     persona = (get_user(user_id) or {}).get("persona") or {}
     return {
         "dialect": str(persona.get("dialect") or _DEFAULT_PERSONA["dialect"]),
         "custom_instructions": str(persona.get("custom_instructions") or ""),
+        "reply_model": str(persona.get("reply_model") or _DEFAULT_PERSONA["reply_model"]),
     }
 
 
@@ -462,6 +467,7 @@ def set_persona(
     user_id: str,
     dialect: Optional[str] = None,
     custom_instructions: Optional[str] = None,
+    reply_model: Optional[str] = None,
 ) -> bool:
     """Pass ``""`` for custom_instructions to reset it."""
     coll = _coll()
@@ -472,6 +478,10 @@ def set_persona(
         sets["persona.dialect"] = dialect.strip()[:30]
     if custom_instructions is not None:
         sets["persona.custom_instructions"] = custom_instructions.strip()[:2000]
+    if reply_model is not None:
+        if reply_model not in REPLY_MODELS:
+            return False
+        sets["persona.reply_model"] = reply_model
     if not sets:
         return True
     res = coll.update_one({"_id": user_id}, {"$set": sets})

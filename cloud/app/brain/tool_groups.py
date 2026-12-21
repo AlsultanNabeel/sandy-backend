@@ -95,11 +95,11 @@ GROUPS: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = {
         "روبوت", "الروبوت", "تحديث", "التحديث", "فيرموير", "وجه", "وجهك", "حرك", "تحرك", "راس",
         "راسك", "رأس", "عيد ميلاد", "رجعت", "وصلت", "ارجع", "رحب", "robot", "update", "firmware", "face", "move",
         "head", "birthday", "came home", "back home")),
-    "app": ("إعداداتها (لهجتها، ميزانيته)، ترتيب شاشات التطبيق، الإشعارات، وقت التركيز؛ مش remember لإعداد", (
+    "app": ("إعداداتها (لهجتها، ميزانيته، أي موديل بيرد)، ترتيب شاشات التطبيق، الإشعارات، وقت التركيز؛ مش remember لإعداد", (
         "settings", "screen_layout", "notifications", "focus"), (
         "اعداد", "إعداد", "الاعداد", "الإعداد", "لهج", "ميزاني", "شاش", "الشاش", "الرئيسي", "ترتيب",
         "رتب", "اشعار", "إشعار", "الاشعار", "الإشعار", "تركيز", "ازعاج", "إزعاج", "setting",
-        "dialect", "budget", "screen", "home screen", "layout", "notification", "focus",
+        "موديل", "الموديل", "model", "dialect", "budget", "screen", "home screen", "layout", "notification", "focus",
         "disturb")),
 }
 

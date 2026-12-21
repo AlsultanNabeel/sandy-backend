@@ -59,7 +59,7 @@ SANDY_RESPONSES_DEPLOYMENT = os.getenv("SANDY_RESPONSES_DEPLOYMENT", "").strip()
 SANDY_REASONING_EFFORT = os.getenv("SANDY_REASONING_EFFORT", "low").strip().lower() or "low"
 # The chat turn's first step (`brain/router.py`): a light chat completions deployment that
 # answers plain talk, the big model taking over once a tool is needed. Unset means the chat
-# deployment while the Responses path is on; "off" turns it off.
+# deployment while the Responses path is on. Each user turns it off for himself (`users_store.REPLY_MODELS`).
 SANDY_LIGHT_DEPLOYMENT = os.getenv("SANDY_LIGHT_DEPLOYMENT", "").strip()
 # text-embedding-3-small deployment (1536-dim index); set = embed via Azure.
 AZURE_OPENAI_EMBEDDING_DEPLOYMENT = os.getenv(

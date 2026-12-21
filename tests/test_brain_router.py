@@ -7,6 +7,7 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app.brain import loop, model, responses
+from app.features import users_store
 from app.utils.user_profiles import active_user_profile_context
 
 
@@ -95,12 +96,18 @@ def test_a_named_light_deployment_is_the_one_asked(brain_db, steps, monkeypatch)
     assert asked == [("light", "gpt-4.1-mini")]
 
 
-def test_off_sends_every_step_to_the_big_model(brain_db, steps, monkeypatch):  # noqa: F811
-    asked, _light, big = steps
-    monkeypatch.setattr("app.config.SANDY_LIGHT_DEPLOYMENT", "off", raising=False)
+def test_his_choice_of_the_big_model_sends_it_every_step_and_only_his(brain_db, steps, monkeypatch):  # noqa: F811
+    asked, light, big = steps
+    monkeypatch.setenv("SANDY_FLAGS", '{"responses_api": ["userA", "userB"]}')
+    brain_db["sandy_users"].insert_many([{"_id": "userA"}, {"_id": "userB"}])
+    assert users_store.set_persona("userA", reply_model="big")
     big.append(model.Reply(text="أهلين"))
     _turn("مرحبا")
     assert asked == [("big", None)]
+    asked.clear()
+    light.append(model.Reply(text="أهلين"))
+    _turn("مرحبا", user="userB")
+    assert asked == [("light", None)]
 
 
 def test_on_chat_completions_already_there_is_no_light_step(brain_db, steps, monkeypatch):  # noqa: F811

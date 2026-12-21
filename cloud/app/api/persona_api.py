@@ -1,4 +1,4 @@
-"""GET/POST /api/persona: each user's dialect and custom instructions for Sandy.
+"""GET/POST /api/persona: each user's dialect, custom instructions and which model replies.
 
 Her Palestinian identity lock is added separately and can't be changed here.
 {"custom_instructions": ""} resets to the default persona.
@@ -23,6 +23,7 @@ def register_persona_api(app):
         return jsonify({
             "dialect": persona["dialect"],
             "custom_instructions": persona["custom_instructions"],
+            "reply_model": persona["reply_model"],
             "dialects": [
                 {"key": key, "label": preset["label"]}
                 for key, preset in DIALECT_PRESETS.items()
@@ -50,10 +51,15 @@ def register_persona_api(app):
             if len(custom_instructions) > _MAX_CUSTOM_INSTRUCTIONS:
                 return jsonify({"error": "too_long"}), 400
 
+        reply_model = body.get("reply_model")
+        if reply_model is not None and reply_model not in users_store.REPLY_MODELS:
+            return jsonify({"error": "invalid_reply_model"}), 400
+
         ok = users_store.set_persona(
             user_id,
             dialect=dialect,
             custom_instructions=custom_instructions,
+            reply_model=reply_model,
         )
         if not ok:
             return jsonify({"error": "save_failed"}), 400

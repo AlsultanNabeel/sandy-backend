@@ -22,6 +22,7 @@ struct PersonaView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     dialectCard
+                    replyModelCard
                     customInstructionsCard
 
                     if form.savedNotice { SandyNotice(lang.s("persona.saved"), kind: .info) }
@@ -70,6 +71,23 @@ struct PersonaView: View {
         }
     }
 
+    private var replyModelCard: some View {
+        SandyCard {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SectionHeader(title: lang.s("persona.modelLabel"))
+                Picker(lang.s("persona.modelLabel"), selection: $form.replyModel) {
+                    Text(lang.s("persona.modelAuto")).tag("auto")
+                    Text(lang.s("persona.modelBig")).tag("big")
+                }
+                .pickerStyle(.segmented)
+                .disabled(!form.loaded)
+                Text(lang.s("persona.modelHint"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.tertiaryText)
+            }
+        }
+    }
+
     private var customInstructionsCard: some View {
         SandyCard {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -106,6 +124,7 @@ struct PersonaView: View {
 final class PersonaForm: ObservableObject {
     @Published var dialect = "palestinian"
     @Published var customInstructions = ""
+    @Published var replyModel = "auto"
     @Published private(set) var availableDialects: [DialectOption] = []
     @Published private(set) var loading = false
     @Published private(set) var loaded = false
@@ -124,6 +143,7 @@ final class PersonaForm: ObservableObject {
             let persona = try await api.getPersona()
             dialect = persona.dialect
             customInstructions = persona.customInstructions
+            replyModel = persona.replyModel
             availableDialects = persona.availableDialects
             loaded = true
             loadFailed = false
@@ -140,7 +160,8 @@ final class PersonaForm: ObservableObject {
         withAnimation { errorKey = ""; savedNotice = false }
         Task {
             do {
-                try await api.savePersona(dialect: dialect, customInstructions: customInstructions)
+                try await api.savePersona(dialect: dialect, customInstructions: customInstructions,
+                                          replyModel: replyModel)
                 withAnimation { savedNotice = true }
             } catch {
                 withAnimation { errorKey = "persona.saveError" }

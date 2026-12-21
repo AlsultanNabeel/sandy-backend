@@ -15,7 +15,9 @@ its stream is closed at the first tool-call delta: reading the arguments to the 
 The light deployment is `SANDY_LIGHT_DEPLOYMENT` on chat completions; unset, it is the chat
 deployment itself (`AZURE_OPENAI_CHAT_DEPLOYMENT`), and only while the big model is the
 Responses path: off it, the big step already is that deployment and asking it twice would
-only cost time. ``off`` turns the light step off.
+only cost time. Whether it is asked at all is each user's own choice (`users_store`'s
+``reply_model``, from the app, the chat, the call or the robot): ``big`` sends every step to
+the big model.
 
 What the light step streamed before handing off is replaced by the big step's own text (the
 stream is cumulative), so a handed-off turn shows at most a flicker, never two answers.
@@ -30,6 +32,7 @@ import logging
 from typing import Any, Callable, Dict, List, Optional
 
 from openai import OpenAIError
+from pymongo.errors import PyMongoError
 
 from app.brain import honesty, model, responses
 from app.brain.model import Reply
@@ -37,8 +40,6 @@ from app.errors import ConfigError
 from app.utils import turn_timing
 
 logger = logging.getLogger(__name__)
-
-OFF = "off"
 
 Step = Callable[..., Optional[Reply]]
 
@@ -56,11 +57,15 @@ def _big(user_id: str) -> Step:
 def _light(user_id: str) -> Optional[Dict[str, Any]]:
     """The light step's ``model_hint`` (None: the chat deployment), or None for no light step."""
     from app import config
+    from app.features import users_store
     from app.utils import flags
 
+    try:
+        if users_store.get_persona(user_id)["reply_model"] == "big":
+            return None
+    except PyMongoError as exc:
+        logger.warning("[router] his choice of model was not read, auto it is: %s", exc)
     named = config.SANDY_LIGHT_DEPLOYMENT
-    if named.lower() == OFF:
-        return None
     if named:
         return {"model_hint": named}
     return {"model_hint": None} if flags.on(responses.SWITCH, user_id) else None

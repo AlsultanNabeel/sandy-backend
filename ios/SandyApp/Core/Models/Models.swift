@@ -77,6 +77,7 @@ struct DialectOption: Identifiable {
 struct PersonaData {
     var dialect: String = "palestinian"
     var customInstructions: String = ""
+    var replyModel: String = "auto"   // "auto" | "big": which model writes chat replies
     var availableDialects: [DialectOption] = []
 }
 
