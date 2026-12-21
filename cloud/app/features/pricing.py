@@ -18,7 +18,7 @@ from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-PRICES_UPDATED = date(2026, 12, 8)
+PRICES_UPDATED = date(2026, 12, 21)
 
 PRICES: Dict[str, Dict[str, float]] = {
     "gpt-4.1": {"in": 2.00, "cached": 0.50, "out": 8.00},
@@ -28,6 +28,7 @@ PRICES: Dict[str, Dict[str, float]] = {
     "gpt-4o-mini": {"in": 0.15, "cached": 0.075, "out": 0.60},
     # Azure Global Standard, read from an outside page, not Microsoft's (see UNCONFIRMED).
     "gpt-6-luna": {"in": 0.10, "cached": 0.01, "out": 0.50},
+    "gpt-6.1-terra": {"in": 1.00, "cached": 0.05, "out": 5.00},
     "gemini-2.5-flash-native-audio": {"in": 3.00, "cached": 0.75, "out": 12.00},
     "gemini-3.1-flash-live": {"in": 3.00, "cached": 0.75, "out": 12.00},
     # Its audio rates, read from an outside page, not Google's (see UNCONFIRMED); the cached
@@ -57,6 +58,8 @@ FEES: Dict[str, float] = {
 
 UNCONFIRMED: Dict[str, str] = {
     "gpt-6-luna": "azurespeed.com/AzureAiModelPricing/Models/openai-gpt-6-luna, 29 Oct 2026",
+    "gpt-6.1-terra": "azurespeed.com/AzureAiModelPricing/Models/openai-gpt-6-1-terra "
+                     "(Global Standard), 21 Dec 2026",
     "gemini-3.8-live": "productbuilder.net/models/gemini-3-8-live (audio rates), 29 Oct 2026",
 }
 

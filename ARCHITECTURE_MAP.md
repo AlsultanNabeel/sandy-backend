@@ -276,7 +276,7 @@ its own breaker; none when unset or the same as the first), then OpenAI direct (
 
 **The Responses API path** (`responses.py`, behind the `responses_api` switch, phase one: the
 chat only; the call and the background work stay on chat completions): Azure's
-`/openai/v1/responses` on `SANDY_RESPONSES_DEPLOYMENT` (`gpt-6-luna`), the turn's messages and
+`/openai/v1/responses` on `SANDY_RESPONSES_DEPLOYMENT` (`gpt-6.1-terra` in production, 21 Dec 2026), the turn's messages and
 tools turned into its items and its answer back into a `model.Reply`, so the loop and the checks
 see no difference. `store: false` always: nothing is kept at Azure; the reasoning comes back
 sealed (`include: reasoning.encrypted_content`) and is handed back with its tool calls on the
