@@ -1,0 +1,192 @@
+"""Which of the chat's tools a turn sends the model: the everyday core, the groups the message
+points at, and `more_tools` for the rest (Dec 2026 audit).
+
+Why: every step of a chat turn sent all 88 tools, about 77k characters (~20k tokens), before
+the model read a word of his message, and most turns use one or two everyday tools. Now a step
+is sent `CORE` (the everyday tools, and those the model reaches for unasked: a person he
+names, a rule he gives, a notebook to open, a stop), every group a word of the message points
+at (`GROUPS`), every group this conversation used in the last `KEPT_S`, and `more_tools`,
+which loads any other group for the rest of the turn. So no tool is out of reach: a missed
+word costs one step, never the feature (`test_tool_groups` holds every offered tool to a
+group).
+
+The provider's prompt cache reuses a prompt only up to the first byte that changed, tools
+first (H1, `test_prompt_cache_prefix`). So the core goes first, in a fixed order, and a turn that
+points at no group sends the same bytes every time; a turn that adds a group reads the rest of
+its prompt uncached once, and keeping the group for the conversation keeps its next turns the
+same bytes as that one.
+
+What is offered at all is still `tools.openai_tools` (the switches); this only picks from it.
+A voice call and the robot keep the whole list: the live model's tools are fixed when its
+session opens (`brain/voice.py`). A task's or a job's own run picks its tools by name
+(`task_runner`, `job_runner`).
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+
+MORE = "more_tools"
+
+# How long a group this conversation used stays sent: «وكمان صف» after a table turn needs the
+# table tools without a word that says so.
+KEPT_S = 15 * 60
+
+CORE = frozenset({
+    "remember", "recall", "list_add", "list_update", "list_delete", "log_update", "log_delete",
+    "schedule", "schedule_update", "schedule_cancel", "undo", "summarize", "weather",
+    "web_search", "image", "device_control", "device_state", "scene_apply", "day_brief",
+    # Used unasked, so no word of his would point at them: a person he names, a remark that
+    # becomes a rule, the notebook opened before the work it covers, a stop.
+    "person_note", "person_recall", "person_forget", "rule_save", "skill_open", "skill_list",
+    "stop_everything", "resume_everything",
+})
+
+# name: (what it holds, for `more_tools`; its tools; the words that send it with the step).
+# Words match at a word's start, so «جدول» finds «جدولي» and «بالجدول» does not: both spellings
+# with the usual prefixes are listed where they matter.
+GROUPS: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = {
+    "tasks": ("مهام بتشتغل لحالها: متابعة وفحص ونبّهيني إذا، وشغل طويل بالخلفية", (
+        "task_create", "task_update", "task_cancel", "task_list", "work_later", "job_stop"), (
+        "مهم", "المهم", "تابع", "راقب", "نبه", "نبّه", "خبرين", "خبريني", "بالخلفية",
+        "كل يوم", "كل ساعة", "كل اسبوع", "كل أسبوع", "task", "monitor", "watch", "notify",
+        "remind me when", "keep an eye", "background", "job", "every day", "every hour")),
+    "home": ("بيته: المشاهد، أزرار الريموت، أجهزته وغرفه", (
+        "scene_save", "scene_delete", "room_restore", "ir_remote", "device_manage"), (
+        "مشهد", "ريموت", "مكيف", "المكيف", "تكييف", "تلفزيون", "التلفزيون", "جهاز", "الجهاز",
+        "اجهز", "أجهز", "غرف", "الغرف", "ضو", "الضو", "ضوء", "لمب", "مروح", "المروح", "زر", "زرار",
+        "scene", "remote", "tv", "device", "room", "light", "lamp", "fan", "button")),
+    "tables": ("جداوله: إنشاء وتعديل وصفوف وبحث وتصدير", (
+        "table_create", "table_change", "table_rows_add", "table_rows_update", "table_rows_delete",
+        "table_query", "table_export", "table_list", "table_restore"), (
+        "جدول", "الجدول", "بالجدول", "للجدول", "صف", "صفوف", "عمود", "اعمد", "أعمد", "تصدير",
+        "صدر", "اكسل", "إكسل", "table", "row", "column", "export", "csv", "excel", "sheet")),
+    "pages": ("صفحاته اللي بتنرسم من جداوله", (
+        "board_create", "board_change", "board_delete", "board_list", "board_restore"), (
+        "صفح", "الصفح", "بصفح", "لوح", "اللوح", "page", "board", "dashboard")),
+    "browser": ("المتصفح: يقرا رابط، يحجز أو يعبّي على موقع، ودخوله للمواقع", (
+        "page_read", "page_browse", "page_fill", "fill_change", "fill_status", "browser_logins"), (
+        "http", "www", "رابط", "الرابط", "لينك", "موقع", "الموقع", "احجز", "حجز", "الحجز", "اطلب",
+        "عبي", "عبّي", "استمار", "فندق", "جوميا", "بوكينج", "دخول", "link", "site", "book",
+        "order", "fill", "form", "hotel", "jumia", "login", "sign in")),
+    "skills": ("دفتر طرقه: كتابة طريقة وتعديلها وحذفها", (
+        "skill_write", "skill_update", "skill_delete", "skill_rollback"), (
+        "دفتر", "الدفتر", "طريق", "خطوات", "notebook", "skill", "steps")),
+    "rules": ("قواعده لإلي، والملخص الأسبوعي", (
+        "rule_update", "rule_delete", "rule_list", "weekly_summary_set"), (
+        "قاعد", "القاعد", "قواعد", "ملخص", "rule", "weekly", "summary")),
+    "photos": ("ألبوم صوره: بحث وحفظ ومجموعات وتعديل", (
+        "photos_find", "photo_keep", "photo_look", "photo_change", "photo_group_save",
+        "photo_group_delete"), (
+        "صور", "الصور", "صورة", "الصورة", "صوره", "ألبوم", "البوم", "photo", "picture", "album")),
+    "radio": ("الراديو: محطات وتشغيل ووقف وصوت", ("radio_play", "radio_control"), (
+        "راديو", "الراديو", "محط", "اذاع", "إذاع", "قرآن", "قران", "اغان", "أغان", "اغني", "أغني",
+        "موسيق", "radio", "station", "music", "song", "quran", "fm")),
+    "listen": ("جلسات الاستماع اللي سمعتها: حفظ ومهام منها وحذف", (
+        "listen_save", "listen_tasks_add", "listen_sessions", "listen_discard"), (
+        "استماع", "الاستماع", "سمعت", "جلس", "الجلس", "اجتماع", "الاجتماع", "محاضر", "listen",
+        "session", "meeting", "lecture")),
+    "robot": ("الروبوت نفسه: تحديثه، وجهها وحركاتها، أحداثه، ترحيبها لما يرجع، عيد ميلاده", (
+        "robot_update", "robot_events", "idle_moves", "face_move", "coming_home", "birthday_set"), (
+        "روبوت", "الروبوت", "تحديث", "التحديث", "فيرموير", "وجه", "وجهك", "حرك", "تحرك", "راس",
+        "راسك", "رأس", "عيد ميلاد", "رجعت", "وصلت", "robot", "update", "firmware", "face", "move",
+        "head", "birthday", "came home", "back home")),
+    "app": ("التطبيق: إعداداتها ولهجتها وميزانيته، ترتيب شاشاته، الإشعارات، وقت التركيز", (
+        "settings", "screen_layout", "notifications", "focus"), (
+        "اعداد", "إعداد", "الاعداد", "الإعداد", "لهج", "ميزاني", "شاش", "الشاش", "الرئيسي", "ترتيب",
+        "رتب", "اشعار", "إشعار", "الاشعار", "الإشعار", "تركيز", "ازعاج", "إزعاج", "setting",
+        "dialect", "budget", "screen", "home screen", "layout", "notification", "focus",
+        "disturb")),
+}
+
+# The words before a group's word that still make it the same word: «و» «ب» «ل» «ف» «ك» «ال».
+_PREFIX = r"(?:^|(?<=[\s\W])|(?<=[\s\W][وبلفك])|(?<=[\s\W]ال)|(?<=[\s\W][وبلفك]ال))"
+_WORDS = {g: re.compile(_PREFIX + "(?:" + "|".join(re.escape(w) for w in words) + ")",
+                        re.IGNORECASE)
+          for g, (_what, _names, words) in GROUPS.items()}
+
+_kept: Dict[str, Tuple[float, Set[str]]] = {}
+_kept_lock = threading.Lock()
+
+
+def group_of(name: str) -> Optional[str]:
+    for g, (_what, names, _words) in GROUPS.items():
+        if name in names:
+            return g
+    return None
+
+
+def pointed_at(message: str) -> Set[str]:
+    """The groups a word of the message points at."""
+    text = " " + (message or "") + " "
+    return {g for g, rx in _WORDS.items() if rx.search(text)}
+
+
+def _kept_for(thread_id: str) -> Set[str]:
+    if not thread_id:
+        return set()
+    with _kept_lock:
+        at, groups = _kept.get(thread_id, (0.0, set()))
+        return set(groups) if time.monotonic() - at < KEPT_S else set()
+
+
+def _keep(thread_id: str, groups: Iterable[str]) -> None:
+    if not thread_id:
+        return
+    now = time.monotonic()
+    with _kept_lock:
+        for t in [t for t, (at, _g) in _kept.items() if now - at >= KEPT_S]:
+            del _kept[t]
+        _kept[thread_id] = (now, set(groups))
+
+
+class Turn:
+    """One chat turn's tools: `specs` for the next step, wider after `load`."""
+
+    def __init__(self, offered: List[Dict[str, Any]], message: str, *, thread_id: str = "",
+                 with_image: bool = False) -> None:
+        self._offered = offered
+        self._thread_id = thread_id
+        self.groups = pointed_at(message) | _kept_for(thread_id) | ({"photos"} if with_image else set())
+
+    def _name(self, spec: Dict[str, Any]) -> str:
+        return spec["function"]["name"]
+
+    def _left(self) -> List[str]:
+        """The groups with an offered tool not sent yet, in `GROUPS` order."""
+        have = {group_of(self._name(s)) for s in self._offered}
+        return [g for g in GROUPS if g in have and g not in self.groups]
+
+    @property
+    def specs(self) -> List[Dict[str, Any]]:
+        core = [s for s in self._offered if self._name(s) in CORE]
+        more = [s for s in self._offered if group_of(self._name(s)) in self.groups]
+        left = self._left()
+        return core + ([_more_spec(left)] if left else []) + more
+
+    def load(self, group: Any) -> Dict[str, Any]:
+        """`more_tools`'s answer: the group's tools are sent from the next step on."""
+        if group not in GROUPS:
+            return {"ok": False, "error": f"no group {group!r}", "groups": self._left()}
+        self.groups.add(group)
+        added = [self._name(s) for s in self._offered if group_of(self._name(s)) == group]
+        return {"ok": True, "tools": added}
+
+    def used(self, names: Iterable[str]) -> None:
+        """Keep this turn's groups, and those of the tools it ran, for the conversation's next
+        turns."""
+        self.groups |= {g for g in (group_of(n) for n in names) if g}
+        _keep(self._thread_id, self.groups)
+
+
+def _more_spec(left: List[str]) -> Dict[str, Any]:
+    listed = "؛ ".join(f"{g}: {GROUPS[g][0]}" for g in left)
+    return {"type": "function", "function": {
+        "name": MORE,
+        "description": ("أدوات كمان مش مبعوتة هالمرة. إذا طلبه بدّه أداة مش موجودة عندك، حمّلي "
+                        f"مجموعتها أول وبعدين استعمليها بالخطوة الجاية. المجموعات: {listed}"),
+        "parameters": {"type": "object", "properties": {
+            "group": {"type": "string", "enum": left}}, "required": ["group"]}}}

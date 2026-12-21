@@ -301,6 +301,18 @@ model's tool calls are never run, so its stream is closed at the first tool-call
 step's cumulative stream. Timed as `model.light` in the `[timing]` line. Chat only: a voice call
 and the robot are on the live voice model.
 
+**Which tools a chat step is sent** (`tool_groups.py`, Dec 2026 audit): not all 88 offered ones
+(about 77k characters) but `CORE` (the everyday tools and those used unasked: people, a new rule,
+the notebook, a stop), every group a word of his message points at (`GROUPS`: tasks, home,
+tables, pages, browser, skills, rules, photos, radio, listen, robot, app; an attached image
+sends photos), every group the conversation used in the last 15 minutes, and `more_tools`,
+which the loop answers itself (`Turn.load`) by sending that group from the next step on. A
+plain turn is about 19k characters. `test_tool_groups` holds every offered tool to the core or
+one group, so none is out of the chat's reach. The core goes first, so a turn that adds a group
+keeps the core's bytes as cached prefix (H1). What is offered is still `tools.openai_tools`;
+a call and the robot keep the whole list (the live session's tools are fixed when it opens),
+and a task's or a job's run picks its own by name.
+
 `run_turn` returns `final_response`, `pending_state` (the route saves it for the
 next turn) and `execution_result` (image bytes and caption when a tool made one).
 The `[turn] …ms total — brain tools=[…]` log line says how long the brain took; the
@@ -1141,7 +1153,10 @@ in the same order within each part. Measured on Azure's Responses API: it caches
 up to the first message that differs from an earlier one (not token by token), and with the
 clock in the one system message the first call of every turn read 0 cached tokens; split, the
 first call of a follow-up turn reads about 15.3k of 15.6k cached (the tools and the steady part
-are the same bytes every turn). The first turn of a conversation is still uncached.
+are the same bytes every turn). The first turn of a conversation is still uncached. The tools
+are the same bytes in every turn whose message points at no tool group (`tool_groups`); a turn
+that adds a group reads past the core uncached once, and the group then stays for the
+conversation's next turns.
 
 **The voice instruction is cached per tenant version** (`voice_ws/tools.py`, per
 process and in `sandy_prompt_cache` across workers), because building it used to

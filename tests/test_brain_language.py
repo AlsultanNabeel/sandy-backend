@@ -259,6 +259,8 @@ _PROMPTS = {
     "brain/tools_blocks.py": {"_ASK_TIME"},
     # Not said at all: the words a page's send button may carry, matched in the page.
     "features/browser_job.py": {"_SENDS_JS", "_COMMITS_JS"},
+    # Not said at all: the letters a group's word may carry in front, matched in his message.
+    "brain/tool_groups.py": {"_PREFIX"},
     "features/day_brief.py": {"_BRIEF", "_BRIEF_CALL"},
     "features/research.py": {"_SUMMARY_SYSTEM"},
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},

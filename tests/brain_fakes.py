@@ -36,9 +36,12 @@ class ScriptedModel:
     def __init__(self, *replies: Reply):
         self.replies: List[Reply] = list(replies)
         self.seen: List[List[Dict[str, Any]]] = []
+        # The names of the tools each step was sent (`tool_groups`).
+        self.tool_names: List[List[str]] = []
 
     def __call__(self, messages, tools, on_text=None) -> Optional[Reply]:
         self.seen.append([dict(m) for m in messages])
+        self.tool_names.append([t["function"]["name"] for t in tools])
         reply = self.replies.pop(0) if self.replies else Reply(text="خلصت")
         if on_text and reply.text:
             on_text(reply.text)

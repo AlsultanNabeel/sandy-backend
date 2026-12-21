@@ -1,0 +1,102 @@
+"""A chat step is sent the everyday tools, the groups his message points at and `more_tools`
+for the rest (`brain/tool_groups.py`), and still every offered tool is within reach."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from test_every_app_action_has_a_surface import everything_on  # noqa: F401
+
+from app.brain import loop, tool_groups, tools
+from app.utils.user_profiles import active_user_profile_context
+
+USER = "u1"
+
+
+@pytest.fixture(autouse=True)
+def nothing_kept():
+    tool_groups._kept.clear()
+    yield
+    tool_groups._kept.clear()
+
+
+def _names(specs):
+    return {s["function"]["name"] for s in specs}
+
+
+def test_every_offered_tool_is_in_the_core_or_one_group(everything_on):  # noqa: F811
+    offered = _names(tools.openai_tools(USER))
+    homeless = sorted(n for n in offered if n not in tool_groups.CORE and not tool_groups.group_of(n))
+    assert not homeless, f"a tool no chat step can be sent: add it to CORE or a group: {homeless}"
+    listed = set(tool_groups.CORE).union(*(names for _w, names, _k in tool_groups.GROUPS.values()))
+    assert not sorted(listed - set(tools.HANDLERS)), "a group names a tool that does not exist"
+    twice = [n for n in listed if sum(n in names for _w, names, _k in tool_groups.GROUPS.values()) > 1]
+    assert not twice
+
+
+def test_more_tools_reaches_every_offered_tool(everything_on):  # noqa: F811
+    turn = tool_groups.Turn(tools.openai_tools(USER), "مرحبا")
+    more = next(s for s in turn.specs if s["function"]["name"] == tool_groups.MORE)
+    for group in more["function"]["parameters"]["properties"]["group"]["enum"]:
+        assert turn.load(group)["ok"]
+    assert _names(turn.specs) == _names(tools.openai_tools(USER))
+
+
+def test_a_hello_is_sent_a_fraction_of_the_tools(everything_on):  # noqa: F811
+    full = tools.openai_tools(USER)
+    sent = tool_groups.Turn(full, "مرحبا").specs
+    size = lambda specs: len(json.dumps(specs, ensure_ascii=False))  # noqa: E731
+    assert size(sent) < size(full) * 0.35, (size(sent), size(full))
+    assert "list_add" in _names(sent) and "board_change" not in _names(sent)
+
+
+@pytest.mark.parametrize("message, group, tool", [
+    ("ضيفي صف للجدول تبع المصاريف", "tables", "table_rows_add"),
+    ("add a row to my gym table", "tables", "table_rows_add"),
+    ("احجزيلي فندق بالقاهرة", "browser", "page_browse"),
+    ("شغلي الراديو", "radio", "radio_play"),
+    ("علّمي زر الريموت تبع المكيف", "home", "ir_remote"),
+    ("رتبيلي الشاشة الرئيسية", "app", "screen_layout"),
+    ("اعمليلي صفحة للمصاريف", "pages", "board_create"),
+])
+def test_the_message_sends_the_group_it_points_at(everything_on, message, group, tool):  # noqa: F811
+    assert group in tool_groups.pointed_at(message)
+    assert tool in _names(tool_groups.Turn(tools.openai_tools(USER), message).specs)
+
+
+def test_a_word_inside_another_word_points_at_nothing():
+    assert "tables" not in tool_groups.pointed_at("مرحبا كيفك")
+    assert "radio" not in tool_groups.pointed_at("شو الطقس بكرا؟")
+
+
+def test_a_group_used_stays_for_the_conversations_next_turn(everything_on):  # noqa: F811
+    offered = tools.openai_tools(USER)
+    first = tool_groups.Turn(offered, "ضيفي صف للجدول", thread_id="t1")
+    first.used(["table_rows_add"])
+    assert "table_rows_add" in _names(tool_groups.Turn(offered, "وكمان واحد", thread_id="t1").specs)
+    assert "table_rows_add" not in _names(tool_groups.Turn(offered, "وكمان واحد", thread_id="t2").specs)
+
+
+def test_a_chat_turn_loads_a_group_and_uses_it_the_next_step(brain_db, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", '{"radio": ["userA"]}')
+    model = ScriptedModel(tools_reply(call(tool_groups.MORE, group="radio")),
+                          tools_reply(call("radio_control", "c2", action="stop")),
+                          text_reply("وقفته"))
+    with active_user_profile_context(A):
+        loop.run_turn("سكّريه", user_id="userA", chat_id="userA", source="web", complete=model)
+    assert "radio_control" not in model.tool_names[0] and tool_groups.MORE in model.tool_names[0]
+    assert "radio_control" in model.tool_names[1]
+    answer = json.loads(model.seen[1][-1]["content"])
+    assert answer["ok"] and "radio_control" in answer["tools"]
+
+
+def test_the_core_comes_first_whatever_the_message_adds(everything_on):  # noqa: F811
+    # The provider caches the prompt up to its first changed byte, tools first (H1): a turn that
+    # adds a group keeps the core's bytes in front.
+    offered = tools.openai_tools(USER)
+    plain = json.dumps(tool_groups.Turn(offered, "مرحبا").specs, ensure_ascii=False)
+    tables = json.dumps(tool_groups.Turn(offered, "ضيفي صف للجدول").specs, ensure_ascii=False)
+    core = json.dumps([s for s in offered if s["function"]["name"] in tool_groups.CORE],
+                      ensure_ascii=False)[:-1]
+    assert plain.startswith(core) and tables.startswith(core)

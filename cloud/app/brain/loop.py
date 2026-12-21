@@ -24,7 +24,8 @@ from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
 from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, router,
-                       step_lines, stm, stops, tools, tools_browser, tools_skills)
+                       step_lines, stm, stops, tool_groups, tools, tools_browser,
+                       tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
 from app.features import day_brief, jobs, trace_store
@@ -91,72 +92,80 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
     replies: List[str] = []
     held: Optional[Dict[str, Any]] = None
     with turn_timing.step("tools_spec"):
-        specs = tools.openai_tools(ctx.user_id)
-    on_step = model.step_hook()
-    lines = step_lines.offered(ctx.user_id)
-    for step in range(MAX_STEPS):
-        if step and stopped():
-            return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
-        # Once something is held the reply is ours, so nothing of the model's is streamed.
-        shown = None if held or on_text is None else _after(said, on_text)
-        with turn_timing.step("model"):
-            reply = complete(messages, specs, on_text=shown)
-        if reply is None:
-            if held is not None:
-                return _settled(replies, held, used)
-            return {"text": lang.say("error"), "pending": None, "tools": used, "error": True}
-        if not reply.tool_calls:
-            if held is not None:
-                # The model's answer to the rest of the line stays (it has the tools'
-                # results), then the question; its own words replace the tools' replies. What
-                # it says of the held step itself («…ناطرة موافقتك») goes: the question says it
-                # once.
-                said = confirm.unasked(reply.text or "")
-                return _settled([said] if said else replies, held, used)
-            # On a yes that carries his request on (`_carry_note`), nothing left is no reply.
-            quiet = ctx.artifacts.get("carried")
-            text = reply.text or ("" if quiet else lang.say("gave_up"))
-            return {"text": _joined_line(said, text), "pending": None, "tools": used}
-        if not step and on_text is not None and reply.text and \
-                all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
-            said = reply.text
-        messages.append(_assistant_msg(reply))
-        slow = [c for c in reply.tool_calls if c.name in SIDE_BY_SIDE]
-        if on_step and lines and len(slow) >= 2:
-            # Run side by side, said in one line before they run.
-            on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
-        with turn_timing.step("tools"):
-            early = _run_side_by_side(reply.tool_calls, ctx)
-        all_answered = True
-        # A table made in this step comes before what checks it (its alert) or shows it (a page),
-        # and a table's new field before the page that shows it, whatever the order the model
-        # wrote them in.
-        for call in sorted(reply.tool_calls, key=lambda c: _FIRST.get(c.name, len(_FIRST))):
-            if stopped():
+        # The core, what his message points at, and `more_tools` for the rest (`tool_groups`).
+        turn = tool_groups.Turn(tools.openai_tools(ctx.user_id), ctx.message,
+                                thread_id=ctx.thread_id, with_image=bool(ctx.image_state))
+    # The groups this turn used stay sent in the conversation's next turns, however it ends.
+    try:
+        on_step = model.step_hook()
+        lines = step_lines.offered(ctx.user_id)
+        for step in range(MAX_STEPS):
+            if step and stopped():
                 return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
-            used.append(call.name)
-            if on_step and not lines:
-                on_step(call.name)
-            elif on_step and call.id not in early:
-                on_step(call.name, step_lines.line(call.name, call.args))
-            result = early.get(call.id)
-            if not result:
-                with turn_timing.step("tools"):
-                    result = tools.execute(call.name, call.args, ctx)
-            all_answered &= call.name in ANSWER_TOOLS and bool(result.get("ok")) and bool(result.get("reply"))
-            held, waiting = _hold(held, call.name, call.args, result)
-            if waiting:
-                result = {"ok": False, "held": True, "note": HELD_NOTE}
-            elif result.get("reply"):
-                replies.append(result["reply"])
-            messages.append({"role": "tool", "tool_call_id": call.id,
-                             "content": _for_model(result)})
-        if held is None and all_answered and set(used) <= ANSWER_TOOLS:
-            return {"text": "\n".join(replies), "pending": None, "tools": used}
-        if on_step and lines:
-            on_step(step_lines.THINK, step_lines.line(step_lines.THINK))
-    logger.warning("[brain] step cap (%d) reached; tools=%s", MAX_STEPS, used)
-    return _settled(replies, held, used)
+            # Once something is held the reply is ours, so nothing of the model's is streamed.
+            shown = None if held or on_text is None else _after(said, on_text)
+            with turn_timing.step("model"):
+                reply = complete(messages, turn.specs, on_text=shown)
+            if reply is None:
+                if held is not None:
+                    return _settled(replies, held, used)
+                return {"text": lang.say("error"), "pending": None, "tools": used, "error": True}
+            if not reply.tool_calls:
+                if held is not None:
+                    # The model's answer to the rest of the line stays (it has the tools'
+                    # results), then the question; its own words replace the tools' replies. What
+                    # it says of the held step itself («…ناطرة موافقتك») goes: the question says it
+                    # once.
+                    said = confirm.unasked(reply.text or "")
+                    return _settled([said] if said else replies, held, used)
+                # On a yes that carries his request on (`_carry_note`), nothing left is no reply.
+                quiet = ctx.artifacts.get("carried")
+                text = reply.text or ("" if quiet else lang.say("gave_up"))
+                return {"text": _joined_line(said, text), "pending": None, "tools": used}
+            if not step and on_text is not None and reply.text and \
+                    all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
+                said = reply.text
+            messages.append(_assistant_msg(reply))
+            slow = [c for c in reply.tool_calls if c.name in SIDE_BY_SIDE]
+            if on_step and lines and len(slow) >= 2:
+                # Run side by side, said in one line before they run.
+                on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
+            with turn_timing.step("tools"):
+                early = _run_side_by_side(reply.tool_calls, ctx)
+            all_answered = True
+            # A table made in this step comes before what checks it (its alert) or shows it (a page),
+            # and a table's new field before the page that shows it, whatever the order the model
+            # wrote them in.
+            for call in sorted(reply.tool_calls, key=lambda c: _FIRST.get(c.name, len(_FIRST))):
+                if stopped():
+                    return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
+                used.append(call.name)
+                if on_step and not lines:
+                    on_step(call.name)
+                elif on_step and call.id not in early:
+                    on_step(call.name, step_lines.line(call.name, call.args))
+                result = early.get(call.id)
+                if call.name == tool_groups.MORE:
+                    result = turn.load(call.args.get("group"))
+                elif not result:
+                    with turn_timing.step("tools"):
+                        result = tools.execute(call.name, call.args, ctx)
+                all_answered &= call.name in ANSWER_TOOLS and bool(result.get("ok")) and bool(result.get("reply"))
+                held, waiting = _hold(held, call.name, call.args, result)
+                if waiting:
+                    result = {"ok": False, "held": True, "note": HELD_NOTE}
+                elif result.get("reply"):
+                    replies.append(result["reply"])
+                messages.append({"role": "tool", "tool_call_id": call.id,
+                                 "content": _for_model(result)})
+            if held is None and all_answered and set(used) <= ANSWER_TOOLS:
+                return {"text": "\n".join(replies), "pending": None, "tools": used}
+            if on_step and lines:
+                on_step(step_lines.THINK, step_lines.line(step_lines.THINK))
+        logger.warning("[brain] step cap (%d) reached; tools=%s", MAX_STEPS, used)
+        return _settled(replies, held, used)
+    finally:
+        turn.used(used)
 
 
 def _after(said: str, on_text: Callable[[str], None]) -> Callable[[str], None]:
