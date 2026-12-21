@@ -41,6 +41,12 @@ KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "screen_note", "mood_hold", 
 _SIGHTINGS = "node_sightings"
 # Its heartbeat comes every five seconds: six missed is gone.
 PRESENT_WITHIN = timedelta(seconds=30)
+# A board on the shared factory login lives under `sandy/pair/<id>/` (the broker gives that
+# login nothing else); with its own login, under `sandy/node/<id>/`. Its sighting says which.
+_PAIR_TREE = "sandy/pair"
+_NODE_TREE = "sandy/node"
+# Paired boards heard on the factory login, warned about once per process.
+_on_factory_login: set = set()
 
 # A release's erase, kept until the board shows it was wiped: the erase goes once on a
 # broker that keeps nothing for a clean session, so a board off at release kept the
@@ -530,7 +536,7 @@ def _resend_erase(node_id: str) -> bool:
     for key in [k for k in (own, _HMAC_KEY) if k]:
         command = _erase_command(node_id, key)
         if command:
-            client.publish_service(f"sandy/node/{node_id}/factory_reset", command)
+            client.publish_service(unpaired_topic(node_id, "factory_reset"), command)
     return True
 
 
@@ -612,10 +618,14 @@ def ingest_status(node_id: str, online: bool = True,
                   outputs: Optional[List[Dict[str, Any]]] = None,
                   firmware_version: str = "",
                   telemetry: Optional[Dict[str, Any]] = None,
-                  heard: bool = True) -> Dict[str, Any]:
+                  heard: bool = True,
+                  factory_login: bool = False) -> Dict[str, Any]:
     """Heartbeat update by node_id, cross-tenant; best-effort, never raises.
 
     ``heard=False`` (the broker's retained copy) keeps last_seen: it is not the board now.
+    ``factory_login``: heard under `sandy/pair/`, where a board on the shared factory login
+    lives. That counts for pairing and a pending erase only: a paired board there cannot
+    hear its commands, so it is not counted as there until it is on its own login.
     """
     if get_db() is None:
         return {"ok": False, "error": "no_store"}
@@ -630,11 +640,19 @@ def ingest_status(node_id: str, online: bool = True,
                 get_db()[_SIGHTINGS].update_one(
                     {"_id": node_id},
                     {"$set": {"online": bool(online), "safe": bool(tel.get("safe")),
-                              "last_seen": _now()}},
+                              "factory_login": bool(factory_login), "last_seen": _now()}},
                     upsert=True)
                 if online:
                     _erase_if_pending(node_id, tel)
             return {"ok": False}
+        if factory_login:
+            if heard and node_id not in _on_factory_login:
+                _on_factory_login.add(node_id)
+                logger.warning("[NodeStore] paired board %s is still on the factory broker "
+                               "login: it gets its own at its next call, if SANDY_BROKER_CREDS "
+                               "has its row", node_id)
+            return {"ok": False, "error": "factory_login"}
+        _on_factory_login.discard(node_id)
         update: Dict[str, Any] = {"online": bool(online)}
         if heard:
             update["last_seen"] = _now()
@@ -673,6 +691,23 @@ def ingest_status(node_id: str, online: bool = True,
     except Exception as e:  # noqa: BLE001
         logger.debug("[NodeStore] ingest_status failed: %s", e)
         return {"ok": False, "error": "exception"}
+
+
+def unpaired_topic(node_id: str, channel: str) -> str:
+    """Where a board nobody owns hears ``channel``: under `sandy/pair/` when its last
+    heartbeat came on the factory login, else under `sandy/node/` (a released board still
+    on its own login)."""
+    node_id = (node_id or "").strip()
+    tree = _NODE_TREE
+    db = get_db()
+    if db is not None:
+        try:
+            doc = db[_SIGHTINGS].find_one({"_id": node_id}) or {}
+            if doc.get("factory_login"):
+                tree = _PAIR_TREE
+        except PyMongoError as exc:
+            logger.warning("[NodeStore] sighting of %s not read: %s", node_id, exc)
+    return f"{tree}/{node_id}/{channel}"
 
 
 def unpaired_board_present(node_id: str) -> bool:

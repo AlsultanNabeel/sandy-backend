@@ -3,6 +3,8 @@
   sandy/node/<id>/status       -> node_store.ingest_status (the robot's heartbeat)
   sandy/node/<id>/ir/learned   -> node_store.set_last_ir
   sandy/node/<id>/event        -> robot_events.ingest (what happened on it, kept 30 days)
+  sandy/pair/<id>/status       -> node_store.ingest_status(factory_login=True): a board
+                                  still on the shared factory login, there for pairing only
 
 Nothing else is subscribed: a camera or room board still flashed with old firmware
 publishes under `cam/` and `room/`, which `+` never matches, so it is never heard.
@@ -45,6 +47,8 @@ _INGEST_MAX_PENDING = 200
 _STATUS_SUB = "sandy/node/+/status"
 _IR_SUB = "sandy/node/+/ir/learned"
 _EVENT_SUB = "sandy/node/+/event"
+# A board on the shared factory login: its heartbeat only, for pairing and a pending erase.
+_PAIR_STATUS_SUB = "sandy/pair/+/status"
 
 _started = False
 _lock = threading.Lock()
@@ -139,7 +143,8 @@ def _handle_message(topic: str, raw: bytes, retained: bool = False) -> None:
 
         # status (retained JSON heartbeat): the robot's own, one level under its id, never
         # an old camera's or room board's under a branch.
-        if topic != f"sandy/node/{node_id}/status":
+        factory_login = topic == f"sandy/pair/{node_id}/status"
+        if topic != f"sandy/node/{node_id}/status" and not factory_login:
             return
         _stats["status"] += 1
         data = {}
@@ -157,6 +162,7 @@ def _handle_message(topic: str, raw: bytes, retained: bool = False) -> None:
             outputs=data.get("outputs"),
             firmware_version=str(data.get("firmware_version", "")),
             telemetry=data,
+            factory_login=factory_login,
         )
     except Exception as e:  # noqa: BLE001 — ingest must never crash the loop
         _stats["errors"] += 1
@@ -165,7 +171,8 @@ def _handle_message(topic: str, raw: bytes, retained: bool = False) -> None:
 
 def _on_connect(client, userdata, flags, reason_code, properties=None) -> None:  # noqa: ANN001
     try:
-        client.subscribe([(_STATUS_SUB, 1), (_IR_SUB, 1), (_EVENT_SUB, 1)])
+        client.subscribe([(_STATUS_SUB, 1), (_IR_SUB, 1), (_EVENT_SUB, 1),
+                          (_PAIR_STATUS_SUB, 1)])
         _stats["connects"] += 1
         logger.info("[mqtt_ingest] worker %d connected, subscribe sent "
                     "(rc=%s)", os.getpid(), reason_code)
@@ -189,7 +196,7 @@ def _on_subscribe(client, userdata, mid, reason_codes, properties=None) -> None:
     if any(c >= 128 for c in codes):
         logger.error(
             "[mqtt_ingest] worker %d: broker REFUSED a subscription %s "
-            "(order: status, IR, event) — 128 means denied, "
+            "(order: status, IR, event, pairing status) — 128 means denied, "
             "usually a credential without permission on that topic",
             os.getpid(), codes)
     else:

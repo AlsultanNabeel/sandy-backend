@@ -41,10 +41,11 @@ def _aware(dt: Any) -> datetime:
 
 def _publish(node_id: str, code: str) -> bool:
     try:
+        from app.features.node_store import unpaired_topic
         from app.integrations.device_publisher import get_device_publisher
 
         return bool(get_device_publisher().publish_service(
-            f"sandy/node/{node_id}/pair_code", code))
+            unpaired_topic(node_id, "pair_code"), code))
     except Exception as exc:  # noqa: BLE001 — the owner retries
         logger.warning("[pair_presence] could not reach %s: %s", node_id, exc)
         return False

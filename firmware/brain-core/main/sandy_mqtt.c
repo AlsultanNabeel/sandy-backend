@@ -44,9 +44,15 @@ static esp_mqtt_client_handle_t s_client = NULL;
 // Every robot answers on sandy/node/<node_id>/<output>. node_id comes from the
 // box's pairing code with the SAME transform as the backend's
 // node_store.code_to_node_id (lowercase, alphanumerics only). Keep them in lockstep.
+// On the shared factory login (every board carries it, and esptool reads it off any one)
+// the broker gives a board sandy/pair/<node_id> only: its heartbeat, the pairing code and
+// its signed erase. It moves to sandy/node/<node_id> once it has its own login (`use_tree`).
 static char s_node_id[33];
-static char s_base[64];        // "sandy/node/<node_id>"
-static char s_topic_status[80];
+static char s_node_base[64], s_pair_base[64];        // "sandy/node/<id>", "sandy/pair/<id>"
+static char s_node_status[80], s_pair_status[80];
+static const char *volatile s_base = "";             // the tree in use, one of the two
+static const char *volatile s_topic_status = "";
+static volatile bool s_on_pair_tree;
 
 static void derive_node_id(void) {
     const char *src = identity()->pair_code;
@@ -57,8 +63,10 @@ static void derive_node_id(void) {
         if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) s_node_id[j++] = c;
     }
     s_node_id[j] = '\0';
-    snprintf(s_base, sizeof(s_base), "sandy/node/%s", s_node_id);
-    snprintf(s_topic_status, sizeof(s_topic_status), "%s/status", s_base);
+    snprintf(s_node_base, sizeof(s_node_base), "sandy/node/%s", s_node_id);
+    snprintf(s_pair_base, sizeof(s_pair_base), "sandy/pair/%s", s_node_id);
+    snprintf(s_node_status, sizeof(s_node_status), "%s/status", s_node_base);
+    snprintf(s_pair_status, sizeof(s_pair_status), "%s/status", s_pair_base);
     ESP_LOGI(TAG, "node id = %s", s_node_id);
 }
 
@@ -659,6 +667,12 @@ static void _dispatch(const char *out, const char *val, bool retained) {
         ESP_LOGW(TAG, "safe mode — ignoring %s", out);
         return;
     }
+    // The factory login reaches the pairing tree only, and anyone can hold it: there,
+    // nothing but the pairing code and the signed erase is the server's.
+    if (s_on_pair_tree && strcmp(out, "pair_code") && strcmp(out, "factory_reset")) {
+        ESP_LOGW(TAG, "on the factory login — ignoring %s", out);
+        return;
+    }
 
     if      (!strcmp(out, "mood"))         _handle_mood(val);
     else if (!strcmp(out, "servo"))        _handle_servo(val);
@@ -1025,7 +1039,8 @@ void mqtt_publish_status(void) {
 
 // Publish under sandy/node/<id>/…, never a global tree shared across customers.
 bool mqtt_publish_node(const char *suffix, const char *payload) {
-    if (!s_client || !suffix || !payload) return false;
+    // On the factory login nothing but the heartbeat leaves: no account owns what it says.
+    if (!s_client || !suffix || !payload || s_on_pair_tree) return false;
     if (s_base[0] == '\0') {
         ESP_LOGW(TAG, "no node id yet — dropping %s", suffix);
         return false;
@@ -1045,7 +1060,7 @@ static void _apply_pending_credentials(void);
 // One queued event to `<base>/event` (sandy_events.h), QoS 1 so a short drop loses none.
 // Enqueued, not sent here: the status task never waits on the socket for it.
 static bool send_event(const char *json) {
-    if (!s_client || s_base[0] == '\0') return false;
+    if (!s_client || s_base[0] == '\0' || s_on_pair_tree) return false;   // kept until own login
     char topic[96];
     snprintf(topic, sizeof(topic), "%s/event", s_base);
     return esp_mqtt_client_enqueue(s_client, topic, json, 0, 1, 0, true) >= 0;
@@ -1073,25 +1088,36 @@ static void _status_task(void *arg) {
 // و`mqtt_sandy_set_credentials` بتاخد المفتاح اللي بيجي من مصافحة الصوت، وبينحفظ بس لمّا يتّصل.
 
 
+static bool on_factory_login(const char *user) {
+    return !strcmp(user, identity()->mqtt_user);
+}
+
+// The tree follows the login: its topics, and the "offline" will with them.
+static void use_tree(bool factory) {
+    s_on_pair_tree = factory;
+    s_base = factory ? s_pair_base : s_node_base;
+    s_topic_status = factory ? s_pair_status : s_node_status;
+    s_cfg.session.last_will.topic = s_topic_status;
+    ESP_LOGI(TAG, "topics under %s", s_base);
+}
+
 static void creds_load(void) {
     snprintf(s_user, sizeof(s_user), "%s", identity()->mqtt_user);
     snprintf(s_pass, sizeof(s_pass), "%s", identity()->mqtt_pass);
 
     nvs_handle_t h;
-    if (nvs_open(CREDS_NS, NVS_READONLY, &h) != ESP_OK) {
-        ESP_LOGI(TAG, "broker credentials: shared (compiled in)");
-        return;
+    if (nvs_open(CREDS_NS, NVS_READONLY, &h) == ESP_OK) {
+        size_t n = sizeof(s_user);
+        if (nvs_get_str(h, "user", s_user, &n) != ESP_OK)
+            snprintf(s_user, sizeof(s_user), "%s", identity()->mqtt_user);
+        n = sizeof(s_pass);
+        if (nvs_get_str(h, "pass", s_pass, &n) != ESP_OK)
+            snprintf(s_pass, sizeof(s_pass), "%s", identity()->mqtt_pass);
+        nvs_close(h);
     }
-    size_t n = sizeof(s_user);
-    if (nvs_get_str(h, "user", s_user, &n) != ESP_OK)
-        snprintf(s_user, sizeof(s_user), "%s", identity()->mqtt_user);
-    n = sizeof(s_pass);
-    if (nvs_get_str(h, "pass", s_pass, &n) != ESP_OK)
-        snprintf(s_pass, sizeof(s_pass), "%s", identity()->mqtt_pass);
-    nvs_close(h);
-
+    use_tree(on_factory_login(s_user));
     ESP_LOGI(TAG, "broker credentials: %s",
-             strcmp(s_user, identity()->mqtt_user) ? "per-device (stored)" : "shared (compiled in)");
+             s_on_pair_tree ? "shared factory login (pairing only)" : "per-device (stored)");
 }
 
 static void creds_store(const char *user, const char *pass) {
@@ -1134,6 +1160,7 @@ static void creds_revert(const char *why) {
     s_trying_new = false;
     s_cfg.credentials.username = s_user;
     s_cfg.credentials.authentication.password = s_pass;
+    use_tree(on_factory_login(s_user));
     esp_mqtt_set_config(s_client, &s_cfg);
     ESP_LOGE(TAG, "the new broker credential failed (%s) — back to the old one", why);
 }
@@ -1144,6 +1171,7 @@ static void _apply_pending_credentials(void) {
     s_creds_pending = false;
     s_cfg.credentials.username = s_new_user;
     s_cfg.credentials.authentication.password = s_new_pass;
+    use_tree(false);   // the server hands a board its own login only
     if (esp_mqtt_set_config(s_client, &s_cfg) == ESP_OK) {
         s_trying_new = true;
         s_new_fails = 0;
@@ -1154,6 +1182,7 @@ static void _apply_pending_credentials(void) {
     } else {
         s_cfg.credentials.username = s_user;
         s_cfg.credentials.authentication.password = s_pass;
+        use_tree(on_factory_login(s_user));
         ESP_LOGW(TAG, "could not apply the new credential live — the next call sends it again");
     }
 }

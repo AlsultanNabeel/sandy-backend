@@ -2450,7 +2450,24 @@ sandy/node/<node_id>/focus                         a focus session's ring (below
 sandy/node/<node_id>/busy                          what she is busy with, a line on her face (below), a service channel
 sandy/node/<node_id>/idle                          a small move on her face between tasks (below), a service channel
 sandy/node/<node_id>/ota                           empty: «check for updates now»; `force`: install even on a weak signal (0.13.12). A service channel, never retained (`_is_one_shot`)
+sandy/pair/<node_id>/status · pair_code · factory_reset
+                                                   a board on the shared factory login (below)
 ```
+
+**The pairing tree** (since 21 Dec 2026, firmware 0.13.22). A board on the shared factory
+login lives under `sandy/pair/<node_id>/`, never `sandy/node/`: it sends its heartbeat there
+and takes only `pair_code` and its signed `factory_reset` (`sandy_mqtt.c::_dispatch`); no
+event or IR code leaves it (`mqtt_publish_node`, `send_event`). The tree follows the login it
+connects with (`use_tree`, the will with it): its own login moves it to `sandy/node/`, a
+refused one back. The server hears `sandy/pair/+/status` (`mqtt_ingest._PAIR_STATUS_SUB`) as a
+sighting only (`ingest_status(factory_login=True)`), which records the tree, so the pairing
+code and a pending erase go where the board listens (`node_store.unpaired_topic`). A paired
+board heard there is not counted as there: its commands go to `sandy/node/`, which it cannot
+hear until its first call hands it its own login. `publish_service` allows `pair_code` and
+`factory_reset` only under `sandy/pair/` (`tests/test_factory_login_pairing_only.py`).
+What is left: whoever holds the factory login still sees a robot nobody owns yet, and the
+six digits sent to it while someone pairs it (its id is its box code). A secret per board,
+written at flash time, closes that.
 
 `event` (since 16 Dec 2026, board → server, never retained; a stored copy is dropped) carries
 `{"k": kind, "why": word, "d": detail?, "t": epoch?, "up": ms?}` from a board with the `events`
@@ -2832,7 +2849,9 @@ Only a paired board is handed its row: a board nobody paired reaches the broker 
 shared login its factory partition carries (`scripts/provision_brain.py` writes it, and a
 factory reset keeps it), which is what lets a new or wiped robot heartbeat and show its
 pairing code before any account is behind it. **That shared factory login must stay on the
-broker**, or no new robot can pair. Issuing and revoking are the owner's, by hand on the
+broker**, or no new robot can pair, **and it must reach `sandy/pair/#` only**: esptool reads
+it off any robot, and on `sandy/node/#` it could read every customer's robot and drive its IR.
+On that tree a board takes nothing but its pairing code and its signed erase (§4.5). Issuing and revoking are the owner's, by hand on the
 broker (the free plan has no API): a release lists the board's login
 (`broker_creds.note_released`, `broker_logins_to_revoke`), the owner's `/api/diagnose` shows
 the list (accounts in `SANDY_OWNER_ACCOUNTS` only, the app's «why isn't a part showing?»),
@@ -2850,8 +2869,9 @@ id does.
 
 **The backend is a broker client too**, and the easy one to forget. `mqtt_ingest`
 and `device_publisher` connect with `SANDY_MQTT_USER` / `SANDY_MQTT_PASS`, and unlike a
-board the server is not scoped to one node — it listens to every tenant's
-heartbeats and publishes to every tenant's devices, so its filter is `sandy/node/#`.
+board the server is not scoped to one node: it listens to every tenant's
+heartbeats and publishes to every tenant's devices, and hears new robots on the pairing
+tree, so its filter is `sandy/#`.
 Revoking the shared credential without repointing those two vars cuts the server
 off the broker, and the symptom is not an error: heartbeats stop arriving, every
 node reads offline, and no device is ever provisioned — because what registers a
@@ -2859,6 +2879,16 @@ device is a heartbeat.
 
 **One topic filter per board.** The free broker plan gives a credential exactly one
 permission, which is why nothing global is left: a board's own subtree is all it gets.
+The permissions, all publish and subscribe:
+
+| Login | Topic filter |
+|---|---|
+| the server's (`SANDY_MQTT_USER`) | `sandy/#` |
+| the shared factory login | `sandy/pair/#` |
+| a board's own (`SANDY_BROKER_CREDS`) | `sandy/node/<node_id>/#` |
+
+Before the factory login is narrowed, every paired robot needs its own row in
+`SANDY_BROKER_CREDS` and one call since, or it stays on the pairing tree and hears no command.
 Steps to issue the credentials live in `docs/BROKER_KEYS.md` (untracked — `docs/`
 is gitignored).
 
@@ -3740,6 +3770,12 @@ stopped being true.
    `secrets.h`; `--check` runs the refusals without a key or an upload. The server also checks
    the manifest signature against `fw_pubkey.pem` on publish, and a check skipped for a call
    retries in five minutes. Still open: secure boot and flash encryption are off.
+   Both burn eFuses and cannot be undone, so they are for sold boards only, set once at
+   provisioning (`scripts/provision_brain.py`), never on a development board: flash
+   encryption in release mode, so esptool reads ciphertext, and secure boot v2, so only an
+   image signed with the owner's key boots. Until then the factory login and the shared voice
+   key can be read off any robot; the pairing tree (§4.5) keeps that login away from paired
+   robots, and one robot's own login reaches its own tree only.
 1. **Sentry is wired but only as good as its DSN.** `integrations/error_tracking`
    starts at boot when `SENTRY_DSN` is set; `before_send` strips request
    bodies and query strings and, since 19 Sep 2026, log breadcrumbs down to their

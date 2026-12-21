@@ -125,7 +125,10 @@ class DevicePublisher:
         # the board never takes a URL from it (`sandy_mqtt.c::_dispatch`).
         "ota",
     })
-    _SERVICE_TOPIC = re.compile(r"^sandy/node/([a-z0-9]{1,64})/(.+)$")
+    # A board on the shared factory login (`sandy/pair/<id>/`) takes these two only: the
+    # pairing code on its face and the signed erase a release still owes it.
+    _PAIR_CHANNELS = frozenset({"pair_code", "factory_reset"})
+    _SERVICE_TOPIC = re.compile(r"^sandy/(node|pair)/([a-z0-9]{1,64})/(.+)$")
 
     def publish_service(self, topic: str, payload: str) -> bool:
         """Publish on a node's service channel (network, erase — not devices).
@@ -134,7 +137,8 @@ class DevicePublisher:
         """
         topic = (topic or "").strip()
         m = self._SERVICE_TOPIC.match(topic)
-        if not m or m.group(2) not in self._SERVICE_CHANNELS:
+        allowed = self._PAIR_CHANNELS if m and m.group(1) == "pair" else self._SERVICE_CHANNELS
+        if not m or m.group(3) not in allowed:
             logger.warning("[publisher] publish_service refused: %s", topic)
             return False
         return self._publish(topic, str(payload))
