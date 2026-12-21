@@ -289,13 +289,18 @@ def web_search(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features.weather import format_weather_for_prompt, get_weather, home_city
 
+    # Refused, not answered with today: his «tomorrow» got today's weather until 21 Dec 2026.
+    day = {0: 0, 1: 1, 2: 2, "0": 0, "1": 1, "2": 2}.get(args.get("day") or 0)
+    if day is None or isinstance(args.get("day"), bool):
+        return _no(lang.say("weather_too_far"))
     city = str(args.get("city") or "").strip() or home_city(ctx.user_id)
     if not city:
         return _no(lang.say("weather_no_city"))
     data = get_weather(city)
     if not data:
         return _no(lang.say("weather_failed", city=city))
-    return {"ok": True, "reply": format_weather_for_prompt(data)}
+    reply = format_weather_for_prompt(data, day)
+    return {"ok": True, "reply": reply} if reply else _no(lang.say("weather_too_far"))
 
 
 def _source_photo(args: Dict[str, Any], ctx: TurnCtx) -> Tuple[Optional[bytes], bool]:

@@ -115,7 +115,7 @@ def test_weather_with_no_city_is_where_they_live(tenant, monkeypatch):
 
     asked = []
     monkeypatch.setattr(weather, "get_weather", lambda city: asked.append(city) or {"x": 1})
-    monkeypatch.setattr(weather, "format_weather_for_prompt", lambda d: "مشمس")
+    monkeypatch.setattr(weather, "format_weather_for_prompt", lambda d, day: "مشمس")
     tenant["sandy_users"].insert_one({"_id": "userA", "city": "Ramallah"})
     assert _run("weather")["ok"] and asked == ["Ramallah"]
     # No saved city: no guessed or default one (it was Egypt's for everyone); she asks.

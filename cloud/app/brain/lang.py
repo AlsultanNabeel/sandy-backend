@@ -763,6 +763,14 @@ PHRASES = {
                        "en": "Weather in {city} today: {description}, {temp}°C (feels like "
                              "{feels}°C), high {high}°C and low {low}°C, humidity {humidity}%, "
                              "sunset at {sunset}"},
+    "weather_ahead": {"ar": "الطقس في {city} {day}: {description}، أعلى {high}°C وأدنى {low}°C، احتمال "
+                            "المطر {rain}%، الغروب الساعة {sunset}",
+                      "en": "Weather in {city} {day}: {description}, high {high}°C and low {low}°C, "
+                            "{rain}% chance of rain, sunset at {sunset}"},
+    "weather_tomorrow": {"ar": "بكرا", "en": "tomorrow"},
+    "weather_day_after": {"ar": "بعد بكرا", "en": "the day after tomorrow"},
+    "weather_too_far": {"ar": "توقّعات الطقس عندي لبعد بكرا بس.",
+                        "en": "My forecast only goes as far as the day after tomorrow."},
     "place_open": {"ar": "مفتوح الآن", "en": "Open now"},
     "place_closed": {"ar": "مغلق الآن", "en": "Closed now"},
     "price_1": {"ar": "رخيص", "en": "Inexpensive"},

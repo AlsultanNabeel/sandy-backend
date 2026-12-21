@@ -209,7 +209,10 @@ def _schemas() -> List[Dict[str, Any]]:
         {"name": "weather", "description": ("الطقس لمدينة. بلا مدينة نادي الأداة فاضية وما تسألي عن "
                                             "المدينة («كيف الجو بكرا؟»، «what's the weather like "
                                             "tomorrow?»): the user's city is saved; never ask which one."),
-         "parameters": _obj({"city": {**_S, "description": "فاضية = مدينته المحفوظة"}}, [])},
+         "parameters": _obj({"city": {**_S, "description": "فاضية = مدينته المحفوظة"},
+                             "day": {"type": "integer", "description": (
+                                 "0 اليوم، 1 بكرا (tomorrow)، 2 بعد بكرا. لازم تنبعت لما يسأل عن يوم "
+                                 "غير اليوم. أبعد من هيك web_search")}}, [])},
         {"name": "image",
          "description": ("ولّدي صورة من وصف، أو عدّلي صورة بعتها بالشات (attachment_id من «[صورة … id=…]») أو "
                          "من ألبومه (photo_id من photos_find): «خلّي السما زرقا بهالصورة». Draw an image, or "

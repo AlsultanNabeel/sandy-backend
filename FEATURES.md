@@ -487,7 +487,8 @@ In the map: §2.7, §2.8, §4.5.
 ## Search, weather and images
 
 - «دوّري على…» / "search for…": a web search, summarised, with sources.
-- «كيف الطقس؟»: weather for your city (the one the app last showed).
+- «كيف الطقس؟», «وبكرا؟»: weather for your city (the one the app last showed), today and the
+  next two days.
 - «ارسميلي…» / "draw me…": one image per turn. She can also describe a photo you send.
 
 ---
