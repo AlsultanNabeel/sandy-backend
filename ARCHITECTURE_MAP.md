@@ -1174,7 +1174,10 @@ clock is in their zone; built on the loop with no user active it read Cairo time
 is built from (`sandy_users`, `sandy_entries`): a write there through `scoped()`
 bumps the version, and `prompt_prewarm` rebuilds it in the background for tenants
 who use voice. «Reset my data» erases around `scoped()`, so it bumps the version and
-stamps `corrected_at` itself (`account_delete.wipe_account_data`). Bump `_PROMPT_REV` on every change to the call's text, cached or per-session (rev 7: a skill's when-to-use; rev 9: the browser's rule sends a request on a named site to `page_browse`).
+stamps `corrected_at` itself (`account_delete.wipe_account_data`). Bump `_PROMPT_REV` on every change to the call's text, cached or per-session (rev 7: a skill's when-to-use; rev 9: the browser's rule sends a request on a named site to `page_browse`; rev 13: one length rule).
+How long she answers is said in one place, `brain/reply_length.rule`, which closes the call's text
+and follows the channel line in the chat's: a command one short sentence, content whole, «who are
+you», her vision and her features long and from her own skill. Never write a second line on length.
 There are two texts per version, one per speaker-gate state (`speaker.speaker_gate(user, channel)`:
 the robot's guarded one once a voiceprint exists, the trusting one for the app's call), kept
 apart in both caches (`_variant`). The build takes the call's channel as an argument (the robot

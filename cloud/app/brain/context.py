@@ -13,7 +13,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from pymongo.errors import PyMongoError
 
 from app import config
-from app.brain import lang, stm
+from app.brain import lang, reply_length, stm
 from app.utils import turn_timing
 from app.brain.persona import build_effective_persona
 from app.brain.tools_blocks import RANG_WINDOW
@@ -367,7 +367,7 @@ _RULES = "".join(("""
 - كل قاعدة هون بتنطبق بالإنجليزي متل العربي: «yes»/«go ahead» تأكيد، «no»/«never mind» إلغاء.
 """, TOOL_WORDS_RULE, """- حكى إنه عمل شغلة موجودة بالمهام («دفعت الكهربا»، «I paid the electricity») → list_update بالـ id مع
   done=true، مش remember.
-- ردّك قصير وطبيعي، بدون JSON وبدون أرقام تعريف.
+- ردّك طبيعي، بدون JSON وبدون أرقام تعريف.
 """))
 
 
@@ -723,7 +723,7 @@ LOOKUP_LINE_RULE = """
   السطر بيوصله قبل الجواب وبيضل فوقه، فجوابك بعد النتيجة بيكمّل من بعده: لا تسلّمي من جديد ولا تعيديه.
 - قبل أي أداة بتغيّر إشي (إضافة، حذف، تعديل، تذكير، جهاز) ما تكتبي ولا كلمة مع النداء.
 """
-SPOKEN_CHANNEL = ("هلأ إنتِ بتحكي معه بالصوت: ردّك بينسمع، فجمل قصيرة بدون إيموجي ولا رموز.")
+SPOKEN_CHANNEL = ("هلأ إنتِ بتحكي معه بالصوت: ردّك بينسمع، فبدون إيموجي ولا رموز.")
 
 
 def reply_language(message: str) -> str:
@@ -797,7 +797,8 @@ def build_system(user_id: str, message: str,
              RADIO_RULE if user_id and tools_radio.offered(user_id) else "",
              SPOKEN_CHANNEL if spoken else CHAT_CHANNEL,
              # The call has no stream to fill and its own live model: the chat's only.
-             "" if spoken else LOOKUP_LINE_RULE]
+             "" if spoken else LOOKUP_LINE_RULE,
+             reply_length.rule(user_id)]
     remembered = len(parts)
     # From what is open now on, every block is the changing part.
     changing: List[str] = []

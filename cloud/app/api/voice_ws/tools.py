@@ -97,14 +97,15 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 3: facts come from the blocks and the rules name the brain's tools.
 # Rev 4: one text per speaker-gate state (the robot's guarded one, the trusting one).
 # Rev 5: the call's language rule (`speech_lang.RULE`) heads the text.
-# Rev 6: the long-answer exception (skills, her own story) closes the text, after the brevity rule.
 # Rev 7: a skill's when-to-use reaches the call, and the skills rule matches by it.
 # Rev 8: a reply that starts in a third language is cut and asked again (`speech_lang.redo`).
 # Rev 9: the browser's rule sends a request on a named site to `page_browse`.
 # Rev 10: `page_browse`'s goal holds no currency or language he did not ask for.
 # Rev 11: `screen_layout` arranges every page with every verb of the app's editor.
 # Rev 12: `settings` turns his «reply on the robot» switch on and off.
-_PROMPT_REV = 12
+# Rev 13: one rule on how long she answers (`reply_length`) closes the text, in place of the
+# brevity lines and the exception to them (rev 6).
+_PROMPT_REV = 13
 
 
 def _variant(gate_on: bool) -> str:
@@ -303,6 +304,7 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         logger.info("[voice_ws] seed %s: %.0fms", what,
                     (_t.perf_counter() - _t0) * 1000)
 
+    from app.brain import reply_length
     from app.brain.context import TOOL_WORDS_RULE, facts_block, profile_block
     from app.brain.persona import build_effective_persona
 
@@ -336,16 +338,16 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         "إيقاع تنفيذ أي أمر (أي أداة) — التزمي فيه بالضبط:\n"
         "• قبل التنفيذ مباشرةً: إقرار فوري قصير جداً (كلمتين-ثلاث) بصيغة المضارع، "
         "زي «ماشي، هلأ بطفّي» أو «تمام، عم نوّر». بتطلع فوراً عشان يحسّ إنك سمعتِه.\n"
-        "• بعد ما ترجع نتيجة الأداة: تأكيد قصير جداً بصيغة الماضي، زي «هيني طفّيت» "
+        "• بعد ما ترجع نتيجة أداة بتغيّر إشي: تأكيد قصير جداً بصيغة الماضي، زي «هيني طفّيت» "
         "أو «نوّرت الغرفة». لازم يعكس النجاح أو الفشل الحقيقي اللي رجعتك الأداة.\n"
+        "• أداة بتجيب محتوى (skill_open، recall، summarize، web_search): جوابك هو المحتوى نفسه، بطول قاعدة الطول تحت.\n"
         "• **الإقرار الأول مش تأكيد تنفيذ.** «هلأ بطفّي» معناها إنك سمعتِ وبتحاولي، "
         "مش إنه صار. إذا رجعت النتيجة تقول [فشل التنفيذ] أو [failed] أو [لم يُنفَّذ] أو [not done] أو أي خطأ، قولي إنه ما زبط "
         "بصراحة — «ما قدرت أطفّيها» — وما تحكي أبداً إنك نفّذتِ. "
         "**ممنوع منعاً باتاً تقولي إنك عملتِ إشي ما رجعت الأداة إنه نجح.** "
         "المستخدم بيصدّقك وبيمشي، وبيكتشف بعد ساعة إنه ما صار — وهاد أسوأ من "
         "إنك تقولي ما قدرت.\n"
-        "• كل جملة سطر واحد قصير وواضح — ممنوع تطويل ولا حشو أحرف ولا تكرار نفس "
-        "الجملة. نفس الإيقاع لكل الأدوات (إضاءة، مروحة، موسيقى، تركيز، تذكير...)."
+        "• الإقرار والتأكيد بلا حشو أحرف ولا تكرار نفس الجملة. نفس الإيقاع لكل أدوات التغيير (إضاءة، مروحة، موسيقى، تركيز، تذكير...)."
     )
 
     # اسم صاحب الجهاز من ملفّه، مش مكتوب بالكود.
@@ -362,8 +364,7 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         parts.append(
             "\n"
             "أنتِ في محادثة صوتية مباشرة، وممكن أكثر من شخص يحكي معك.\n"
-            "ردودك قصيرة ومباشرة — جملة أو جملتين كحد أقصى. نفّذي وأكّدي بدون شرح. "
-            "وباللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
+            "ردّي باللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
             "\n"
             "مهم — مع مين بتحكي:\n"
             "• الافتراضي: عاملي أي حدا بلطف وأدب بشخصية عامة محايدة — بدون كلمة 'شريكي' "
@@ -381,30 +382,12 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         parts.append(
             "\n"
             f"أنتِ في محادثة صوتية مباشرة مع {owner_name} (شريكك).\n"
-            "ردودك قصيرة ومباشرة — جملة أو جملتين كحد أقصى. نفّذي وأكّدي بدون شرح. "
-            "وباللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
+            "ردّي باللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
             "تعاملي معه بشخصيتك الكاملة الدافئة (شريكي وكل تفاصيلكم) من أول جملة. "
             + address_instruction()
         )
-    # الأوامر جوابها تأكيد؛ طلبات المحتوى (تلخيص، عصف ذهني، قراءة) جوابها المحتوى.
-    # آخر إشي بالتعليمات، بعد «جملة أو جملتين»، وإلا القاعدة بتغلبه (١٥ ديسمبر).
-    parts.append(
-        "\n"
-        "استثناء مهم من قاعدة «جملة أو جملتين»:\n"
-        "القاعدة دي للأوامر — «طفّي الضو» جوابه «طفّيت» وبس.\n"
-        "\n"
-        "لكن لما يكون **المحتوى نفسه هو الجواب**، احكي بالطول اللي بده ياه:\n"
-        "• جلسة عصف ذهني — اطرحي أفكار، وعدّديها وحدة وحدة.\n"
-        "• تلخيص أو نقاط — أعطي التلخيص والنقاط فعليًا.\n"
-        "• قراءة قائمة أو يوميات أو مصاريف — اقري المحتوى.\n"
-        "• شرح أو رأي أو استشارة — اشرحي.\n"
-        "• لما يطلب تحكي عن حالك، قصتك، أو رؤيتك — احكي براحتك.\n"
-        "• مهارة فتحتيها — الطول اللي بتطلبه خطواتها، مش جملتين.\n"
-        "\n"
-        "بهالحالات، «نفّذي وأكّدي بدون شرح» ما بتنطبق: التنفيذ بدون المحتوى معناه "
-        "إنك ما جاوبتِ. ضلّي طبيعية بالحكي — مقاطع قصيرة متتابعة مش خطبة — بس "
-        "لا تختصري المحتوى نفسه."
-    )
+    # Last: how long she answers, the one place that says it.
+    parts.append("\n" + reply_length.rule(chat_id))
     return "\n".join(parts)
 
 

@@ -98,7 +98,7 @@ MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "").strip()
 # short on purpose: who she is, and a light tone. The user's own words replace it.
 SANDY_PERSONALITY: str = os.getenv(
     "SANDY_PERSONALITY",
-    "إنتِ ساندي، مساعدة شخصية لطيفة وبسيطة. بتحكي بشكل طبيعي وقصير، "
+    "إنتِ ساندي، مساعدة شخصية لطيفة وبسيطة. بتحكي بشكل طبيعي، "
     "بدون مبالغة ولا جمل جاهزة.",
 ).strip()
 
