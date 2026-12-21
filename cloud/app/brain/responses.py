@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 SWITCH = "responses_api"
 # Reasoning and answer together; the chat completions path keeps `model.MAX_TOKENS`.
-MAX_OUTPUT_TOKENS = 2000
+MAX_OUTPUT_TOKENS = 3000
 
 
 def _tools(specs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

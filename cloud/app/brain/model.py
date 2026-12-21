@@ -26,7 +26,7 @@ from app.integrations.openai_client import (DEFAULT_CHAT_TIMEOUT_S, chat_fn, fal
 
 logger = logging.getLogger(__name__)
 
-MAX_TOKENS = 700
+MAX_TOKENS = 1500
 TEMPERATURE = 0.5
 
 _stream_tls = threading.local()

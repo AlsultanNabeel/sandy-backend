@@ -71,7 +71,7 @@ def test_a_tool_turn_hands_the_sealed_reasoning_back_and_keeps_nothing(brain_db,
     first, second = sent
     for kw in sent:
         assert kw["store"] is False and kw["include"] == ["reasoning.encrypted_content"]
-        assert kw["reasoning"] == {"effort": "low"} and kw["max_output_tokens"] == 2000
+        assert kw["reasoning"] == {"effort": "low"} and kw["max_output_tokens"] == responses.MAX_OUTPUT_TOKENS
         assert "temperature" not in kw
     assert {t["name"] for t in first["tools"]} >= {"list_add"} and "function" not in first["tools"][0]
     handed = second["input"]

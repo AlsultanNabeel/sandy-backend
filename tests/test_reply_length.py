@@ -120,3 +120,9 @@ def test_a_call_after_the_change_never_gets_the_text_built_before_it(users):
     _settings(action="set", reply_length="long")
     assert tenant_version.corrected_at("userA") is not None
     assert tools._shared_latest("userA", False) is None
+
+
+def test_a_long_reply_is_not_cut_by_the_token_limit():
+    """700 tokens is about 400 Arabic words: a long answer stopped in the middle of a sentence."""
+    from app.brain import model, responses
+    assert model.MAX_TOKENS >= 1500 and responses.MAX_OUTPUT_TOKENS >= 3000
