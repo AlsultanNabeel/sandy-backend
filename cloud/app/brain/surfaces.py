@@ -58,6 +58,8 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/kinds": a("the log form's list of kinds; talk names the kind in `remember`"),
     "GET /api/onboarding": a("the first-run questions on the phone"),
     "POST /api/onboarding": a("the first-run questions on the phone"),
+    "POST /api/consent": a("his yes to what goes to the AI services comes before there is a "
+                           "Sandy to talk to, read on the phone with what it names"),
     "POST /api/push/register": a(_PLUMBING),
     "POST /api/push/unregister": a(_PLUMBING),
     "POST /api/attachments": a("a file picked on the phone; once sent, every tool reads it by id"),

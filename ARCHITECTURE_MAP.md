@@ -1434,7 +1434,8 @@ Who calls what:
   app puts first and opens; `PATCH /api/photos/<id>`
   renames a photo (`name`) or moves it to another album (`album`, empty for none), the old album
   swapped out of its tags), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
-  `/api/weather`, `/api/persona`, `/api/onboarding`,
+  `/api/weather`, `/api/persona`, `/api/onboarding` (with `consent_needed`), `POST /api/consent`
+  (his yes to what goes to the AI services, below),
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
   each one's state, unseen count and `delivery`, `POST /<id>/preview` (the question a change waits on, `edit_summary`, the same as by talk; new words bring their check from one direct model call, `tools_tasks.derive_check`, `task_check`; nothing saved) and `PATCH /<id>` (`every_minutes`, `delivery`, `instructions` with the preview's `check`, `title`; read by `_change`, saved by `tasks.edit`; a change that cannot be read is 400 with its code and his-language message, a check the model could not find 503 `check_failed`), `/<id>/results`, `/seen`, `/pause`, `/resume`, `DELETE`, the
@@ -1647,7 +1648,20 @@ in a 15-minute window, three ways (`auth_handlers.EMAIL_LOGIN_LIMITS`): 5 per em
 address, 20 per address, 20 per email alone — so a stranger's guesses never keep the owner
 out and a new address per guess does not guess without end. Registration and pairing keep
 `check_rate_limit` (every attempt). Both fall back to an in-process sliding window when
-Mongo is down. `JWT_SECRET` has no default —
+Mongo is down. Every sign-in answer carries `onboarding_done` and `consent_needed`.
+
+**Consent before anything reaches the AI services** (App Store 5.1.2(i), since 21 Dec 2026).
+`sandy_users.ai_consent {version, at}` is his yes on the app's consent screen
+(`Features/Onboarding/ConsentView.swift`), written by `users_store.set_ai_consent` only, through
+`POST /api/consent`. `users_store.needs_ai_consent` is true until the kept version reaches
+`AI_CONSENT_VERSION`; move that when the screen names a new service or a new kind of data, and
+everyone is asked again. A reset keeps it; deleting the account removes it. The app routes from
+the server's word: sign-in, `GET /api/onboarding` and the launch's background check all say
+`consent_needed`, and a missing answer is taken as needed, never as a yes. The server does not
+refuse a model call without it: the app's screens reach none before it, but Siri's «اسأل ساندي»
+and the share sheet, which use a kept token without the app, are not gated yet.
+
+`JWT_SECRET` has no default —
 an empty secret would let anyone forge a token, so it refuses rather than degrade.
 
 **The account's row is read once a request** (`utils/request_cache`, since 9 Dec 2026, when a
@@ -3024,6 +3038,11 @@ so folders are organisation only.
   `clearForSignOut`, which also forgets the nudges' task count and habit names). The launch
   (`AppDelegate`) sets it up and marks a kept session, so a banner button or a silent push
   that launches the app with no screen is answered.
+- **The first screens** (`App/AppState.swift`): sign-in, then the consent screen until the
+  account holds his yes (`Stage.consent`, `ConsentView`; «Not now» signs out), then setup
+  (`OnboardingView`), then the app. A launch goes straight to the app only when this phone
+  knows both setup and the yes for that account (`onboardingDoneCached`, `consentGivenCached`,
+  per user id); the background check sends it back to the consent screen if a new version asks.
 - `Core/Networking/` — `APIClient` split into 9 extensions by domain, behind
   `APIClientProtocol`. **Add new endpoints as an extension, not to the base class.**
   Every value put in a URL goes through `URLEscape` (`query` for a parameter, `segment` for a path

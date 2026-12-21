@@ -20,6 +20,7 @@ KEPT = {
     "/api/auth/email/login": {"POST"},
     "/api/auth/email/register": {"POST"},
     "/api/auth/google": {"POST"},
+    "/api/consent": {"POST"},
     "/api/conversations": {"GET"},
     "/api/conversations/<cid>": {"GET", "PATCH", "DELETE"},
     "/api/conversations/<cid>/messages": {"POST"},

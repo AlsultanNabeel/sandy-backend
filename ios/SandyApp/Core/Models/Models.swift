@@ -65,6 +65,8 @@ struct OnboardingData {
     var preferredName: String = ""
     var interests: [String] = []
     var name: String = ""
+    /// He has not agreed yet to what goes to the AI services (`ConsentView`).
+    var consentNeeded: Bool = true
 }
 
 struct DialectOption: Identifiable {

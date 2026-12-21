@@ -3,7 +3,8 @@
 {_id: user_id, provider, provider_sub, email, name, picture, locale,
  onboarding: {done, preferred_name, interests, notes, nudge_answers},
  persona: {dialect, custom_instructions}, subscription: {status, plan,
- trial_ends_at, current_period_end, source}, created_at, last_seen_at}
+ trial_ends_at, current_period_end, source}, ai_consent: {version, at},
+ created_at, last_seen_at}
 """
 
 from __future__ import annotations
@@ -515,6 +516,30 @@ def set_subscription(
         _bump(user_id)
         return "saved"
     return "stale" if coll.find_one({"_id": user_id}, {"_id": 1}) else "unknown_user"
+
+
+# What the app's consent screen names as sent to the AI services, and to whom. Move it when
+# that changes (a new service, a new kind of data): everyone is asked again.
+AI_CONSENT_VERSION = 1
+AI_CONSENT_FIELD = "ai_consent"
+
+
+def needs_ai_consent(user: Optional[Dict[str, Any]]) -> bool:
+    """True until he agreed to the current version of what is sent to the AI services."""
+    kept = (user or {}).get(AI_CONSENT_FIELD) or {}
+    version = kept.get("version") if isinstance(kept, dict) else None
+    return not (isinstance(version, int) and version >= AI_CONSENT_VERSION)
+
+
+def set_ai_consent(user_id: str) -> bool:
+    """He agreed, on the app's consent screen, to the current version."""
+    coll = _coll()
+    if coll is None or not user_id:
+        return False
+    res = coll.update_one({"_id": user_id}, {"$set": {AI_CONSENT_FIELD: {
+        "version": AI_CONSENT_VERSION, "at": datetime.now(timezone.utc)}}})
+    _bump(user_id)
+    return res.matched_count > 0
 
 
 def mark_listen_consent(user_id: str) -> None:

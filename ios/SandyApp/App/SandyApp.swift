@@ -135,6 +135,7 @@ struct RootView: View {
             switch state.stage {
             case .launching:   LaunchView()
             case .auth:        AuthView()
+            case .consent:     ConsentView()
             case .onboarding:  OnboardingView()
             case .chat:        MainTabView().id(state.dataEpoch)
             }

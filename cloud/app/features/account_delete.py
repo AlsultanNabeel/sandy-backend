@@ -95,6 +95,7 @@ USER_ROW_KEPT = frozenset({
     "locale", "timezone", "language", "created_at", "last_seen_at",
     "subscription", "token_gen",
     "notify_links",     # when confirmation links went: a reset does not lift their daily limit
+    "ai_consent",       # his yes to what goes to the AI services: a reset is not a no
 })
 USER_ROW_FORGOTTEN = frozenset({
     "onboarding",       # preferred name, interests, notes, daily-question answers

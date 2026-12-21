@@ -1,7 +1,7 @@
 """Native Google/Apple sign-in: verify the provider ID token and mint our app JWT.
 
   POST /api/auth/google {"id_token"} · POST /api/auth/apple {"id_token", "name"?}
-  → {"token", "user_id", "role", "onboarding_done"}
+  → {"token", "user_id", "role", "onboarding_done", "consent_needed"}
 
 Tokens are checked against the provider JWKS (signature, exp, issuer, audience).
 """
@@ -222,4 +222,5 @@ def _issue_for_identity(*, provider: str, sub: str, email: str, name: str,
         "user_id": user_id,
         "role": role,
         "onboarding_done": bool(onboarding.get("done", False)),
+        "consent_needed": users_store.needs_ai_consent(user),
     }), 200

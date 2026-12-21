@@ -152,8 +152,8 @@ struct AuthView: View {
         Task {
             do {
                 let idToken = try await GoogleAuth.signIn()
-                let done = try await state.api.signInGoogle(idToken: idToken)
-                state.routeAfterAuth(onboardingDone: done)
+                let arrival = try await state.api.signInGoogle(idToken: idToken)
+                state.routeAfterAuth(arrival)
             } catch {
                 self.error = friendlyAuthError(error)
             }
@@ -166,10 +166,10 @@ struct AuthView: View {
         emailLoading = true; error = ""
         Task {
             do {
-                let done = isSignUp
+                let arrival = isSignUp
                     ? try await state.api.signUpEmail(email: mail, password: emailPassword)
                     : try await state.api.signInEmail(email: mail, password: emailPassword)
-                state.routeAfterAuth(onboardingDone: done)
+                state.routeAfterAuth(arrival)
             } catch {
                 self.error = friendlyAuthError(error)
             }
@@ -220,8 +220,8 @@ struct AuthView: View {
             .compactMap { $0 }.joined(separator: " ")
         Task {
             do {
-                let done = try await state.api.signInApple(idToken: idToken, name: name)
-                state.routeAfterAuth(onboardingDone: done)
+                let arrival = try await state.api.signInApple(idToken: idToken, name: name)
+                state.routeAfterAuth(arrival)
             } catch { self.error = error.localizedDescription }
         }
     }

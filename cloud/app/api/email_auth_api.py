@@ -1,7 +1,7 @@
 """Email/password auth; mints the same app JWT as social sign-in (``role="user"``).
 
-  POST /api/auth/email/register  {email, password} -> {token, user_id, role, onboarding_done}
-  POST /api/auth/email/login     {email, password} -> {token, user_id, role, onboarding_done}
+  POST /api/auth/email/register  {email, password} -> {token, user_id, role, onboarding_done, consent_needed}
+  POST /api/auth/email/login     {email, password} -> {token, user_id, role, onboarding_done, consent_needed}
 """
 
 from __future__ import annotations
@@ -55,6 +55,7 @@ def _result_for(user):
         "user_id": user_id,
         "role": role,
         "onboarding_done": bool(onboarding.get("done", False)),
+        "consent_needed": users_store.needs_ai_consent(user),
     }), 200
 
 
