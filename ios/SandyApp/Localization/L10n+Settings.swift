@@ -30,7 +30,6 @@ enum L10nSettings {
             "emailSubject": .text("ملاحظة على ساندي"),
             "privacy": .text("سياسة الخصوصية"),
             "terms": .text("شروط الاستخدام"),
-            "soon": .text("قريباً"),
             "version": .text("النسخة %@"),
         ],
         en: [
@@ -57,7 +56,6 @@ enum L10nSettings {
             "emailSubject": .text("Feedback on Sandy"),
             "privacy": .text("Privacy policy"),
             "terms": .text("Terms of use"),
-            "soon": .text("Soon"),
             "version": .text("Version %@"),
         ]
     )

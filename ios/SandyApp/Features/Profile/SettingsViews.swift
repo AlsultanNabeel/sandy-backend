@@ -188,9 +188,8 @@ struct SupportView: View {
         .navigationTitle(lang.s("settings.support"))
     }
 
-    /// A mail with the version and the phone already in it; nil until the address is set.
+    /// A mail with the version and the phone already in it.
     private var mailURL: URL? {
-        guard !AppLinks.supportEmail.isEmpty else { return nil }
         var c = URLComponents()
         c.scheme = "mailto"
         c.path = AppLinks.supportEmail

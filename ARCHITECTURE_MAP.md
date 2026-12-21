@@ -53,6 +53,8 @@ ios/SandyApp/         SwiftUI iPhone client
 tests/                backend tests (pytest + mongomock)
 scripts/              voice-WS probe, board provisioning, vector-index setup,
                       firmware keygen/publish, hardware-doc generator, C checks
+site/                 the public privacy policy and terms (ar + en), published to GitHub
+                      Pages by `.github/workflows/pages.yml`; the app links to them
 docs/                 NOT IN GIT — see §11
 ```
 
@@ -3361,7 +3363,8 @@ so folders are organisation only.
   a switch under «منبه» in the sheet, off by default; then time-sensitive).
   Support sends `POST /api/feedback` with the
   version and device (`sandy_feedback`). The privacy, terms and support-mail values live
-  only in `App/AppLinks.swift`, empty until the release.
+  only in `App/AppLinks.swift`: the pages are `site/` (GitHub Pages), and every page gives
+  the same support address (`tests/test_app_public_links.py`).
   Today has a large home-control button, a robot button beside it when a board that
   speaks («audio» capability) is linked, and «أو قولي لساندي شو بدك» under them.
   `Services/Guidance.swift`: one-time TipKit tips (the orb's hold-to-call, row actions,
@@ -3644,6 +3647,10 @@ removes the cache folders of the accounts the tests made once the run ends.
 CI (`.github/workflows/tests.yml`): pytest with coverage → Codecov → `bandit -ll`
 → `ruff check` → a secret scan that fails the build if a `.env`, key, or
 service-account JSON is ever tracked.
+
+The public pages (`.github/workflows/pages.yml`): on a push to `main` that changes `site/`,
+that folder alone goes to GitHub Pages (Settings > Pages > Source: GitHub Actions). Never
+`docs/`, which stays out of git.
 
 The database backup (`.github/workflows/db-backup.yml`, `scripts/db_backup.sh`, [`BACKUPS.md`](BACKUPS.md)):
 nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), uploaded as an
