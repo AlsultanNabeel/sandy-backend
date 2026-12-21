@@ -191,7 +191,11 @@ def _waits_for_consent(uid: str) -> bool:
     if (request.method, rule) in CONSENT_FREE:
         return False
     from app.features import users_store
-    user = users_store.get_user(uid)
+    try:
+        user = users_store.get_user(uid)
+    except PyMongoError as exc:
+        logger.warning("[auth] consent not read, the request goes on: %s", exc)
+        return False
     return user is not None and users_store.needs_ai_consent(user)
 
 

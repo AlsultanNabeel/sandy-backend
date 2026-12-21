@@ -124,3 +124,17 @@ def test_the_app_s_call_waits_for_it(env):
     assert ws.sent[-1] == {"type": "error", "msg": "consent_needed"}
     users_store.set_ai_consent(uid)
     assert sess._authenticate(_WS(), "t")
+
+
+def test_a_row_that_cannot_be_read_lets_the_request_through(env, monkeypatch):
+    """A database hiccup must not send everyone back to the consent screen, nor fail every
+    request: the consent check passes it on, as its own words say."""
+    from pymongo.errors import PyMongoError
+    from app.api import auth_handlers
+    client, _, uid = env
+
+    def broken(_uid):
+        raise PyMongoError("down")
+    monkeypatch.setattr(users_store, "get_user", broken)
+    with client.application.test_request_context("/api/items"):
+        assert auth_handlers._waits_for_consent(uid) is False
