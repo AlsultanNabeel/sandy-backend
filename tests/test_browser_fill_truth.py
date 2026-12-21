@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 from test_browser_fill import _fill, _job, _last_job, _level, world  # noqa: F401
-from brain_fakes import brain_db  # noqa: F401
+from brain_fakes import brain_db, chat_lines  # noqa: F401
 
 from app.brain import lang
 from app.features import browser_job
@@ -122,7 +122,7 @@ def test_a_yes_while_the_page_is_his_answers_the_question_still_open(world):  # 
 # ── The lines she writes while it works, and the one question ──
 
 def _chat(db, thread):
-    return [m["text"] for m in (db["conversations"].find_one({"_id": thread}) or {}).get("messages") or []]
+    return [m["text"] for m in chat_lines(db, thread)]
 
 
 def test_progress_stops_the_moment_the_question_arrives_and_the_question_comes_once(world, monkeypatch, brain_db):  # noqa: F811

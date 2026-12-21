@@ -27,6 +27,8 @@ struct ChatMessage: Identifiable {
     var undoneLine: String?
     /// With his «reply on the robot» switch on: the robot said it, or why it could not.
     var robotVoice: RobotVoiceHeard?
+    /// Its place in the thread as the server keeps it; nil until a line sent here is read back.
+    var seq: Int?
 }
 
 /// What a reply deleted or changed, for the «تراجع» shown after it (`POST /api/undo`).

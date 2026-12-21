@@ -9,7 +9,7 @@ import json
 
 import mongomock
 import pytest
-from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, ScriptedModel, brain_db, call, chat_lines, text_reply, tools_reply  # noqa: F401
 
 from app.brain import lang, loop, tools, tools_browser
 from app.brain.ctx import TurnCtx
@@ -92,5 +92,5 @@ def test_what_a_fill_says_on_its_own_carries_its_job(app):
     from app.api.conversations_api import say_in
     _, db = app
     assert say_in(db, "u1", "conv-12345678", "انبعت ✅", live={"job": JOB})
-    message = db["conversations"].find_one({"_id": "conv-12345678"})["messages"][-1]
+    message = chat_lines(db, "conv-12345678")[-1]
     assert message["live"] == {"job": JOB}

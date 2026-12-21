@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
-from brain_fakes import A, B, ScriptedModel, brain_db, text_reply  # noqa: F401
+from brain_fakes import A, B, ScriptedModel, brain_db, chat_lines, text_reply  # noqa: F401
 
 from app.brain import loop, parts
 from app.features import hub, jobs
@@ -139,11 +139,10 @@ def test_kept_with_the_message_in_his_conversation(brain_db):  # noqa: F811
     cid = uuid.uuid4().hex
     assert say_in(brain_db, "userA", cid, "خلصت", reply_parts=[GOOD, {"type": "action", "do": "undo",
                                                                       "label": "x", "turn": "t" * 10}])
-    doc = brain_db["conversations"].find_one({"_id": cid})
-    assert doc["messages"][-1]["parts"] == [GOOD]
+    assert chat_lines(brain_db, cid)[-1]["parts"] == [GOOD]
     # A line with no parts keeps the old shape.
     assert say_in(brain_db, "userA", cid, "سطر")
-    assert "parts" not in brain_db["conversations"].find_one({"_id": cid})["messages"][-1]
+    assert "parts" not in chat_lines(brain_db, cid)[-1]
 
 
 @pytest.fixture

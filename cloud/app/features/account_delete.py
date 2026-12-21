@@ -33,8 +33,8 @@ _BY_USER: List[str] = [
     "sandy_active_user_profile",
     # Cached voice prompt: holds the user's name and lists verbatim.
     "sandy_prompt_cache",
-    # Chat threads (no `sandy_` prefix).
-    "conversations",
+    # Chat threads and their lines (no `sandy_` prefix).
+    "conversations", "conversation_messages",
     # The blocks (§2.12); the app writes them since /api/entries|items|schedules.
     "sandy_entries",
     "sandy_items",

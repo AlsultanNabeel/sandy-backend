@@ -166,6 +166,13 @@ struct ChatView: View {
             ScrollView {
                 // Lazy: a long thread builds only the rows on screen.
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    // A long thread comes a page at a time: the one before goes above.
+                    if store.olderFrom != nil {
+                        Button(lang.s("chat.olderLines")) { Task { await store.loadOlder(api: state.api) } }
+                            .font(Theme.Typography.caption)
+                            .foregroundColor(Theme.Colors.accent)
+                            .frame(maxWidth: .infinity)
+                    }
                     if store.messages.count >= 2 { OneTimeTip(tip: MessageActionsTip()) }
                     ForEach(store.messages) { m in
                         messageRow(m)
@@ -229,7 +236,8 @@ struct ChatView: View {
             .onTapGesture { dismissKeyboard() }
             // A line of his goes to the end; what else arrives only while he is there, so a
             // refresh while he reads further up never yanks the list down under his finger.
-            .onChange(of: store.messages.count) {
+            // By the last line, not the count: older lines put above it are no new line.
+            .onChange(of: store.messages.last?.id) {
                 if atBottom || store.messages.last?.role == "user" { scrollToBottom(proxy) }
             }
             // Another conversation opened: it shows from its end.

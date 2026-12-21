@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from brain_fakes import brain_db  # noqa: F401
+from brain_fakes import brain_db, chat_lines  # noqa: F401
 
 from app.features import browser_job
 from app.integrations import steel_client
@@ -32,8 +32,7 @@ def _row(db, language, **more):
 
 
 def _said(db):
-    chat = db["conversations"].find_one({"_id": C7}) or {}
-    return [m["text"] for m in chat.get("messages") or []]
+    return [m["text"] for m in chat_lines(db, C7)]
 
 
 @pytest.mark.parametrize("language, words", [("ar", "السيرفر عم يعيد تشغيله"), ("en", "server is restarting")])

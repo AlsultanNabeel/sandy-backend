@@ -1400,7 +1400,10 @@ Who calls what:
 
 - **The iPhone app** — auth (`/api/auth/apple|google|email/login|email/register`),
   account (get / reset / delete), chat (`/api/agent`, `/api/agent/stream`),
-  conversations (list, get, rename, delete, messages, search; a thread is made by its first message), the blocks
+  conversations (list, get, rename, delete, messages, search; a thread is made by its first message;
+  get is a page: the newest 100 lines, oldest first, `limit` at most 200, and `next`, the `seq` to
+  pass back as `before` for the page older than it; the app shows «رسائل أقدم» at the top while
+  there is one), the blocks
   (below), `/api/summary`, `/api/kinds`, daily nudge (+ answer), devices and nodes
   (control, IR learn, pairing, Wi-Fi), `/api/life/focus` (+ start /
   stop / history; history takes `limit` (at most 200), `before`, a session's `started_at`, for the
@@ -3489,7 +3492,12 @@ Written today, and what reads it:
   `sandy_usage_rl`.
 - **Conversation** — `sandy_stm`, `sandy_pending_state`, `sandy_prompt_cache`,
   `sandy_cache_stamps`, `conversations` (the app's chat threads, filtered by
-  `user_id` by hand in `conversations_api.py`), `agent_turns` (the send ledger,
+  `user_id` by hand in `conversations_api.py`; `msg_seq`, the count its lines are numbered
+  from), `conversation_messages` (one row a line, `{conversation_id, seq, role, text, ts, ...}`,
+  scoped; unique on `(user_id, conversation_id, seq)` and on a user line's `client_msg_id`
+  within its conversation, so a line sent again is kept once. Until 21 Dec 2026 the lines were
+  an array in the thread's own document, and a long thread reached the 16 MB cap and stopped
+  saving; `scripts/migrate_conversation_lines.py` moves a thread kept the old way), `agent_turns` (the send ledger,
   keyed by the send's `client_msg_id` within its conversation, TTL a day), `turn_stops` (a stopped reply, `_id` `<user>:<thread>`, TTL a day) and
   `sandy_traces` (one row per turn, thirty days, §2.3).
 - **Hardware** — `sandy_devices`, `sandy_nodes`, `sandy_device_keys`,

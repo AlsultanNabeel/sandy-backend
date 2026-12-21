@@ -18,8 +18,11 @@ private struct ConversationListResponse: Decodable {
 private struct ConversationDetailResponse: Decodable {
     let title: String?
     let messages: [Row]?
+    /// The `seq` to pass back as `before` for the page older than this one, while there is one.
+    let next: Int?
 
     struct Row: Decodable {
+        let seq: Int?
         let role: String?
         let text: String?
         let attachments: [ChatAttachment]?
@@ -296,16 +299,20 @@ extension APIClient {
         }
     }
 
-    func getConversation(id: String) async throws -> (title: String, messages: [ChatMessage]) {
-        let r: ConversationDetailResponse = try await fetch("/api/conversations/\(id)")
+    /// A page of the conversation, oldest first: its newest lines, or those before `before`.
+    /// `next` is what to pass as `before` for the page older than it, nil at the thread's start.
+    func getConversation(id: String, before: Int? = nil) async throws
+        -> (title: String, messages: [ChatMessage], next: Int?) {
+        let page = before.map { "?before=\($0)" } ?? ""
+        let r: ConversationDetailResponse = try await fetch("/api/conversations/\(id)\(page)")
         let msgs = (r.messages ?? []).compactMap { m -> ChatMessage? in
             guard let role = m.role else { return nil }
             let files = m.attachments ?? []
             guard !(m.text ?? "").isEmpty || !files.isEmpty else { return nil }
             return ChatMessage(role: role, text: m.text ?? "", attachments: files, liveJob: m.live?.job,
-                               boards: m.boards ?? [], parts: m.parts?.parts ?? [])
+                               boards: m.boards ?? [], parts: m.parts?.parts ?? [], seq: m.seq)
         }
-        return (r.title ?? "", msgs)
+        return (r.title ?? "", msgs, r.next)
     }
 
     func appendMessage(cid: String, role: String, text: String,

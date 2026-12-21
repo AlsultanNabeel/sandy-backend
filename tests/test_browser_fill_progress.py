@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import mongomock
 import pytest
-from brain_fakes import brain_db  # noqa: F401
+from brain_fakes import brain_db, chat_lines  # noqa: F401
 
 from app.api import conversations_api
 from app.api.conversations_api import drop_progress, say_in
@@ -22,7 +22,7 @@ JOB = "1446ccfffcfd43188e17eb208cc0a7d2"
 
 
 def _said(db, cid=C7):
-    return [m["text"] for m in (db["conversations"].find_one({"_id": cid}) or {}).get("messages") or []]
+    return [m["text"] for m in chat_lines(db, cid)]
 
 
 def test_a_fills_progress_line_is_rewritten_in_place_and_others_stay():
@@ -31,7 +31,7 @@ def test_a_fills_progress_line_is_rewritten_in_place_and_others_stay():
     assert say_in(db, "userA", C7, "at «Name»", live={"job": JOB}, progress=JOB)
     assert say_in(db, "userA", C7, "at «Telephone»", live={"job": JOB}, progress=JOB)
     assert say_in(db, "userA", C7, "another fill", progress="other-job")
-    messages = db["conversations"].find_one({"_id": C7})["messages"]
+    messages = chat_lines(db, C7)
     assert [m["text"] for m in messages] == ["his line", "at «Telephone»", "another fill"]
     assert messages[1]["progress"] == JOB and messages[1]["live"] == {"job": JOB}
 
@@ -91,7 +91,7 @@ def test_its_end_told_takes_the_progress_line_out(brain_db, monkeypatch, languag
     browser_job._tell_as("userA", JOB)
     said = _said(brain_db)
     assert len(said) == 1 and words in said[0]
-    assert "progress" not in brain_db["conversations"].find_one({"_id": C7})["messages"][0]
+    assert "progress" not in chat_lines(brain_db, C7)[0]
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])

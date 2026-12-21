@@ -8,7 +8,7 @@ import asyncio
 import time
 
 import pytest
-from brain_fakes import A, brain_db  # noqa: F401
+from brain_fakes import A, brain_db, chat_lines  # noqa: F401
 from test_browser_fill import world  # noqa: F401
 
 from app.api.voice_ws import tools as voice_tools
@@ -70,9 +70,9 @@ def test_a_long_search_goes_on_and_tells_him_in_his_chat(world, monkeypatch, bra
     out = _browse({"url": URL, "goal": GOAL}, language="ar", thread=C7)
     assert out["ok"] and out["verbatim"] and out["reply"] == lang.say("browse_background", site="booking.com")
     deadline = time.monotonic() + 8
-    while time.monotonic() < deadline and not (brain_db["conversations"].find_one({"_id": C7}) or {}).get("messages"):
+    while time.monotonic() < deadline and not chat_lines(brain_db, C7):
         time.sleep(0.1)
-    said = brain_db["conversations"].find_one({"_id": C7, "user_id": "userA"})["messages"][-1]["text"]
+    said = chat_lines(brain_db, C7)[-1]["text"]
     assert said.startswith("هاد اللي لقيته على booking.com") and said.endswith("1. Hotel Sol, 95 EUR, 8.6")
 
 

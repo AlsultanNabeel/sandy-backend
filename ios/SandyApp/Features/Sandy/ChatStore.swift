@@ -25,6 +25,11 @@ final class ChatStore: ObservableObject {
     /// this conversation's: another one opened, or a new one, ends it (it used to go along and
     /// drop the other conversation's last line, or the message itself in an empty one).
     @Published var editingLast = false
+    /// The conversation on screen goes back further than the lines shown: what to pass as
+    /// `before` for the page above them («رسائل أقدم»). The server sends a long thread a page
+    /// at a time since 21 Dec 2026.
+    @Published private(set) var olderFrom: Int?
+    private var loadingOlder = false
 
     private var sendTask: Task<String?, Never>?
     /// Bumped per send. A superseded send's cleanup must not clear `sending`
@@ -49,6 +54,7 @@ final class ChatStore: ObservableObject {
         sendTask?.cancel()
         sendGeneration += 1
         messages = []
+        olderFrom = nil
         conversations = []
         currentID = nil
         editingLast = false
@@ -106,12 +112,13 @@ final class ChatStore: ObservableObject {
         var liveJob: String?
         var boards: [ChatBoardLink]?
         var parts: [ChatPart]?
+        var seq: Int?
     }
 
     private func saveLines(_ api: APIClient, id: String) {
         DiskCache.save(messages.map { Line(role: $0.role, text: $0.text, attachments: $0.attachments,
                                            liveJob: $0.liveJob, boards: $0.boards,
-                                           parts: $0.parts.filter { !$0.isAction }) },
+                                           parts: $0.parts.filter { !$0.isAction }, seq: $0.seq) },
                        key: "chat." + id, userId: api.currentUserId)
     }
 
@@ -121,10 +128,14 @@ final class ChatStore: ObservableObject {
         leave(api)
         if let r = try? await api.getConversation(id: id) {
             messages = r.messages
+            olderFrom = r.next
             saveLines(api, id: id)
         } else if let lines = DiskCache.load([Line].self, key: "chat." + id, userId: api.currentUserId) {
             messages = lines.map { ChatMessage(role: $0.role, text: $0.text, attachments: $0.attachments ?? [],
-                                               liveJob: $0.liveJob, boards: $0.boards ?? [], parts: $0.parts ?? []) }
+                                               liveJob: $0.liveJob, boards: $0.boards ?? [], parts: $0.parts ?? [],
+                                               seq: $0.seq) }
+            // Offline: what was saved is all there is to show.
+            olderFrom = nil
         } else {
             return
         }
@@ -132,6 +143,17 @@ final class ChatStore: ObservableObject {
         if id != currentID { editingLast = false }
         currentID = id
         UserDefaults.standard.set(id, forKey: currentKey)
+    }
+
+    /// The page before the oldest line shown («رسائل أقدم»), put above it.
+    func loadOlder(api: APIClient) async {
+        guard let id = currentID, let before = olderFrom, !loadingOlder else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let r = try? await api.getConversation(id: id, before: before), id == currentID,
+              olderFrom == before else { return }
+        messages.insert(contentsOf: r.messages, at: 0)
+        olderFrom = r.next
     }
 
     /// A fill asked from this conversation was open at the last look: the chat looks again every
@@ -189,8 +211,13 @@ final class ChatStore: ObservableObject {
     @discardableResult
     func refresh(api: APIClient, endedJob: String? = nil) async -> Bool {
         guard let id = currentID, !replying, !sending,
-              let r = try? await api.getConversation(id: id),
-              id == currentID, !replying, Self.hasNew(r.messages, shown: messages) else { return false }
+              let r = try? await api.getConversation(id: id), id == currentID, !replying else { return false }
+        // The server sends its newest page: the lines older than it (pages loaded with «رسائل
+        // أقدم», and lines new ones pushed off it) stay as they are, the rest is matched to it.
+        let from = r.messages.first?.seq
+        let older = from.map { first in Array(messages.prefix(while: { ($0.seq ?? Int.max) < first })) } ?? []
+        let shown = Array(messages.dropFirst(older.count))
+        guard Self.hasNew(r.messages, shown: shown) else { return false }
         // The rows already shown keep their ids: under new ones every row was taken out and put
         // back, and a pull to refresh jittered (11 Dec).
         var fresh = r.messages
@@ -198,23 +225,23 @@ final class ChatStore: ObservableObject {
         // not where the server keeps it.
         var used = Set<Int>()
         for i in fresh.indices {
-            guard let j = messages.indices.first(where: {
-                !used.contains($0) && messages[$0].role == fresh[i].role && messages[$0].text == fresh[i].text
+            guard let j = shown.indices.first(where: {
+                !used.contains($0) && shown[$0].role == fresh[i].role && shown[$0].text == fresh[i].text
             }) else { continue }
             used.insert(j)
-            fresh[i].id = messages[j].id
+            fresh[i].id = shown[j].id
             // Its buttons too: the history keeps none, and an unused «yes» stays usable.
-            if !messages[j].parts.isEmpty { fresh[i].parts = messages[j].parts }
+            if !shown[j].parts.isEmpty { fresh[i].parts = shown[j].parts }
             // And the job it started: the history does not keep it, and its card would go.
-            fresh[i].job = messages[j].job
+            fresh[i].job = shown[j].job
         }
-        let known = Set(messages.map(\.id))
+        let known = Set(shown.map(\.id))
         if let endedJob, let from = fresh.firstIndex(where: { $0.job == endedJob }),
            let told = fresh.indices.first(where: { !known.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
            told > from + 1 {
             fresh.insert(fresh.remove(at: told), at: from + 1)
         }
-        messages = fresh
+        messages = older + fresh
         saveLines(api, id: id)
         return true
     }
@@ -230,6 +257,7 @@ final class ChatStore: ObservableObject {
     func startNew(api: APIClient) {
         leave(api)
         messages = []
+        olderFrom = nil
         editingLast = false
         errorMessage = ""
         currentID = nil

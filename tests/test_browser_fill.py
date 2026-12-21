@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
 
 import pytest
-from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, ScriptedModel, brain_db, call, chat_lines, text_reply, tools_reply  # noqa: F401
 from cdp_fake import FakeCDP
 
 from app import notify
@@ -302,7 +302,7 @@ def test_a_slow_fill_goes_on_in_the_background_and_asks_in_his_chat(world, monke
     _wait_for(lambda: pending.load(C9, "userA", brain_db))
     held = pending.load(C9, "userA", brain_db)
     assert held["steps"][0]["tool"] == "page_fill" and held["steps"][0]["ids"] == [out["job"]]
-    chat = brain_db["conversations"].find_one({"_id": C9, "user_id": "userA"})
+    chat = {"messages": chat_lines(brain_db, C9)}
     assert chat["messages"][-1]["role"] == "sandy"
     assert "Are you sure you want to send the form" in chat["messages"][-1]["text"]
     assert pushed and "send the form" in pushed[0]
@@ -315,8 +315,8 @@ def test_a_slow_fill_that_ends_tells_its_result_in_his_chat(world, monkeypatch, 
     world.snapshot = {**FORM, "fields": [{"type": "password"}]}
     monkeypatch.setattr(browser_job, "WAIT_S", 0.0)
     out = _fill("en", thread=C8)
-    _wait_for(lambda: (brain_db["conversations"].find_one({"_id": C8}) or {}).get("messages"))
-    chat = brain_db["conversations"].find_one({"_id": C8, "user_id": "userA"})
+    _wait_for(lambda: chat_lines(brain_db, C8))
+    chat = {"messages": chat_lines(brain_db, C8)}
     assert "asks for a password" in chat["messages"][-1]["text"] and out["ok"]
     assert brain_db["sandy_task_results"].count_documents({}) == 0
 
@@ -918,8 +918,8 @@ def test_a_fill_only_site_never_asks_a_question_its_yes_cannot_answer(world, mon
     world.mode = "slow"
     monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
     out = _fill("en", thread=C9)
-    _wait_for(lambda: (brain_db["conversations"].find_one({"_id": C9}) or {}).get("messages"))
-    chat = brain_db["conversations"].find_one({"_id": C9, "user_id": "userA"})
+    _wait_for(lambda: chat_lines(brain_db, C9))
+    chat = {"messages": chat_lines(brain_db, C9)}
     said = chat["messages"][-1]["text"]
     assert "didn't send it" in said and "sandy://" not in said and "Are you sure" not in said
     assert chat["messages"][-1]["live"] == {"job": out["job"]}
@@ -939,7 +939,7 @@ def test_what_came_of_a_fill_is_told_once_whoever_tells_it(world, monkeypatch, b
         browser_job.detach(job)
         browser_job.detach(job)
         browser_job._tell(browser_job.get(job))
-    chat = brain_db["conversations"].find_one({"_id": C8, "user_id": "userA"})
+    chat = {"messages": chat_lines(brain_db, C8)}
     assert len([m for m in chat["messages"] if m["role"] == "sandy"]) == 1 and len(pushed) == 1
 
 
@@ -1702,9 +1702,8 @@ def test_a_fill_in_the_background_writes_where_it_is_in_his_chat_and_never_pushe
     monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
     monkeypatch.setattr(browser_job, "PROGRESS_S", 0.5)
     _fill(language, thread=C9)
-    _wait_for(lambda: any(words in m["text"] for m in (brain_db["conversations"].find_one({"_id": C9}) or {})
-                          .get("messages") or []), seconds=5)
-    said = [m["text"] for m in brain_db["conversations"].find_one({"_id": C9})["messages"]]
+    _wait_for(lambda: any(words in m["text"] for m in chat_lines(brain_db, C9)), seconds=5)
+    said = [m["text"] for m in chat_lines(brain_db, C9)]
     assert any(words in t for t in said) and not any(words in p for p in pushed)
 
 
@@ -1724,8 +1723,8 @@ def test_a_question_left_unanswered_is_let_go_politely_and_its_page_closed(world
     _wait_for(lambda: (_job(job) or {}).get("status") == browser_job.STOPPED and "release" in world.order)
     row = _job(job)
     assert row["reason"] == "expired" and world.released == ["st1"]
-    _wait_for(lambda: (brain_db["conversations"].find_one({"_id": C9}) or {}).get("messages"))
-    said = brain_db["conversations"].find_one({"_id": C9})["messages"][-1]["text"]
+    _wait_for(lambda: chat_lines(brain_db, C9))
+    said = chat_lines(brain_db, C9)[-1]["text"]
     assert words in said and ("ما انبعت شي" in said or "Nothing was sent" in said)
 
 
@@ -1784,8 +1783,8 @@ def test_a_fill_he_took_over_leaves_its_trace_and_tells_him_when_its_page_closes
     with active_user_profile_context(A):
         browser_job.stop_for("userA")                          # its page closes while it is his
     _wait_for(lambda: any("كانت معك" in m["text"] for m in
-                          (brain_db["conversations"].find_one({"_id": C9}) or {}).get("messages") or []))
-    said = [m["text"] for m in brain_db["conversations"].find_one({"_id": C9})["messages"]]
+                          chat_lines(brain_db, C9) or []))
+    said = [m["text"] for m in chat_lines(brain_db, C9)]
     assert any("كانت معك" in t for t in said)
     _wait_for(lambda: brain_db["sandy_traces"].find_one({"routed_by": "browser_fill"}) is not None)
     assert brain_db["sandy_traces"].find_one({"routed_by": "browser_fill"}) is not None
@@ -1857,7 +1856,7 @@ def test_the_live_view_shows_the_question_word_for_word_as_the_chat_asked_it(wor
     monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
     out = _fill(language, thread=C9)
     _wait_for(lambda: pending.load(C9, "userA", brain_db))
-    asked = brain_db["conversations"].find_one({"_id": C9})["messages"][-1]["text"]
+    asked = chat_lines(brain_db, C9)[-1]["text"]
     client = create_app(mongo_db=brain_db).test_client()
     shown = client.get(f"/api/browser/jobs/{out['job']}",
                        headers={"Authorization": f"Bearer {make_token('user', user_id='userA')}"}).get_json()
