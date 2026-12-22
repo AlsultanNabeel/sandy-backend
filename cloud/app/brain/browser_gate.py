@@ -253,6 +253,8 @@ FILL_GUARD_JS = r"""(() => {
   window.addEventListener("submit", (e) => { if (leaves(e.target, e.submitter)) prevent(e); }, true);
 })()"""
 _FRAMES = ("page", "iframe")
+# The code a browser answers with when a target has no such command.
+_NO_COMMAND = "-32601"
 
 
 def _readings(raw: str) -> str:
@@ -633,7 +635,16 @@ async def _cover(client, gate: Gate, session: str, kind: str = "page",
     of_page += [lambda: client.send.Runtime.evaluate(params={"expression": guard}, session_id=session),
                 lambda: client.send.Network.enable(params={}, session_id=session),
                 lambda: client.send.Network.setBlockedURLs(params=_SOCKETS, session_id=session)]
-    of_browser = [lambda: client.send.Fetch.enable(params={"patterns": _PATTERNS}, session_id=session),
+
+    async def stop_requests():
+        try:
+            await client.send.Fetch.enable(params={"patterns": _PATTERNS}, session_id=session)
+        except RuntimeError as exc:
+            # A page's own worker has no such command of its own (Chrome 158 and 159): what it
+            # asks for, and what a worker of its own does, stops at the gate on its page.
+            if kind != "worker" or _NO_COMMAND not in str(exc):
+                raise
+    of_browser = [stop_requests,
                   lambda: client.send.Target.setAutoAttach(
                       params={"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}, session_id=session)]
     if let_go is None:

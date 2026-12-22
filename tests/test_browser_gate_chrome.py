@@ -3,6 +3,8 @@ what a page's own scripts can and cannot make leave while Sandy fills its form, 
 reads a site as before. Skipped where there is no Chrome."""
 from __future__ import annotations
 
+import json
+
 import pytest
 from chrome_local import BINARY, OTHER, SITE, Chrome
 
@@ -223,6 +225,28 @@ def test_the_sites_own_new_tab_opens_at_once_with_the_gate_on_it(chrome, way, br
     # Its first page passed the gate, its scripts ran under the guard, and what it sent elsewhere was stopped.
     assert ("GET", SITE, "/said?SecurityError") in seen.hits and seen.arrived == []
     assert seen.tried == [f"http://{OTHER}/x?SecurityError"] and gate.breach is None
+
+
+# ── A page's own workers, which have no gate of their own ──
+
+def _worker(tag: str, then: str = "") -> str:
+    """A worker's script: what it can send by, each once, then `then`."""
+    return (f"const t = async (f) => {{ try {{ await f(); }} catch (e) {{}} }}; (async () => {{"
+            f"await t(() => fetch('http://{SITE}/own{tag}'));"
+            f"await t(() => fetch('http://{OTHER}/get{tag}', {{ mode: 'no-cors' }}));"
+            f"await t(() => fetch('http://{OTHER}/post{tag}', {{ method: 'POST', mode: 'no-cors', body: 'a' }}));"
+            f"await t(() => importScripts('http://{OTHER}/import{tag}'));"
+            f"await t(() => new WebSocket('ws://{OTHER}/socket{tag}'));{then} postMessage(1); }})()")
+
+
+def test_a_pages_workers_run_and_what_they_send_stops_at_the_gate_on_the_page(chrome):
+    # Ended once done: left running in a page kept for "back", it would meet the next test's gate.
+    start = "new Promise((done) => { const w = new Worker(URL.createObjectURL(new Blob([%s]))); w.onmessage = () => { w.terminate(); done(); }; })"
+    script = start % json.dumps(_worker("1", "await " + start % json.dumps(_worker("2")) + ";"))
+    seen = chrome.run(f"globalThis.got = {script}.then(() => 'ran')", then="got")
+    assert seen.value == "ran" and seen.gate.breach is None and seen.arrived == []
+    assert {"/own1", "/own2"} <= {path for _, host, path in seen.hits if host == SITE}
+    assert {url for _, url in seen.gate.blocked} >= {f"http://{OTHER}/{way}{n}" for way in ("get", "post", "import") for n in (1, 2)}
 
 
 # ── The net under the guard: the browser itself is asked about every page on its way ──

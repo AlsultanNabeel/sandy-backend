@@ -202,6 +202,30 @@ def test_every_target_waits_until_the_gate_is_on_it_and_websockets_are_blocked()
     assert gate.sessions == {"t1": "s1", "ts2": "s2"}
 
 
+@pytest.mark.parametrize("kind, code, breach", [("worker", -32601, None), ("worker", -32000, "uncovered"),
+                                                ("shared_worker", -32601, "uncovered"), ("iframe", -32601, "uncovered")])
+def test_only_a_pages_own_worker_may_have_no_gate_of_its_own(kind, code, breach):
+    client, gate = FakeCDP(), _gate()
+
+    def refuse(params, session_id):
+        if session_id == "s2":
+            raise RuntimeError({"code": code, "message": "'Fetch.enable' wasn't found"})
+        return {}
+    client.answers["Fetch.enable"] = refuse
+
+    async def flow():
+        await G.install(client, gate)
+        client.answers["Target.getTargets"] = {"targetInfos": [{"targetId": "t2", "type": kind}]}   # still there
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2", "waitingForDebugger": True,
+                                                      "targetInfo": {"targetId": "t2", "type": kind, "url": ""}})
+        await asyncio.sleep(0.05)
+    asyncio.run(flow())
+    names = [n for n, _, sid in client.sent if sid == "s2"]
+    assert gate.breach == breach and ("Runtime.runIfWaitingForDebugger" in names) is (breach is None)
+    # The rest of the gate is on it all the same, its own workers held too.
+    assert breach or {"Runtime.evaluate", "Network.setBlockedURLs", "Target.setAutoAttach"} <= set(names)
+
+
 def _alone(refused=()):
     """A new tab its opener has no hold of: only the browser answers for it until it is let run."""
     ran = asyncio.Event()
