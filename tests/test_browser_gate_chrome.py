@@ -240,3 +240,21 @@ def test_his_yes_still_sends_the_sites_form_once(chrome):
     gate.decide = approved
     seen = chrome.run(script + "f.submit()", gate=gate, until=sent)
     assert sent(seen) == [("POST", "secure.site.test", "/pay")] and gate.sent == [("POST", "http://secure.site.test/pay")]
+
+
+# ── What a form still loads once she has written on it ──
+
+CDN = "cdn.library.test"
+_LATE_SCRIPT = ("const s = document.createElement('script'); s.src = 'http://{}/picker.js';"
+                "globalThis.got = new Promise((done) => {{ s.onload = () => done(globalThis.picker); s.onerror = () => done('blocked'); }});"
+                "document.head.append(s)")
+
+
+@pytest.mark.parametrize("host, wrote, got", [
+    ("static.site.test", True, "open"),   # the site's own other host: always
+    (CDN, False, "open"),                 # another site's: until she writes
+    (CDN, True, "blocked")])              # and never after, a script with nothing of his too
+def test_a_script_a_form_loads_late_comes_from_the_site_or_before_she_writes(chrome, host, wrote, got):
+    chrome.page("globalThis.picker = 'open';", host=host, path="/picker.js", kind="text/javascript")
+    seen = chrome.run(_LATE_SCRIPT.format(host), wrote=wrote, then="got")
+    assert seen.value == got and seen.gate.breach is None
