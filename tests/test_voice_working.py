@@ -18,15 +18,20 @@ from app.api.voice_ws import session  # noqa: E402
 def test_working_repeats_until_the_tools_return():
     sent = []
 
-    async def send_msg(m):
-        sent.append(m)
-
     async def run():
+        repeated = asyncio.Event()
+
+        async def send_msg(m):
+            sent.append(m)
+            if len(sent) >= 4:
+                repeated.set()
+
         keep = asyncio.ensure_future(session._keep_saying_working(send_msg, every=0.01))
-        await asyncio.sleep(0.055)
+        await asyncio.wait_for(repeated.wait(), 10)    # the limit only ends a broken run
         keep.cancel()
         count = len(sent)
-        await asyncio.sleep(0.03)
+        await asyncio.wait({keep}, timeout=10)
+        assert keep.cancelled()                        # over, so it can send no more
         return count
 
     count = asyncio.run(run())
