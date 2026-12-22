@@ -90,6 +90,9 @@ _B64 = re.compile(r"[A-Za-z0-9+/_-]{8,}={0,2}")
 _HEX = re.compile(r"(?:[0-9a-fA-F]{2}){4,}")
 _NO_NETWORK = ("data:", "blob:", "about:")
 _PATTERNS = [{"urlPattern": "*", "requestStage": "Request"}]
+# A page on its way in any tab, asked of the browser itself: a new window's first request is asked
+# about even when it leaves before the gate is on that window.
+_ANY_PAGE = [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}]
 _SOCKETS = {"urls": ["ws://*", "wss://*"],
             "urlPatterns": [{"urlPattern": "ws://*:*/*", "block": True}, {"urlPattern": "wss://*:*/*", "block": True}]}
 # Run in every page, frame and worker before its own scripts: no websocket and no peer connection
@@ -627,9 +630,18 @@ async def install(client, gate: Gate) -> None:
     from app.integrations.browser_cdp import within
     covered: Set[str] = set()
 
+    def answer(reply) -> None:
+        # An answer the closing connection never sends is no error of the page's.
+        asyncio.ensure_future(reply).add_done_callback(lambda done: done.cancelled() or done.exception())
+
     def on_paused(event: Dict[str, Any], session: Optional[str] = None) -> None:
         request = event.get("request") or {}
         rid = event.get("requestId")
+        if session is None and not gate.away(request.get("url", "")):
+            # The browser's own asking (`_ANY_PAGE`) is for another site alone: a page of the
+            # site's is judged once, by the gate on its tab.
+            answer(client.send.Fetch.continueRequest(params={"requestId": rid}))
+            return
         sent_before = len(gate.sent)
         verdict = gate.decide(request.get("method", ""), request.get("url", ""), event.get("resourceType", ""),
                               body=str(request.get("postData") or ""), session=str(session or ""),
@@ -649,8 +661,7 @@ async def install(client, gate: Gate) -> None:
                         urlsplit(request.get("url", "")).hostname)
             reply = client.send.Fetch.failRequest(params={"requestId": rid, "errorReason": "BlockedByClient"},
                                                   session_id=session)
-        # An answer the closing connection never sends is no error of the page's.
-        asyncio.ensure_future(reply).add_done_callback(lambda done: done.cancelled() or done.exception())
+        answer(reply)
 
     def on_response(event: Dict[str, Any], session: Optional[str] = None) -> None:
         if gate.sent_id and event.get("requestId") == gate.sent_id:
@@ -716,6 +727,13 @@ async def install(client, gate: Gate) -> None:
         client.register.Target.attachedToTarget(on_attached)
         await within(client.send.Target.setAutoAttach(
             params={"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}))
+        if not gate.browsing:
+            try:
+                await within(client.send.Fetch.enable(params={"patterns": _ANY_PAGE}))
+            except RuntimeError as exc:
+                # A browser that cannot be asked as a whole: the page guard alone stops a new
+                # window at its source, and every tab still has the gate on it.
+                logger.warning("[browser] the browser itself is not asked about new windows: %s", exc)
         targets = (await within(client.send.Target.getTargets())).get("targetInfos") or []
         for t in targets:
             if t.get("type") != "page" or t["targetId"] in covered:

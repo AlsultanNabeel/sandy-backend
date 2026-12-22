@@ -110,7 +110,8 @@ class Chrome:
             ran = await client.send.Runtime.evaluate(params={
                 "expression": "{" + script + "}", "userGesture": True, "awaitPromise": True}, session_id=tab)
             assert "exceptionDetails" not in ran, ran["exceptionDetails"]
-            seen = SimpleNamespace(gate=gate, hits=self.hits)
+            seen = SimpleNamespace(gate=gate, hits=self.hits,
+                                   arrived_now=lambda: [path for _, host, path in self.hits if host == OTHER])
             deadline = time.monotonic() + WAIT_S
             while until and not until(seen) and time.monotonic() < deadline:
                 await asyncio.sleep(0.05)
@@ -119,7 +120,7 @@ class Chrome:
             seen.value = await browser_cdp.evaluate(client, tab, then)
             tabs = (await client.send.Target.getTargets())["targetInfos"]
             seen.opened = [t["url"] for t in tabs if t["type"] == "page" and t["targetId"] != mine]
-            seen.arrived = [path for _, host, path in self.hits if host == OTHER]
+            seen.arrived = seen.arrived_now()
             seen.tried = [url for _, url in gate.blocked if f"//{OTHER}" in url]
             await self._close_others(client, mine)
             return seen

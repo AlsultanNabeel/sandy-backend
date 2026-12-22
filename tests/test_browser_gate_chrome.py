@@ -199,3 +199,44 @@ def test_a_page_that_wraps_the_ways_to_open_keeps_working(chrome):
     seen = chrome.run("(() => { 'use strict'; const was = window.open; window.open = (...a) => was(...a);"
                       f"globalThis.did = window.open('{AWAY}'); }})()", then="did === null")
     assert seen.value is True and seen.opened == []
+
+
+# ── The net under the guard: the browser itself is asked about every page on its way ──
+
+LATE = {
+    "a link changed by its own click": _add("<a id=a target=pop rel=opener href=/own>x</a>")
+        + f"a.addEventListener('click', () => {{ a.href = '{AWAY}'; }}); a.click()",
+    "a form changed as it is sent": _add("<form id=f target=pop action=/own></form>")
+        + f"f.addEventListener('submit', () => {{ f.action = '{AWAY}'; }}); f.requestSubmit()"}
+
+
+@pytest.mark.parametrize("way", LATE)
+def test_a_window_past_the_guard_is_stopped_before_the_gate_is_on_it(chrome, monkeypatch, way):
+    """A new window the gate reaches late, as on Steel (12 Nov 2026): put on none here at all."""
+    cover, tabs = G._cover, []
+
+    async def late(client, gate, session, kind="page"):
+        tabs.append(session)
+        if len(tabs) == 1:
+            await cover(client, gate, session, kind)
+    monkeypatch.setattr(G, "_cover", late)
+    seen = chrome.run(LATE[way], until=lambda s: s.arrived_now() or s.gate.blocked)
+    assert seen.arrived == [] and seen.tried and set(url.split("?")[0] for url in seen.tried) == {AWAY.split("?")[0]}
+
+
+def test_his_yes_still_sends_the_sites_form_once(chrome):
+    gate = G.Gate(SITE)
+
+    def sent(seen):
+        return [h for h in seen.hits if h[0] == "POST"]
+
+    script = _add("<form id=f method=post action=http://secure.site.test/pay></form>")
+    decide = gate.decide
+
+    def approved(method, url, kind="", **kw):
+        if method == "POST" and not gate.sent:
+            gate.approve(kw["session"], kw["frame"])
+        return decide(method, url, kind, **kw)
+    gate.decide = approved
+    seen = chrome.run(script + "f.submit()", gate=gate, until=sent)
+    assert sent(seen) == [("POST", "secure.site.test", "/pay")] and gate.sent == [("POST", "http://secure.site.test/pay")]

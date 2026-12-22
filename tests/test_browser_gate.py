@@ -352,7 +352,7 @@ def test_a_tab_gets_one_gate_even_when_it_is_attached_twice():
         await client.fire("Target.attachedToTarget", {"sessionId": "s9", "targetInfo": {"targetId": "t1", "type": "page"},
                                                       "waitingForDebugger": False})
     asyncio.run(flow())
-    assert [sid for name, _, sid in client.sent if name == "Fetch.enable"] == ["s1"]
+    assert [sid for name, _, sid in client.sent if name == "Fetch.enable" and sid] == ["s1"]
 
 
 @pytest.mark.parametrize("way", ["appendChild", "insertBefore", "replaceChild", "insertAdjacentElement",
@@ -599,6 +599,37 @@ def test_a_new_tab_to_another_site_during_a_fill_is_closed_not_run():
     names = [(n, sid) for n, _, sid in client.sent]
     assert ("Fetch.enable", "s2") not in names and ("Runtime.runIfWaitingForDebugger", "s2") not in names
     assert "t2" not in gate.sessions and ("NEWTAB", f"{OTHER}/x") in gate.blocked
+
+
+def test_the_browser_itself_is_asked_about_another_sites_page_and_never_judges_the_sites_own():
+    """The site's page is judged once, by the gate on its tab: judged here too it would use up his yes."""
+    client = FakeCDP()
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        gate.approve("s1", "f1")
+        for rid, method, url in (("r1", "POST", URL_A), ("r2", "GET", f"{OTHER}/x"), ("r3", "GET", f"{OTHER}/?n=Alsultan")):
+            await client.fire("Fetch.requestPaused", {"requestId": rid, "resourceType": "Document", "frameId": "f1",
+                                                      "request": {"method": method, "url": url}})
+    asyncio.run(flow())
+    assert ("Fetch.enable", {"patterns": G._ANY_PAGE}, None) in client.sent
+    assert client.of("Fetch.continueRequest") == [{"requestId": "r1"}] and gate.armed == ("s1", "f1")
+    assert [p["requestId"] for p in client.of("Fetch.failRequest")] == ["r2", "r3"] and gate.breach == G.LEAK
+
+
+def test_a_browser_that_cannot_be_asked_as_a_whole_still_gets_the_gate_and_a_search_never_asks_it():
+    def refuse(params, session_id):
+        if session_id is None:
+            raise RuntimeError("Fetch.enable wasn't found")
+        return {}
+    client = FakeCDP({"Fetch.enable": refuse})
+    asyncio.run(G.install(client, _gate()))
+    assert [sid for name, _, sid in client.sent if name == "Fetch.enable"] == [None, "s1"]
+    client, gate = FakeCDP(), _gate(typed=())
+    gate.browsing = True
+    asyncio.run(G.install(client, gate))
+    assert [sid for name, _, sid in client.sent if name == "Fetch.enable"] == ["s1"]
 
 
 def test_a_search_covers_a_new_tab_to_another_site_as_it_did():
