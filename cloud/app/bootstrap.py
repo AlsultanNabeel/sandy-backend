@@ -279,8 +279,8 @@ def bootstrap(app_env: str = "prod", app=None) -> None:
 
     close_on_exit()
     submit_background(close_orphans, _label="browser_orphans")
-    # And every robot's radio socket it holds is told `restart` before the graceful timeout.
-    from app.api.voice_ws.radio_relay import end_on_exit
-    end_on_exit()
+    # And every robot's socket it holds is told `restart` before the graceful timeout.
+    from app.utils.stopping import watch_signals
+    watch_signals()
 
     logger.debug("[Bootstrap] Startup complete (env=%s)", app_env)

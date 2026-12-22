@@ -31,9 +31,7 @@ from __future__ import annotations
 import io
 import json
 import logging
-import os
 import queue
-import signal
 import threading
 import time
 from datetime import datetime, timezone
@@ -44,6 +42,7 @@ from app.brain import lang
 from app.features import radio_store as R
 from app.features import radio_stream
 from app.features import robot_voice
+from app.utils.stopping import STOPPING
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +53,6 @@ DEAD_S = 6.0
 POLL_S = 1.0
 QUIET_EVERY_S = 60.0
 _QUEUE_CHUNKS = 400          # 16 s of decoded audio between the decoder and the socket
-_STOPPING = threading.Event()
 # Her words on a socket with no station: it ends this long after the last of them played, unless
 # a call holds it (`robot_voice.hold`).
 LINGER_S = 4.0
@@ -63,26 +61,6 @@ LINGER_S = 4.0
 _TAIL = bytes(int(radio_stream.BYTES_PER_S * 1.2) & ~1)
 _phrases: Dict[str, List[bytes]] = {}
 _phrases_lock = threading.Lock()
-
-
-def end_on_exit() -> None:
-    """The worker's stop signals end every radio socket with ``restart`` first, then do what
-    they did. On the main thread only, where signals are handled."""
-    if threading.current_thread() is not threading.main_thread():
-        return
-    _STOPPING.clear()
-
-    def ending(before):
-        def handler(signum, frame):
-            _STOPPING.set()
-            if callable(before):
-                before(signum, frame)
-            elif before == signal.SIG_DFL:
-                signal.signal(signum, signal.SIG_DFL)
-                os.kill(os.getpid(), signum)
-        return handler
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGQUIT):
-        signal.signal(sig, ending(signal.getsignal(sig)))
 
 
 def _phrase(key: str, language: str) -> List[bytes]:
@@ -357,7 +335,7 @@ class Relay:
         next_poll = self.clock() + POLL_S
         next_quiet = self.clock() + QUIET_EVERY_S
         while True:
-            if _STOPPING.is_set():
+            if STOPPING.is_set():
                 return "restart"
             if not self.is_open():
                 return "gone"
@@ -449,7 +427,7 @@ class Speaking:
         tailed = True             # the silence after her last words went
         next_poll = self.clock() + POLL_S
         while True:
-            if _STOPPING.is_set():
+            if STOPPING.is_set():
                 return "restart"
             if not self.is_open():
                 return "gone"
