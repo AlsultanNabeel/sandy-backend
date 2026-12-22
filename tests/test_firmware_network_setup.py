@@ -117,13 +117,3 @@ def test_the_brain_takes_only_a_signed_fresh_unseen_wifi_command():
     assert at == sorted(at)
     # The same texts the server signs and seals (wifi_switch._signed_command).
     assert '"wifi|%s|%.*s|%.*s|%.*s"' in handle and '"wifi-pass|%s|%.*s|%d"' in handle
-
-
-def test_the_versions_the_server_signs_for_are_the_ones_built_here():
-    import re
-
-    from app.features.wifi_switch import SIGNED_FROM
-    from app.features.firmware_store import version_key
-    brain = re.search(r'SANDY_FW_VERSION "([^"]+)"',
-                      (MAIN / "include" / "config.h").read_text()).group(1)
-    assert version_key(brain) >= version_key(SIGNED_FROM)

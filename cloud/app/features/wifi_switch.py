@@ -10,7 +10,7 @@ import hashlib
 import hmac
 import logging
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -25,19 +25,6 @@ SSID_MAX = 32
 PASS_MIN = 8
 PASS_MAX = 64
 _HEX = set("0123456789abcdefABCDEF")
-
-
-# The first firmware that reads only the signed command. Older ones read
-# "<ssid>\n<password>" and nothing else, so they keep getting it until they update.
-SIGNED_FROM = "0.12.0"
-
-
-def _reads_signed(node: Dict[str, Any]) -> bool:
-    """A board that never said its version is taken as new: signed is the safe side."""
-    from app.features.firmware_store import version_key
-
-    version = str(node.get("firmware_version") or "")
-    return not version or version_key(version) >= version_key(SIGNED_FROM)
 
 
 def _signed_command(signer: str, ssid: str, password: str, key: bytes, ms: str) -> str:
@@ -57,16 +44,13 @@ def _signed_command(signer: str, ssid: str, password: str, key: bytes, ms: str) 
     return f"wifi:{ms}:{ssid_hex}:{sealed}:{mac}"
 
 
-def _payloads(node: Dict[str, Any], node_id: str,
-              ssid: str, password: str) -> Optional[list]:
-    """What goes on the wire, once per key the board may check it with; None with no key."""
+def _payloads(node_id: str, ssid: str, password: str) -> List[str]:
+    """The signed command, once per key the board may check it with; none with no key."""
     from app.features.node_store import signing_keys
 
-    if not _reads_signed(node):
-        return [f"{ssid}\n{password}"]
     ms = str(int(time.time() * 1000))
     keys = signing_keys(node_id)
-    return [_signed_command(node_id, ssid, password, k, ms) for k in keys] or None
+    return [_signed_command(node_id, ssid, password, k, ms) for k in keys]
 
 
 def switch_network(node_id: str, ssid: str, password: str,
@@ -92,18 +76,17 @@ def switch_network(node_id: str, ssid: str, password: str,
     if password and (len(password.encode("utf-8")) < PASS_MIN
                      or (len(password.encode("utf-8")) == PASS_MAX and not set(password) <= _HEX)):
         return {"ok": False, "error": "bad_password"}
-    # Newline is the older boards' separator; SSIDs/passwords may contain anything else.
+    # A new line is a slip of the paste, and a zero ends the password on the board.
     if "\n" in ssid or "\n" in password or "\0" in password:
         return {"ok": False, "error": "bad_chars"}
 
     # Ownership check: otherwise any account could move someone's robot.
-    node = get_node(node_id)
-    if node is None:
+    if get_node(node_id) is None:
         logger.warning("[wifi] refused: %s is not a node this caller owns", node_id)
         return {"ok": False, "error": "not_yours"}
 
     try:
-        payloads = _payloads(node, node_id, ssid, password)
+        payloads = _payloads(node_id, ssid, password)
     except KeyUnreadable:
         logger.error("[wifi] %s: its key record cannot be read", node_id)
         return {"ok": False, "error": "key_unreadable"}

@@ -49,7 +49,7 @@ def test_signed_and_sealed_with_the_boards_own_key(monkeypatch):
         device_keys.open_enrolment("n1")
         own = bytes.fromhex(device_keys.issue_key("n1"))
         device_keys.confirm_key("n1")
-        sent = _sent_payloads({"node_id": "n1", "firmware_version": "0.12.0"})
+        sent = _sent_payloads({"node_id": "n1"})
         assert len(sent) == 1
         address, payload = sent[0]
         assert address == "n1/wifi"
@@ -64,13 +64,13 @@ def test_a_key_only_issued_sends_it_under_both_keys_and_a_new_board_the_shared_o
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"shared-secret")
     appdb.configure(mongomock.MongoClient()["t"])
     try:
-        sent = _sent_payloads({"node_id": "n2", "firmware_version": "0.12.0"})
+        sent = _sent_payloads({"node_id": "n2"})
         assert [_open(p, "n2", b"shared-secret") for _, p in sent] == [("بيت: 5G", "hunter2:22")]
 
         device_keys.open_enrolment("n3")
         own = bytes.fromhex(device_keys.issue_key("n3"))
         # It still checks with the shared key: the first is refused, the second is taken.
-        sent = _sent_payloads({"node_id": "n3", "firmware_version": "0.12.0"},
+        sent = _sent_payloads({"node_id": "n3"},
                               [Sent(False, "refused"), Sent(True)])
         opened = [(_open(p, "n3", own), _open(p, "n3", b"shared-secret")) for _, p in sent]
         assert len(sent) == 2 and any(o[0] for o in opened) and any(o[1] for o in opened)
@@ -78,12 +78,13 @@ def test_a_key_only_issued_sends_it_under_both_keys_and_a_new_board_the_shared_o
         appdb.reset()
 
 
-def test_a_board_on_older_firmware_still_gets_the_old_form_until_it_updates(monkeypatch):
-    """Boards in the field must keep working: they read only "<ssid>\\n<password>"."""
+def test_it_is_signed_whatever_version_the_row_says(monkeypatch):
+    """A password is never sent in the clear because a row's version is old or missing."""
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"shared-secret")
     appdb.configure(mongomock.MongoClient()["t"])
     try:
-        (_, brain), = _sent_payloads({"node_id": "n5", "firmware_version": "0.11.6"})
-        assert brain == "بيت: 5G\nhunter2:22"
+        for version in ("0.11.6", ""):
+            (_, sent), = _sent_payloads({"node_id": "n5", "firmware_version": version})
+            assert _open(sent, "n5", b"shared-secret") == ("بيت: 5G", "hunter2:22")
     finally:
         appdb.reset()

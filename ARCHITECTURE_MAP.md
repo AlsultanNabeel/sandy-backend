@@ -2717,9 +2717,7 @@ is only issued): `wifi:<ms>:<ssid hex>:<sealed hex>:<hmac>`, the HMAC over
 password, zero-padded to 64 bytes, XORed with HMAC over `wifi-pass|<signer>|<ms>|0` and `…|1`,
 so the command never carries it in the clear. The board refuses it unsigned, with its clock unset, more than
 two minutes off, or not newer than the last one it took (a recorded one is never replayed); the
-brain checks it in safe mode too, and the setup page is not touched. A brain from before it (under
-`0.12.0`, `wifi_switch.SIGNED_FROM`, read from the heartbeat's version) still gets
-`<ssid>\n<password>` until it updates; one with no version is sent the signed one. A `board`
+brain checks it in safe mode too, and the setup page is not touched. A `board`
 other than `brain` (an app from before the camera's removal) is refused, never sent to the brain.
 
 A release keeps its erase (`node_pending_erase`, keyed by board, thirty days TTL), so a robot
