@@ -8,7 +8,7 @@ call her live voice plays from the robot's speaker instead of the phone. The wor
 the chat: the conversation stays whole, and he can read what she said if he missed it.
 
 No new path to the robot. Her audio goes down the robot's radio socket (§2.4f): the server
-publishes `sandy/node/<id>/radio` `open`, the robot opens its socket with ``"mode": "radio"``,
+sends `radio` `open` on its control link, the robot opens its socket with ``"mode": "radio"``,
 and `voice_ws/radio_relay` plays what waits here, the same 24 kHz PCM a station is. So it needs a
 robot with the `radio` capability (firmware 0.13.0 on) and no firmware change. While a station
 plays there, her words go into the station's stream.

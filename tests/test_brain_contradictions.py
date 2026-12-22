@@ -10,6 +10,7 @@ from types import SimpleNamespace as NS
 import pytest
 from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
+from app.integrations.robot_link import Sent
 from app.blocks import entries
 from app.brain import loop
 from app.utils.user_profiles import active_user_profile_context
@@ -17,13 +18,13 @@ from app.utils.user_profiles import active_user_profile_context
 
 @pytest.fixture
 def sent(monkeypatch):
-    """What reached the AC: a registered device on a stand-in broker."""
+    """What reached the AC: a registered device on a stand-in robot."""
     from brain_fakes import on_node
 
     from app.features import device_store
     out = []
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
-                        lambda: NS(send_to_topic=lambda topic, payload: out.append(payload) or True))
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
+                        lambda: NS(send_to_device=lambda address, payload: out.append(payload) or Sent(True)))
     with active_user_profile_context(A):
         device_store.add_device("ac", "AC", "switch", on_node("ac"))
     return out

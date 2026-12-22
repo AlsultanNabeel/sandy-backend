@@ -3,9 +3,9 @@
 The app's device sheet arms the robot's receiver and asks for the caught code itself, so the
 phone has to stay on that screen. From the chat and a call (`brain/tools_ir.py`) she answers at
 once and he presses after, so the server holds the learn instead: `start` arms the board
-(`sandy/node/<id>/ir` "learn", the payload the app sends) and keeps, on his robot's row, which
+(`ir` "learn", what the app sends) and keeps, on his robot's row, which
 device and button the next code is for and until when (`WINDOW_S`, the board's own learn
-timeout). The board reports what it caught on `ir/learned` (`mqtt_ingest`), and `captured` saves
+timeout). The board reports what it caught on its control link (`api/control_ws`), and `captured` saves
 it under that button (`device_store.learn_ir_button`, the app's own save) inside the window, in
 the robot owner's scope. A code outside a window is only the last code, as before.
 
@@ -59,19 +59,14 @@ def ir_devices() -> List[Dict[str, Any]]:
 def start(device: Dict[str, Any], button: str, user_id: str) -> Dict[str, Any]:
     """Arm his robot to catch ``button`` for ``device``; ``sent`` is whether the board was told."""
     from app.features import robot_busy
-    from app.integrations.device_publisher import get_device_publisher
+    from app.integrations.robot_link import get_robot_link
     node_id = str((device.get("transport") or {}).get("node_id") or "").strip()
     button = " ".join(str(button or "").split()).lower()
     if not node_id:
         return {"ok": False, "error": "no_node"}
     if not button:
         return {"ok": False, "error": "bad_button"}
-    try:
-        sent = bool(get_device_publisher().send_to_topic(f"sandy/node/{node_id}/ir", "learn"))
-    except (OSError, RuntimeError) as exc:
-        logger.warning("[IrLearn] the robot was not armed: %s", exc)
-        sent = False
-    if not sent:
+    if not get_robot_link().send_to_device(f"{node_id}/ir", "learn"):
         return {"ok": False, "error": "not_sent"}
     coll = node_store._coll()
     if coll is None:
@@ -92,7 +87,7 @@ def window_over(user_id: str, node_id: str) -> None:
 
 
 def captured(node_id: str, code: str) -> Optional[Dict[str, Any]]:
-    """A code his robot caught (from `mqtt_ingest`, no scope open): saved under the armed button
+    """A code his robot caught (from `api/control_ws`, no scope open): saved under the armed button
     when a window is open, else None. Saved in the robot owner's scope only."""
     from app.features import robot_busy
     from app.features.device_store import learn_ir_button

@@ -77,8 +77,8 @@ def test_her_answer_s_move_plays_over_a_call():
     allowed = _fn(face, "static bool life_allowed(")
     assert "if (talk) return true;" in allowed
     assert "s_mood_from_app || s_focus_phase != 0" in allowed.split("if (talk)")[0]
-    mqtt = _src("sandy_mqtt.c")
-    assert '"talk"' in mqtt and "cJSON_IsTrue(talk)" in mqtt
+    commands = _src("sandy_commands.c")
+    assert '"talk"' in commands and "cJSON_IsTrue(talk)" in commands
     assert "bool talk" in _src("include/sandy_face.h")
 
 
@@ -99,4 +99,4 @@ def test_she_stays_awake_between_moves_by_day():
 
 
 def test_the_board_says_it_plays_scenes():
-    assert '\\"idle_scenes\\"' in _src("sandy_mqtt.c")
+    assert '\\"idle_scenes\\"' in _src("sandy_commands.c")

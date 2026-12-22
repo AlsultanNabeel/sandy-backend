@@ -210,11 +210,11 @@ def test_shutdown_sends_radio_end_restart(radio):
     relay = _relay(board)
     t, out = _run_in_thread(relay)
     assert _wait(lambda: relay.bytes_out > 0)
-    RR._STOPPING.set()
+    RR.STOPPING.set()
     try:
         t.join(5)
     finally:
-        RR._STOPPING.clear()
+        RR.STOPPING.clear()
     assert out["why"] == "restart" and board.json()[-1] == {"type": "radio_end", "why": "restart"}
 
 

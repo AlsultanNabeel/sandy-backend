@@ -6,7 +6,7 @@ esp_err_t ota_init(void);
 
 // Signed OTA pull: first check a minute after boot, then every six hours.
 void      ota_updates_start(void);
-// Check now (MQTT "ota" command); only signed manifest releases are installed. `force`
+// Check now (the `ota` command); only signed manifest releases are installed. `force`
 // (the owner pressed «update now») skips the weak-signal wait for this check only; a call,
 // an image on trial and the signature still stop it.
 void      ota_check_now(bool force);

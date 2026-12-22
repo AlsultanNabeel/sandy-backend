@@ -1,4 +1,4 @@
-"""A factory reset is signed: a bare word on the broker no longer wipes a robot."""
+"""A factory reset is signed: a bare word never wipes a robot."""
 from __future__ import annotations
 
 import hashlib
@@ -10,8 +10,9 @@ import mongomock
 
 import app.db as appdb
 from app.features import device_keys, node_store
+from app.integrations.robot_link import Sent
 
-FW = Path(__file__).resolve().parent.parent / "firmware/brain-core/main/sandy_mqtt.c"
+FW = Path(__file__).resolve().parent.parent / "firmware/brain-core/main/sandy_commands.c"
 
 
 def _check(command: str, node_id: str, key: bytes) -> bool:
@@ -44,7 +45,7 @@ def test_signed_with_the_shared_key_before_that(monkeypatch):
 
 def test_the_board_takes_only_a_signed_recent_command():
     src = FW.read_text(encoding="utf-8")
-    body = src[src.index("static void _handle_factory_reset("):]
+    body = src[src.index("static bool _handle_factory_reset("):]
     body = body[:body.index("\n}\n")]
     assert "voice_verify_signed(" in body and "ERASE_WINDOW_MS" in body
     assert 'factory_reset|%s|%s' in body
@@ -57,17 +58,17 @@ def test_a_release_sends_only_the_robots_erase(monkeypatch):
     sent = []
 
     class _Client:
-        def publish_service(self, topic, payload):
-            sent.append((topic, payload))
-            return True
+        def send_service(self, address, payload):
+            sent.append((address, payload))
+            return Sent(True)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
                         lambda: _Client())
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"shared-secret")
     appdb.configure(mongomock.MongoClient()["t"])
     try:
         assert node_store._wipe_board("node3")
-        assert {t for t, _ in sent} == {"sandy/node/node3/factory_reset"}
+        assert {t for t, _ in sent} == {"node3/factory_reset"}
     finally:
         appdb.reset()
 
@@ -75,14 +76,15 @@ def test_a_release_sends_only_the_robots_erase(monkeypatch):
 # ── F6: a key only issued may not be on the board yet ──
 
 def _released(monkeypatch, confirm: bool):
+    """The board checks with the last key it could hold, so the one before is refused."""
     sent = []
 
     class _Client:
-        def publish_service(self, topic, payload):
-            sent.append((topic, payload))
-            return True
+        def send_service(self, address, payload):
+            sent.append((address, payload))
+            return Sent(confirm or len(sent) == 2)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
                         lambda: _Client())
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"shared-secret")
     appdb.configure(mongomock.MongoClient()["t"])
@@ -94,7 +96,7 @@ def _released(monkeypatch, confirm: bool):
         assert node_store._wipe_board("node4")
     finally:
         appdb.reset()
-    return [p for t, p in sent if t == "sandy/node/node4/factory_reset"], bytes.fromhex(own)
+    return [p for t, p in sent if t == "node4/factory_reset"], bytes.fromhex(own)
 
 
 def test_an_erase_under_an_unconfirmed_key_goes_with_both_keys(monkeypatch):

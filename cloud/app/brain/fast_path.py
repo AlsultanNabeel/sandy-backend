@@ -7,7 +7,7 @@ sentence with one possible reading while the user stands in a dark room.
 
 This module answers that class of sentence with no model call at all. It does
 **not** execute anything: it returns the tool call the model would have made, and
-the brain's `device_control` → `command_payload` → `tenant_owns_topic` run
+the brain's `device_control` → `command_payload` → `tenant_owns_address` run
 exactly as they do for the model. Every tenancy and
 actuation check downstream is untouched, which is the property that makes this
 safe to add — the fast path can be wrong about *intent* and still cannot be

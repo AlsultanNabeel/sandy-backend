@@ -140,22 +140,17 @@ struct FocusSession: Identifiable {
 
 // ── الأجهزة والوحدات — /api/devices و /api/nodes ──
 
-/// مخرج على وحدة ساندي مربوطة — الطريقة الوحيدة اللي بيوصل فيها جهاز. جهاز انحفظ قبل
-/// بموضوع MQTT خام أو عنوان ويب بيوصل بنوعه، وما بيوصله أمر (`isSupported`).
+/// مخرج على وحدة ساندي مربوطة — الطريقة الوحيدة اللي بيوصل فيها جهاز.
 struct DeviceTransport: Equatable {
-    let kind: String
     let nodeId: String
     let output: String
-
-    var isSupported: Bool { kind == "node" }
 
     var asDict: [String: Any] {
         ["kind": "node", "node_id": nodeId, "output": output]
     }
 
     static func from(_ raw: [String: Any]) -> DeviceTransport {
-        DeviceTransport(kind: raw["kind"] as? String ?? "",
-                        nodeId: raw["node_id"] as? String ?? "",
+        DeviceTransport(nodeId: raw["node_id"] as? String ?? "",
                         output: raw["output"] as? String ?? "")
     }
 }

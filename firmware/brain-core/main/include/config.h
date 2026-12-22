@@ -1,7 +1,7 @@
 #pragma once
 
 // ─── Feature flags ───
-// 1 = enabled at boot. WIFI gates MQTT / OTA / voice.
+// 1 = enabled at boot. WIFI gates the control link / OTA / voice.
 #define ENABLE_WIFI     1
 #define ENABLE_FACE     1   // ST7789 display
 #define ENABLE_SERVO    1
@@ -10,7 +10,7 @@
 #define ENABLE_TOUCH    0
 #define ENABLE_MIC      0   // MAX9814 clap mic
 #define ENABLE_OTA      1   // needs WIFI: signed releases from the server
-#define ENABLE_MQTT     1   // needs WIFI: cloud body control
+#define ENABLE_LINK     1   // needs WIFI: the control link, commands and heartbeat
 #define ENABLE_VOICE    1   // needs WIFI
 #define ENABLE_WAKEWORD 1   // local WakeNet gate for voice (needs VOICE)
 #define ENABLE_SPK_TEST 0   // triple-beep amp + speaker check
@@ -29,10 +29,10 @@
 // قصير بطلبه: يقدر يغيّر الواي فاي بعد ٣٠ ثانية، وهي بتضل تحاول تتصل.
 #define PROVISION_WINDOW_MS  30000
 // On a network that works and reaches nothing (no internet, a sign-in page), this long with
-// no word from the server (broker, call, update, a probe) raises it too; the server's next
+// no word from the server (control link, call, update, a probe) raises it too; the server's next
 // answer takes it down. Long: an ordinary internet cut at home would raise it as well.
 #define PROVISION_NO_SERVER_MS (10 * 60 * 1000)
-#define ENABLE_IR       1   // needs MQTT: IR learn + replay over RMT
+#define ENABLE_IR       1   // needs LINK: IR learn + replay over RMT
 #define ENABLE_LED      1   // on-board WS2812 status LED
 #define ENABLE_RADIO    1   // needs VOICE + WAKEWORD: a station from the server on her speaker
 
@@ -118,10 +118,17 @@
 // ─── Touch ───
 #define TOUCH_DEBOUNCE_MS       80
 
-// ─── MQTT ───
-#define MQTT_STATUS_INTERVAL_MS 5000
-// Events (sandy_events.h) sent per heartbeat: 4 every 5 s stays under the server's 60 a minute.
-#define EVENTS_PER_BEAT 4
+// ─── The control link (sandy_link.c) ───
+#define LINK_START_MS           20000   // after boot
+// A beat this often also keeps the server's router from closing an idle socket (55 s).
+#define LINK_BEAT_MS            15000
+// The server answers every beat: three with no answer and the link is dead.
+#define LINK_DEAD_MS            45000
+// Events (sandy_events.h): 4 every 5 s stays under the server's 60 a minute.
+#define LINK_EVENTS_MS          5000
+#define LINK_EVENTS_EACH        4
+// Its task's stack, internal: the TLS handshake and every command run on it.
+#define LINK_STACK              7168
 
 // ─── Health (sandy_health.c) ───
 // This many crash restarts (panic or watchdog) without a run of HEALTH_STABLE_MS between
@@ -141,17 +148,13 @@
 #define HEALTH_LOW_STATUS_MS       30000
 // A task with less stack headroom than this is logged once: one deeper call from overflow.
 #define HEALTH_STACK_EDGE          512
-// The broker's status task (`sandy_mqtt.c`), in PSRAM. 14 Dec 2026 it had 452 bytes left of
-// 3072 (2620 used): this keeps four times the edge above that.
-#define MQTT_STATUS_STACK          5120
 
-// Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.22"
+// Said as the control link opens. Bump with each flash.
+#define SANDY_FW_VERSION "0.13.23"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
 #define SANDY_BOARD_ID "sandy-brain-s3"
-#define MQTT_RECONNECT_MS       5000
 
 // ─── Voice: I2S digital mic (INMP441) ───
 #define PIN_I2S_MIC_SCK         5       // BCLK / SCK

@@ -108,7 +108,7 @@ Azure OpenAI                        primary brain (chat with tools, vision)
 Gemini                              Live voice and TTS
 OpenAI                              fallback when Azure fails
 Exa                                 web research
-ESP-IDF · MQTT                      firmware (one ESP32-S3 board) and device transport
+ESP-IDF                             firmware (one ESP32-S3 board)
 SwiftUI                             iPhone client
 Heroku                              deployment
 ```

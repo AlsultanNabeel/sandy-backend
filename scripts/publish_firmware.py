@@ -60,8 +60,8 @@ _SECRET_NAME = re.compile(r"PASS|KEY|PAIR|USER|SSID|TOKEN|HOST", re.I)
 
 
 def _secret_values(sketch: pathlib.Path) -> list:
-    """The identity values in the real secrets.h: pairing code, broker login and
-    host, Wi-Fi, keys. Anything that belongs to one robot and not to all."""
+    """The identity values in the real secrets.h: pairing code, hosts,
+    Wi-Fi, keys. Anything that belongs to one robot and not to all."""
     f = sketch / "secrets.h"
     if not f.exists():
         return []

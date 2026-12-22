@@ -7,15 +7,14 @@ only the robot's page renamed the robot: «سمّي اللمبة ضو الصال
 """
 from __future__ import annotations
 
-import json
 
 import pytest
 from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
+from robot_fakes import says
 
 from app.brain import tools, voice
 from app.brain.ctx import TurnCtx
 from app.features import device_store, node_store
-from app.integrations import mqtt_ingest
 from app.utils.user_profiles import active_user_profile_context
 
 PARTS = [{"id": "ir", "kind": "ir"}, {"id": "relay1", "kind": "relay"}]
@@ -27,7 +26,7 @@ def home(brain_db):  # noqa: F811
         brain_db["sandy_nodes"].insert_one({"node_id": node, "user_id": uid, "label": "ساندي",
                                             "outputs": [], "telemetry": {}})
         body = {"online": True, "uptime": 100, "outputs": PARTS}
-        mqtt_ingest._handle_message(f"sandy/node/{node}/status", json.dumps(body).encode())
+        says(node, body)
     return brain_db
 
 

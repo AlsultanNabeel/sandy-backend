@@ -6,8 +6,7 @@ payload, the caller sends it. Collection ``sandy_devices``: name (slug), label,
 room, control_type, transport ({"kind": "node", node_id, output}: an output on a
 board the tenant paired, the only way a device is reached), meta, state, last_seen,
 updated_at. `online` is not stored: it is read from the device's board each time
-(`_with_presence`). A row saved with a raw MQTT topic or a web address before those
-were removed is listed but reaches nothing (`device_topic` is None).
+(`_with_presence`).
 """
 
 from __future__ import annotations
@@ -167,18 +166,16 @@ def _public(d: Dict[str, Any]) -> Dict[str, Any]:
 
 def _with_presence(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Each device's `online`, from the board behind it, read now: nothing writes it on the
-    device row. Only a node device can be connected (`node_store.part_present` is True);
-    `board_gone` is set when its board said it went, and that is what refuses a command."""
-    if not any((d.get("transport") or {}).get("kind") == "node" for d in docs):
-        for d in docs:
-            d["online"], d["board_gone"] = False, False
+    device row. `board_gone` is set when its board's link is closed, and that is what refuses
+    a command."""
+    if not docs:
         return docs
     from app.features.node_store import list_nodes, part_present
 
     nodes = {n["node_id"]: n for n in list_nodes()}
     for d in docs:
         t = d.get("transport") or {}
-        node = nodes.get(str(t.get("node_id") or "")) if t.get("kind") == "node" else None
+        node = nodes.get(str(t.get("node_id") or ""))
         present = part_present(node, t.get("output"))
         d["online"], d["board_gone"] = present is True, present is False
     return docs
@@ -189,8 +186,7 @@ def _retired(d: Dict[str, Any]) -> bool:
     the database and is passed over by every read, so nothing lists it or sends to it."""
     from app.features.node_store import retired_output
 
-    t = d.get("transport") or {}
-    return t.get("kind") == "node" and retired_output(t.get("output"))
+    return retired_output((d.get("transport") or {}).get("output"))
 
 
 def list_devices() -> List[Dict[str, Any]]:
@@ -334,15 +330,15 @@ def set_screen_state(node_id: str, payload: str) -> None:
             set_state(d["name"], payload)
 
 
-# A command's state stands this long against the board's own report: a heartbeat (retained,
-# every few seconds) may have left the board before the command reached it.
+# A command's state stands this long against the board's own report: a beat may have
+# left the board before the command reached it.
 BOARD_STATE_GRACE_S = 15
 
 
 def set_board_states(node_id: str, states: Dict[str, str]) -> int:
     """What the board says its outputs are now (`{output: state}`), on this tenant's devices
     of that node; a state set by a command in the last `BOARD_STATE_GRACE_S` is left alone.
-    Writes only real changes (heartbeats come every few seconds)."""
+    Writes only real changes (this runs on every heartbeat)."""
     coll = _coll()
     node_id = (node_id or "").strip()
     if coll is None or not node_id or not states:
@@ -438,28 +434,23 @@ def delete_devices_for_node(node_id: str) -> Optional[int]:
         return None
 
 
-def device_topic(device: Dict[str, Any]) -> Optional[str]:
-    """MQTT topic for a device, from its transport; None for anything but a node output,
-    and for a retired board's."""
+def device_address(device: Dict[str, Any]) -> Optional[str]:
+    """Where a device is reached (``<node_id>/<output>``), from its transport; None when it is
+    not whole, and for a retired board's."""
     if _retired(device):
         return None
     t = device.get("transport") or {}
-    kind = str(t.get("kind", "")).strip().lower()
-    if kind == "node":
-        node_id = str(t.get("node_id", "")).strip()
-        output = str(t.get("output", "")).strip()
-        if node_id and output:
-            return f"sandy/node/{node_id}/{output}"
-    return None
+    node_id = str(t.get("node_id", "")).strip()
+    output = str(t.get("output", "")).strip()
+    return f"{node_id}/{output}" if node_id and output else None
 
 
-def _topic_query(topic: str) -> Dict[str, Any]:
-    """device_topic() run backwards, so ownership is one indexed lookup.
+def _address_query(address: str) -> Dict[str, Any]:
+    """device_address() run backwards, so ownership is one indexed lookup.
 
     If the two ever disagree the actuation is refused (a test pins them equal).
     """
-    rest = topic[len("sandy/node/"):] if topic.startswith("sandy/node/") else ""
-    node_id, _, output = rest.partition("/")
+    node_id, _, output = address.partition("/")
     if not node_id or not output:
         return {"_id": {"$exists": False}}   # can match nothing
     return {"transport.kind": "node",
@@ -467,17 +458,17 @@ def _topic_query(topic: str) -> Dict[str, Any]:
             "transport.output": output}
 
 
-def tenant_owns_topic(topic: str) -> bool:
-    """True when ``topic`` actuates a device of the current tenant on a node the tenant
+def tenant_owns_address(address: str) -> bool:
+    """True when ``address`` actuates a device of the current tenant on a node the tenant
     still has paired (the scoped reads are the check). The node is asked too: a device row
     left behind by a release that failed halfway must not drive a robot sold on."""
     coll = _coll()
     if coll is None:
         return False
-    topic = (topic or "").strip()
-    if not topic:
+    address = (address or "").strip()
+    if not address:
         return False
-    query = _topic_query(topic)
+    query = _address_query(address)
     from app.features.node_store import retired_output
     if retired_output(query.get("transport.output")):
         return False
@@ -487,13 +478,12 @@ def tenant_owns_topic(topic: str) -> bool:
         from app.features.node_store import get_node
         return get_node(query["transport.node_id"]) is not None
     except Exception as e:  # noqa: BLE001 — a lookup failure must not actuate
-        logger.warning("[DeviceStore] ownership check failed for %s: %s", topic, e)
+        logger.warning("[DeviceStore] ownership check failed for %s: %s", address, e)
         return False
 
 
 def _valid_transport(transport: Any) -> bool:
-    """Only an output on a node. A raw MQTT topic let a tenant publish anywhere outside the
-    node tree on the server's own broker login, and a web address was never sent at all."""
+    """Only an output on a node: nothing else is ever sent to."""
     if not isinstance(transport, dict):
         return False
     from app.features.node_store import retired_output

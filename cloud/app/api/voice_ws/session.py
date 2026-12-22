@@ -391,19 +391,10 @@ def _authenticate(ws, remote: str) -> bool:
             _caps_var.set(tuple(str(c) for c in caps[:8]) if isinstance(caps, list) else ())
             _mode_var.set("radio" if msg.get("mode") == "radio" else "")
 
-            # هون بيتسلّم اللوح بيانات الوسيط الخاصة فيه: المصافحة موثّقة بمفتاح غير
-            # مفتاح الوسيط المشترك. بلا سطر بالجدول بيضلّ ع بياناته الحالية. بس للوح
-            # المقترن: اللوح الجديد بيوصل الوسيط بدخول المصنع، وبيقترن فيه.
             reply: Dict[str, Any] = {"type": "auth_ok"}
-            try:
-                from app.features.broker_creds import creds_for_device
-                creds = creds_for_device(device_id) if owner else None
-                if creds:
-                    reply["broker"] = creds
-            except (ImportError, ValueError, TypeError, AttributeError) as exc:
-                # إضافة ع المصافحة، مش شرط فيها.
-                logger.warning("[voice_ws] broker credential lookup failed for %s: %s",
-                               device_id, exc)
+            if not owner:
+                # Nobody's yet: its control link takes the pairing code and its erase only.
+                reply["limited"] = True
 
             # A paired board still on the shared key gets its own key in this reply.
             if kv != KEY_VERSION and owner:
@@ -416,9 +407,8 @@ def _authenticate(ws, remote: str) -> bool:
                                    device_id, exc)
 
             ws.send(json.dumps(reply))
-            logger.info("[voice_ws] auth OK device=%s owner=%s remote=%s creds=%s key=%s",
+            logger.info("[voice_ws] auth OK device=%s owner=%s remote=%s key=%s",
                         device_id, owner or "—", remote,
-                        "sent" if "broker" in reply else "—",
                         "own" if kv == KEY_VERSION else
                         ("issued" if "device_key" in reply else "shared"))
             return True

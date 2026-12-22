@@ -123,7 +123,7 @@ def line(card: Dict[str, Any]) -> str:
 def send(card: Dict[str, Any]) -> int:
     """On every online robot of his: how many got it."""
     from app.features import device_store, node_store, screen_sender
-    from app.integrations import device_publisher
+    from app.integrations import robot_link
     sent = 0
     try:
         robots = [d for d in device_store.devices_on_output("screen") if d.get("online")]
@@ -132,10 +132,10 @@ def send(card: Dict[str, Any]) -> int:
             if card["kind"] == "image":
                 sent += bool(screen_sender.send_image(node_id, _picture(card["image_id"]) or b"").get("ok"))
                 continue
-            topic = device_store.device_topic(d)
+            address = device_store.device_address(d)
             caps = (node_store.get_node(node_id) or {}).get("capabilities") or []
             body = payload(card) if CAPABILITY in caps else line(card)
-            if topic and device_publisher.get_device_publisher().send_to_topic(topic, body):
+            if address and robot_link.get_robot_link().send_to_device(address, body):
                 # Recorded as a command's line is, so a reminder's timed dismiss leaves it.
                 device_store.set_state(d["name"], body)
                 sent += 1

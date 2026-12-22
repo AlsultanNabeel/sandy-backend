@@ -2,7 +2,7 @@
 reset reason and why she restarted herself, the crash summary from the core dump on the boot
 after a crash, every wake word, call and radio open and close with its reason, every part's
 status change (LINK LOST, NO WIFI, LOW MEMORY) and the Wi-Fi and server drops. Each goes to
-`sandy/node/<id>/event`, where the server keeps it thirty days (robot_events.py), so «why did
+`<id>/event`, where the server keeps it thirty days (robot_events.py), so «why did
 the radio stop?» and «why did she restart?» need no cable. These checks read the sources."""
 
 from __future__ import annotations
@@ -130,20 +130,18 @@ def test_status_changes_and_network_drops_are_kept():
     wifi = _src("sandy_wifi.c")
     assert 'events_add("wifi", "lost", d)' in wifi
     assert 'events_add("wifi", "connected", NULL)' in wifi
-    mqtt = _src("sandy_mqtt.c")
-    assert 'events_add("wifi", "server_lost", NULL)' in mqtt
-    assert 'events_add("wifi", "server_back", NULL)' in mqtt
+    link = _src("sandy_link.c")
+    assert 'events_add("wifi", "server_lost", NULL)' in link
+    assert 'events_add("wifi", "server_back", NULL)' in link
 
 
-def test_sent_on_the_event_topic_at_qos1_under_the_servers_limit():
-    mqtt = _src("sandy_mqtt.c")
-    send = _fn(mqtt, "static bool send_event(const char *json)")
-    assert '"%s/event"' in send
-    assert "esp_mqtt_client_enqueue(s_client, topic, json, 0, 1, 0, true)" in send
-    task = _fn(mqtt, "static void _status_task(void *arg)")
-    assert "if (s_up) events_flush(send_event, EVENTS_PER_BEAT);" in task
-    beats_a_minute = 60000 // _define("MQTT_STATUS_INTERVAL_MS")
-    assert _define("EVENTS_PER_BEAT") * beats_a_minute < robot_events.PER_MINUTE
+def test_sent_on_the_link_under_the_servers_limit():
+    link = _src("sandy_link.c")
+    assert '\\"type\\":\\"event\\",\\"e\\":%s' in _fn(link, "static bool send_event(const char *json)")
+    hold = _fn(link, "static link_end_t hold_link(bool *steady)")
+    assert "events_flush(send_event, LINK_EVENTS_EACH);" in hold
+    turns_a_minute = 60000 // _define("LINK_EVENTS_MS")
+    assert _define("LINK_EVENTS_EACH") * turns_a_minute < robot_events.PER_MINUTE
     # The JSON is the one the server reads.
     flush = _fn(_src("sandy_events.c"), "void events_flush(bool (*send)(const char *json), int max)")
     for key in ('\\"k\\"', '\\"why\\"', '\\"d\\"', '\\"t\\"', '\\"up\\"'):
@@ -151,7 +149,8 @@ def test_sent_on_the_event_topic_at_qos1_under_the_servers_limit():
 
 
 def test_she_says_she_sends_events():
-    assert '\\"events\\"' in _src("sandy_mqtt.c").split('"\\"capabilities\\":[', 1)[1][:120]
+    caps = _fn(_src("sandy_commands.c"), "const char *commands_capabilities_json(void)")
+    assert '\\"events\\"' in caps
     assert robot_events.CAPABILITY in KNOWN_CAPABILITIES
 
 

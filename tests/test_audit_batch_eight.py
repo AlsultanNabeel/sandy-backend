@@ -6,9 +6,9 @@ the worst defects of the whole exercise, and both are about a customer leaving:
 * **Unpairing a robot did not stop the app controlling it.** `unpair_node`
   deleted the node row, and nothing else. Every device the node actuates — the
   light, the neck, the face — kept its row, and §2.7's boundary asks *"is this
-  topic a device in the calling tenant's registry?"*, not *"does the tenant
-  still own the node"*. The board is no help either: its topics come from the
-  pairing code compiled into it, so it obeys whoever publishes. Sell the robot,
+  address a device in the calling tenant's registry?"*, not *"does the tenant
+  still own the node"*. The board is no help either: its address comes from the
+  pairing code compiled into it, so it obeys whatever reaches it. Sell the robot,
   and the seller's phone still switches the buyer's light.
 
 * **Deleting an account left nine collections behind**, including the semantic
@@ -26,6 +26,7 @@ from __future__ import annotations
 import mongomock
 import pytest
 from brain_fakes import on_node
+from app.integrations.robot_link import Sent
 
 
 U = "cust-1"
@@ -54,8 +55,8 @@ def _paired_robot_with_a_light():
     device_store.add_device(
         "light", "نور الغرفة", "switch",
         {"kind": "node", "node_id": node_id, "output": "light"})
-    topic = device_store.device_topic(device_store.get_device("light"))
-    return node_id, topic
+    address = device_store.device_address(device_store.get_device("light"))
+    return node_id, address
 
 
 def test_unpairing_a_robot_stops_the_app_controlling_it(db):
@@ -64,15 +65,15 @@ def test_unpairing_a_robot_stops_the_app_controlling_it(db):
     from app.utils import user_profiles
 
     with user_profiles.active_user_profile_context(P):
-        node_id, topic = _paired_robot_with_a_light()
-        assert device_store.tenant_owns_topic(topic), "the fixture is wrong"
+        node_id, address = _paired_robot_with_a_light()
+        assert device_store.tenant_owns_address(address), "the fixture is wrong"
 
         out = node_store.unpair_node(node_id)
 
         assert out["ok"] is True
         assert out["devices_removed"] == 1, \
             "unpair reported success while leaving the devices behind"
-        assert not device_store.tenant_owns_topic(topic), \
+        assert not device_store.tenant_owns_address(address), \
             "the account can still actuate a robot it no longer owns"
         assert device_store.list_devices() == [], \
             "the app still lists a device on a released node"
@@ -208,32 +209,35 @@ def test_releasing_a_robot_wipes_it_and_clears_devices_before_the_node_row(db,
                                                                           monkeypatch):
     """Two orderings, both load-bearing, both invisible to a source-text check.
 
-    The wipe must go out **before** the node row disappears, because the publish
+    The wipe must go out **before** the node row disappears, because the send
     path checks that the caller owns the node — one line later they do not. And
     the devices must go **before** it too: `ingest_status` looks the node up and
     provisions from its outputs afterwards, so a heartbeat already past that
     lookup would rebuild the whole robot in the registry of the account that
-    just released it. Boards heartbeat every few seconds.
+    just released it. Boards beat every fifteen seconds.
     """
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"test-shared-key")  # signs the wipe
     import app.features.node_store as node_store
-    import app.integrations.device_publisher as device_publisher
+    import app.integrations.robot_link as robot_link
     from app.features import device_store
     from app.utils import user_profiles
 
     seen = []
 
     class _Client:
-        def publish_service(self, topic, payload):
+        def send_service(self, address, payload):
             seen.append(("wipe", db["sandy_nodes"].count_documents({}),
                          db["sandy_devices"].count_documents({})))
-            return True
+            return Sent(True)
 
-    monkeypatch.setattr(device_publisher, "get_device_publisher", lambda: _Client())
+        def renew(self, node_id):
+            pass
+
+    monkeypatch.setattr(robot_link, "get_robot_link", lambda: _Client())
 
     with user_profiles.active_user_profile_context(P):
         node_id, _ = _paired_robot_with_a_light()
-        node_store.ingest_status(node_id, True)              # it is on and on the broker
+        node_store.ingest_status(node_id, True)              # it is on
         out = node_store.unpair_node(node_id)
 
     assert seen, "the board was released without being told to erase itself"
@@ -251,7 +255,7 @@ def test_deleting_an_account_also_wipes_the_boards_it_releases(db, monkeypatch):
     a person can ask for produced the weakest hardware erase — the board kept
     the seller's Wi-Fi name and password."""
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"test-shared-key")  # signs the wipe
-    import app.integrations.device_publisher as device_publisher
+    import app.integrations.robot_link as robot_link
     from app.features import node_store
     from app.features.account_delete import delete_account
     from app.utils import user_profiles
@@ -259,11 +263,14 @@ def test_deleting_an_account_also_wipes_the_boards_it_releases(db, monkeypatch):
     wiped = []
 
     class _Client:
-        def publish_service(self, topic, payload):
-            wiped.append(topic)
-            return True
+        def send_service(self, address, payload):
+            wiped.append(address)
+            return Sent(True)
 
-    monkeypatch.setattr(device_publisher, "get_device_publisher", lambda: _Client())
+        def renew(self, node_id):
+            pass
+
+    monkeypatch.setattr(robot_link, "get_robot_link", lambda: _Client())
 
     with user_profiles.active_user_profile_context(P):
         _paired_robot_with_a_light()

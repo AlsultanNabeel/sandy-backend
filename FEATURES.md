@@ -581,7 +581,7 @@ Sandy is a product for many people, not one person's house. The owner is just th
 - Every read and write goes through one gate that stamps the caller's account on it. No account,
   no data.
 - Devices are actuated only if they're in the caller's own registry, on the caller's own robot.
-- Each robot has its own key and its own broker login.
+- Each robot has its own key, and says so again every time it opens a link.
 - Switches are per account, so a feature can be tried on one account first.
 - Voice minutes, browser calls and jobs are counted per account.
 
@@ -595,6 +595,7 @@ In the map: §2.6, §2.7, §2.10, §4.5.
  iPhone app ──chat──▶  /api/agent  ─┐
  iPhone app ──call──▶  /voice ──────┤
  robot ─────wake word▶ /voice ──────┤
+ robot ◀──commands───▶ /robot ──────┤
                                     ▼
                         the brain (cloud/app/brain)
                         model + tools + checks
@@ -602,7 +603,7 @@ In the map: §2.6, §2.7, §2.10, §4.5.
         ┌───────────────┬───────────┼──────────────┬──────────────┐
         ▼               ▼           ▼              ▼              ▼
    your data       tasks and     the browser    devices        the radio
-   (MongoDB,       jobs (the     (Steel, the    (MQTT to the   (streamed to
+   (MongoDB,       jobs (the     (Steel, the    (link to the   (streamed to
    per account)    schedule      network gate)  robot, IR)     phone or robot)
                    runner)
 ```
@@ -610,8 +611,8 @@ In the map: §2.6, §2.7, §2.10, §4.5.
 - The app and the robot are two doors into one brain and one memory.
 - The schedule runner fires reminders, tasks, timed commands and the weekly summary once a
   minute.
-- The robot talks to the backend two ways: a WebSocket for calls and the radio, and MQTT for
-  its heartbeat and device commands.
+- The robot talks to the backend over two WebSockets: one opened for a call or the radio, and a
+  small one that stays open for its commands, its answers and its heartbeat.
 - Pushes go through Apple (once the paid account is set up); reminders also ring locally on the
   phone.
 

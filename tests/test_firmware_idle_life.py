@@ -1,6 +1,6 @@
 """Her small moves between tasks, on the robot (0.13.15, 16 Dec 2026).
 
-The server sends `sandy/node/<id>/idle` with `{"move":"...","line":"...","ms":N}` every few
+The server sends `<id>/idle` with `{"move":"...","line":"...","ms":N}` every few
 minutes (`features/idle_life`). The board says it plays them (`idle_life`), knows every move
 the server can pick, plays one by itself in a light timer while blink, drift and breathing
 wait, never over a call (but his welcome home), the app's mood or a focus session, and puts
@@ -35,12 +35,12 @@ def _fn(src: str, sig: str) -> str:
 
 
 def test_the_board_says_it_plays_moves_and_routes_them():
-    mqtt = _src("sandy_mqtt.c")
-    caps = re.search(r'#define FACE_CAPS "(.*)"', mqtt).group(1)
+    commands = _src("sandy_commands.c")
+    caps = re.search(r'#define FACE_CAPS "(.*)"', commands).group(1)
     assert f'\\"{idle_life.CAPABILITY}\\"' in caps
-    dispatch = _fn(mqtt, "static void _dispatch(")
+    dispatch = _fn(commands, "static bool _dispatch(")
     assert f'!strcmp(out, "{idle_life.CHANNEL}")' in dispatch and "_handle_idle(val)" in dispatch
-    handler = _fn(mqtt, "static void _handle_idle(")
+    handler = _fn(commands, "static void _handle_idle(")
     assert "face_idle_beat(" in handler and "cJSON_Delete(root)" in handler
 
 

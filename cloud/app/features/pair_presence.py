@@ -39,22 +39,16 @@ def _aware(dt: Any) -> datetime:
     return dt
 
 
-def _publish(node_id: str, code: str) -> bool:
-    try:
-        from app.features.node_store import unpaired_topic
-        from app.integrations.device_publisher import get_device_publisher
+def _show_code(node_id: str, code: str) -> bool:
+    from app.integrations.robot_link import get_robot_link
 
-        return bool(get_device_publisher().publish_service(
-            unpaired_topic(node_id, "pair_code"), code))
-    except Exception as exc:  # noqa: BLE001 — the owner retries
-        logger.warning("[pair_presence] could not reach %s: %s", node_id, exc)
-        return False
+    return bool(get_robot_link().send_service(f"{node_id}/pair_code", code))
 
 
 def start(node_id: str, tenant: str) -> Dict[str, Any]:
     """Make and send a code for (node, account), replacing any earlier one; a board that is
-    not there (`node_store.unpaired_board_present`) gets none: the broker would take the
-    code and the app would say «look at her screen» for five minutes."""
+    not there (`node_store.unpaired_board_present`) gets none, or the
+    app would say «look at her screen» for five minutes."""
     db = get_db()
     if db is None or not node_id or not tenant:
         return {"ok": False, "error": "no_store"}
@@ -70,7 +64,7 @@ def start(node_id: str, tenant: str) -> Dict[str, Any]:
                   "created_at": _now()}},
         upsert=True,
     )
-    sent = _publish(node_id, code)
+    sent = _show_code(node_id, code)
     logger.info("[pair_presence] challenge for %s (%s)", node_id,
                 "sent" if sent else "not delivered")
     return {"ok": True, "sent": sent, "expires_in": TTL_SECONDS}

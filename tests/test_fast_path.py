@@ -188,5 +188,5 @@ def test_it_picks_but_never_executes():
     code = "\n".join(ln for ln in src.splitlines()
                      if not ln.lstrip().startswith("#"))
     code = code.split('"""', 2)[-1]          # drop the module docstring
-    for forbidden in ("set_state", "send_to_topic", "apply_actions", "publish"):
+    for forbidden in ("set_state", "send_to_device", "apply_actions", "publish"):
         assert forbidden not in code, f"the fast path must not call {forbidden}"

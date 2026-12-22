@@ -12,7 +12,7 @@ changes weekly is a second copy of the truth, and second copies drift. So this
 one is not written; it is derived, from the three files that genuinely decide:
 
   1. firmware/.../config.h          — which subsystems are compiled in, and pins
-  2. firmware/.../sandy_mqtt.c      — the outputs the board declares to the cloud
+  2. firmware/.../sandy_commands.c  — the outputs the board declares to the cloud
   3. cloud/.../node_provision.py    — how each output is presented in the app
 
 A test regenerates this and fails if the committed file differs, so the document
@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_H = ROOT / "firmware/brain-core/main/include/config.h"
-MQTT_C = ROOT / "firmware/brain-core/main/sandy_mqtt.c"
+COMMANDS_C = ROOT / "firmware/brain-core/main/sandy_commands.c"
 OUT = ROOT / "firmware/brain-core/HARDWARE.md"
 
 
@@ -95,8 +95,8 @@ def read_define(name: str) -> str:
 
 
 def read_outputs() -> list[tuple[str, str]]:
-    """The (id, kind) pairs the firmware puts in every heartbeat."""
-    src = MQTT_C.read_text(encoding="utf-8")
+    """The (id, kind) pairs the firmware declares when it connects."""
+    src = COMMANDS_C.read_text(encoding="utf-8")
     block = src[src.index("OUTPUTS_JSON ="):]
     block = block[: block.index('"]";')]
     return re.findall(r'\\"id\\":\\"(\w+)\\",\\"kind\\":\\"(\w+)\\"', block)
@@ -130,7 +130,7 @@ def build() -> str:
         f"firmware `{read_define('SANDY_FW_VERSION')}`.")
     add("")
     add("Three files decide everything below, and this is derived from all three:")
-    add("`config.h` compiles a subsystem in or leaves it out, `sandy_mqtt.c` "
+    add("`config.h` compiles a subsystem in or leaves it out, `sandy_commands.c` "
         "declares what the board offers, and `node_provision.py` turns each "
         "offer into a control in the app.")
     add("")
@@ -149,7 +149,7 @@ def build() -> str:
 
     add("## Reachable from the app")
     add("")
-    add("Every row here was declared by the board itself in a heartbeat and "
+    add("Every row here was declared by the board itself as its control link opens and "
         "matched to a control by the catalogue. Nothing appears in the app that "
         "the hardware did not first say it had.")
     add("")

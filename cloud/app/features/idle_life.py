@@ -21,8 +21,7 @@ unlocks on its day, `QUIRKS`, and its first showing says she learned it) and wha
 his day.
 
 Never a beat in his quiet hours, in Focus, on a call, or while her busy pill shows something
-(the radio alone is the exception: she hums along, with no line). Never retained: a stored copy
-would play again on the next boot. Behind the ``idle_life`` switch.
+(the radio alone is the exception: she hums along, with no line). Behind the ``idle_life`` switch.
 """
 
 from __future__ import annotations
@@ -415,15 +414,15 @@ def _send(node_ids: Iterable[str], beat: Dict[str, Any], only: str = "") -> int:
     """To each of these boards the current tenant owns that draws it (and says `only`, when
     given); how many took it."""
     from app.features import node_store
-    from app.integrations import device_publisher
-    client = device_publisher.get_device_publisher()
+    from app.integrations import robot_link
+    client = robot_link.get_robot_link()
     sent = 0
     for nid in node_ids:
         node = node_store.get_node(nid)   # scoped: only his own board
         caps = (node or {}).get("capabilities") or []
         if node is None or not node.get("online") or CAPABILITY not in caps or (only and only not in caps):
             continue
-        sent += bool(client.publish_service(f"sandy/node/{nid}/{CHANNEL}",
+        sent += bool(client.send_service(f"{nid}/{CHANNEL}",
                                             payload(beat, SCENE_CAPABILITY in caps, FILL_CAPABILITY in caps)))
     return sent
 

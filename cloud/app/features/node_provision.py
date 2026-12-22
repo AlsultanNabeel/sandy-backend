@@ -1,4 +1,4 @@
-"""Turn a node's declared outputs (from its heartbeat) into devices its owner can use.
+"""Turn a node's declared outputs (said as its control link opens) into devices its owner can use.
 
 PART_CATALOGUE is presentation only: nothing appears for an output the board
 didn't declare. Provisioning is additive and never touches labels or rooms the
@@ -14,7 +14,7 @@ from app.brain import lang
 
 logger = logging.getLogger(__name__)
 
-# The display's 25 expressions, in firmware MOOD_MAP order (brain-core/main/sandy_mqtt.c).
+# The display's 25 expressions, in firmware MOOD_MAP order (brain-core/main/sandy_commands.c).
 ROBOT_MOODS = [
     "idle", "happy", "curious", "sad", "alert", "surprised", "big_happy",
     "focused", "bored", "excited", "love", "angry", "confused", "thinking",
@@ -183,7 +183,7 @@ def _refresh_from_catalogue(name: str, existing: Dict[str, Any],
                         spec: Dict[str, Any]) -> bool:
     """Bring an existing device's control type and catalogue meta in line; owner's label/room untouched.
 
-    Writes only real differences (heartbeats arrive every few seconds).
+    Writes only real differences: this runs on every heartbeat.
     """
     from app.features.device_store import update_device
 

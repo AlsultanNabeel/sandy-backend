@@ -1,4 +1,4 @@
-"""Package 21: the broker, the parts and the power.
+"""Package 21: the parts and the power.
 
 Read from the sources, like the other firmware checks: each test names what a board
 did wrong and fails if the code drifts back to it.
@@ -32,20 +32,6 @@ def _fn(src: str, sig: str) -> str:
     raise AssertionError(f"unbalanced braces after {sig}")
 
 
-# ── J3: the brain subscribes one level deep, where every command it takes is ──
-
-def test_the_brain_subscribes_one_level_under_its_id():
-    mqtt = _src(MAIN / "sandy_mqtt.c")
-    connected = mqtt[mqtt.index("case MQTT_EVENT_CONNECTED:"):mqtt.index("case MQTT_EVENT_SUBSCRIBED:")]
-    assert 'snprintf(sub, sizeof(sub), "%s/+", s_base);' in connected, (
-        "one level: nothing deeper than a command reaches the robot")
-    assert '"%s/#"' not in mqtt
-    # Every command the brain takes is one level deep, so none is lost to the narrower filter.
-    dispatch = _fn(mqtt, "static void _dispatch(")
-    for out in re.findall(r'!strcmp\(out, "([^"]+)"\)\)\s+\w', dispatch):
-        assert "/" not in out, f"{out} is two levels deep and the brain no longer hears it"
-
-
 # ── J7: the pairing code's timer cleared whatever was on the screen five minutes later ──
 
 def test_the_pairing_code_timer_clears_only_its_own_code():
@@ -57,10 +43,10 @@ def test_the_pairing_code_timer_clears_only_its_own_code():
                 "void screen_dismiss("):
         assert "s_shown_seq++" in _fn(screen, sig), f"{sig} does not count what it shows"
 
-    mqtt = _src(MAIN / "sandy_mqtt.c")
-    expired = _fn(mqtt, "static void _pair_code_expired(")
+    commands = _src(MAIN / "sandy_commands.c")
+    expired = _fn(commands, "static void _pair_code_expired(")
     assert "screen_shown() == s_pair_shown" in expired and "screen_dismiss()" in expired
-    shown = _fn(mqtt, "static void _handle_pair_code(")
+    shown = _fn(commands, "static void _handle_pair_code(")
     assert shown.index("screen_show_text(text)") < shown.index("s_pair_shown = screen_shown()")
 
 
@@ -117,7 +103,7 @@ def test_weak_power_is_a_status_of_its_own_and_in_the_heartbeat():
     json_fn = _fn(_src(MAIN / "sandy_health.c"), "int health_json(")
     assert '\\"brownouts\\":%lu' in json_fn and '\\"power_weak\\":%s' in json_fn
     # The health members had 640 bytes and nearly filled them; two more need room.
-    cap = int(re.search(r"HEALTH_CAP = (\d+)", _src(MAIN / "sandy_mqtt.c")).group(1))
+    cap = int(re.search(r"HEALTH_CAP = (\d+)", _src(MAIN / "sandy_link.c")).group(1))
     assert cap >= 768
 
 

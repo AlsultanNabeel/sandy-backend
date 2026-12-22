@@ -231,7 +231,7 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
         task_runner.run(doc, uid)
         return True, ""
     if kind == "scene":
-        # Import here: scene_store pulls in the device/MQTT stack (C9).
+        # Import here: scene_store pulls in the device stack (C9).
         from app.features.scene_store import _actuate
         payload = doc.get("payload") or {}
         r = _actuate([{"device": payload.get("device", ""), "value": payload.get("value", "")}])
@@ -294,21 +294,21 @@ def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]
     if not wanted:
         return
     try:
-        # Import here: the device stack pulls in MQTT (C9).
+        # Import here: the device stack pulls in the robot's link (C9).
         from app.features import device_store
-        from app.integrations import device_publisher
+        from app.integrations import robot_link
         sends = []
         if not silent:
             sends += [(d, "alert") for d in device_store.devices_on_output("buzzer") if d.get("online")]
         note = _face_note(doc, uid, text) if doc else ""
         sends += [(d, _screen_payload(d, text, note))
                   for d in device_store.devices_on_output("screen") if d.get("online")]
-        sends = [(d, device_store.device_topic(d), payload) for d, payload in sends]
-        sends = [(d, topic, payload) for d, topic, payload in sends if topic]
+        sends = [(d, device_store.device_address(d), payload) for d, payload in sends]
+        sends = [(d, address, payload) for d, address, payload in sends if address]
         if sends:
-            client = device_publisher.get_device_publisher()
-            for d, topic, payload in sends:
-                if client.send_to_topic(topic, payload) and payload.startswith(("text:", "note:")):
+            client = robot_link.get_robot_link()
+            for d, address, payload in sends:
+                if client.send_to_device(address, payload) and payload.startswith(("text:", "note:")):
                     # Kept as the screen's state, as any line put up is, so a later one
                     # is seen and not taken down with it.
                     device_store.set_state(d["name"], payload)
@@ -319,7 +319,7 @@ def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]
 
 
 def _screen_payload(d: Dict[str, Any], text: str, note: str) -> str:
-    """The board shows a line only as «text:…», a note as «note:{…}» (`sandy_mqtt.c`)."""
+    """The board shows a line only as «text:…», a note as «note:{…}» (`sandy_commands.c`)."""
     if note:
         from app.features import node_store
         node_id = str((d.get("transport") or {}).get("node_id") or "")
@@ -349,13 +349,13 @@ def take_off_face(schedule_id: str) -> None:
     (done, snoozed, deleted), if its note is still what a screen shows. Best effort."""
     try:
         from app.features import device_store
-        from app.integrations import device_publisher
+        from app.integrations import robot_link
         for d in device_store.devices_on_output("screen"):
             state = str((device_store.get_device(d["name"]) or {}).get("state") or "")
             if not state.startswith("note:") or _note_id(state) != schedule_id:
                 continue
-            topic = device_store.device_topic(d)
-            if topic and device_publisher.get_device_publisher().send_to_topic(topic, "dismiss"):
+            address = device_store.device_address(d)
+            if address and robot_link.get_robot_link().send_to_device(address, "dismiss"):
                 device_store.set_state(d["name"], "dismiss")
     except (PyMongoError, OSError, RuntimeError) as exc:  # a note left up fails nothing
         logger.warning("[schedules] taking reminder %s off her face failed: %s", schedule_id, exc)
@@ -375,12 +375,12 @@ def _face_done(uid: str, name: str, payload: str) -> None:
     try:
         with active_user_profile_context(_profile_for(uid)):
             from app.features import device_store
-            from app.integrations import device_publisher
+            from app.integrations import robot_link
             d = device_store.get_device(name)
             if not d or d.get("state") != payload:
                 return
-            topic = device_store.device_topic(d)
-            if topic and device_publisher.get_device_publisher().send_to_topic(topic, "dismiss"):
+            address = device_store.device_address(d)
+            if address and robot_link.get_robot_link().send_to_device(address, "dismiss"):
                 device_store.set_state(name, "dismiss")
     except (PyMongoError, OSError, RuntimeError) as exc:  # a line left up fails nothing
         logger.warning("[schedules] taking the reminder off %s failed: %s", uid, exc)

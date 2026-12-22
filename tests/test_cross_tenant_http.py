@@ -53,11 +53,11 @@ def _refused(r):
 
 @pytest.fixture()
 def a_robot(c, brain_db, monkeypatch):  # noqa: F811
-    from app.integrations import device_publisher
+    from app.integrations import robot_link
 
     sent = []
-    monkeypatch.setattr(device_publisher, "get_device_publisher", lambda: type(
-        "P", (), {"send_to_topic": lambda self, topic, payload: sent.append(topic) or True})())
+    monkeypatch.setattr(robot_link, "get_robot_link", lambda: type(
+        "P", (), {"send_to_device": lambda self, address, payload: sent.append(address) or True})())
     brain_db["sandy_nodes"].insert_one({"node_id": NODE, "user_id": A, "label": "ساندي",
                                         "last_seen": datetime.now(timezone.utc)})
     r = c.post("/api/devices", headers=_h(A), json={

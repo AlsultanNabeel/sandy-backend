@@ -17,7 +17,7 @@ bool voice_session_is_active(void);
 // proves the real output path. Returns false if the buffer is full.
 bool voice_play_local_pcm(const int16_t *pcm, size_t bytes);
 
-// Loads this board's own voice key from NVS. At boot, before MQTT and in safe mode too:
+// Loads this board's own voice key from NVS. At boot, before the control link and in safe mode too:
 // without it a signed command (`voice_verify_signed`) is checked with the shared key.
 void voice_key_init(void);
 
@@ -26,6 +26,13 @@ void voice_key_init(void);
 bool voice_verify_signed(const char *msg, const char *mac_hex);
 // The same HMAC itself, for a command that also carries something sealed with the key.
 bool voice_key_hmac(const char *msg, unsigned char out[32]);
+
+// The signed hello both sockets open with; `more` is what goes before its closing brace.
+// Returns its length, or -1 when it does not fit (never send a cut one).
+int voice_hello(char *out, size_t out_len, const char *more);
+// Keeps this board's own key as the server hands it over, or forgets it (NULL). True when
+// that changed anything. Any task with an internal stack (it writes flash).
+bool voice_key_store(const char *hex);
 
 // The status shown changed (sandy_status.c, any task): she says the one shown then, once
 // it has settled and the speaker is free, by the rules in sandy_say_rules.h. Safe before
@@ -41,7 +48,7 @@ int voice_output_level(void);
 void voice_hold_for_update(bool hold);
 
 #if SANDY_RADIO
-// The server's "open" (MQTT sandy/node/<id>/radio): open the radio's socket, now or after the
+// The server's "open" on her `radio` channel: open the radio's socket, now or after the
 // call that is on. What plays, and when it ends, is the server's.
 void voice_radio_open(void);
 #endif

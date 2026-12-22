@@ -15,7 +15,7 @@
 #include "sandy_touch.h"
 #include "sandy_mic.h"
 #include "sandy_face.h"
-#include "sandy_mqtt.h"
+#include "sandy_link.h"
 #include "sandy_ota.h"
 #include "sandy_voice.h"
 #include "sandy_clock.h"
@@ -52,17 +52,6 @@ static const char *TAG = "main";
 
 volatile sandy_mood_t g_current_mood = MOOD_IDLE;
 
-#if ENABLE_MQTT
-// MQTT starts ~20 s late: its TLS at boot browned out weak supplies.
-static void _mqtt_late_start(void *arg) {
-    vTaskDelay(pdMS_TO_TICKS(20000));
-    if (mqtt_sandy_start() != ESP_OK) {
-        ESP_LOGE(TAG, "MQTT failed to start — running without cloud body control");
-    }
-    vTaskDelete(NULL);
-}
-#endif
-
 void app_main(void) {
     // Tells brownout from panic from power-on.
     ESP_LOGI(TAG, "Sandy Brain S3 — booting (reset_reason=%d)", (int)esp_reset_reason());
@@ -77,13 +66,13 @@ void app_main(void) {
     health_init();
     // See sandy_identity.h.
     TRY_INIT("identity", identity_init());
-    // Before MQTT, safe mode too: the rescue commands (erase, Wi-Fi) are signed with it.
+    // Before the link, safe mode too: the rescue commands (erase, Wi-Fi) are signed with it.
     voice_key_init();
 #if ENABLE_WIFI
     TRY_INIT("wifi", wifi_sandy_start());
 #endif
 #if ENABLE_IR
-    // Before MQTT, which dispatches the `ir` output.
+    // Before the link, which brings the `ir` output.
     if (!safe) TRY_INIT("ir", ir_init());
 #endif
 #if ENABLE_PROVISION
@@ -115,7 +104,7 @@ void app_main(void) {
 #endif
         // After face and LED, which it drives.
         status_init();
-        // Before mic, voice and MQTT use the gains.
+        // Before mic, voice and the link use the gains.
         audio_ctl_init();
 #if ENABLE_SERVO
         TRY_PART("servo", servo_init(), SANDY_PART_NECK, SANDY_ST_NECK_OFF);
@@ -142,8 +131,8 @@ void app_main(void) {
 #endif
 
     // ── Network ──
-#if ENABLE_MQTT
-    xTaskCreate(_mqtt_late_start, "mqtt_late", 4096, NULL, 3, NULL);
+#if ENABLE_LINK
+    TRY_INIT("link", link_start());
 #endif
 
     if (!safe) {

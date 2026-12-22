@@ -10,11 +10,11 @@ that draw it (`CAPABILITY`, firmware 0.13.14) get the list as it stands on their
 channel: ``{"lines": ["راديو: مونت كارلو", "بشتغل على: أسعار الطيران"]}``, in his language, at
 most `LINES_MAX` lines of at most `LINE_MAX` characters, an empty list when nothing runs. The
 board shows one line at a time in a pill above her brows and takes it away on an empty list
-(`sandy_mqtt.c::_handle_busy`). A robot that comes up gets the list as it stands
+(`sandy_commands.c::_handle_busy`). A robot that comes up gets the list as it stands
 (`show_on_board`, from `node_store.ingest_status`), so a line left from before it went goes.
 
 The list is read from the rows each time, never kept: a late or repeated message only says again
-what is true now. Never retained: a stored copy would outlive what it says.
+what is true now.
 """
 
 from __future__ import annotations
@@ -91,17 +91,17 @@ def show_on_robots(node_id: str = "") -> int:
     ``node_id``: only that board. Only boards he has paired (`node_store.get_node`, scoped) are
     sent to. Never fails what called it: how many faces took it."""
     from app.features import device_store, node_store
-    from app.integrations import device_publisher
+    from app.integrations import robot_link
     shown = 0
     try:
         faces = {str((d.get("transport") or {}).get("node_id") or "")
                  for d in device_store.devices_on_output("screen") if d.get("online")}
-        client = device_publisher.get_device_publisher()
+        client = robot_link.get_robot_link()
         for nid in sorted(n for n in faces if n and (not node_id or n == node_id)):
             node = node_store.get_node(nid)
             if node is None or CAPABILITY not in (node.get("capabilities") or []):
                 continue
-            shown += bool(client.publish_service(f"sandy/node/{nid}/{CHANNEL}", _payload(lines_for(nid))))
+            shown += bool(client.send_service(f"{nid}/{CHANNEL}", _payload(lines_for(nid))))
     except (PyMongoError, OSError, RuntimeError, KeyError) as exc:  # her face never fails the work
         logger.warning("[RobotBusy] the robot was not told: %s", exc)
     return shown

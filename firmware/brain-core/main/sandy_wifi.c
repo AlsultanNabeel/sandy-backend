@@ -396,7 +396,7 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
     // An address is not a way out: the server has to answer through it, or the board is
     // kept on a network that reaches nothing (a phone hotspot with no data, a sign-in page)
     // with the setup network never coming up, since the Wi-Fi itself is fine. Asked on a fresh
-    // connection only: the broker's session from the old network can look alive for a while.
+    // connection only: the control link from the old network can look alive for a while.
     // A board with no server address cannot ask.
     bool no_server = false;
     if (ok) {
@@ -504,7 +504,7 @@ esp_err_t wifi_sandy_start(void) {
 
     xTaskCreate(_retry_task, "wifi_retry", 3072, NULL, 3, &s_retry_task);
 
-    // Non-blocking: association happens in the background; voice and MQTT wait for it.
+    // Non-blocking: association happens in the background; voice and the link wait for it.
     ESP_LOGI(TAG, "radio up — associating with '%s' in the background", s_ssid);
     return ESP_OK;
 }

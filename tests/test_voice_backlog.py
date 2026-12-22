@@ -196,19 +196,6 @@ def test_two_tenants_do_not_share_an_instruction(monkeypatch):
     vt.clear_instruction_cache()
 
 
-def test_the_ingest_pool_does_not_hold_the_dyno_open():
-    """`Error R12 (Exit timeout)` on the deploy that added it: the pool's worker
-    is joined at interpreter exit and can be sitting on a Mongo call."""
-    import atexit
-
-    import app.integrations.mqtt_ingest as mi
-
-    assert callable(mi._drop_pending_ingest)
-    # Registered, and safe to call twice — atexit will call it once more.
-    mi._drop_pending_ingest()
-    atexit.unregister(mi._drop_pending_ingest)
-
-
 def test_the_hold_lifts_and_stays_lifted(loop):
     """**A test that can stay true forever is not a test.**
 

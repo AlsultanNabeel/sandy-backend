@@ -135,8 +135,6 @@ NOT_ERASED: Dict[str, str] = {
     "sandy_ota_asks": "a robot's last check-for-updates ask, keyed by node, one minute then TTL",
     "sandy_env": "the server's own environment mark (prod or staging), not a person's",
     "node_sightings": "boards nobody paired, keyed by board, a day then TTL; no person in it",
-    "broker_logins_to_revoke": "released boards' broker logins, keyed by board, for the "
-                               "owner to revoke; goes when the login leaves the table",
     "node_pending_erase": "a released board's erase it still owes, keyed by board; it must "
                           "outlive the account that released it, thirty days then TTL",
     "sandy_firmware": "firmware releases, the same for every board",

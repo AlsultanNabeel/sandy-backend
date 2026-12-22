@@ -134,6 +134,7 @@ KEPT = {
     "/api/browser/jobs/<job_id>/giveback": {"POST"},
     # The robot and the firmware tooling.
     "/voice": {"GET"},
+    "/robot": {"GET"},
     "/api/firmware/manifest": {"GET"},
     "/api/firmware/image/<version>": {"GET"},
     "/api/firmware/publish": {"POST"},

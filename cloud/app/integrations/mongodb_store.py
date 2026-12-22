@@ -38,8 +38,8 @@ def _connect_mongo(uri: str) -> Any:
         "connectTimeoutMS": 20000,
         "socketTimeoutMS": 20000,
         "retryWrites": True,
-        # Per worker: 16 gunicorn threads + 10 shared executor + the fills' pool + MQTT
-        # ingest + the schedulers + each SSE turn's own thread.
+        # Per worker: 16 gunicorn threads + 10 shared executor + the fills' pool + the
+        # robots' ingest + the schedulers + each SSE turn's own thread.
         "maxPoolSize": 50,
         # Kept open so a call's first reads (several side by side) do not each wait on a new
         # TLS handshake (1.6 s seen with 1). The cost: the pool is per server, so 4 x each
