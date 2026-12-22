@@ -356,6 +356,25 @@ def test_a_tab_gets_one_gate_even_when_it_is_attached_twice():
     assert [sid for name, _, sid in client.sent if name == "Fetch.enable" and sid] == ["s1"]
 
 
+def test_the_gate_is_on_the_tab_already_open_once_it_is_said_to_be():
+    """The open tab is attached by itself, its gate put on beside us: the fill's first page waits for it."""
+    client = FakeCDP()
+
+    def attach(params, session_id):
+        if session_id is None:
+            client.handlers["Target.attachedToTarget"]({"sessionId": "s1", "targetInfo": {"targetId": "t1", "type": "page"},
+                                                        "waitingForDebugger": False}, None)
+        return {}
+    client.answers["Target.setAutoAttach"] = attach
+    done = []
+
+    async def flow():
+        await G.install(client, _gate())
+        done.extend((name, sid) for name, _, sid in client.sent)
+    asyncio.run(flow())
+    assert ("Fetch.enable", "s1") in done and ("Target.setAutoAttach", "s1") in done
+
+
 @pytest.mark.parametrize("way", ["appendChild", "insertBefore", "replaceChild", "insertAdjacentElement",
                                  "innerHTML", "outerHTML", "insertAdjacentHTML", "write", "setHTMLUnsafe",
                                  "setAttribute", "setAttributeNS", "setAttributeNode", "setNamedItem",

@@ -32,6 +32,14 @@ def _search() -> G.Gate:
     return gate
 
 
+def test_the_forms_own_page_is_the_gates_from_its_first_request(chrome):
+    gate, asked = G.Gate(SITE), []
+    decide = gate.decide
+    gate.decide = lambda method, url, *a, **kw: asked.append(url) or decide(method, url, *a, **kw)
+    chrome.run(gate=gate)
+    assert asked[0] == f"http://{SITE}/form"
+
+
 # ── A search reads a site as before ──
 
 def test_a_search_keeps_the_pages_windows_and_event_streams(chrome):

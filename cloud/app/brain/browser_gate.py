@@ -631,6 +631,7 @@ async def install(client, gate: Gate) -> None:
     would each judge its requests; seen on Steel, 2 Nov 2026); GateError when it cannot be."""
     from app.integrations.browser_cdp import within
     covered: Set[str] = set()
+    covering: Dict[str, "asyncio.Future"] = {}
 
     def answer(reply) -> None:
         # An answer the closing connection never sends is no error of the page's.
@@ -714,7 +715,7 @@ async def install(client, gate: Gate) -> None:
                 return
             if event.get("waitingForDebugger"):
                 await client.send.Runtime.runIfWaitingForDebugger(session_id=new)
-        asyncio.ensure_future(hold_then_go())
+        covering.setdefault(target, asyncio.ensure_future(hold_then_go()))
 
     def on_cut(reading: "asyncio.Future") -> None:
         # Our connection's reader ended without our stopping it: the connection dropped.
@@ -737,7 +738,12 @@ async def install(client, gate: Gate) -> None:
                 logger.warning("[browser] the browser itself is not asked about new windows: %s", exc)
         targets = (await within(client.send.Target.getTargets())).get("targetInfos") or []
         for t in targets:
-            if t.get("type") != "page" or t["targetId"] in covered:
+            if t.get("type") != "page":
+                continue
+            if t["targetId"] in covered:
+                # Attached by itself a moment ago: a page opened before the gate is on its tab
+                # would load unseen.
+                await covering[t["targetId"]]
                 continue
             covered.add(t["targetId"])
             session = (await within(client.send.Target.attachToTarget(
