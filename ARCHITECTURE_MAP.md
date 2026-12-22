@@ -1387,7 +1387,8 @@ Now:
 A buyer should pair the robot and find her face, neck and mics already in the
 Control tab. Seeding a fixed list from code would break the principle above and
 would lie about any unit shipped without a servo. So **the hardware declares
-itself**: the firmware publishes its outputs in every heartbeat, and
+itself**: the firmware says its outputs once as its link opens (`info`), they stay on the
+node's row, and on that and every beat
 `provision_from_outputs()` maps each declared output onto a device row.
 
 `PART_CATALOGUE` is therefore *not* a list of what exists — it is how to present
@@ -1401,8 +1402,9 @@ refreshed on existing rows (`_refresh_from_catalogue`), because they describe th
 hardware:
 
 - `pair_node()` — only when a code already paired is paired again (a first pairing
-  stores no outputs; the next heartbeat provisions).
-- `ingest_status()` — so a firmware upgrade that adds a part appears on its own.
+  stores no outputs; its next link's `info` provisions).
+- `ingest_status()` — so a firmware upgrade that adds a part appears on its own, and a part
+  he deleted comes back on the next beat.
 
 The heartbeat path has no tenant (it is the links' ingest worker), so it enters the owner's
 context using the owner id already on the node document from when that tenant

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401 (fixture)
-from robot_fakes import install, says
+from robot_fakes import beats, install, says
 
 from app.features import device_store
 from app.utils.user_profiles import active_user_profile_context
@@ -43,6 +43,14 @@ def test_a_device_whose_board_answers_is_connected(robot):
     on = _online()
     assert on["sandy_volume"] and on["sandy_buzzer"]
     assert device_store.get_device("sandy_buzzer")["online"]
+
+
+def test_a_part_he_deleted_comes_back_on_the_next_beat(robot):
+    """The robot says its parts once, as its link opens, and that link stays open for days: a
+    part deleted by mistake may not stay gone until the next one."""
+    assert device_store.delete_device("sandy_volume")["ok"]
+    beats(NODE, {"volume": 40})
+    assert device_store.get_device("sandy_volume")["state"] == "40"
 
 
 # The camera and the room board were removed (14 Oct 2026). Their rows stay in the

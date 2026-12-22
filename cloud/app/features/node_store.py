@@ -663,11 +663,14 @@ def ingest_status(node_id: str, online: bool = True,
         robot_events.from_heartbeat(node_id, current, bool(online), telemetry,
                                     update.get("capabilities"))
 
-        # New outputs become devices, so a firmware upgrade shows up without re-pairing.
-        if update.get("outputs") and current.get("user_id"):
+        # Outputs become devices, so a firmware upgrade shows up without re-pairing. On every
+        # beat too, from the row: the board says its parts once per link, and one he deleted
+        # comes back.
+        parts = update.get("outputs") or current.get("outputs")
+        if online and parts and current.get("user_id"):
             from app.features.node_provision import provision_for_owner
-            provision_for_owner(node_id, str(current["user_id"]),
-                                update["outputs"], str(current.get("label", "")))
+            provision_for_owner(node_id, str(current["user_id"]), parts,
+                                str(current.get("label", "")))
         # What the board says its volume and mics are, so «a little lower» starts from there.
         if telemetry and current.get("user_id"):
             from app.features.node_provision import states_for_owner
