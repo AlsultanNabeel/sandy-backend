@@ -273,10 +273,7 @@ def register_devices_api(app, mongo_db=None):
         if device is None:
             return _bad("not_found", code=404)
 
-        transport = device.get("transport") or {}
-        if str(transport.get("kind", "")) != "node":
-            return _bad("not_a_node_device")
-        node_id = str(transport.get("node_id", "")).strip()
+        node_id = str((device.get("transport") or {}).get("node_id", "")).strip()
         if not node_id:
             return _bad("bad_transport")
 

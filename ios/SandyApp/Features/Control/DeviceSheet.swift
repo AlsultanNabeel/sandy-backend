@@ -273,7 +273,7 @@ struct DeviceSheet: View {
     }
 
     private func buildTransport() -> DeviceTransport {
-        DeviceTransport(kind: "node", nodeId: selectedNodeId, output: selectedOutput)
+        DeviceTransport(nodeId: selectedNodeId, output: selectedOutput)
     }
 
     private func save() {

@@ -106,7 +106,7 @@ def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[bool,
     payload = res["payload"]
     address = device_address(device)
     if not address:
-        return False, lang.say("device_unsupported", label=label)
+        return False, lang.say("device_not_sent", label=label)
     if device.get("board_gone"):
         # Its board is not there: nothing to send it to.
         return False, offline_line(label)

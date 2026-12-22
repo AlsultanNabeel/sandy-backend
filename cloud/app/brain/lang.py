@@ -253,8 +253,6 @@ PHRASES = {
                        "en": "{label} isn't connected right now, so I didn't send it. Make sure it's on and online."},
     "device_not_allowed": {"ar": "ما ينفع هالأمر لـ {label}. المتاح: {allowed}.",
                            "en": "{label} can't do that. It can: {allowed}."},
-    "device_unsupported": {"ar": "{label} مربوط بطريقة ما عادت مدعومة، فما بقدر أوصله. احذفه من التحكّم بالتطبيق.",
-                           "en": "{label} is connected in a way that's no longer supported, so I can't reach it. Remove it in the app's controls."},
     "device_not_sent": {"ar": "ما اشتغل: ما قدرت أوصّل الأمر لـ {label}. جرّب كمان شوي.",
                         "en": "That didn't work: I couldn't reach {label}. Try again in a bit."},
     "device_no_answer": {"ar": "بعتت الأمر لـ {label} وما ردّ عليّ، فمش أكيد إنه صار. جرّب كمان شوي.",

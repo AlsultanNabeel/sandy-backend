@@ -6,8 +6,7 @@ payload, the caller sends it. Collection ``sandy_devices``: name (slug), label,
 room, control_type, transport ({"kind": "node", node_id, output}: an output on a
 board the tenant paired, the only way a device is reached), meta, state, last_seen,
 updated_at. `online` is not stored: it is read from the device's board each time
-(`_with_presence`). A row saved with any other transport
-is listed but reaches nothing (`device_address` is None).
+(`_with_presence`).
 """
 
 from __future__ import annotations
@@ -167,18 +166,16 @@ def _public(d: Dict[str, Any]) -> Dict[str, Any]:
 
 def _with_presence(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Each device's `online`, from the board behind it, read now: nothing writes it on the
-    device row. Only a node device can be connected (`node_store.part_present` is True);
-    `board_gone` is set when its board said it went, and that is what refuses a command."""
-    if not any((d.get("transport") or {}).get("kind") == "node" for d in docs):
-        for d in docs:
-            d["online"], d["board_gone"] = False, False
+    device row. `board_gone` is set when its board's link is closed, and that is what refuses
+    a command."""
+    if not docs:
         return docs
     from app.features.node_store import list_nodes, part_present
 
     nodes = {n["node_id"]: n for n in list_nodes()}
     for d in docs:
         t = d.get("transport") or {}
-        node = nodes.get(str(t.get("node_id") or "")) if t.get("kind") == "node" else None
+        node = nodes.get(str(t.get("node_id") or ""))
         present = part_present(node, t.get("output"))
         d["online"], d["board_gone"] = present is True, present is False
     return docs
@@ -189,8 +186,7 @@ def _retired(d: Dict[str, Any]) -> bool:
     the database and is passed over by every read, so nothing lists it or sends to it."""
     from app.features.node_store import retired_output
 
-    t = d.get("transport") or {}
-    return t.get("kind") == "node" and retired_output(t.get("output"))
+    return retired_output((d.get("transport") or {}).get("output"))
 
 
 def list_devices() -> List[Dict[str, Any]]:
@@ -439,18 +435,14 @@ def delete_devices_for_node(node_id: str) -> Optional[int]:
 
 
 def device_address(device: Dict[str, Any]) -> Optional[str]:
-    """Where a device is reached (``<node_id>/<output>``), from its transport; None for anything but a node output,
-    and for a retired board's."""
+    """Where a device is reached (``<node_id>/<output>``), from its transport; None when it is
+    not whole, and for a retired board's."""
     if _retired(device):
         return None
     t = device.get("transport") or {}
-    kind = str(t.get("kind", "")).strip().lower()
-    if kind == "node":
-        node_id = str(t.get("node_id", "")).strip()
-        output = str(t.get("output", "")).strip()
-        if node_id and output:
-            return f"{node_id}/{output}"
-    return None
+    node_id = str(t.get("node_id", "")).strip()
+    output = str(t.get("output", "")).strip()
+    return f"{node_id}/{output}" if node_id and output else None
 
 
 def _address_query(address: str) -> Dict[str, Any]:
