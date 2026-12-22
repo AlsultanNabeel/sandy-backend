@@ -206,17 +206,17 @@ FILL_GUARD_JS = r"""(() => {
   Object.defineProperty(window, "open", {value: function (url, name, feats) {
     try { if (toForeign(url)) return null; } catch (e) { return null; }
     return openW.call(window, url, name, feats); }, configurable: false});
-  const foreignForm = (form, submitter) => { try {
-    const fa = submitter && getAttr.call(submitter, "formaction");
-    return toForeign(fa || getAttr.call(form, "action") || location.href); } catch (e) { return true; } };
-  const subm = HTMLFormElement.prototype.submit;
+  // Only a form that opens a new window is stopped here: one that stays in this tab is the gate's,
+  // which tells him the host his values were going to.
+  const here = (name) => ["", "_self", "_parent", "_top"].includes(String(name || "").toLowerCase())
+    || [...document.getElementsByTagName("iframe")].some((frame) => getAttr.call(frame, "name") === name);
+  const leaves = (form, button) => { const said = (own, its) => (button && getAttr.call(button, own)) ?? getAttr.call(form, its);
+    const to = said("formaction", "action");
+    return !here(said("formtarget", "target")) && !!to && toForeign(to); };
+  const send = HTMLFormElement.prototype.submit;
   Object.defineProperty(HTMLFormElement.prototype, "submit", {value: function () {
-    if (foreignForm(this, null)) return; return subm.call(this); }, configurable: false});
-  const reqSub = HTMLFormElement.prototype.requestSubmit;
-  if (reqSub) Object.defineProperty(HTMLFormElement.prototype, "requestSubmit", {
-    value: function (s) { if (foreignForm(this, s)) return; return reqSub.call(this, s); }, configurable: false});
-  document.addEventListener("submit", (e) => {
-    if (foreignForm(e.target, e.submitter)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    if (!leaves(this, null)) send.call(this); }, configurable: false});
+  document.addEventListener("submit", (e) => { if (leaves(e.target, e.submitter)) e.preventDefault(); }, true);
   document.addEventListener("click", (e) => {
     let a = e.target; while (a && a.nodeType === 1 && a.localName !== "a") a = a.parentNode;
     if (!a || a.localName !== "a") return;

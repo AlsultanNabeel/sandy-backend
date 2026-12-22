@@ -93,3 +93,21 @@ def test_the_guard_and_the_gate_tell_another_site_alike(chrome, site):
         addEventListener("click", see); a.click(); removeEventListener("click", see); a.remove();
         return !kept; })""", gate=_search(), wrote=False, then="told")
     assert dict(zip(links, told.value)) == {link: gate.away(link) for link in links}
+
+
+# ── What stays in this tab is the gate's to judge ──
+
+@pytest.mark.parametrize("target", ["", "target=_self", "target=in"], ids=["none", "self", "a frame of the page"])
+def test_a_form_that_stays_in_the_page_is_stopped_by_the_gate_which_names_the_host(chrome, target):
+    """Stopped in the page it would look like a form that never sent, with no word of where to."""
+    seen = chrome.run(_add(f"<iframe name=in></iframe><form id=f method=post {target} action=http://{OTHER}/take>"
+                           "<input name=v value='Nabeel Alsultan'></form>") + "f.requestSubmit()",
+                      until=lambda s: s.gate.breach)
+    assert (seen.gate.breach, seen.gate.breach_host, seen.arrived) == (G.LEAK, OTHER, [])
+
+
+@pytest.mark.parametrize("send", ["f.submit()", "f.requestSubmit()", "b.click()"])
+def test_a_form_that_opens_another_site_in_a_new_window_never_opens_it(chrome, send):
+    seen = chrome.run(_add(f"<form id=f method=post target=pop action=http://{OTHER}/take><button id=b>x</button></form>")
+                      + send)
+    assert (seen.arrived, seen.tried, seen.opened) == ([], [], [])

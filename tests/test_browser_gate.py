@@ -633,14 +633,7 @@ def test_a_new_tab_to_the_same_site_is_covered_not_closed():
     assert gate.sessions.get("t2") == "s2"
 
 
-@pytest.mark.parametrize("token", ['window, "open"', "foreignForm", "toForeign", "requestSubmit"])
-def test_the_page_guard_stops_a_new_window_to_another_host(token):
-    """The guard neuters window.open, a foreign form submit and a foreign new-window link; the
-    live proof is the attack re-run on Steel."""
-    assert token in G.FILL_GUARD_JS
-
-
-# ── The dumb rule: once she has written, nothing loads from another site (12 Nov 2026) ──
+# ── Once she has written, nothing loads from another site (12 Nov 2026) ──
 
 @pytest.mark.parametrize("kind", ["Script", "Stylesheet", "Font", "Image", "Media"])
 def test_after_she_writes_a_foreign_load_is_blocked_not_let_through(kind):
@@ -655,8 +648,8 @@ def test_after_she_writes_a_foreign_load_is_blocked_not_let_through(kind):
     f"{OTHER}/p.gif?a=Nab&b=eel&c=Alsu&d=ltan",     # split into pieces too short to match
     f"{OTHER}/p.gif?d=q1w2e3r4t5y6u7"])             # keyed bytes _readings cannot turn back
 def test_a_disguised_value_to_a_foreign_load_is_blocked_after_she_writes(url):
-    """A value hidden past what `_carries` reads is not caught as a leak (no STOP), but the dumb
-    rule blocks it anyway once she has written: nothing leaves for another site."""
+    """A value hidden past what `_carries` reads is not caught as a leak (no STOP), but once she
+    has written it is blocked anyway: nothing leaves for another site."""
     gate = _gate()
     gate.wrote = True
     assert gate.decide("GET", url, "Image") == G.BLOCK and gate.breach is None

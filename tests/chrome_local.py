@@ -6,6 +6,7 @@ page's own, and says which requests arrived at the server and what the gate saw.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import http.server
 import os
 import shutil
@@ -96,6 +97,7 @@ class Chrome:
             tab = await browser_cdp.first_page(client)
             mine = (await client.send.Target.getTargetInfo(params={}, session_id=tab))["targetInfo"]["targetId"]
             await self._close_others(client, mine)
+            await browser_cdp.goto(client, tab, "about:blank")
             await browser_gate.install(client, gate)
             tab = gate.sessions[mine]
             await browser_cdp.goto(client, tab, f"http://{SITE}/form")
@@ -128,4 +130,5 @@ class Chrome:
     async def _close_others(client, mine: str) -> None:
         for target in (await client.send.Target.getTargets())["targetInfos"]:
             if target["type"] == "page" and target["targetId"] != mine:
-                await client.send.Target.closeTarget(params={"targetId": target["targetId"]})
+                with contextlib.suppress(RuntimeError):   # gone meanwhile, by itself or by the gate
+                    await client.send.Target.closeTarget(params={"targetId": target["targetId"]})
