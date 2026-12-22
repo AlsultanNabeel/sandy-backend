@@ -175,8 +175,8 @@ extension APIClient {
         try Self.reachedTheBoard(r)
     }
 
-    /// The server answers 200 with `"sent": false` when the command never left it (the broker
-    /// is down): that is not «done». An answer without the field (an older server) is taken as
+    /// The server answers 200 with `"sent": false` when the robot did not take the
+    /// command: that is not «done». An answer without the field (an older server) is taken as
     /// sent. A board it knows is gone is refused before that, 409 `device_offline`, which
     /// `isNotConnected` reads.
     static func reachedTheBoard(_ reply: [String: Any]) throws {
