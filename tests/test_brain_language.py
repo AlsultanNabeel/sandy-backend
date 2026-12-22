@@ -168,7 +168,7 @@ def test_a_device_reply_comes_in_english(brain_db, monkeypatch):  # noqa: F811
 
     from app.features import device_store
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
-                        lambda: NS(send_to_device=lambda topic, payload: Sent(True)))
+                        lambda: NS(send_to_device=lambda address, payload: Sent(True)))
     with active_user_profile_context(A):
         device_store.add_device("lamp", "Lamp", "switch", on_node("lamp"))
     with lang.using("en"):
@@ -482,7 +482,7 @@ def test_a_device_named_in_the_other_language_is_not_rewritten(brain_db, monkeyp
 
     from app.features import device_store
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
-                        lambda: NS(send_to_device=lambda topic, payload: Sent(True)))
+                        lambda: NS(send_to_device=lambda address, payload: Sent(True)))
     with active_user_profile_context(A):
         device_store.add_device("lamp", label, "switch", on_node("lamp"))
     model = ScriptedModel(tools_reply(call("device_control", device="lamp", action="on")))

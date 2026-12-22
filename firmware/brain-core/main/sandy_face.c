@@ -115,7 +115,7 @@ static lv_obj_t *s_focus_time;     // mm:ss under her mouth
 #define FOCUS_DOT_STEP 8           // twelve fit inside the ring that low (94 px)
 #define FOCUS_DOTS_DY  102
 static lv_obj_t *s_focus_dot[FOCUS_DOTS_MAX];
-// What he is focusing on, one line above her brows: written from the MQTT task under
+// What he is focusing on, one line above her brows: written from the link's task under
 // s_mutex, drawn by the LVGL task.
 #define FOCUS_LABEL_W  140         // inside the ring, from its top down
 static lv_obj_t *s_focus_label;
@@ -128,7 +128,7 @@ static char      s_banner_text[32];   // the longest, "UPDATING - DO NOT UNPLUG"
 static bool      s_banner_dirty;
 
 // What she is busy with (radio, the browser, background jobs): one line at a time in a dark
-// pill with her cyan rim above her brows, the next every BUSY_TURN_MS. Written from the MQTT
+// pill with her cyan rim above her brows, the next every BUSY_TURN_MS. Written from the link's
 // task under s_mutex, drawn by the LVGL task.
 #define BUSY_TURN_MS   4000
 #define BUSY_W         150         // inside her head's round corners that high
@@ -193,14 +193,14 @@ static const struct { const char *name; life_t move; uint16_t ms; uint32_t max; 
 #define LIFE_HUM_BLINK_MS  4200
 #define CONFETTI_N         10
 #define BLANKET_H          (TFT_HEIGHT / 2 - 25)   // from her chin to just under her eyes
-static life_t    s_life_pending = LIFE_NONE;   // from the MQTT task, under s_mutex
+static life_t    s_life_pending = LIFE_NONE;   // from the link's task, under s_mutex
 static int       s_life_pending_ms;
 static bool      s_life_pending_talk;          // sent by her answer in a chat or a call
 static life_t    s_chain_pending[LIFE_CHAIN_MAX];
 static int       s_chain_pending_ms[LIFE_CHAIN_MAX];
 static int       s_chain_pending_n;
 static bool      s_life_stop;                  // "still": the move under way ends (under s_mutex)
-static life_t    s_fill_pending[LIFE_FILL_MAX];  // a beat's fill, from the MQTT task, under s_mutex
+static life_t    s_fill_pending[LIFE_FILL_MAX];  // a beat's fill, from the link's task, under s_mutex
 static int       s_fill_pending_n, s_fill_pending_gap, s_fill_pending_for;
 static bool      s_fill_pending_set;
 static bool      s_fill_stop;                  // "still": the fill ends too (under s_mutex)
@@ -1826,7 +1826,7 @@ esp_err_t face_init(void) {
     return ESP_OK;
 }
 
-// The moods by their names on the wire: the broker's `mood` command and the voice
+// The moods by their names on the wire: the link's `mood` command and the voice
 // server's mood frames (voice_ws/face.py sends these names).
 static const struct { const char *name; sandy_mood_t mood; } MOOD_MAP[] = {
     {"idle",        MOOD_IDLE},       {"happy",       MOOD_HAPPY},
@@ -1923,7 +1923,7 @@ void face_set_focus(int phase, int remaining_sec, int total_sec, int rounds, int
 }
 
 void face_set_focus_label(const char *text) {
-    // From the MQTT task: a bounded wait, as for the banner.
+    // From the link's task: a bounded wait, as for the banner.
     if (text == NULL) text = "";
     const bool locked = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
     if (s_mutex && !locked) {
@@ -1943,7 +1943,7 @@ void face_set_focus_label(const char *text) {
 }
 
 void face_set_busy(const char *const *lines, int n) {
-    // From the MQTT task: a bounded wait, as for the banner.
+    // From the link's task: a bounded wait, as for the banner.
     if (lines == NULL || n < 0) n = 0;
     if (n > FACE_BUSY_LINES) n = FACE_BUSY_LINES;
     const bool locked = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
@@ -1970,7 +1970,7 @@ static life_t life_named(const char *name, size_t len) {
 }
 
 void face_idle_beat(const char *move, const char *line, int ms, bool talk) {
-    // From the MQTT task: a bounded wait, as for the banner. The LVGL task starts it.
+    // From the link's task: a bounded wait, as for the banner. The LVGL task starts it.
     if (line == NULL) line = "";
     if (move && !strcmp(move, "still")) {   // the radio stopped: whatever she plays ends
         const bool held = s_mutex && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(500)) == pdTRUE;
@@ -2029,7 +2029,7 @@ void face_idle_beat(const char *move, const char *line, int ms, bool talk) {
 }
 
 void face_idle_fill(const char *moves, int gap_ms, int for_ms) {
-    // From the MQTT task, right after the beat it came with: "fly,bubble,fly,wink", the moves
+    // From the link's task, right after the beat it came with: "fly,bubble,fly,wink", the moves
     // she lacks left out, at most LIFE_FILL_MAX. Empty, or no time: no fill.
     life_t got[LIFE_FILL_MAX];
     int n = 0;

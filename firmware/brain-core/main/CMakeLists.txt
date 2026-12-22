@@ -10,7 +10,8 @@ idf_component_register(
         "sandy_motors.c"
         "sandy_touch.c"
         "sandy_mic.c"
-        "sandy_mqtt.c"
+        "sandy_link.c"
+        "sandy_commands.c"
         "sandy_ota.c"
         "sandy_net_busy.c"
         "sandy_reach.c"
@@ -46,7 +47,6 @@ idf_component_register(
         esp_wifi
         espcoredump
         esp_event
-        mqtt
         nvs_flash
         driver
         esp_driver_i2s

@@ -221,14 +221,14 @@ def test_device_control_calls_the_same_handler_and_gate(tenant_a, monkeypatch):
     sent = {}
 
     class _Client:
-        def send_to_device(self, topic, payload):
-            sent["topic"], sent["payload"] = topic, payload
+        def send_to_device(self, address, payload):
+            sent["address"], sent["payload"] = address, payload
             return Sent(True)
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: _Client())
     device_store.add_device("living_light", "ضوء الصالة", "switch", on_node("light"))
     out = _run("device_control", device="living_light", action="on")
-    assert out["ok"] and sent == {"topic": "n1/light", "payload": "on"}
+    assert out["ok"] and sent == {"address": "n1/light", "payload": "on"}
     out = _run("device_control", device="غسالة", action="on")
     assert out["ok"] is False and "ضوء الصالة" in out["reply"]
 

@@ -111,12 +111,11 @@ def test_re_pairing_your_own_robot_needs_no_proof(env):
     assert len(sent) == n, "no new code for a robot that is already yours"
 
 
-def test_the_brain_shows_the_code_and_ignores_a_retained_one():
+def test_the_brain_shows_the_code():
     from pathlib import Path
     mq = (Path(__file__).resolve().parent.parent / "firmware" / "brain-core" / "main"
-          / "sandy_mqtt.c").read_text()
+          / "sandy_commands.c").read_text()
     assert '!strcmp(out, "pair_code")' in mq
-    assert '!strcmp(out, "pair_code")' in mq[mq.index("static bool _is_one_shot"):]
 
 
 def test_the_app_asks_for_the_code_on_her_screen():

@@ -42,7 +42,7 @@ def press(node: str, code: str = CODE) -> None:
 def sent(brain_db, monkeypatch):  # noqa: F811
     out = []
     monkeypatch.setattr(robot_link.RobotLinks, "_command",
-                        lambda self, topic, payload: out.append((topic, payload)) or Sent(True))
+                        lambda self, address, payload: out.append((address, payload)) or Sent(True))
     # No timer threads in a test: the waiting line's end is called by hand.
     monkeypatch.setattr(ir_learn, "_later", lambda seconds, fn, *a: None)
     jobs.init_jobs(brain_db)

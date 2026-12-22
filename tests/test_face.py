@@ -29,8 +29,8 @@ def robot(monkeypatch, brain_db):  # noqa: F811
                  "online": state["online"]}]
 
     class Client:
-        def send_to_device(self, topic, payload):
-            state["sent"].append((topic, payload))
+        def send_to_device(self, address, payload):
+            state["sent"].append((address, payload))
             return Sent(True)
 
     monkeypatch.setattr(device_store, "devices_on_output", on_output)
@@ -73,8 +73,8 @@ def test_an_arabic_card_stays_under_its_bytes(robot):
 def test_a_card_goes_to_his_robot_as_json(robot):
     out = _show({"kind": "number", "title": "مصاريف الشهر", "value": "2340", "unit": "₪"})
     assert out["ok"] and out["reply"] == ""
-    topic, body = robot["sent"][0]
-    assert topic == "n1/screen" and body.startswith("card:")
+    address, body = robot["sent"][0]
+    assert address == "n1/screen" and body.startswith("card:")
     assert json.loads(body[5:]) == {"kind": "number", "title": "مصاريف الشهر", "value": "2340", "unit": "₪"}
 
 
@@ -168,15 +168,15 @@ def _firmware(name: str) -> str:
 
 
 def test_the_board_reports_what_the_server_asks_for():
-    mqtt = _firmware("sandy_mqtt.c")
-    assert f'\\"{face_cards.CAPABILITY}\\"' in mqtt and f'\\"{face_events.CAPABILITY}\\"' in mqtt
-    assert '"card:"' in mqtt and "screen_show_card(val + 5)" in mqtt
+    commands = _firmware("sandy_commands.c")
+    assert f'\\"{face_cards.CAPABILITY}\\"' in commands and f'\\"{face_events.CAPABILITY}\\"' in commands
+    assert '"card:"' in commands and "screen_show_card(val + 5)" in commands
 
 
 def test_each_event_face_is_one_the_board_knows_and_holds_long_enough():
     import re
     known = set(re.findall(r'\{"(\w+)",\s*MOOD_\w+\}', _firmware("sandy_face.c")))
-    cap = re.search(r"#define MOOD_HOLD_MAX_MS \((\d+) \* 60 \* 1000\)", _firmware("sandy_mqtt.c"))
+    cap = re.search(r"#define MOOD_HOLD_MAX_MS \((\d+) \* 60 \* 1000\)", _firmware("sandy_commands.c"))
     assert cap, "the board's longest hold moved"
     for mood, ms in face_events.EVENTS.values():
         assert mood in known

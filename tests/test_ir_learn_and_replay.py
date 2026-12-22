@@ -2,7 +2,7 @@
 
 A receiver and an LED that cost about a dollar and a half turn every remote in
 the room into something she can press: the television, the air conditioner, the
-fan. No relays, no wiring into the mains, no second board. The learn topic, the
+fan. No relays, no wiring into the mains, no second board. The learn command, the
 endpoint and the `ir` device type had been sitting complete for a while with
 nothing on the board to answer them.
 
@@ -104,10 +104,10 @@ def test_heartbeats_never_erase_learned_buttons(db):
 # ── the firmware side ────────────────────────────────────────────────────────
 
 def test_the_board_declares_ir_and_handles_it():
-    mqtt = _read("firmware/brain-core/main/sandy_mqtt.c")
-    assert '{\\"id\\":\\"ir\\",\\"kind\\":\\"ir\\"}' in mqtt, (
+    commands = _read("firmware/brain-core/main/sandy_commands.c")
+    assert '{\\"id\\":\\"ir\\",\\"kind\\":\\"ir\\"}' in commands, (
         "the output is not declared, so no device is ever provisioned")
-    assert 'strcmp(out, "ir")' in mqtt and "ir_handle(val)" in mqtt, (
+    assert 'strcmp(out, "ir")' in commands and "ir_handle(val)" in commands, (
         "declared with no handler — the app would draw a button that does nothing")
 
     cmake = _read("firmware/brain-core/main/CMakeLists.txt")

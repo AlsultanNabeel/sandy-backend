@@ -33,17 +33,17 @@ def _fn(src: str, sig: str) -> str:
 
 
 def test_the_board_says_it_draws_the_busy_line_and_routes_it():
-    mqtt = _src("sandy_mqtt.c")
-    caps = re.search(r'#define FACE_CAPS "(.*)"', mqtt).group(1)
+    commands = _src("sandy_commands.c")
+    caps = re.search(r'#define FACE_CAPS "(.*)"', commands).group(1)
     assert '\\"screen_busy\\"' in caps
-    dispatch = _fn(mqtt, "static void _dispatch(")
+    dispatch = _fn(commands, "static bool _dispatch(")
     assert '!strcmp(out, "busy")' in dispatch and "_handle_busy(val)" in dispatch
     assert "void      face_set_busy(const char *const *lines, int n);" in _src("include/sandy_face.h")
 
 
 def test_the_lines_are_parsed_as_json_at_most_three_and_only_strings():
-    mqtt = _src("sandy_mqtt.c")
-    handle = _fn(mqtt, "static void _handle_busy(")
+    commands = _src("sandy_commands.c")
+    handle = _fn(commands, "static void _handle_busy(")
     assert "cJSON_Parse(val)" in handle and "cJSON_Delete(root)" in handle
     assert '"lines"' in handle and "cJSON_IsArray" in handle and "cJSON_IsString" in handle
     assert "FACE_BUSY_LINES" in handle

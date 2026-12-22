@@ -37,9 +37,9 @@ def _read(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-BRAIN_MQTT = "firmware/brain-core/main/sandy_mqtt.c"
-# The mood names left sandy_mqtt.c for the face's own MOOD_MAP (face_mood_by_name),
-# which the broker's mood command and the voice socket's mood frames both read.
+BRAIN_COMMANDS = "firmware/brain-core/main/sandy_commands.c"
+# The mood names left sandy_commands.c for the face's own MOOD_MAP (face_mood_by_name),
+# which the link's mood command and the voice socket's mood frames both read.
 BRAIN_FACE = "firmware/brain-core/main/sandy_face.c"
 BRAIN_LED = "firmware/brain-core/main/sandy_led.c"
 
@@ -60,15 +60,15 @@ CASES = {
         # only because of the `minimum` guard below, which exists for exactly
         # this — a source-scraping test that quietly stops scraping is worse
         # than no test, because it still reports green.
-        lambda: set(re.findall(r'\{"(\w+)",\s*GESTURE_\w+[,}]', _read(BRAIN_MQTT))),
+        lambda: set(re.findall(r'\{"(\w+)",\s*GESTURE_\w+[,}]', _read(BRAIN_COMMANDS))),
         8,
     ),
     "buzzer": (
-        lambda: set(re.findall(r'!strcmp\(val,\s*"(\w+)"\)\)\s*buzzer_play', _read(BRAIN_MQTT))),
+        lambda: set(re.findall(r'!strcmp\(val,\s*"(\w+)"\)\)\s*buzzer_play', _read(BRAIN_COMMANDS))),
         15,
     ),
     "speaker_test": (
-        lambda: set(re.findall(r'!strcmp\(val,\s*"(\w+)"\)\)\s*spk_play', _read(BRAIN_MQTT))),
+        lambda: set(re.findall(r'!strcmp\(val,\s*"(\w+)"\)\)\s*spk_play', _read(BRAIN_COMMANDS))),
         5,
     ),
     "led": (
@@ -106,7 +106,7 @@ def test_every_output_the_brain_declares_has_somewhere_to_appear():
     learned yet, and provisioning deliberately ignores those. But between two
     files in the same commit it is a mistake, and this is where it shows up.
     """
-    src = _read(BRAIN_MQTT)
+    src = _read(BRAIN_COMMANDS)
     block = src[src.index("OUTPUTS_JSON ="):]
     block = block[: block.index('"]";')]
     declared = set(re.findall(r'\\"id\\":\\"(\w+)\\"', block))

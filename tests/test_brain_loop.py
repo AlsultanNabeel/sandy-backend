@@ -95,8 +95,8 @@ def test_fast_path_still_wins_with_no_model_call(brain_db, monkeypatch):  # noqa
     sent = {}
 
     class _Client:
-        def send_to_device(self, topic, payload):
-            sent[topic] = payload
+        def send_to_device(self, address, payload):
+            sent[address] = payload
             return Sent(True)
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: _Client())

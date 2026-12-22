@@ -22,8 +22,8 @@ class _Fan:
     def __init__(self):
         self.sent = []
 
-    def send_to_device(self, topic, payload):
-        self.sent.append((topic, payload))
+    def send_to_device(self, address, payload):
+        self.sent.append((address, payload))
         return Sent(True)
 
 

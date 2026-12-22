@@ -46,7 +46,7 @@ def db():
 
 
 def test_the_brain_reports_signal_strength_in_its_heartbeat():
-    fw = _read("firmware/brain-core/main/sandy_mqtt.c")
+    fw = _read("firmware/brain-core/main/sandy_link.c")
     assert '\\"rssi\\":%d' in fw, "the brain's heartbeat carries no signal strength"
     assert "wifi_sandy_rssi()" in fw
 

@@ -38,7 +38,7 @@ def sent(brain_db, monkeypatch):  # noqa: F811
     """What went to the robots, through the real ownership checks."""
     out = []
     monkeypatch.setattr(robot_link.RobotLinks, "_command",
-                        lambda self, topic, payload: out.append((topic, payload)) or Sent(True))
+                        lambda self, address, payload: out.append((address, payload)) or Sent(True))
     jobs.init_jobs(brain_db)
     for node, uid, caps in ((MINE, "userA", ("screen_busy",)), (OLD, "userA", ()),
                             (THEIRS, "userB", ("screen_busy",))):
@@ -148,7 +148,7 @@ def test_a_robot_that_comes_up_gets_what_runs_now(sent):
 
 
 def test_a_link_that_fails_never_fails_the_radio(sent, monkeypatch):
-    def boom(self, topic, payload):
+    def boom(self, address, payload):
         raise OSError("link down")
     monkeypatch.setattr(robot_link.RobotLinks, "_command", boom)
     with active_user_profile_context(A):

@@ -78,7 +78,7 @@ def test_a_switch_is_kept_only_once_sandys_server_answers_through_it():
     probe = switch.index("reach_probe()")
     save = switch.index("nets_save(h)")
     assert got_ip < probe < save
-    # A fresh connection only: the old network's broker session can look alive a while.
+    # A fresh connection only: the old network's link can look alive a while.
     assert "reach_last_ms()" not in switch
     assert "WIFI_SWITCH_NO_SERVER" in switch
     reach = _src("sandy_reach.c")
@@ -88,8 +88,8 @@ def test_a_switch_is_kept_only_once_sandys_server_answers_through_it():
     assert '"sandy_reach.c"' in _src("CMakeLists.txt")
 
 
-def test_the_broker_a_call_and_an_update_mark_the_server_as_reached():
-    assert "reach_mark();" in _block(_src("sandy_mqtt.c"), "static void _status_task(")
+def test_the_link_a_call_and_an_update_mark_the_server_as_reached():
+    assert "reach_mark();" in _block(_src("sandy_link.c"), "static void on_auth_ok(")
     voice = _src("sandy_voice.c")
     auth = voice[voice.index('if (!strcmp(type, "auth_ok"))'):]
     assert "reach_mark();" in auth[:auth.index("}")]
@@ -108,8 +108,8 @@ def test_the_setup_network_comes_up_after_ten_minutes_with_no_server_and_goes_wi
 # ── The Wi-Fi command is signed and its password sealed (decision, group P2) ──
 
 def test_the_brain_takes_only_a_signed_fresh_unseen_wifi_command():
-    mqtt = _src("sandy_mqtt.c")
-    handle = _block(mqtt, "static void _handle_wifi(")
+    commands = _src("sandy_commands.c")
+    handle = _block(commands, "static bool _handle_wifi(")
     assert 'strncmp(val, "wifi:", 5)' in handle and "strchr(val, '\\n')" not in handle
     order = ["clock not set", "WIFI_CMD_WINDOW_MS", "ms <= s_wifi_last_ms",
              "voice_verify_signed(msg, f[3])", "s_wifi_last_ms = ms", "xTaskCreate(_wifi_switch_task"]
@@ -117,9 +117,6 @@ def test_the_brain_takes_only_a_signed_fresh_unseen_wifi_command():
     assert at == sorted(at)
     # The same texts the server signs and seals (wifi_switch._signed_command).
     assert '"wifi|%s|%.*s|%.*s|%.*s"' in handle and '"wifi-pass|%s|%.*s|%d"' in handle
-    # Safe mode still takes it: a rescue command.
-    dispatch = _block(mqtt, "static void _dispatch(")
-    assert 'strcmp(out, "wifi")' in dispatch[:dispatch.index("safe mode — ignoring")]
 
 
 def test_the_versions_the_server_signs_for_are_the_ones_built_here():

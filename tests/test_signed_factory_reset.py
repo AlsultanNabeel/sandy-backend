@@ -12,7 +12,7 @@ import app.db as appdb
 from app.features import device_keys, node_store
 from app.integrations.robot_link import Sent
 
-FW = Path(__file__).resolve().parent.parent / "firmware/brain-core/main/sandy_mqtt.c"
+FW = Path(__file__).resolve().parent.parent / "firmware/brain-core/main/sandy_commands.c"
 
 
 def _check(command: str, node_id: str, key: bytes) -> bool:
@@ -45,7 +45,7 @@ def test_signed_with_the_shared_key_before_that(monkeypatch):
 
 def test_the_board_takes_only_a_signed_recent_command():
     src = FW.read_text(encoding="utf-8")
-    body = src[src.index("static void _handle_factory_reset("):]
+    body = src[src.index("static bool _handle_factory_reset("):]
     body = body[:body.index("\n}\n")]
     assert "voice_verify_signed(" in body and "ERASE_WINDOW_MS" in body
     assert 'factory_reset|%s|%s' in body
@@ -58,8 +58,8 @@ def test_a_release_sends_only_the_robots_erase(monkeypatch):
     sent = []
 
     class _Client:
-        def send_service(self, topic, payload):
-            sent.append((topic, payload))
+        def send_service(self, address, payload):
+            sent.append((address, payload))
             return Sent(True)
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
@@ -80,8 +80,8 @@ def _released(monkeypatch, confirm: bool):
     sent = []
 
     class _Client:
-        def send_service(self, topic, payload):
-            sent.append((topic, payload))
+        def send_service(self, address, payload):
+            sent.append((address, payload))
             return Sent(confirm or len(sent) == 2)
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",

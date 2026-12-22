@@ -101,8 +101,8 @@ def test_a_good_request_reaches_the_boards_service_channel():
         res = wifi_switch.switch_network("n1", "Home", "hunter22")
 
     assert res["ok"] is True
-    topic, payload = c.return_value.send_service.call_args[0]
-    assert topic == "n1/wifi"
+    address, payload = c.return_value.send_service.call_args[0]
+    assert address == "n1/wifi"
     assert payload == "Home\nhunter22"
 
 

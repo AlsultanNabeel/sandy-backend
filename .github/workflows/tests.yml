@@ -120,8 +120,8 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Provide placeholder secrets.h
-        # secrets.h is gitignored (it holds the Wi-Fi password, the broker
-        # credentials and the voice HMAC key). The compiler only needs the
+        # secrets.h is gitignored (it holds the Wi-Fi password and the
+        # voice HMAC key). The compiler only needs the
         # symbols to exist, so CI writes a dummy — a build failure here is a
         # code failure, never a missing credential.
         run: |

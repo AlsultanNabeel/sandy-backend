@@ -4,12 +4,12 @@
     python3 scripts/provision_brain.py --pair SANDY-8421 --port /dev/cu.usbmodem1101
 
 Writes the `fctry` partition (firmware/brain-core/partitions.csv) with this
-unit's pairing code, broker, voice server and keys, in the namespace the
+unit's pairing code, server and voice key, in the namespace the
 firmware reads (`sandy_id`, see main/sandy_identity.c). The app image flashed
 next to it is the same retail image for every robot — the one the server also
 hands out as an update — so nothing private is ever in a published file.
 
-The shared values (broker URI and login, voice URI, voice key) default to the
+The shared values (server address, voice key) default to the
 ones in firmware/brain-core/main/secrets.h, so the everyday call only names the
 pairing code. `--out` writes the partition image and skips flashing.
 
@@ -36,10 +36,7 @@ PAIR_RE = re.compile(r"^[A-Za-z0-9-]{4,23}$")
 # key in NVS → (secrets.h name, what it is). Keys are the ones sandy_identity.c reads.
 FIELDS = {
     "pair":  ("SANDY_PAIR_CODE",    "pairing code printed on the box"),
-    "mqtt":  ("MQTT_BROKER_URI",    "broker URI (mqtts://…:8883)"),
-    "mu":    ("MQTT_USER",          "shared broker user (first boot only)"),
-    "mp":    ("MQTT_PASS",          "shared broker password (first boot only)"),
-    "voice": ("SANDY_VOICE_WS_URI", "voice server (wss://…/voice)"),
+    "voice": ("SANDY_VOICE_WS_URI", "server (wss://…/voice)"),
     "hmac":  ("SANDY_WS_HMAC_KEY",  "shared voice key (first boot only)"),
 }
 

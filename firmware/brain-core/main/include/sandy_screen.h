@@ -5,7 +5,7 @@
 
 // Owner's text or picture over the face, on her dark head with her small face or eyes; a line
 // stays until dismissed, then the big face returns.
-// Images arrive as raw 240×240 RGB565 (no decoder on the board), chunked over MQTT,
+// Images arrive as raw 240×240 RGB565 (no decoder on the board), chunked over the link,
 // reassembled in PSRAM to keep internal RAM for voice.
 
 #define SCREEN_W 240
@@ -46,7 +46,7 @@ sandy_screen_size_t screen_size_from_name(const char *name);
 bool screen_image_begin(int total_chunks);
 
 // `seq` is 0-based, data already base64-decoded. Out-of-range or duplicate
-// pieces are ignored (broker input is untrusted).
+// pieces are ignored (server input is untrusted).
 void screen_image_chunk(int seq, const uint8_t *data, size_t len);
 
 // False (and logs which) if pieces are missing.

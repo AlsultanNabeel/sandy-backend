@@ -40,7 +40,7 @@ def beat(node: str, caps=("idle_life", "screen_busy")) -> None:
 def sent(brain_db, monkeypatch):  # noqa: F811
     out = []
     monkeypatch.setattr(robot_link.RobotLinks, "_command",
-                        lambda self, topic, payload: out.append((topic, payload)) or Sent(True))
+                        lambda self, address, payload: out.append((address, payload)) or Sent(True))
     monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": ["userA"]}')
     paired = NOON - timedelta(days=30)
     for node, uid, caps in ((MINE, "userA", ("idle_life",)), (OLD, "userA", ()),
@@ -153,7 +153,7 @@ def test_work_in_her_pill_holds_beats_and_the_radio_alone_gets_a_hum(sent, brain
     assert beats(sent) == []
     monkeypatch.undo()
     monkeypatch.setattr(robot_link.RobotLinks, "_command",
-                        lambda self, topic, payload: sent.append((topic, payload)) or Sent(True))
+                        lambda self, address, payload: sent.append((address, payload)) or Sent(True))
     monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": ["userA"]}')
     with active_user_profile_context(A):
         radio_store.start(STATION, "robot", node_id=MINE)

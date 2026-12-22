@@ -19,7 +19,7 @@ from app.features import device_keys, wifi_switch
 
 
 def _open(command: str, signer: str, key: bytes):
-    """What the board does (sandy_mqtt.c::_handle_wifi): check, then open."""
+    """What the board does (sandy_commands.c::_handle_wifi): check, then open."""
     tag, ms, ssid_hex, sealed_hex, mac = command.split(":")
     assert tag == "wifi"
     want = hmac.new(key, f"wifi|{signer}|{ms}|{ssid_hex}|{sealed_hex}".encode(),
@@ -51,8 +51,8 @@ def test_signed_and_sealed_with_the_boards_own_key(monkeypatch):
         device_keys.confirm_key("n1")
         sent = _sent_payloads({"node_id": "n1", "firmware_version": "0.12.0"})
         assert len(sent) == 1
-        topic, payload = sent[0]
-        assert topic == "n1/wifi"
+        address, payload = sent[0]
+        assert address == "n1/wifi"
         assert "hunter2" not in payload and "5G" not in payload
         assert _open(payload, "n1", own) == ("بيت: 5G", "hunter2:22")
         assert _open(payload, "n1", b"shared-secret") is None

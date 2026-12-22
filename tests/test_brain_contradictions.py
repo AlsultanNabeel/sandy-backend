@@ -24,7 +24,7 @@ def sent(monkeypatch):
     from app.features import device_store
     out = []
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
-                        lambda: NS(send_to_device=lambda topic, payload: out.append(payload) or Sent(True)))
+                        lambda: NS(send_to_device=lambda address, payload: out.append(payload) or Sent(True)))
     with active_user_profile_context(A):
         device_store.add_device("ac", "AC", "switch", on_node("ac"))
     return out

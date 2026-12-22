@@ -57,7 +57,7 @@ def a_robot(c, brain_db, monkeypatch):  # noqa: F811
 
     sent = []
     monkeypatch.setattr(robot_link, "get_robot_link", lambda: type(
-        "P", (), {"send_to_device": lambda self, topic, payload: sent.append(topic) or True})())
+        "P", (), {"send_to_device": lambda self, address, payload: sent.append(address) or True})())
     brain_db["sandy_nodes"].insert_one({"node_id": NODE, "user_id": A, "label": "ساندي",
                                         "last_seen": datetime.now(timezone.utc)})
     r = c.post("/api/devices", headers=_h(A), json={

@@ -33,8 +33,8 @@ def robot(monkeypatch, brain_db):  # noqa: F811
     sent = []
 
     class _Publisher:
-        def send_service(self, topic, payload):
-            sent.append((topic, payload))
+        def send_service(self, address, payload):
+            sent.append((address, payload))
             return Sent(True)
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",

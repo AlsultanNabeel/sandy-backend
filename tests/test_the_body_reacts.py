@@ -23,7 +23,7 @@ def test_a_gesture_moves_more_than_the_neck():
     Every part existed — playful face, celebrate melody, party lights — and the
     handler called the servo alone. It read as a fault rather than a dance.
     """
-    src = _read("firmware/brain-core/main/sandy_mqtt.c")
+    src = _read("firmware/brain-core/main/sandy_commands.c")
     assert "gesture_scene_t" in src, "a gesture drives the neck alone again"
     assert "MOOD_PLAYFUL" in src and "LED_FX_PARTY" in src, (
         "dance no longer reaches the face and the lights")
@@ -39,7 +39,7 @@ def test_the_privacy_light_still_outranks_a_celebration():
     the indicator. That ordering is the whole guarantee, so it is asserted here
     rather than trusted.
     """
-    src = _read("firmware/brain-core/main/sandy_mqtt.c")
+    src = _read("firmware/brain-core/main/sandy_commands.c")
     i_led = src.index("led_set_effect(s->fx")
     i_mood = src.index("face_set_mood(s->mood")
     assert i_mood < i_led, (

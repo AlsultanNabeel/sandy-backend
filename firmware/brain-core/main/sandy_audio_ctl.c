@@ -15,8 +15,8 @@
 static const char *TAG = "audio_ctl";
 static const char *NVS_NS = "sandy_audio";
 
-// Read by the mic task, written by MQTT. Word-sized and atomic here; no lock, so
-// MQTT stays out of the audio path.
+// Read by the mic task, written by the link's task. Word-sized and atomic here; no lock, so
+// the link stays out of the audio path.
 static volatile int  s_gain[MIC_COUNT] = { AUDIO_GAIN_UNITY, AUDIO_GAIN_UNITY };
 static volatile bool s_muted[MIC_COUNT] = { false, false };
 static volatile int  s_level[MIC_COUNT] = { 0, 0 };

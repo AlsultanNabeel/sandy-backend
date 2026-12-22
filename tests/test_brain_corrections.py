@@ -81,8 +81,8 @@ def test_the_room_goes_back_to_how_it_was_before_the_scene(tenant, monkeypatch):
     sent = []
 
     class _Client:
-        def send_to_device(self, topic, payload):
-            sent.append((topic, payload))
+        def send_to_device(self, address, payload):
+            sent.append((address, payload))
             return Sent(True)
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: _Client())

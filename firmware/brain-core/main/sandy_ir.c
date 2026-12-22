@@ -2,7 +2,7 @@
 #if ENABLE_IR
 
 #include "sandy_ir.h"
-#include "sandy_mqtt.h"
+#include "sandy_link.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -119,8 +119,7 @@ static void ir_rx_task(void *arg) {
 
         ESP_LOGW(TAG, "learned %u symbols (%u chars)", (unsigned)f.n,
                  (unsigned)strlen(text));
-        // Its own subtopic: a learned code is a report, not a command.
-        mqtt_publish_node("ir/learned", text);   // the client copies it
+        if (!link_send_ir(text)) ESP_LOGW(TAG, "the link is down — press learn again");
         free(text);
     }
 }

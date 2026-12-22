@@ -233,8 +233,8 @@ def test_selling_a_robot_wipes_it_before_releasing_it(monkeypatch):
     order = []
 
     class _Client:
-        def send_service(self, topic, payload):
-            order.append(("wipe", topic, node_store._coll().count_documents({})))
+        def send_service(self, address, payload):
+            order.append(("wipe", address, node_store._coll().count_documents({})))
             return Sent(True)
 
         def renew(self, node_id):
@@ -256,8 +256,8 @@ def test_selling_a_robot_wipes_it_before_releasing_it(monkeypatch):
         appdb.reset()
 
     assert order, "the board was released without being told to erase itself"
-    _, topic, nodes_at_wipe = order[0]
-    assert topic.endswith("/factory_reset")
+    _, address, nodes_at_wipe = order[0]
+    assert address.endswith("/factory_reset")
     assert nodes_at_wipe == 1, (
         "the robot was released before it was wiped, so the wipe could not be "
         "delivered and the buyer inherits the seller's home network")
@@ -294,36 +294,3 @@ def test_account_deletion_exists_and_frees_the_hardware():
         "collections were dropped from the deletion list — a delete that misses "
         "one reports success while keeping the diary")
     assert _STM == "sandy_stm"
-
-
-def test_the_board_can_hold_its_own_broker_key():
-    """Boards used to ship with one broker login compiled into all of them.
-
-    That was the largest hole in the product: one customer's credentials worked
-    on every other customer's topics, and a single extracted board exposed the
-    fleet with no way to rotate one key.
-
-    The board could already *read* a stored credential — but nothing anywhere
-    ever wrote one, so the mechanism existed and was permanently empty. A read
-    path with no writer is not half a fix; it looks like a fix and is not one.
-    Both halves are asserted here for that reason.
-    """
-    fw = _read("firmware/brain-core/main/sandy_mqtt.c")
-    assert 'CREDS_NS "sandy_mqtt"' in fw
-    assert "nvs_open(CREDS_NS, NVS_READONLY" in fw, "the read half is gone"
-    assert "nvs_set_str(h, \"user\", user)" in fw, (
-        "nothing writes a credential — the board can never take its own key")
-    assert ".username   = s_user" in fw, (
-        "the compiled-in credentials are wired straight into the client again")
-
-
-def test_each_board_gets_its_own_client_id():
-    """A broker allows one connection per client id, and drops the older one.
-
-    Every brain used to connect as the same fixed name, so two robots on the
-    same broker kicked each other off in a loop that never settles. Per-device
-    credentials do not help: the collision is on the id, not the login.
-    """
-    fw = _read("firmware/brain-core/main/sandy_mqtt.c")
-    assert '"sandy-brain-%s", s_node_id' in fw, (
-        "the client id is fixed again — two robots will fight over it")

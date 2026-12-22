@@ -1,6 +1,6 @@
 """A focus session shows on his robot: its ring and its tones.
 
-The board has drawn the ring (`sandy_mqtt.c::_handle_focus`) and played the focus tones since
+The board has drawn the ring (`sandy_commands.c::_handle_focus`) and played the focus tones since
 June, but the server never sent either, so a session started from the phone or by voice never
 reached the robot. The face gets the session's state on its `focus` channel, the chime its
 tone on the robot's `buzzer`, and only on the owner's own online robots.
@@ -34,7 +34,7 @@ def sent(brain_db, monkeypatch):  # noqa: F811
     """What went to the robots, through the real ownership checks."""
     out = []
     monkeypatch.setattr(robot_link.RobotLinks, "_command",
-                        lambda self, topic, payload: out.append((topic, payload)) or Sent(True))
+                        lambda self, address, payload: out.append((address, payload)) or Sent(True))
     for node, uid in ((MINE, "userA"), (THEIRS, "userB")):
         brain_db["sandy_nodes"].insert_one({"node_id": node, "user_id": uid, "label": "ساندي",
                                             "outputs": [], "telemetry": {}})
@@ -128,7 +128,7 @@ def test_a_robot_that_is_off_is_not_sent(sent):
 
 
 def test_a_link_that_fails_never_fails_the_session(sent, monkeypatch):
-    def boom(self, topic, payload):
+    def boom(self, address, payload):
         raise OSError("link down")
     monkeypatch.setattr(robot_link.RobotLinks, "_command", boom)
     with active_user_profile_context(A):

@@ -254,7 +254,7 @@ static void ota_retry_in(int64_t ms) {
     esp_timer_stop(s_ota_timer);   // stopping an unarmed timer fails harmlessly
     esp_timer_start_once(s_ota_timer, ms * 1000);
 }
-// Timer and MQTT tasks both start checks; atomic so only one downloads.
+// Timer and link tasks both start checks; atomic so only one downloads.
 static atomic_bool        s_ota_running;
 // The owner asked for this check to install even on a weak signal (`ota_check_now`). Taken
 // by the check that runs, so a retry it schedules waits for a better moment as usual.

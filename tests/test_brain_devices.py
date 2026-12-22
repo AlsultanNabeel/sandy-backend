@@ -20,8 +20,8 @@ class _Room:
     def __init__(self, up=True):
         self.up, self.sent = up, []
 
-    def send_to_device(self, topic, payload):
-        self.sent.append((topic, payload))
+    def send_to_device(self, address, payload):
+        self.sent.append((address, payload))
         return Sent(self.up, "" if self.up else "no_answer")
 
 

@@ -38,8 +38,8 @@ def robots(monkeypatch):
     sent = []
 
     class _Publisher:
-        def send_service(self, topic, payload):
-            sent.append((topic, payload))
+        def send_service(self, address, payload):
+            sent.append((address, payload))
             return Sent(True)
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
@@ -97,7 +97,7 @@ def test_an_ask_the_robot_never_took_is_not_called_sent(robots, monkeypatch):
     db, _ = robots
 
     class _Refusing:
-        def send_service(self, topic, payload):
+        def send_service(self, address, payload):
             return Sent(False, "no_answer")
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
@@ -171,10 +171,10 @@ def test_an_ask_that_never_left_gives_the_minute_back(robots, monkeypatch):
     answers = iter([False, True])
 
     class _OnceRefusing:
-        def send_service(self, topic, payload):
+        def send_service(self, address, payload):
             ok = next(answers)
             if ok:
-                sent.append((topic, payload))
+                sent.append((address, payload))
             return Sent(ok, "" if ok else "no_answer")
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",

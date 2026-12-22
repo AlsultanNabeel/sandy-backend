@@ -267,7 +267,7 @@ sandy_led_fx_t led_fx_from_name(const char *name) {
 
 #include "sandy_led.h"
 
-// No LED: the status and broker commands that drive it do nothing.
+// No LED: the status and server commands that drive it do nothing.
 void led_set_state(sandy_led_state_t state) { (void)state; }
 bool led_set_effect(sandy_led_fx_t fx, uint32_t rgb, int speed) {
     (void)fx; (void)rgb; (void)speed;

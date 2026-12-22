@@ -455,12 +455,12 @@ def robot(monkeypatch):
                  "online": state["online"], "board_gone": not state["online"]}]
 
     class Client:
-        def send_to_device(self, topic, payload):
-            sent.append((topic, payload))
+        def send_to_device(self, address, payload):
+            sent.append((address, payload))
             return Sent(True)
 
-        def send_service(self, topic, payload):
-            sent.append((topic, payload[:8]))
+        def send_service(self, address, payload):
+            sent.append((address, payload[:8]))
             return Sent(True)
 
     monkeypatch.setattr(device_store, "devices_on_output", on_output)
@@ -652,7 +652,7 @@ def test_a_board_that_draws_notes_gets_the_reminder_with_its_time(brain_db, robo
     from app.utils.time import zone_for
     sid = _add(text="الدوا")
     _tick()
-    [(topic, payload)] = [s for s in robot["sent"] if s[0].endswith("/screen")]
+    [(address, payload)] = [s for s in robot["sent"] if s[0].endswith("/screen")]
     note = _note(payload)
     at = _get(sid)["fire_at"]
     at = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(zone_for(A["chat_id"]))

@@ -6,8 +6,8 @@ the worst defects of the whole exercise, and both are about a customer leaving:
 * **Unpairing a robot did not stop the app controlling it.** `unpair_node`
   deleted the node row, and nothing else. Every device the node actuates — the
   light, the neck, the face — kept its row, and §2.7's boundary asks *"is this
-  topic a device in the calling tenant's registry?"*, not *"does the tenant
-  still own the node"*. The board is no help either: its topics come from the
+  address a device in the calling tenant's registry?"*, not *"does the tenant
+  still own the node"*. The board is no help either: its address comes from the
   pairing code compiled into it, so it obeys whoever publishes. Sell the robot,
   and the seller's phone still switches the buyer's light.
 
@@ -55,8 +55,8 @@ def _paired_robot_with_a_light():
     device_store.add_device(
         "light", "نور الغرفة", "switch",
         {"kind": "node", "node_id": node_id, "output": "light"})
-    topic = device_store.device_address(device_store.get_device("light"))
-    return node_id, topic
+    address = device_store.device_address(device_store.get_device("light"))
+    return node_id, address
 
 
 def test_unpairing_a_robot_stops_the_app_controlling_it(db):
@@ -65,15 +65,15 @@ def test_unpairing_a_robot_stops_the_app_controlling_it(db):
     from app.utils import user_profiles
 
     with user_profiles.active_user_profile_context(P):
-        node_id, topic = _paired_robot_with_a_light()
-        assert device_store.tenant_owns_address(topic), "the fixture is wrong"
+        node_id, address = _paired_robot_with_a_light()
+        assert device_store.tenant_owns_address(address), "the fixture is wrong"
 
         out = node_store.unpair_node(node_id)
 
         assert out["ok"] is True
         assert out["devices_removed"] == 1, \
             "unpair reported success while leaving the devices behind"
-        assert not device_store.tenant_owns_address(topic), \
+        assert not device_store.tenant_owns_address(address), \
             "the account can still actuate a robot it no longer owns"
         assert device_store.list_devices() == [], \
             "the app still lists a device on a released node"
@@ -225,7 +225,7 @@ def test_releasing_a_robot_wipes_it_and_clears_devices_before_the_node_row(db,
     seen = []
 
     class _Client:
-        def send_service(self, topic, payload):
+        def send_service(self, address, payload):
             seen.append(("wipe", db["sandy_nodes"].count_documents({}),
                          db["sandy_devices"].count_documents({})))
             return Sent(True)
@@ -263,8 +263,8 @@ def test_deleting_an_account_also_wipes_the_boards_it_releases(db, monkeypatch):
     wiped = []
 
     class _Client:
-        def send_service(self, topic, payload):
-            wiped.append(topic)
+        def send_service(self, address, payload):
+            wiped.append(address)
             return Sent(True)
 
         def renew(self, node_id):
