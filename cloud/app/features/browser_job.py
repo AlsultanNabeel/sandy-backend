@@ -1726,7 +1726,7 @@ async def _under(x: int, y: int, browser_session, gate, client) -> Optional[Dict
     named = dict(zip(attrs[::2], attrs[1::2]))
     return {"target": target, "session": session, "node": node["backendNodeId"],
             "label": named.get("name") or named.get("id") or named.get("aria-label")
-            or str(node.get("nodeName") or "").lower()}
+            or str(node.get("nodeName") or "").lower(), "changes": _changes_value(node.get("nodeName"), named)}
 
 
 async def _sending(name: str, params: Dict[str, Any], browser_session, gate, client,
@@ -2039,13 +2039,17 @@ async def _put(client, session: str, gate, the_form: str, op: Dict[str, Any], la
         "returnByValue": True}, session_id=session))
 
 
-def _changes_value(node) -> bool:
-    """A click that sets a value with no typing: a checkbox, a radio, a dropdown option. It counts
-    as writing, so the gate seals the site to her values from then on (`browser_gate.acted`)."""
-    attrs = getattr(node, "attributes", None) or {}
-    tag = str(getattr(node, "tag_name", "") or "").lower()
-    kind = str(attrs.get("type") or "").lower()
-    return tag in ("select", "option") or (tag == "input" and kind in ("checkbox", "radio"))
+# What a click sets with nothing typed: a choice's own control, or one drawn as it.
+_CHOICES = ("checkbox", "radio", "switch", "option", "menuitemcheckbox", "menuitemradio")
+
+
+def _changes_value(tag: str, attrs: Dict[str, Any]) -> bool:
+    """A click that sets a value with nothing typed: a checkbox, a radio, a choice of a list, one
+    drawn as such, or a label (a click on it is one on its field). It counts as writing, so the
+    gate seals the page to her values from then on (`browser_gate.acted`)."""
+    tag, attrs = str(tag or "").lower(), attrs or {}
+    return (tag in ("select", "option", "label") or str(attrs.get("role") or "").lower() in _CHOICES
+            or (tag == "input" and str(attrs.get("type") or "").lower() in _CHOICES))
 
 
 async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked: Dict[str, Any]) -> Dict[str, Any]:
@@ -2157,12 +2161,13 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
 
     def on_click(event):
         gate.acted("click", target=event.node.target_id, node=event.node.backend_node_id,
-                   changed=_changes_value(event.node))
+                   changed=_changes_value(event.node.tag_name, event.node.attributes))
         _note("browser_click", {"element": _label(event.node)})
 
     def on_click_point(event):
         # browser-use clicks a point with no element: the one `_Asking` found under it.
-        gate.acted("click", target=pointed.get("target", ""), node=pointed.get("node"))
+        gate.acted("click", target=pointed.get("target", ""), node=pointed.get("node"),
+                   changed=bool(pointed.get("changes")))
         _note("browser_click", {"element": pointed.get("label", ""), "by": "point"})
 
     def on_type(event):
