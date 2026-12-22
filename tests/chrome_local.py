@@ -97,7 +97,7 @@ class Chrome:
             tab = await browser_cdp.first_page(client)
             mine = (await client.send.Target.getTargetInfo(params={}, session_id=tab))["targetInfo"]["targetId"]
             await self._close_others(client, mine)
-            await browser_cdp.goto(client, tab, "about:blank")
+            await client.send.Page.navigate(params={"url": "about:blank"}, session_id=tab)
             await browser_gate.install(client, gate)
             tab = gate.sessions[mine]
             await browser_cdp.goto(client, tab, f"http://{SITE}/form")

@@ -137,3 +137,65 @@ def test_a_base_on_the_sites_other_host_keeps_the_sites_own_windows(chrome):
     seen = chrome.run("document.head.insertAdjacentHTML('beforeend', '<base href=http://pages.site.test/>');"
                       "window.open('/own')", until=lambda s: ("GET", "pages.site.test", "/own") in s.hits)
     assert ("GET", "pages.site.test", "/own") in seen.hits
+
+
+# ── No way to open a window lets anything of his to another site ──
+
+AWAY = f"http://{OTHER}/take?v=Nab"
+_SVG = "<svg width=50 height=50><a id=a target=pop {}><rect id=r width=50 height=50 /></a></svg>"
+_ON_SVG = "r.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}))"
+WINDOWS = {
+    "opened": f"window.open('{AWAY}')",
+    "empty, then sent there": f"const w = window.open('about:blank'); if (w) w.location = '{AWAY}'",
+    "no address, then sent there": f"const w = window.open(''); if (w) w.location.href = '{AWAY}'",
+    "the site's, then sent there": f"const w = window.open('/own'); if (w) w.location = '{AWAY}'",
+    "empty, then a form into it": "window.open('about:blank', 'pop');"
+        + _add(f"<form id=f method=post target=pop action={AWAY}></form>") + "f.submit()",
+    "a script's address": f"window.open('javascript:location=\\'{AWAY}\\'')",
+    "document.open": f"document.open('{AWAY}', 'pop', '')",
+    "a link": _add(f"<a id=a target=pop href={AWAY}>x</a>") + "a.click()",
+    "a link with no opener": _add(f"<a id=a target=_blank href={AWAY}>x</a>") + "a.click()",
+    "a link by the page's base target": "document.head.insertAdjacentHTML('beforeend', '<base target=pop>');"
+        + _add(f"<a id=a href={AWAY}>x</a>") + "a.click()",
+    "a form by the page's base target": "document.head.insertAdjacentHTML('beforeend', '<base target=pop>');"
+        + _add(f"<form id=f action={AWAY}></form>") + "f.submit()",
+    "a link with a key held": _add(f"<a id=a href={AWAY}>x</a>")
+        + "a.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, ctrlKey: true, metaKey: true}))",
+    "an area": _add(f"<map name=m><area id=a target=pop href={AWAY} shape=default></map><img usemap=#m>") + "a.click()",
+    "a drawing's link": _add(_SVG.format(f"href={AWAY}")) + _ON_SVG,
+    "a drawing's old link": _add(_SVG.format(f"xlink:href={AWAY}")) + _ON_SVG,
+    "a link in a shadow": "const d = document.createElement('div'); document.body.append(d);"
+        f"d.attachShadow({{mode: 'open'}}).innerHTML = '<a target=pop href={AWAY}>x</a>'; d.shadowRoot.firstChild.click()",
+    "a link in no page": f"const a = document.createElement('a'); a.target = 'pop'; a.href = '{AWAY}'; a.click()",
+    "a link behind a page that hides its clicks": "addEventListener('click', (e) => e.stopImmediatePropagation(), true);"
+        + _add(f"<a id=a target=pop href={AWAY}>x</a>") + "a.click()",
+    "a link behind a page that rewrites the tools": "String.prototype.endsWith = () => true; URL.prototype.__defineGetter__("
+        "'hostname', () => 'www.site.test'); Element.prototype.getAttribute = () => '_self';"
+        + _add(f"<a id=a target=pop href={AWAY}>x</a>") + "a.click()"}
+
+
+@pytest.mark.parametrize("way", WINDOWS)
+def test_no_window_on_another_site_is_ever_opened(chrome, way):
+    """Stopped at the source: no window opens, so not even the gate is asked about it."""
+    seen = chrome.run(WINDOWS[way])
+    assert (seen.arrived, seen.tried) == ([], [])
+    assert [url for url in seen.opened if not url.endswith("/own")] == []
+
+
+def test_the_sites_own_window_opens_and_the_page_holds_none(chrome):
+    seen = chrome.run("globalThis.w = window.open('/own', 'pop')", until=lambda s: ("GET", SITE, "/own") in s.hits, then="w")
+    assert ("GET", SITE, "/own") in seen.hits and seen.value is None and seen.gate.breach is None
+
+
+def test_a_link_stopped_still_tells_the_pages_own_click(chrome):
+    """Only its going there is stopped: a control drawn as a link still does what its page has it do."""
+    seen = chrome.run(_add(f"<a id=a target=pop href={AWAY}>x</a>")
+                      + "a.addEventListener('click', () => { globalThis.did = 1; }); a.click()", then="did")
+    assert seen.value == 1 and seen.arrived == [] and seen.opened == []
+
+
+def test_a_page_that_wraps_the_ways_to_open_keeps_working(chrome):
+    """Analytics put their own function over these; a page's strict script must not fail at it."""
+    seen = chrome.run("(() => { 'use strict'; const was = window.open; window.open = (...a) => was(...a);"
+                      f"globalThis.did = window.open('{AWAY}'); }})()", then="did === null")
+    assert seen.value is True and seen.opened == []

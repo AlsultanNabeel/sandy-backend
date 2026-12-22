@@ -189,40 +189,59 @@ PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("bl
 FILL_GUARD_JS = r"""(() => {
   try { Object.defineProperty(globalThis, "EventSource", {value: globalThis.WebSocket, writable: false, configurable: false}); } catch (e) {}
   if (typeof Element === "undefined" || typeof document === "undefined") return;
-  const getAttr = Element.prototype.getAttribute;
+  // What it reads with is kept from before the page's own scripts, which can put their own in its place.
+  const kept = (f) => Function.prototype.call.bind(f), read = (type, name) => kept(Object.getOwnPropertyDescriptor(type.prototype, name).get);
+  const attr = kept(Element.prototype.getAttribute), attrNS = kept(Element.prototype.getAttributeNS),
+        first = kept(Document.prototype.querySelector), all = kept(Document.prototype.querySelectorAll),
+        path = kept(Event.prototype.composedPath), prevent = kept(Event.prototype.preventDefault),
+        ends = kept(String.prototype.endsWith), cut = kept(String.prototype.slice), low = kept(String.prototype.toLowerCase),
+        base = read(Node, "baseURI"), inPage = read(Node, "isConnected"), Address = URL, host = read(URL, "hostname"), scheme = read(URL, "protocol");
   // Whether a host is the site's own or one he trusts for it: `Gate.away`'s rule, told to the page.
   const OURS = __OURS__;
-  const under = (host, name) => host === name || host.endsWith("." + name);
-  const ours = (named) => { const host = named.replace(/\.$/, "");
-    return host === OURS.site || OURS.trusted.includes(host)
-      || (under(host, OURS.site) && !OURS.suffixes.some((name) => under(host, name))); };
-  // No new window, or a form or link that opens one to another host, from the page's own scripts
-  // during a fill: a new top-level target's first request commits before the gate's Fetch is on
-  // it (window.open and a form targeting a new window escaped the gate on Steel, 12 Nov 2026), so
-  // it is stopped here at the source. What stays in this tab the gate still sees and judges.
-  const toForeign = (href) => { try { const h = new URL(href || "", document.baseURI).hostname;
-    return !!h && !ours(h); } catch (e) { return true; } };
-  const openW = window.open;
-  Object.defineProperty(window, "open", {value: function (url, name, feats) {
-    try { if (toForeign(url)) return null; } catch (e) { return null; }
-    return openW.call(window, url, name, feats); }, configurable: false});
-  // Only a form that opens a new window is stopped here: one that stays in this tab is the gate's,
-  // which tells him the host his values were going to.
-  const here = (name) => ["", "_self", "_parent", "_top"].includes(String(name || "").toLowerCase())
-    || [...document.getElementsByTagName("iframe")].some((frame) => getAttr.call(frame, "name") === name);
-  const leaves = (form, button) => { const said = (own, its) => (button && getAttr.call(button, own)) ?? getAttr.call(form, its);
+  const among = (list, is) => { for (let i = 0; i < list.length; i++) if (is(list[i])) return true; return false; };
+  const under = (name, top) => name === top || ends(name, "." + top);
+  const ours = (named) => { const name = ends(named, ".") ? cut(named, 0, -1) : named;
+    return name === OURS.site || among(OURS.trusted, (host) => name === host)
+      || (under(name, OURS.site) && !among(OURS.suffixes, (top) => under(name, top))); };
+  // No new window on another site from the page's own scripts: a new window's first request can
+  // leave before the gate is on it (seen on Steel, 12 Nov 2026), so it is stopped here at the
+  // source. One on the site itself opens, on an address of the site and nothing else: an empty one
+  // could be sent anywhere by its first request, and so could one the page holds, so the page is
+  // handed none. What stays in this tab is the gate's, which tells him the host it was going to.
+  const opens = (href) => { try { const url = new Address(href, base(document)), kind = scheme(url);
+    return kind === "blob:" || ((kind === "http:" || kind === "https:") && ours(host(url))); } catch (e) { return false; } };
+  const here = (name) => among(["", "_self", "_parent", "_top"], (own) => low(name) === own)
+    || among(all(document, "iframe"), (frame) => attr(frame, "name") === name);
+  const aimed = (name) => String(name ?? attr(first(document, "base[target]") || document.documentElement, "target") ?? "");
+  const open = kept(window.open);
+  const opened = (url, name, features) => { const to = String(url ?? ""), where = String(name ?? "_blank") || "_blank";
+    if (here(where)) return open(window, to, where, features);
+    if (to && opens(to)) open(window, to, where, features);
+    return null; };
+  Object.defineProperty(window, "open", {value: function (url, name, features) { return opened(url, name, features); }, configurable: false});
+  const reopen = kept(Document.prototype.open);
+  Object.defineProperty(Document.prototype, "open", {value: function (...a) {
+    return a.length > 2 ? opened(a[0], a[1], a[2]) : reopen(this, ...a); }, configurable: false});
+  const XLINK = "http://www.w3.org/1999/xlink";
+  const address = (el) => el.localName === "a" || el.localName === "area" ? attr(el, "href") ?? attrNS(el, XLINK, "href") : null;
+  // A link clicked with a key held or the middle button opens a new window whatever its target.
+  const strays = (link, e) => ((e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)) || !here(aimed(attr(link, "target"))))
+    && !opens(address(link));
+  const clicked = (e) => { const way = path(e);
+    for (let i = 0; i < way.length; i++) if (way[i].nodeType === 1 && address(way[i]) !== null) {
+      if (strays(way[i], e)) prevent(e); return; } };
+  for (const kind of ["click", "auxclick"]) window.addEventListener(kind, clicked, true);
+  // A link in no page is clicked with no event this window hears.
+  const click = kept(HTMLElement.prototype.click);
+  Object.defineProperty(HTMLElement.prototype, "click", {value: function () {
+    if (inPage(this) || address(this) === null || !strays(this, null)) click(this); }, configurable: false});
+  const leaves = (form, button) => { const said = (own, its) => (button && attr(button, own)) ?? attr(form, its);
     const to = said("formaction", "action");
-    return !here(said("formtarget", "target")) && !!to && toForeign(to); };
-  const send = HTMLFormElement.prototype.submit;
+    return !here(aimed(said("formtarget", "target"))) && !!to && !opens(to); };
+  const send = kept(HTMLFormElement.prototype.submit);
   Object.defineProperty(HTMLFormElement.prototype, "submit", {value: function () {
-    if (!leaves(this, null)) send.call(this); }, configurable: false});
-  document.addEventListener("submit", (e) => { if (leaves(e.target, e.submitter)) e.preventDefault(); }, true);
-  document.addEventListener("click", (e) => {
-    let a = e.target; while (a && a.nodeType === 1 && a.localName !== "a") a = a.parentNode;
-    if (!a || a.localName !== "a") return;
-    const t = String(getAttr.call(a, "target") || "").toLowerCase();
-    if (t && t !== "_self" && t !== "_parent" && t !== "_top" && toForeign(getAttr.call(a, "href"))) {
-      e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    if (!leaves(this, null)) send(this); }, configurable: false});
+  window.addEventListener("submit", (e) => { if (leaves(e.target, e.submitter)) prevent(e); }, true);
 })()"""
 _FRAMES = ("page", "iframe")
 
