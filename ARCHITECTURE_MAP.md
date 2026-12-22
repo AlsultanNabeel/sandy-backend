@@ -674,7 +674,7 @@ with nothing (204, `Fetch.fulfillRequest`), never kept waiting in the browser (a
 freezes its page and would go the moment our connection dropped), so it goes nowhere and the page
 stays as it was; the agent stops (`on_hold`) and he is asked about the action that made it
 (`gate.action`, the agent's last element: a click, a key, a typed value): any send, and once Sandy
-typed (`wrote`, a choice in a list too, `select`) any read too (a link with its query, a script's fetch), what a page loads aside; and once she typed, any request to the site that carries a value of hers (`_carries`), whatever made it (a script, a choice in a list) and whatever it is (a read, an image), held the same way, or failed on a site she only fills (`gate.asks`); his
+typed (`wrote`, a choice in a list too, `select`, and a click that changes a value, a checkbox or a radio, `browser_job._changes_value`) any read too (a link with its query, a script's fetch); what a page loads from another site (a script, a style, a font, an image) goes only until she writes, then any request to another site is blocked whatever it carries (a value split or keyed past `_carries` still never leaves; a search, `Gate.browsing`, never counts as writing); and once she typed, any request to the site that carries a value of hers (`_carries`), whatever made it (a script, a choice in a list) and whatever it is (a read, an image), held the same way, or failed on a site she only fills (`gate.asks`); his
 yes makes that same action again on that same element under his yes (`_act`: the real click,
 Enter, or the field telling its change again, `_CHANGED_JS`), with no element nothing goes
 («moved»); on a fill-only site that is all, the page handed to him filled. What he filled is read
@@ -739,10 +739,10 @@ that site is offered to add. The live view ends on the server's word, never on a
 hidden (rules put in by script, off the page, near white on white, of no size, in a transparent
 box) is never read; a script's form submit is
 blocked; a font and a style from Google's sites load; a send to another site is blocked; a frame
-of another site never loads; a websocket never opens, nor one taken from a fresh frame (blocking it
+of another site never loads; a websocket or an EventSource never opens, nor one taken from a fresh frame (blocking it
 on the network alone did not hold: it opened, hence the page guard); an image to another site
 carrying what she typed is stopped; his yes is the real click on the same page and sends once, a
-second send is not let through, a new tab's send is blocked; the live view opens; and a whole fill
+second send is not let through, a new tab's send is blocked, and a new window to another host is stopped at its source; the live view opens; and a whole fill
 on a page that leaks is stopped, its Steel session released, him told; a whole fill on the real
 model asks before its click and his yes clicks it and sends it once; a script's send right after
 his yes, nothing reset, is blocked. Steel refuses its
