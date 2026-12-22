@@ -107,7 +107,7 @@ static void ir_rx_task(void *arg) {
             continue;
         }
 
-        // PSRAM, just for this publish.
+        // PSRAM, just for this send.
         const size_t text_cap = IR_MAX_DURATIONS * 7;
         char *text = heap_caps_malloc(text_cap, MALLOC_CAP_SPIRAM);
         s_learning = false;

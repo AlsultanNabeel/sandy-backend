@@ -245,7 +245,7 @@ def test_unknown_topic_is_refused_even_for_a_tenant_with_devices(db):
     with as_tenant("tenant-a"):
         _add_light(name="a_light")
         assert device_store.tenant_owns_address("n1/curtain") is False
-        # A address outside the node tree is no device of anyone's.
+        # An address outside his robot is no device of anyone's.
         assert device_store.tenant_owns_address("room/cmd/light") is False
         assert device_store.tenant_owns_address("") is False
 
@@ -380,7 +380,7 @@ def test_a_firmware_upgrade_widens_an_existing_device_vocabulary(db):
 
 
 def test_a_settled_vocabulary_is_not_rewritten_every_heartbeat(db):
-    """A heartbeat lands every five seconds. If provisioning wrote on each one,
+    """A heartbeat lands every fifteen seconds. If provisioning wrote on each one,
     the refresh above would be a busy loop wearing on the database forever."""
     from app.features.node_provision import provision_from_outputs
 

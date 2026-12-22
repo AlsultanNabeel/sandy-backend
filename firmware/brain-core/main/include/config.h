@@ -149,7 +149,7 @@
 // A task with less stack headroom than this is logged once: one deeper call from overflow.
 #define HEALTH_STACK_EDGE          512
 
-// Reported in every heartbeat. Bump with each flash.
+// Said as the control link opens. Bump with each flash.
 #define SANDY_FW_VERSION "0.13.23"
 
 // The flash script checks this against the board before sending a binary, so one

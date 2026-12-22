@@ -149,7 +149,7 @@ def build() -> str:
 
     add("## Reachable from the app")
     add("")
-    add("Every row here was declared by the board itself in a heartbeat and "
+    add("Every row here was declared by the board itself as its control link opens and "
         "matched to a control by the catalogue. Nothing appears in the app that "
         "the hardware did not first say it had.")
     add("")

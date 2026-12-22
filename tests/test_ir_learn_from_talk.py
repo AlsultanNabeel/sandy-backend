@@ -3,7 +3,7 @@
 Until 20 Dec 2026 only the app's device sheet could learn an infrared button: a name, the «+»,
 then ten seconds of asking the robot for the code it caught. Asked in the chat or on a call
 («علّمي زر تشغيل المروحة»), she said she had no tool for it. Now `ir_remote` arms the robot's
-receiver for the named button and returns at once; the code the robot reports on `ir/learned`
+receiver for the named button and returns at once; the code the robot reports
 inside the window is saved under that button by the server itself (`features/ir_learn`), so a
 press after she has finished speaking still counts. Her face says which button she waits for and
 then that it was saved (`robot_busy`). `buttons` lists what a remote knows, `forget` drops one.

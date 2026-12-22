@@ -8,7 +8,7 @@ the worst defects of the whole exercise, and both are about a customer leaving:
   light, the neck, the face — kept its row, and §2.7's boundary asks *"is this
   address a device in the calling tenant's registry?"*, not *"does the tenant
   still own the node"*. The board is no help either: its address comes from the
-  pairing code compiled into it, so it obeys whoever publishes. Sell the robot,
+  pairing code compiled into it, so it obeys whatever reaches it. Sell the robot,
   and the seller's phone still switches the buyer's light.
 
 * **Deleting an account left nine collections behind**, including the semantic
@@ -209,12 +209,12 @@ def test_releasing_a_robot_wipes_it_and_clears_devices_before_the_node_row(db,
                                                                           monkeypatch):
     """Two orderings, both load-bearing, both invisible to a source-text check.
 
-    The wipe must go out **before** the node row disappears, because the publish
+    The wipe must go out **before** the node row disappears, because the send
     path checks that the caller owns the node — one line later they do not. And
     the devices must go **before** it too: `ingest_status` looks the node up and
     provisions from its outputs afterwards, so a heartbeat already past that
     lookup would rebuild the whole robot in the registry of the account that
-    just released it. Boards heartbeat every few seconds.
+    just released it. Boards beat every fifteen seconds.
     """
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"test-shared-key")  # signs the wipe
     import app.features.node_store as node_store

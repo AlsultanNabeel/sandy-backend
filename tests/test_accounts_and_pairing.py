@@ -210,7 +210,7 @@ def test_the_first_owner_is_not_locked_out_of_his_own_robot():
 def test_selling_a_robot_wipes_it_before_releasing_it(monkeypatch):
     """Order is the whole thing.
 
-    The publish path checks that the caller owns the node. Unpair first and the
+    The send path checks that the caller owns the node. Unpair first and the
     board becomes unreachable by the only person entitled to erase it — so it
     ships to its buyer still holding the seller's Wi-Fi name and password.
 
@@ -219,7 +219,7 @@ def test_selling_a_robot_wipes_it_before_releasing_it(monkeypatch):
     reorder that kept the literals passed it, and it could not see that
     `DELETE /api/account` released nodes by calling `unpair_node` directly and
     skipped the wipe entirely. The wipe lives inside `unpair_node` now, and this
-    watches the order the publish and the delete actually happen in.
+    watches the order the send and the delete actually happen in.
     """
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"test-shared-key")  # signs the wipe
     import mongomock

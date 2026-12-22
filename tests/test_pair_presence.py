@@ -17,7 +17,7 @@ def env(monkeypatch):
     from app.features import pair_presence
 
     sent = []
-    monkeypatch.setattr(pair_presence, "_publish",
+    monkeypatch.setattr(pair_presence, "_show_code",
                         lambda node_id, code: sent.append((node_id, code)) or True)
     db = mongomock.MongoClient().db
     app = create_app(mongo_db=db)

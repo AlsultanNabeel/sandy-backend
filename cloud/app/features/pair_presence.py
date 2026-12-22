@@ -39,7 +39,7 @@ def _aware(dt: Any) -> datetime:
     return dt
 
 
-def _publish(node_id: str, code: str) -> bool:
+def _show_code(node_id: str, code: str) -> bool:
     from app.integrations.robot_link import get_robot_link
 
     return bool(get_robot_link().send_service(f"{node_id}/pair_code", code))
@@ -64,7 +64,7 @@ def start(node_id: str, tenant: str) -> Dict[str, Any]:
                   "created_at": _now()}},
         upsert=True,
     )
-    sent = _publish(node_id, code)
+    sent = _show_code(node_id, code)
     logger.info("[pair_presence] challenge for %s (%s)", node_id,
                 "sent" if sent else "not delivered")
     return {"ok": True, "sent": sent, "expires_in": TTL_SECONDS}

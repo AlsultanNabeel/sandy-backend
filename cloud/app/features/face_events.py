@@ -6,8 +6,7 @@ waits, the strongest kept (`RANK`), and goes when the minute is up. Nothing in h
 Focus, with «تنبيهات ساندي» off, or while he is on a call (there her face follows her words).
 
 Sent as ``<mood>:<ms>`` on the robot's ``mood`` output, only to a board that reports `mood_hold`
-(it holds the face that long, then goes back by itself; an older board would refuse it). Never
-retained, never a sound or a light. Behind the ``face_events`` switch.
+(it holds the face that long, then goes back by itself). Never a sound or a light. Behind the ``face_events`` switch.
 """
 from __future__ import annotations
 

@@ -330,15 +330,15 @@ def set_screen_state(node_id: str, payload: str) -> None:
             set_state(d["name"], payload)
 
 
-# A command's state stands this long against the board's own report: a heartbeat (retained,
-# every few seconds) may have left the board before the command reached it.
+# A command's state stands this long against the board's own report: a beat may have
+# left the board before the command reached it.
 BOARD_STATE_GRACE_S = 15
 
 
 def set_board_states(node_id: str, states: Dict[str, str]) -> int:
     """What the board says its outputs are now (`{output: state}`), on this tenant's devices
     of that node; a state set by a command in the last `BOARD_STATE_GRACE_S` is left alone.
-    Writes only real changes (heartbeats come every few seconds)."""
+    Writes only real changes (this runs on every heartbeat)."""
     coll = _coll()
     node_id = (node_id or "").strip()
     if coll is None or not node_id or not states:

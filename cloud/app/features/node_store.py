@@ -25,7 +25,7 @@ _COLL = "sandy_nodes"
 # سقف أمان، مش حد منتج.
 MAX_NODES = 100
 
-# The kinds of output a board may have; and what it can do besides, reported in its heartbeat:
+# The kinds of output a board may have; and what it can do besides, said as its link opens:
 # `screen_card` draws a card on its face (`features/face_cards`), `mood_hold` holds a face for
 # a time and goes back by itself (`features/face_events`), `radio` plays a station from its own
 # radio socket (`features/radio_store`), `screen_note` draws a reminder under her small face
@@ -122,7 +122,7 @@ def _public(d: Dict[str, Any]) -> Dict[str, Any]:
         "node_id": d.get("node_id", ""),
         "label": d.get("label", ""),
         "capabilities": d.get("capabilities", []),
-        # A retired board's outputs and fields stay on the row until the next heartbeat.
+        # A retired board's outputs and fields stay on the row until its next link opens.
         "outputs": [o for o in d.get("outputs") or []
                     if isinstance(o, dict) and not retired_output(o.get("id"))],
         "firmware_version": d.get("firmware_version", ""),

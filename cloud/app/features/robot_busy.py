@@ -14,7 +14,7 @@ board shows one line at a time in a pill above her brows and takes it away on an
 (`show_on_board`, from `node_store.ingest_status`), so a line left from before it went goes.
 
 The list is read from the rows each time, never kept: a late or repeated message only says again
-what is true now. Never retained: a stored copy would outlive what it says.
+what is true now.
 """
 
 from __future__ import annotations

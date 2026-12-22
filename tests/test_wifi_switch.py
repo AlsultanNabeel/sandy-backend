@@ -130,16 +130,16 @@ def test_the_service_channels_are_named_one_by_one():
     from app.integrations.robot_link import SERVICE_CHANNELS, RobotLinks
 
     assert SERVICE_CHANNELS == {"wifi", "screen_img", "factory_reset", "pair_code", "radio", "focus", "busy", "idle", "ota"}
-    publisher = RobotLinks()
+    links = RobotLinks()
     sent = []
-    publisher._command = lambda address, value: sent.append(address) or Sent(True)
+    links._command = lambda address, value: sent.append(address) or Sent(True)
     for ok in ("8421/wifi", "8421/screen_img",
                "8421/factory_reset", "8421/pair_code"):
-        assert publisher.send_service(ok, "x"), ok
+        assert links.send_service(ok, "x"), ok
     for bad in ("8421/cam/wifi", "8421/cam/command",
                 "8421/room/light_arm", "8421/wifi/extra",
                 "/wifi", "evil/8421/wifi", "84 21/wifi"):
-        assert not publisher.send_service(bad, "x"), bad
+        assert not links.send_service(bad, "x"), bad
 
 
 def test_only_the_robot_is_moved_and_an_older_apps_camera_is_refused():

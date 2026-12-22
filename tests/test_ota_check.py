@@ -20,7 +20,7 @@ from app.integrations.robot_link import Sent
 @pytest.fixture()
 def robots(monkeypatch):
     """Two accounts, each with its own robot online, the switch on for both, and every
-    publish captured instead of sent."""
+    command captured instead of sent."""
     from app import db as appdb
 
     d = mongomock.MongoClient().db

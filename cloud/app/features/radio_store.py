@@ -420,6 +420,6 @@ def robot_for(nodes: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], st
 
 def open_on_robot(node_id: str) -> bool:
     """Ask the robot to open its radio socket: no link, no station (the server decides what it
-    plays), never retained, so a robot off now does not start a radio hours later."""
+    plays)."""
     from app.integrations.robot_link import get_robot_link
     return get_robot_link().send_service(ADDRESS.format(node_id=node_id), "open")

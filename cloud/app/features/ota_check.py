@@ -13,7 +13,7 @@ once by «update now».
 Three guarantees:
 
 - Only the caller's own robot is asked. `node_store.get_node` reads the caller's tenant
-  only; somebody else's robot is not found, and nothing is published.
+  only; somebody else's robot is not found, and nothing is sent.
 - One ask of each kind (check, update now) a minute per robot. A check downloads and may
   restart her, so a held-down button must not become a burst of checks. The minute is kept
   in Mongo, not in a worker's memory, because a second press can land on another dyno.

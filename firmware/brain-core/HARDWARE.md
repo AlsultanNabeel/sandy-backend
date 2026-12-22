@@ -34,7 +34,7 @@ A subsystem set to 0 is not present in the binary. It is not broken and not hidd
 
 ## Reachable from the app
 
-Every row here was declared by the board itself in a heartbeat and matched to a control by the catalogue. Nothing appears in the app that the hardware did not first say it had.
+Every row here was declared by the board itself as its control link opens and matched to a control by the catalogue. Nothing appears in the app that the hardware did not first say it had.
 
 | Output | Kind | Shows up as | Control | Values |
 |---|---|---|---|---|

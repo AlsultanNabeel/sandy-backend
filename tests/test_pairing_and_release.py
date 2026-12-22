@@ -196,7 +196,7 @@ def pairing(two_owners, monkeypatch):
     from app.features import pair_presence
 
     shown = []
-    monkeypatch.setattr(pair_presence, "_publish",
+    monkeypatch.setattr(pair_presence, "_show_code",
                         lambda node_id, code: shown.append((node_id, code)) or True)
     c = create_app(mongo_db=two_owners).test_client()
     h = {"Authorization": f"Bearer {make_token('user', 'u1')}"}

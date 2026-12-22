@@ -80,7 +80,7 @@ def test_heartbeats_never_erase_learned_buttons(db):
 
     `_refresh_from_catalogue` merges the catalogue's meta over the device's on
     every heartbeat. A `"meta": {"buttons": {}}` row — even empty — would wipe
-    every button the owner taught, every five seconds, for ever. An absent meta
+    every button the owner taught, every fifteen seconds, for ever. An absent meta
     is the only way to say "this field belongs to the owner, not to me".
     """
     from app.features.node_provision import PART_CATALOGUE

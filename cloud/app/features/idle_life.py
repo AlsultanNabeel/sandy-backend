@@ -21,8 +21,7 @@ unlocks on its day, `QUIRKS`, and its first showing says she learned it) and wha
 his day.
 
 Never a beat in his quiet hours, in Focus, on a call, or while her busy pill shows something
-(the radio alone is the exception: she hums along, with no line). Never retained: a stored copy
-would play again on the next boot. Behind the ``idle_life`` switch.
+(the radio alone is the exception: she hums along, with no line). Behind the ``idle_life`` switch.
 """
 
 from __future__ import annotations

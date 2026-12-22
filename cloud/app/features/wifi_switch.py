@@ -1,7 +1,7 @@
 """Move the robot onto a different Wi-Fi network, from the app.
 
 Nothing is committed here: the board tries the new network and rolls back by
-itself if it fails. Which network answered shows up in its next heartbeat's `ssid`.
+itself if it fails. Which network answered shows up in its next beat's `ssid`.
 """
 
 from __future__ import annotations
