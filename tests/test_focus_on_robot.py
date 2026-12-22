@@ -2,7 +2,7 @@
 
 The board has drawn the ring (`sandy_mqtt.c::_handle_focus`) and played the focus tones since
 June, but the server never sent either, so a session started from the phone or by voice never
-reached the robot. The face gets the session's state on `sandy/node/<id>/focus`, the chime its
+reached the robot. The face gets the session's state on its `focus` channel, the chime its
 tone on the robot's `buzzer`, and only on the owner's own online robots.
 """
 from __future__ import annotations
@@ -12,9 +12,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
+import robot_fakes
+from robot_fakes import says
 
+from app.integrations.robot_link import Sent
 from app.features import focus_store
-from app.integrations import device_publisher, mqtt_ingest
+from app.integrations import robot_link
 from app.utils.user_profiles import active_user_profile_context
 
 MINE, THEIRS = "8421", "9001"
@@ -23,15 +26,15 @@ FACE = [{"id": "screen", "kind": "pwm"}, {"id": "buzzer", "kind": "buzzer"}]
 
 def beat(node: str, uptime: int = 100, online: bool = True) -> None:
     body = {"online": online, "uptime": uptime, "outputs": FACE} if online else {"online": False}
-    mqtt_ingest._handle_message(f"sandy/node/{node}/status", json.dumps(body).encode())
+    says(node, body)
 
 
 @pytest.fixture
 def sent(brain_db, monkeypatch):  # noqa: F811
-    """What went to the broker, through the real ownership checks."""
+    """What went to the robots, through the real ownership checks."""
     out = []
-    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish",
-                        lambda self, topic, payload: out.append((topic, payload)) or True)
+    monkeypatch.setattr(robot_link.RobotLinks, "_command",
+                        lambda self, topic, payload: out.append((topic, payload)) or Sent(True))
     for node, uid in ((MINE, "userA"), (THEIRS, "userB")):
         brain_db["sandy_nodes"].insert_one({"node_id": node, "user_id": uid, "label": "ساندي",
                                             "outputs": [], "telemetry": {}})
@@ -41,11 +44,11 @@ def sent(brain_db, monkeypatch):  # noqa: F811
 
 
 def focus_sent(sent, node=MINE):
-    return [json.loads(p) for t, p in sent if t == f"sandy/node/{node}/focus"]
+    return [json.loads(p) for t, p in sent if t == f"{node}/focus"]
 
 
 def tones(sent, node=MINE):
-    return [p for t, p in sent if t == f"sandy/node/{node}/buzzer"]
+    return [p for t, p in sent if t == f"{node}/buzzer"]
 
 
 def _phase_over(db, ago=timedelta(seconds=5)):
@@ -114,29 +117,29 @@ def test_only_his_own_robots_see_his_session(sent):
         focus_store.start_focus(focus_min=25)
         focus_store.stop_focus()
     assert focus_sent(sent, THEIRS) == [] and tones(sent, THEIRS) == []
-    assert all(t.startswith(f"sandy/node/{MINE}/") for t, _ in sent)
+    assert all(t.startswith(f"{MINE}/") for t, _ in sent)
 
 
 def test_a_robot_that_is_off_is_not_sent(sent):
     beat(MINE, online=False)
     with active_user_profile_context(A):
         assert focus_store.start_focus(focus_min=25)["ok"]
-    assert not any(t.startswith(f"sandy/node/{MINE}/") for t, _ in sent)
+    assert not any(t.startswith(f"{MINE}/") for t, _ in sent)
 
 
-def test_a_broker_that_fails_never_fails_the_session(sent, monkeypatch):
+def test_a_link_that_fails_never_fails_the_session(sent, monkeypatch):
     def boom(self, topic, payload):
-        raise OSError("broker down")
-    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish", boom)
+        raise OSError("link down")
+    monkeypatch.setattr(robot_link.RobotLinks, "_command", boom)
     with active_user_profile_context(A):
         assert focus_store.start_focus(focus_min=25)["ok"]
         assert focus_store.stop_focus()["ok"]
 
 
 def test_the_focus_channel_is_a_service_channel_only_for_that_name():
-    p = device_publisher.DevicePublisher()
-    assert "focus" in p._SERVICE_CHANNELS
-    assert not p.publish_service(f"sandy/node/{MINE}/focus/extra", "{}")
+    p = robot_link.RobotLinks()
+    assert "focus" in robot_link.SERVICE_CHANNELS
+    assert not p.send_service(f"{MINE}/focus/extra", "{}")
 
 
 # A robot that comes online while a session runs (switched on, back on Wi-Fi, rebooted)
@@ -158,7 +161,7 @@ def test_a_robot_that_rebooted_without_saying_it_went_gets_the_ring(sent):
     with active_user_profile_context(A):
         focus_store.start_focus(focus_min=25)
     sent.clear()
-    beat(MINE, uptime=6)          # its uptime went back: it started again
+    beat(MINE, uptime=6)          # a new link: it started again
     assert [s["phase"] for s in focus_sent(sent)] == ["focus"]
 
 
@@ -166,7 +169,7 @@ def test_a_heartbeat_of_a_robot_already_on_sends_nothing(sent):
     with active_user_profile_context(A):
         focus_store.start_focus(focus_min=25)
     sent.clear()
-    beat(MINE, uptime=160)
+    robot_fakes.beats(MINE, {"uptime": 160})
     assert sent == []
 
 
@@ -185,16 +188,6 @@ def test_a_robot_coming_online_gets_only_its_owners_session(sent):
     beat(MINE, uptime=5)
     assert focus_sent(sent) == [{"phase": "off"}]
     assert focus_sent(sent, THEIRS) == []
-
-
-def test_the_brokers_stored_heartbeat_is_not_a_robot_coming_online(sent):
-    with active_user_profile_context(A):
-        focus_store.start_focus(focus_min=25)
-    beat(MINE, online=False)
-    sent.clear()
-    body = json.dumps({"online": True, "uptime": 5, "outputs": FACE}).encode()
-    mqtt_ingest._handle_message(f"sandy/node/{MINE}/status", body, retained=True)
-    assert sent == []
 
 
 # The phases moved only when something read the session, so with the phone locked the ring sat
@@ -256,7 +249,7 @@ def test_the_face_shows_what_he_is_focusing_on(sent):
     """What he typed in the app goes to her screen as he wrote it (16 Dec 2026)."""
     with active_user_profile_context(A):
         focus_store.start_focus(focus_min=25, label="مراجعة الفيزياء")
-    body, = [p for t, p in sent if t == f"sandy/node/{MINE}/focus"]
+    body, = [p for t, p in sent if t == f"{MINE}/focus"]
     assert "مراجعة الفيزياء" in body               # UTF-8, not \\u escapes, for the board
     assert json.loads(body)["label"] == "مراجعة الفيزياء"
 

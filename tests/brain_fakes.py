@@ -64,7 +64,7 @@ def text_reply(text: str) -> Reply:
 
 def on_node(output: str, node_id: str = "n1") -> Dict[str, Any]:
     """A device transport: ``output`` on a node the active tenant paired, paired here if it
-    is not yet. A raw MQTT topic is no transport any more; every device is a node output."""
+    is not yet. Every device is a node output."""
     from app.utils.user_profiles import current_user_id
 
     appdb.get_db()["sandy_nodes"].update_one(

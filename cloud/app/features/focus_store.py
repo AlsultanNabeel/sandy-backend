@@ -31,7 +31,7 @@ _COLL = "sandy_focus"
 END_SCENE_LATE = timedelta(minutes=2)
 
 
-# The board's melodies for a session (`sandy_mqtt.c::_handle_buzzer`).
+# The board's melodies for a session (`sandy_commands.c::_handle_buzzer`).
 TONE_START, TONE_BREAK, TONE_END = "focus_start", "focus_break", "focus_end"
 
 
@@ -46,7 +46,7 @@ def _face_label(label: Any) -> str:
 
 
 def _focus_payload(s: Optional[Dict[str, Any]]) -> str:
-    """What her face draws (`sandy_mqtt.c::_handle_focus`, hand-parsed, so compact JSON):
+    """What her face draws (`sandy_commands.c::_handle_focus`, hand-parsed, so compact JSON):
     the phase, its seconds, the rounds he planned and how many of them are finished (a dot
     each under the time, filled when done) and what he is focusing on (`_face_label`, UTF-8
     as it is), or ``{"phase":"off"}`` with no session."""
@@ -66,27 +66,27 @@ def _focus_payload(s: Optional[Dict[str, Any]]) -> str:
 def show_on_robots(tone: str = "", node_id: str = "") -> int:
     """The current tenant's session as it stands now, on each of his online robots' faces
     (``focus``), with ``tone`` on their chimes; ``node_id``: only that board. Only boards he
-    has paired (`node_store.get_node`, scoped) and devices he owns (`send_to_topic`) are
+    has paired (`node_store.get_node`, scoped) and devices he owns (`send_to_device`) are
     sent to. Never fails the session: how many faces took it."""
     from app.features import device_store, node_store
-    from app.integrations import device_publisher
+    from app.integrations import robot_link
     shown = 0
     try:
         s = active_focus()
         body = _focus_payload(s)
-        client = device_publisher.get_device_publisher()
+        client = robot_link.get_robot_link()
         faces = {str((d.get("transport") or {}).get("node_id") or "")
                  for d in device_store.devices_on_output("screen") if d.get("online")}
         for nid in sorted(n for n in faces if n and (not node_id or n == node_id)):
             if node_store.get_node(nid) is None:
                 continue
-            shown += bool(client.publish_service(f"sandy/node/{nid}/focus", body))
+            shown += bool(client.send_service(f"{nid}/focus", body))
         if tone:
             for d in device_store.devices_on_output("buzzer"):
                 nid = str((d.get("transport") or {}).get("node_id") or "")
-                topic = device_store.device_topic(d)
-                if d.get("online") and topic and (not node_id or nid == node_id):
-                    client.send_to_topic(topic, tone)
+                address = device_store.device_address(d)
+                if d.get("online") and address and (not node_id or nid == node_id):
+                    client.send_to_device(address, tone)
     except (PyMongoError, OSError, RuntimeError) as exc:  # the robot never fails a session
         logger.warning("[FocusStore] the robot was not told: %s", exc)
     return shown

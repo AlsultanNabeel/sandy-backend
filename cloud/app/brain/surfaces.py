@@ -93,6 +93,7 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/voice/enroll": a("his voice print is recorded on the phone's microphone"),
     "POST /api/voice/enroll": a("his voice print is recorded on the phone's microphone"),
     "GET /voice/enroll": a(_BOARD),
+    "GET /robot": a(_BOARD),
     "GET /api/weather": t("weather"),
     # ── his life: log, lists, reminders ──────────────────────────────────────────
     "GET /api/entries": t("recall"),

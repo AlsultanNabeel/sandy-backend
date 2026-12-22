@@ -1,7 +1,7 @@
 """Tools that act outside the blocks: devices, scenes, the web, the weather, images.
 
 A device is actuated only after `command_payload` validates the action and
-`send_to_topic` finds the topic in the caller's own registry; an unknown device
+`send_to_device` finds the address in the caller's own registry; an unknown device
 or action is refused with what is available, never guessed.
 """
 
@@ -95,8 +95,8 @@ def _relative(device: Dict[str, Any], by: Any) -> Optional[str]:
 
 def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[bool, str]:
     """(it happened, what to say). Not sent means not done, and the reply says so."""
-    from app.features.device_store import command_payload, device_topic, set_state
-    from app.integrations.device_publisher import get_device_publisher
+    from app.features.device_store import command_payload, device_address, set_state
+    from app.integrations.robot_link import get_robot_link
 
     label = device.get("label", device.get("name", ""))
     res = command_payload(device, action, value)
@@ -104,17 +104,17 @@ def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[bool,
         allowed = lang.say("sep").join(str(a) for a in res.get("allowed", [])) or "—"
         return False, lang.say("device_not_allowed", label=label, allowed=allowed)
     payload = res["payload"]
-    topic = device_topic(device)
-    if not topic:
+    address = device_address(device)
+    if not address:
         return False, lang.say("device_unsupported", label=label)
     if device.get("board_gone"):
-        # Its board said it went: the broker would take the command and drop it.
+        # Its board is not there: nothing to send it to.
         return False, offline_line(label)
-    try:
-        sent = get_device_publisher().send_to_topic(topic, payload)
-    except Exception:  # noqa: BLE001 — the broker boundary; reported as not sent
-        logger.warning("[brain] device send failed", exc_info=True)
-        sent = False
+    sent = get_robot_link().send_to_device(address, payload)
+    if sent.why == "offline":
+        return False, offline_line(label)
+    if sent.why == "no_answer":
+        return False, lang.say("device_no_answer", label=label)
     if not sent:
         return False, lang.say("device_not_sent", label=label)
     set_state(device["name"], payload)

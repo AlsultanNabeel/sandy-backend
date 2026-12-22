@@ -1,4 +1,4 @@
-"""A factory reset is signed: a bare word on the broker no longer wipes a robot."""
+"""A factory reset is signed: a bare word never wipes a robot."""
 from __future__ import annotations
 
 import hashlib
@@ -10,6 +10,7 @@ import mongomock
 
 import app.db as appdb
 from app.features import device_keys, node_store
+from app.integrations.robot_link import Sent
 
 FW = Path(__file__).resolve().parent.parent / "firmware/brain-core/main/sandy_mqtt.c"
 
@@ -57,17 +58,17 @@ def test_a_release_sends_only_the_robots_erase(monkeypatch):
     sent = []
 
     class _Client:
-        def publish_service(self, topic, payload):
+        def send_service(self, topic, payload):
             sent.append((topic, payload))
-            return True
+            return Sent(True)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
                         lambda: _Client())
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"shared-secret")
     appdb.configure(mongomock.MongoClient()["t"])
     try:
         assert node_store._wipe_board("node3")
-        assert {t for t, _ in sent} == {"sandy/node/node3/factory_reset"}
+        assert {t for t, _ in sent} == {"node3/factory_reset"}
     finally:
         appdb.reset()
 
@@ -75,14 +76,15 @@ def test_a_release_sends_only_the_robots_erase(monkeypatch):
 # ── F6: a key only issued may not be on the board yet ──
 
 def _released(monkeypatch, confirm: bool):
+    """The board checks with the last key it could hold, so the one before is refused."""
     sent = []
 
     class _Client:
-        def publish_service(self, topic, payload):
+        def send_service(self, topic, payload):
             sent.append((topic, payload))
-            return True
+            return Sent(confirm or len(sent) == 2)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
                         lambda: _Client())
     monkeypatch.setattr("app.api.voice_ws._config._HMAC_KEY", b"shared-secret")
     appdb.configure(mongomock.MongoClient()["t"])
@@ -94,7 +96,7 @@ def _released(monkeypatch, confirm: bool):
         assert node_store._wipe_board("node4")
     finally:
         appdb.reset()
-    return [p for t, p in sent if t == "sandy/node/node4/factory_reset"], bytes.fromhex(own)
+    return [p for t, p in sent if t == "node4/factory_reset"], bytes.fromhex(own)
 
 
 def test_an_erase_under_an_unconfirmed_key_goes_with_both_keys(monkeypatch):

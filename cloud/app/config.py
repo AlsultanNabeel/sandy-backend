@@ -110,10 +110,6 @@ SANDY_IDENTITY_LOCK: str = os.getenv(
     "وطوّرك نبيل السلطان. اذكريها بس لما حدا يسأل مين إنتِ.",
 ).strip()
 
-# ── Per-board broker credentials (features/broker_creds.py) ───────────────────
-# JSON keyed by device id: {"sandy0001": {"user": …, "pass": …}}.
-SANDY_BROKER_CREDS: str = os.getenv("SANDY_BROKER_CREDS", "").strip()
-
 # ── The fast path (brain/fast_path.py); SANDY_FAST_PATH=0 turns it off ──────
 SANDY_FAST_PATH: bool = os.getenv("SANDY_FAST_PATH", "1").strip().lower() not in (
     "0", "false", "no", "off")

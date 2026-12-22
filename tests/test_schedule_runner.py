@@ -17,6 +17,7 @@ from app.services import apns
 from app.services import schedule_runner as R
 from app.utils import time as T
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 # Real time: the brain's turn reads the clock itself.
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
@@ -441,7 +442,7 @@ def test_the_due_scan_has_an_index_that_leads_with_status(brain_db):  # noqa: F8
 def robot(monkeypatch):
     """One paired robot with a buzzer and a screen; records what is sent to it."""
     from app.features import device_store
-    from app.integrations import device_publisher
+    from app.integrations import robot_link
     state = {"online": True}
     sent = []
 
@@ -454,23 +455,23 @@ def robot(monkeypatch):
                  "online": state["online"], "board_gone": not state["online"]}]
 
     class Client:
-        def send_to_topic(self, topic, payload):
+        def send_to_device(self, topic, payload):
             sent.append((topic, payload))
-            return True
+            return Sent(True)
 
-        def publish_service(self, topic, payload):
+        def send_service(self, topic, payload):
             sent.append((topic, payload[:8]))
-            return True
+            return Sent(True)
 
     monkeypatch.setattr(device_store, "devices_on_output", on_output)
-    monkeypatch.setattr(device_publisher, "get_device_publisher", lambda: Client())
+    monkeypatch.setattr(robot_link, "get_robot_link", lambda: Client())
     return {"sent": sent, "state": state}
 
 
 def test_a_reminder_rings_on_the_robot_when_it_is_on(brain_db, robot):  # noqa: F811
     _add(text="الدوا")
     assert _tick()["fired"] == 1
-    assert robot["sent"] == [("sandy/node/n1/buzzer", "alert"), ("sandy/node/n1/screen", "text:الدوا")]
+    assert robot["sent"] == [("n1/buzzer", "alert"), ("n1/screen", "text:الدوا")]
 
 
 def test_a_robot_that_is_off_is_left_alone(brain_db, robot):  # noqa: F811
@@ -485,7 +486,7 @@ def test_the_robot_keeps_the_users_switches(brain_db, robot):  # noqa: F811
     notify_prefs.save("userA", {"quiet_start": "00:00", "quiet_end": "23:59"})
     _add(text="الدوا")
     _tick()
-    assert robot["sent"] == [("sandy/node/n1/screen", "text:الدوا")]   # quiet hours: no sound
+    assert robot["sent"] == [("n1/screen", "text:الدوا")]   # quiet hours: no sound
     robot["sent"].clear()
     notify_prefs.save("userA", {"reminders": False})
     _add(text="المي")
@@ -530,7 +531,7 @@ def test_a_reminder_rings_within_seconds_of_its_time_not_at_the_next_minute(brai
         schedules.add("reminder", "الدوا", NOW - timedelta(seconds=2))
         schedules.add("task", "شوف الطقس", NOW - timedelta(seconds=2))
     assert R.run_due_reminders(brain_db, NOW) == 1
-    assert ("sandy/node/n1/screen", "text:الدوا") in robot["sent"]
+    assert ("n1/screen", "text:الدوا") in robot["sent"]
     with active_user_profile_context(A):
         left = schedules.list_schedules("task", status="pending")
     assert [r["text"] for r in left] == ["شوف الطقس"]   # the rest waits for the minute tick
@@ -595,7 +596,7 @@ def test_a_reminder_on_her_face_is_taken_down_after_thirty_seconds(brain_db, rob
     assert 20 <= R.FACE_HOLD_S <= 40
     robot["sent"].clear()
     fn(*args)
-    assert robot["sent"] == [("sandy/node/n1/screen", "dismiss")]
+    assert robot["sent"] == [("n1/screen", "dismiss")]
 
 
 def test_something_else_on_her_face_is_not_taken_down(brain_db, robot, later, screen_state):  # noqa: F811
@@ -627,7 +628,7 @@ def test_a_card_or_picture_shown_after_the_reminder_is_not_taken_down(brain_db, 
     robot["sent"].clear()
     fn, _, _, args = later[0]
     fn(*args)
-    assert ("sandy/node/n1/screen", "dismiss") not in robot["sent"]
+    assert ("n1/screen", "dismiss") not in robot["sent"]
 
 
 # ── a note on a board that draws one (firmware 0.13.11) ─────────────────────────
@@ -658,13 +659,13 @@ def test_a_board_that_draws_notes_gets_the_reminder_with_its_time(brain_db, robo
     with lang.using(lang.for_user(A["chat_id"])):
         assert note == {"text": "الدوا", "time": lang.clock(at.hour, at.minute),
                         "hold": R.FACE_HOLD_S, "id": sid}
-    assert ("sandy/node/n1/buzzer", "alert") in robot["sent"]
+    assert ("n1/buzzer", "alert") in robot["sent"]
 
 
 def test_an_older_board_still_gets_the_line(brain_db, robot):  # noqa: F811
     _add(text="الدوا")
     _tick()
-    assert ("sandy/node/n1/screen", "text:الدوا") in robot["sent"]
+    assert ("n1/screen", "text:الدوا") in robot["sent"]
 
 
 def test_a_note_leaves_by_itself_and_the_server_only_tidies_up_after(brain_db, robot, note_board,  # noqa: F811
@@ -678,7 +679,7 @@ def test_a_note_leaves_by_itself_and_the_server_only_tidies_up_after(brain_db, r
     assert screen_state["sandy_screen"].startswith("note:")
     robot["sent"].clear()
     fn(*args)
-    assert robot["sent"] == [("sandy/node/n1/screen", "dismiss")]
+    assert robot["sent"] == [("n1/screen", "dismiss")]
 
 
 def test_done_or_snoozed_on_the_phone_takes_the_note_off_her_face(brain_db, robot, note_board,  # noqa: F811
@@ -690,7 +691,7 @@ def test_done_or_snoozed_on_the_phone_takes_the_note_off_her_face(brain_db, robo
         R.take_off_face("another")
         assert robot["sent"] == []
         R.take_off_face(sid)
-    assert robot["sent"] == [("sandy/node/n1/screen", "dismiss")]
+    assert robot["sent"] == [("n1/screen", "dismiss")]
     assert screen_state["sandy_screen"] == "dismiss"
 
 

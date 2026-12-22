@@ -41,7 +41,7 @@ def _run(tool, /, profile=A, language="ar", source="chat", **args):
 
 def _robot(db, user="userA", **over):
     node = {"node_id": "n1", "user_id": user, "capabilities": ["radio"], "firmware_version": "0.13.0",
-            "online": True, **over}
+            "online": True, "last_seen": datetime.now(timezone.utc), **over}
     db["sandy_nodes"].insert_one(node)
 
 

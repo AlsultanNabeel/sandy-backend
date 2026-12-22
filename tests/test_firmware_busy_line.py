@@ -1,6 +1,6 @@
 """Her face shows what she is busy with (0.13.14, 16 Dec 2026).
 
-The server sends `sandy/node/<id>/busy` with `{"lines":[...]}` (`features/robot_busy`): the
+The server sends `<id>/busy` with `{"lines":[...]}` (`features/robot_busy`): the
 radio playing on her, the browser working, background jobs. The board says it draws it
 (`screen_busy`), keeps at most three lines, shows one at a time in a dark pill with a cyan rim
 above her brows, turning to the next every few seconds, and takes the pill away on an empty

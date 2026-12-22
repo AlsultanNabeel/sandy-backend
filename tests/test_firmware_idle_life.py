@@ -1,6 +1,6 @@
 """Her small moves between tasks, on the robot (0.13.15, 16 Dec 2026).
 
-The server sends `sandy/node/<id>/idle` with `{"move":"...","line":"...","ms":N}` every few
+The server sends `<id>/idle` with `{"move":"...","line":"...","ms":N}` every few
 minutes (`features/idle_life`). The board says it plays them (`idle_life`), knows every move
 the server can pick, plays one by itself in a light timer while blink, drift and breathing
 wait, never over a call (but his welcome home), the app's mood or a focus session, and puts

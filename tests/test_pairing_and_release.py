@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import pytest
+from robot_fakes import Robots, says
 from pymongo.errors import OperationFailure
 
 from app.features import node_store
+from app.integrations.robot_link import Sent
 
 
 # T11: the three indexes were built in one try, so the first failing skipped the
@@ -101,11 +103,11 @@ def test_a_device_left_behind_does_not_drive_a_robot_sold_on(two_owners):
         d["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "seller"})
         assert device_store.add_device("sandy_head", "رقبة", "dimmer",
                                        {"kind": "node", "node_id": "8421", "output": "servo"})["ok"]
-        assert device_store.tenant_owns_topic("sandy/node/8421/servo")
+        assert device_store.tenant_owns_address("8421/servo")
     # The robot changed hands with the seller's row still there.
     d["sandy_nodes"].update_one({"node_id": "8421"}, {"$set": {"user_id": "buyer"}})
     with _as("seller"):
-        assert device_store.tenant_owns_topic("sandy/node/8421/servo") is False
+        assert device_store.tenant_owns_address("8421/servo") is False
 
 
 def test_a_release_whose_device_delete_fails_stops(two_owners, monkeypatch):
@@ -183,48 +185,8 @@ def test_the_app_is_told_before_any_code_goes_to_the_robot(two_owners, monkeypat
     assert r.status_code == 409 and r.get_json()["error"] == "one_robot" and started == []
 
 
-# T10: the heartbeat is retained on the broker, so every server restart got each board's
-# last «online» again and stamped last_seen now: a board gone for days read «seen now».
-
-def test_a_retained_heartbeat_does_not_move_last_seen(two_owners):
-    import json
-    from datetime import datetime, timedelta, timezone
-
-    from app.integrations import mqtt_ingest
-
-    long_ago = datetime.now(timezone.utc) - timedelta(days=3)
-    two_owners["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "u1",
-                                          "online": True, "last_seen": long_ago})
-    beat = json.dumps({"online": True}).encode()
-    mqtt_ingest._handle_message("sandy/node/8421/status", beat, retained=True)
-    seen = two_owners["sandy_nodes"].find_one({"node_id": "8421"})["last_seen"]
-    assert abs((seen.replace(tzinfo=timezone.utc) - long_ago).total_seconds()) < 1
-    mqtt_ingest._handle_message("sandy/node/8421/status", beat)          # the board, live
-    seen = two_owners["sandy_nodes"].find_one({"node_id": "8421"})["last_seen"]
-    assert datetime.now(timezone.utc) - seen.replace(tzinfo=timezone.utc) < timedelta(seconds=5)
-
-
-def test_the_retained_flag_reaches_the_handler(monkeypatch):
-    from app.integrations import mqtt_ingest
-
-    got = []
-
-    class _Pool:
-        _work_queue = type("Q", (), {"qsize": staticmethod(lambda: 0)})()
-
-        def submit(self, fn, *args):
-            got.append(args)
-
-    monkeypatch.setattr(mqtt_ingest, "_INGEST", _Pool())
-    msg = type("M", (), {"topic": "sandy/node/8421/status", "payload": b"{}", "retain": True})()
-    mqtt_ingest._on_message(None, None, msg)
-    assert got == [("sandy/node/8421/status", b"{}", True)]
-
-
-# F20: «sent» for the presence code meant only that the broker took it, and the server
-# dropped an unpaired board's heartbeats, so it never knew whether the robot was there: a
-# robot off, on its setup network or in safe mode never showed the code, and the app said
-# «look at her screen» for five minutes, then «expired».
+# F20: a robot off, on its setup network or in safe mode never shows the presence code, so the
+# app is told «not connected» instead of «look at her screen» for five minutes.
 
 @pytest.fixture
 def pairing(two_owners, monkeypatch):
@@ -241,12 +203,9 @@ def pairing(two_owners, monkeypatch):
     return c, h, shown
 
 
-def _beat(body, retained=False):
-    import json
-
-    from app.integrations import mqtt_ingest
-    mqtt_ingest._handle_message("sandy/node/sandy8421/status", json.dumps(body).encode(),
-                                retained=retained)
+def _beat(body, limited=True):
+    """The robot's link while nobody owns it, unless ``limited`` is False."""
+    says("sandy8421", body, limited=limited)
 
 
 def _pair(c, h):
@@ -267,15 +226,13 @@ def test_a_robot_that_went_or_is_in_safe_mode_gets_no_code(pairing, last):
     assert _pair(c, h).get_json()["error"] == "not_connected" and shown == []
 
 
-def test_a_heartbeat_half_a_minute_old_or_retained_is_not_there(pairing, two_owners):
+def test_a_robot_silent_for_three_beats_is_not_there(pairing, two_owners):
     from datetime import datetime, timedelta, timezone
 
     c, h, shown = pairing
-    _beat({"online": True}, retained=True)           # the broker's copy, at a server restart
-    assert _pair(c, h).get_json()["error"] == "not_connected"
     _beat({"online": True})
     two_owners["node_sightings"].update_one({"_id": "sandy8421"}, {"$set": {
-        "last_seen": datetime.now(timezone.utc) - timedelta(seconds=40)}})
+        "last_seen": datetime.now(timezone.utc) - timedelta(seconds=50)}})
     assert _pair(c, h).get_json()["error"] == "not_connected" and shown == []
 
 
@@ -286,10 +243,8 @@ def test_a_robot_heard_just_now_gets_its_code(pairing):
     assert r.status_code == 202 and shown and shown[0][0] == "sandy8421"
 
 
-# F28: the erase went once, unkept, to a board on a clean session that takes it for five
-# minutes; after that its key was revoked, its node deleted and its heartbeats dropped. A
-# robot off at release was never wiped and kept the seller's Wi-Fi and broker login, while
-# the app said done.
+# F28: a robot off at release is wiped when it comes back, or it would keep the seller's Wi-Fi
+# while the app said done.
 
 SHARED = b"shared-test-key"
 
@@ -297,29 +252,21 @@ SHARED = b"shared-test-key"
 @pytest.fixture
 def released(two_owners, monkeypatch):
     """u1's robot, heard on «Home» after 7 restarts, given its own key, then released while
-    it was off; returns what reaches the broker after that."""
+    it was off; returns what it is sent after that."""
     from app.api.voice_ws import _config
     from app.features import device_keys
-    from app.integrations import device_publisher
 
     monkeypatch.setattr(_config, "_HMAC_KEY", SHARED)
-    sent = []
-
-    class _Broker:
-        def publish_service(self, topic, payload):
-            sent.append((topic, payload))
-            return True
-
-        def send_to_topic(self, topic, payload):
-            return True
-
-    monkeypatch.setattr(device_publisher, "get_device_publisher", lambda: _Broker())
+    # It refuses the first of the two, so both go: it checks with one key, whichever it kept.
+    robots = Robots(Sent(False, "refused"))
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: robots)
+    sent = robots.sent
     with _as("u1"):
         node_store.pair_node("SANDY-8421")
         node_store.ingest_status("sandy8421", True, telemetry={"boots": 7, "ssid": "Home"})
         device_keys.open_enrolment("sandy8421")
         own = device_keys.issue_key("sandy8421")
-        _beat({"online": False})                          # its MQTT will: it went off
+        _beat({"online": False}, limited=False)           # its link closed: it went off
         out = node_store.unpair_node("sandy8421")
     sent.clear()
     return {"out": out, "sent": sent, "own": bytes.fromhex(own), "db": two_owners}
@@ -337,8 +284,7 @@ def _signed_by(command, key, node_id="sandy8421"):
 def test_a_robot_off_at_release_is_wiped_when_it_comes_back(released):
     assert released["out"]["board_wiped"] is False and released["out"]["erase_pending"]
     _beat({"online": True, "boots": 7, "ssid": "Home"})   # back, still on the seller's Wi-Fi
-    commands = [p for t, p in released["sent"] if t == "sandy/node/sandy8421/factory_reset"]
-    # It checks with one key, its own if it kept it, else the shared: both go.
+    commands = [p for t, p in released["sent"] if t == "sandy8421/factory_reset"]
     assert len(commands) == 2
     assert _signed_by(commands[0], released["own"]) and _signed_by(commands[1], SHARED)
 
@@ -380,107 +326,3 @@ def test_never_to_a_board_paired_while_the_erase_was_on_its_way(released):
     node_store._erase_if_pending("sandy8421", {"boots": 7, "ssid": "Home"})
     assert released["sent"] == []
     assert released["db"]["node_pending_erase"].count_documents({"_id": "sandy8421"}) == 0
-
-
-
-# The broker logins (the owner's decision): only a paired board is handed its own login,
-# a release lists it for the owner to revoke on the broker, and the list is on his diagnose.
-# A new board must still pair: it reaches the broker with its factory login, heartbeats,
-# and shows the code, before any account is behind it.
-
-@pytest.fixture
-def fleet(two_owners, monkeypatch):
-    import hashlib
-    import hmac
-    import json
-    import time
-
-    from app import config
-    from app.api.voice_ws import _config as vcfg
-    from app.api.voice_ws import session as sess
-    from app.features import broker_creds, pair_presence
-    from app.integrations import device_publisher
-
-    monkeypatch.setenv("JWT_SECRET", "x" * 40)
-    monkeypatch.setattr(vcfg, "_HMAC_KEY", SHARED)
-    monkeypatch.setattr(sess, "_HMAC_KEY", SHARED)
-    monkeypatch.setattr(sess, "set_voice_identity", lambda *_: None)
-    monkeypatch.setattr(sess, "set_voice_channel", lambda *_: None)
-    monkeypatch.setattr(config, "SANDY_BROKER_CREDS",
-                        json.dumps({"sandy8421": {"user": "node-8421", "pass": "p"}}))
-    monkeypatch.setattr(config, "SANDY_OWNER_ACCOUNTS", "owner")
-    broker_creds.reset_cache()
-    shown = []
-    monkeypatch.setattr(pair_presence, "_publish",
-                        lambda node_id, code: shown.append(code) or True)
-
-    class _Broker:
-        def publish_service(self, topic, payload):
-            return True
-
-        def send_to_topic(self, topic, payload):
-            return True
-
-    monkeypatch.setattr(device_publisher, "get_device_publisher", lambda: _Broker())
-
-    class _WS:
-        def __init__(self, hello):
-            self._hello, self.sent = json.dumps(hello), []
-
-        def receive(self, timeout=None):
-            return self._hello
-
-        def send(self, data):
-            self.sent.append(json.loads(data) if data.startswith("{") else data)
-
-    def handshake():
-        ts = int(time.time() * 1000)
-        mac = hmac.new(SHARED, f"sandy8421{ts}".encode(), hashlib.sha256).hexdigest()
-        ws = _WS({"type": "hello", "device_id": "sandy8421", "ts": ts, "hmac": mac})
-        sess._authenticate(ws, "test")
-        return next(m for m in ws.sent if isinstance(m, dict) and m.get("type") == "auth_ok")
-
-    from app.api.auth_handlers import make_token
-    from app.api.server import create_app
-
-    c = create_app(mongo_db=two_owners).test_client()
-    yield {"c": c, "handshake": handshake, "shown": shown,
-           "h": lambda uid: {"Authorization": f"Bearer {make_token('user', uid)}"}}
-    broker_creds.reset_cache()
-
-
-def test_a_new_board_pairs_from_its_first_heartbeat_to_its_own_login(fleet):
-    c, h = fleet["c"], fleet["h"]("u1")
-    # Out of the box: on the broker with its factory login, heartbeating, nobody's yet.
-    _beat({"online": True})
-    # Woken before pairing: no login of its own is handed to a board nobody paired.
-    assert "broker" not in fleet["handshake"]()
-    # The app starts pairing: the code goes to its face.
-    r = c.post("/api/nodes/pair", json={"code": "SANDY-8421"}, headers=h)
-    assert r.status_code == 202 and len(fleet["shown"]) == 1
-    # The owner types what it shows.
-    r = c.post("/api/nodes/pair/confirm",
-               json={"code": "SANDY-8421", "presence": fleet["shown"][0]}, headers=h)
-    assert r.status_code == 200 and r.get_json()["node_id"] == "sandy8421"
-    # Paired: the next handshake hands it its own login (and its own voice key).
-    reply = fleet["handshake"]()
-    assert reply["broker"] == {"user": "node-8421", "pass": "p"} and reply.get("device_key")
-
-
-def test_a_release_lists_its_login_for_the_owner_only(fleet, monkeypatch):
-    from app import config
-    from app.features import broker_creds
-
-    c = fleet["c"]
-    with _as("u1"):
-        node_store.pair_node("SANDY-8421")
-        node_store.unpair_node("sandy8421")
-    owner = c.get("/api/diagnose", headers=fleet["h"]("owner")).get_json()
-    assert owner["broker_logins_to_revoke"][0]["user"] == "node-8421"
-    assert "broker_logins_to_revoke" not in c.get(
-        "/api/diagnose", headers=fleet["h"]("u1")).get_json()
-    # Revoked on the broker and its row removed from the table: it leaves the list.
-    monkeypatch.setattr(config, "SANDY_BROKER_CREDS", "{}")
-    broker_creds.reset_cache()
-    assert c.get("/api/diagnose", headers=fleet["h"]("owner")).get_json()[
-        "broker_logins_to_revoke"] == []

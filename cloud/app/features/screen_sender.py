@@ -1,7 +1,7 @@
 """Send text or a picture to Sandy's display.
 
 Pictures go as raw big-endian RGB565 (the display runs CONFIG_LV_COLOR_16_SWAP;
-the board decodes nothing), chunked because 240x240 is too big for one MQTT message.
+the board decodes nothing), chunked because 240x240 is too big for one of the board's messages.
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ MAX_CHUNKS = 64
 TEXT_MAX_BYTES = 255
 
 
-def _topic(node_id: str, output: str) -> str:
-    return f"sandy/node/{node_id}/{output}"
+def _address(node_id: str, output: str) -> str:
+    return f"{node_id}/{output}"
 
 
 def to_rgb565(image_bytes: bytes) -> bytes:
@@ -50,7 +50,7 @@ def to_rgb565(image_bytes: bytes) -> bytes:
 
 
 def send_image(node_id: str, image_bytes: bytes) -> Dict[str, Any]:
-    from app.integrations.device_publisher import get_device_publisher
+    from app.integrations.robot_link import get_robot_link
 
     node_id = (node_id or "").strip()
     if not node_id:
@@ -68,11 +68,11 @@ def send_image(node_id: str, image_bytes: bytes) -> Dict[str, Any]:
     if len(chunks) > MAX_CHUNKS:
         return {"ok": False, "error": "too_many_chunks"}
 
-    client = get_device_publisher()
-    topic = _topic(node_id, "screen_img")
+    client = get_robot_link()
+    address = _address(node_id, "screen_img")
     total = len(chunks)
 
-    # publish_service, not send_to_topic: `screen_img` is a channel, not a device.
+    # send_service, not send_to_device: `screen_img` is a channel, not a device.
     # Ownership is checked on the node instead.
     from app.features.node_store import get_node
     if get_node(node_id) is None:
@@ -81,7 +81,7 @@ def send_image(node_id: str, image_bytes: bytes) -> Dict[str, Any]:
 
     for seq, chunk in enumerate(chunks):
         payload = f"{seq}:{total}:" + base64.b64encode(chunk).decode("ascii")
-        if not client.publish_service(topic, payload):
+        if not client.send_service(address, payload):
             logger.warning("[screen] chunk %d/%d not sent — abandoning", seq, total)
             return {"ok": False, "error": "not_sent", "sent": seq}
 

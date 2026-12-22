@@ -16,9 +16,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401 (fixture)
+from robot_fakes import says
 
+from app.integrations.robot_link import Sent
 from app.features import idle_life, notify_prefs, radio_store
-from app.integrations import device_publisher, mqtt_ingest
+from app.integrations import robot_link
 from app.utils.user_profiles import active_user_profile_context
 
 MINE, OLD, THEIRS = "8421", "8422", "9001"
@@ -31,14 +33,14 @@ STATION = {"uuid": "s1", "name": "Monte Carlo", "name_ar": "مونت كارلو"
 
 def beat(node: str, caps=("idle_life", "screen_busy")) -> None:
     body = {"online": True, "uptime": 100, "outputs": FACE, "capabilities": list(caps)}
-    mqtt_ingest._handle_message(f"sandy/node/{node}/status", json.dumps(body).encode())
+    says(node, body)
 
 
 @pytest.fixture
 def sent(brain_db, monkeypatch):  # noqa: F811
     out = []
-    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish",
-                        lambda self, topic, payload: out.append((topic, payload)) or True)
+    monkeypatch.setattr(robot_link.RobotLinks, "_command",
+                        lambda self, topic, payload: out.append((topic, payload)) or Sent(True))
     monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": ["userA"]}')
     paired = NOON - timedelta(days=30)
     for node, uid, caps in ((MINE, "userA", ("idle_life",)), (OLD, "userA", ()),
@@ -51,7 +53,7 @@ def sent(brain_db, monkeypatch):  # noqa: F811
 
 
 def beats(sent, node=MINE):
-    return [json.loads(p) for t, p in sent if t == f"sandy/node/{node}/idle"]
+    return [json.loads(p) for t, p in sent if t == f"{node}/idle"]
 
 
 def run(brain_db, minutes: int, start=NOON, seed: int = 7):  # noqa: F811
@@ -150,8 +152,8 @@ def test_work_in_her_pill_holds_beats_and_the_radio_alone_gets_a_hum(sent, brain
     run(brain_db, 30)
     assert beats(sent) == []
     monkeypatch.undo()
-    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish",
-                        lambda self, topic, payload: sent.append((topic, payload)) or True)
+    monkeypatch.setattr(robot_link.RobotLinks, "_command",
+                        lambda self, topic, payload: sent.append((topic, payload)) or Sent(True))
     monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": ["userA"]}')
     with active_user_profile_context(A):
         radio_store.start(STATION, "robot", node_id=MINE)
@@ -188,7 +190,7 @@ def test_a_station_on_his_phone_is_no_hum(sent, brain_db):  # noqa: F811
 
 
 def test_the_idle_channel_is_a_service_channel():
-    assert "idle" in device_publisher.DevicePublisher._SERVICE_CHANNELS
+    assert "idle" in robot_link.SERVICE_CHANNELS
 
 
 def glance(state, kind_first, local, monkeypatch, user="userA"):

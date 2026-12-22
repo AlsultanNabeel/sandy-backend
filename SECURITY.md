@@ -24,10 +24,12 @@ to another is treated as the most serious class, ahead of availability.
   and the document. It fails closed: no database or no authenticated tenant means
   no data, not all data. A path that bypasses it is a bug worth reporting even
   without a proof of exploit.
-- **Device actuation.** `device_store.tenant_owns_topic`. A tenant can only
+- **Device actuation.** `device_store.tenant_owns_address`. A tenant can only
   drive hardware registered to their own account.
-- **The voice link.** HMAC handshake with a ±30 second window, and each signed
-  hello is accepted once (kept in Mongo for its window, so every worker sees it).
+- **The robot's links** (`/voice` for a call or the radio, `/robot` for commands). HMAC
+  handshake with a ±30 second window, and each signed hello is accepted once (kept in
+  Mongo for its window, so every worker sees it). A robot nobody paired is sent its
+  pairing code and its signed erase and nothing else.
   With no key configured a board is refused (`auth_not_configured`); there is no
   open mode. A paired board still on the shared factory key is let in only inside
   its enrolment window, otherwise it gets `rekey_needed`. Its owner re-opens the

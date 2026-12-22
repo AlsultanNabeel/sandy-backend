@@ -63,7 +63,7 @@ BENCH_AFTER = 2
 # The robot plays the radio from this firmware on, and only when its heartbeat says `radio`.
 CAPABILITY = "radio"
 RADIO_FROM = "0.13.0"
-TOPIC = "sandy/node/{node_id}/radio"
+ADDRESS = "{node_id}/radio"
 
 # Never played, whatever the directory says: video sites and the paid or closed services.
 BLOCKED_HOSTS = ("youtube.com", "youtu.be", "googlevideo.com", "youtube-nocookie.com",
@@ -421,5 +421,5 @@ def robot_for(nodes: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], st
 def open_on_robot(node_id: str) -> bool:
     """Ask the robot to open its radio socket: no link, no station (the server decides what it
     plays), never retained, so a robot off now does not start a radio hours later."""
-    from app.integrations.device_publisher import get_device_publisher
-    return get_device_publisher().publish_service(TOPIC.format(node_id=node_id), "open")
+    from app.integrations.robot_link import get_robot_link
+    return get_robot_link().send_service(ADDRESS.format(node_id=node_id), "open")

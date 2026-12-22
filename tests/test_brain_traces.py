@@ -9,6 +9,7 @@ from brain_fakes import (A, ScriptedModel, brain_db, call, on_node, text_reply, 
                          tools_reply)
 from cryptography.fernet import Fernet
 
+from app.integrations.robot_link import Sent
 from app.brain import loop, tools
 from app.features import trace_store
 from app.integrations import openai_client
@@ -62,8 +63,8 @@ def test_tools_run_side_by_side_are_both_traced(brain_db, monkeypatch):  # noqa:
 
 def test_a_fast_path_turn_is_traced_as_one(brain_db, monkeypatch):  # noqa: F811
     from app.features import device_store
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
-                        lambda: NS(send_to_topic=lambda topic, payload: True))
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
+                        lambda: NS(send_to_device=lambda topic, payload: Sent(True)))
     with active_user_profile_context(A):
         device_store.add_device("living_light", "الضو", "switch", on_node("light"))
     state = _turn(ScriptedModel(), "شغل الضو")

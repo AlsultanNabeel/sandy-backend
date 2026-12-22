@@ -6,15 +6,14 @@ rows, in his scope only, newest first, a short page so the reply stays small.
 """
 from __future__ import annotations
 
-import json
 
 import pytest
 from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
+import robot_fakes
 
 from app.brain import lang, tools
 from app.brain.ctx import TurnCtx
 from app.features import robot_events as RE
-from app.integrations import mqtt_ingest
 from app.utils.user_profiles import active_user_profile_context
 
 MINE, THEIRS = "8421", "9001"
@@ -30,7 +29,7 @@ def db(brain_db, monkeypatch):  # noqa: F811
 
 
 def event(node: str, **body) -> None:
-    mqtt_ingest._handle_message(f"sandy/node/{node}/event", json.dumps(body).encode(), False)
+    robot_fakes.event(node, body)
 
 
 def _run(user=A, **args):

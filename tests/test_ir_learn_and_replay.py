@@ -60,7 +60,7 @@ def test_a_learned_button_becomes_the_payload_the_board_replays(db):
         dev = device_store.get_device("sandy_ir")
         assert dev is not None, "the board declared ir and no device appeared"
         assert dev["control_type"] == "ir"
-        assert device_store.device_topic(dev) == "sandy/node/8421/ir"
+        assert device_store.device_address(dev) == "8421/ir"
 
         # Nothing learned yet: a press is refused rather than guessed.
         refused = device_store.command_payload(dev, "fan_on")
@@ -142,14 +142,3 @@ def test_learning_and_sending_cannot_overlap():
     ir = _read("firmware/brain-core/main/sandy_ir.c")
     assert "if (s_learning)" in ir
     assert "ignoring a send" in ir
-
-
-def test_the_learned_code_is_reported_not_commanded():
-    """It goes out on ir/learned, the subtopic mqtt_ingest already listens to —
-    a captured code is something the board reports about itself, not an
-    instruction to anyone."""
-    ir = _read("firmware/brain-core/main/sandy_ir.c")
-    assert 'mqtt_publish_node("ir/learned"' in ir
-
-    ingest = _read("cloud/app/integrations/mqtt_ingest.py")
-    assert '_IR_SUB = "sandy/node/+/ir/learned"' in ingest

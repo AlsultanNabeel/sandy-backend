@@ -319,8 +319,8 @@ def _payload(device: Dict[str, Any], value: str) -> Optional[str]:
 
 def _send(resolved: List[list]) -> Dict[str, Any]:
     """Send each [device, value]; {sent, missed (labels), offline (labels)}."""
-    from app.features.device_store import device_topic, set_state
-    from app.integrations.device_publisher import get_device_publisher
+    from app.features.device_store import device_address, set_state
+    from app.integrations.robot_link import get_robot_link
 
     sent, missed, offline = 0, [], []
     for device, value in resolved:
@@ -333,9 +333,12 @@ def _send(resolved: List[list]) -> Dict[str, Any]:
             if device.get("board_gone"):
                 offline.append(label)
                 continue
-            if get_device_publisher().send_to_topic(device_topic(device), payload):
+            took = get_robot_link().send_to_device(device_address(device), payload)
+            if took:
                 set_state(device["name"], payload)
                 sent += 1
+            elif took.why == "offline":
+                offline.append(label)
             else:
                 missed.append(label)
         except Exception as exc:  # noqa: BLE001

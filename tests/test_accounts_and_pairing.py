@@ -10,9 +10,9 @@ The tests below are the boundaries that make a second customer safe.
 """
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
+from app.integrations.robot_link import Sent
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cloud"))
 
@@ -233,23 +233,26 @@ def test_selling_a_robot_wipes_it_before_releasing_it(monkeypatch):
     order = []
 
     class _Client:
-        def publish_service(self, topic, payload):
+        def send_service(self, topic, payload):
             order.append(("wipe", topic, node_store._coll().count_documents({})))
-            return True
+            return Sent(True)
 
-    import app.integrations.device_publisher as device_publisher
-    real = device_publisher.get_device_publisher
-    device_publisher.get_device_publisher = lambda: _Client()
+        def renew(self, node_id):
+            pass
+
+    import app.integrations.robot_link as robot_link
+    real = robot_link.get_robot_link
+    robot_link.get_robot_link = lambda: _Client()
     try:
         profile = {"user_id": "u1", "chat_id": "u1", "relation": "user",
                    "permissions": "all", "is_guest": False}
         db["sandy_users"].insert_one({"_id": "u1", "user_id": "u1"})
         with user_profiles.active_user_profile_context(profile):
             node_id = node_store.pair_node("ABC123", label="روبوت")["node_id"]
-            node_store.ingest_status(node_id, True)          # it is on and on the broker
+            node_store.ingest_status(node_id, True)          # it is on
             out = node_store.unpair_node(node_id)
     finally:
-        device_publisher.get_device_publisher = real
+        robot_link.get_robot_link = real
         appdb.reset()
 
     assert order, "the board was released without being told to erase itself"
@@ -324,50 +327,3 @@ def test_each_board_gets_its_own_client_id():
     fw = _read("firmware/brain-core/main/sandy_mqtt.c")
     assert '"sandy-brain-%s", s_node_id' in fw, (
         "the client id is fixed again — two robots will fight over it")
-
-
-def test_the_server_hands_a_board_its_own_broker_key():
-    """The credential travels on the voice handshake, deliberately.
-
-    Sending it over the broker would mean the shared login must keep working
-    for ever — the exact thing being retired. The voice socket authenticates
-    against a different key, so it still works after the shared broker login is
-    revoked, which is what makes revoking it possible at all.
-
-    A board with no row configured must get nothing and keep running on what it
-    has: a missing config var may not take a working fleet off the air.
-    """
-    from app import config
-    from app.features import broker_creds
-
-    original = config.SANDY_BROKER_CREDS
-    broker_creds.reset_cache()
-    config.SANDY_BROKER_CREDS = json.dumps({
-        "sandy0001": {"user": "node-0001", "pass": "s3cret"},
-        "sandy0002": {"user": "node-0002"},          # half a credential
-    })
-    try:
-        assert broker_creds.creds_for_device("sandy0001") == {
-            "user": "node-0001", "pass": "s3cret"}
-        assert broker_creds.creds_for_device("sandy0002") is None, (
-            "half a credential was handed out — the board would store it and "
-            "then fail to connect with no fallback left")
-        assert broker_creds.creds_for_device("sandy9999") is None
-
-        broker_creds.reset_cache()
-        config.SANDY_BROKER_CREDS = "{not json"
-        assert broker_creds.creds_for_device("sandy0001") is None, (
-            "a malformed config must not raise into the handshake")
-    finally:
-        config.SANDY_BROKER_CREDS = original
-        broker_creds.reset_cache()
-
-    session = _read("cloud/app/api/voice_ws/session.py")
-    assert "creds_for_device" in session, "the handshake hands out nothing"
-    i_auth = session.index('reply: Dict[str, Any] = {"type": "auth_ok"}')
-    i_send = session.index("ws.send(json.dumps(reply))")
-    assert i_auth < session.index("creds_for_device") < i_send
-
-    fw = _read("firmware/brain-core/main/sandy_voice.c")
-    assert "mqtt_sandy_set_credentials" in fw, (
-        "the board is told its key and does nothing with it")

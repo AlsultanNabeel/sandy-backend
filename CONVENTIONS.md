@@ -20,7 +20,7 @@ user. Setup and test commands are in [`README.md`](README.md).
   function nobody calls is worse than a missing feature: it looks like it works.
 - **One commit, one change.** The message says what changed and why the old way was wrong.
   Subject in the imperative, in English.
-- **A contract change updates the map in the same commit.** A topic, a route, an ownership
+- **A contract change updates the map in the same commit.** A channel, a route, an ownership
   rule. A map that lies is worse than no map.
 - **New behaviour needs a test**, and the useful tests pin a guarantee rather than a happy
   path: cross-tenant access refused, a malformed payload not crashing a background thread, a
@@ -54,14 +54,14 @@ user. Setup and test commands are in [`README.md`](README.md).
 ## C3. Concurrency: one path for background work
 - All fire-and-forget work goes through `submit_background(...)` from
   `app.utils.thread_pool`. Do NOT spawn raw `threading.Thread(...)` for
-  fire-and-forget tasks. (Long-lived loops and the MQTT listener are exempt.)
+  fire-and-forget tasks. (Long-lived loops are exempt.)
 
 ## C3b. What "fire-and-forget" means
 C3 bans raw `threading.Thread` for fire-and-forget work. Three shapes are outside
 it and must say so where they sit:
 
-- **A long-lived singleton** started once for the life of the process: the MQTT
-  reconnect watchdog, the one-shot speaker-model warm-up.
+- **A long-lived singleton** started once for the life of the process: the
+  one-shot speaker-model warm-up.
 - **Work the request waits on.** `/api/agent/stream` runs the turn on a
   thread and streams what it produces; the request ends when that thread ends.
   Putting it on the shared background pool would let ten concurrent streams hold
@@ -126,7 +126,7 @@ wants to join it satisfies all four or it does not go in.
    eleven words have nowhere to go.
 3. **It only picks; it never acts.** It returns the tool call the model would
    have made and the brain's own `device_control` runs it (`command_payload`,
-   `tenant_owns_topic`). It can be wrong about intent and still cannot be wrong
+   `tenant_owns_address`). It can be wrong about intent and still cannot be wrong
    about permission. It names `device_control` and nothing else, so nothing that
    deletes or cancels is reachable, and no device whose real-world effect is not
    a closed reversible set (`ir`, `text`, `enum`) is either.

@@ -1,7 +1,7 @@
 """«Check for updates» from the app: the robot is asked to look for new firmware now.
 
-The robot already checks every six hours and takes the MQTT ``ota`` output as "check now"
-(`sandy_mqtt.c::_dispatch`, `ota_check_now`), in safe mode too. It never takes a URL from
+The robot already checks every six hours and takes the ``ota`` command as "check now"
+(`sandy_commands.c`, `ota_check_now`), in safe mode too. It never takes a URL from
 the message, so the payload is empty and nothing the caller sends reaches the board: what
 the board installs is still only what the update server offers it (`firmware_store`).
 
@@ -18,8 +18,7 @@ Three guarantees:
   restart her, so a held-down button must not become a burst of checks. The minute is kept
   in Mongo, not in a worker's memory, because a second press can land on another dyno.
 - No claim the board has not earned. An offline robot is said to be offline and nothing is
-  sent (the board holds a clean session, so the broker would drop it); a send the broker
-  refused gives the minute back, so a retry is not blocked by an ask that never left.
+  sent; an ask the robot did not take gives the minute back, so a retry is not blocked.
 
 Behind the ``ota_button`` switch (`utils/flags.py`), off until turned on for an account.
 """
@@ -42,8 +41,8 @@ logger = logging.getLogger(__name__)
 
 FLAG = "ota_button"
 COLLECTION = "sandy_ota_asks"
-TOPIC = "sandy/node/{node_id}/ota"
-# The one value besides an empty one (`sandy_mqtt.c::_dispatch`).
+ADDRESS = "{node_id}/ota"
+# The one value besides an empty one (`sandy_commands.c`).
 FORCE = "force"
 # One ask of each kind per robot in this many seconds.
 ASK_EVERY_S = 60
@@ -121,9 +120,9 @@ def _give_back(node_id: str) -> None:
 
 
 def _ask(node_id: str, force: bool) -> Dict[str, Any]:
-    # Imported here: the device stack pulls in MQTT (C9).
+    # Imported here: the device stack pulls in the robot's link (C9).
     from app.features.node_store import get_node
-    from app.integrations.device_publisher import get_device_publisher
+    from app.integrations.robot_link import get_robot_link
 
     node: Optional[Dict[str, Any]] = get_node(node_id)
     if node is None:
@@ -136,11 +135,11 @@ def _ask(node_id: str, force: bool) -> Dict[str, Any]:
     slot = _slot(node_id, force)
     if not _take_slot(slot):
         return {"ok": False, "error": "already_asked"}
-    # Bounded: the publisher waits at most `_CONNECT_WAIT_S` for the broker, then says no.
     payload = FORCE if force else ""
-    if not get_device_publisher().publish_service(TOPIC.format(node_id=node_id), payload):
+    asked = get_robot_link().send_service(ADDRESS.format(node_id=node_id), payload)
+    if not asked:
         _give_back(slot)
-        return {"ok": False, "error": "not_sent"}
+        return {"ok": False, "error": "offline" if asked.why == "offline" else "not_sent"}
     logger.info("[ota] asked %s to %s", node_id,
                 "update now" if force else "check for an update")
     return {"ok": True, "sent": True,
@@ -151,7 +150,7 @@ def check_now(node_id: str, user_id: str, force: bool = False) -> Dict[str, Any]
     """Ask the caller's robot ``node_id`` to check for an update now, with ``force`` to install
     it even on a weak signal. Runs in the caller's
     tenant context. ``error``: ``off`` (switch), ``not_found`` (not his), ``offline``,
-    ``already_asked`` (within the minute, nothing sent), ``not_sent`` (broker refused)."""
+    ``already_asked`` (within the minute, nothing sent), ``not_sent`` (the robot never said it took it)."""
     node_id = (node_id or "").strip()
     if not flags.on(FLAG, user_id):
         return {"ok": False, "error": "off"}

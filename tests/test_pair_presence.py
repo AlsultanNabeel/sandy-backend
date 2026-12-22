@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import mongomock
 import pytest
+from robot_fakes import says
 
 
 @pytest.fixture()
@@ -20,9 +21,8 @@ def env(monkeypatch):
                         lambda node_id, code: sent.append((node_id, code)) or True)
     db = mongomock.MongoClient().db
     app = create_app(mongo_db=db)
-    # The robot is on and on the broker: its heartbeat came a moment ago.
-    from app.integrations import mqtt_ingest
-    mqtt_ingest._handle_message("sandy/node/sandy8421/status", b'{"online": true}')
+    # The robot is on and its link is open.
+    says("sandy8421", {"online": True}, limited=True)
     return app.test_client(), db, sent
 
 

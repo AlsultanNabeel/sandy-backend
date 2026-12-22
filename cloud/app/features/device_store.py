@@ -6,8 +6,8 @@ payload, the caller sends it. Collection ``sandy_devices``: name (slug), label,
 room, control_type, transport ({"kind": "node", node_id, output}: an output on a
 board the tenant paired, the only way a device is reached), meta, state, last_seen,
 updated_at. `online` is not stored: it is read from the device's board each time
-(`_with_presence`). A row saved with a raw MQTT topic or a web address before those
-were removed is listed but reaches nothing (`device_topic` is None).
+(`_with_presence`). A row saved with any other transport
+is listed but reaches nothing (`device_address` is None).
 """
 
 from __future__ import annotations
@@ -438,8 +438,8 @@ def delete_devices_for_node(node_id: str) -> Optional[int]:
         return None
 
 
-def device_topic(device: Dict[str, Any]) -> Optional[str]:
-    """MQTT topic for a device, from its transport; None for anything but a node output,
+def device_address(device: Dict[str, Any]) -> Optional[str]:
+    """Where a device is reached (``<node_id>/<output>``), from its transport; None for anything but a node output,
     and for a retired board's."""
     if _retired(device):
         return None
@@ -449,17 +449,16 @@ def device_topic(device: Dict[str, Any]) -> Optional[str]:
         node_id = str(t.get("node_id", "")).strip()
         output = str(t.get("output", "")).strip()
         if node_id and output:
-            return f"sandy/node/{node_id}/{output}"
+            return f"{node_id}/{output}"
     return None
 
 
-def _topic_query(topic: str) -> Dict[str, Any]:
-    """device_topic() run backwards, so ownership is one indexed lookup.
+def _address_query(address: str) -> Dict[str, Any]:
+    """device_address() run backwards, so ownership is one indexed lookup.
 
     If the two ever disagree the actuation is refused (a test pins them equal).
     """
-    rest = topic[len("sandy/node/"):] if topic.startswith("sandy/node/") else ""
-    node_id, _, output = rest.partition("/")
+    node_id, _, output = address.partition("/")
     if not node_id or not output:
         return {"_id": {"$exists": False}}   # can match nothing
     return {"transport.kind": "node",
@@ -467,17 +466,17 @@ def _topic_query(topic: str) -> Dict[str, Any]:
             "transport.output": output}
 
 
-def tenant_owns_topic(topic: str) -> bool:
-    """True when ``topic`` actuates a device of the current tenant on a node the tenant
+def tenant_owns_address(address: str) -> bool:
+    """True when ``address`` actuates a device of the current tenant on a node the tenant
     still has paired (the scoped reads are the check). The node is asked too: a device row
     left behind by a release that failed halfway must not drive a robot sold on."""
     coll = _coll()
     if coll is None:
         return False
-    topic = (topic or "").strip()
-    if not topic:
+    address = (address or "").strip()
+    if not address:
         return False
-    query = _topic_query(topic)
+    query = _address_query(address)
     from app.features.node_store import retired_output
     if retired_output(query.get("transport.output")):
         return False
@@ -487,13 +486,12 @@ def tenant_owns_topic(topic: str) -> bool:
         from app.features.node_store import get_node
         return get_node(query["transport.node_id"]) is not None
     except Exception as e:  # noqa: BLE001 — a lookup failure must not actuate
-        logger.warning("[DeviceStore] ownership check failed for %s: %s", topic, e)
+        logger.warning("[DeviceStore] ownership check failed for %s: %s", address, e)
         return False
 
 
 def _valid_transport(transport: Any) -> bool:
-    """Only an output on a node. A raw MQTT topic let a tenant publish anywhere outside the
-    node tree on the server's own broker login, and a web address was never sent at all."""
+    """Only an output on a node: nothing else is ever sent to."""
     if not isinstance(transport, dict):
         return False
     from app.features.node_store import retired_output

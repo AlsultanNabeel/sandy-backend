@@ -109,12 +109,12 @@ def register_devices_api(app, mongo_db=None):
     def api_devices_control(claims, name):
         from app.features.device_store import (
             command_payload,
-            device_topic,
+            device_address,
             get_device,
             set_state,
         )
         from app.brain.tools_world import offline_line
-        from app.integrations.device_publisher import get_device_publisher
+        from app.integrations.robot_link import get_robot_link
 
         body = request.get_json(silent=True) or {}
         device = get_device(name)
@@ -124,22 +124,24 @@ def register_devices_api(app, mongo_db=None):
         if not res.get("ok"):
             return _bad(res.get("error", "bad_command"),
                         {"allowed": res.get("allowed")})
-        topic = device_topic(device)
-        if not topic:
+        address = device_address(device)
+        if not address:
             return _bad("bad_transport")
         if device.get("board_gone"):
-            # Its board said it went: the broker would take the command and drop it.
+            # Its board is not there: nothing to send it to.
             return jsonify({"error": "device_offline",
                             "message": offline_line(device.get("label") or name)}), 409
         payload = res["payload"]
-        sent = False
-        try:
-            sent = get_device_publisher().send_to_topic(topic, payload)
-        except Exception:  # noqa: BLE001 — control must not 500
-            sent = False
+        sent = get_robot_link().send_to_device(address, payload)
+        if sent.why == "offline":
+            # Its link went since the board was last heard.
+            return jsonify({"error": "device_offline",
+                            "message": offline_line(device.get("label") or name)}), 409
         if sent:
             set_state(name, payload)
-        return jsonify({"ok": True, "sent": sent, "payload": payload}), 200
+        # `why`: "no_answer" (sent, the board never said it took it) or "refused".
+        return jsonify({"ok": True, "sent": bool(sent), "why": sent.why,
+                        "payload": payload}), 200
 
     @app.route("/api/devices/<node_id>/rekey", methods=["POST"])
     @require_tenant
@@ -156,6 +158,9 @@ def register_devices_api(app, mongo_db=None):
             return _bad("too_many_attempts", code=429)
         if not device_keys.reopen_enrolment(who, node_id):
             return _bad("not_found", code=404)
+        # Its open link was signed with the key just dropped: it opens again and enrols now.
+        from app.integrations.robot_link import get_robot_link
+        get_robot_link().renew(node_id)
         return jsonify({"ok": True, "window_min": device_keys.ENROL_WINDOW_MIN}), 200
 
     @app.route("/api/nodes/<node_id>/wifi", methods=["POST"])
@@ -214,16 +219,15 @@ def register_devices_api(app, mongo_db=None):
         from app.features.device_store import list_devices
         from app.features.node_provision import PART_CATALOGUE
         from app.features.node_store import list_nodes
-        from app.integrations.mqtt_ingest import get_ingest_stats
+        from app.integrations.robot_link import get_robot_link
 
         nodes = list_nodes()
         devices = list_devices()
 
         report = {
             "server_release": RELEASE_ID,
-            # This worker's MQTT listener (publishing uses a different client);
-            # per worker, so refresh a few times.
-            "mqtt_ingest": get_ingest_stats(),
+            # The robots' control links: how many are open, and what went over them.
+            "robot_links": get_robot_link().report(),
             "catalogue_knows": sorted(PART_CATALOGUE),
             "nodes": [
                 {
@@ -254,11 +258,6 @@ def register_devices_api(app, mongo_db=None):
                 sorted(set(PART_CATALOGUE) - declared),
             "screen_device_exists": "sandy_screen" in provisioned,
         }
-        from app.api.metering import is_owner_account
-        if is_owner_account(str(claims.get("user_id") or "")):
-            # The project owner's own work, for every customer's released board.
-            from app.features.broker_creds import to_revoke
-            report["broker_logins_to_revoke"] = to_revoke()
         return jsonify(report), 200
 
     @app.route("/api/devices/<name>/image", methods=["POST"])
@@ -412,20 +411,15 @@ def register_devices_api(app, mongo_db=None):
     @app.route("/api/nodes/<node_id>/ir/learn", methods=["POST"])
     @require_tenant
     def api_nodes_ir_learn_start(claims, node_id):
-        """Arm IR learn mode; the ingest listener stores the captured code for /ir/last."""
+        """Arm IR learn mode; the code the board catches is kept for /ir/last."""
         from app.features.node_store import get_node
-        from app.integrations.device_publisher import get_device_publisher
+        from app.integrations.robot_link import get_robot_link
 
         # Ownership: only a node this tenant paired.
         if get_node(node_id.strip()) is None:
             return _bad("not_found", code=404)
-        sent = False
-        try:
-            topic = f"sandy/node/{node_id.strip()}/ir"
-            sent = get_device_publisher().send_to_topic(topic, "learn")
-        except Exception:  # noqa: BLE001
-            sent = False
-        return jsonify({"ok": True, "sent": sent}), 200
+        sent = get_robot_link().send_to_device(f"{node_id.strip()}/ir", "learn")
+        return jsonify({"ok": True, "sent": bool(sent), "why": sent.why}), 200
 
     @app.route("/api/nodes/<node_id>/ir/last", methods=["GET"])
     @require_tenant

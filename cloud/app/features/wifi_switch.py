@@ -44,7 +44,7 @@ def _signed_command(signer: str, ssid: str, password: str, key: bytes, ms: str) 
     """``wifi:<ms>:<ssid hex>:<sealed password hex>:<hmac>``.
 
     The password, padded with zeros to 64 bytes, is XORed with a stream made from the key
-    (HMAC over ``wifi-pass|<signer>|<ms>|0`` and ``…|1``), so the broker carries no password;
+    (HMAC over ``wifi-pass|<signer>|<ms>|0`` and ``…|1``), so the password never travels as it is;
     the HMAC covers ``wifi|<signer>|<ms>|<ssid hex>|<sealed hex>``. The board refuses it
     unsigned, older than two minutes, or not newer than the last one it took."""
     stream = b"".join(hmac.new(key, f"wifi-pass|{signer}|{ms}|{i}".encode(),
@@ -75,7 +75,7 @@ def switch_network(node_id: str, ssid: str, password: str,
     still sends; anything but the brain is refused, never sent to the brain instead."""
     from app.features.device_keys import KeyUnreadable
     from app.features.node_store import get_node
-    from app.integrations.device_publisher import get_device_publisher
+    from app.integrations.robot_link import get_robot_link
 
     node_id = (node_id or "").strip()
     ssid = (ssid or "").strip()
@@ -111,10 +111,9 @@ def switch_network(node_id: str, ssid: str, password: str,
         logger.warning("[wifi] no key to sign the switch of %s", node_id)
         return {"ok": False, "error": "not_sent"}
 
-    topic = f"sandy/node/{node_id}/wifi"
-    client = get_device_publisher()
-    sent = [client.publish_service(topic, p) for p in payloads]
-    if not any(sent):
+    address = f"{node_id}/wifi"
+    # Signed with each key it may check with, until it takes one.
+    if not any(get_robot_link().send_service(address, p) for p in payloads):
         return {"ok": False, "error": "not_sent"}
 
     logger.info("[wifi] asked %s to try '%s'", node_id, ssid)

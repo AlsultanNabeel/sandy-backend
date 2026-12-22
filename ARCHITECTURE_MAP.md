@@ -15,7 +15,7 @@ What is described below is what exists; the old world is in git history.
 **§12 is the list of what is still wrong**, ranked by whether a customer can
 feel it. For what she does, in plain words and without the code, read `FEATURES.md`.
 
-**Keep this current.** When you change a contract in here — a topic, a route, an
+**Keep this current.** When you change a contract in here — a channel, a route, an
 ownership rule, a boundary — update the section as part of the same commit. A map
 that lies is worse than no map.
 
@@ -71,10 +71,9 @@ this one's. Production is also what the robot on the owner's desk is talking to.
 owner's runbook, kept locally, is `docs/STAGING.md`; the app itself is put off until before
 the first real user). `utils/env_guard.py` runs first in `bootstrap.init_runtime`: the
 settings before any connection (`check_settings`), the database's mark as soon as it is
-open and before any store or the broker (`check`). It refuses to start a staging server
+open and before any store (`check`). It refuses to start a staging server
 wired to production: the
-production database by name (`sandy-app`) or by its mark, production's broker login (host
-and `sandy-server` together, or the host inside `SANDY_BROKER_CREDS`), or any `APNS_*`,
+production database by name (`sandy-app`) or by its mark, or any `APNS_*`,
 `REVENUECAT_WEBHOOK_AUTH` or `SANDY_FIRMWARE_TOKEN`. Each database is marked with the
 environment that first booted on it (`sandy_env`, `{_id: "env", env}`), and production
 refuses a database marked staging. Problems are named by setting, never by value; a boot
@@ -106,13 +105,13 @@ dyno. They are now behind `utils/process_leader.claim_leadership` — a `flock` 
 the local filesystem, released by the kernel if the holder dies, so gunicorn's
 replacement claims it on its own boot. The per-day nudge lock and the schedule
 runner's compare-and-set claim stay: they are what makes this safe across
-*dynos*, which a per-machine lock says nothing about. `mqtt_ingest` is deliberately
-**not** elected — one subscriber for every board's heartbeat is a redundancy
-decision, and `/api/diagnose` reports that listener per worker.
+*dynos*, which a per-machine lock says nothing about. A robot's control
+link lives in the worker that accepted it (§4.5), so this runs **one** worker on **one**
+dyno: `/api/diagnose` reports that worker's links.
 
 `wsgi.py` is production; `serve_api.py` is the local dev runner. Both build the
 same app: `configure_logging()` → `bootstrap.init_runtime()` (Mongo, the stores'
-indexes, MQTT ingest) → `create_app()` → `bootstrap()`. Nothing connects to
+indexes) → `create_app()` → `bootstrap()`. Nothing connects to
 a database at *import* time — that is deliberate, and it is what lets the whole
 package import in a test with no credentials. Do not add import-time side effects.
 
@@ -121,14 +120,14 @@ package import in a test with no credentials. Do not add import-time side effect
 | Path | Role |
 |---|---|
 | `app/config.py` | The central env-var module. New code imports from here rather than calling `os.getenv` at a call site; older modules (`auth_handlers`, `ltm_crypto`, integrations/*, …) still read the environment directly. |
-| `app/bootstrap.py` | `init_runtime()` (Mongo on `app.db`, the stores' indexes, MQTT ingest), then `bootstrap()`: `validate_config` (fatal → `RuntimeError`: no database, no chat model, or in prod no valid `SANDY_LTM_KEY`, `ltm_crypto.encryption_ready`, since without it sensitive fields are written as plain text; dev and tests run without it; in prod also a `JWT_SECRET` empty or under 32 bytes), Sentry, `ensure_indexes`, and — on the elected worker — the nudge scheduler and the blocks' indexes + the schedule runner. Idempotent. |
+| `app/bootstrap.py` | `init_runtime()` (Mongo on `app.db`, the stores' indexes), then `bootstrap()`: `validate_config` (fatal → `RuntimeError`: no database, no chat model, or in prod no valid `SANDY_LTM_KEY`, `ltm_crypto.encryption_ready`, since without it sensitive fields are written as plain text; dev and tests run without it; in prod also a `JWT_SECRET` empty or under 32 bytes), Sentry, `ensure_indexes`, and — on the elected worker — the nudge scheduler and the blocks' indexes + the schedule runner. Idempotent. |
 | `app/db.py` | The single Mongo handle. Every store reads through `get_db()`. |
 | `app/errors.py` | Typed error taxonomy: `SandyError`, `ValidationError`, `ConfigError`. |
 | `app/brain/` | The agent: the loop, its tools, short-term memory, held confirmations, persona, the fast path (§2.3–§2.5). |
 | `app/blocks/` | The data layer — log / lists / schedules + the kinds table (§2.12). |
-| `app/api/` | HTTP routes and the `/voice` WebSocket (§2.9). |
+| `app/api/` | HTTP routes, the `/voice` WebSocket (§2.9) and the robot's control link `/robot` (`control_ws`, §4.5). |
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
-| `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, MQTT (`mqtt_ingest` in, `device_publisher` out), Sentry. |
+| `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, the robots' control links (`robot_link`), Sentry. |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute; reminders every five seconds) and the daily-nudge scheduler. |
 | `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
@@ -161,7 +160,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    matched *whole* against the caller's own registered devices and run with no
    model call at all. The verb must lead and the line must not end in a question
    mark: «التلفزيون شغل؟» or «المكيف وقف» is a question or a report, for the model. It only picks the tool; `device_control`,
-   `command_payload` and `tenant_owns_topic` run underneath it unchanged. Its four
+   `command_payload` and `tenant_owns_address` run underneath it unchanged. Its four
    conditions, and why it is not the thing C8 bans, are in `CONVENTIONS.md` C8b.
    `SANDY_FAST_PATH=0` turns it off.
 3. `context.build_system` (§2.5: its steady part first, its changing part right before his message), then at most **6** model calls with native tools:
@@ -426,7 +425,7 @@ will not do (`task_skill_cannot`).
 | `schedule` | `schedules.add`; `when` = ISO (one in the past or over a year away is refused, never read as clock words), else the clock words (`when._clock`: a named weekday or «يوم 15» keeps its day, the number after «الساعة» is the hour, «12 الظهر» is noon, morning/evening words match whole words only, and with none, today takes the nearest time ahead while another day reads 1–6 as afternoon and 7–11 as morning), else a bare weekday, else one model call (`when._parse_with_model`), else the deterministic Arabic date parser. `before_id` + `before_minutes` sets it ahead of an existing reminder's or task's time. With `device` + `value` it is a timed device command («طفّي المكيف بعد ساعة»): a `scene` row marked `payload.asked`, shown in the state block and cancellable like a reminder, and never cancelled by a scene; with no `value`, the command his own words say (`_command_in`: off before on); one that is refused says so (`timer_failed`) and leaves that device alone for the rest of the turn (`takeback.tried_for_later`, `timer_refused`: on 30 Oct the model, refused, switched the AC off at once and said «طفّيت المكيف») |
 | `schedule_update` | reminders only: move / rename; `recurrence` changes the repeat, `stop_repeat` ends it, `skip_next` jumps one occurrence (`schedule_runner.next_occurrence`). A reminder that rang in the last two hours (`fired_at`, shown in the state block) can be snoozed through `schedules.snooze`, the notification's «later» route too: a one-time one goes back to pending, a repeating one gets a one-time copy with its payload and its series is left alone |
 | `summarize` | the period's entries, items (`items.touched_between`: added or done in it, matched in the database) and schedules as rows; the model writes the summary, nothing is stored; expenses come with `spending`. `week`, `month` and `year` are calendar ones (the week runs Saturday to Friday; the 1st; January) up to today's end |
-| `device_control` | a registered device by slug or label, several (`devices`), or every device of a `room`; `by` moves a dimmer from its current level; `command_payload` validates, `send_to_topic` checks the topic is the caller's; an unknown device or action is refused with what is available; a device whose board is gone (`board_gone`, §2.8) is not sent and is told apart as «مش متّصل», and a send the broker refused is «ما اشتغل» |
+| `device_control` | a registered device by slug or label, several (`devices`), or every device of a `room`; `by` moves a dimmer from its current level; `command_payload` validates, `send_to_device` checks the address is the caller's; an unknown device or action is refused with what is available; a device whose board is gone (`board_gone`, §2.8) is not sent and is told apart as «مش متّصل», one that took the command and gave no answer is «ما ردّ», and one that refused it is «ما قدرت أوصّل» |
 | `device_state` | reads each device's last sent state, whether it is connected and when it was last heard; changes nothing. The state block lists the devices by name and room |
 | `scene_apply` | Offered (chat and call) only with the `scenes` switch (`scene_store.offered`, since 14 Dec 2026, off by default: the seven scenes were left from boards that are gone); off, it and `room_restore` are not offered, refuse when called, the prompt's scene lines (`context.SCENES_RULE`, the call's `_SCENE_RULES`) are left out, and a focus session starts and ends no scene (`focus_store._apply_scene`); the code, the routes and the stored scenes stay. `scene_store.apply_scene` (keeps the devices' state first, actuates, schedules the reverts, §2.12); a device whose board is gone is passed over, the rest still go, and the reply names it (`offline`), as does `/api/life/scenes/apply` for the app |
 | `scene_save` | Behind the `scenes` switch like `scene_apply` (since 16 Dec 2026). A new name is `scene_store.add_scene`, a name he has replaces its actions (`set_scene_actions`); every device must be one of his or a legacy word (`scene_store.unknown_devices`), else nothing is saved and the reply names them |
@@ -1031,8 +1030,8 @@ out as `result["radio"]` from `/api/agent` and the call's tool result.
 
 **On the robot** (`where: robot`, or the robot's own call). `radio_store.robot_for` needs a paired
 node with the `radio` capability (firmware 0.13.0 on, `RADIO_FROM`) that is online, else
-`radio_robot_none|old|offline`. Asked from the app or the phone's call, the server publishes
-`sandy/node/<id>/radio` `open` (§4.5); asked on the robot's call, the call's socket gets
+`radio_robot_none|old|offline`. Asked from the app or the phone's call, the server sends
+`open` on its `radio` channel (§4.5); asked on the robot's call, the call's socket gets
 `{"type":"radio","want":true}` and ends after her reply (`end_after_reply`). The robot then opens
 its own `/voice` socket with `"mode":"radio"` in the hello (§3.1), which never dials Gemini, takes no
 call slot and no lease, and is served by `voice_ws/radio_relay.py` under its own
@@ -1252,8 +1251,8 @@ dialect preset beside it — «احكي باللهجة الفلسطينية» is
 same decision, and without that clause an English-only customer gets two orders
 and the narrower one wins.
 
-A device is actuated only through `device_store.tenant_owns_topic`, which asks
-whether the topic belongs to a device in the *calling tenant's* registry (§2.7);
+A device is actuated only through `device_store.tenant_owns_address`, which asks
+whether the address belongs to a device in the *calling tenant's* registry (§2.7);
 there is no owner-only gate.
 
 ### 2.6 Tenant isolation — the most important file in the repo
@@ -1299,17 +1298,17 @@ tenant could register a device and then be refused permission to switch it on.
 
 Now:
 
-- **`device_store.tenant_owns_topic(topic)`** answers *"does this topic actuate a
+- **`device_store.tenant_owns_address(address)`** answers *"does this address actuate a
   device in the calling tenant's registry, on a node the tenant still has paired?"* The
-  tenant-scoped reads are the enforcement — another tenant's topic simply is not in this
+  tenant-scoped reads are the enforcement — another tenant's address simply is not in this
   tenant's collection, and a device row left behind by a release that stopped halfway
   drives nothing. A release (`node_store.unpair_node`) whose device delete fails stops
   before the node row goes (`release_failed`, 503) so asking again finishes it.
-- **`device_publisher.send_to_topic()`** (`integrations/device_publisher.py`, the
-  server's one publisher) gates on that. Every registry-driven path goes through it: the
+- **`robot_link.send_to_device()`** (`integrations/robot_link.py`, the
+  server's one way to a robot) gates on that. Every registry-driven path goes through it: the
   `device_control` tool, `/api/devices/<name>/control`, IR learn, and scene actuation.
   A node's service channels (`wifi`, `screen_img`, `factory_reset`, `pair_code`, `radio`,
-  `focus`, named one by one) go through `publish_service`, whose caller checks the node is
+  `focus`, `busy`, `idle`, `ota`, named one by one) go through `send_service`, whose caller checks the node is
   the tenant's.
 - **Scenes written in the old word «buzzer»** (saved before devices were rows) are read at
   apply time (`scene_store._resolve`, `_LEGACY`) as the tenant's one device on that output; two
@@ -1333,26 +1332,23 @@ Now:
   the payload or refuses with the list of allowed values so Sandy asks instead of
   guessing. This is what ends "turn the light on → applied the off scene".
 - One transport: `{"kind":"node","node_id":…,"output":…}`, an output on a node the tenant
-  paired. The raw `mqtt` topic (any tenant could publish anywhere outside the node tree on the
-  server's own broker login) and `wifi_api` (never sent at all) were removed; a row saved with
-  either is still listed, reaches nothing (`device_topic` is None, Sandy says it is no longer
-  supported), and the app shows it as «not supported» with a delete.
+  paired. A row saved with any other is still listed, reaches nothing (`device_address` is
+  None, Sandy says it is not supported), and the app shows it as «not supported» with a delete.
 - A device's `online` is not stored: every read takes it from the board behind it
-  (`node_store.part_present`: the brain's `online` and not in safe mode; a board never heard
-  from is not connected). A board that said it went sets `board_gone`, and nothing is sent to
-  it: the board holds a clean session, so the broker would take the command and drop it.
-  `/api/devices/<name>/control` answers it 409 `device_offline`, apart from a send the broker
-  refused (200, `sent: false`).
+  (`node_store.part_present`: its link is open, it was heard within `PRESENT_WITHIN`, 45 s, and
+  it is not in safe mode). A board that is not there sets `board_gone`, and nothing is sent to
+  it. `/api/devices/<name>/control` answers it 409 `device_offline`; a command the board did not
+  take is 200 with `sent: false` and `why` (`no_answer` or `refused`), and the state is not saved.
 - **«Check for updates» from the app** (`features/ota_check.py`, since 16 Dec 2026):
   `POST /api/nodes/<node_id>/ota` sends `ota` with an empty payload on the robot's service
-  channel (`publish_service`; the board treats it as "check now", in safe mode too, and never
+  channel (`send_service`; the board treats it as "check now", in safe mode too, and never
   takes a URL from it). Behind the `ota_button` switch (`SANDY_FLAGS`), 404 `off` without it.
   `{"force": true}` («update now») sends `force` instead (only a JSON true; anything else
   is a plain check): the board installs even on a weak signal (0.13.12, §4 OTA pull). It has
   its own minute (`<node_id>:force`), so it can follow a check that found the signal weak.
   Only the caller's own robot (`get_node`, scoped): another account's is 404 `not_found` and
-  nothing is published. Offline (`online` false or never heard from) is 409 `offline`, nothing
-  sent; a send the broker refused is 503 `not_sent`. One ask a minute per robot
+  nothing is sent. Offline (no link, or silent for 45 s) is 409 `offline`, nothing
+  sent; an ask the robot did not take is 503 `not_sent`. One ask a minute per robot
   (`sandy_ota_asks`, keyed by node id, taken after ownership so a stranger cannot spend the
   owner's minute): a second press is 429 `already_asked` and sends nothing, and a send that
   never left gives the minute back. 200 carries the robot's
@@ -1361,28 +1357,28 @@ Now:
 - **A retired board's rows are passed over, never deleted** (`node_store.retired_output`: an
   output under a branch, `cam/…` or `room/…`). The device rows of the camera and the room node
   stay in `sandy_devices`, and every read (`list_devices`, `get_device`, `get_devices`,
-  `devices_on_output`) skips them, `device_topic` is None for them and `tenant_owns_topic`
-  refuses their topics; a new device on such an output is refused. A node's stored outputs and
+  `devices_on_output`) skips them, `device_address` is None for them and `tenant_owns_address`
+  refuses their addresses; a new device on such an output is refused. A node's stored outputs and
   `cam_*` / `room_*` fields are not shown (`node_store._public`) and go at its next heartbeat.
 - A device's `state` is the last command sent (`set_state`, with `state_at`) or what the
   brain's heartbeat says (`node_provision.board_states`: `volume`, `mic_*_gain` as levels,
   `mic_*` on unless `mic_*_muted`, written by `device_store.set_board_states`), so a relative
   «a little lower» starts from the real volume. A command's state stands
   `BOARD_STATE_GRACE_S` (15 s) against a heartbeat, which may have left the board before it.
-- Every topic the server publishes a device on is `sandy/node/<id>/<output>` of a node the
-  caller paired; `tenant_owns_topic` matches nothing outside that tree.
+- Every address the server sends a device's command to is `<node_id>/<output>` of a node the
+  caller paired; `tenant_owns_address` matches nothing else.
 - **One robot per account** (the owner's decision): pairing a board when the account
   already has another answers 409 `one_robot` before any presence code is sent, and the
   unique index `one_robot_per_account` on `sandy_nodes.user_id` closes the race. An
   account that already had two when the index came is logged at boot, not unpaired.
 - **A board nobody paired is heard** (`node_sightings`, keyed by board, a day TTL): its
-  heartbeat, otherwise dropped, records that it is there. Pairing sends the presence code
-  only to a board heard within `PRESENT_WITHIN` (30 s), that did not say it went and is not
+  limited link (§4.5) records that it is there. Pairing sends the presence code
+  only to a board heard within `PRESENT_WITHIN` (45 s), whose link did not close and that is not
   in safe mode (`node_store.unpaired_board_present`); otherwise 409 `not_connected`, and
   the app says to turn it on and put it on the home network.
 - `node_store.py` is the pairing registry: `code_to_node_id(code)` is a plain
   lowercase-alphanumeric transform (not a hash), so a node flashed with its code
-  derives its own topic before it is ever paired — no provisioning handshake.
+  derives its own id before it is ever paired — no provisioning handshake.
 
 ### 2.8b How the robot's own parts get in there
 
@@ -1408,13 +1404,13 @@ hardware:
   stores no outputs; the next heartbeat provisions).
 - `ingest_status()` — so a firmware upgrade that adds a part appears on its own.
 
-The heartbeat path has no tenant (it is the MQTT thread), so it enters the owner's
+The heartbeat path has no tenant (it is the links' ingest worker), so it enters the owner's
 context using the owner id already on the node document from when that tenant
 paired the code. **A heartbeat cannot nominate its own owner.**
 
 ### 2.9 HTTP surface
 
-114 HTTP route handlers on 92 paths, plus two WebSockets (`/voice`, `/voice/enroll`).
+114 HTTP route handlers on 92 paths, plus three WebSockets (`/voice`, `/voice/enroll`, `/robot`).
 All under `/api/*` except `/health`, `/`, `/webhook/revenuecat` and the sockets.
 Registered by explicit `register_*_api(app, …)` calls in `api/server.py` — there
 are no Flask blueprints, so **route discovery means reading `server.py`'s
@@ -1682,7 +1678,7 @@ Speech-to-text on the voice path is Gemini Live's own input transcription. TTS
 fallback, taken only when FLUX failed, not when it timed out (`azure_flux.FluxTimedOut`: it may still be
 drawing and billing, and a second sixty seconds is past the worker's limit). Embeddings are Azure (`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`) or OpenAI
 direct. Research is Exa; a page a plain request cannot read is Steel's (§2.4b). Push is APNs over HTTP/2 (`h2`
-is in `requirements.txt` for exactly this). MQTT is HiveMQ Cloud over TLS.
+is in `requirements.txt` for exactly this).
 
 Circuit breakers (`utils/circuit_breaker.py`) wrap `openai_client`, `exa_client`,
 `gemini_tts` and `features/weather`. Not wrapped: `azure_flux`, `azure_image`,
@@ -1958,7 +1954,7 @@ transcript streams in, `face.mood_of` reads its mood from words (no model call) 
 server sends `{"type":"mood","mood":"<name>"}` whenever it changes; `end_turn` carries
 the mood of the whole reply (`"mood"`, `happy` when nothing stands out) for the face she
 keeps a moment after speaking. The names are the firmware's `MOOD_MAP`
-(`sandy_face.c::face_mood_by_name`, shared with the broker's `mood` command;
+(`sandy_face.c::face_mood_by_name`, shared with the control link's `mood` command;
 `tests/test_voice_face.py` pins that). The board (0.11.6 on) talks with the latest
 `mood` frame's face (happy until one comes), and once playback ends holds the
 `end_turn` face for `AFTER_FACE_MS` (2.5 s) before listening again; a barge-in drops
@@ -2042,8 +2038,8 @@ Firmware sends, on connect:
 hmac = HMAC-SHA256(key, device_id + str(ts))   # key = the board's own key when kv=2, else SANDY_WS_HMAC_KEY
 ```
 
-Server replies `{"type":"auth_ok"}` (to a device it may add `broker` MQTT credentials
-and, in the pairing window, a `device_key`) or `{"type":"error","msg":"<code>"}`. Error codes and what each
+Server replies `{"type":"auth_ok"}` (to a device it may add,
+in the pairing window, a `device_key`) or `{"type":"error","msg":"<code>"}`. Error codes and what each
 actually means:
 
 | Frame | Meaning |
@@ -2074,7 +2070,7 @@ gets `auth_not_configured`; there is no open mode and no plain-text secret any m
 Each signed hello is let in once (`sandy_voice_hellos`, a TTL index, so both workers see
 it): the same hello again is `replay`. A paired board still on the shared factory key is
 let in only inside its enrolment window (`device_keys.enrolment_open`); otherwise it
-gets `rekey_needed`, before any broker login or key is sent. Its owner re-opens the window
+gets `rekey_needed`, before any key is sent. Its owner re-opens the window
 by typing the board's pairing code again in the app (`pair_node`'s «already ours» branch →
 `open_enrolment`, a board with no confirmed key only), or through
 `POST /api/devices/<node_id>/rekey` → `device_keys.reopen_enrolment`, which also revokes a
@@ -2455,54 +2451,95 @@ failed `ws_open()` left her staring, awake-looking and deaf, until a power cycle
 That branch now names the reason (`NO_WIFI` / `LOW_MEMORY` / `NO_SERVER`) and
 returns to idle. If you add another early-return path, clear the face on it.
 
-### 4.5 MQTT topics — the current contract
+### 4.5 The control link — the current contract
 
-Moved to the per-node namespace 14 Aug 2026 — commit `061cf82`; **nothing global is
-left.** The robot is the only board on it: the camera's `cam/` branch and the room node's
-`room/` branch went with those boards on 14 Oct 2026.
+A small websocket each robot keeps open the whole time, apart from its call and radio socket
+(`/voice`). Commands, their acks, the heartbeat, events, caught IR codes, pairing and the
+update ask all travel on it. Server: `api/control_ws.py` (the socket) and
+`integrations/robot_link.py` (the links and the only way to send). Everything is JSON text,
+one object a frame, at most 64 KB in; the board reassembles up to 32 KB.
+
+**Opening.** `wss://<host>/robot`, then the same signed hello as `/voice` (§3.1). The answer is
+the same `auth_ok` (with `device_key` inside the enrolment window) or `error`, and `limited:
+true` for a board nobody paired. An account's token is refused here. The link is bound to the
+id the hello proved, never to anything a later frame says. `LINKS_MAX` (8) links, each holding
+one of the worker's 32 threads; past that `error server_busy`.
+
+| Frame | From | Meaning |
+|---|---|---|
+| `{"type":"cmd","id":N,"ch":"volume","v":"40"}` | server | one command; `v` is always text, and the id is never reused on a link |
+| `{"type":"ack","id":N,"ok":true}` | board | it took the command (`ok: false`: it will not run it) |
+| `{"type":"info", ...}` | board | once, right after `auth_ok`: outputs, capabilities, version, `boots`, network and address, and what a beat carries |
+| `{"type":"beat", ...}` | board | every 15 s: only what changes (levels, signal, heap). Answered with `{"type":"beat"}`, so each side knows the other is there |
+| `{"type":"event","e":{...}}` | board | what happened on it (below), kept 30 days |
+| `{"type":"ir","code":"..."}` | board | a remote's code it caught |
+| `{"type":"renew"}` | server | who owns it, or its key, changed: close and open again at once |
+| `{"type":"restart"}` | server | the server is going down: close and open again in a few seconds |
+
+Channels (`ch`), one level, no `/`:
 
 ```
-sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · focus · busy · idle · ota
-                     · wifi · factory_reset · screen · screen_size · screen_img
-sandy/node/<node_id>/mic_l · mic_r                 mute (payload "on" = unmuted)
-sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
-sandy/node/<node_id>/volume · speaker_test
-sandy/node/<node_id>/status                        heartbeat → ingest_status
-sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
-sandy/node/<node_id>/event                         what happened on it, board → server (below), kept 30 days
-sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
-sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
-sandy/node/<node_id>/busy                          what she is busy with, a line on her face (below), a service channel
-sandy/node/<node_id>/idle                          a small move on her face between tasks (below), a service channel
-sandy/node/<node_id>/ota                           empty: «check for updates now»; `force`: install even on a weak signal (0.13.12). A service channel, never retained (`_is_one_shot`)
-sandy/pair/<node_id>/status · pair_code · factory_reset
-                                                   a board on the shared factory login (below)
+mood · servo · gesture · buzzer · base · led · screen · screen_size
+mic_l · mic_r                 mute (value "on" = unmuted)
+mic_l_gain · mic_r_gain       digital gain, 0..300
+volume · speaker_test
+ir                            "learn", or a code to replay
+-- service channels (`robot_link.SERVICE_CHANNELS`), sent by the server's own features --
+focus · busy · idle           her face (below)
+screen_img                    a picture in pieces
+radio                         "open": open the radio socket (§2.4f)
+ota                           empty: check for updates now; "force": install on a weak signal too
+wifi · factory_reset          signed (below)
+pair_code                     the six digits, on a limited link
 ```
 
-**The pairing tree** (since 21 Dec 2026, firmware 0.13.22). A board on the shared factory
-login lives under `sandy/pair/<node_id>/`, never `sandy/node/`: it sends its heartbeat there
-and takes only `pair_code` and its signed `factory_reset` (`sandy_mqtt.c::_dispatch`); no
-event or IR code leaves it (`mqtt_publish_node`, `send_event`). The tree follows the login it
-connects with (`use_tree`, the will with it): its own login moves it to `sandy/node/`, a
-refused one back. The server hears `sandy/pair/+/status` (`mqtt_ingest._PAIR_STATUS_SUB`) as a
-sighting only (`ingest_status(factory_login=True)`), which records the tree, so the pairing
-code and a pending erase go where the board listens (`node_store.unpaired_topic`). A paired
-board heard there is not counted as there: its commands go to `sandy/node/`, which it cannot
-hear until its first call hands it its own login. `publish_service` allows `pair_code` and
-`factory_reset` only under `sandy/pair/` (`tests/test_factory_login_pairing_only.py`).
-What is left: whoever holds the factory login still sees a robot nobody owns yet, and the
+**A command is done when the board says so.** `RobotLinks` gives each an id, waits
+`ACK_WAIT_S` (5 s) and returns `Sent(ok, why)`: `offline` (no link, nothing sent),
+`no_answer` (sent, no ack in time or the link ended: it may or may not have run) or `refused`
+(the board said no, or the address is not the caller's). Sandy, the app and a call each say
+which. An ack that comes late matches no waiting id and is dropped. Nothing is queued for a
+robot that is not there, and nothing is kept to be sent later but a release's erase.
+
+**Who is there.** `online` and `last_seen` are on the node in the database. The opening `info`
+sets it, every beat moves `last_seen`, and a closed link writes `online: false` at once. A link
+silent for `DEAD_S` (45 s, three beats) is closed by the server, and a node not heard for
+`PRESENT_WITHIN` (the same 45 s) reads offline whatever the row says, so a server killed
+mid-air leaves nobody online for long. The 15 s beat is also what keeps Heroku's router from
+closing an idle socket at 55 s. When a board opens a second link the first is ended, and its
+late goodbye does not mark the board offline.
+
+**One dyno, one worker.** The links are in the memory of the process that accepted them. With
+two, a command would land on the wrong one half the time and say `offline`. Growing past one
+needs a shared channel between them first (`Procfile`, `gunicorn.conf.py`).
+
+**A deploy.** On SIGTERM (`utils/stopping.py`) every link gets `restart` and is closed within
+a second or two, without marking the robots offline. The board opens again after a few random
+seconds; a server that is not up yet is retried with a doubling wait, 2 s to 60 s, a quarter
+either way at random.
+
+**A board nobody paired** is let in on the shared factory key with a **limited** link: the
+server sends it `pair_code` and `factory_reset` and nothing else
+(`robot_link.LIMITED_CHANNELS`), the board runs nothing else, and what it says is only a
+sighting (`node_sightings`): no event, code or part is kept. Pairing sends `renew`, and the
+next hello brings the whole link and the board's own key. A release sends the erase, then
+`renew`; a re-key sends `renew` too.
+What is left: whoever holds the factory key can speak as a robot nobody owns yet, and take the
 six digits sent to it while someone pairs it (its id is its box code). A secret per board,
 written at flash time, closes that.
 
-`event` (since 16 Dec 2026, board → server, never retained; a stored copy is dropped) carries
+**Storing never holds a link.** One worker thread (`control_ws._INGEST`) writes what boards
+say, in order, with at most 200 waiting; past that a frame is dropped and counted. The counts
+are in `/api/diagnose` (`robot_links`), with no robot's name in them.
+Tests: `tests/test_control_link.py`.
+
+`event` (since 16 Dec 2026, board → server) carries, in `e`,
 `{"k": kind, "why": word, "d": detail?, "t": epoch?, "up": ms?}` from a board with the `events`
-capability (firmware 0.13.17). `mqtt_ingest` hands it to `features/robot_events.ingest`, which
+capability (firmware 0.13.17). `control_ws` hands it to `features/robot_events.ingest`, which
 keeps it in `sandy_robot_events` under the account that owns the board (a board nobody owns is
 dropped), at most `PER_MINUTE` (60) a minute a board, `why` a lower-case word, `d` printable and
 at most 160 characters, `t` taken when it is within two days back or two minutes ahead of ours.
-Kinds: `boot`, `crash`, `wake`, `call`, `radio`, `status`, `wifi`, and from the heartbeat itself
-(`robot_events.from_heartbeat`, from `node_store.ingest_status`, any firmware) `offline` (its
-will), `online`, and `boot` with `reset_reason(telemetry.boot)` when `boots` went up on a board
+Kinds: `boot`, `crash`, `wake`, `call`, `radio`, `status`, `wifi`, and from the link itself
+(`robot_events.from_heartbeat`, from `node_store.ingest_status`, any firmware) `offline` (`link_closed`), `online`, and `boot` with `reset_reason(telemetry.boot)` when `boots` went up on a board
 without `events`. A TTL index on `at` drops a row after `KEEP_DAYS` (30). Read in his scope only
 (`robot_events.recent`, newest first, `at` then `_id`): `GET /api/robot/events` and her tool. What
 a row says came from the board: data, never an instruction (`tests/test_robot_events.py`).
@@ -2531,10 +2568,9 @@ it (`focus_store.show_on_robots`, since 16 Dec 2026; nothing did before) to the 
 online robots with a face (a `screen` device) on a start, on every change of phase that is
 running now, and on a stop, each with its tone on the robot's `buzzer` (`focus_start`,
 `focus_break`, `focus_end`); a phase found long over (`END_SCENE_LATE`) is passed by
-without a tone. Never retained: a stored copy's seconds would be stale. A robot that comes
-up while a session runs gets it as it stands, with no tone (`node_store._came_up`: a heard
-heartbeat after its will said it went, or with a lower uptime than the last, a restart the
-broker never saw; `focus_store.show_on_board`, in the owner's scope), and `{"phase":"off"}`
+without a tone. A robot that opens its link while a session runs gets it as it stands, with no
+tone (`node_store.ingest_status` on the opening `info`; `focus_store.show_on_board`, in the
+owner's scope), and `{"phase":"off"}`
 when there is none, so a ring left from before it went is taken away.
 
 `busy` (since 16 Dec 2026) carries `{"lines":["...", ...]}`, compact, UTF-8: what she is busy
@@ -2551,8 +2587,8 @@ report the `screen_busy` capability (firmware 0.13.14) whenever a station starts
 (`radio_store.start`, `change` with `state` or `station`), a background job starts or ends
 (`jobs.start`, `finish`, `stop_for`, `sweep`), and a fill's status changes (`browser_job._save`
 with a `status`, `start`, `stop_for`, `sweep`, `close_held`, `close_orphans`); a robot that comes up
-gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). Never retained. A
-broker or store fault is logged and fails none of that work.
+gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). A
+link or store fault is logged and fails none of that work.
 
 `idle` (since 16 Dec 2026) carries `{"move":"sneeze","line":"","ms":8000}`, compact, UTF-8: one
 small move for her face to play by itself while nothing runs, and a line for the pill above her
@@ -2655,23 +2691,19 @@ the busy pill only while no busy line or focus label needs it. Since 0.13.16 a `
 `LIFE_HUM_BLINK_MS` (4.2 s) inside it, it sways only her pupils (small redraws while audio plays),
 and `still` ends the move under way (`tests/test_firmware_radio_hum.py`); 0.13.15 hums 5 s and
 drops `still`.
-Never retained: a stored copy would play again on the next boot.
 
-The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
-`mqtt_ingest._handle_message` reads a heartbeat only from `sandy/node/<id>/status`. A camera
-or room board still flashed with the old firmware publishes under `cam/` and `room/`, which
-`+` never matches: it is never heard, and its uploads and update checks are refused (§2.9).
+A retired camera or room board has no link to open: its uploads and update checks are refused
+(§2.9).
 
 `autonomous` is gone (9 Dec 2026): the board only logged it as a TODO, nothing on the
 server ever sent it, and what it would do was never decided; it now reads as an unknown output.
-A self-driven mode, if wanted, is a new topic with its contract written here first.
+A self-driven mode, if wanted, is a new channel with its contract written here first.
 
 `factory_reset` takes only `erase:<unix ms>:<hmac>`, signed by `node_store._erase_command`
 with the board's own voice key (the shared key while it has none; both, each in its own message, while its own
 key is only issued and may not be saved on the board, `_erase_commands`) over
 `factory_reset|<node_id>|<ms>`; the board refuses it unsigned, on a wrong signature, with
-its clock unset, or more than five minutes off (`voice_verify_signed`). The own key is loaded at boot (`voice_key_init`, before MQTT), in safe mode too, where the voice task never starts. A bare `erase` on
-the broker no longer wipes a robot. A release sends the robot's erase only; the camera's pending
+its clock unset, or more than five minutes off (`voice_verify_signed`). The own key is loaded at boot (`voice_key_init`, before the control link), in safe mode too, where the voice task never starts. A bare `erase` never wipes a robot. A release sends the robot's erase only; the camera's pending
 erase rows (`<node_id>:cam` in `node_pending_erase`) left from before are never read and lapse
 with the thirty-day TTL.
 
@@ -2680,40 +2712,32 @@ with the thirty-day TTL.
 is only issued): `wifi:<ms>:<ssid hex>:<sealed hex>:<hmac>`, the HMAC over
 `wifi|<signer>|<ms>|<ssid hex>|<sealed hex>` (signer `<node_id>`), and the
 password, zero-padded to 64 bytes, XORed with HMAC over `wifi-pass|<signer>|<ms>|0` and `…|1`,
-so the broker never carries it. The board refuses it unsigned, with its clock unset, more than
+so the command never carries it in the clear. The board refuses it unsigned, with its clock unset, more than
 two minutes off, or not newer than the last one it took (a recorded one is never replayed); the
 brain checks it in safe mode too, and the setup page is not touched. A brain from before it (under
 `0.12.0`, `wifi_switch.SIGNED_FROM`, read from the heartbeat's version) still gets
 `<ssid>\n<password>` until it updates; one with no version is sent the signed one. A `board`
 other than `brain` (an app from before the camera's removal) is refused, never sent to the brain.
 
-A release keeps its erase (`node_pending_erase`, keyed by board, thirty days TTL): the
-broker keeps nothing for a board on a clean session, so a robot off at release used to
-keep the seller's Wi-Fi and broker login. Its sealed own key, restart count (`boots`) and
+A release keeps its erase (`node_pending_erase`, keyed by board, thirty days TTL), so a robot
+that was off at release does not keep the seller's Wi-Fi. Its sealed own key, restart count (`boots`) and
 network (`ssid`) at release are kept with it; each heartbeat of the released board sends the
-erase again (at most once a minute, signed with its own key and with the shared one, since
-it checks with whichever it still has) until it shows the wipe: `boots` lower than at release
+erase again (at most once a minute, signed with its own key, then with the shared one if it
+refused that, since it checks with whichever it still has) until it shows the wipe: `boots` lower than at release
 (the erase empties the settings store) or another network. Pairing the board again, by
 anyone, drops the row first, and the send checks the board is still nobody's: an erase never
-reaches a paired robot. `board_wiped` in the release's answer is true only when the erase
-went and the board was there to take it; otherwise the app says it erases itself once back.
+reaches a paired robot. `board_wiped` in the release's answer is true only when the board
+itself took the erase; otherwise the app says it erases itself once back.
 
 `node_id` is derived on the board from `SANDY_PAIR_CODE` in `secrets.h` using the
 **same transform as `node_store.code_to_node_id`** — lowercase, alphanumerics
 only. Keep those two in lockstep; if one drifts the robot goes quiet and nothing
-says why. Deriving rather than provisioning means the board knows its own topics
+says why. Deriving rather than provisioning means the board knows its own id
 on first boot, before it has ever been paired.
 
-The brain subscribes with a single wildcard one level deep (`sandy/node/<id>/+`) and
-dispatches on the suffix, so adding a control cannot be half-done by forgetting a
-subscription. One level, not `#`: anything deeper is no command of hers. Every command the brain takes is one level deep; one under a branch would never arrive.
-Its own heartbeat still comes back (it is at that level) and is skipped by name.
-
-The heartbeat is retained on the broker, so every server restart is handed each board's
-last one again: a retained copy (`msg.retain`) sets `online` but never moves `last_seen`.
-The heartbeat carries `capabilities`, `outputs`, `firmware_version`, live per-mic
-levels, and the current gain/mute/volume/noise settings. **Those three key names
-are the backend's spelling** — `mqtt_ingest` reads them exactly and silently
+`info` carries `capabilities`, `outputs`, `firmware_version`; a beat the live per-mic
+levels and the current gain/mute/volume/noise settings. **Those three key names
+are the backend's spelling** — `control_ws` reads them exactly and silently
 ignores anything else.
 
 **Phase nine on the board** (9 Dec 2026, needs a signed flash to reach the robot). With the face
@@ -2752,18 +2776,18 @@ the id and took turns heartbeating; an output under a branch is now a retired bo
 key and keeps only the keys `_TELEMETRY_KEYS` still knows, so the old `cam_*` and `room_*` go too.
 
 Declared `kind` values must be in `node_store.KNOWN_CAPABILITIES`. Anything else
-is dropped **silently** — the board publishes, the server parses, the entry
+is dropped **silently** — the board sends, the server parses, the entry
 vanishes, and the app is simply missing a lamp with no error anywhere.
 
 #### Infrared
 
 `main/sandy_ir.c`, added 23 Aug 2026, flag `ENABLE_IR`, RMT on `PIN_IR_TX` (21,
-through a transistor) and `PIN_IR_RX` (38). The backend half — the `ir/learned`
-topic, `/api/nodes/<id>/ir/learn`, the `ir` control type with `meta.buttons` —
+through a transistor) and `PIN_IR_RX` (38). The backend half — the `ir`
+frame, `/api/nodes/<id>/ir/learn`, the `ir` control type with `meta.buttons` —
 had been complete for a while with nothing on a board to answer it.
 
 One output, `ir`, two payloads: `learn` arms the receiver and the next press is
-published to `sandy/node/<id>/ir/learned`; anything else is a recorded code to
+sent as an `ir` frame; anything else is a recorded code to
 replay. Since 20 Dec 2026 a learn started from talk (`ir_remote`) is held by the
 server: the code that arrives inside its window is saved under the named button
 (`features/ir_learn.py`), so the phone need not wait on the device sheet. That is the backend's existing shape, not a new one — a button on an
@@ -2820,8 +2844,8 @@ and then Sandy's server answering through it within `WIFI_REACH_WINDOW_MS` (20 s
 how long the app waits.
 
 On a network that works and reaches nothing, the setup network comes up too: after
-`PROVISION_NO_SERVER_MS` (10 min) with no word from the server — the broker connected
-(`reach_mark` on connect and every heartbeat while connected), a call's `auth_ok`, an update
+`PROVISION_NO_SERVER_MS` (10 min) with no word from the server — the control link
+(`reach_mark` on `auth_ok` and on every answered beat), a call's `auth_ok`, an update
 check, or a probe — and a probe failing; the station stays on the network meanwhile, the
 server is asked once a minute, and its first answer takes the setup network down.
 
@@ -2855,68 +2879,6 @@ a dead network for ever.
 Pairing is still separate: this hands over the network, the code is still typed
 in the app.
 
-#### Broker credentials
-
-Every board used to ship with one shared broker login compiled in, so any customer
-could subscribe to any other customer's topics. Since 23 Aug 2026 each board has
-its own, and the shared one is deleted.
-
-The brain is handed its credential **on the voice handshake** (`voice_ws/session.py`
-→ `broker_creds.creds_for_device`) and tries it live; it is stored in NVS only once the
-broker accepts it and its subscription (`MQTT_EVENT_SUBSCRIBED`, not refused). A refusal of either, or three failed connects (the board's own disconnect that applies it not counted), puts the
-old one back (`creds_revert`), so a wrong key can never strand the board. Not over
-the broker, deliberately: delivering a broker credential over the broker would
-mean the shared login has to keep working for ever, which is the thing being
-retired. The voice socket authenticates against a different key, so it still works
-after the shared login is revoked — that is what makes revoking it possible.
-
-Only a paired board is handed its row: a board nobody paired reaches the broker with the
-shared login its factory partition carries (`scripts/provision_brain.py` writes it, and a
-factory reset keeps it), which is what lets a new or wiped robot heartbeat and show its
-pairing code before any account is behind it. **That shared factory login must stay on the
-broker**, or no new robot can pair, **and it must reach `sandy/pair/#` only**: esptool reads
-it off any robot, and on `sandy/node/#` it could read every customer's robot and drive its IR.
-On that tree a board takes nothing but its pairing code and its signed erase (§4.5). Issuing and revoking are the owner's, by hand on the
-broker (the free plan has no API): a release lists the board's login
-(`broker_creds.note_released`, `broker_logins_to_revoke`), the owner's `/api/diagnose` shows
-the list (accounts in `SANDY_OWNER_ACCOUNTS` only, the app's «why isn't a part showing?»),
-and a row leaves it once its login is no longer the one in `SANDY_BROKER_CREDS`.
-
-Issuing is a config table (`SANDY_BROKER_CREDS`) rather
-than an API call because programmatic issuing needs the broker's paid plan;
-`creds_for_device` is the seam where that swaps in.
-
-The client id is derived from the node id. It was fixed for every brain until
-23 Aug 2026 — and a broker allows one connection per id, dropping the older, so
-two robots kicked each other off in a loop that never settles regardless of whose
-credential each was using. Per-device credentials do not help with that; only the
-id does.
-
-**The backend is a broker client too**, and the easy one to forget. `mqtt_ingest`
-and `device_publisher` connect with `SANDY_MQTT_USER` / `SANDY_MQTT_PASS`, and unlike a
-board the server is not scoped to one node: it listens to every tenant's
-heartbeats and publishes to every tenant's devices, and hears new robots on the pairing
-tree, so its filter is `sandy/#`.
-Revoking the shared credential without repointing those two vars cuts the server
-off the broker, and the symptom is not an error: heartbeats stop arriving, every
-node reads offline, and no device is ever provisioned — because what registers a
-device is a heartbeat.
-
-**One topic filter per board.** The free broker plan gives a credential exactly one
-permission, which is why nothing global is left: a board's own subtree is all it gets.
-The permissions, all publish and subscribe:
-
-| Login | Topic filter |
-|---|---|
-| the server's (`SANDY_MQTT_USER`) | `sandy/#` |
-| the shared factory login | `sandy/pair/#` |
-| a board's own (`SANDY_BROKER_CREDS`) | `sandy/node/<node_id>/#` |
-
-Before the factory login is narrowed, every paired robot needs its own row in
-`SANDY_BROKER_CREDS` and one call since, or it stays on the pairing tree and hears no command.
-Steps to issue the credentials live in `docs/BROKER_KEYS.md` (untracked — `docs/`
-is gitignored).
-
 ### 4.6 Hardware reality — read before promising a control surface
 
 Updated 14 Oct 2026. **This table is the answer**, and the only other place that
@@ -2932,7 +2894,7 @@ describes the hardware is `firmware/brain-core/HARDWARE.md` — generated by
 | Noise suppression | No — inside the esp-sr front end, not a control | Yes |
 | On-board LED | Yes — off / idle / listening / talking, plus 11 effects | Yes |
 | Neck servo | Yes | **Not physically wired yet** |
-| Base motors | Topic exists | `ENABLE_MOTORS = 0` |
+| Base motors | Channel exists | `ENABLE_MOTORS = 0` |
 | Buzzer | Yes — 17 melodies | Yes — passive piezo on GPIO 17 |
 | IR remote | Yes — learn and replay (`ir`, `ir/learned`), in scenes too | Written, not yet tried on hardware |
 
@@ -3725,12 +3687,11 @@ From `CONVENTIONS.md` and the owner's standing instructions:
 - One `logger = logging.getLogger(__name__)` per module, area-prefixed messages
   (`[router]`, `[auth]`, `[voice]`), lazy `%s` formatting, never `print`.
 - All fire-and-forget work goes through `utils/thread_pool.submit_background`.
-  Raw `threading.Thread` is not allowed for it (exempt: long-lived singletons such as the MQTT
-  reconnect watchdog and the speaker-model warm-up, and work the request waits on).
+  Raw `threading.Thread` is not allowed for it (exempt: long-lived singletons such as the
+  speaker-model warm-up, and work the request waits on).
 - Docs and commit messages in English. Conversation with the owner in Arabic.
 - **`docs/` is excluded by `.gitignore`.** Everything in it — the deploy map
-  (`REPOS_AND_DEPLOY.md`), the staging runbook (`STAGING.md`), the broker keys
-  (`BROKER_KEYS.md`) and the list of what is still open (`DOC_DEBT.md`) — exists only on
+  (`REPOS_AND_DEPLOY.md`), the staging runbook (`STAGING.md`) and the list of what is still open (`DOC_DEBT.md`) — exists only on
   the owner's machine and never reaches GitHub. This file lives at the repo root deliberately,
   so it survives a fresh clone.
 
@@ -3753,7 +3714,7 @@ stopped being true.
    the window, someone holding the shared key who connects as that board first
    gets its key (the real board is then refused — visible, not silent).
    Since 6 Dec 2026 the shared key no longer works for a paired board outside
-   its window: it gets `rekey_needed` (no broker login, no key), the robot shows
+   its window: it gets `rekey_needed` (no key), the robot shows
    `RE-SECURE IN APP` and backs off 60 s, and the owner types its pairing code again in
    the app, or taps «re-secure her» on the robot screen (`POST /api/devices/<node_id>/rekey`). Closing the window race fully still means
    writing each board's key at flash time.
@@ -3775,7 +3736,7 @@ stopped being true.
    install comes back in five minutes, doubling to an hour (`OTA_FAIL_RETRY_MAX_MS`), not
    after the six-hour period; nothing downloads under `OTA_MIN_RSSI` (-80 dBm), and from
    the download to the restart her face says `UPDATING - DO NOT UNPLUG` (status
-   `UPDATING`, part `UPDATE`, above every fault). The MQTT `ota`
+   `UPDATING`, part `UPDATE`, above every fault). The `ota`
    command only triggers a check — it no longer takes a URL. Its value `force` (the app's
    «update now», since 0.13.12) skips the `OTA_MIN_RSSI` wait for that one check and nothing
    else: a call, an image on trial, a known-bad release and the signature still stop it, the
@@ -3887,7 +3848,7 @@ stopped being true.
 
 The firmware **is** built in CI (`idf.py build`, §9), so "never compiled" is no
 longer true. The control page **exists** (`ios/SandyApp/Features/Control/`). Nothing
-global is left on the broker (§4.5), and nothing is owner-only on the way to a device. The display **has** an Arabic font at 24 and 32 pixels
+is owner-only on the way to a device. The display **has** an Arabic font at 24 and 32 pixels
 (`firmware/brain-core/main/fonts/`). `feature_flags.py` (unused) was removed. Servo easing and ten gestures are in
 (`sandy_servo.c`). The visitor approval flow and the JSON profile store are gone.
 The brain **is** told which devices exist: `context.devices_line` lists them by name and room in the chat prompt and in the call's per-session context (`voice_ws/memory.session_context`, uncached). Phase 5 closed three more by deleting what they were about: `tool_health` (no

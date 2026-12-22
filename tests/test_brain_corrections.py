@@ -9,6 +9,7 @@ from app.brain import context, loop, tools
 from app.brain.ctx import TurnCtx
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 
 @pytest.fixture
@@ -80,11 +81,11 @@ def test_the_room_goes_back_to_how_it_was_before_the_scene(tenant, monkeypatch):
     sent = []
 
     class _Client:
-        def send_to_topic(self, topic, payload):
+        def send_to_device(self, topic, payload):
             sent.append((topic, payload))
-            return True
+            return Sent(True)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher", lambda: _Client())
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: _Client())
     device_store.add_device("lamp", "الضو", "dimmer", on_node("lamp"))
     device_store.set_state("lamp", "80")
     scene_store.add_scene("dim", actions=[{"device": "lamp", "value": "10"}])
@@ -92,7 +93,7 @@ def test_the_room_goes_back_to_how_it_was_before_the_scene(tenant, monkeypatch):
     assert device_store.get_device("lamp")["state"] == "10"
 
     out = _run("room_restore")
-    assert out["ok"] and sent[-1] == ("sandy/node/n1/lamp", "80")
+    assert out["ok"] and sent[-1] == ("n1/lamp", "80")
     assert device_store.get_device("lamp")["state"] == "80"
     assert _run("room_restore")["ok"] is False      # once only
 

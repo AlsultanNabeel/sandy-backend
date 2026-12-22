@@ -14,7 +14,7 @@ from app.brain import lang
 
 logger = logging.getLogger(__name__)
 
-# The display's 25 expressions, in firmware MOOD_MAP order (brain-core/main/sandy_mqtt.c).
+# The display's 25 expressions, in firmware MOOD_MAP order (brain-core/main/sandy_commands.c).
 ROBOT_MOODS = [
     "idle", "happy", "curious", "sad", "alert", "surprised", "big_happy",
     "focused", "bored", "excited", "love", "angry", "confused", "thinking",

@@ -14,13 +14,14 @@ from app.brain import lang, tools, voice
 from app.brain.ctx import TurnCtx
 from app.features import face_cards, face_events
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 
 @pytest.fixture
 def robot(monkeypatch, brain_db):  # noqa: F811
     """One paired robot, online, with a screen and a face; records what it is sent."""
     from app.features import device_store, node_store
-    from app.integrations import device_publisher
+    from app.integrations import robot_link
     state = {"online": True, "caps": ["screen_card", "mood_hold"], "sent": []}
 
     def on_output(output):
@@ -28,13 +29,13 @@ def robot(monkeypatch, brain_db):  # noqa: F811
                  "online": state["online"]}]
 
     class Client:
-        def send_to_topic(self, topic, payload):
+        def send_to_device(self, topic, payload):
             state["sent"].append((topic, payload))
-            return True
+            return Sent(True)
 
     monkeypatch.setattr(device_store, "devices_on_output", on_output)
     monkeypatch.setattr(node_store, "get_node", lambda node_id: {"capabilities": state["caps"]})
-    monkeypatch.setattr(device_publisher, "get_device_publisher", lambda: Client())
+    monkeypatch.setattr(robot_link, "get_robot_link", lambda: Client())
     monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: False)
     monkeypatch.setenv("SANDY_FLAGS", '{"face_show": ["userA"], "face_events": ["userA"]}')
     face_events._last.clear()
@@ -73,14 +74,14 @@ def test_a_card_goes_to_his_robot_as_json(robot):
     out = _show({"kind": "number", "title": "مصاريف الشهر", "value": "2340", "unit": "₪"})
     assert out["ok"] and out["reply"] == ""
     topic, body = robot["sent"][0]
-    assert topic == "sandy/node/n1/screen" and body.startswith("card:")
+    assert topic == "n1/screen" and body.startswith("card:")
     assert json.loads(body[5:]) == {"kind": "number", "title": "مصاريف الشهر", "value": "2340", "unit": "₪"}
 
 
 def test_an_older_board_gets_one_line(robot):
     robot["caps"] = []
     _show({"kind": "number", "title": "المجموع", "value": "2340", "unit": "₪"})
-    assert robot["sent"] == [("sandy/node/n1/screen", "text:المجموع: 2340 ₪")]
+    assert robot["sent"] == [("n1/screen", "text:المجموع: 2340 ₪")]
 
 
 def test_an_offline_robot_gets_nothing(robot):
@@ -104,7 +105,7 @@ def test_only_on_the_robots_call(robot):
 def test_each_event_has_its_face(robot, event, mood, ms):
     with active_user_profile_context(A):
         assert face_events.on("userA", event)
-    assert robot["sent"] == [("sandy/node/n1/mood", f"{mood}:{ms}")]
+    assert robot["sent"] == [("n1/mood", f"{mood}:{ms}")]
 
 
 def test_one_a_minute_and_the_strongest_waits(robot, monkeypatch):
@@ -118,7 +119,7 @@ def test_one_a_minute_and_the_strongest_waits(robot, monkeypatch):
             face_events.on("userA", e)
         assert len(robot["sent"]) == 1 and len(flushed) == 1
         flushed[0]()
-    assert robot["sent"][1] == ("sandy/node/n1/mood", "worried:8000")
+    assert robot["sent"][1] == ("n1/mood", "worried:8000")
 
 
 def test_never_in_his_quiet_or_on_a_call(robot, monkeypatch):
@@ -156,7 +157,7 @@ def test_an_item_done_anywhere_shows_proud(robot, monkeypatch):
             items.update(row, done=True)
     finally:
         events.listeners.remove(face_events._item_done)
-    assert robot["sent"] == [("sandy/node/n1/mood", "proud:4000")]
+    assert robot["sent"] == [("n1/mood", "proud:4000")]
 
 
 # ── The board agrees (firmware/brain-core): what the server sends is what it draws ──

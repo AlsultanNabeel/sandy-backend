@@ -19,6 +19,7 @@ from app.utils.user_profiles import active_user_profile_context  # noqa: E402
 from app.features import device_store, node_store  # noqa: E402
 from brain_fakes import on_node  # noqa: E402
 from app.brain.ctx import TurnCtx  # noqa: E402
+from app.integrations.robot_link import Sent
 
 
 def as_tenant(tenant_id):
@@ -125,13 +126,12 @@ def test_update_and_delete(db):
         assert device_store.delete_device("living_light")["error"] == "not_found"
 
 
-def test_device_topic_is_a_node_output_only():
-    assert device_store.device_topic(
+def test_device_address_is_a_node_output_only():
+    assert device_store.device_address(
         {"transport": {"kind": "node", "node_id": "n_abc", "output": "relay1"}}
-    ) == "sandy/node/n_abc/relay1"
-    # A row saved with a raw topic before those were removed reaches nothing.
-    assert device_store.device_topic(
-        {"transport": {"kind": "mqtt", "topic": "room/cmd/fan"}}) is None
+    ) == "n_abc/relay1"
+    assert device_store.device_address(
+        {"transport": {"kind": "url", "url": "http://10.0.0.1/fan"}}) is None
 
 
 # ── Node pairing ────────────────────────────────────────────────────────────
@@ -152,16 +152,16 @@ def test_pairing_is_idempotent_and_scoped(db):
 
 @pytest.fixture()
 def mock_actuation(monkeypatch):
-    """Pretend the broker accepts every publish, and capture what was sent."""
+    """Pretend the robot takes every command, and capture what was sent."""
     sent = {}
 
     class _Client:
-        def send_to_topic(self, topic, payload):
-            sent["topic"], sent["payload"] = topic, payload
-            return True
+        def send_to_device(self, address, payload):
+            sent["address"], sent["payload"] = address, payload
+            return Sent(True)
 
     monkeypatch.setattr(
-        "app.integrations.device_publisher.get_device_publisher", lambda: _Client()
+        "app.integrations.robot_link.get_robot_link", lambda: _Client()
     )
     return sent
 
@@ -174,7 +174,7 @@ def test_control_unknown_device_refuses_and_asks(db, mock_actuation):
         out = device_control({"device": "غسالة", "action": "on"}, TurnCtx(user_id="u"))
     assert out["ok"] is False
     assert "ضوء الصالة" in out["reply"]          # lists what's available
-    assert "topic" not in mock_actuation          # nothing was actuated
+    assert "address" not in mock_actuation          # nothing was actuated
 
 
 def test_control_on_actuates_real_topic(db, mock_actuation):
@@ -183,7 +183,7 @@ def test_control_on_actuates_real_topic(db, mock_actuation):
     with as_tenant("t1"):
         _add_light()
         out = device_control({"device": "living_light", "action": "on"}, TurnCtx(user_id="u"))
-    assert mock_actuation["topic"] == "sandy/node/n1/light"
+    assert mock_actuation["address"] == "n1/light"
     assert mock_actuation["payload"] == "on"
     assert "شغّلت" in out["reply"]
 
@@ -206,19 +206,19 @@ def test_control_bad_action_refuses_without_actuating(db, mock_actuation):
         device_store.add_device("salon_curtain", "ستارة", "cover", on_node("curtain"))
         out = device_control({"device": "salon_curtain", "action": "on"}, TurnCtx(user_id="u"))
     assert "المتاح" in out["reply"]               # tells the allowed actions
-    assert "topic" not in mock_actuation          # refused, nothing sent
+    assert "address" not in mock_actuation          # refused, nothing sent
 
 
 def test_scene_actuates_registry_device_via_validated_path(db, mock_actuation, monkeypatch):
     """A scene action on a registered device goes through command_payload +
-    device_topic (the same validated path device_control uses), not the old vocab."""
+    device_address (the same validated path device_control uses), not the old vocab."""
     from app.features.scene_store import _actuate
 
     with as_tenant("t1"):
-        _add_light()  # dimmer "living_light" -> sandy/node/n1/light
+        _add_light()  # dimmer "living_light" -> n1/light
         r = _actuate([{"device": "living_light", "value": "on"}])
     assert r == {"sent": 1, "missed": [], "offline": [], "skipped": []}
-    assert mock_actuation["topic"] == "sandy/node/n1/light"
+    assert mock_actuation["address"] == "n1/light"
     assert mock_actuation["payload"] == "on"
 
 
@@ -227,32 +227,32 @@ def test_scene_actuates_registry_device_via_validated_path(db, mock_actuation, m
 # The actuation boundary used to ask "is the caller the owner?", which is the
 # right question for one person's house and the wrong one for a product other
 # people buy: a second tenant could register a device and then not be allowed to
-# switch it on. It now asks "does this topic belong to a device in the CALLING
+# switch it on. It now asks "does this address belong to a device in the CALLING
 # tenant's registry?" — so everyone drives their own hardware, and nobody
 # reaches anyone else's.
 
-def test_tenant_owns_only_its_own_device_topic(db):
+def test_tenant_owns_only_its_own_device_address(db):
     with as_tenant("tenant-a"):
         _add_light(name="a_light")
-        assert device_store.tenant_owns_topic("sandy/node/n1/light") is True
+        assert device_store.tenant_owns_address("n1/light") is True
 
-    # Same topic string, different tenant, no device registered -> refused.
+    # Same address string, different tenant, no device registered -> refused.
     with as_tenant("tenant-b"):
-        assert device_store.tenant_owns_topic("sandy/node/n1/light") is False
+        assert device_store.tenant_owns_address("n1/light") is False
 
 
 def test_unknown_topic_is_refused_even_for_a_tenant_with_devices(db):
     with as_tenant("tenant-a"):
         _add_light(name="a_light")
-        assert device_store.tenant_owns_topic("sandy/node/n1/curtain") is False
-        # A topic outside the node tree is no device of anyone's.
-        assert device_store.tenant_owns_topic("room/cmd/light") is False
-        assert device_store.tenant_owns_topic("") is False
+        assert device_store.tenant_owns_address("n1/curtain") is False
+        # A address outside the node tree is no device of anyone's.
+        assert device_store.tenant_owns_address("room/cmd/light") is False
+        assert device_store.tenant_owns_address("") is False
 
 
 def test_ownership_fails_closed_without_a_tenant(db):
     # No active profile => no tenant => the scoped read returns nothing.
-    assert device_store.tenant_owns_topic("sandy/node/n1/light") is False
+    assert device_store.tenant_owns_address("n1/light") is False
 
 
 def test_node_transport_topic_is_owned_by_the_pairing_tenant(db):
@@ -263,10 +263,10 @@ def test_node_transport_topic_is_owned_by_the_pairing_tenant(db):
             transport={"kind": "node", "node_id": "sandybrain01", "output": "mood"},
             meta={"values": ["happy", "sad", "curious", "alert"]},
         )
-        assert device_store.tenant_owns_topic("sandy/node/sandybrain01/mood") is True
+        assert device_store.tenant_owns_address("sandybrain01/mood") is True
 
     with as_tenant("tenant-b"):
-        assert device_store.tenant_owns_topic("sandy/node/sandybrain01/mood") is False
+        assert device_store.tenant_owns_address("sandybrain01/mood") is False
 
 
 # ── The robot arrives with its own parts ─────────────────────────────────────
@@ -321,13 +321,13 @@ def test_provisioned_parts_are_driveable_by_their_owner_only(db):
         node_store.ingest_status("sandybrain01", True, ["servo"],
                                  ROBOT_OUTPUTS, "0.4.0")
         face = device_store.get_device("sandy_face")
-        topic = device_store.device_topic(face)
-        assert topic == "sandy/node/sandybrain01/mood"
-        assert device_store.tenant_owns_topic(topic) is True
+        address = device_store.device_address(face)
+        assert address == "sandybrain01/mood"
+        assert device_store.tenant_owns_address(address) is True
 
     # Somebody else's robot is not theirs to drive.
     with as_tenant("stranger"):
-        assert device_store.tenant_owns_topic("sandy/node/sandybrain01/mood") is False
+        assert device_store.tenant_owns_address("sandybrain01/mood") is False
 
 
 def test_provisioning_is_idempotent_and_keeps_owner_edits(db):
@@ -395,7 +395,7 @@ def test_a_settled_vocabulary_is_not_rewritten_every_heartbeat(db):
 
 
 def test_an_unpaired_board_provisions_nothing(db):
-    # It is powered on and shouting into the broker before anyone typed its code.
+    # It is powered on and sending before anyone typed its code.
     res = node_store.ingest_status("nobodysnode", True, [], ROBOT_OUTPUTS, "0.4.0")
     assert res["ok"] is False
     with as_tenant("owner"):
@@ -419,8 +419,7 @@ def test_the_board_reports_its_own_address(db):
 
 
 def test_a_hostile_heartbeat_cannot_stuff_the_node_document(db):
-    """The payload arrives over a shared broker from a device nobody
-    authenticated. Long strings get truncated and unknown keys are dropped."""
+    """The payload is whatever the board sent. Long strings get truncated and unknown keys are dropped."""
     with as_tenant("owner"):
         node_store.pair_node("sandybrain01", "ساندي")
         node_store.ingest_status(
@@ -456,15 +455,15 @@ def test_the_hardware_document_matches_the_hardware():
 
 
 def test_the_ownership_check_finds_exactly_what_it_used_to_scan_for(db):
-    """`_topic_query` is `device_topic` run backwards. Pin the two together.
+    """`_address_query` is `device_address` run backwards. Pin the two together.
 
     The check runs on every actuation and used to read every device the tenant
-    owned, deriving each one's topic in Python. Now it is a single lookup, which
+    owned, deriving each one's address in Python. Now it is a single lookup, which
     is only safe while the two directions agree — so this builds devices of every
-    transport shape, derives each topic the forward way, and asserts the backward
+    transport shape, derives each address the forward way, and asserts the backward
     query finds it.
     """
-    from app.features.device_store import _topic_query, device_topic
+    from app.features.device_store import _address_query, device_address
 
     with as_tenant("owner"):
         node_store.pair_node("sandybrain01", "ساندي")
@@ -472,27 +471,27 @@ def test_the_ownership_check_finds_exactly_what_it_used_to_scan_for(db):
 
         for dev in device_store.list_devices():
             raw = device_store.get_device(dev["name"])
-            topic = device_topic(raw)
-            if topic is None:
+            address = device_address(raw)
+            if address is None:
                 continue
-            assert device_store.tenant_owns_topic(topic), (
-                f"{dev['name']}: derived {topic}, and the reverse query missed it"
+            assert device_store.tenant_owns_address(address), (
+                f"{dev['name']}: derived {address}, and the reverse query missed it"
             )
             # ...and the query is specific, not a match-anything.
-            assert "$exists" not in str(_topic_query(topic))
+            assert "$exists" not in str(_address_query(address))
 
 
-def test_a_topic_from_another_account_is_still_refused(db):
+def test_an_address_from_another_account_is_still_refused(db):
     """The scan-to-lookup change must not widen what counts as owned."""
     with as_tenant("owner"):
         node_store.pair_node("sandybrain01", "ساندي")
         node_store.ingest_status("sandybrain01", True, [], ROBOT_OUTPUTS, "0.6.0")
 
     with as_tenant("stranger"):
-        assert device_store.tenant_owns_topic("sandy/node/sandybrain01/servo") is False
-        assert device_store.tenant_owns_topic("sandy/node/sandybrain01") is False
-        assert device_store.tenant_owns_topic("sandy/node//servo") is False
-        assert device_store.tenant_owns_topic("") is False
+        assert device_store.tenant_owns_address("sandybrain01/servo") is False
+        assert device_store.tenant_owns_address("sandybrain01") is False
+        assert device_store.tenant_owns_address("/servo") is False
+        assert device_store.tenant_owns_address("") is False
 
 
 def test_a_heartbeat_that_declares_nothing_keeps_the_parts(db):
@@ -533,7 +532,7 @@ def test_the_display_takes_a_sentence_not_a_menu(db):
         # Dismissing is a word, not a special endpoint.
         assert device_store.command_payload(dev, "set", "dismiss")["payload"] == "dismiss"
 
-        # Newlines would split the single-line MQTT payload in two.
+        # Newlines would split the single-line value in two.
         res = device_store.command_payload(dev, "set", "one\ntwo")
         assert "\n" not in res["payload"], res
 
@@ -671,9 +670,9 @@ def test_the_display_device_is_reachable_end_to_end(db):
         payload = device_store.command_payload(dev, "set", "hello")["payload"]
         assert payload.startswith("text:")
 
-        topic = device_store.device_topic(dev)
-        assert topic == "sandy/node/sandybrain01/screen"
-        assert device_store.tenant_owns_topic(topic) is True
+        address = device_store.device_address(dev)
+        assert address == "sandybrain01/screen"
+        assert device_store.tenant_owns_address(address) is True
 
 
 def test_the_catalogue_can_correct_a_part_after_it_exists(db):

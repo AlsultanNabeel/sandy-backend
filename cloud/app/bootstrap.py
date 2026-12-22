@@ -1,4 +1,4 @@
-"""One-time, idempotent startup: the runtime (Mongo, stores, MQTT), then config
+"""One-time, idempotent startup: the runtime (Mongo, stores), then config
 check, Sentry, indexes and the schedulers.
 
 Nothing connects at *import* time, so the package imports in a test with no
@@ -88,8 +88,8 @@ def configure_logging(log_level: str = "INFO") -> None:
 
 
 def init_runtime() -> None:
-    """Connect Mongo, register it on `app.db`, create the stores' indexes, start
-    MQTT ingest. Idempotent."""
+    """Connect Mongo, register it on `app.db`, create the stores' indexes.
+    Idempotent."""
     global _initialized
     if _initialized:
         return
@@ -123,10 +123,9 @@ def init_runtime() -> None:
     from app.features.usage_store import init_usage_store
     from app.features.users_store import init_users_store
     from app.integrations.mongodb_store import init_mongo_connection
-    from app.integrations.mqtt_ingest import start_mqtt_ingest
 
     _client, mongo_db = init_mongo_connection(MONGODB_URI, MONGODB_DB_NAME)
-    # The database's own mark, before any store writes to it and before the broker opens.
+    # The database's own mark, before any store writes to it.
     env_guard.check(mongo_db)
     # Every store reads the one handle through app.db.get_db().
     configure(mongo_db)
@@ -137,7 +136,6 @@ def init_runtime() -> None:
                  init_listen_store, init_jobs, init_inbox, init_people_store, init_face_events,
                  init_radio_store, init_robot_events):
         init(mongo_db)
-    start_mqtt_ingest()
     _initialized = True
     logger.debug("[Bootstrap] runtime initialized")
 
@@ -249,8 +247,7 @@ def bootstrap(app_env: str = "prod", app=None) -> None:
         vector_index.ensure_in_background(get_db())
 
     # ── Periodic jobs: one worker per machine (kernel file lock) ─────────────
-    # Per-day / per-timer claims still make them safe across dynos. mqtt_ingest
-    # is deliberately not elected: each worker keeps its own listener.
+    # Per-day / per-timer claims still make them safe across dynos.
     from app.utils.process_leader import claim_leadership
 
     if claim_leadership("schedulers"):

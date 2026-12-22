@@ -287,7 +287,7 @@ def test_switching_a_device_on_is_not_treated_as_destruction():
 def test_tools_do_not_run_on_the_shared_thread_pool():
     """A slow tool must not delay the audio behind it.
 
-    "Turn on the flash" waits on the broker; "what's the weather" waits on the
+    "Turn on the flash" waits on the robot; "what's the weather" waits on the
     internet. Both used the shared executor, so every tool call queued next to
     the socket reads and writes and the slowest one held up her voice.
     """

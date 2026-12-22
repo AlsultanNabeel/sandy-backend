@@ -121,16 +121,16 @@ def _flush(user_id: str) -> None:
 
 def _show(user_id: str, event: str) -> bool:
     from app.features import device_store, node_store
-    from app.integrations import device_publisher
+    from app.integrations import robot_link
     mood, ms = EVENTS[event]
     shown = False
     try:
         for d in device_store.devices_on_output("mood"):
             node_id = str((d.get("transport") or {}).get("node_id") or "")
             caps = (node_store.get_node(node_id) or {}).get("capabilities") or []
-            topic = device_store.device_topic(d)
-            if d.get("online") and topic and CAPABILITY in caps:
-                shown = device_publisher.get_device_publisher().send_to_topic(topic, f"{mood}:{ms}") or shown
+            address = device_store.device_address(d)
+            if d.get("online") and address and CAPABILITY in caps:
+                shown = robot_link.get_robot_link().send_to_device(address, f"{mood}:{ms}") or shown
     except (PyMongoError, OSError, RuntimeError) as exc:  # a face never breaks what caused it
         logger.warning("[face] user=%s event=%s not shown: %s", user_id, event, exc)
         return False

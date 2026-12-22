@@ -84,12 +84,9 @@ def paired(db):
     return db
 
 
-def test_a_paired_board_that_never_took_its_key_is_told_to_re_key(paired, monkeypatch):
+def test_a_paired_board_that_never_took_its_key_is_told_to_re_key(paired):
     """Paired before keys existed (no window ever), or its window closed unconfirmed: the
-    shared key alone must not keep speaking for it, nor collect its broker login."""
-    from app.features import broker_creds
-    monkeypatch.setattr(broker_creds, "creds_for_device",
-                        lambda _d: {"user": "u", "pass": "p"})
+    shared key alone must not keep speaking for it."""
     ok, reply = _auth(_hello("8421", SHARED))
     assert not ok and reply == {"type": "error", "msg": "rekey_needed"}
 
@@ -122,7 +119,7 @@ def test_only_the_board_s_own_account_can_re_key_it(paired):
 
 def test_an_unpaired_board_still_gets_in_on_the_shared_key(db):
     ok, reply = _auth(_hello("5555", SHARED))
-    assert ok and reply == {"type": "auth_ok"}
+    assert ok and reply == {"type": "auth_ok", "limited": True}
 
 
 def test_the_same_signed_hello_is_let_in_once(db):

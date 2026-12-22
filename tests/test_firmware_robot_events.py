@@ -2,7 +2,7 @@
 reset reason and why she restarted herself, the crash summary from the core dump on the boot
 after a crash, every wake word, call and radio open and close with its reason, every part's
 status change (LINK LOST, NO WIFI, LOW MEMORY) and the Wi-Fi and server drops. Each goes to
-`sandy/node/<id>/event`, where the server keeps it thirty days (robot_events.py), so «why did
+`<id>/event`, where the server keeps it thirty days (robot_events.py), so «why did
 the radio stop?» and «why did she restart?» need no cable. These checks read the sources."""
 
 from __future__ import annotations

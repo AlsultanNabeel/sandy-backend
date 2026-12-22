@@ -12,6 +12,7 @@ from app.blocks import items
 from app.brain import lang, loop
 from app.brain.model import Reply, clear_stream_hooks, set_stream_hooks
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 
 def _turn(model, message="ضيفي حليب", pending=None):
@@ -94,16 +95,16 @@ def test_fast_path_still_wins_with_no_model_call(brain_db, monkeypatch):  # noqa
     sent = {}
 
     class _Client:
-        def send_to_topic(self, topic, payload):
+        def send_to_device(self, topic, payload):
             sent[topic] = payload
-            return True
+            return Sent(True)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher", lambda: _Client())
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: _Client())
     with active_user_profile_context(A):
         device_store.add_device("living_light", "الضو", "switch", on_node("light"))
     model = ScriptedModel()
     state = _turn(model, "شغل الضو")
-    assert model.seen == [] and sent == {"sandy/node/n1/light": "on"}
+    assert model.seen == [] and sent == {"n1/light": "on"}
     assert state["routed_by"] == "fast_path" and "شغّلت" in state["final_response"]
 
 
