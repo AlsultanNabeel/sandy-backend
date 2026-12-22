@@ -129,6 +129,8 @@ def paired(server):
         assert _until(lambda: _row(server).get("firmware_version") == "0.13.23"
                       and robot_link.get_robot_link().get(ROBOT)
                       and robot_link.get_robot_link().get(ROBOT).ws is r)
+        # The row is written before its parts become devices: wait for the whole message.
+        control_ws._INGEST.submit(lambda: None).result(3)
         return r
     return server, connect
 
