@@ -2,8 +2,8 @@
 question. On the page's own site a read goes and a send goes only in the moment after his yes;
 a request right after a click or a key is held for him (once she typed, a read too); his yes lets exactly one send
 through, from the tab and frame he said yes to. From another site what a page
-loads goes (a script, a style, a font, an image, media) until she writes on the page, and anything
-that sends is blocked. A
+loads goes (a script, a style, a font, an image, media) until she writes on the page, then only a
+script, a style or a font from a site it had loaded from, and anything that sends is blocked. A
 request to any other site that carries a value Sandy typed stops the fill, a GET for an image
 too. Every target (tabs, frames, workers, old and new) waits until the gate is on it, websockets
 are blocked and one made anyway stops the fill, and a gate that cannot be put on fails closed."""
@@ -699,7 +699,7 @@ def test_a_new_tab_to_the_same_site_is_covered_not_closed():
     assert gate.sessions.get("t2") == "s2"
 
 
-# ── Once she has written, nothing loads from another site (12 Nov 2026) ──
+# ── Once she has written, what still loads from another site ──
 
 @pytest.mark.parametrize("kind", ["Script", "Stylesheet", "Font", "Image", "Media"])
 def test_after_she_writes_a_foreign_load_is_blocked_not_let_through(kind):
@@ -719,6 +719,27 @@ def test_a_disguised_value_to_a_foreign_load_is_blocked_after_she_writes(url):
     gate = _gate()
     gate.wrote = True
     assert gate.decide("GET", url, "Image") == G.BLOCK and gate.breach is None
+
+
+@pytest.mark.parametrize("kind, url, verdict", [
+    ("Script", "https://js.other.net/picker.js", G.GO), ("Stylesheet", f"{OTHER}/2.css", G.GO), ("Font", f"{OTHER}/f.woff2", G.GO),
+    ("Image", f"{OTHER}/p.gif", G.BLOCK), ("Media", f"{OTHER}/v.mp4", G.BLOCK), ("XHR", f"{OTHER}/q", G.BLOCK),
+    ("Other", f"{OTHER}/q", G.BLOCK), ("Script", "https://new.example.org/a.js", G.BLOCK),
+    ("Script", f"{OTHER}/a.js?n=Nabeel+Alsultan", G.STOP), ("Font", f"{OTHER}/f?h={'n@example.com'.encode().hex()}", G.STOP)])
+def test_after_she_writes_only_what_builds_a_form_loads_and_only_from_a_site_already_loaded_from(kind, url, verdict):
+    gate = _gate()
+    assert gate.decide("GET", f"{OTHER}/logo.png", "Image") == G.GO
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("GET", url, kind) == verdict
+    assert gate.decide("POST", f"{OTHER}/a.js", "Script") == G.BLOCK
+
+
+def test_a_site_only_tried_or_met_after_she_writes_is_never_one_already_loaded_from():
+    gate = _gate()
+    assert gate.decide("GET", f"{OTHER}/q", "XHR") == G.BLOCK
+    gate.wrote = True
+    for _ in range(2):
+        assert gate.decide("GET", f"{OTHER}/a.js", "Script") == G.BLOCK
 
 
 def test_before_she_writes_a_foreign_load_still_goes():

@@ -252,17 +252,59 @@ def test_his_yes_still_sends_the_sites_form_once(chrome):
 
 # ── What a form still loads once she has written on it ──
 
-CDN = "cdn.library.test"
-_LATE_SCRIPT = ("const s = document.createElement('script'); s.src = 'http://{}/picker.js';"
-                "globalThis.got = new Promise((done) => {{ s.onload = () => done(globalThis.picker); s.onerror = () => done('blocked'); }});"
-                "document.head.append(s)")
+LIBRARY, NEW = "cdn.library.test", "cdn.unmet.test"
+JS = "text/javascript"
 
 
-@pytest.mark.parametrize("host, wrote, got", [
-    ("static.site.test", True, "open"),   # the site's own other host: always
-    (CDN, False, "open"),                 # another site's: until she writes
-    (CDN, True, "blocked")])              # and never after, a script with nothing of his too
-def test_a_script_a_form_loads_late_comes_from_the_site_or_before_she_writes(chrome, host, wrote, got):
-    chrome.page("globalThis.picker = 'open';", host=host, path="/picker.js", kind="text/javascript")
-    seen = chrome.run(_LATE_SCRIPT.format(host), wrote=wrote, then="got")
+def _script(url: str) -> str:
+    """A script of the page's loading another late; `got` is whether it ran."""
+    return (f"const s = document.createElement('script'); s.src = '{url}';"
+            "globalThis.got = new Promise((done) => { s.onload = () => done('ran'); s.onerror = () => done('blocked'); });"
+            "document.head.append(s);")
+
+
+@pytest.fixture
+def form(chrome):
+    """A form whose page loads its library from another site, and whose next page does too."""
+    chrome.page("globalThis.library = 1;", host=LIBRARY, path="/lib.js", kind=JS)
+    head = f"<!doctype html><html><head><script src=http://{LIBRARY}/lib.js></script>"
+    chrome.page(head + "</head><body><input id=day></body></html>")
+    chrome.page(head + f"<script src=http://{LIBRARY}/pay.js></script></head><body><button id=pay disabled>Pay</button></body></html>",
+                path="/step2")
+    chrome.page("addEventListener('load', () => { document.getElementById('pay').disabled = false; });",
+                host=LIBRARY, path="/pay.js", kind=JS)
+    for host in (LIBRARY, NEW, "static.site.test"):
+        chrome.page("document.body.insertAdjacentHTML('beforeend', '<div id=calendar></div>');", host=host,
+                    path="/picker.js", kind=JS)
+        chrome.page("found(['Main Street']);", host=host, path="/places.js", kind=JS)
+    yield chrome
+    chrome.page("<!doctype html><html><head></head><body><p>form</p></body></html>")
+
+
+@pytest.mark.parametrize("host, got", [(LIBRARY, "ran true"), ("static.site.test", "ran true"), (NEW, "blocked false")])
+def test_a_date_picker_loaded_late_opens_unless_from_a_new_site(form, host, got):
+    seen = form.run(_script(f"http://{host}/picker.js"),
+                    then="got.then((how) => `${how} ${!!document.getElementById('calendar')}`)")
     assert seen.value == got and seen.gate.breach is None
+
+
+def test_the_next_page_of_a_form_works_with_its_scripts_on_another_site(form):
+    seen = form.run("setTimeout(() => { location = '/step2'; }, 0)", until=lambda s: any(p == "/pay.js" for _, _, p in s.hits),
+                    then="new Promise((done) => { const t = setInterval(() => { const b = document.getElementById('pay');"
+                         "if (b && document.readyState === 'complete') { clearInterval(t); done(b.disabled); } }, 50); })")
+    assert seen.value is False
+
+
+@pytest.mark.parametrize("host, asked, got, breach", [(LIBRARY, "Mai", "Main Street", None), (NEW, "Mai", "none", None),
+                                                      (LIBRARY, "Nabeel%20Alsultan", "none", G.LEAK)],
+                         ids=["a site it loads from", "a new site", "his whole value in the address"])
+def test_an_address_lookup_by_script(form, host, asked, got, breach):
+    seen = form.run("globalThis.places = 'none'; globalThis.found = (list) => { globalThis.places = list[0]; };"
+                    + _script(f"http://{host}/places.js?q={asked}"), then="got.then(() => places)")
+    assert (seen.value, seen.gate.breach) == (got, breach)
+
+
+def test_an_image_from_a_site_it_loads_from_is_still_blocked(form):
+    seen = form.run(f"globalThis.got = new Promise((done) => {{ const i = new Image(); i.onload = i.onerror = () => done(1); i.src = 'http://{LIBRARY}/p.gif?a=Nab'; }})",
+                    then="got")
+    assert not any(path.startswith("/p.gif") for _, _, path in seen.hits) and seen.gate.blocked

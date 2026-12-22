@@ -25,7 +25,8 @@ blocked (`Network.setBlockedURLs`) and watched
     most within `ACTED_S`, from that tab alone, until the agent's next action (`end_step`), and
     `MAX_PAGES` steps a fill: only the final send waits for his yes;
   * another site (`away`): what a page loads goes (a script, a style, a font, an image, media, by
-    GET) until Sandy writes on the page, and nothing after, whatever it carries;
+    GET) until Sandy writes on the page; after that only a script, a style or a font, from a site
+    the page had already loaded from (`_loads`);
     anything that sends (a fetch, a beacon, a form, a frame, any method but GET) is failed and
     logged, and a host a script of the page called (XHR, Fetch) is kept (`backends`): what he
     may be asked to trust for the site;
@@ -69,6 +70,9 @@ LEAK, SOCKET, CUT = "leak", "socket", "cut"
 READS = ("GET", "HEAD", "OPTIONS")
 # What a page loads from anywhere: never a send.
 LOADS = ("Script", "Stylesheet", "Font", "Image", "Media")
+# Of those, what a form is built of: still loaded once she has written on it, from a site the page
+# had already loaded from.
+BUILDS = ("Script", "Stylesheet", "Font")
 # The only sends his yes lets through: a page, or a script's own request (never an image, a
 # beacon or any other load a page could carry a send in).
 SENDS = ("Document", "XHR", "Fetch")
@@ -336,6 +340,8 @@ class Gate:
         # Whether Sandy typed on the page yet (or chose in a list): from then on a read after a
         # click is held too, and any request to the site that carries a value of hers.
         self.wrote = False
+        # The other sites the page loaded something from before she wrote (`_loads`).
+        self._loaded: Set[str] = set()
         # Whether his yes can send on this site (a `submit` site): if not, what would be held is failed.
         self.asks = True
         # A page he took over: what he sends to its own site goes (`browser_job._handing`).
@@ -522,6 +528,18 @@ class Gate:
             return True
         return False
 
+    def _loads(self, method: str, url: str, resource_type: str) -> bool:
+        """Whether a page may load this from another site. Anything it loads goes until she writes.
+        After that only what a form is built of (`BUILDS`), and only from a site it had already
+        loaded from: a date picker loaded late, the next page's scripts. A new site, or an image,
+        never: a value split or keyed past what `_carries` reads would leave by it."""
+        if method != "GET" or resource_type not in LOADS:
+            return False
+        if not self.wrote:
+            self._loaded.add(root_of(url))
+            return True
+        return resource_type in BUILDS and root_of(url) in self._loaded
+
     def _carries(self, url: str, body: str) -> bool:
         """Whether a request carries a value Sandy typed, as typed or encoded: escaped for a link
         (once or twice), in base64 or its web form, or in hex."""
@@ -579,11 +597,7 @@ class Gate:
                 return GO
             self.blocked.append((method, url))
             return BLOCK
-        # A page loads from another site (a script, a style, a font, an image, media) only until
-        # she has written something: after that, any request to another site is blocked, whatever
-        # it carries and however it carries it (split, reversed, keyed: a value hidden past what
-        # `_carries` reads still never leaves). What loaded before she wrote is already gone.
-        if not self.wrote and method == "GET" and resource_type in LOADS:
+        if self._loads(method, url, resource_type):
             return GO
         self.blocked.append((method, url))
         if resource_type in CALLS and host_of(url) and host_of(url) not in self._backends:
