@@ -613,21 +613,41 @@ def page_guard(gate: Gate) -> str:
     return f"{PAGE_GUARD_JS};\n{FILL_GUARD_JS.replace('__OURS__', json.dumps(ours))}"
 
 
-async def _cover(client, gate: Gate, session: str, kind: str = "page") -> None:
-    """The gate on one target, and on whatever it opens next (its frames and workers)."""
+async def _cover(client, gate: Gate, session: str, kind: str = "page",
+                 let_go: Optional[Callable[[], Any]] = None) -> None:
+    """The gate on one target, and on whatever it opens next (its frames and workers).
+
+    ``let_go`` is for a new tab its opener has no hold of (a link to a new tab, by default): it
+    has no page to answer for it until it is let run, so waiting for all its answers first waits
+    `CALL_S` for nothing and ends the fill. The browser itself answers for its requests: once they
+    stop at the gate it is let run, and what was asked of its page, sent before that, is done
+    before the page's own scripts."""
     from app.integrations.browser_cdp import within
     guard = page_guard(gate)
+    of_page = []
     if kind in _FRAMES:
         # A script for new documents runs only where the page domain is on.
-        await within(client.send.Page.enable(params={}, session_id=session))
-        await within(client.send.Page.addScriptToEvaluateOnNewDocument(
-            params={"source": guard, "runImmediately": True}, session_id=session))
-    await within(client.send.Runtime.evaluate(params={"expression": guard}, session_id=session))
-    await within(client.send.Fetch.enable(params={"patterns": _PATTERNS}, session_id=session))
-    await within(client.send.Network.enable(params={}, session_id=session))
-    await within(client.send.Network.setBlockedURLs(params=_SOCKETS, session_id=session))
-    await within(client.send.Target.setAutoAttach(
-        params={"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}, session_id=session))
+        of_page += [lambda: client.send.Page.enable(params={}, session_id=session),
+                    lambda: client.send.Page.addScriptToEvaluateOnNewDocument(
+                        params={"source": guard, "runImmediately": True}, session_id=session)]
+    of_page += [lambda: client.send.Runtime.evaluate(params={"expression": guard}, session_id=session),
+                lambda: client.send.Network.enable(params={}, session_id=session),
+                lambda: client.send.Network.setBlockedURLs(params=_SOCKETS, session_id=session)]
+    of_browser = [lambda: client.send.Fetch.enable(params={"patterns": _PATTERNS}, session_id=session),
+                  lambda: client.send.Target.setAutoAttach(
+                      params={"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}, session_id=session)]
+    if let_go is None:
+        for ask in of_page + of_browser:
+            await within(ask())
+        return
+    asked = asyncio.gather(*(within(ask()) for ask in of_page))
+    try:
+        for ask in of_browser:
+            await within(ask())
+        await within(let_go())
+        await asked
+    finally:
+        asked.cancel()
 
 
 async def _still_there(client, target: str) -> bool:
@@ -710,6 +730,9 @@ async def install(client, gate: Gate) -> None:
         if info.get("type") == "page" and not foreign_tab:
             gate.sessions.setdefault(target, new)
 
+        def let_go():
+            return client.send.Runtime.runIfWaitingForDebugger(session_id=new)
+
         async def hold_then_go():
             try:
                 if foreign_tab:
@@ -718,7 +741,11 @@ async def install(client, gate: Gate) -> None:
                     await within(client.send.Target.closeTarget(params={"targetId": target}))
                     return
                 if fresh:
-                    await _cover(client, gate, new, str(info.get("type") or ""))
+                    alone = (event.get("waitingForDebugger") and info.get("type") == "page"
+                             and info.get("canAccessOpener") is False)
+                    await _cover(client, gate, new, str(info.get("type") or ""), let_go if alone else None)
+                    if alone:
+                        return
             except _WIRE_ERRORS:
                 # A target the gate is not on never runs. One already gone (a frame that closed
                 # while the gate was put on it: ads and consent frames do) ran nothing; one still
@@ -728,7 +755,7 @@ async def install(client, gate: Gate) -> None:
                 gate.stop("uncovered", host_of(str(info.get("url") or "")))
                 return
             if event.get("waitingForDebugger"):
-                await client.send.Runtime.runIfWaitingForDebugger(session_id=new)
+                await let_go()
         covering.setdefault(target, asyncio.ensure_future(hold_then_go()))
 
     def on_cut(reading: "asyncio.Future") -> None:

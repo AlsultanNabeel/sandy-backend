@@ -209,6 +209,22 @@ def test_a_page_that_wraps_the_ways_to_open_keeps_working(chrome):
     assert seen.value is True and seen.opened == []
 
 
+# ── The site's own link to a new tab, which its opener has no hold of ──
+
+@pytest.mark.parametrize("browsing", [False, True], ids=["fill", "search"])
+@pytest.mark.parametrize("way", ["<a id=q target=_blank href=/tab>x</a>", "<form id=q target=_blank action=/tab></form>"],
+                         ids=["link", "form"])
+def test_the_sites_own_new_tab_opens_at_once_with_the_gate_on_it(chrome, way, browsing):
+    chrome.page("<!doctype html><script>let s; try { new WebSocket('ws://" + OTHER + "/'); s = 'open'; } catch (e) { s = e.name; }"
+                "fetch('/said?' + s); fetch('http://" + OTHER + "/x?' + s).catch(() => 0);</script>", path="/tab")
+    gate = _search() if browsing else G.Gate(SITE)
+    seen = chrome.run(_add(way) + "q.localName === 'a' ? q.click() : q.submit();", gate=gate,
+                      until=lambda s: any(p.startswith("/said") for _, _, p in s.hits) and s.gate.blocked)
+    # Its first page passed the gate, its scripts ran under the guard, and what it sent elsewhere was stopped.
+    assert ("GET", SITE, "/said?SecurityError") in seen.hits and seen.arrived == []
+    assert seen.tried == [f"http://{OTHER}/x?SecurityError"] and gate.breach is None
+
+
 # ── The net under the guard: the browser itself is asked about every page on its way ──
 
 LATE = {
@@ -223,10 +239,10 @@ def test_a_window_past_the_guard_is_stopped_before_the_gate_is_on_it(chrome, mon
     """A new window the gate reaches late, as on Steel (12 Nov 2026): put on none here at all."""
     cover, tabs = G._cover, []
 
-    async def late(client, gate, session, kind="page"):
+    async def late(client, gate, session, kind="page", let_go=None):
         tabs.append(session)
         if len(tabs) == 1:
-            await cover(client, gate, session, kind)
+            await cover(client, gate, session, kind, let_go)
     monkeypatch.setattr(G, "_cover", late)
     seen = chrome.run(LATE[way], until=lambda s: s.arrived_now() or s.gate.blocked)
     assert seen.arrived == [] and seen.tried and set(url.split("?")[0] for url in seen.tried) == {AWAY.split("?")[0]}

@@ -202,6 +202,45 @@ def test_every_target_waits_until_the_gate_is_on_it_and_websockets_are_blocked()
     assert gate.sessions == {"t1": "s1", "ts2": "s2"}
 
 
+def _alone(refused=()):
+    """A new tab its opener has no hold of: only the browser answers for it until it is let run."""
+    ran = asyncio.Event()
+    client = FakeCDP()
+    client.answers["Runtime.runIfWaitingForDebugger"] = lambda params, sid: ran.set() or {}
+
+    def of_page(name):
+        def answer(params, session_id):
+            async def later():
+                await ran.wait()
+                if name in refused:
+                    raise ConnectionError("gone")
+                return {}
+            return later() if session_id == "s2" else {}
+        return answer
+    for name in ("Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Runtime.evaluate", "Network.enable",
+                 "Network.setBlockedURLs"):
+        client.answers[name] = of_page(name)
+    return client
+
+
+@pytest.mark.parametrize("refused, breach", [((), None), (("Network.setBlockedURLs",), "uncovered")])
+def test_a_new_tab_with_no_hold_on_it_runs_once_its_requests_stop_at_the_gate(refused, breach):
+    client, gate = _alone(refused), _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        client.answers["Target.getTargets"] = {"targetInfos": [{"targetId": "t2", "type": "page"}]}   # still there
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2", "waitingForDebugger": True, "targetInfo": {
+            "targetId": "t2", "type": "page", "url": "", "canAccessOpener": False}})
+        await asyncio.sleep(0.05)
+    asyncio.run(flow())
+    names = [n for n, _, sid in client.sent if sid == "s2"]
+    ran = names.index("Runtime.runIfWaitingForDebugger")
+    # Its requests stop at the gate, and all that is for its page is asked, before it runs.
+    assert names.index("Fetch.enable") < ran and ran == len(names) - 1 and names.count("Runtime.runIfWaitingForDebugger") == 1
+    assert "Page.addScriptToEvaluateOnNewDocument" in names and gate.breach == breach
+
+
 def test_a_target_the_gate_cannot_cover_stops_the_fill_and_never_runs():
     def refuse(params, session_id):
         if session_id == "s3":
