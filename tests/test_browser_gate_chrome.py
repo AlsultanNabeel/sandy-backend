@@ -47,3 +47,49 @@ def test_a_search_keeps_the_pages_windows_and_event_streams(chrome):
 def test_a_search_leaves_another_sites_window_to_the_gate(chrome):
     seen = chrome.run(f"window.open('http://{OTHER}/a')", gate=_search(), wrote=False, until=lambda s: s.gate.blocked)
     assert seen.arrived == [] and seen.tried == [f"http://{OTHER}/a"]
+
+
+# ── One rule for another site, the gate's and the guard's ──
+
+@pytest.mark.parametrize("script", [
+    _add("<form id=f method=post action=http://secure.site.test/pay><input name=v></form>") + "f.submit()",
+    _add("<form id=f method=post target=_blank rel=opener action=http://secure.site.test/pay><button id=b>x</button></form>")
+    + "b.click()",
+    _add("<a id=a target=_blank rel=opener href=http://secure.site.test/pay>x</a>") + "a.click()",
+    "window.open('http://secure.site.test/pay')"], ids=["form", "form in a new tab", "link in a new tab", "window"])
+def test_a_form_or_window_of_the_sites_other_host_reaches_the_gate(chrome, script):
+    """www.site.test and secure.site.test are one site: his yes lets the form's one send go."""
+    gate = G.Gate(SITE)
+    reached = []
+    decide = gate.decide
+    gate.decide = lambda method, url, *a, **kw: reached.append(url) or decide(method, url, *a, **kw)
+    chrome.run(script, gate=gate, until=lambda s: any("secure.site.test/pay" in url for url in reached))
+    assert any("secure.site.test/pay" in url for url in reached)
+
+
+def test_a_form_to_a_host_he_trusts_reaches_the_gate(chrome):
+    gate = G.Gate(SITE, trusted=["orders.backend.test"])
+    seen = chrome.run(_add("<form id=f method=post action=http://orders.backend.test/new></form>") + "f.submit()",
+                      gate=gate, until=lambda s: ("POST", "orders.backend.test", "/new") in s.hits)
+    assert ("POST", "orders.backend.test", "/new") in seen.hits
+
+
+@pytest.mark.parametrize("site", ["www.site.test", "shop.example.co.uk", "mine.netlify.app", "netlify.app",
+                                  "console.amazonaws.com", "localhost", "127.0.0.1", "city.kobe.jp"])
+def test_the_guard_and_the_gate_tell_another_site_alike(chrome, site):
+    gate = G.Gate(site, trusted=["api.backend.net"])
+    hosts = [site, gate.site, f"a.{gate.site}", f"a.b.{gate.site}", f"{gate.site}.", f"x{gate.site}", f"{gate.site}.evil.net",
+             "api.backend.net", "x.api.backend.net", "backend.net", "s3.amazonaws.com", "b.s3.amazonaws.com",
+             "a.compute.amazonaws.com", "b.a.compute.amazonaws.com", "amazonaws.com", "theirs.netlify.app", "co.uk",
+             "other.co.uk", "kobe.jp", "a.kobe.jp", "evil.net"]
+    hosts = [h for h in hosts if site != "127.0.0.1" or not h.endswith("127.0.0.1") or h == site]
+    links = [f"http://{h}/x" for h in hosts]
+    # The guard for this site, put in a page that has none, told by what it does with a click on each.
+    fill = G.page_guard(gate).removeprefix(G.PAGE_GUARD_JS)
+    told = chrome.run(fill + "; globalThis.told = " + repr(links) + """.map((href) => {
+        let kept = false;
+        const see = (e) => { kept = !e.defaultPrevented; e.preventDefault(); };
+        const a = document.createElement("a"); a.href = href; a.target = "_blank"; document.body.append(a);
+        addEventListener("click", see); a.click(); removeEventListener("click", see); a.remove();
+        return !kept; })""", gate=_search(), wrote=False, then="told")
+    assert dict(zip(links, told.value)) == {link: gate.away(link) for link in links}

@@ -53,6 +53,7 @@ import base64
 import binascii
 import functools
 import ipaddress
+import json
 import logging
 import re
 import time
@@ -189,12 +190,18 @@ FILL_GUARD_JS = r"""(() => {
   try { Object.defineProperty(globalThis, "EventSource", {value: globalThis.WebSocket, writable: false, configurable: false}); } catch (e) {}
   if (typeof Element === "undefined" || typeof document === "undefined") return;
   const getAttr = Element.prototype.getAttribute;
+  // Whether a host is the site's own or one he trusts for it: `Gate.away`'s rule, told to the page.
+  const OURS = __OURS__;
+  const under = (host, name) => host === name || host.endsWith("." + name);
+  const ours = (named) => { const host = named.replace(/\.$/, "");
+    return host === OURS.site || OURS.trusted.includes(host)
+      || (under(host, OURS.site) && !OURS.suffixes.some((name) => under(host, name))); };
   // No new window, or a form or link that opens one to another host, from the page's own scripts
   // during a fill: a new top-level target's first request commits before the gate's Fetch is on
   // it (window.open and a form targeting a new window escaped the gate on Steel, 12 Nov 2026), so
   // it is stopped here at the source. What stays in this tab the gate still sees and judges.
   const toForeign = (href) => { try { const h = new URL(href || "", location.href).hostname;
-    return !!h && h !== location.hostname; } catch (e) { return true; } };
+    return !!h && !ours(h); } catch (e) { return true; } };
   const openW = window.open;
   Object.defineProperty(window, "open", {value: function (url, name, feats) {
     try { if (toForeign(url)) return null; } catch (e) { return null; }
@@ -281,6 +288,15 @@ def host_of(url: str) -> str:
     return (urlsplit(str(url or "")).hostname or "").lower().rstrip(".")
 
 
+def _suffixes_in(site: str) -> List[str]:
+    """The public suffixes at or under ``site``: a host at or under one is a site of its own
+    («b.s3.amazonaws.com» is not «amazonaws.com»'s). What lets the page's guard tell a site
+    exactly as `_root` does, with no list of its own."""
+    listed = {rule.removeprefix("*.") for rule in _suffixes()._publicsuffix if not rule.startswith("!")}
+    inside = {name for name in listed if name.endswith(f".{site}")}
+    return sorted(inside | ({site} if _suffixes().privatesuffix(site) is None else set()))
+
+
 class Gate:
     def __init__(self, site: str, trusted: Iterable[str] = ()):
         self.site = _root(site)
@@ -344,6 +360,14 @@ class Gate:
         self.step_sends = 0
         self.steps = 0
         self.pages: List[List[Dict[str, Any]]] = []
+
+    def _own(self, url: str) -> bool:
+        return root_of(url) == self.site
+
+    def away(self, url: str) -> bool:
+        """Whether this is another site: not the page's own, nor a host he trusts for it. The one
+        rule of the gate and of a fill's page guard (`page_guard`)."""
+        return not self._own(url) and host_of(url) not in self.trusted
 
     def acted(self, kind: str, text: str = "", *, target: str = "", node: Optional[int] = None,
               changed: bool = False) -> None:
@@ -487,9 +511,10 @@ class Gate:
         method, url = str(method or "").upper(), str(url or "")
         if url.startswith(_NO_NETWORK):
             return GO
-        own = root_of(url) == self.site
-        backend = not own and host_of(url) in self.trusted
-        if not own and not backend and self._carries(url, body):
+        own = self._own(url)
+        away = self.away(url)
+        backend = not own and not away
+        if away and self._carries(url, body):
             self.blocked.append((method, url))
             self._leaked.add(host_of(url))
             self.stop(LEAK, host_of(url))
@@ -544,7 +569,10 @@ class Gate:
 
 def page_guard(gate: Gate) -> str:
     """The script each page of the session runs before its own."""
-    return PAGE_GUARD_JS if gate.browsing else f"{PAGE_GUARD_JS};\n{FILL_GUARD_JS}"
+    if gate.browsing:
+        return PAGE_GUARD_JS
+    ours = {"site": gate.site, "trusted": sorted(gate.trusted), "suffixes": _suffixes_in(gate.site)}
+    return f"{PAGE_GUARD_JS};\n{FILL_GUARD_JS.replace('__OURS__', json.dumps(ours))}"
 
 
 async def _cover(client, gate: Gate, session: str, kind: str = "page") -> None:
@@ -630,7 +658,7 @@ async def install(client, gate: Gate) -> None:
         # on it before its first request (the page guard stops the page from opening one; this is
         # the net under that): it is closed, never covered and never run.
         foreign_tab = (not gate.browsing and info.get("type") == "page" and url[:4].lower() == "http"
-                       and root_of(url) != gate.site)
+                       and gate.away(url))
         fresh = target not in covered
         covered.add(target)
         if info.get("type") == "page" and not foreign_tab:

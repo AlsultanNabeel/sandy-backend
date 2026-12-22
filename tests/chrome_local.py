@@ -25,7 +25,7 @@ SITE = "www.site.test"
 OTHER = "evil.test"
 # How long a request that should not leave is given to leave.
 QUIET_S = 0.6
-WAIT_S = 10
+WAIT_S = 6
 
 
 class Chrome:
