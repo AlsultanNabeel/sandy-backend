@@ -2,7 +2,8 @@
 question. On the page's own site a read goes and a send goes only in the moment after his yes;
 a request right after a click or a key is held for him (once she typed, a read too); his yes lets exactly one send
 through, from the tab and frame he said yes to. From another site what a page
-loads goes (a script, a style, a font, an image, media), and anything that sends is blocked. A
+loads goes (a script, a style, a font, an image, media) until she writes on the page, and anything
+that sends is blocked. A
 request to any other site that carries a value Sandy typed stops the fill, a GET for an image
 too. Every target (tabs, frames, workers, old and new) waits until the gate is on it, websockets
 are blocked and one made anyway stops the fill, and a gate that cannot be put on fails closed."""
@@ -646,6 +647,21 @@ def test_a_search_covers_a_new_tab_to_another_site_as_it_did():
     asyncio.run(flow())
     assert client.of("Target.closeTarget") == []
     assert ("Fetch.enable", "s2") in [(n, sid) for n, _, sid in client.sent]
+
+
+def test_a_new_tab_to_another_site_that_cannot_be_closed_stops_the_fill():
+    def refuse(params, session_id):
+        raise RuntimeError("no answer")
+    client = FakeCDP({"Target.closeTarget": refuse, "Target.getTargets": {"targetInfos": [
+        {"targetId": "t1", "type": "page"}, {"targetId": "t2", "type": "page"}]}})
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2",
+            "targetInfo": {"targetId": "t2", "type": "page", "url": f"{OTHER}/x"}, "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert (gate.breach, gate.breach_host) == ("uncovered", "cdn.other.net")
 
 
 def test_a_new_tab_to_the_same_site_is_covered_not_closed():

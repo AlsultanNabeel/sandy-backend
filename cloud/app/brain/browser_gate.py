@@ -4,8 +4,9 @@
 It is our own connection to the session, apart from browser-use's (`install`): every target, the
 tabs open now and every tab, frame and worker attached later (`Target.setAutoAttach` with
 `waitForDebuggerOnStart` on the browser and on each target, so each one waits until the gate is
-on it), has `Fetch.enable` on it, no websocket or peer connection in its scripts (`PAGE_GUARD_JS`,
-before the page's own), websockets blocked (`Network.setBlockedURLs`) and watched
+on it), has `Fetch.enable` on it, no websocket or peer connection in its scripts (`page_guard`,
+before the page's own; on a fill no event stream and no window on another site either), websockets
+blocked (`Network.setBlockedURLs`) and watched
 (`Network.webSocketCreated`), and every request stops at the gate first (`decide`):
 
   * the page's own site: a read goes; after his yes (`approve`) exactly one send goes, the first
@@ -23,7 +24,8 @@ before the page's own), websockets blocked (`Network.setBlockedURLs`) and watche
     page's Next, never a button that names a send) lets that page's own sends go, `STEP_SENDS` at
     most within `ACTED_S`, from that tab alone, until the agent's next action (`end_step`), and
     `MAX_PAGES` steps a fill: only the final send waits for his yes;
-  * another site: what a page loads goes (a script, a style, a font, an image, media, by GET);
+  * another site (`away`): what a page loads goes (a script, a style, a font, an image, media, by
+    GET) until Sandy writes on the page, and nothing after, whatever it carries;
     anything that sends (a fetch, a beacon, a form, a frame, any method but GET) is failed and
     logged, and a host a script of the page called (XHR, Fetch) is kept (`backends`): what he
     may be asked to trust for the site;
@@ -684,9 +686,8 @@ async def install(client, gate: Gate) -> None:
         if not new:
             return
         url = str(info.get("url") or "")
-        # A new tab or window to another host has no place in a fill, and the gate's Fetch is not
-        # on it before its first request (the page guard stops the page from opening one; this is
-        # the net under that): it is closed, never covered and never run.
+        # A new tab or window on another site has no place in a fill: it is closed, never covered
+        # and never run.
         foreign_tab = (not gate.browsing and info.get("type") == "page" and url[:4].lower() == "http"
                        and gate.away(url))
         fresh = target not in covered
@@ -695,12 +696,12 @@ async def install(client, gate: Gate) -> None:
             gate.sessions.setdefault(target, new)
 
         async def hold_then_go():
-            if foreign_tab:
-                gate.blocked.append(("NEWTAB", url))
-                logger.info("[browser] a new tab to another site was closed: %s", urlsplit(url).hostname)
-                await client.send.Target.closeTarget(params={"targetId": target})
-                return
             try:
+                if foreign_tab:
+                    gate.blocked.append(("NEWTAB", url))
+                    logger.info("[browser] a new tab to another site was closed: %s", urlsplit(url).hostname)
+                    await within(client.send.Target.closeTarget(params={"targetId": target}))
+                    return
                 if fresh:
                     await _cover(client, gate, new, str(info.get("type") or ""))
             except _WIRE_ERRORS:
