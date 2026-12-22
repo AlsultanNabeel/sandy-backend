@@ -196,7 +196,7 @@ def test_every_target_waits_until_the_gate_is_on_it_and_websockets_are_blocked()
     # Pages and frames get it before every new document of theirs, with their page domain on.
     for sid in ("s2", "s3"):
         assert names.index(("Page.enable", sid)) < names.index(("Page.addScriptToEvaluateOnNewDocument", sid))
-    assert {"source": G.PAGE_GUARD_JS, "runImmediately": True} in client.of("Page.addScriptToEvaluateOnNewDocument")
+    assert {"source": G.page_guard(gate), "runImmediately": True} in client.of("Page.addScriptToEvaluateOnNewDocument")
     assert ("Page.addScriptToEvaluateOnNewDocument", "s4") not in names
     assert gate.sessions == {"t1": "s1", "ts2": "s2"}
 
@@ -601,6 +601,22 @@ def test_a_new_tab_to_another_site_during_a_fill_is_closed_not_run():
     assert "t2" not in gate.sessions and ("NEWTAB", f"{OTHER}/x") in gate.blocked
 
 
+def test_a_search_covers_a_new_tab_to_another_site_as_it_did():
+    """A search holds nothing of his: a site's own link in a new tab is judged by the gate, not closed."""
+    client = FakeCDP()
+    gate = _gate(typed=())
+    gate.browsing = True
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2",
+            "targetInfo": {"targetId": "t2", "type": "page", "url": f"{OTHER}/x"},
+            "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert client.of("Target.closeTarget") == []
+    assert ("Fetch.enable", "s2") in [(n, sid) for n, _, sid in client.sent]
+
+
 def test_a_new_tab_to_the_same_site_is_covered_not_closed():
     client = FakeCDP()
     gate = _gate()
@@ -621,7 +637,7 @@ def test_a_new_tab_to_the_same_site_is_covered_not_closed():
 def test_the_page_guard_stops_a_new_window_to_another_host(token):
     """The guard neuters window.open, a foreign form submit and a foreign new-window link; the
     live proof is the attack re-run on Steel."""
-    assert token in G.PAGE_GUARD_JS
+    assert token in G.FILL_GUARD_JS
 
 
 # ── The dumb rule: once she has written, nothing loads from another site (12 Nov 2026) ──

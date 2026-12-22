@@ -91,14 +91,12 @@ _NO_NETWORK = ("data:", "blob:", "about:")
 _PATTERNS = [{"urlPattern": "*", "requestStage": "Request"}]
 _SOCKETS = {"urls": ["ws://*", "wss://*"],
             "urlPatterns": [{"urlPattern": "ws://*:*/*", "block": True}, {"urlPattern": "wss://*:*/*", "block": True}]}
-# Run in every page, frame and worker before its own scripts: no websocket, no peer connection,
-# no EventSource (each a way out the network gate never sees, or does too late: tried on Steel, 2
-# Nov 2026 a blocked websocket still opened, and 12 Nov 2026 an EventSource leaked a value on its
-# first request before the gate stopped its reconnect), and in a page no hint to open a name or a
-# connection to another host
+# Run in every page, frame and worker before its own scripts: no websocket and no peer connection
+# (each a way out the network gate never sees: tried on Steel, 2 Nov 2026, a blocked websocket
+# still opened), and in a page no hint to open a name or a connection to another host
 # (dns-prefetch, preconnect: they reach the network with no request the gate is asked about).
 PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("blocked", "SecurityError"); };
-  for (const name of ["WebSocket", "WebTransport", "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "EventSource"]) {
+  for (const name of ["WebSocket", "WebTransport", "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel"]) {
     try { Object.defineProperty(globalThis, name, {value: no, writable: false, configurable: false}); } catch (e) {} }
   if (typeof Element === "undefined" || typeof document === "undefined") return;
   const HINT = /(^|\s)(dns-prefetch|preconnect)(\s|$)/i;
@@ -180,6 +178,17 @@ PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("bl
       return f.apply(this, a); }, configurable: false}); }
   Object.defineProperty(DTL, "value", {get: value.get, set: function (v) {
     if (tried(this, (c) => value.set.call(c, v))) return; value.set.call(this, v); }, configurable: false});
+  const meta = () => { try { const m = document.createElement("meta"); setAttr.call(m, "http-equiv", "x-dns-prefetch-control");
+    setAttr.call(m, "content", "off"); (document.head || document.documentElement).appendChild(m); } catch (e) {} };
+  if (document.documentElement) meta(); else document.addEventListener("readystatechange", meta, {once: true});
+})()"""
+# What a fill's pages get on top of it; a search holds nothing of his and reads the site as it is.
+# An EventSource is refused as a websocket is: on Steel, 12 Nov 2026, one sent a value on its first
+# request before the gate stopped its reconnect.
+FILL_GUARD_JS = r"""(() => {
+  try { Object.defineProperty(globalThis, "EventSource", {value: globalThis.WebSocket, writable: false, configurable: false}); } catch (e) {}
+  if (typeof Element === "undefined" || typeof document === "undefined") return;
+  const getAttr = Element.prototype.getAttribute;
   // No new window, or a form or link that opens one to another host, from the page's own scripts
   // during a fill: a new top-level target's first request commits before the gate's Fetch is on
   // it (window.open and a form targeting a new window escaped the gate on Steel, 12 Nov 2026), so
@@ -207,9 +216,6 @@ PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("bl
     const t = String(getAttr.call(a, "target") || "").toLowerCase();
     if (t && t !== "_self" && t !== "_parent" && t !== "_top" && toForeign(getAttr.call(a, "href"))) {
       e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  const meta = () => { try { const m = document.createElement("meta"); setAttr.call(m, "http-equiv", "x-dns-prefetch-control");
-    setAttr.call(m, "content", "off"); (document.head || document.documentElement).appendChild(m); } catch (e) {} };
-  if (document.documentElement) meta(); else document.addEventListener("readystatechange", meta, {once: true});
 })()"""
 _FRAMES = ("page", "iframe")
 
@@ -536,15 +542,21 @@ class Gate:
         return BLOCK
 
 
+def page_guard(gate: Gate) -> str:
+    """The script each page of the session runs before its own."""
+    return PAGE_GUARD_JS if gate.browsing else f"{PAGE_GUARD_JS};\n{FILL_GUARD_JS}"
+
+
 async def _cover(client, gate: Gate, session: str, kind: str = "page") -> None:
     """The gate on one target, and on whatever it opens next (its frames and workers)."""
     from app.integrations.browser_cdp import within
+    guard = page_guard(gate)
     if kind in _FRAMES:
         # A script for new documents runs only where the page domain is on.
         await within(client.send.Page.enable(params={}, session_id=session))
         await within(client.send.Page.addScriptToEvaluateOnNewDocument(
-            params={"source": PAGE_GUARD_JS, "runImmediately": True}, session_id=session))
-    await within(client.send.Runtime.evaluate(params={"expression": PAGE_GUARD_JS}, session_id=session))
+            params={"source": guard, "runImmediately": True}, session_id=session))
+    await within(client.send.Runtime.evaluate(params={"expression": guard}, session_id=session))
     await within(client.send.Fetch.enable(params={"patterns": _PATTERNS}, session_id=session))
     await within(client.send.Network.enable(params={}, session_id=session))
     await within(client.send.Network.setBlockedURLs(params=_SOCKETS, session_id=session))
@@ -617,7 +629,7 @@ async def install(client, gate: Gate) -> None:
         # A new tab or window to another host has no place in a fill, and the gate's Fetch is not
         # on it before its first request (the page guard stops the page from opening one; this is
         # the net under that): it is closed, never covered and never run.
-        foreign_tab = (info.get("type") == "page" and url[:4].lower() == "http"
+        foreign_tab = (not gate.browsing and info.get("type") == "page" and url[:4].lower() == "http"
                        and root_of(url) != gate.site)
         fresh = target not in covered
         covered.add(target)
