@@ -111,3 +111,29 @@ def test_a_form_that_opens_another_site_in_a_new_window_never_opens_it(chrome, s
     seen = chrome.run(_add(f"<form id=f method=post target=pop action=http://{OTHER}/take><button id=b>x</button></form>")
                       + send)
     assert (seen.arrived, seen.tried, seen.opened) == ([], [], [])
+
+
+# ── An address is read as the browser reads it, a page's <base> included ──
+
+BASE = f"document.head.insertAdjacentHTML('beforeend', '<base href=http://{OTHER}/>');"
+
+
+@pytest.mark.parametrize("script", [
+    "window.open('/take')",
+    _add("<a id=a target=pop href=/take>x</a>") + "a.click()",
+    _add("<form id=f method=post target=pop action=/take></form>") + "f.submit()"], ids=["window", "link", "form"])
+def test_a_base_of_another_site_makes_a_relative_address_another_sites(chrome, script):
+    seen = chrome.run(BASE + script)
+    assert (seen.arrived, seen.tried, seen.opened) == ([], [], [])
+
+
+def test_a_base_of_another_site_makes_a_relative_hint_another_hosts(chrome):
+    seen = chrome.run(BASE + "const l = document.createElement('link'); l.rel = 'preconnect'; l.href = '/'; "
+                      "document.head.append(l); globalThis.kept = l.rel", then="kept")
+    assert seen.value == ""
+
+
+def test_a_base_on_the_sites_other_host_keeps_the_sites_own_windows(chrome):
+    seen = chrome.run("document.head.insertAdjacentHTML('beforeend', '<base href=http://pages.site.test/>');"
+                      "window.open('/own')", until=lambda s: ("GET", "pages.site.test", "/own") in s.hits)
+    assert ("GET", "pages.site.test", "/own") in seen.hits

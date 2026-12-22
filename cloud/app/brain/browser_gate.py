@@ -101,7 +101,7 @@ PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("bl
     try { Object.defineProperty(globalThis, name, {value: no, writable: false, configurable: false}); } catch (e) {} }
   if (typeof Element === "undefined" || typeof document === "undefined") return;
   const HINT = /(^|\s)(dns-prefetch|preconnect)(\s|$)/i;
-  const away = (href) => { try { return new URL(href || "", location.href).hostname !== location.hostname; }
+  const away = (href) => { try { return new URL(href || "", document.baseURI).hostname !== location.hostname; }
     catch (e) { return true; } };
   const P = (o, k) => Object.getOwnPropertyDescriptor(o, k);
   const getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute,
@@ -200,7 +200,7 @@ FILL_GUARD_JS = r"""(() => {
   // during a fill: a new top-level target's first request commits before the gate's Fetch is on
   // it (window.open and a form targeting a new window escaped the gate on Steel, 12 Nov 2026), so
   // it is stopped here at the source. What stays in this tab the gate still sees and judges.
-  const toForeign = (href) => { try { const h = new URL(href || "", location.href).hostname;
+  const toForeign = (href) => { try { const h = new URL(href || "", document.baseURI).hostname;
     return !!h && !ours(h); } catch (e) { return true; } };
   const openW = window.open;
   Object.defineProperty(window, "open", {value: function (url, name, feats) {
