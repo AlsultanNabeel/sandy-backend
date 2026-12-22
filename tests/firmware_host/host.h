@@ -40,7 +40,6 @@ int xQueueReceive(QueueHandle_t q, void *item, int wait);
 typedef struct host_transport *esp_transport_handle_t;
 typedef void *esp_transport_list_handle_t;
 enum { WS_TRANSPORT_OPCODES_TEXT = 1, WS_TRANSPORT_OPCODES_FIN = 0x80 };
-typedef int ws_transport_opcodes_t;
 #define esp_crt_bundle_attach NULL
 #define esp_transport_ssl_crt_bundle_attach(t, f) ((void)(t))
 esp_transport_list_handle_t esp_transport_list_init(void);
