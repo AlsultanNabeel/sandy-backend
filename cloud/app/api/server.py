@@ -16,6 +16,7 @@ from flask_cors import CORS
 from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
 from app.utils import turn_timing
+from app.utils.stopping import in_a_turn
 
 logger = logging.getLogger(__name__)
 
@@ -485,7 +486,7 @@ def create_app(*, mongo_db=None):
         # A turn with tools can outlast Heroku's 30 s (H12, the turn going on unseen): past
         # `_ROUTE_BUDGET_S` the caller is told it is still answering, and the turn it paid for
         # finishes in its thread, its reply in the ledger for a retry and in the conversation.
-        threading.Thread(target=contextvars.copy_context().run, args=(_worker,), daemon=True).start()
+        in_a_turn(contextvars.copy_context().run, _worker)
         if not finished.wait(_ROUTE_BUDGET_S):
             return jsonify(_still_processing()), 504
         if "result" not in outcome:
@@ -615,7 +616,7 @@ def create_app(*, mongo_db=None):
         # Not fire-and-forget (C3b): the request waits on this thread, and a
         # shared-pool worker per stream would starve background work. In a copy of the
         # request's context, as /api/agent's: the account row it read stays read.
-        threading.Thread(target=contextvars.copy_context().run, args=(_worker,), daemon=True).start()
+        in_a_turn(contextvars.copy_context().run, _worker)
 
         def _generate():
             while True:

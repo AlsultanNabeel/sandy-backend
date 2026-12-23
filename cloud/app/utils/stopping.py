@@ -2,7 +2,12 @@
 
 A deploy or a daily restart sends SIGTERM, and Heroku kills what is still open 30 seconds later.
 The radio and control sockets see `STOPPING` within a second, tell the robot ``restart`` and
-close, so it opens a new one at once instead of finding out by silence.
+close, so it opens a new one at once instead of finding out by silence. A call ends the same way
+(`voice_ws/session`).
+
+A chat turn goes on in its own thread after its reply is out (its memory, its trace, its ledger
+row): `in_a_turn` starts it, and the worker waits for those still going before it exits
+(`finish_turns`, called by `gunicorn.conf.py`).
 """
 
 from __future__ import annotations
@@ -10,8 +15,36 @@ from __future__ import annotations
 import os
 import signal
 import threading
+import time
+from typing import Any, Callable, Set
 
 STOPPING = threading.Event()
+# From the stop signal, how long the turns may take: under gunicorn's `--graceful-timeout` (25 s,
+# `Procfile`), which kills what is left.
+TURNS_WAIT_S = 21.0
+_stopping_at = 0.0
+_turns: Set[threading.Thread] = set()
+
+
+def in_a_turn(fn: Callable[..., Any], *args: Any) -> None:
+    """``fn`` in a thread the worker's end waits for."""
+    def run():
+        try:
+            fn(*args)
+        finally:
+            _turns.discard(thread)
+    thread = threading.Thread(target=run, daemon=True, name="SandyTurn")
+    _turns.add(thread)
+    thread.start()
+
+
+def finish_turns() -> int:
+    """Wait for the turns still going, until `TURNS_WAIT_S` past the stop signal; how many were
+    left. Before the interpreter's own exit, after which no pool takes work."""
+    until = (_stopping_at or time.monotonic()) + TURNS_WAIT_S
+    for thread in list(_turns):
+        thread.join(max(0.0, until - time.monotonic()))
+    return len(_turns)
 
 
 def watch_signals() -> None:
@@ -23,6 +56,8 @@ def watch_signals() -> None:
 
     def ending(before):
         def handler(signum, frame):
+            global _stopping_at
+            _stopping_at = _stopping_at or time.monotonic()
             STOPPING.set()
             if callable(before):
                 before(signum, frame)

@@ -80,6 +80,7 @@ from app.api.metering import listen_seconds_left, voice_seconds_left
 from app.brain import honesty, lang
 from app.brain.voice import END_CALL, LISTEN_START, LISTEN_STOP
 from app.features import robot_voice, trace_store
+from app.utils.stopping import STOPPING
 from app.features.day_brief import greets as greeting
 from app.features.usage_store import add_listen_seconds, add_voice_seconds
 from app.api.voice_ws.tools import (
@@ -1024,7 +1025,7 @@ async def _live_session(ws, remote: str) -> None:
                 )
                 if t_end in done:
                     # Over: tell the device why.
-                    _send_json(ws, {"type": "error", "msg": live_state["ended"]})
+                    _send_json(ws, _ended_frame(live_state["ended"], _channel))
 
                 for t in pending:
                     await _stop_side(t)
@@ -1051,7 +1052,8 @@ async def _live_session(ws, remote: str) -> None:
             resume_handle = live_state.get("resume") or resume_handle
             device_here = reader is not None and not reader.finished
             if live_state.get("ended") or not device_here:
-                if not device_here and not live_state.get("ended") and resume_handle:
+                dropped = not device_here and not live_state.get("ended")
+                if (dropped or live_state.get("ended") == RESTART) and resume_handle:
                     # The board dropped: kept a moment, it reconnects within its grace.
                     await _kept_handle(resume.keep, _who, call_device, resume_handle)
                 break
@@ -1085,7 +1087,7 @@ async def _live_session(ws, remote: str) -> None:
         # Listening mode's time is its own, never the call's minutes (`listen`).
         listened = listen.listened_now(live_state, time.monotonic())
         if _held and (live_state.get("listen") or live_state.get("listen_ended")):
-            await listen.wrap_up(live_state, _held)
+            await listen.wrap_up(live_state)
         await _loop.run_in_executor(None, calls.release, _account, _token)
         # The call's length counts against the day, also when it ended in an error.
         if _held and live_state.get("call_started"):
@@ -1098,6 +1100,14 @@ async def _live_session(ws, remote: str) -> None:
         if _held:
             from app.utils import prompt_prewarm
             prompt_prewarm.release(_held)
+
+
+def _ended_frame(why: str, channel: str) -> Dict[str, Any]:
+    """What a call's end is told as. An app that does not know `restart` would show the word: it
+    is told a server error's sentence, and why beside it."""
+    if why == RESTART and channel == _APP_CHANNEL:
+        return {"type": "error", "msg": "live_error", "why": RESTART}
+    return {"type": "error", "msg": why}
 
 
 def _listen_allowed(user_id: str, channel: str) -> bool:
@@ -1144,15 +1154,31 @@ async def _stop_side(t: "asyncio.Task") -> None:
         logging.getLogger(__name__).debug("ignoring non-critical error", exc_info=t.exception())
 
 
+# The worker is stopping: how long her reply may still go on, and how the call's end is named.
+_RESTART_WAIT_S = 6.0
+RESTART = "restart"
+
+
 async def _call_watchdog(state: Dict[str, Any]) -> None:
     """Return once the call is over, with the reason in `state["ended"]`:
     `user_ended` when `end_call` ran and her goodbye never finished,
     `call_time_limit` at `state["call_deadline"]`, or `call_idle` after `_CALL_IDLE_S` with
     neither a turn she understood (`understood_at`: words in its transcript, not dropped as
-    far or invented, so a TV in the room does not hold the call) nor her voice. One per
-    bridge; the deadline and the last turns live in `state`, so a GoAway
+    far or invented, so a TV in the room does not hold the call) nor her voice, or `restart` when the
+    worker is stopping (`utils/stopping`). One per bridge; the deadline and the last turns live in `state`, so a GoAway
     reconnect neither resets nor extends them."""
+    stop_by = None
     while True:
+        if STOPPING.is_set() and not state.get("ended"):
+            # The worker is stopping (a deploy, the daily restart): what she is saying is let
+            # finish, for a moment, then each end is told and the board calls back.
+            stop_by = stop_by or time.monotonic() + _RESTART_WAIT_S
+            if _is_listening(state) or time.monotonic() >= stop_by \
+                    or not (state.get("replying") or state.get("tools_out")):
+                state["ended"] = RESTART
+                return
+            await asyncio.sleep(0.2)
+            continue
         if state.get("ended"):
             # Ended from outside the bridge (`_keep_call_claim`, listening mode's quiet).
             return
@@ -1986,7 +2012,6 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
 
     async def _listen_idle(lis: "listen.Listening") -> None:
         """Ten minutes with nothing said: a soft cue, the note kept, the call closed."""
-        from app.features import listen_store
         from app.utils.thread_pool import submit_background
         await send_msg({"type": "listen_cue"})
         await asyncio.sleep(listen.CUE_S)
@@ -1994,8 +2019,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         await lis.drain()
         lis.finish_trace("listen_idle")
         live_state["listen"] = None
-        submit_background(listen_store.finish, lis.user_id, lis.listen_id, took,
-                          _label="listen-finish")
+        submit_background(lis.finish, took, _label="listen-finish")
         live_state["ended"] = "listen_idle"
 
     async def _listen_loop() -> None:

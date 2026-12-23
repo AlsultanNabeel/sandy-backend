@@ -93,6 +93,11 @@ staging `apns.is_configured()` is false whatever is set, and every Sentry event 
 web: gunicorn --chdir cloud wsgi:app --workers 1 --threads 32 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
+On the stop signal (`utils/stopping.py`) the worker waits for the chat turns still writing what comes
+after their reply (`in_a_turn`; the hook is `gunicorn.conf.py`, 21 s from the signal), and a call lets
+her finish for 6 s at most, tells its device `restart` (the app: `live_error` with `why`), and keeps
+its session for the call back.
+
 One worker × thirty-two threads = thirty-two concurrent requests (two workers × sixteen until
 15 Dec 2026: each loaded the same models and the two ran the 512 MB dyno at 600 MB and over, R14).
 Each call holds a thread for its whole length. **There is no worker
@@ -2166,7 +2171,9 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   nothing heard: `{"type":"listen_cue"}`, `CUE_S` 2, the note saved by itself, the call ends with
   `listen_idle`. Listened seconds are not voice minutes: `usage_store.add_listen_seconds`
   (`listen_s`), allowance `SANDY_LISTEN_MINUTES_DAILY` (240, `metering.listen_seconds_left`).
-- **Kept.** `features/listen_store` (`sandy_listen`, §8): sealed batches, one row a session. A call
+- **Kept.** `features/listen_store` (`sandy_listen`, §8): sealed batches, one row a session. Lines the
+  database refuses wait on the call and are written with the next batch or at the end, and one that fails
+  there too never keeps the robot listening. A call
   that ends while a session is open, ended or being asked about saves it by itself
   (`listen.wrap_up` → `listen_store.finish`); the schedule tick saves one a dead worker left
   (`finish_stale`, 15 min). Saving is `tools_listen.save_session`: one `note` entry
