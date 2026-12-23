@@ -296,23 +296,23 @@ final class ScreenSnapshots: XCTestCase {
             let reminder = ScheduleItem(id: "r1", kind: "reminder", text: ar ? "خد الدوا" : "Take the pills",
                                         fireAt: soon, recurrence: "FREQ=DAILY", status: "pending",
                                         payload: ["important": .bool(true)], createdAt: made, source: "voice")
-            try await snap("detail-reminder", lang, BubbleHost(close: {}) { close in
+            try await snap("detail-reminder", lang, BubbleHost(close: {}, content: { close in
                 BlockDetailCard(subject: .reminder(reminder, allowRepeat: true),
                                 title: ar ? "التذكيرات" : "Reminders", save: { _ in }, delete: {}, dismiss: close)
-            })
+            }))
             let task = ListItem(id: "t1", list: "tasks", text: ar ? "اتصل بالبنك" : "Call the bank", done: false,
                                 due: soon, priority: "high", data: ["repeat": .string("weekly")],
                                 createdAt: made, source: "chat")
-            try await snap("detail-task", lang, BubbleHost(close: {}) { close in
+            try await snap("detail-task", lang, BubbleHost(close: {}, content: { close in
                 BlockDetailCard(subject: .item(task, isHabit: false, hasNotes: true),
                                 title: ar ? "اليوم" : "Today", save: { _ in }, delete: {}, dismiss: close)
-            })
+            }))
             let spent = LogEntry(id: "e1", kind: "expense", text: ar ? "غدا" : "Lunch", at: made,
                                  data: ["amount": .number(35), "category": .string("food")], source: "app")
-            try await snap("detail-expense", lang, BubbleHost(close: {}) { close in
+            try await snap("detail-expense", lang, BubbleHost(close: {}, content: { close in
                 BlockDetailCard(subject: .entry(spent), title: ar ? "مصروف" : "Expense",
                                 save: { _ in }, delete: {}, dismiss: close)
-            })
+            }))
             try await snap("add-task", lang, BlockAddSheet {
                 BlockDetailCard(subject: .item(ListItem.blank(list: "tasks"), isHabit: false, hasNotes: true),
                                 title: ar ? "المهام" : "Tasks", isNew: true,
@@ -471,14 +471,14 @@ final class ScreenSnapshots: XCTestCase {
             try await snap("name-bubbles", lang, VStack(spacing: Theme.Spacing.lg) {
                 RenameCard(heading: LanguageManager.shared.s("weather.change"),
                            placeholder: LanguageManager.shared.s("weather.cityPlaceholder"),
-                           current: ar ? "رام الله" : "Ramallah", dismiss: {}) { _ in }
+                           current: ar ? "رام الله" : "Ramallah", dismiss: {}, save: { _ in })
                 RenameCard(heading: LanguageManager.shared.s("control.ir.learnNew"),
                            placeholder: LanguageManager.shared.s("control.ir.learnPlaceholder"), current: "",
                            note: LanguageManager.shared.s("control.ir.learnAlertHint"),
-                           actionTitle: LanguageManager.shared.s("control.ir.learnStart"), dismiss: {}) { _ in }
+                           actionTitle: LanguageManager.shared.s("control.ir.learnStart"), dismiss: {}, save: { _ in })
                 ConfirmCard(title: LanguageManager.shared.s("account.reset.confirm"),
                             note: LanguageManager.shared.s("account.reset.warn"),
-                            action: LanguageManager.shared.s("account.reset"), dismiss: {}) {}
+                            action: LanguageManager.shared.s("account.reset"), dismiss: {}, run: {})
             }
             .padding(Theme.Spacing.lg)
             .frame(maxHeight: .infinity, alignment: .top))
@@ -533,9 +533,9 @@ final class ScreenSnapshots: XCTestCase {
             })
             let page = Self.todayAnswers(lang)(URLRequest(url: URL(fileURLWithPath: "/api/hub"))).body
             let hub = try JSONDecoder().decode(HubPage.self, from: page)
-            try await snap("today-result", lang, BubbleHost(close: {}) { close in
+            try await snap("today-result", lang, BubbleHost(close: {}, content: { close in
                 HubResultCard(item: hub.results[0], dismiss: close)
-            })
+            }))
         }
     }
 }

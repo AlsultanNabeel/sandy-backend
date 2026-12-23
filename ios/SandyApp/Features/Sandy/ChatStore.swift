@@ -414,7 +414,7 @@ final class ChatStore: ObservableObject {
                         if let id = sandyID { self.messages.removeAll { $0.id == id } }
                         sandyID = nil
                         if generation == self.sendGeneration { self.sending = true }
-                    }) {
+                    }, {
                         // نمرّر سيشن المحادثة فتتذكّرها ساندي مستقلة عن باقي محادثاتك.
                         // أول قطعة توصل تستبدل مؤشّر الكتابة بفقاعة نصّية تكبر تدريجياً —
                         // ردود الأدوات (زي "أضف مهمة") ما فيها قطع، بترجع دفعة وحدة بالنهاية.
@@ -427,7 +427,7 @@ final class ChatStore: ObservableObject {
                                 guard let self, generation == self.sendGeneration else { return }
                                 self.activity = shown
                             }
-                        }) { [weak self] partial in
+                        }, onChunk: { [weak self] partial in
                             // Generation as well as cancellation. Cancellation
                             // is cooperative and observed at the next check, so
                             // between `sendTask?.cancel()` and this closure
@@ -440,8 +440,8 @@ final class ChatStore: ObservableObject {
                                   generation == self.sendGeneration else { return }
                             if partial.count > bestPartial.count { bestPartial = partial }
                             chunks.take(partial)
-                        }
-                    }
+                        })
+                    })
                     chunks.stop()
                     reply = result.reply
                     drawn = result.made

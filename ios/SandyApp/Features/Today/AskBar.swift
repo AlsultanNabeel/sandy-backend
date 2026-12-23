@@ -192,13 +192,13 @@ struct AskBar: View {
         let id = sends.id(for: message)
         Task {
             do {
-                let out = try await ChatStore.withConnectionRetry(onRetry: { reply = "" }) {
+                let out = try await ChatStore.withConnectionRetry(onRetry: { reply = "" }, {
                     try await state.api.sendMessageStreaming(message, clientMsgId: id, onStep: { step, line in
                         pacer.say(ChatStep.text(step, line: line)) { activity = $0 }
-                    }) { partial in
+                    }, onChunk: { partial in
                         reply = partial
-                    }
-                }
+                    })
+                })
                 sends.answered(message)
                 reply = out.reply
                 RobotVoice.shared.heard(out.robotVoice)

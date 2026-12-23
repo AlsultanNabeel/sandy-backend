@@ -191,7 +191,7 @@ final class HubTests: XCTestCase {
         var steps: [String] = []
         let reply = try await TestClient.make().sendMessageStreaming("قارني", onStep: { step, line in
             steps.append(ChatStep.text(step, line: line))
-        }) { _ in }
+        }, onChunk: { _ in })
         XCTAssertEqual(steps.first, "عم دوّر على أسعار آيفون…")
         XCTAssertEqual(steps.last, ChatStep.label("list_add"))
         XCTAssertEqual(reply.job, "j1")
