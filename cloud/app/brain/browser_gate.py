@@ -4,8 +4,9 @@
 It is our own connection to the session, apart from browser-use's (`install`): every target, the
 tabs open now and every tab, frame and worker attached later (`Target.setAutoAttach` with
 `waitForDebuggerOnStart` on the browser and on each target, so each one waits until the gate is
-on it), has `Fetch.enable` on it, no websocket or peer connection in its scripts (`PAGE_GUARD_JS`,
-before the page's own), websockets blocked (`Network.setBlockedURLs`) and watched
+on it), has `Fetch.enable` on it, no websocket or peer connection in its scripts (`page_guard`,
+before the page's own; on a fill no event stream and no window on another site either), websockets
+blocked (`Network.setBlockedURLs`) and watched
 (`Network.webSocketCreated`), and every request stops at the gate first (`decide`):
 
   * the page's own site: a read goes; after his yes (`approve`) exactly one send goes, the first
@@ -19,11 +20,18 @@ before the page's own), websockets blocked (`Network.setBlockedURLs`) and watche
     that carries a value of hers, whatever made it (a script, a choice in a list) and whatever it
     is, a read or an image too, held the same way, or failed on a site she only fills (`asks`);
     any other send is failed and logged;
+    once Sandy wrote, a script's refresh of the order's total (`refreshes_total`: a POST named
+    exactly in `TOTALS_QUERY` or `TOTALS_ROUTES`, never one that orders, books, pays, signs in or
+    makes an account) goes to the page's own site and no other, her values in its body, never in
+    its address;
     on a site he lets her send on (`asks`), a step of a form in pages (`step`: the click on a
     page's Next, never a button that names a send) lets that page's own sends go, `STEP_SENDS` at
     most within `ACTED_S`, from that tab alone, until the agent's next action (`end_step`), and
     `MAX_PAGES` steps a fill: only the final send waits for his yes;
-  * another site: what a page loads goes (a script, a style, a font, an image, media, by GET);
+  * another site (`away`): what a page loads goes (a script, a style, a font, an image, media, by
+    GET) until Sandy writes on the page; after that only a script, a style or a font, from a site
+    the page had already loaded from (`_loads`), the host of one blocked from a new site kept to
+    be asked about if the fill fails (`to_trust`), an image's never;
     anything that sends (a fetch, a beacon, a form, a frame, any method but GET) is failed and
     logged, and a host a script of the page called (XHR, Fetch) is kept (`backends`): what he
     may be asked to trust for the site;
@@ -53,11 +61,12 @@ import base64
 import binascii
 import functools
 import ipaddress
+import json
 import logging
 import re
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
-from urllib.parse import unquote_plus, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +75,9 @@ LEAK, SOCKET, CUT = "leak", "socket", "cut"
 READS = ("GET", "HEAD", "OPTIONS")
 # What a page loads from anywhere: never a send.
 LOADS = ("Script", "Stylesheet", "Font", "Image", "Media")
+# Of those, what a form is built of: still loaded once she has written on it, from a site the page
+# had already loaded from.
+BUILDS = ("Script", "Stylesheet", "Font")
 # The only sends his yes lets through: a page, or a script's own request (never an image, a
 # beacon or any other load a page could carry a send in).
 SENDS = ("Document", "XHR", "Fetch")
@@ -73,6 +85,14 @@ SENDS = ("Document", "XHR", "Fetch")
 CALLS = ("XHR", "Fetch")
 # What follows these on the page's own site is held for him: a click, an Enter or any other key.
 SENDING = ("click", "enter", "keys")
+# The only requests of a page's own scripts that go to its own site once she has written, with her
+# values in their body: the ones that refresh an order's total when an address or a shipping choice
+# changes. Each is exact, and none of them places an order, books, pays, signs in or makes an
+# account: a query key with its one value, or the route a request names (its path's end, or
+# WordPress's «rest_route»).
+TOTALS_QUERY = (("wc-ajax", "update_order_review"),)   # WooCommerce's classic checkout
+TOTALS_ROUTES = ("/wc/store/v1/cart/update-customer",   # WooCommerce's block checkout
+                 "/wc/store/v1/cart/select-shipping-rate")
 # What a click or a key made comes this soon after it; a request later is not its.
 ACTED_S = 10
 # A form in pages: the click on a page's Next (`step`) lets that page's own sends go, at most these
@@ -89,9 +109,12 @@ _B64 = re.compile(r"[A-Za-z0-9+/_-]{8,}={0,2}")
 _HEX = re.compile(r"(?:[0-9a-fA-F]{2}){4,}")
 _NO_NETWORK = ("data:", "blob:", "about:")
 _PATTERNS = [{"urlPattern": "*", "requestStage": "Request"}]
+# A page on its way in any tab, asked of the browser itself: a new window's first request is asked
+# about even when it leaves before the gate is on that window.
+_ANY_PAGE = [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}]
 _SOCKETS = {"urls": ["ws://*", "wss://*"],
             "urlPatterns": [{"urlPattern": "ws://*:*/*", "block": True}, {"urlPattern": "wss://*:*/*", "block": True}]}
-# Run in every page, frame and worker before its own scripts: no websocket, no peer connection
+# Run in every page, frame and worker before its own scripts: no websocket and no peer connection
 # (each a way out the network gate never sees: tried on Steel, 2 Nov 2026, a blocked websocket
 # still opened), and in a page no hint to open a name or a connection to another host
 # (dns-prefetch, preconnect: they reach the network with no request the gate is asked about).
@@ -100,7 +123,7 @@ PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("bl
     try { Object.defineProperty(globalThis, name, {value: no, writable: false, configurable: false}); } catch (e) {} }
   if (typeof Element === "undefined" || typeof document === "undefined") return;
   const HINT = /(^|\s)(dns-prefetch|preconnect)(\s|$)/i;
-  const away = (href) => { try { return new URL(href || "", location.href).hostname !== location.hostname; }
+  const away = (href) => { try { return new URL(href || "", document.baseURI).hostname !== location.hostname; }
     catch (e) { return true; } };
   const P = (o, k) => Object.getOwnPropertyDescriptor(o, k);
   const getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute,
@@ -182,7 +205,69 @@ PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("bl
     setAttr.call(m, "content", "off"); (document.head || document.documentElement).appendChild(m); } catch (e) {} };
   if (document.documentElement) meta(); else document.addEventListener("readystatechange", meta, {once: true});
 })()"""
+# What a fill's pages get on top of it; a search holds nothing of his and reads the site as it is.
+# An EventSource is refused as a websocket is: on Steel, 12 Nov 2026, one sent a value on its first
+# request before the gate stopped its reconnect.
+FILL_GUARD_JS = r"""(() => {
+  try { Object.defineProperty(globalThis, "EventSource", {value: globalThis.WebSocket, writable: false, configurable: false}); } catch (e) {}
+  if (typeof Element === "undefined" || typeof document === "undefined") return;
+  // What it reads with is kept from before the page's own scripts, which can put their own in its place.
+  const kept = (f) => Function.prototype.call.bind(f), read = (type, name) => kept(Object.getOwnPropertyDescriptor(type.prototype, name).get);
+  const attr = kept(Element.prototype.getAttribute), attrNS = kept(Element.prototype.getAttributeNS),
+        first = kept(Document.prototype.querySelector), all = kept(Document.prototype.querySelectorAll),
+        path = kept(Event.prototype.composedPath), prevent = kept(Event.prototype.preventDefault),
+        ends = kept(String.prototype.endsWith), cut = kept(String.prototype.slice), low = kept(String.prototype.toLowerCase),
+        base = read(Node, "baseURI"), inPage = read(Node, "isConnected"), Address = URL, host = read(URL, "hostname"), scheme = read(URL, "protocol");
+  // Whether a host is the site's own or one he trusts for it: `Gate.away`'s rule, told to the page.
+  const OURS = __OURS__;
+  const among = (list, is) => { for (let i = 0; i < list.length; i++) if (is(list[i])) return true; return false; };
+  const under = (name, top) => name === top || ends(name, "." + top);
+  const ours = (named) => { const name = ends(named, ".") ? cut(named, 0, -1) : named;
+    return name === OURS.site || among(OURS.trusted, (host) => name === host)
+      || (under(name, OURS.site) && !among(OURS.suffixes, (top) => under(name, top))); };
+  // No new window on another site from the page's own scripts: a new window's first request can
+  // leave before the gate is on it (seen on Steel, 12 Nov 2026), so it is stopped here at the
+  // source. One on the site itself opens, on an address of the site and nothing else: an empty one
+  // could be sent anywhere by its first request, and so could one the page holds, so the page is
+  // handed none. What stays in this tab is the gate's, which tells him the host it was going to.
+  const opens = (href) => { try { const url = new Address(href, base(document)), kind = scheme(url);
+    return kind === "blob:" || ((kind === "http:" || kind === "https:") && ours(host(url))); } catch (e) { return false; } };
+  const here = (name) => among(["", "_self", "_parent", "_top"], (own) => low(name) === own)
+    || among(all(document, "iframe"), (frame) => attr(frame, "name") === name);
+  const aimed = (name) => String(name ?? attr(first(document, "base[target]") || document.documentElement, "target") ?? "");
+  const open = kept(window.open);
+  const opened = (url, name, features) => { const to = String(url ?? ""), where = String(name ?? "_blank") || "_blank";
+    if (here(where)) return open(window, to, where, features);
+    if (to && opens(to)) open(window, to, where, features);
+    return null; };
+  Object.defineProperty(window, "open", {value: function (url, name, features) { return opened(url, name, features); }, configurable: false});
+  const reopen = kept(Document.prototype.open);
+  Object.defineProperty(Document.prototype, "open", {value: function (...a) {
+    return a.length > 2 ? opened(a[0], a[1], a[2]) : reopen(this, ...a); }, configurable: false});
+  const XLINK = "http://www.w3.org/1999/xlink";
+  const address = (el) => el.localName === "a" || el.localName === "area" ? attr(el, "href") ?? attrNS(el, XLINK, "href") : null;
+  // A link clicked with a key held or the middle button opens a new window whatever its target.
+  const strays = (link, e) => ((e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)) || !here(aimed(attr(link, "target"))))
+    && !opens(address(link));
+  const clicked = (e) => { const way = path(e);
+    for (let i = 0; i < way.length; i++) if (way[i].nodeType === 1 && address(way[i]) !== null) {
+      if (strays(way[i], e)) prevent(e); return; } };
+  for (const kind of ["click", "auxclick"]) window.addEventListener(kind, clicked, true);
+  // A link in no page is clicked with no event this window hears.
+  const click = kept(HTMLElement.prototype.click);
+  Object.defineProperty(HTMLElement.prototype, "click", {value: function () {
+    if (inPage(this) || address(this) === null || !strays(this, null)) click(this); }, configurable: false});
+  const leaves = (form, button) => { const said = (own, its) => (button && attr(button, own)) ?? attr(form, its);
+    const to = said("formaction", "action");
+    return !here(aimed(said("formtarget", "target"))) && !!to && !opens(to); };
+  const send = kept(HTMLFormElement.prototype.submit);
+  Object.defineProperty(HTMLFormElement.prototype, "submit", {value: function () {
+    if (!leaves(this, null)) send(this); }, configurable: false});
+  window.addEventListener("submit", (e) => { if (leaves(e.target, e.submitter)) prevent(e); }, true);
+})()"""
 _FRAMES = ("page", "iframe")
+# The code a browser answers with when a target has no such command.
+_NO_COMMAND = "-32601"
 
 
 def _readings(raw: str) -> str:
@@ -242,8 +327,33 @@ def root_of(url: str) -> str:
     return _root(urlsplit(str(url or "")).hostname or "")
 
 
+def refreshes_total(url: str) -> bool:
+    """Whether an address names one of the order-total refreshes (`TOTALS_QUERY`, `TOTALS_ROUTES`)
+    and nothing else: «wc-ajax» or «rest_route» given once, or no such key and the path's route.
+    Any other value, or two of them, is not one («wc-ajax=checkout» places the order)."""
+    parts = urlsplit(str(url or ""))
+    query = parse_qs(parts.query, keep_blank_values=True)
+    keys = {key for key, _ in TOTALS_QUERY}
+    named = [(key, value) for key in sorted(keys | {"rest_route"}) for value in query.get(key, [])]
+    if len(named) > 1:
+        return False
+    if named and named[0][0] in keys:
+        return named[0] in TOTALS_QUERY
+    route = (named[0][1] if named else parts.path).rstrip("/")
+    return any(route.endswith(end) for end in TOTALS_ROUTES)
+
+
 def host_of(url: str) -> str:
     return (urlsplit(str(url or "")).hostname or "").lower().rstrip(".")
+
+
+def _suffixes_in(site: str) -> List[str]:
+    """The public suffixes at or under ``site``: a host at or under one is a site of its own
+    («b.s3.amazonaws.com» is not «amazonaws.com»'s). What lets the page's guard tell a site
+    exactly as `_root` does, with no list of its own."""
+    listed = {rule.removeprefix("*.") for rule in _suffixes()._publicsuffix if not rule.startswith("!")}
+    inside = {name for name in listed if name.endswith(f".{site}")}
+    return sorted(inside | ({site} if _suffixes().privatesuffix(site) is None else set()))
 
 
 class Gate:
@@ -261,6 +371,10 @@ class Gate:
         # Whether Sandy typed on the page yet (or chose in a list): from then on a read after a
         # click is held too, and any request to the site that carries a value of hers.
         self.wrote = False
+        # The other sites the page loaded something from before she wrote (`_loads`), and the hosts
+        # of a script, a style or a font blocked after it from a site it had not (`to_trust`).
+        self._loaded: Set[str] = set()
+        self._late: List[str] = []
         # Whether his yes can send on this site (a `submit` site): if not, what would be held is failed.
         self.asks = True
         # A page he took over: what he sends to its own site goes (`browser_job._handing`).
@@ -310,15 +424,33 @@ class Gate:
         self.steps = 0
         self.pages: List[List[Dict[str, Any]]] = []
 
-    def acted(self, kind: str, text: str = "", *, target: str = "", node: Optional[int] = None) -> None:
+    def _own(self, url: str) -> bool:
+        return root_of(url) == self.site
+
+    def away(self, url: str) -> bool:
+        """Whether this is another site: not the page's own, nor a host he trusts for it. The one
+        rule of the gate and of a fill's page guard (`page_guard`)."""
+        return not self._own(url) and host_of(url) not in self.trusted
+
+    def acted(self, kind: str, text: str = "", *, target: str = "", node: Optional[int] = None,
+              changed: bool = False) -> None:
         """What the model just did on the page: «click», «enter», «keys», «type» or «select» (with
-        what it typed or chose), on the element ``node`` of the tab ``target`` when it is known."""
+        what it typed or chose), on the element ``node`` of the tab ``target`` when it is known.
+        ``changed`` is a click that changed a value (a checkbox, a radio): it counts as writing,
+        so from then on the site is sealed to any value of hers the same as a typed one would."""
         self.last, self.acted_at = kind, time.monotonic()
         if node is not None:
             self.action = {"kind": kind, "target": str(target or ""), "node": node}
-        if kind in ("type", "select") and not self.browsing:
+        if self.browsing:
+            return
+        writes = kind in ("type", "select")
+        if writes:
             self.end_step()
+        if writes or changed:
+            # Once something is written on the page it stays written for the whole fill, through
+            # every page after it: a value of hers is now on the page to leak.
             self.wrote = True
+        if writes:
             self.watch(text)
 
     def watch(self, text: str) -> None:
@@ -415,6 +547,12 @@ class Gate:
         stopped on any of them: what he may be asked to trust for the site."""
         return [h for h in self._backends if h not in self._leaked]
 
+    def to_trust(self) -> List[str]:
+        """What he may be asked to trust for the site when a fill fails: the hosts its scripts
+        called (`backends`), then those a script, a style or a font was blocked from after she
+        wrote, a new site (`_loads`); never an image's, never one a value of his was stopped on."""
+        return [h for h in dict.fromkeys(self._backends + self._late) if h not in self._leaked]
+
     def _his_send(self, method: str, url: str, resource_type: str, session: str, frame: str) -> bool:
         """Whether this is the one send his yes lets through (and it is taken). A script's read
         with nothing of his in it, a check the click made first, goes without taking it."""
@@ -429,6 +567,25 @@ class Gate:
             return True
         return False
 
+    def _loads(self, method: str, url: str, resource_type: str) -> bool:
+        """Whether a page may load this from another site. Anything it loads goes until she writes.
+        After that only what a form is built of (`BUILDS`), and only from a site it had already
+        loaded from: a date picker loaded late, the next page's scripts. A new site, or an image,
+        never: a value split or keyed past what `_carries` reads would leave by it."""
+        if method != "GET" or resource_type not in LOADS:
+            return False
+        if not self.wrote:
+            self._loaded.add(root_of(url))
+            return True
+        return resource_type in BUILDS and root_of(url) in self._loaded
+
+    def _totals(self, method: str, url: str, resource_type: str) -> bool:
+        """Once she has written, a script's refresh of the order's total on the page's own site
+        (`refreshes_total`) goes, her values in its body: the shop's total for his address. Never
+        with a value of hers in its address, and never taking his yes's one send."""
+        return (self.wrote and method == "POST" and resource_type in CALLS and refreshes_total(url)
+                and not self._carries(url, ""))
+
     def _carries(self, url: str, body: str) -> bool:
         """Whether a request carries a value Sandy typed, as typed or encoded: escaped for a link
         (once or twice), in base64 or its web form, or in hex."""
@@ -442,9 +599,10 @@ class Gate:
         method, url = str(method or "").upper(), str(url or "")
         if url.startswith(_NO_NETWORK):
             return GO
-        own = root_of(url) == self.site
-        backend = not own and host_of(url) in self.trusted
-        if not own and not backend and self._carries(url, body):
+        own = self._own(url)
+        away = self.away(url)
+        backend = not own and not away
+        if away and self._carries(url, body):
             self.blocked.append((method, url))
             self._leaked.add(host_of(url))
             self.stop(LEAK, host_of(url))
@@ -467,6 +625,8 @@ class Gate:
                 return self._hold(method, url, session, request)
             return GO
         if own:
+            if self._totals(method, url, resource_type):
+                return GO
             if self._his_send(method, url, resource_type, session, frame):
                 return GO
             if stepped:
@@ -485,28 +645,69 @@ class Gate:
                 return GO
             self.blocked.append((method, url))
             return BLOCK
-        if method == "GET" and resource_type in LOADS:
+        if self._loads(method, url, resource_type):
             return GO
         self.blocked.append((method, url))
         if resource_type in CALLS and host_of(url) and host_of(url) not in self._backends:
             self._backends.append(host_of(url))
+        if (self.wrote and method == "GET" and resource_type in BUILDS and host_of(url)
+                and host_of(url) not in self._late):
+            self._late.append(host_of(url))
         return BLOCK
 
 
-async def _cover(client, gate: Gate, session: str, kind: str = "page") -> None:
-    """The gate on one target, and on whatever it opens next (its frames and workers)."""
+def page_guard(gate: Gate) -> str:
+    """The script each page of the session runs before its own."""
+    if gate.browsing:
+        return PAGE_GUARD_JS
+    ours = {"site": gate.site, "trusted": sorted(gate.trusted), "suffixes": _suffixes_in(gate.site)}
+    return f"{PAGE_GUARD_JS};\n{FILL_GUARD_JS.replace('__OURS__', json.dumps(ours))}"
+
+
+async def _cover(client, gate: Gate, session: str, kind: str = "page",
+                 let_go: Optional[Callable[[], Any]] = None) -> None:
+    """The gate on one target, and on whatever it opens next (its frames and workers).
+
+    ``let_go`` is for a new tab its opener has no hold of (a link to a new tab, by default): it
+    has no page to answer for it until it is let run, so waiting for all its answers first waits
+    `CALL_S` for nothing and ends the fill. The browser itself answers for its requests: once they
+    stop at the gate it is let run, and what was asked of its page, sent before that, is done
+    before the page's own scripts."""
     from app.integrations.browser_cdp import within
+    guard = page_guard(gate)
+    of_page = []
     if kind in _FRAMES:
         # A script for new documents runs only where the page domain is on.
-        await within(client.send.Page.enable(params={}, session_id=session))
-        await within(client.send.Page.addScriptToEvaluateOnNewDocument(
-            params={"source": PAGE_GUARD_JS, "runImmediately": True}, session_id=session))
-    await within(client.send.Runtime.evaluate(params={"expression": PAGE_GUARD_JS}, session_id=session))
-    await within(client.send.Fetch.enable(params={"patterns": _PATTERNS}, session_id=session))
-    await within(client.send.Network.enable(params={}, session_id=session))
-    await within(client.send.Network.setBlockedURLs(params=_SOCKETS, session_id=session))
-    await within(client.send.Target.setAutoAttach(
-        params={"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}, session_id=session))
+        of_page += [lambda: client.send.Page.enable(params={}, session_id=session),
+                    lambda: client.send.Page.addScriptToEvaluateOnNewDocument(
+                        params={"source": guard, "runImmediately": True}, session_id=session)]
+    of_page += [lambda: client.send.Runtime.evaluate(params={"expression": guard}, session_id=session),
+                lambda: client.send.Network.enable(params={}, session_id=session),
+                lambda: client.send.Network.setBlockedURLs(params=_SOCKETS, session_id=session)]
+
+    async def stop_requests():
+        try:
+            await client.send.Fetch.enable(params={"patterns": _PATTERNS}, session_id=session)
+        except RuntimeError as exc:
+            # A page's own worker has no such command of its own (Chrome 158 and 159): what it
+            # asks for, and what a worker of its own does, stops at the gate on its page.
+            if kind != "worker" or _NO_COMMAND not in str(exc):
+                raise
+    of_browser = [stop_requests,
+                  lambda: client.send.Target.setAutoAttach(
+                      params={"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}, session_id=session)]
+    if let_go is None:
+        for ask in of_page + of_browser:
+            await within(ask())
+        return
+    asked = asyncio.gather(*(within(ask()) for ask in of_page))
+    try:
+        for ask in of_browser:
+            await within(ask())
+        await within(let_go())
+        await asked
+    finally:
+        asked.cancel()
 
 
 async def _still_there(client, target: str) -> bool:
@@ -524,10 +725,20 @@ async def install(client, gate: Gate) -> None:
     would each judge its requests; seen on Steel, 2 Nov 2026); GateError when it cannot be."""
     from app.integrations.browser_cdp import within
     covered: Set[str] = set()
+    covering: Dict[str, "asyncio.Future"] = {}
+
+    def answer(reply) -> None:
+        # An answer the closing connection never sends is no error of the page's.
+        asyncio.ensure_future(reply).add_done_callback(lambda done: done.cancelled() or done.exception())
 
     def on_paused(event: Dict[str, Any], session: Optional[str] = None) -> None:
         request = event.get("request") or {}
         rid = event.get("requestId")
+        if session is None and not gate.away(request.get("url", "")):
+            # The browser's own asking (`_ANY_PAGE`) is for another site alone: a page of the
+            # site's is judged once, by the gate on its tab.
+            answer(client.send.Fetch.continueRequest(params={"requestId": rid}))
+            return
         sent_before = len(gate.sent)
         verdict = gate.decide(request.get("method", ""), request.get("url", ""), event.get("resourceType", ""),
                               body=str(request.get("postData") or ""), session=str(session or ""),
@@ -547,8 +758,7 @@ async def install(client, gate: Gate) -> None:
                         urlsplit(request.get("url", "")).hostname)
             reply = client.send.Fetch.failRequest(params={"requestId": rid, "errorReason": "BlockedByClient"},
                                                   session_id=session)
-        # An answer the closing connection never sends is no error of the page's.
-        asyncio.ensure_future(reply).add_done_callback(lambda done: done.cancelled() or done.exception())
+        answer(reply)
 
     def on_response(event: Dict[str, Any], session: Optional[str] = None) -> None:
         if gate.sent_id and event.get("requestId") == gate.sent_id:
@@ -570,15 +780,32 @@ async def install(client, gate: Gate) -> None:
         target = info.get("targetId") or new
         if not new:
             return
+        url = str(info.get("url") or "")
+        # A new tab or window on another site has no place in a fill: it is closed, never covered
+        # and never run.
+        foreign_tab = (not gate.browsing and info.get("type") == "page" and url[:4].lower() == "http"
+                       and gate.away(url))
         fresh = target not in covered
         covered.add(target)
-        if info.get("type") == "page":
+        if info.get("type") == "page" and not foreign_tab:
             gate.sessions.setdefault(target, new)
+
+        def let_go():
+            return client.send.Runtime.runIfWaitingForDebugger(session_id=new)
 
         async def hold_then_go():
             try:
+                if foreign_tab:
+                    gate.blocked.append(("NEWTAB", url))
+                    logger.info("[browser] a new tab to another site was closed: %s", urlsplit(url).hostname)
+                    await within(client.send.Target.closeTarget(params={"targetId": target}))
+                    return
                 if fresh:
-                    await _cover(client, gate, new, str(info.get("type") or ""))
+                    alone = (event.get("waitingForDebugger") and info.get("type") == "page"
+                             and info.get("canAccessOpener") is False)
+                    await _cover(client, gate, new, str(info.get("type") or ""), let_go if alone else None)
+                    if alone:
+                        return
             except _WIRE_ERRORS:
                 # A target the gate is not on never runs. One already gone (a frame that closed
                 # while the gate was put on it: ads and consent frames do) ran nothing; one still
@@ -588,8 +815,8 @@ async def install(client, gate: Gate) -> None:
                 gate.stop("uncovered", host_of(str(info.get("url") or "")))
                 return
             if event.get("waitingForDebugger"):
-                await client.send.Runtime.runIfWaitingForDebugger(session_id=new)
-        asyncio.ensure_future(hold_then_go())
+                await let_go()
+        covering.setdefault(target, asyncio.ensure_future(hold_then_go()))
 
     def on_cut(reading: "asyncio.Future") -> None:
         # Our connection's reader ended without our stopping it: the connection dropped.
@@ -603,9 +830,21 @@ async def install(client, gate: Gate) -> None:
         client.register.Target.attachedToTarget(on_attached)
         await within(client.send.Target.setAutoAttach(
             params={"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}))
+        if not gate.browsing:
+            try:
+                await within(client.send.Fetch.enable(params={"patterns": _ANY_PAGE}))
+            except RuntimeError as exc:
+                # A browser that cannot be asked as a whole: the page guard alone stops a new
+                # window at its source, and every tab still has the gate on it.
+                logger.warning("[browser] the browser itself is not asked about new windows: %s", exc)
         targets = (await within(client.send.Target.getTargets())).get("targetInfos") or []
         for t in targets:
-            if t.get("type") != "page" or t["targetId"] in covered:
+            if t.get("type") != "page":
+                continue
+            if t["targetId"] in covered:
+                # Attached by itself a moment ago: a page opened before the gate is on its tab
+                # would load unseen.
+                await covering[t["targetId"]]
                 continue
             covered.add(t["targetId"])
             session = (await within(client.send.Target.attachToTarget(

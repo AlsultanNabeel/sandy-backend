@@ -2,7 +2,8 @@
 question. On the page's own site a read goes and a send goes only in the moment after his yes;
 a request right after a click or a key is held for him (once she typed, a read too); his yes lets exactly one send
 through, from the tab and frame he said yes to. From another site what a page
-loads goes (a script, a style, a font, an image, media), and anything that sends is blocked. A
+loads goes (a script, a style, a font, an image, media) until she writes on the page, then only a
+script, a style or a font from a site it had loaded from, and anything that sends is blocked. A
 request to any other site that carries a value Sandy typed stops the fill, a GET for an image
 too. Every target (tabs, frames, workers, old and new) waits until the gate is on it, websockets
 are blocked and one made anyway stops the fill, and a gate that cannot be put on fails closed."""
@@ -196,9 +197,72 @@ def test_every_target_waits_until_the_gate_is_on_it_and_websockets_are_blocked()
     # Pages and frames get it before every new document of theirs, with their page domain on.
     for sid in ("s2", "s3"):
         assert names.index(("Page.enable", sid)) < names.index(("Page.addScriptToEvaluateOnNewDocument", sid))
-    assert {"source": G.PAGE_GUARD_JS, "runImmediately": True} in client.of("Page.addScriptToEvaluateOnNewDocument")
+    assert {"source": G.page_guard(gate), "runImmediately": True} in client.of("Page.addScriptToEvaluateOnNewDocument")
     assert ("Page.addScriptToEvaluateOnNewDocument", "s4") not in names
     assert gate.sessions == {"t1": "s1", "ts2": "s2"}
+
+
+@pytest.mark.parametrize("kind, code, breach", [("worker", -32601, None), ("worker", -32000, "uncovered"),
+                                                ("shared_worker", -32601, "uncovered"), ("iframe", -32601, "uncovered")])
+def test_only_a_pages_own_worker_may_have_no_gate_of_its_own(kind, code, breach):
+    client, gate = FakeCDP(), _gate()
+
+    def refuse(params, session_id):
+        if session_id == "s2":
+            raise RuntimeError({"code": code, "message": "'Fetch.enable' wasn't found"})
+        return {}
+    client.answers["Fetch.enable"] = refuse
+
+    async def flow():
+        await G.install(client, gate)
+        client.answers["Target.getTargets"] = {"targetInfos": [{"targetId": "t2", "type": kind}]}   # still there
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2", "waitingForDebugger": True,
+                                                      "targetInfo": {"targetId": "t2", "type": kind, "url": ""}})
+        await asyncio.sleep(0.05)
+    asyncio.run(flow())
+    names = [n for n, _, sid in client.sent if sid == "s2"]
+    assert gate.breach == breach and ("Runtime.runIfWaitingForDebugger" in names) is (breach is None)
+    # The rest of the gate is on it all the same, its own workers held too.
+    assert breach or {"Runtime.evaluate", "Network.setBlockedURLs", "Target.setAutoAttach"} <= set(names)
+
+
+def _alone(refused=()):
+    """A new tab its opener has no hold of: only the browser answers for it until it is let run."""
+    ran = asyncio.Event()
+    client = FakeCDP()
+    client.answers["Runtime.runIfWaitingForDebugger"] = lambda params, sid: ran.set() or {}
+
+    def of_page(name):
+        def answer(params, session_id):
+            async def later():
+                await ran.wait()
+                if name in refused:
+                    raise ConnectionError("gone")
+                return {}
+            return later() if session_id == "s2" else {}
+        return answer
+    for name in ("Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Runtime.evaluate", "Network.enable",
+                 "Network.setBlockedURLs"):
+        client.answers[name] = of_page(name)
+    return client
+
+
+@pytest.mark.parametrize("refused, breach", [((), None), (("Network.setBlockedURLs",), "uncovered")])
+def test_a_new_tab_with_no_hold_on_it_runs_once_its_requests_stop_at_the_gate(refused, breach):
+    client, gate = _alone(refused), _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        client.answers["Target.getTargets"] = {"targetInfos": [{"targetId": "t2", "type": "page"}]}   # still there
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2", "waitingForDebugger": True, "targetInfo": {
+            "targetId": "t2", "type": "page", "url": "", "canAccessOpener": False}})
+        await asyncio.sleep(0.05)
+    asyncio.run(flow())
+    names = [n for n, _, sid in client.sent if sid == "s2"]
+    ran = names.index("Runtime.runIfWaitingForDebugger")
+    # Its requests stop at the gate, and all that is for its page is asked, before it runs.
+    assert names.index("Fetch.enable") < ran and ran == len(names) - 1 and names.count("Runtime.runIfWaitingForDebugger") == 1
+    assert "Page.addScriptToEvaluateOnNewDocument" in names and gate.breach == breach
 
 
 def test_a_target_the_gate_cannot_cover_stops_the_fill_and_never_runs():
@@ -352,7 +416,26 @@ def test_a_tab_gets_one_gate_even_when_it_is_attached_twice():
         await client.fire("Target.attachedToTarget", {"sessionId": "s9", "targetInfo": {"targetId": "t1", "type": "page"},
                                                       "waitingForDebugger": False})
     asyncio.run(flow())
-    assert [sid for name, _, sid in client.sent if name == "Fetch.enable"] == ["s1"]
+    assert [sid for name, _, sid in client.sent if name == "Fetch.enable" and sid] == ["s1"]
+
+
+def test_the_gate_is_on_the_tab_already_open_once_it_is_said_to_be():
+    """The open tab is attached by itself, its gate put on beside us: the fill's first page waits for it."""
+    client = FakeCDP()
+
+    def attach(params, session_id):
+        if session_id is None:
+            client.handlers["Target.attachedToTarget"]({"sessionId": "s1", "targetInfo": {"targetId": "t1", "type": "page"},
+                                                        "waitingForDebugger": False}, None)
+        return {}
+    client.answers["Target.setAutoAttach"] = attach
+    done = []
+
+    async def flow():
+        await G.install(client, _gate())
+        done.extend((name, sid) for name, _, sid in client.sent)
+    asyncio.run(flow())
+    assert ("Fetch.enable", "s1") in done and ("Target.setAutoAttach", "s1") in done
 
 
 @pytest.mark.parametrize("way", ["appendChild", "insertBefore", "replaceChild", "insertAdjacentElement",
@@ -580,3 +663,274 @@ def test_steps_are_for_a_site_he_lets_her_send_on_and_a_few_pages_only():
     for _ in range(G.MAX_PAGES):
         gate.step("s1", [])
     assert not gate.can_step()
+
+# ── New windows to another site: the gate never sees their first request (12 Nov 2026) ──
+
+def test_a_new_tab_to_another_site_during_a_fill_is_closed_not_run():
+    """A new top-level target to another host is closed, never covered and never let run: its
+    first request would commit before the gate's Fetch is on it."""
+    client = FakeCDP()
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2",
+            "targetInfo": {"targetId": "t2", "type": "page", "url": f"{OTHER}/x"},
+            "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert client.of("Target.closeTarget") == [{"targetId": "t2"}]
+    names = [(n, sid) for n, _, sid in client.sent]
+    assert ("Fetch.enable", "s2") not in names and ("Runtime.runIfWaitingForDebugger", "s2") not in names
+    assert "t2" not in gate.sessions and ("NEWTAB", f"{OTHER}/x") in gate.blocked
+
+
+def test_the_browser_itself_is_asked_about_another_sites_page_and_never_judges_the_sites_own():
+    """The site's page is judged once, by the gate on its tab: judged here too it would use up his yes."""
+    client = FakeCDP()
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        gate.approve("s1", "f1")
+        for rid, method, url in (("r1", "POST", URL_A), ("r2", "GET", f"{OTHER}/x"), ("r3", "GET", f"{OTHER}/?n=Alsultan")):
+            await client.fire("Fetch.requestPaused", {"requestId": rid, "resourceType": "Document", "frameId": "f1",
+                                                      "request": {"method": method, "url": url}})
+    asyncio.run(flow())
+    assert ("Fetch.enable", {"patterns": G._ANY_PAGE}, None) in client.sent
+    assert client.of("Fetch.continueRequest") == [{"requestId": "r1"}] and gate.armed == ("s1", "f1")
+    assert [p["requestId"] for p in client.of("Fetch.failRequest")] == ["r2", "r3"] and gate.breach == G.LEAK
+
+
+def test_a_browser_that_cannot_be_asked_as_a_whole_still_gets_the_gate_and_a_search_never_asks_it():
+    def refuse(params, session_id):
+        if session_id is None:
+            raise RuntimeError("Fetch.enable wasn't found")
+        return {}
+    client = FakeCDP({"Fetch.enable": refuse})
+    asyncio.run(G.install(client, _gate()))
+    assert [sid for name, _, sid in client.sent if name == "Fetch.enable"] == [None, "s1"]
+    client, gate = FakeCDP(), _gate(typed=())
+    gate.browsing = True
+    asyncio.run(G.install(client, gate))
+    assert [sid for name, _, sid in client.sent if name == "Fetch.enable"] == ["s1"]
+
+
+def test_a_search_covers_a_new_tab_to_another_site_as_it_did():
+    """A search holds nothing of his: a site's own link in a new tab is judged by the gate, not closed."""
+    client = FakeCDP()
+    gate = _gate(typed=())
+    gate.browsing = True
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2",
+            "targetInfo": {"targetId": "t2", "type": "page", "url": f"{OTHER}/x"},
+            "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert client.of("Target.closeTarget") == []
+    assert ("Fetch.enable", "s2") in [(n, sid) for n, _, sid in client.sent]
+
+
+def test_a_new_tab_to_another_site_that_cannot_be_closed_stops_the_fill():
+    def refuse(params, session_id):
+        raise RuntimeError("no answer")
+    client = FakeCDP({"Target.closeTarget": refuse, "Target.getTargets": {"targetInfos": [
+        {"targetId": "t1", "type": "page"}, {"targetId": "t2", "type": "page"}]}})
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2",
+            "targetInfo": {"targetId": "t2", "type": "page", "url": f"{OTHER}/x"}, "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert (gate.breach, gate.breach_host) == ("uncovered", "cdn.other.net")
+
+
+def test_a_new_tab_to_the_same_site_is_covered_not_closed():
+    client = FakeCDP()
+    gate = _gate()
+
+    async def flow():
+        await G.install(client, gate)
+        await client.fire("Target.attachedToTarget", {"sessionId": "s2",
+            "targetInfo": {"targetId": "t2", "type": "page", "url": URL_A},
+            "waitingForDebugger": True})
+    asyncio.run(flow())
+    assert client.of("Target.closeTarget") == []
+    names = [(n, sid) for n, _, sid in client.sent]
+    assert ("Fetch.enable", "s2") in names and ("Runtime.runIfWaitingForDebugger", "s2") in names
+    assert gate.sessions.get("t2") == "s2"
+
+
+# ── Once she has written, what still loads from another site ──
+
+@pytest.mark.parametrize("kind", ["Script", "Stylesheet", "Font", "Image", "Media"])
+def test_after_she_writes_a_foreign_load_is_blocked_not_let_through(kind):
+    gate = _gate()
+    gate.wrote = True
+    assert gate.decide("GET", f"{OTHER}/asset", kind) == G.BLOCK
+    assert gate.breach is None
+
+
+@pytest.mark.parametrize("url", [
+    f"{OTHER}/p.gif?d={'Nabeel Alsultan'[::-1]}",   # reversed: _carries never reads it
+    f"{OTHER}/p.gif?a=Nab&b=eel&c=Alsu&d=ltan",     # split into pieces too short to match
+    f"{OTHER}/p.gif?d=q1w2e3r4t5y6u7"])             # keyed bytes _readings cannot turn back
+def test_a_disguised_value_to_a_foreign_load_is_blocked_after_she_writes(url):
+    """A value hidden past what `_carries` reads is not caught as a leak (no STOP), but once she
+    has written it is blocked anyway: nothing leaves for another site."""
+    gate = _gate()
+    gate.wrote = True
+    assert gate.decide("GET", url, "Image") == G.BLOCK and gate.breach is None
+
+
+@pytest.mark.parametrize("kind, url, verdict", [
+    ("Script", "https://js.other.net/picker.js", G.GO), ("Stylesheet", f"{OTHER}/2.css", G.GO), ("Font", f"{OTHER}/f.woff2", G.GO),
+    ("Image", f"{OTHER}/p.gif", G.BLOCK), ("Media", f"{OTHER}/v.mp4", G.BLOCK), ("XHR", f"{OTHER}/q", G.BLOCK),
+    ("Other", f"{OTHER}/q", G.BLOCK), ("Script", "https://new.example.org/a.js", G.BLOCK),
+    ("Script", f"{OTHER}/a.js?n=Nabeel+Alsultan", G.STOP), ("Font", f"{OTHER}/f?h={'n@example.com'.encode().hex()}", G.STOP)])
+def test_after_she_writes_only_what_builds_a_form_loads_and_only_from_a_site_already_loaded_from(kind, url, verdict):
+    gate = _gate()
+    assert gate.decide("GET", f"{OTHER}/logo.png", "Image") == G.GO
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("GET", url, kind) == verdict
+    assert gate.decide("POST", f"{OTHER}/a.js", "Script") == G.BLOCK
+
+
+def test_a_site_only_tried_or_met_after_she_writes_is_never_one_already_loaded_from():
+    gate = _gate()
+    assert gate.decide("GET", f"{OTHER}/q", "XHR") == G.BLOCK
+    gate.wrote = True
+    for _ in range(2):
+        assert gate.decide("GET", f"{OTHER}/a.js", "Script") == G.BLOCK
+
+
+def test_before_she_writes_a_foreign_load_still_goes():
+    assert _gate().decide("GET", f"{OTHER}/asset.png", "Image") == G.GO
+
+
+def test_a_click_that_changes_a_value_counts_as_writing():
+    gate = _gate()
+    assert gate.wrote is False
+    gate.acted("click", target="t1", node=3, changed=True)
+    assert gate.wrote is True
+
+
+def test_writing_stays_on_through_the_whole_fill():
+    gate = _gate()
+    gate.acted("type", "hello there", target="t1", node=1)
+    gate.acted("click", target="t1", node=2)   # a later plain click never turns it off
+    assert gate.wrote is True
+    assert gate.decide("GET", f"{OTHER}/x.png", "Image") == G.BLOCK
+
+
+# ── Once she has written, the page's own refresh of the order's total ──
+
+SHOP = "https://forms.example.com"
+_ADDRESS = "billing_first_name=Nabeel+Alsultan&billing_email=n%40example.com"
+
+
+@pytest.mark.parametrize("url", [
+    f"{SHOP}/?wc-ajax=update_order_review",
+    f"{SHOP}/checkout/?wc-ajax=update_order_review",
+    f"{SHOP}/wp-json/wc/store/v1/cart/update-customer",
+    f"{SHOP}/wp-json/wc/store/v1/cart/select-shipping-rate/",
+    f"{SHOP}/?rest_route=/wc/store/v1/cart/update-customer"])
+@pytest.mark.parametrize("kind", ["XHR", "Fetch"])
+def test_after_she_writes_the_pages_refresh_of_its_total_goes_with_her_address_in_it(url, kind):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    gate.acted("click", target="t1", node=4)   # a shipping choice clicked right before it
+    assert gate.decide("POST", url, kind, body=_ADDRESS, session="s1", request="r1") == G.GO
+    assert gate.asked is None and gate.blocked == [] and gate.breach is None
+
+
+def test_a_refresh_of_the_total_never_takes_his_yes():
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    gate.approve("s1", "f1")
+    assert gate.decide("POST", f"{SHOP}/?wc-ajax=update_order_review", "XHR", body=_ADDRESS,
+                       session="s1", frame="f1") == G.GO
+    assert gate.armed == ("s1", "f1") and gate.sent == []
+    assert gate.decide("POST", f"{SHOP}/?wc-ajax=checkout", "XHR", body=_ADDRESS, session="s1", frame="f1") == G.GO
+    assert gate.sent == [("POST", f"{SHOP}/?wc-ajax=checkout")]
+
+
+def test_before_she_writes_a_refresh_of_the_total_is_judged_as_before():
+    gate = _gate()
+    assert gate.decide("POST", f"{SHOP}/?wc-ajax=update_order_review", "XHR", body="x=1") == G.BLOCK
+
+
+@pytest.mark.parametrize("url", [
+    f"{SHOP}/?wc-ajax=checkout",                                   # places the order
+    f"{SHOP}/?wc-ajax=update_order_review&wc-ajax=checkout",       # two names: never one
+    f"{SHOP}/wp-json/wc/store/v1/cart/update-customer?wc-ajax=checkout",
+    f"{SHOP}/?rest_route=/wc/store/v1/checkout",
+    f"{SHOP}/wp-json/wc/store/v1/checkout",
+    f"{SHOP}/wp-json/wc/store/v1/cart/update-customer?rest_route=/wc/store/v1/checkout",
+    f"{SHOP}/booking/?wc-ajax=book", f"{SHOP}/?wc-ajax=pay", f"{SHOP}/my-account/?wc-ajax=login",
+    f"{SHOP}/my-account/?wc-ajax=register", f"{SHOP}/?wc-ajax=update_order_review_x",
+    f"{SHOP}/wc/store/v1/cart/update-customer-and-pay"])
+def test_a_request_that_orders_books_pays_signs_in_or_makes_an_account_is_held_as_before(url):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("POST", url, "XHR", body=_ADDRESS, session="s1", request="r1") == G.HOLD
+
+
+def test_his_values_in_the_address_of_a_refresh_are_held_as_before():
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    url = f"{SHOP}/?wc-ajax=update_order_review&{_ADDRESS}"
+    assert gate.decide("POST", url, "XHR", session="s1", request="r1") == G.HOLD
+
+
+@pytest.mark.parametrize("kind", ["Image", "Document", "Other", "Ping"])
+def test_a_refresh_of_the_total_is_a_scripts_post_only(kind):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    url = f"{SHOP}/?wc-ajax=update_order_review"
+    assert gate.decide("POST", url, kind, body=_ADDRESS) == G.BLOCK
+    assert gate.decide("PUT", url, "XHR", body=_ADDRESS) == G.BLOCK
+
+
+def test_a_refresh_of_the_total_to_another_site_or_a_trusted_backend_is_not_let_through():
+    gate = G.Gate("forms.example.com", trusted=["api.shopdata.io"])
+    gate.watch("Nabeel Alsultan")
+    gate.acted("type", "Nabeel Alsultan")
+    other = "https://new.other.net/?wc-ajax=update_order_review"
+    assert gate.decide("POST", other, "XHR", body="x=1") == G.BLOCK
+    backend = "https://api.shopdata.io/?wc-ajax=update_order_review"
+    assert gate.decide("POST", backend, "XHR", body=_ADDRESS, session="s1", request="r1") == G.HOLD
+    assert gate.decide("POST", other, "XHR", body=_ADDRESS) == G.STOP and gate.breach == G.LEAK
+
+
+# ── What he may be asked to trust when a fill fails ──
+
+@pytest.mark.parametrize("kind", ["Script", "Stylesheet", "Font"])
+def test_a_load_of_a_form_blocked_from_a_new_site_after_she_writes_is_one_to_ask_about(kind):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("GET", "https://new.example.org/a", kind) == G.BLOCK
+    assert gate.to_trust() == ["new.example.org"] and gate.backends() == [] and gate.breach is None
+
+
+def test_an_image_a_load_before_she_writes_or_a_value_in_its_address_is_never_one_to_ask_about():
+    gate = _gate()
+    assert gate.decide("GET", "https://early.example.org/a.js", "Script") == G.GO
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("GET", "https://pics.example.org/p.gif", "Image") == G.BLOCK
+    assert gate.decide("GET", "https://pics.example.org/v.mp4", "Media") == G.BLOCK
+    assert gate.decide("POST", "https://pics.example.org/a.js", "Script") == G.BLOCK
+    assert gate.to_trust() == []
+    assert gate.decide("GET", "https://new.example.org/a.js?n=Nabeel+Alsultan", "Script") == G.STOP
+    assert gate.to_trust() == []
+
+
+def test_a_host_he_trusts_loads_after_she_writes_and_a_backend_he_trusts_still_works():
+    gate = G.Gate("forms.example.com", trusted=["new.example.org", "firestore.googleapis.com"])
+    gate.watch("Nabeel Alsultan")
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("GET", "https://new.example.org/a.js", "Script") == G.GO
+    assert gate.decide("GET", "https://firestore.googleapis.com/v1/docs", "XHR") == G.GO
+    assert gate.decide("POST", "https://firestore.googleapis.com/Listen", "XHR", body="x=1") == G.GO
+    assert gate.to_trust() == []

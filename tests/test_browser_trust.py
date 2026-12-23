@@ -174,3 +174,97 @@ def test_only_his_yes_to_the_question_keeps_a_host():
             if isinstance(node, ast.Attribute) and node.attr == "trust":
                 reach.add(path.relative_to(app).as_posix())
     assert reach == {"brain/tools_browser.py"}
+
+
+# ── A script, a style or a font from a new site, blocked once she wrote ──
+
+PICKER = "js.datepicker.net"
+
+
+def _late_load(world, monkeypatch, kind="Script", url=f"https://{PICKER}/picker.js"):  # noqa: F811
+    """The form's date picker loads from a site the page had not used, only once she has typed;
+    the store it reads its prices from is a host he already trusts. Without the picker the agent
+    gets nowhere."""
+    world.calls = []
+
+    async def agent(row, gate, client, tab, user_id, asked):
+        client.handlers["Fetch.requestPaused"]({"requestId": "x1", "resourceType": "XHR", "frameId": "f1",
+                                                "request": {"method": "GET", "url": DOCS}}, "s1")
+        gate.acted("type", "Nabeel Alsultan")
+        client.handlers["Fetch.requestPaused"]({"requestId": "x2", "resourceType": kind, "frameId": "f1",
+                                                "request": {"method": "GET", "url": url}}, "s1")
+        for _ in range(5):
+            await asyncio.sleep(0)
+        went = {p["requestId"] for p in client.of("Fetch.continueRequest")}
+        world.calls.append(("x1" in went, "x2" in went))
+        if "x2" not in went:
+            return {"status": browser_job.DONE}
+        asked.update(kind="click", target="t1", node=7, label="send")
+        return {"status": browser_job.DONE}
+    monkeypatch.setattr(browser_job, "AGENT", agent)
+    with active_user_profile_context(A):
+        browser_sites.trust(SITE, ["firestore.googleapis.com"])
+
+
+@pytest.mark.parametrize("language, words", [
+    ("ar", ("بيحكي مع " + PICKER, f"تسمحلي أتعامل مع {PICKER} على forms.example.com بس")),
+    ("en", ("talks to " + PICKER, f"let me work with {PICKER} for forms.example.com only"))])
+def test_a_script_blocked_from_a_new_site_after_she_wrote_is_asked_about_and_his_yes_fills_again(
+        world, monkeypatch, language, words):  # noqa: F811
+    _late_load(world, monkeypatch)
+    _level("submit")
+    asked = _fill(language)
+    assert asked["needs_confirmation"] and all(w in asked["summary"] for w in words)
+    assert "firestore.googleapis.com" not in asked["summary"]
+    # The trusted store went all along; only the picker was blocked.
+    assert world.calls and all(call == (True, False) for call in world.calls)
+    [held] = asked["ids"]
+    again = _fill(language, confirmed_job=held)
+    assert again["ok"]
+    # Kept for that page's site alone, beside the store he trusted before.
+    assert _trusted() == ["firestore.googleapis.com", PICKER]
+    with active_user_profile_context(A):
+        assert browser_sites.trusted("other-shop.example.net") == []
+        row = browser_job.wait(again["job"], 5)
+    assert row["status"] == browser_job.HELD and world.calls[-1] == (True, True)
+
+
+@pytest.mark.parametrize("kind", ["Stylesheet", "Font"])
+def test_a_style_or_a_font_blocked_from_a_new_site_after_she_wrote_is_asked_about_too(world, monkeypatch, kind):  # noqa: F811
+    _late_load(world, monkeypatch, kind, f"https://{PICKER}/picker.{kind.lower()}")
+    _level("submit")
+    asked = _fill("en")
+    assert asked["needs_confirmation"] and PICKER in asked["summary"]
+
+
+@pytest.mark.parametrize("kind, url", [
+    ("Image", f"https://{PICKER}/p.gif"),                       # an image is never asked about
+    ("Media", f"https://{PICKER}/v.mp4"),
+    ("Script", f"https://{PICKER}/picker.js?n=Nabeel+Alsultan")])  # his value in its address: a leak
+def test_an_image_or_a_value_in_the_address_is_never_asked_about(world, monkeypatch, kind, url):  # noqa: F811
+    _late_load(world, monkeypatch, kind, url)
+    _level("submit")
+    out = _fill("en")
+    assert out["ok"] is False and not out.get("needs_confirmation") and PICKER not in _trusted()
+
+
+def test_a_new_site_he_said_no_to_is_not_asked_about_again(world, monkeypatch):  # noqa: F811
+    _late_load(world, monkeypatch)
+    _level("submit")
+    with active_user_profile_context(A):
+        browser_sites.refuse(SITE, [PICKER])
+    out = _fill("en")
+    assert out["ok"] is False and not out.get("needs_confirmation") and PICKER in out["reply"]
+
+
+@pytest.mark.parametrize("language, said, yes", [("ar", "عبّيلي هالنموذج " + URL, "اه"), ("en", "fill this form " + URL, "yes")])
+def test_in_a_turn_a_new_site_blocked_after_she_wrote_is_asked_and_his_yes_keeps_it(world, monkeypatch, language, said, yes):  # noqa: F811
+    _late_load(world, monkeypatch)
+    _level("submit")
+    with active_user_profile_context(A):
+        first = loop.run_turn(said, user_id="userA", chat_id="userA",
+                              complete=ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("...")))
+        assert first["pending_state"] and PICKER in first["final_response"]
+        loop.run_turn(yes, user_id="userA", chat_id="userA",
+                      pending_state=first["pending_state"], complete=ScriptedModel(text_reply("ok")))
+    assert _trusted() == ["firestore.googleapis.com", PICKER]

@@ -429,7 +429,7 @@ def test_the_real_agent_is_built_on_our_model_the_sites_domains_and_the_gate(mon
     assert {k for k, _ in handlers} == {events.ClickElementEvent, events.ClickCoordinateEvent, events.TypeTextEvent,
                                         events.SendKeysEvent, events.SelectDropdownOptionEvent}
     # A click the agent is about to make is the gate's to know.
-    dict(handlers)[events.ClickElementEvent](NS(node=NS(xpath="//button[1]", attributes={"name": "go"},
+    dict(handlers)[events.ClickElementEvent](NS(node=NS(xpath="//button[1]", tag_name="button", attributes={"name": "go"},
                                                         target_id="t1", backend_node_id=7)))
     # ...and the element it is made on, what his yes would click again.
     assert gate.last == "click" and gate.action == {"kind": "click", "target": "t1", "node": 7}
