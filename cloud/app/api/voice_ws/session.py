@@ -565,6 +565,7 @@ class _DeviceReader:
         # who is told at once (the relay, which stops her reply there).
         self.barged_at: Optional[float] = None
         self.on_barge: Optional[Callable[[], None]] = None
+        self.on_talk_over: Optional[Callable[[], None]] = None
         # When the device last said he is done listening ({"type":"listen_end","by":…}): the
         # robot's wake word or the app's button.
         self.listen_end_at: Optional[float] = None
@@ -1617,6 +1618,11 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
 
     state: Dict[str, Any] = live_state if live_state is not None else {}
 
+    def _talks_over_her() -> None:
+        cut = getattr(reader, "on_talk_over", None)
+        if cut is not None:
+            cut()
+
     async def _close_turn(reason: str) -> None:
         """End the user's turn and tell Gemini.
 
@@ -1790,6 +1796,7 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                 if answering and not listening:
                     logger.info("[voice_ws] %.1fs of speech while she answers — "
                                 "taking it as an interruption", held_ms / 1000)
+                    _talks_over_her()
 
                 # Speech onset: open an activity.
                 speaking = True
@@ -1828,6 +1835,8 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                 if talking:
                     speech_ms += ms
                     turn_levels.append(rms)
+                    if not heard_only and speech_ms >= _barge_bar_ms(state):
+                        _talks_over_her()       # the tail of a reply Gemini already finished
                 silence_ms = 0.0 if talking else silence_ms + ms
 
                 # A startup backlog is one question, not four: no turn closes until
@@ -1972,8 +1981,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     _held_out: List[bytes] = []
     _hold: Dict[str, Any] = {"since": None}
     # The board's playback clock (`_paced_send`): when its buffer last started, and how many
-    # seconds of her audio went since.
-    _pace: Dict[str, Any] = {"t0": None, "sent": 0.0}
+    # seconds of her audio went since; and when it will have played all of it.
+    _pace: Dict[str, Any] = {"t0": None, "sent": 0.0, "plays_until": 0.0}
     # The robot heard someone over her: the rest of this reply is dropped, never resumed.
     _drop = {"on": False}
     # This reply was cut for its language (`speech_lang.cut_now`): asked again at its end.
@@ -2062,6 +2071,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             if _drop["on"]:
                 return
         _pace["sent"] += len(data) / _OUT_BYTES_PER_S
+        _pace["plays_until"] = _pace["t0"] + _pace["sent"]
         await send_bytes(data)
 
     def _on_barge() -> None:
@@ -2071,6 +2081,17 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         if not (_turn_audio["n"] or _held_out):
             return
         _cut_reply()
+
+    def _on_talk_over() -> None:
+        """Our own detector is sure he talks over her. Gemini's «interrupted» stands behind all
+        the audio it already made, which is read at the pace it plays, and one that finished the
+        reply sends none: so she is cut here, and what the device still holds goes too."""
+        if _drop["on"] or _is_listening(live_state):
+            return
+        if _turn_audio["n"] or _held_out:
+            _cut_reply()
+        elif _pace["plays_until"] > time.monotonic():
+            _stop_the_device()
 
     def _cut_reply() -> None:
         """Nothing more of this reply is played, and the device drops what it holds."""
@@ -2082,11 +2103,16 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         _face["mood"] = ""
         if _robot["node"]:
             robot_voice.cut(_robot["node"])
+        _stop_the_device()
+
+    def _stop_the_device() -> None:
+        _pace["plays_until"] = 0.0
         task = asyncio.ensure_future(send_msg({"type": "interrupted"}))
         task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
     if reader is not None:
         reader.on_barge = _on_barge
+        reader.on_talk_over = _on_talk_over
 
     def _holding() -> bool:
         return bool(live_state.get("turn_suspect"))
@@ -2804,7 +2830,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         if _robot["node"]:
             robot_voice.hold(_robot["node"], 0)   # the robot's socket ends once she is done
         if reader is not None:
-            reader.on_barge = None
+            reader.on_barge = reader.on_talk_over = None
 
 
 # Helpers
