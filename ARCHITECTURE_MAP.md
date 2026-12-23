@@ -2406,7 +2406,10 @@ are made by `psram_stream_new` (`sandy_psram.h`): the bytes in PSRAM, the contro
 static in internal RAM. `xStreamBufferReset` is not used (it fills the buffer with interrupts
 off); the preroll is read empty (`preroll_drop`). `tests/test_firmware_no_psram_with_interrupts_off.py`
 refuses a PSRAM pointer, a flash table, a string or any call but a copy inside a critical
-section, any FreeRTOS object made `WithCaps`, and any reset.
+section, any FreeRTOS object made `WithCaps`, and any reset. A task with a PSRAM stack (`ir_rx`) takes
+no queue item into it (a queue copies with interrupts off: its frame is a static), and the dev log server
+(`logsrv`), whose socket calls wait on lwIP's queues, has an internal stack. An interrupt handler touches
+no PSRAM and no flash table.
 
 ### 4.2 Failure reporting — `sandy_status.c`
 

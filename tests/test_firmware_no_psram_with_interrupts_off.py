@@ -147,3 +147,30 @@ def test_no_stream_buffer_is_reset():
         assert not re.search(r"\bx(?:Stream|Message)BufferReset\s*\(", code), f.name
     voice = _code((MAIN / "sandy_voice.c").read_text(encoding="utf-8"))
     assert "xStreamBufferReceive(s_preroll, tmp, sizeof(tmp), 0)" in _body(voice, "preroll_drop")
+
+
+def test_a_task_on_a_psram_stack_takes_no_queue_item_into_it():
+    """A queue copies its item out with interrupts off: into a static, never the stack."""
+    bad = []
+    for f in SOURCES:
+        code = _code(f.read_text(encoding="utf-8"))
+        for fn in re.findall(r"xTaskCreate\w*WithCaps\s*\(\s*(\w+)\s*,[^;]*MALLOC_CAP_SPIRAM",
+                             code):
+            body = _body(code, f"static void {fn}")
+            for item in re.findall(r"\bxQueue(?:Receive|Peek)\s*\(\s*\w+\s*,\s*&(\w+)", body):
+                if not re.search(rf"\bstatic\b[^;]*\b{item}\b", body):
+                    bad.append(f"{f.name}: {fn} takes into {item} on its stack")
+            if re.search(r"\b(?:accept|recv|send|select|lwip_\w+)\s*\(", body):
+                bad.append(f"{f.name}: {fn} waits on lwIP on its stack")
+    assert not bad, bad
+
+
+def test_an_interrupt_handler_touches_no_psram_and_no_flash_table():
+    bad = []
+    for f in SOURCES:
+        code = _code(f.read_text(encoding="utf-8"))
+        names = _psram_names(code) | _flash_tables(code)
+        for fn in re.findall(r"\bIRAM_ATTR\s+(\w+)\s*\(", code):
+            body = _body(code, fn)
+            bad += [f"{f.name}: {fn} {n}" for n in names if re.search(rf"\b{n}\b", body)]
+    assert not bad, bad

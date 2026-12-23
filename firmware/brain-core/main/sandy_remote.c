@@ -304,12 +304,10 @@ esp_err_t remote_init(void) {
     s_log_lock = xSemaphoreCreateMutex();
     s_http_lock = xSemaphoreCreateMutex();
     s_old_vprintf = esp_log_set_vprintf(log_vprintf);
-    // Stack in PSRAM (no flash access). The name "logsrv" is load-bearing:
+    // Internal stack: its socket calls wait on lwIP's queues, which copy into this stack with
+    // interrupts off (sandy_psram.h). Dev builds only. The name "logsrv" is load-bearing:
     // publish_firmware.py checks retail images leave it out.
-    if (xTaskCreateWithCaps(log_server_task, "logsrv", 4096, NULL, 4, NULL,
-                            MALLOC_CAP_SPIRAM) != pdPASS) {
-        xTaskCreate(log_server_task, "logsrv", 4096, NULL, 4, NULL);
-    }
+    xTaskCreate(log_server_task, "logsrv", 4096, NULL, 4, NULL);
     // Own task so waiting for an address doesn't hold up boot. Small stack (internal RAM).
     xTaskCreate(http_task, "http_up", 2560, NULL, 4, NULL);
     ESP_LOGI(TAG, "remote ready — signed OTA: http://<ip>/update   logs: nc <ip> %d", LOG_PORT);
