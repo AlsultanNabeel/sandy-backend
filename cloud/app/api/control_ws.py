@@ -35,6 +35,11 @@ logger = logging.getLogger(__name__)
 # Links this process may hold; each keeps one server thread.
 LINKS_MAX = 8
 slots = threading.BoundedSemaphore(LINKS_MAX)
+# A robot nobody paired signs with the key every robot has: these have places of their own, so
+# however many come, his robots keep theirs, and each opens again after this long.
+LIMITED_MAX = 2
+LIMITED_S = 600.0
+limited_slots = threading.BoundedSemaphore(LIMITED_MAX)
 # The robot beats every 15 s: three missed is a dead link.
 DEAD_S = 45.0
 POLL_S = 1.0
@@ -68,14 +73,16 @@ def _control_stream(ws) -> None:
         # An account's token opens a call, never a robot's link.
         _refuse(ws, "auth_fail")
         return
-    if not slots.acquire(blocking=False):
+    limited = not get_voice_identity()
+    places = limited_slots if limited else slots
+    if not places.acquire(blocking=False):
         logger.warning("[control_ws] %s refused: every link is taken", node_id)
         _refuse(ws, "server_busy")
         return
     try:
-        serve(ws, node_id, limited=not get_voice_identity())
+        serve(ws, node_id, limited)
     finally:
-        slots.release()
+        places.release()
 
 
 def _refuse(ws, code: str) -> None:
@@ -93,8 +100,13 @@ def serve(ws, node_id: str, limited: bool) -> None:
     logger.info("[control_ws] %s connected%s", node_id, " (not paired)" if limited else "")
     _later(_opened, link)
     why = "left"
+    ends = time.monotonic() + LIMITED_S
     try:
         while not link.closing.is_set():
+            if limited and time.monotonic() >= ends:
+                link.send({"type": "renew"})   # its turn is over; it opens again if a place is free
+                why = "turn over"
+                break
             if stopping.STOPPING.is_set():
                 link.send({"type": "restart"})
                 why = "restart"

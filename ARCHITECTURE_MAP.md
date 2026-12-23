@@ -100,6 +100,7 @@ its session for the call back.
 
 One worker × thirty-two threads = thirty-two concurrent requests (two workers × sixteen until
 15 Dec 2026: each loaded the same models and the two ran the 512 MB dyno at 600 MB and over, R14).
+Of the thirty-two, sockets may hold twenty: eight robots' links (`control_ws.LINKS_MAX`) and two more for robots nobody paired (`LIMITED_MAX`, ten minutes each), six calls (one of them for unpaired robots, `_unpaired_call`; an enrolment takes a call's place, five minutes, one an account), four radio sockets (a robot's new one ends the one before). These are the whole server's, not an account's: past about eight robots at once the sockets need a server of their own. A socket that does not answer a ping in 25 s is closed (`_PING_S`).
 Each call holds a thread for its whole length. **There is no worker
 dyno and no job queue.** Long work — a chat turn with tools, image generation — runs
 inside the request under a 120-second cap. If you add anything slower than that,

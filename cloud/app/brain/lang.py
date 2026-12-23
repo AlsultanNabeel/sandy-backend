@@ -349,10 +349,11 @@ PHRASES = {
                              "en": "They asked for more after choosing: do it now."},
     "voice_still_waiting": {"ar": "لسا ما نفّذت — اسأليه:\n{question}",
                             "en": "Not done yet — ask them:\n{question}"},
-    "voice_gate_not_ready": {"ar": "[لم يُنفَّذ] التحقق من الصوت مش جاهز هلّق. لا تنفّذي الأمر — قولي "
-                                   "إنك مش قادرة تتأكدي من صوته هلّق، وخلّيه يجرّب كمان شوي.",
-                             "en": "[not done] Voice checking isn't ready right now. Don't run it — say "
-                                   "you can't confirm their voice right now, and to try again shortly."},
+    "voice_gate_not_ready": {"ar": "[لم يُنفَّذ] ما قدرتي تتأكدي من صوته: الجملة قصيرة أو التحقق مش جاهز هلّق. لا تنفّذي "
+                                   "الأمر — قولي إنك مش قادرة تتأكدي من صوته، وخلّيه يعيدها بجملة كاملة.",
+                             "en": "[not done] Their voice couldn't be checked: too short a sentence, or checking isn't "
+                                   "ready right now. Don't run it — say you can't confirm their voice, and to say "
+                                   "it again in a full sentence."},
     "voice_gate_relearn": {"ar": "[لم يُنفَّذ] بصمة صوته المحفوظة ما عادت تنقرا، فما في طريقة تتأكدي إنه هو. "
                                  "لا تنفّذي الأمر، وقوليله إنك بحاجة يعلّمك صوته من جديد: من التطبيق، "
                                  "صفحة الروبوت، «صوتي»، وبعدها يحكي معك خمس جمل عالروبوت.",

@@ -122,6 +122,14 @@ _WS_MAX_MESSAGE_BYTES = 64 * 1024
 
 # Enough for a generous enrolment (16 kHz · 16-bit · mono = 32 KB/s → ~2 min).
 _ENROLL_MAX_BYTES = 4 * 1024 * 1024
+# It holds a call's place, so it ends after this long whatever comes, and an account has one.
+_ENROLL_MAX_S = 300.0
+_enrolling: set = set()
+_enrolling_lock = threading.Lock()
+
+# A socket is asked for a sign of life this often, and closed when the last ask was not answered:
+# a phone or a robot that fell off the network without a word gives its place back.
+_PING_S = 25
 
 
 def register_voice_ws(app) -> None:
@@ -135,10 +143,16 @@ def register_voice_ws(app) -> None:
     # A message bigger than this closes the socket (1009) before it is read into memory.
     options = dict(app.config.get("SOCK_SERVER_OPTIONS") or {})
     options.setdefault("max_message_size", _WS_MAX_MESSAGE_BYTES)
+    options.setdefault("ping_interval", _PING_S)
     app.config["SOCK_SERVER_OPTIONS"] = options
     sock = Sock(app)
     sock.route("/voice")(_voice_stream)
     sock.route("/voice/enroll")(_voice_enroll)
+
+
+# A robot nobody paired talks with no account's memory, on the key every robot has: one call of
+# them at a time, whoever they are, so his own calls keep their places.
+_unpaired_call = threading.BoundedSemaphore(1)
 
 
 def _voice_stream(ws) -> None:
@@ -150,8 +164,15 @@ def _voice_stream(ws) -> None:
                 # A robot's radio socket: its own slots, no Gemini, no call (phase six).
                 from app.api.voice_ws import radio_relay
                 radio_relay.serve(ws, remote, get_voice_identity(), _device_var.get())
-            else:
+            elif get_voice_identity():
                 _in_a_slot(ws, remote, lambda: asyncio.run(_live_session(ws, remote)))
+            elif _unpaired_call.acquire(blocking=False):
+                try:
+                    _in_a_slot(ws, remote, lambda: asyncio.run(_live_session(ws, remote)))
+                finally:
+                    _unpaired_call.release()
+            else:
+                _send_json(ws, {"type": "error", "msg": "server_busy"})
     except Exception as exc:
         logger.warning("[voice_ws] session error (%s): %s", remote, exc)
     finally:
@@ -178,7 +199,18 @@ def _voice_enroll(ws) -> None:
     logger.info("[voice_ws] enroll connected from %s", remote)
     try:
         if _authenticate(ws, remote):
-            _in_a_slot(ws, remote, lambda: _enroll_session(ws, remote))
+            who = _stm_chat_id()
+            with _enrolling_lock:
+                first = who not in _enrolling
+                _enrolling.add(who)
+            if not first:
+                _send_json(ws, {"type": "error", "msg": "server_busy"})
+                return
+            try:
+                _in_a_slot(ws, remote, lambda: _enroll_session(ws, remote))
+            finally:
+                with _enrolling_lock:
+                    _enrolling.discard(who)
     except Exception as exc:
         logger.warning("[voice_ws] enroll error (%s): %s", remote, exc)
     finally:
@@ -214,9 +246,10 @@ def _enroll_session(ws, remote: str) -> None:
     language = lang.for_user(chat_id)
     cur = bytearray()
     total = 0
-    while True:
+    ends = time.monotonic() + _ENROLL_MAX_S
+    while (left := ends - time.monotonic()) > 0:
         try:
-            frame = ws.receive(timeout=120)
+            frame = ws.receive(timeout=min(120, left))
         except Exception:
             break
         if frame is None:
@@ -1755,7 +1788,7 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                     logger.info("[voice_ws] %.1fs of speech while she answers — "
                                 "taking it as an interruption", held_ms / 1000)
 
-                # Speech onset: open an activity. Keep `recent` (verification needs a few seconds).
+                # Speech onset: open an activity.
                 speaking = True
                 heard_only = listening
                 turn_levels = held_levels
@@ -1766,7 +1799,10 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                     await session.send_realtime_input(activity_start=types.ActivityStart())
                     # فتح الدور بيلغي التوليد، فنزّل العلامة وإلا الإقفال الجاي بينبلع.
                     state["replying"] = False
-                for pending in held:
+                    # Whose voice it is is judged on this turn alone: the turn before it may
+                    # have been another's.
+                    recent.begin(held[:-1])
+                for pending in held[:-1]:       # the last is this frame, sent below
                     await _send_audio(pending)
                 held.clear()
                 held_ms = 0.0

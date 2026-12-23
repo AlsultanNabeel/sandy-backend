@@ -55,6 +55,12 @@ class _RecentAudio:
     def __init__(self) -> None:
         self.buf = bytearray()
 
+    def begin(self, chunks) -> None:
+        """A new turn: what was kept before it goes, and it starts with ``chunks``."""
+        self.buf.clear()
+        for chunk in chunks:
+            self.add(chunk)
+
     def add(self, chunk: bytes) -> None:
         self.buf.extend(chunk)
         if len(self.buf) > _RECENT_AUDIO_MAX_BYTES:
@@ -90,6 +96,9 @@ def _verify_owner(pcm: bytes, user_id: str = "") -> Optional[bool]:
             return False
         if not speaker_id.can_verify():
             logger.warning("[voice_ws] speaker model not ready — cannot check the voice")
+            return None
+        if len(pcm) < speaker_id.MIN_BYTES:
+            logger.info("[voice_ws] too little speech to tell whose voice it is")
             return None
         match, score = speaker_id.verify_speaker(chat_id, pcm)
         logger.info("[voice_ws] speaker verify: match=%s score=%.3f", match, score)

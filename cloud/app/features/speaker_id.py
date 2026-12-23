@@ -29,6 +29,7 @@ _ENC_PREFIX = "enc:"
 _MATCH_THRESHOLD = float(os.getenv("SANDY_SPEAKER_THRESHOLD", "0.5"))
 # نصف ثانية عند 16kHz — أقصر ما بيطلّع بصمة موثوقة.
 _MIN_SAMPLES = 8000
+MIN_BYTES = 2 * _MIN_SAMPLES
 
 # CAM++ (English VoxCeleb) — البصمة مستقلة عن اللغة.
 _DEFAULT_MODEL_URL = (

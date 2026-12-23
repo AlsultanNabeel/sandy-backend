@@ -49,6 +49,9 @@ from app.utils.stopping import STOPPING
 logger = logging.getLogger(__name__)
 
 slots = threading.BoundedSemaphore(RADIO_MAX)
+# Each robot's socket of now, by its id: one that opened after it ends the older, which may be
+# dead without knowing it and would take a part of her words.
+_sockets: Dict[str, object] = {}
 # How far ahead of the robot's playback the stream may run (its radio buffer holds about 10 s).
 AHEAD_S = 6.0
 DEAD_S = 6.0
@@ -518,7 +521,10 @@ def serve(ws, remote: str, user_id: str, device_id: str) -> None:
         logger.warning("[radio] %s refused: this worker is at its radio limit", remote)
         send(json.dumps({"type": "radio_end", "why": "busy"}))
         return
-    is_open = lambda: bool(getattr(ws, "connected", True))  # noqa: E731
+    _sockets[device_id] = ws
+
+    def is_open() -> bool:
+        return bool(getattr(ws, "connected", True)) and _sockets.get(device_id) is ws
     try:
         with active_user_profile_context(_voice_profile(user_id)), robot_voice.attached(device_id):
             if words and not (R.offered(user_id) and _station_for(R.row(), device_id)):
@@ -535,4 +541,6 @@ def serve(ws, remote: str, user_id: str, device_id: str) -> None:
             if why != "nothing":
                 relay.trace(why)
     finally:
+        if _sockets.get(device_id) is ws:
+            _sockets.pop(device_id, None)
         slots.release()
