@@ -243,7 +243,7 @@
   "ios/SandyAppTests/ScreenSnapshots.swift": {
    "cyclomatic_complexity": 1,
    "file_length": 1,
-   "line_length": 48,
+   "line_length": 13,
    "type_body_length": 1
   },
   "ios/SandyAppTests/SessionTests.swift": {

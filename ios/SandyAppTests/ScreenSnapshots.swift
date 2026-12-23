@@ -159,18 +159,24 @@ final class ScreenSnapshots: XCTestCase {
             case "/api/devices":
                 return (200, Data(#"""
                 {"items": [
-                  {"name": "sandy_face", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "face"},
-                   "label": "وش ساندي", "control_type": "enum", "state": "happy", "meta": {"values": ["idle", "happy", "curious", "sleepy", "love"]}},
-                  {"name": "sandy_head", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "head"},
+                  {"name": "sandy_face", "online": \#(online), "transport": {"kind": "node", "node_id": "n1",
+                   "output": "face"},
+                   "label": "وش ساندي", "control_type": "enum", "state": "happy", "meta": {"values": ["idle", "happy",
+                    "curious", "sleepy", "love"]}},
+                  {"name": "sandy_head", "online": \#(online), "transport": {"kind": "node", "node_id": "n1",
+                   "output": "head"},
                    "label": "رقبة ساندي", "control_type": "dimmer", "state": "90",
                    "meta": {"min": 0, "max": 180, "levels_only": true, "unit": "deg"}},
-                  {"name": "sandy_screen", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "screen"},
+                  {"name": "sandy_screen", "online": \#(online), "transport": {"kind": "node", "node_id": "n1",
+                   "output": "screen"},
                    "label": "شاشة ساندي", "control_type": "text", "state": "",
                    "meta": {"placeholder": "", "max_bytes": 255}},
-                  {"name": "sandy_volume", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "volume"},
+                  {"name": "sandy_volume", "online": \#(online), "transport": {"kind": "node", "node_id": "n1",
+                   "output": "volume"},
                    "label": "صوت ساندي", "control_type": "dimmer", "state": "60",
                    "meta": {"min": 0, "max": 100, "levels_only": true, "unit": "percent"}},
-                  {"name": "sandy_mic_left", "online": \#(online), "transport": {"kind": "node", "node_id": "n1", "output": "mic_left"},
+                  {"name": "sandy_mic_left", "online": \#(online), "transport": {"kind": "node", "node_id": "n1",
+                   "output": "mic_left"},
                    "label": "المايك الشمال", "control_type": "switch", "state": "on", "meta": {}}]}
                 """#.utf8))
             case "/api/nodes":
@@ -214,19 +220,27 @@ final class ScreenSnapshots: XCTestCase {
                             #""actions": [{"device": "light", "value": "85"}]}]}"#).utf8))
                     case "/api/devices":
                         let gear = empty ? "" : #"""
-                        {"name": "ac", "label": "\#(ar ? "المكيف" : "AC")", "room": "", "control_type": "ir", "state": "", "online": true,
-                         "transport": {"kind": "node", "node_id": "n1", "output": "ir"}, "meta": {"buttons": {"power": "x", "temp_up": "y", "temp_down": "z"}}},
-                        {"name": "tv", "label": "\#(ar ? "التلفزيون" : "TV")", "room": "", "control_type": "ir", "state": "", "online": true,
+                        {"name": "ac", "label": "\#(ar ? "المكيف" : "AC")", "room": "", "control_type": "ir",
+                         "state": "", "online": true,
+                         "transport": {"kind": "node", "node_id": "n1", "output": "ir"},
+                          "meta": {"buttons": {"power": "x", "temp_up": "y", "temp_down": "z"}}},
+                        {"name": "tv", "label": "\#(ar ? "التلفزيون" : "TV")", "room": "", "control_type": "ir",
+                         "state": "", "online": true,
                          "transport": {"kind": "node", "node_id": "n1", "output": "ir"}, "meta": {"buttons": {}}},
-                        {"name": "lamp", "label": "\#(ar ? "ضو المكتب" : "Desk lamp")", "room": "", "control_type": "switch", "state": "on", "online": true,
+                        {"name": "lamp", "label": "\#(ar ? "ضو المكتب" : "Desk lamp")", "room": "",
+                         "control_type": "switch", "state": "on", "online": true,
                          "transport": {"kind": "node", "node_id": "n1", "output": "relay"}},
                         """#
                         return (200, Data(#"""
                         {"items": [\#(gear)
-                          {"name": "sandy_head", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "head"},
-                           "label": "\#(ar ? "رقبة ساندي" : "Sandy's neck")", "control_type": "dimmer", "state": "90", "meta": {"min": 0, "max": 180, "unit": "deg"}},
-                          {"name": "sandy_volume", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "volume"},
-                           "label": "\#(ar ? "صوت ساندي" : "Sandy's voice")", "control_type": "dimmer", "state": "60", "meta": {"min": 0, "max": 100, "unit": "percent"}}]}
+                          {"name": "sandy_head", "online": true, "transport": {"kind": "node", "node_id": "n1",
+                           "output": "head"},
+                           "label": "\#(ar ? "رقبة ساندي" : "Sandy's neck")", "control_type": "dimmer", "state": "90",
+                            "meta": {"min": 0, "max": 180, "unit": "deg"}},
+                          {"name": "sandy_volume", "online": true, "transport": {"kind": "node", "node_id": "n1",
+                           "output": "volume"},
+                           "label": "\#(ar ? "صوت ساندي" : "Sandy's voice")", "control_type": "dimmer", "state": "60",
+                            "meta": {"min": 0, "max": 100, "unit": "percent"}}]}
                         """#.utf8))
                     case "/api/nodes":
                         return (200, Data((#"{"items": [{"node_id": "n1", "label": "Sandy", "online": true, "# +
@@ -252,10 +266,13 @@ final class ScreenSnapshots: XCTestCase {
                     switch request.url?.path ?? "" {
                     case "/api/life/focus":
                         return (200, Data((running
-                            ? #"{"active": true, "label": "\#(label)", "phase": "focus", "cycle_idx": 2, "cycles": 4, "focus_min": 25, "break_min": 5, "remaining_sec": 754, "total_sec": 1500}"#
+                            ? #"{"active": true, "label": "\#(label)", "phase": "focus", "cycle_idx": 2, "# +
+                                #""cycles": 4, "focus_min": 25, "break_min": 5, "remaining_sec": 754, "# +
+                                #""total_sec": 1500}"#
                             : #"{"active": false}"#).utf8))
                     case "/api/life/focus/history":
-                        return (200, Data((#"{"sessions": [{"label": "x", "minutes": 25, "completed": true, "started_at": "\#(earlier)"}, {"# +
+                        return (200, Data((#"{"sessions": [{"label": "x", "minutes": 25, "completed": true, "# +
+                            #""started_at": "\#(earlier)"}, {"# +
                             #""label": "y", "minutes": 0, "completed": false, "started_at": "\#(earlier)"}]}"#).utf8))
                     default: return (200, Data("{}".utf8))
                     }
@@ -346,31 +363,47 @@ final class ScreenSnapshots: XCTestCase {
             switch path {
             case "/api/kinds": json = kinds
             case "/api/items" where query.contains("list=tasks"):
-                json = empty ? #"{"items": [{"id": "t9", "list": "tasks", "text": "\#(ar ? "موعد الدكتور" : "Doctor's appointment")", "done": false, "due": "\#(iso.string(from: startOfTomorrow))"}]}"#
+                json = empty ? #"{"items": [{"id": "t9", "list": "tasks", "# +
+                    #""text": "\#(ar ? "موعد الدكتور" : "Doctor's appointment")", "done": false, "# +
+                    #""due": "\#(iso.string(from: startOfTomorrow))"}]}"#
                     : #"""
                     {"items": [
-                      {"id": "t1", "list": "tasks", "text": "\#(ar ? "اتصل بالبنك" : "Call the bank")", "done": false, "due": "\#(at(2.2))", "priority": "high"},
-                      {"id": "t2", "list": "tasks", "text": "\#(ar ? "ادفع فاتورة الكهربا" : "Pay the electricity bill")", "done": false, "due": "\#(at(-1))"},
-                      {"id": "t3", "list": "tasks", "text": "\#(ar ? "رتّب الخزانة" : "Tidy the wardrobe")", "done": false}]}
+                      {"id": "t1", "list": "tasks", "text": "\#(ar ? "اتصل بالبنك" : "Call the bank")", "done": false,
+                       "due": "\#(at(2.2))", "priority": "high"},
+                      {"id": "t2", "list": "tasks",
+                       "text": "\#(ar ? "ادفع فاتورة الكهربا" : "Pay the electricity bill")", "done": false,
+                       "due": "\#(at(-1))"},
+                      {"id": "t3", "list": "tasks", "text": "\#(ar ? "رتّب الخزانة" : "Tidy the wardrobe")",
+                       "done": false}]}
                     """#
             case "/api/schedules":
-                json = empty ? #"{"items": []}"# : #"{"items": [{"id": "r1", "kind": "reminder", "text": "\#(ar ? "خد الدوا" : "Take the pills")", "fire_at": "\#(at(4.5))", "status": "pending"}]}"#
+                json = empty ? #"{"items": []}"# : #"{"items": [{"id": "r1", "kind": "reminder", "# +
+                    #""text": "\#(ar ? "خد الدوا" : "Take the pills")", "fire_at": "\#(at(4.5))", "# +
+                    #""status": "pending"}]}"#
             case "/api/daily-nudge":
                 json = #"{"kind": "agenda", "text": "\#(ar ? "يومك مرتّب، بس البنك قبل الضهر أحسن." : "Your day looks fine, but the bank is better before noon.")"}"#
             case "/api/hub":
                 json = empty ? #"{"results": [], "drafts": [], "waiting": [], "count": 0}"# : #"""
-                {"results": [{"kind": "job", "id": "j1", "title": "\#(ar ? "خلصت: مقارنة الجوالات" : "Done: comparing the phones")",
+                {"results": [{"kind": "job", "id": "j1",
+                 "title": "\#(ar ? "خلصت: مقارنة الجوالات" : "Done: comparing the phones")",
                               "line": "\#(ar ? "الأرخص آيفون ١٦، والبطارية أحسن بسامسونج." : "The iPhone 16 is cheaper, the Samsung lasts longer.")",
                               "at": "\#(at(-0.5))", "actions": ["open", "seen"], "thread": "c1",
-                              "parts": [{"type": "compare", "title": "\#(ar ? "آيفون ١٦ ولا سامسونج S24" : "iPhone 16 or Galaxy S24")", "items": ["iPhone 16", "Galaxy S24"],
-                                         "rows": [{"label": "\#(ar ? "السعر" : "Price")", "values": ["$799", "$859"], "best": 0},
-                                                  {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["22 h", "27 h"], "best": 1}],
+                              "parts": [{"type": "compare",
+                               "title": "\#(ar ? "آيفون ١٦ ولا سامسونج S24" : "iPhone 16 or Galaxy S24")",
+                               "items": ["iPhone 16", "Galaxy S24"],
+                                         "rows": [{"label": "\#(ar ? "السعر" : "Price")", "values": ["$799", "$859"],
+                                          "best": 0},
+                                                  {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["22 h",
+                                                   "27 h"], "best": 1}],
                                          "sources": [{"url": "https://www.apple.com/iphone", "site": "apple.com"}]}]}],
                  "drafts": [],
-                 "waiting": [{"kind": "question", "id": "c2", "title": "\#(ar ? "بستنّى جوابك" : "Waiting for your answer")",
+                 "waiting": [{"kind": "question", "id": "c2",
+                  "title": "\#(ar ? "بستنّى جوابك" : "Waiting for your answer")",
                               "line": "\#(ar ? "أحذف قائمة «رحلة العقبة» كلها؟" : "Delete the whole «Aqaba trip» list?")", "at": "\#(at(-0.1))",
-                              "actions": ["yes", "no"], "thread": "c2", "nonce": "n1", "expires_at": "\#(at(0.12))", "destructive": true},
-                             {"kind": "suggestion", "id": "s1", "title": "\#(ar ? "فكرة من روتينك" : "An idea from your routine")",
+                              "actions": ["yes", "no"], "thread": "c2", "nonce": "n1", "expires_at": "\#(at(0.12))",
+                               "destructive": true},
+                             {"kind": "suggestion", "id": "s1",
+                              "title": "\#(ar ? "فكرة من روتينك" : "An idea from your routine")",
                               "line": "\#(ar ? "بتحب أذكّرك بالمشي كل يوم الساعة ٦؟" : "Want a reminder to walk every day at 6?")", "at": "\#(at(-3))",
                               "actions": ["accept", "refuse"]}],
                  "count": 3}
@@ -411,9 +444,12 @@ final class ScreenSnapshots: XCTestCase {
          "summary": "\#(ar ? "آيفون أرخص، وسامسونج بطاريته أطول." : "The iPhone is cheaper, the Samsung lasts longer.")",
          "items": ["iPhone 16", "Galaxy S24"],
          "rows": [{"label": "\#(ar ? "السعر" : "Price")", "values": ["$799", "$859"], "best": 0},
-                  {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["\#(ar ? "22 ساعة" : "22 h")", "\#(ar ? "27 ساعة" : "27 h")"], "best": 1},
-                  {"label": "\#(ar ? "الشاشة" : "Screen")", "values": ["\#(ar ? "6.1 إنش" : "6.1 in")", "\#(ar ? "6.2 إنش" : "6.2 in")"]}],
-         "sources": [{"url": "https://www.apple.com/iphone-16", "site": "apple.com"}, {"url": "https://www.samsung.com/s24", "site": "samsung.com"}]}
+                  {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["\#(ar ? "22 ساعة" : "22 h")",
+                   "\#(ar ? "27 ساعة" : "27 h")"], "best": 1},
+                  {"label": "\#(ar ? "الشاشة" : "Screen")", "values": ["\#(ar ? "6.1 إنش" : "6.1 in")",
+                   "\#(ar ? "6.2 إنش" : "6.2 in")"]}],
+         "sources": [{"url": "https://www.apple.com/iphone-16", "site": "apple.com"},
+          {"url": "https://www.samsung.com/s24", "site": "samsung.com"}]}
         """#
         return { request in
             let path = request.url?.path ?? ""
@@ -452,14 +488,16 @@ final class ScreenSnapshots: XCTestCase {
                 case "/api/scheduled-tasks":
                     json = #"{"tasks": [{"id": "t1", "title": "Gold", "# +
                         #""instructions": "شوف سعر الدهب كل ساعتين وقلّي إذا نزل""# +
-                        #", "every_minutes": 120, "status": "running", "next_at": "\#(snapISO(5400))", "failures": 0, "last_error": "", "last_result": "", "unseen": 0}]}"#
+                        #", "every_minutes": 120, "status": "running", "next_at": "\#(snapISO(5400))", "# +
+                            #""failures": 0, "last_error": "", "last_result": "", "unseen": 0}]}"#
                 case "/api/notify/email":
                     json = #"{"address": "", "confirmed": false, "ready": true}"#
                 case "/api/scheduled-tasks/t1/results":
                     json = #"{"results": [{"id": "r1", "title": "سعر الدهب", "# +
                         #""body": "الغرام عيار 21 صار 280 شيكل، نزل 3 عن مبارح.""# +
                         #", "at": "\#(snapISO(-3600))", "seen": false}, {"# +
-                        #""id": "r2", "title": "سعر الدهب", "body": "ما في تغيير يذكر.", "at": "\#(snapISO(-3 * 3600))", "seen": true}]}"#
+                        #""id": "r2", "title": "سعر الدهب", "body": "ما في تغيير يذكر.", "# +
+                            #""at": "\#(snapISO(-3 * 3600))", "seen": true}]}"#
                 case "/api/conversations":
                     let now = ISO8601DateFormatter().string(from: Date())
                     let old = snapISO(-9 * 86400)
@@ -535,11 +573,13 @@ final class ScreenSnapshots: XCTestCase {
               "rows": [{"label": "\#(ar ? "السعر" : "Price")", "values": ["$1099", "$999", "$1199"], "best": 1},
                        {"label": "\#(ar ? "الوزن" : "Weight")", "values": ["1.24 kg", "1.12 kg", "1.19 kg"], "best": 1},
                        {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["18 h", "15 h", "13 h"], "best": 0}],
-              "sources": [{"url": "https://www.apple.com/macbook-air", "site": "apple.com"}, {"url": "https://www.lenovo.com/x1", "site": "lenovo.com"}]}]
+              "sources": [{"url": "https://www.apple.com/macbook-air", "site": "apple.com"},
+               {"url": "https://www.lenovo.com/x1", "site": "lenovo.com"}]}]
             """#.utf8))).compare)
             let jobTitle = ar ? "أسعار اللابتوبات" : "Laptop prices"
             let jobLine = ar ? "عم دوّر على أسعار ثينك باد…" : "Looking up ThinkPad prices…"
-            let job = #"{"job": {"id": "j1", "title": "\#(jobTitle)", "status": "running", "steps": 3, "line": "\#(jobLine)"}}"#
+            let job = #"{"job": {"id": "j1", "title": "\#(jobTitle)", "status": "running", "steps": 3, "# +
+                #""line": "\#(jobLine)"}}"#
             StubNetwork.install { _ in (200, Data(job.utf8)) }
             try await snap("compare-three", lang, ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
