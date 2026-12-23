@@ -1636,17 +1636,19 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
             lis = state.get("listen")
             if lis is not None and lis.listening:
                 lis.utterance(bytes(utter_pcm), speech_ms, time.monotonic())
+            recent.close(bytes(utter_pcm), silence_ms)
             utter_pcm.clear()
             heard_only = False
             turn_levels = []
             speaking = False
             silence_ms = utter_ms = speech_ms = 0.0
             return
+        said = recent.close(recent.snapshot(), silence_ms)
         if utter_ms >= _VAD_MIN_UTTER_MS:
             # This turn's own audio (16 kHz, 16-bit = 32 bytes a millisecond).
             await _learn_voice(session, recent.snapshot()[-int(utter_ms * 32):])
         if verify and utter_ms >= _VAD_MIN_UTTER_MS:
-            await _verify_and_inject(session, recent.snapshot())
+            await _verify_and_inject(session, said)
         await session.send_realtime_input(activity_end=types.ActivityEnd())
         state["replying"] = True
         lis = state.get("listen")
@@ -2583,7 +2585,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             _tool_turn["on"] = True
             calls = list(response.tool_call.function_calls or [])
             _inflight.update(fc.id for fc in calls)
-            task = asyncio.ensure_future(_tool_round(calls))
+            task = asyncio.ensure_future(_tool_round(calls, recent.turn))
             _tool_rounds.add(task)
             _goaway["tools_by"] = time.monotonic() + TOOL_TIMEOUT_S + 1.0
             task.add_done_callback(_round_done)
@@ -2599,8 +2601,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         with lang.using(_spoken_in("".join(_user_buf))):
             return _tool_answer(fc, lang.say("voice_tool_failed", name=fc.name))
 
-    async def _one_tool(fc: Any) -> Any:
-        """One call's answer to Gemini: run under `TOOL_TIMEOUT_S`, gated when sensitive."""
+    async def _one_tool(fc: Any, asked: bytes) -> Any:
+        """One call's answer to Gemini: run under `TOOL_TIMEOUT_S`, gated when sensitive on the
+        voice that `asked` for it, not on whoever talks by now."""
         if fc.name == END_CALL:
             # The session's own: the call closes after the reply this starts.
             live_state["end_after_reply"] = True
@@ -2611,7 +2614,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # V4.4–V4.5: أمر حسّاس + البوابة مفعّلة → تأكّد إنه صوت المالك أولاً.
         if gate_on and _is_sensitive_call(fc.name, dict(fc.args or {})):
             verified = await loop.run_in_executor(
-                None, _verify_owner, recent.snapshot(), get_voice_identity()
+                None, _verify_owner, asked, get_voice_identity()
             )
             if verified is None:
                 relearn = await loop.run_in_executor(
@@ -2686,7 +2689,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             live_state["end_after_reply"] = True
             live_state["end_asked_at"] = time.monotonic()
 
-    async def _tool_round(calls: List[Any]) -> None:
+    async def _tool_round(calls: List[Any], asked: bytes) -> None:
         """The calls of one tool_call, side by side; each answer under its own call's id,
         except those Gemini cancelled meanwhile."""
         # «لحظة، عم دوّر» وقت الأداة: التطبيق بيعرض جملة، والروبوت بيمدّد مهلة السكون
@@ -2699,7 +2702,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             frame = working_frame(get_voice_identity(), calls, _spoken_in("".join(_user_buf)))
             await send_msg(frame)
             keep_working = asyncio.ensure_future(_keep_saying_working(send_msg, frame=frame))
-            answers = await asyncio.gather(*(_one_tool(fc) for fc in calls),
+            answers = await asyncio.gather(*(_one_tool(fc, asked) for fc in calls),
                                            return_exceptions=True)
         finally:
             live_state["tools_out"] = max(0, int(live_state.get("tools_out") or 0) - 1)

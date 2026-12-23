@@ -2237,7 +2237,11 @@ locally: no account, no torch. On for robot sessions once the owner's voice is k
 (`speaker._speaker_gate_enabled`: a voiceprint exists, or `SANDY_REQUIRE_SPEAKER_AUTH=1`),
 never on the app's call (the phone is signed in, and its mic is not the print's). Each
 closed turn is checked and the persona injected: the owner gets her whole self, anyone
-else a kind, neutral Sandy with nothing private. It also guards the sensitive calls (`speaker._is_sensitive_call`):
+else a kind, neutral Sandy with nothing private. What is judged is that turn's own audio (its last
+five seconds) without the quiet that ended it, kept as `_RecentAudio.turn`; a sensitive call is
+judged on the turn that had closed when Gemini asked for it, not on whoever talks by then. Two
+people inside one turn (no pause of `_VAD_SILENCE_MS` between them) are still judged as one mix.
+It also guards the sensitive calls (`speaker._is_sensitive_call`):
 `list_delete`, `log_delete`, `schedule_cancel`, an edit with `all_matching`,
 `schedule` of a `message_to_future_self`, the tables' and pages' deletes and step backs
 (`board_delete`, `board_restore`, §2.4), and `confirm` (which only runs a held

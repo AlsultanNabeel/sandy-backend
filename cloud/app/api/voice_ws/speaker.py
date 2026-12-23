@@ -48,12 +48,16 @@ def _is_sensitive_call(name: str, args=None) -> bool:
 
 
 class _RecentAudio:
-    """مخزن دوّار لآخر صوت من الجهاز (بحلقة الـ event loop، بلا قفل)."""
+    """مخزن دوّار لآخر صوت من الجهاز (بحلقة الـ event loop، بلا قفل).
 
-    __slots__ = ("buf",)
+    ``turn`` is the last sentence that closed, without the quiet that ended it: what Gemini
+    answers, so what says who asked. The open turn may already be another person's."""
+
+    __slots__ = ("buf", "turn")
 
     def __init__(self) -> None:
         self.buf = bytearray()
+        self.turn = b""
 
     def begin(self, chunks) -> None:
         """A new turn: what was kept before it goes, and it starts with ``chunks``."""
@@ -68,6 +72,12 @@ class _RecentAudio:
 
     def snapshot(self) -> bytes:
         return bytes(self.buf)
+
+    def close(self, pcm: bytes, quiet_ms: float) -> bytes:
+        """The turn ended: ``pcm`` without the quiet that ended it is ``turn`` from here on."""
+        said = pcm[: max(0, len(pcm) - int(quiet_ms * 16) * 2)]
+        self.turn = said[-_RECENT_AUDIO_MAX_BYTES:]
+        return self.turn
 
 
 def _verify_owner(pcm: bytes, user_id: str = "") -> Optional[bool]:

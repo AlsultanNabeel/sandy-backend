@@ -94,7 +94,7 @@ def test_a_voice_session_belongs_to_whoever_is_on_it():
     for call in ("_build_cached_instruction, _who",
                  "load_recent_turns, _who",
                  "get_voice_identity(), get_voice_channel()",
-                 "_verify_owner, recent.snapshot(), get_voice_identity()"):
+                 "_verify_owner, asked, get_voice_identity()"):
         assert call in session, (
             f"`{call}` stopped carrying the identity — that work runs on a pool "
             "thread and will resolve to nobody")
