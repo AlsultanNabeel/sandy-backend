@@ -1,4 +1,5 @@
-"""Pick one process per machine to run a periodic job (gunicorn runs 2 workers).
+"""Pick one process per machine to run a periodic job (for when gunicorn runs more than one
+worker; the Procfile runs one).
 
 A kernel flock is released however the holder dies, so a replacement worker
 takes over with no TTL. Scope is one host; guarded jobs are idempotent across hosts.

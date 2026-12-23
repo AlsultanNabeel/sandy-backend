@@ -16,8 +16,8 @@ logger = logging.getLogger(__name__)
 _WORKER_PREFIX = "SandyWorker"
 sandy_executor = ThreadPoolExecutor(max_workers=10, thread_name_prefix=_WORKER_PREFIX)
 
-# The request path's own: a turn's independent reads at once. Sized past gunicorn's
-# sixteen threads a worker, so turns do not wait on each other for long.
+# The request path's own: a turn's independent reads at once. As many as gunicorn's threads
+# (Procfile), so turns do not wait on each other for long.
 _fanout = ThreadPoolExecutor(max_workers=32, thread_name_prefix="SandyFanout")
 # For one of those jobs that has its own independent reads (the call's day brief): a pool of
 # its own, so a job never waits on the pool it runs on. Its jobs never fan out again.

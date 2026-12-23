@@ -3590,7 +3590,7 @@ cross-channel read from scanning every conversation on the server.
 
 ## 9. Tests and CI
 
-266 test files, pytest + mongomock, no hardware and no live credentials needed.
+About 370 test files, pytest + mongomock, no hardware and no live credentials needed.
 `tests/test_voice_ws_integration.py` is the one local integration set: it starts the real
 app on a local port and talks to `/voice` over a real WebSocket, with only Gemini faked
 (handshake, replay, oversized frames, relay order, barge-in, a hanging tool, a hanging
@@ -3628,25 +3628,32 @@ failed unless every document came back. Atlas M0 keeps no backups of its own.
 
 **CI gates the client and the firmware too**, which §9 used to say it did not:
 
-- `ios` job — `swiftc -typecheck` over every source, driven directly rather than
-  through a project file, because the `.xcodeproj` lives in the owner's build
-  copy and not in the repo. It catches what actually breaks here: a renamed
-  symbol, a wrong type, a missing argument. Then SwiftLint, deliberately after
+- `ios` job: `swiftc -typecheck` over the app's own sources first, because it is quick (a
+  renamed symbol, a wrong type, a missing argument); then `scripts/run_ios_tests.sh`, which builds
+  the whole scheme (the widgets and the share extension too) and runs the app's XCTests on a
+  simulator, its results kept as an artifact when it fails. Then SwiftLint, deliberately after
   the compile — ordered the other way, a long line hid the answer to "does it
   still build?", which is the only question that can block a merge. No
   `--strict`: the rules that crash an app are `error` in `.swiftlint.yml` and do
   stop the build; the rest print as advice.
+- `test` job: also fetches the cJSON of `dependencies.lock`, checked by its hash, so
+  `tests/test_firmware_link.py` (the robot's link against the server's, both real) runs there; with
+  `CI` set it fails without it instead of skipping.
 - `firmware` job — a C declaration-order check and a real `idf.py build` of the
   robot brain, against a placeholder `secrets.h`.
 
 Android has no gate because there is no Android (§7).
 
-Test and lint tooling is pinned in `requirements-dev.txt`, which CI installs
-alongside `requirements.txt`. It carries `pyOpenSSL>=23.2.0` — without it
+CI runs on every push. Its token only reads, and its actions are pinned by commit.
+
+Every package is pinned: `requirements.txt` names what the code uses, `constraints.txt` (which both
+requirements files read, so Heroku installs by it too) what those bring, `tests/test_pins.py` says
+when one is missing. Test and lint tooling is in `requirements-dev.txt`, which CI installs
+alongside. It carries `pyOpenSSL` — without it
 collection dies before the first test on an OpenSSL symbol mismatch
 (`AttributeError: module 'lib' has no attribute ...`), which this paragraph used
 to ask the next person to fix by hand. Coverage has a floor
-(`--cov-fail-under=55`, currently ~68%), and the Codecov upload is skipped on
+(`--cov-fail-under=86`, 88.6% on 22 Dec 2026), and the Codecov upload is skipped on
 forks, where `secrets` are not available and it could only fail.
 
 ---
