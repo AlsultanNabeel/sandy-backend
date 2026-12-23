@@ -339,7 +339,7 @@ BOARD_STATE_GRACE_S = 15
 def set_board_states(node_id: str, states: Dict[str, str]) -> int:
     """What the board says its outputs are now (`{output: state}`), on this tenant's devices
     of that node; a state set by a command in the last `BOARD_STATE_GRACE_S` is left alone.
-    Writes only real changes (this runs on every heartbeat)."""
+    One read a heartbeat, and writes only for what changed."""
     coll = _coll()
     node_id = (node_id or "").strip()
     if coll is None or not node_id or not states:
@@ -347,7 +347,15 @@ def set_board_states(node_id: str, states: Dict[str, str]) -> int:
     cutoff = _now() - timedelta(seconds=BOARD_STATE_GRACE_S)
     changed = 0
     try:
+        # One read first: most beats change nothing. The write keeps its own guard, for a command
+        # that lands between the two.
+        now_on = {str(d["transport"].get("output")): d.get("state") for d in coll.find(
+            {"transport.kind": "node", "transport.node_id": node_id,
+             "transport.output": {"$in": list(states)}},
+            {"transport": 1, "state": 1}).limit(MAX_DEVICES)}
         for output, state in states.items():
+            if output not in now_on or now_on[output] == state:
+                continue
             r = coll.update_one(
                 {"transport.kind": "node", "transport.node_id": node_id,
                  "transport.output": output, "state": {"$ne": state},

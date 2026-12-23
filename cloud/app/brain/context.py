@@ -216,8 +216,8 @@ def _skill_line(row: dict) -> str:
 
 
 def skills_block(user_id: str) -> str:
-    """His active skills by name, the most recently used first, the first thirty with their short
-    description and the first twenty of those with when they are used; drafts and paused ones are
+    """His active skills by name, the oldest first: the thirty last used with their short
+    description and twenty of those with when they are used; drafts and paused ones are
     not named. Empty with the switch off or none. The chat and the call both read it."""
     from app.brain import tools_skills
     from app.features import skill_store
@@ -226,8 +226,12 @@ def skills_block(user_id: str) -> str:
     rows = skill_store.in_prompt(SKILLS_IN_PROMPT, when=SKILLS_WITH_WHEN)
     if not rows:
         return ""
-    lines = [_skill_line(r) if i < SKILLS_WITH_WORDS else f"- {r.get('name', '')}"
-             for i, r in enumerate(rows)]
+    # The last used are the ones named and described; written oldest first, so that opening one does
+    # not move the others (the provider's cache of the prompt broke there on the next turn).
+    lines = [line for _made, line in sorted(
+        (f"{r.get('created_at') or ''} {r['_id']}",
+         _skill_line(r) if i < SKILLS_WITH_WORDS else f"- {r.get('name', '')}")
+        for i, r in enumerate(rows))]
     return ("دفتر مهاراتك (تعليمات كتبتيها إنتِ ووافق عليها؛ افتحي وحدة بـ skill_open قبل ما تشتغلي "
             "فيها):\n" + "\n".join(lines))
 

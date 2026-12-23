@@ -10,8 +10,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.utils.tenant_db import scoped
 from app.db import configure, get_db
@@ -52,6 +53,7 @@ ERASE_KEPT_DAYS = 30
 
 
 def init_node_store(mongo_db) -> None:
+    _provisioned.clear()
     configure(mongo_db)
     if mongo_db is None:
         return
@@ -611,6 +613,21 @@ def get_node_any_tenant(node_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+# The parts of a board are gone over again this often while nothing about them changes: on every
+# beat it was three reads each fifteen seconds, all day, for nothing.
+PROVISION_EVERY_S = 300
+_provisioned: Dict[str, Tuple[str, float]] = {}   # node: (its owner, version and parts, when)
+
+
+def _provision_due(node_id: str, whose: str, parts: List[Dict[str, Any]], came_up: bool) -> bool:
+    what = f"{whose}:{parts!r}"
+    done = _provisioned.get(node_id)
+    if not came_up and done and done[0] == what and time.monotonic() - done[1] < PROVISION_EVERY_S:
+        return False
+    _provisioned[node_id] = (what, time.monotonic())
+    return True
+
+
 def ingest_status(node_id: str, online: bool = True,
                   capabilities: Optional[List[str]] = None,
                   outputs: Optional[List[Dict[str, Any]]] = None,
@@ -663,11 +680,13 @@ def ingest_status(node_id: str, online: bool = True,
         robot_events.from_heartbeat(node_id, current, bool(online), telemetry,
                                     update.get("capabilities"))
 
-        # Outputs become devices, so a firmware upgrade shows up without re-pairing. On every
-        # beat too, from the row: the board says its parts once per link, and one he deleted
-        # comes back.
+        # Outputs become devices, so a firmware upgrade shows up without re-pairing. From the
+        # row on the later beats too, every few minutes: the board says its parts once per link,
+        # and one he deleted comes back.
         parts = update.get("outputs") or current.get("outputs")
-        if online and parts and current.get("user_id"):
+        if online and parts and current.get("user_id") and _provision_due(
+                node_id, f"{current['user_id']}:{firmware_version or current.get('firmware_version')}",
+                parts, came_up):
             from app.features.node_provision import provision_for_owner
             provision_for_owner(node_id, str(current["user_id"]), parts,
                                 str(current.get("label", "")))
