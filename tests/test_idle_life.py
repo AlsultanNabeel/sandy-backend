@@ -391,3 +391,31 @@ def test_the_log_says_a_minute_of_radio_is_a_hum_not_an_empty_beat(sent, brain_d
     lines = [r.getMessage() for r in caplog.records if "[idle] user=" in r.getMessage()]
     assert lines and all("beat=None" not in ln for ln in lines)
     assert any("beat=- hum=1 sent=0" in ln for ln in lines)
+
+
+def test_talking_to_her_before_her_first_minute_does_not_make_her_old_moves_news(sent, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        idle_life.heard("userA", NOON)
+    run(brain_db, 40)
+    from app.brain import lang
+    news = {lang.PHRASES["idle_learned"][k] for k in ("ar", "en")}
+    assert beats(sent) and not [b for b in beats(sent) if b["line"] in news]
+
+
+def test_two_first_writes_at_once_leave_one_row(brain_db, monkeypatch):  # noqa: F811
+    idle_life.init_idle_life(brain_db)
+    with active_user_profile_context(A):
+        real, once = idle_life._coll(), []
+
+        class Racing:
+            def update_one(self, query, change, upsert=False):
+                if upsert and not once:
+                    once.append(1)
+                    real.update_one({}, {"$set": {"off": True}}, upsert=True)
+                    from pymongo.errors import DuplicateKeyError
+                    raise DuplicateKeyError("user_id")
+                return real.update_one(query, change, upsert=upsert)
+        monkeypatch.setattr(idle_life, "_coll", lambda: Racing())
+        idle_life._save(last_talk=NOON)
+    [row] = brain_db["sandy_idle_life"].find({"user_id": "userA"})
+    assert row["off"] is True and row["last_talk"]

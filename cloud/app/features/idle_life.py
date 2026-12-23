@@ -32,7 +32,7 @@ import random
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db import get_db
 from app.utils import flags
@@ -207,6 +207,15 @@ def _coll():
     return scoped(get_db(), _COLL, bump=False)
 
 
+def init_idle_life(mongo_db) -> None:
+    if mongo_db is None:
+        return
+    try:
+        mongo_db[_COLL].create_index("user_id", unique=True, background=True)
+    except PyMongoError as exc:
+        logger.warning("[idle] index skipped: %s", exc)
+
+
 def _state() -> Dict[str, Any]:
     coll = _coll()
     return (coll.find_one({}) if coll is not None else None) or {}
@@ -214,8 +223,12 @@ def _state() -> Dict[str, Any]:
 
 def _save(**fields: Any) -> None:
     coll = _coll()
-    if coll is not None:
+    if coll is None:
+        return
+    try:
         coll.update_one({}, {"$set": fields}, upsert=True)
+    except DuplicateKeyError:       # his row's first write, made by the other thread
+        coll.update_one({}, {"$set": fields})
 
 
 def _aware(dt: Any) -> Optional[datetime]:
@@ -905,11 +918,12 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
     from app.utils.time import zone_for
     state = _state()
     days = _days_with_her(nodes, now)
-    if not state:
+    if "learned" not in state:
         # What she can do the day the switch comes on is hers already: only what unlocks
-        # later is news.
-        state = {"learned": unlocked(days), "last_talk": now}
-        _save(learned=state["learned"], next_at=now, last_talk=now)
+        # later is news. The row may be there already (he talked to her first, or set her moves).
+        first = {"learned": unlocked(days), "last_talk": state.get("last_talk") or now}
+        state = {**state, **first}
+        _save(**first, next_at=now)
     if not _moving(state, now):   # he turned her moves off, or quiet for a while
         if state.get("humming"):
             _send(state["humming"], _still())
