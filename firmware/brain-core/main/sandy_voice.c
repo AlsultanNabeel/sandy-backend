@@ -929,10 +929,13 @@ static void ws_err_keep(const esp_websocket_event_data_t *ev) {
 }
 
 static void ws_err_take(char *out, size_t cap) {
+    char d[sizeof(s_ws_err)];
     portENTER_CRITICAL(&s_ws_err_mux);
-    snprintf(out, cap, "%s", s_ws_err);
+    memcpy(d, s_ws_err, sizeof(d));
     s_ws_err[0] = '\0';
     portEXIT_CRITICAL(&s_ws_err_mux);
+    d[sizeof(d) - 1] = '\0';
+    snprintf(out, cap, "%s", d);   // formatted with interrupts on
 }
 
 // A live call's link just dropped: kept as an event (sandy_events.h) with what the socket was

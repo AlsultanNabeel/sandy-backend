@@ -2424,6 +2424,7 @@ Rules:
   the table). One shared status let a reconnect wipe a memory fault. Wi-Fi clears its
   own part on getting an address; the link on `auth_ok`. The heartbeat lists every part
   not OK (`status_faults_json`).
+- `status_set()` compares ranks from `s_rank`, a copy of the table's ranks in internal RAM, under its spinlock: `TABLE` is in flash and is never read with interrupts off (0.13.25).
 - `status_set()` is idempotent — re-reporting the same condition does not
   re-announce, so retry loops don't make her repeat herself.
 - The banner is still Latin (Montserrat 14), but Arabic fonts are in the build

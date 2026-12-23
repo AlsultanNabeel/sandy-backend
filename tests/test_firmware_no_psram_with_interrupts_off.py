@@ -83,6 +83,30 @@ def test_no_psram_pointer_is_touched_with_interrupts_off():
     assert not bad, bad
 
 
+def test_no_flash_table_is_read_with_interrupts_off():
+    bad = []
+    for f in SOURCES:
+        code = _code(f.read_text(encoding="utf-8"))
+        tables = _flash_tables(code)
+        for region in _regions(code):
+            bad += [f"{f.name}: {t}" for t in tables if re.search(rf"\b{t}\s*\[", region)]
+    assert not bad, bad
+    status = _code((MAIN / "sandy_status.c").read_text(encoding="utf-8"))
+    assert "TABLE" in _flash_tables(status)   # the check does see the table it guards
+
+
+def test_nothing_is_called_or_formatted_with_interrupts_off():
+    bad = []
+    for f in SOURCES:
+        for region in _regions(_code(f.read_text(encoding="utf-8"))):
+            if '"' in region:
+                bad.append(f"{f.name}: a string (in flash)")
+            calls = {c for c in _CALL.findall(region) if "EXIT_CRITICAL" not in c}
+            calls -= _NOT_CALLS | _ALLOWED_CALLS
+            bad += [f"{f.name}: {c}()" for c in sorted(calls)]
+    assert not bad, bad
+
+
 def test_the_events_ring_moves_rows_outside_its_lock():
     code = _code((MAIN / "sandy_events.c").read_text(encoding="utf-8"))
     assert "s_ring" in _psram_names(code)
