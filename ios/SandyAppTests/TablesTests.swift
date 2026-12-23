@@ -176,7 +176,8 @@ final class TablesTests: XCTestCase {
         XCTAssertNil(TablesStore.pinned(in: pinned))
         pinned.pinned = ""
         XCTAssertNil(TablesStore.pinned(in: pinned))
-        let data = Data(#"{"id": "t", "name": "n", "fields": [], "key_field": "f1", "pinned": "f1", "rows": 0, "rev": 1, "version": 1}"#.utf8)
+        let data = Data((#"{"id": "t", "name": "n", "fields": [], "key_field": "f1", "pinned": "f1", "rows": 0, "# +
+            #""rev": 1, "version": 1}"#).utf8)
         XCTAssertEqual(try JSONDecoder().decode(SandyTable.self, from: data).pinned, "f1")
     }
 

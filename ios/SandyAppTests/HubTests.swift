@@ -169,7 +169,8 @@ final class HubTests: XCTestCase {
     // MARK: - Background work and live lines
 
     func testAJobIsReadAndItsLineSaysTheStep() async throws {
-        StubNetwork.install(json: #"{"job": {"id": "j/1", "title": "المقارنة", "status": "running", "steps": 3, "line": ""}}"#)
+        StubNetwork.install(json: #"{"job": {"id": "j/1", "title": "المقارنة", "status": "running", "steps": 3, "# +
+            #""line": ""}}"#)
         let job = try await TestClient.make().backgroundJob(id: "j/1")
         XCTAssertTrue(job.isRunning)
         XCTAssertFalse(job.settled)
@@ -216,7 +217,8 @@ final class HubTests: XCTestCase {
     /// it; opening a result tells the server it was seen and keeps it until its card closes.
     func testOpeningAResultIsSeeingIt() async throws {
         let withParts = page.replacingOccurrences(of: #""thread": "c1"}],"#, with:
-            #""thread": "c1", "parts": [{"type": "link", "url": "https://a.com/x", "site": "a.com"}, {"type": "nope"}]}],"#)
+            #""thread": "c1", "parts": [{"type": "link", "url": "https://a.com/x", "site": "a.com"}, "# +
+                #"{"type": "nope"}]}],"#)
         StubNetwork.install(json: withParts)
         let store = HubStore()
         let api = TestClient.make()

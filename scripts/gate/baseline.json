@@ -196,7 +196,7 @@
    "line_length": 1
   },
   "ios/SandyAppTests/BoardsTests.swift": {
-   "line_length": 3
+   "line_length": 1
   },
   "ios/SandyAppTests/BrowserTests.swift": {
    "line_length": 1
@@ -211,10 +211,10 @@
    "line_length": 2
   },
   "ios/SandyAppTests/HubTests.swift": {
-   "line_length": 3
+   "line_length": 1
   },
   "ios/SandyAppTests/LearningTests.swift": {
-   "line_length": 2
+   "line_length": 1
   },
   "ios/SandyAppTests/LifeSearchTests.swift": {
    "line_length": 2
@@ -243,14 +243,14 @@
   "ios/SandyAppTests/ScreenSnapshots.swift": {
    "cyclomatic_complexity": 1,
    "file_length": 1,
-   "line_length": 65,
+   "line_length": 48,
    "type_body_length": 1
   },
   "ios/SandyAppTests/SessionTests.swift": {
    "line_length": 2
   },
   "ios/SandyAppTests/TablesTests.swift": {
-   "line_length": 3
+   "line_length": 2
   }
  },
  "unused": [

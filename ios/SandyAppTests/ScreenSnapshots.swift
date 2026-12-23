@@ -55,20 +55,26 @@ final class ScreenSnapshots: XCTestCase {
         case "/api/items":
             switch (list, done) {
             case ("shopping", false):
-                json = #"{"items": [{"id": "s1", "list": "shopping", "text": "حليب", "done": false}, {"id": "s2", "list": "shopping", "text": "خبز", "done": false}, {"# +
-                    #""id": "s3", "list": "shopping", "text": "بندورة", "done": false}, {"id": "s4", "list": "shopping", "text": "قهوة", "done": false}, {"# +
+                json = #"{"items": [{"id": "s1", "list": "shopping", "text": "حليب", "done": false}, {"id": "s2", "# +
+                    #""list": "shopping", "text": "خبز", "done": false}, {"# +
+                    #""id": "s3", "list": "shopping", "text": "بندورة", "done": false}, {"id": "s4", "# +
+                        #""list": "shopping", "text": "قهوة", "done": false}, {"# +
                     #""id": "s5", "list": "shopping", "text": "زيت زيتون", "done": false}]}"#
             case ("shopping", true):
-                json = #"{"items": [{"id": "d1", "list": "shopping", "text": "رز", "done": true}, {"id": "d2", "list": "shopping", "text": "سكر", "done": true}, {"# +
+                json = #"{"items": [{"id": "d1", "list": "shopping", "text": "رز", "done": true}, {"id": "d2", "# +
+                    #""list": "shopping", "text": "سكر", "done": true}, {"# +
                     #""id": "d3", "list": "shopping", "text": "شاي", "done": true}]}"#
             case ("tasks", false):
-                json = #"{"items": [{"id": "t1", "list": "tasks", "text": "ادفع فاتورة الكهربا", "done": false}, {"id": "t2", "list": "tasks", "text": "احجز موعد السيارة", "done": false}]}"#
+                json = #"{"items": [{"id": "t1", "list": "tasks", "text": "ادفع فاتورة الكهربا", "done": false}, "# +
+                    #"{"id": "t2", "list": "tasks", "text": "احجز موعد السيارة", "done": false}]}"#
             default: json = #"{"items": []}"#
             }
         case "/api/people":
-            json = #"{"max": 300, "people": [{"id": "p1", "name": "سارة خليل"}, {"id": "p2", "name": "Omar Haddad"}, {"id": "p3", "name": "أبو أحمد"}]}"#
+            json = #"{"max": 300, "people": [{"id": "p1", "name": "سارة خليل"}, {"id": "p2", "# +
+                #""name": "Omar Haddad"}, {"id": "p3", "name": "أبو أحمد"}]}"#
         case "/api/tables":
-            json = #"{"tables": [{"id": "tb1", "name": "مصاريف البيت", "fields": [], "rows": 12, "rev": 1, "version": 1}]}"#
+            json = #"{"tables": [{"id": "tb1", "name": "مصاريف البيت", "fields": [], "rows": 12, "rev": 1, "# +
+                #""version": 1}]}"#
         case "/api/boards":
             json = #"{"boards": [{"id": "b1", "title": "رحلة عمّان", "icon": "airplane", "pieces": 4, "version": 1}]}"#
         case "/api/entries":
@@ -204,7 +210,8 @@ final class ScreenSnapshots: XCTestCase {
                 StubNetwork.install { request in
                     switch request.url?.path ?? "" {
                     case "/api/life/scenes":
-                        return (200, Data(#"{"items": [{"name": "study", "label": "دراسة", "icon": "📚", "actions": [{"device": "light", "value": "85"}]}]}"#.utf8))
+                        return (200, Data((#"{"items": [{"name": "study", "label": "دراسة", "icon": "📚", "# +
+                            #""actions": [{"device": "light", "value": "85"}]}]}"#).utf8))
                     case "/api/devices":
                         let gear = empty ? "" : #"""
                         {"name": "ac", "label": "\#(ar ? "المكيف" : "AC")", "room": "", "control_type": "ir", "state": "", "online": true,
@@ -222,7 +229,8 @@ final class ScreenSnapshots: XCTestCase {
                            "label": "\#(ar ? "صوت ساندي" : "Sandy's voice")", "control_type": "dimmer", "state": "60", "meta": {"min": 0, "max": 100, "unit": "percent"}}]}
                         """#.utf8))
                     case "/api/nodes":
-                        return (200, Data(#"{"items": [{"node_id": "n1", "label": "Sandy", "online": true, "capabilities": ["audio"]}]}"#.utf8))
+                        return (200, Data((#"{"items": [{"node_id": "n1", "label": "Sandy", "online": true, "# +
+                            #""capabilities": ["audio"]}]}"#).utf8))
                     default: return (200, Data("{}".utf8))
                     }
                 }
@@ -265,13 +273,16 @@ final class ScreenSnapshots: XCTestCase {
             StubNetwork.install { request in
                 let json: String
                 switch request.url?.path ?? "" {
-                case "/api/entries": json = #"{"items": [{"id": "f1", "kind": "fact", "text": "x", "at": "2026-12-01T10:00:00Z"}, {"# +
+                case "/api/entries": json = #"{"items": [{"id": "f1", "kind": "fact", "text": "x", "# +
+                    #""at": "2026-12-01T10:00:00Z"}, {"# +
                     #""id": "f2", "kind": "fact", "text": "y", "at": "2026-12-02T10:00:00Z"}]}"#
                 case "/api/people": json = #"{"max": 300, "people": [{"id": "p1", "name": "سارة"}]}"#
                 case "/api/learning/rules", "/api/rules": json = #"{"rules": [], "max": 50}"#
-                case "/api/devices": json = #"{"items": [{"name": "tv", "label": "TV", "control_type": "ir", "state": """# +
+                case "/api/devices": json = #"{"items": [{"name": "tv", "label": "TV", "control_type": "ir", "# +
+                    #""state": """# +
                     #", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#
-                case "/api/nodes": json = #"{"items": [{"node_id": "n1", "label": "Sandy", "online": true, "capabilities": ["audio"]}]}"#
+                case "/api/nodes": json = #"{"items": [{"node_id": "n1", "label": "Sandy", "online": true, "# +
+                    #""capabilities": ["audio"]}]}"#
                 default: json = "{}"
                 }
                 return (200, Data(json.utf8))
@@ -365,7 +376,8 @@ final class ScreenSnapshots: XCTestCase {
                  "count": 3}
                 """#
             case "/api/devices":
-                json = #"{"items": [{"name": "tv", "label": "TV", "control_type": "switch", "state": "off", "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#
+                json = #"{"items": [{"name": "tv", "label": "TV", "control_type": "switch", "state": "off", "# +
+                    #""online": true, "transport": {"kind": "node", "node_id": "n1", "output": "ir"}}]}"#
             case "/api/nodes":
                 json = #"{"items": [{"node_id": "n1", "label": "Sandy", "capabilities": ["audio"], "online": true}]}"#
             default: json = #"{"items": []}"#
@@ -431,16 +443,21 @@ final class ScreenSnapshots: XCTestCase {
                 let json: String
                 switch path {
                 case "/api/tables":
-                    json = #"{"tables": [{"id": "tb1", "name": "مصاريف البيت", "rows": 2, "rev": 1, "version": 1, "fields": [{"id": "f1", "name": "البند", "type": "text"}, {"# +
-                        #""id": "f2", "name": "المبلغ", "type": "number", "unit": "₪"}, {"id": "f3", "name": "الفئة", "type": "choice", "options": ["أكل", "مواصلات", "بيت"]}, {"# +
-                        #""id": "f4", "name": "التاريخ", "type": "date"}, {"id": "f5", "name": "التقييم", "type": "rating", "max": 5}]}]}"#
+                    json = #"{"tables": [{"id": "tb1", "name": "مصاريف البيت", "rows": 2, "rev": 1, "version": 1, "# +
+                        #""fields": [{"id": "f1", "name": "البند", "type": "text"}, {"# +
+                        #""id": "f2", "name": "المبلغ", "type": "number", "unit": "₪"}, {"id": "f3", "# +
+                            #""name": "الفئة", "type": "choice", "options": ["أكل", "مواصلات", "بيت"]}, {"# +
+                        #""id": "f4", "name": "التاريخ", "type": "date"}, {"id": "f5", "name": "التقييم", "# +
+                            #""type": "rating", "max": 5}]}]}"#
                 case "/api/scheduled-tasks":
-                    json = #"{"tasks": [{"id": "t1", "title": "Gold", "instructions": "شوف سعر الدهب كل ساعتين وقلّي إذا نزل""# +
+                    json = #"{"tasks": [{"id": "t1", "title": "Gold", "# +
+                        #""instructions": "شوف سعر الدهب كل ساعتين وقلّي إذا نزل""# +
                         #", "every_minutes": 120, "status": "running", "next_at": "\#(snapISO(5400))", "failures": 0, "last_error": "", "last_result": "", "unseen": 0}]}"#
                 case "/api/notify/email":
                     json = #"{"address": "", "confirmed": false, "ready": true}"#
                 case "/api/scheduled-tasks/t1/results":
-                    json = #"{"results": [{"id": "r1", "title": "سعر الدهب", "body": "الغرام عيار 21 صار 280 شيكل، نزل 3 عن مبارح.""# +
+                    json = #"{"results": [{"id": "r1", "title": "سعر الدهب", "# +
+                        #""body": "الغرام عيار 21 صار 280 شيكل، نزل 3 عن مبارح.""# +
                         #", "at": "\#(snapISO(-3600))", "seen": false}, {"# +
                         #""id": "r2", "title": "سعر الدهب", "body": "ما في تغيير يذكر.", "at": "\#(snapISO(-3 * 3600))", "seen": true}]}"#
                 case "/api/conversations":
