@@ -210,7 +210,7 @@ def test_an_expired_hold_is_ignored(gym):
 
 def test_the_hold_round_trips_through_the_pending_store(gym, brain_db):  # noqa: F811
     held = _ask_delete(gym)["pending_state"]
-    P.save("userA", "userA", brain_db, held)
+    P.save("userA", "userA", brain_db, held, None)
     assert confirm.live(P.load("userA", "userA", brain_db))["steps"][0]["tool"] == "list_delete"
 
 

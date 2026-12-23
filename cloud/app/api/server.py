@@ -316,6 +316,7 @@ def create_app(*, mongo_db=None):
                 source="web",
                 conversation_id=conversation_id or None,
                 pending_state=loaded_pending,
+                claim=lambda nonce: pending.claim(thread_id, user_id, mongo_db, nonce) is not None,
                 history=history,
                 attachments=attachments.for_message(body.get("attachments") or []),
                 client_msg_id=str(body.get("client_msg_id") or ""),
@@ -328,7 +329,7 @@ def create_app(*, mongo_db=None):
             with turn_timing.step("persist"):
                 for done in at_once(writes.memory, writes.after,
                                     lambda: pending.save(thread_id, user_id, mongo_db,
-                                                         state.get("pending_state"))):
+                                                         state.get("pending_state"), loaded_pending)):
                     done.result()
         if not saves_after:
             _saves()

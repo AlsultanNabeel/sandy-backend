@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 # Set while a tool runs (`tools.execute`): what only he may do refuses under it
 # (`browser_sites.set_level`).
@@ -22,6 +22,8 @@ class TurnCtx:
     # The change group this turn's writes are kept under (`blocks.changes`), for undo.
     turn_id: str = ""
     source: str = "chat"            # blocks.entries.SOURCES: chat | voice | app
+    # Takes the held question before a yes runs it (`loop.run_turn`); None when it is taken already.
+    claim: Optional[Callable[[str], bool]] = None
     confirmed: bool = False         # set only when replaying a held action after "yes"
     # On that replay, the rows the question named: the yes acts on these, never a new search.
     held_ids: Optional[List[str]] = None

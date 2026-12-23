@@ -252,6 +252,11 @@ def _rest_note(settled: str) -> str:
             "هالإشي ولا تحكي عنه.]")
 
 
+def _taken(pending: Dict[str, Any], ctx: TurnCtx) -> bool:
+    """Whether this turn may run what ``pending`` holds: one answer runs it, whoever sends two."""
+    return ctx.claim is None or ctx.claim(str(pending.get("nonce") or ""))
+
+
 def _resolve_choice(pending: Dict[str, Any], message: str,
                     ctx: TurnCtx) -> Optional[Dict[str, Any]]:
     """The turn's outcome when the message picks from «which one?», else None. The pick is
@@ -265,6 +270,8 @@ def _resolve_choice(pending: Dict[str, Any], message: str,
     ids, rest = confirm.pick(message, pending.get("candidates") or [])
     if ids is None:
         return None
+    if not _taken(pending, ctx):
+        return {"text": lang.say("already_answered"), "pending": None, "tools": []}
     name, args = confirm.picked_call(pending, ids)
     # The chosen rows are one call: more than five of them is a bulk change and asks.
     result = tools.execute(name, args, ctx)
@@ -299,6 +306,10 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
         outcome = {"text": confirm.dropped(summary), "pending": None, "tools": [],
                    "dropped": True}
         settled = f"ما جاوب على «{summary}» وطلب إشي تاني، فانلغى وما انعمل"
+    elif not _taken(pending, ctx):
+        # His yes sent twice, or pressed on the hub too: the first one runs it.
+        outcome = {"text": lang.say("already_answered"), "pending": None, "tools": []}
+        settled = f"جوابه على «{summary}» وصل قبل، وعم يتنفّذ"
     else:
         result = confirm.run_held(pending, ctx)
         opened = result.get("opened")
@@ -365,11 +376,13 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
              attachments: Optional[List[Dict[str, Any]]] = None,
              complete: Optional[Callable] = None, client_msg_id: str = "",
              answer: str = "", history: Optional[List[Dict[str, Any]]] = None,
-             deferred: bool = False) -> Dict[str, Any]:
+             deferred: bool = False, claim: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
     """One turn. ``answer`` (yes | no) is his answer to the held question given from the hub's
     button, taken as it is, never read from the words (`features/hub.answer`). ``history`` is
     what the prompt sees of the conversation (`stm.history`'s second part) when the caller
-    read it already, side by side with the held confirmation.
+    read it already, side by side with the held confirmation. ``claim`` takes the held question
+    by its nonce before a yes runs it, False when another turn already did (`pending.claim`); the
+    hub claims it itself.
 
     With ``deferred`` the turn's last writes are not made here but handed back as
     ``state["writes"]`` (`Writes`), for a caller that answers between them."""
@@ -385,7 +398,7 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
                               conversation_id=conversation_id, attachments=attachments or [],
                               complete=complete or router.for_user(user_id),
                               client_msg_id=client_msg_id, history=history,
-                              turn_id=trace.id, answer=answer)
+                              turn_id=trace.id, answer=answer, claim=claim)
         finally:
             if state is None:
                 # The turn raised: it is kept as one that broke, and the error goes on up.
@@ -465,13 +478,13 @@ def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
 
 def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
               conversation_id, attachments, complete, client_msg_id, history,
-              turn_id, answer="") -> Dict[str, Any]:
+              turn_id, answer="", claim=None) -> Dict[str, Any]:
     t0 = time.perf_counter()
     began = datetime.now(timezone.utc)
     thread_id = str(conversation_id or chat_id)
     ctx = TurnCtx(user_id=str(user_id), message=message, thread_id=thread_id,
                   source="voice" if source == "voice" else "chat", image_state=image_state,
-                  turn_id=turn_id)
+                  turn_id=turn_id, claim=claim)
     with turn_timing.step("before_turn"):
         held = confirm.live(pending_state)
         if history is None:

@@ -171,6 +171,8 @@ def clock(hour: int, minute: int) -> str:
 PHRASES = {
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.",
               "en": "Something went wrong, please try again."},
+    "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.",
+                         "en": "I already have your answer on that, and I'm on it."},
     "gave_up": {"ar": "ما قدرت أكمّل هالطلب، جرّب تحكيه بطريقة تانية.",
                 "en": "I couldn't finish that. Try saying it another way."},
     # A turn that broke after it wrote: it happened, so it is answered (and kept in the

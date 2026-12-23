@@ -2462,7 +2462,7 @@ def _forget_question(row: Optional[Dict[str, Any]]) -> None:
         return
     held = pending.load(thread, uid, get_db())
     if held and any(str(row["_id"]) in (s.get("ids") or []) for s in held.get("steps") or []):
-        pending.save(thread, uid, get_db(), confirm.following(held))
+        pending.save(thread, uid, get_db(), confirm.following(held), held)
 
 
 def _tell_as(user_id: str, job_id: str) -> None:
@@ -2502,12 +2502,12 @@ def _tell(row: Dict[str, Any]) -> None:
         if row["status"] == HELD:
             summary = lang.say("fill_summary", site=row["site"], fields=row.get("summary") or "")
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, summary, ids=[row["id"]])
-            pending.save(thread, uid, get_db(), held)
+            pending.save(thread, uid, get_db(), held, None)
             body = confirm.ask(held)
         elif row.get("reason") == TRUST and row.get("hosts"):
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, trust_question(row),
                                      ids=[TRUST_ID + str(row["id"])])
-            pending.save(thread, uid, get_db(), held)
+            pending.save(thread, uid, get_db(), held, None)
             body = confirm.ask(held)
         else:
             body = told(row)

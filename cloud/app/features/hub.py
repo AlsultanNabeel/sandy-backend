@@ -149,7 +149,7 @@ def answer(user_id: str, thread: str, nonce: str, said: str) -> Dict[str, Any]:
     state = loop.run_turn(line, user_id=user_id, chat_id=user_id, source="web",
                           conversation_id=None if thread == user_id else thread,
                           pending_state=held, answer=said)
-    pending.save(thread, user_id, db, state.get("pending_state"))
+    pending.save(thread, user_id, db, state.get("pending_state"), held)
     reply = state.get("final_response") or ""
     if thread != user_id:
         say_in(db, user_id, thread, line, role="user")

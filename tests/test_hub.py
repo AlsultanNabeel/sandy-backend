@@ -30,7 +30,7 @@ def _held(db, thread="c1", profile=A):
             items.add("shopping", t)
         ids = [r["id"] for r in items.list_items("shopping")]
         held = confirm.with_step(None, "list_delete", {"list": "shopping", "ids": ids}, "امسح التسوق", ids)
-    pending.save(thread, profile["chat_id"], db, held)
+    pending.save(thread, profile["chat_id"], db, held, None)
     return held
 
 
@@ -108,7 +108,7 @@ def test_no_to_a_suggestion_counts_as_refused(on, monkeypatch):
     row = _make()
     with active_user_profile_context(A):
         offered = S.offer(S.get(row["id"]), "summary")
-    pending.save("c2", "userA", on, offered)
+    pending.save("c2", "userA", on, offered, None)
     with active_user_profile_context(A):
         hub.answer("userA", "c2", offered["nonce"], "no")
         assert S.get(row["id"])["status"] == S.REFUSED
