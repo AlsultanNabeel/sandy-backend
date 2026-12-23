@@ -457,10 +457,21 @@ def _hidden(tag: Any) -> bool:
     return bool(_HIDDEN_CLASSES & {str(c).lower() for c in classes})
 
 
+def _first_nodes(a: Any) -> List[Any]:
+    """What a link holds, its first `LINK_NODES` nodes. Not `descendants`: that walks to the end
+    of the link before it gives the first, and in a page of links never closed each holds the rest."""
+    inside, found, node = {id(a)}, [], a.next_element
+    while node is not None and len(found) < LINK_NODES and id(node.parent) in inside:
+        found.append(node)
+        inside.add(id(node))
+        node = node.next_element
+    return found
+
+
 def _words_of(a: Any) -> str:
     """A link's words, from its first `LINK_NODES` nodes: a link a page never closed holds the
     rest of it."""
-    said = [str(n) for n in islice(a.descendants, LINK_NODES) if type(n) is NavigableString]
+    said = [str(n) for n in _first_nodes(a) if type(n) is NavigableString]
     return " ".join(" ".join(said).split())
 
 
@@ -484,7 +495,7 @@ def _picked(blocks: List[Any], base_url: str) -> List[Dict[str, str]]:
         # Whether this link sits in a heading, or has one in it.
         found.append([(_words_of(a), urljoin(base_url, str(a["href"]).strip()),
                        any(up.name in _HEADINGS for up in islice(a.parents, 10))
-                       or any(getattr(n, "name", None) in _HEADINGS for n in islice(a.descendants, LINK_NODES)))
+                       or any(getattr(n, "name", None) in _HEADINGS for n in _first_nodes(a)))
                       for a in anchors])
     said: Dict[str, int] = {}
     for links in found:
