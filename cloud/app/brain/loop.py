@@ -574,6 +574,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source,
         "writes": Writes(memory, after=_in_this_context(lambda: _each(ctx.artifacts.get("after") or []))),
         "message": message, "user_id": user_id, "chat_id": chat_id,
         "final_response": text,
+        # What he had seen of it when he stopped it, else None.
+        "shown": shown,
         "undo": undo,
         "pending_state": outcome["pending"],
         # Charts, warnings, links and buttons under the reply, from what the tools read.

@@ -3307,8 +3307,10 @@ so folders are organisation only.
   `POST /api/conversations/<cid>/rewind`, which also takes back what that reply did to
   the blocks, only for the turn of the line it drops: a user line carries the send's
   `client_msg_id` in the conversation and in memory (`stm.rewind` matches it, else the words),
-  and nothing in memory is touched when nothing was dropped, so editing a line that failed
-  leaves the turn before it alone; it is refused, 409 `turn_running`, while a turn of the same
+  and nothing in memory is touched when nothing was dropped. The app names the line
+  (`client_msg_id` in the rewind); when it is not the conversation's last user line (it never
+  arrived, or this rewind already ran) nothing is dropped, so editing a line that failed
+  leaves the turn before it alone. An older app names none and gets the old behaviour; it is refused, 409 `turn_running`, while a turn of the same
   user is still running, for two minutes at most (`conversations_api.turn_running`), and the app
   keeps both actions closed from «stop» until the server has the stop, and resends nothing when the
   rewind was refused: every block write in a turn is journaled with its before-state
@@ -3324,7 +3326,11 @@ so folders are organisation only.
   (kept on the line, `ChatMessage.clientMsgId`), so a turn the server already ran, its reply
   lost on the way, is answered from the ledger and its tools do not run again
   (`conversations_api.claim_turn`, per user and conversation, kept a day), and the line is
-  kept once in the conversation (`POST …/messages` ignores a user line whose id is there).
+  kept once in the conversation. As a turn that names a conversation and a `client_msg_id` ends,
+  the server writes both its lines there itself (`conversations_api.keep_turn`; of a stopped
+  reply, what was shown), so a reply the app never got is in the chat when it is opened again.
+  The app sends the same lines and each is kept once (`keep_line`): a user line by its
+  `client_msg_id`, her reply by `reply_to`, the id of the message it answers.
   Attachments (`Features/Sandy/ChatAttachments.swift`): photos, the camera and documents
   upload at once to `POST /api/attachments` (`features/attachments.py`, `sandy_attachments`,
   bytes inline; images 8 MB, documents 5 MB; PDF / Word / text read to at most 20 000

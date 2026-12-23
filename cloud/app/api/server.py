@@ -316,10 +316,12 @@ def create_app(*, mongo_db=None):
         conversation_id = str(body.get("conversation_id") or "").strip()
         # Must match run_turn's thread_id so the held action round-trips.
         thread_id = conversation_id or user_id
+        cmid = _client_msg_id(body)
         from app.features import attachments
         # His memory's lookup starts first and runs while the turn's own reads and checks do
         # (`context.lookup_ahead`): after the wait above, so it sees what the last turn wrote.
         with active_user_profile_context(_profile), context.lookup_ahead(message, thread_id):
+            sent = attachments.for_message(body.get("attachments") or [])
             # The held confirmation and the conversation so far, read at once.
             with turn_timing.step("load"):
                 loaded_pending, (_, history) = (f.result() for f in at_once(
@@ -334,7 +336,7 @@ def create_app(*, mongo_db=None):
                 pending_state=loaded_pending,
                 claim=lambda nonce: pending.claim(thread_id, user_id, mongo_db, nonce) is not None,
                 history=history,
-                attachments=attachments.for_message(body.get("attachments") or []),
+                attachments=sent,
                 client_msg_id=str(body.get("client_msg_id") or ""),
                 deferred=True,
             )
@@ -387,7 +389,20 @@ def create_app(*, mongo_db=None):
                                                        source="generated")
                 except attachments.AttachmentError:
                     logger.warning("[web_agent] generated image not saved")
-        return result, (_saves if saves_after else (lambda: None)), writes.trace
+
+        def _keep():
+            with turn_timing.step("keep_lines"):
+                keep_turn(mongo_db, user_id, conversation_id, cmid, message,
+                          [attachments.public(a) for a in sent], result, state.get("shown"))
+
+        def _saves_and_keep():
+            try:
+                _saves()
+            finally:
+                _keep()
+        if not saves_after:
+            _keep()
+        return result, (_saves_and_keep if saves_after else (lambda: None)), writes.trace
 
     def _emit_timing() -> None:
         # The line must never break the turn it describes.
@@ -399,7 +414,7 @@ def create_app(*, mongo_db=None):
         except (ValueError, TypeError, KeyError):
             logger.warning("[timing] the line could not be written", exc_info=True)
 
-    from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn,
+    from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn, keep_turn,
                                            release_turn, saving_turn, turn_status, valid_client_id,
                                            wait_for_saves)
 
