@@ -107,3 +107,16 @@ def test_the_echo_probe_is_only_in_a_build_that_asks_for_it():
     at = src.index("echo_probe_register(s_http)")
     assert src[:at].rstrip().endswith("#if ENABLE_ECHO_PROBE")
     assert "#if ENABLE_REMOTE && defined(SANDY_ECHO_PROBE)" in _src("include/config.h")
+
+
+def test_a_build_with_old_options_is_not_published():
+    """F2-10: a leftover sdkconfig shipped old options with nothing checking."""
+    import importlib.util
+    path = MAIN.parents[2] / "scripts/publish_firmware.py"
+    spec = importlib.util.spec_from_file_location("publish_firmware_x", path)
+    pf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pf)
+    built = 'set(CONFIG_A "y")\nset(CONFIG_NAME "partitions.csv")\nset(CONFIG_OFF "")\n'
+    asked = '# CONFIG_X=y\nCONFIG_A=y\nCONFIG_NAME="partitions.csv"\nCONFIG_OFF=n\nCONFIG_GONE=n\n'
+    assert pf.stale_options(asked, built) == []
+    assert pf.stale_options(asked + "CONFIG_NEW=y\nCONFIG_A=n\n", built) == ["CONFIG_NEW", "CONFIG_A"]

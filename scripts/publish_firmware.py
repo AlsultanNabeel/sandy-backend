@@ -104,6 +104,23 @@ def brain_image_refused(image: bytes, version: str, secrets: list, dev_ok: bool 
     return ""
 
 
+def stale_options(defaults: str, built: str) -> list:
+    """Options sdkconfig.defaults asks for and the build (its config/sdkconfig.cmake) does not
+    have: the generated sdkconfig is shared by the build folders and in no repo, so one made
+    before a change of the defaults keeps the old options with nothing said."""
+    have = dict(re.findall(r'^set\((CONFIG_\w+) "(.*)"\)$', built, re.M))
+    asked = (line.split("=", 1) for line in defaults.splitlines() if line.startswith("CONFIG_"))
+    return [name for name, value in asked if (have.get(name) or "n") != value.strip().strip('"')]
+
+
+def _refuse_stale(path: pathlib.Path) -> None:
+    stale = stale_options((FW / "sdkconfig.defaults").read_text(),
+                          (path.parent / "config" / "sdkconfig.cmake").read_text())
+    if stale:
+        sys.exit(f"{path}: built without {', '.join(stale)} from sdkconfig.defaults. "
+                 "Delete firmware/brain-core/sdkconfig and build again")
+
+
 def dev_publish_refused(a) -> str:
     """Why --dev-to may not go, or "": one robot by name, rollout 0, no other canary."""
     if not a.dev_to or "," in a.dev_to or not a.dev_to.strip():
@@ -171,6 +188,7 @@ def main() -> int:
         return _flash_lan(a)
 
     if a.check:
+        _refuse_stale(IMAGE)
         image = IMAGE.read_bytes()
         refused = brain_image_refused(image, _version(), _secret_values(FW / "main"))
         if refused:
@@ -198,6 +216,7 @@ def main() -> int:
             sys.exit(refused)
         path, dev_ok, a.canary = DEVOTA_IMAGE, True, a.dev_to
         a.notes = f"DEV build for {a.dev_to} only, never widen. {a.notes}".strip()
+    _refuse_stale(path)
     image = path.read_bytes()
     refused = brain_image_refused(image, version, _secret_values(FW / "main"), dev_ok)
     if refused:
