@@ -2475,7 +2475,12 @@ The echo reference is cut 24→16 kHz through a 40-tap 7 kHz low-pass (its delay
 `ref_measure`); mic DMA is 160 frames × 8, overruns counted (`mic_ovf` in the diag line).
 Shared timestamps are `_Atomic int64_t`; the banner is copied under the face mutex (32
 chars); `sys_evt` is a watched stack at 4096. On iOS `GeminiLiveManager.errorLine` gives
-each of these codes a sentence.
+each of these codes a sentence. A line that drops on the phone does not end the call: the server
+must answer within `answerLimit` (10 s), then every ping (`pingEvery` 5 s, two missed is a drop), and
+at once when the network changes (`NWPathMonitor`, `pongLimit` 3 s); a dropped call is dialled again
+on the same screen, `redialWaits` (three times), and the server takes the talk up from the kept
+session. Six answered pings give it all its tries again; a call the server never answered is not
+dialled again. A frame of an older socket, or after he hung up, is dropped.
 
 ### 4.4 The frozen-face bug, for the record
 
@@ -3121,7 +3126,9 @@ so folders are organisation only.
   `NoticeCenter` line; with none left `POST /api/radio/event` and the server's next station. Ducked to
   `duckLevel` (15 %) while a call is on (`GeminiLiveManager.inCall`) or a reply is read
   (`SpeechManager`, by `player.volume`: `.duckOthers` does not lower the app's own); both give the
-  audio session back to the radio (`keepSession`) instead of deactivating it while it plays. Its
+  audio session back to the radio (`keepSession`) instead of deactivating it while it plays. After a
+  phone call or Siri it plays again (`interrupted`), or stops when the system says not to; headphones
+  pulled out stop it. Its
   sleep timer fades over `sleepFade` (5 s); `quietLimit` (4 h) with no turn of his stops it; while on
   it asks `/api/radio/now` every `pollEvery` (30 s) and back in the front, and stops when nothing
   plays there. Lock screen: `MPNowPlayingInfoCenter`, pause and stop. `SessionReset` resets it.

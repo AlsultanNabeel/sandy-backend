@@ -25,6 +25,50 @@ final class LiveCallErrorTests: XCTestCase {
         XCTAssertEqual(live.phase, .idle)
     }
 
+    /// I1-11: «end» tapped as the server answered: the late answer opened the mic again.
+    func testAnAnswerAfterHangingUpOpensNothing() {
+        let audio = SilentAudio()
+        let live = GeminiLiveManager(audio: audio)
+        live.begin(baseURL: "https://example.com", token: "t")
+        live.stop()
+        live.handleText(#"{"type":"auth_ok","duplex":true}"#)
+        XCTAssertEqual(audio.starts, 0)
+        XCTAssertEqual(live.phase, .idle)
+        XCTAssertFalse(live.inCall)
+    }
+
+    /// I1-03: a drop ended the call for good. It is dialled again on the same screen, three times.
+    func testADroppedLineIsDialledAgainThenSaidLost() async throws {
+        let live = GeminiLiveManager(audio: SilentAudio())
+        var dialled = 0
+        live.dial = { _, _ in dialled += 1 }
+        live.begin(baseURL: "https://example.com", token: "t")
+        live.handleText(#"{"type":"auth_ok"}"#)
+        live.dropped()
+        XCTAssertTrue(live.inCall)
+        XCTAssertEqual(live.phase, .connecting)
+        XCTAssertEqual(live.errorText, "")
+        try await Task.sleep(for: .milliseconds(1300))
+        XCTAssertEqual(dialled, 1)
+        live.handleText(#"{"type":"auth_ok"}"#)
+        XCTAssertEqual(live.phase, .listening)
+        live.dropped()
+        live.dropped()
+        XCTAssertTrue(live.inCall)
+        live.dropped()
+        XCTAssertFalse(live.inCall)
+        XCTAssertEqual(live.errorText, L10nErrors.s("liveConnectionLost"))
+        XCTAssertEqual(live.phase, .idle)
+    }
+
+    func testACallThatNeverStartedIsNotDialledAgain() {
+        let live = GeminiLiveManager(audio: SilentAudio())
+        live.begin(baseURL: "https://example.com", token: "t")
+        live.dropped()
+        XCTAssertFalse(live.inCall)
+        XCTAssertEqual(live.errorText, L10nErrors.s("liveConnectionLost"))
+    }
+
     func testARestartIsSaidAsOne() {
         let live = GeminiLiveManager(audio: SilentAudio())
         live.handleText(#"{"type":"error","msg":"live_error","why":"restart"}"#)
@@ -40,6 +84,7 @@ final class LiveCallErrorTests: XCTestCase {
         live.handleText(#"{"type":"error","msg":"no_such_code"}"#)
         XCTAssertEqual(asked, 0, "only a dead sign-in signs out")
         XCTAssertFalse(live.errorText.contains("_"))
+        live.begin(baseURL: "https://example.com", token: "t")
         live.handleText(#"{"type":"error","msg":"auth_fail"}"#)
         XCTAssertEqual(asked, 1)
         XCTAssertEqual(live.errorText, L10nErrors.s("sessionEnded"))
@@ -51,7 +96,8 @@ private final class SilentAudio: LiveAudio, @unchecked Sendable {
     var onMouth: ((CGFloat) -> Void)?
     var onSpeaking: ((Bool) -> Void)?
     var onLost: (() -> Void)?
-    func start(duplex: Bool) throws {}
+    var starts = 0
+    func start(duplex: Bool) throws { starts += 1 }
     func stop() {}
     func enqueuePlayback(_ data: Data) {}
     func flushPlayback() {}

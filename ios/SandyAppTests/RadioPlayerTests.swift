@@ -172,4 +172,20 @@ final class RadioPlayerTests: XCTestCase {
         let line = RadioBar.sleepLine(until: clock.addingTimeInterval(24 * 60 + 5), now: clock)
         XCTAssertTrue(line.contains("25") || line.contains("٢٥"), line)
     }
+
+    /// I1-04: after a phone call it stayed silent with the bar saying it plays.
+    func testItPlaysAgainAfterAPhoneCallOrSaysItIsOff() {
+        let (player, engine, _) = make()
+        player.apply(RadioCommand(action: "play", rev: 1, station: fairuz, gain: 60))
+        player.interrupted(true)
+        XCTAssertEqual(engine.played.count, 1)
+        player.interrupted(false, resume: true)
+        XCTAssertEqual(engine.played.map(\.absoluteString), ["https://a.example/fm", "https://a.example/fm"])
+        XCTAssertEqual(player.station, fairuz)
+        player.interrupted(false)
+        XCTAssertEqual(engine.played.count, 2, "nothing was interrupted: it is not started over")
+        player.interrupted(true)
+        player.interrupted(false, resume: false)
+        XCTAssertNil(player.station)
+    }
 }
