@@ -72,3 +72,10 @@ def _a_token_has_an_account(monkeypatch):
 
     monkeypatch.setattr(auth_handlers, "make_token", make_token)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _sign_up_open(monkeypatch):
+    """Tests open accounts freely; who may is tested on its own (`test_sign_in_under_pressure`)."""
+    from app import config
+    monkeypatch.setattr(config, "SANDY_SIGNUP", "open", raising=False)

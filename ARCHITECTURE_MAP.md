@@ -1447,8 +1447,11 @@ pins every route a client calls, with its methods.
 
 Who calls what:
 
-- **The iPhone app** — auth (`/api/auth/apple|google|email/login|email/register`),
-  account (get / reset / delete), chat (`/api/agent`, `/api/agent/stream`),
+- **The iPhone app** — auth (`/api/auth/apple|google|email/login|email/register`; a new account
+  opens only on an address in `SANDY_SIGNUP` or `SANDY_OWNER_EMAILS`, or on any when it is `open`:
+  `signup_closed` 403 otherwise, and one that exists always signs in; a try is counted before the
+  password is looked at and given back when it was right; two passwords are hashed at a time),
+  account (get / reset / delete / `sign-out-others`, which ends every token but a new one it answers with), chat (`/api/agent`, `/api/agent/stream`),
   conversations (list, get, rename, delete, messages, search; a thread is made by its first message), the blocks
   (below), `/api/summary`, `/api/kinds`, daily nudge (+ answer), devices and nodes
   (control, IR learn, pairing, Wi-Fi), `/api/life/focus` (+ start /

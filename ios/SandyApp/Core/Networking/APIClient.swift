@@ -23,6 +23,8 @@ final class APIClient: APIClientProtocol {
     /// Answers land on other threads: the token is read, compared and written under one lock.
     private let tokenLock = NSLock()
     private var kept: String?
+    /// The token `signOutOthers` is having replaced: a 401 on it meanwhile is not the session's end.
+    private var beingReplaced: String?
     /// Where the token is kept (the shared Keychain) and whether the address is mirrored for
     /// the widget and the share extension. A test passes its own, so it never signs the app out.
     private let tokenStore: TokenStore
@@ -195,7 +197,7 @@ final class APIClient: APIClientProtocol {
         if code == 401 && auth {
             // Only the current session dying signs out; a request with an older token (across a
             // sign-out/sign-in) must not end the new session.
-            if let s = sentToken, s == token { onUnauthorized?() }
+            if let s = sentToken, tokenLock.withLock({ s == kept && s != beingReplaced }) { onUnauthorized?() }
             throw APIError(message: human ?? L10nErrors.s("sessionEnded"),
                            code: machine, kind: .unauthorized, status: code)
         }
@@ -214,6 +216,22 @@ final class APIClient: APIClientProtocol {
     }
 
     private static let log = Logger(subsystem: "com.sandy.app", category: "Network")
+
+    /// Every other device signed out: the server ends all the account's tokens and answers with a
+    /// new one for this phone. `pushToken` is this phone's, the one that keeps its notifications.
+    func signOutOthers(pushToken: String?) async throws {
+        struct Reply: Decodable { let token: String }
+        let old = token
+        tokenLock.withLock { beingReplaced = old }
+        defer { tokenLock.withLock { beingReplaced = nil } }
+        let reply: Reply = try await fetch("/api/account/sign-out-others", method: "POST",
+                                           body: ["push_token": pushToken ?? ""])
+        tokenLock.withLock {
+            guard kept == old else { return }   // he signed out meanwhile: that stays
+            kept = reply.token
+            tokenStore.save(reply.token)
+        }
+    }
 
     /// The server renews a day-old token in this header of any signed-in response.
     static let renewedHeader = "X-Sandy-Token"

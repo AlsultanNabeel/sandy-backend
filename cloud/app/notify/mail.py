@@ -143,15 +143,19 @@ def ask_to_confirm(user_id: str, address: str) -> str:
         if same:
             return "pending"
         raise ValueError("too_soon")
-    if users_store.notify_links_since(user_id, _now() - LINKS_WINDOW) >= LINKS_A_DAY:
+    at = _now().replace(microsecond=0)
+    if not users_store.take_notify_link(user_id, at, at - LINKS_WINDOW, LINKS_A_DAY):
         raise ValueError("too_many")
     token = secrets.token_urlsafe(32)
     link = f"{_setting('SANDY_PUBLIC_URL').rstrip('/')}/api/notify/email/confirm?t={token}"
-    with lang.using(lang.for_user(user_id)):
-        _post(address, lang.say("mail_confirm_subject"), lang.say("mail_confirm_body", link=link))
+    try:
+        with lang.using(lang.for_user(user_id)):
+            _post(address, lang.say("mail_confirm_subject"), lang.say("mail_confirm_body", link=link))
+    except OSError:
+        users_store.give_back_notify_link(user_id, at)
+        raise
     users_store.set_notify_email(user_id, {"address": address, "confirmed": False,
                                            "token": _hash(token), "asked_at": _now()})
-    users_store.note_notify_link(user_id, _now(), _now() - LINKS_WINDOW)
     return "sent"
 
 

@@ -50,6 +50,35 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(api.token, "a renewal signed a signed-out phone back in")
     }
 
+    /// Signing the other devices out ends every token, this phone's too: it goes on with the new
+    /// one, and a call that was under way with the old one does not sign him out here.
+    func testSigningTheOthersOutKeepsThisPhoneIn() async throws {
+        let api = TestClient.make()
+        api.token = "old"
+        var endedHere = false
+        api.onUnauthorized = { endedHere = true }
+        let dead = try XCTUnwrap(HTTPURLResponse(url: URL(string: "https://example.test")!, statusCode: 401,
+                                                 httpVersion: nil, headerFields: nil))
+        StubNetwork.install(status: 200, json: #"{"ok":true,"token":"new"}"#)
+        let answer = StubURLProtocol.handler
+        StubURLProtocol.handler = { request in
+            _ = try? api.accepted(dead, body: Data(), sent: "old")
+            return answer?(request) ?? (500, Data())
+        }
+        try await api.signOutOthers(pushToken: "mine")
+        XCTAssertEqual(api.token, "new")
+        XCTAssertFalse(endedHere, "a call under way signed this phone out")
+        let body = try XCTUnwrap(StubNetwork.requests.last?.httpBody)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: body) as? [String: String])?["push_token"], "mine")
+
+        // Refused: the session it had goes on, and its real end is seen again.
+        StubNetwork.install(status: 503, json: #"{"error":"unavailable"}"#)
+        do { try await api.signOutOthers(pushToken: nil); XCTFail("a refusal passed") } catch {}
+        XCTAssertEqual(api.token, "new")
+        _ = try? api.accepted(dead, body: Data(), sent: "new")
+        XCTAssertTrue(endedHere)
+    }
+
     /// An unsigned token for `uid`: the client reads the account from it, never checks it.
     static func token(_ uid: String) -> String {
         func b64url(_ s: String) -> String {

@@ -161,6 +161,14 @@ def fresh_onboarding() -> Dict[str, Any]:
     return {"done": False, "preferred_name": "", "interests": [], "notes": ""}
 
 
+def oauth_user(provider: str, provider_sub: str) -> Optional[Dict[str, Any]]:
+    """The account of a Google or Apple identity, or None."""
+    coll = _coll()
+    if coll is None or not provider or not provider_sub:
+        return None
+    return coll.find_one({"provider": provider, "provider_sub": provider_sub})
+
+
 def upsert_from_oauth(
     provider: str,
     provider_sub: str,
@@ -175,7 +183,7 @@ def upsert_from_oauth(
         return None
 
     now = _now()
-    existing = coll.find_one({"provider": provider, "provider_sub": provider_sub})
+    existing = oauth_user(provider, provider_sub)
     if existing:
         updates = {"last_seen_at": now}
         # Refresh profile fields if the provider now gives us more.
@@ -206,7 +214,7 @@ def upsert_from_oauth(
         coll.insert_one(doc)
     except DuplicateKeyError:
         # Two first sign-ins raced; return the one that won.
-        return coll.find_one({"provider": provider, "provider_sub": provider_sub})
+        return oauth_user(provider, provider_sub)
     return doc
 
 
@@ -392,24 +400,23 @@ def set_notify_email(user_id: str, value: Optional[Dict[str, Any]]) -> bool:
 NOTIFY_LINKS_FIELD = "notify_links"
 
 
-def notify_links_since(user_id: str, since: datetime) -> int:
-    """How many confirmation links went to this account since ``since``; kept apart from the
-    address, so forgetting it does not start the count again."""
+def take_notify_link(user_id: str, at: datetime, since: datetime, most: int) -> bool:
+    """A place for one more confirmation link at ``at``, before it is sent: False when ``most``
+    went since ``since``, however many ask at once. Kept apart from the address, so forgetting it
+    does not start the count again."""
     coll = _coll()
     if coll is None or not user_id:
-        return 0
-    doc = coll.find_one({"_id": user_id}, {NOTIFY_LINKS_FIELD: 1}) or {}
-    return sum(1 for at in doc.get(NOTIFY_LINKS_FIELD) or [] if _as_aware_utc(at) >= since)
+        return False
+    coll.update_one({"_id": user_id}, {"$pull": {NOTIFY_LINKS_FIELD: {"$lt": since}}})
+    return coll.update_one({"_id": user_id, f"{NOTIFY_LINKS_FIELD}.{most - 1}": {"$exists": False}},
+                           {"$push": {NOTIFY_LINKS_FIELD: at}}).modified_count > 0
 
 
-def note_notify_link(user_id: str, at: datetime, keep_since: datetime) -> None:
-    """A link went at ``at``; the ones before ``keep_since`` are let go."""
+def give_back_notify_link(user_id: str, at: datetime) -> None:
+    """The link of `take_notify_link` never left."""
     coll = _coll()
-    if coll is None or not user_id:
-        return
-    kept = [a for a in (coll.find_one({"_id": user_id}, {NOTIFY_LINKS_FIELD: 1}) or {}).get(
-        NOTIFY_LINKS_FIELD) or [] if _as_aware_utc(a) >= keep_since]
-    coll.update_one({"_id": user_id}, {"$set": {NOTIFY_LINKS_FIELD: [*kept, at]}})
+    if coll is not None and user_id:
+        coll.update_one({"_id": user_id}, {"$pull": {NOTIFY_LINKS_FIELD: at}})
 
 
 def user_by_notify_token(token_hash: str) -> Optional[str]:

@@ -21,6 +21,7 @@ struct AccountView: View {
     @State private var nodes: [NodeItem] = []
     @State private var notice = ""
     @State private var busy = false
+    @State private var endingOthers = false
     /// "delete" or "reset", asked in a bubble.
     @State private var asking: BubbleAsk?
     @State private var sellNode: NodeItem?
@@ -33,6 +34,7 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 pairSection
                 if !nodes.isEmpty { robotsSection }
+                devicesSection
                 dangerSection
                 if !notice.isEmpty { SandyNotice(notice, kind: .gentleWarning) }
             }
@@ -96,6 +98,23 @@ struct AccountView: View {
                         action: lang.s("account.sell"), dismiss: close) {
                 Task { await unpair(n) }
             }
+        }
+    }
+
+    // ── الأجهزة التانية ──────────────────────────────────────────────────────
+
+    /// A lost phone, or one he gave away: its session ends without deleting the account.
+    private var devicesSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            SectionHeader(title: lang.s("account.others"))
+            Text(lang.s("account.others.warn"))
+                .font(Theme.Typography.caption)
+                .foregroundColor(Theme.Colors.secondaryText)
+            SandyButton(title: lang.s("account.others.button"), systemImage: "iphone.slash",
+                        style: .secondary, isLoading: endingOthers, fillWidth: true) {
+                Task { await signOutOthers() }
+            }
+            .disabled(endingOthers)
         }
     }
 
@@ -193,6 +212,17 @@ struct AccountView: View {
             await reload()
         } catch {
             notice = lang.s("account.sell.failed")
+        }
+    }
+
+    private func signOutOthers() async {
+        endingOthers = true; notice = ""
+        defer { endingOthers = false }
+        do {
+            try await state.api.signOutOthers(pushToken: NotificationManager.shared.lastDeviceToken)
+            notice = lang.s("account.others.done")
+        } catch {
+            notice = lang.s("account.others.failed")
         }
     }
 

@@ -29,6 +29,10 @@ SANDY_OWNER_EMAILS: str = os.getenv("SANDY_OWNER_EMAILS", "")
 # sign-in was. Unset means nobody.
 SANDY_OWNER_ACCOUNTS: str = os.getenv("SANDY_OWNER_ACCOUNTS", "")
 
+# Who may open a new account: addresses (comma-separated), or `open` for anyone. Unset, only
+# the owner's own addresses; an account that exists signs in whatever this says.
+SANDY_SIGNUP: str = os.getenv("SANDY_SIGNUP", "")
+
 JWT_SECRET = os.getenv("JWT_SECRET", "").strip()
 # The shortest signing key prod starts with (HS256 wants at least its own 256 bits).
 JWT_SECRET_MIN_BYTES = 32
