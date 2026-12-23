@@ -37,7 +37,9 @@ def test_the_verb_with_another_object_is_not_a_yes_to_this_one(held, said):
     (DELETE, "اه لو سمحتي"), (DELETE, "اه وبس"), (DELETE_EN, "yes I'm sure"), (DELETE_EN, "yes, that's right"),
     (DELETE_EN, "ok delete the milk and bread"), (DELETE_EN, "yes delete all of them"), (DELETE_EN, "yes please, thank you"),
     (FORM, "اه ابعتيه"), (FORM, "ابعتيه"), (FORM, "تمام ابعتي النموذج"), (FORM_EN, "yes book it"), (FORM_EN, "send it"),
-    (FORM_EN, "ok submit the form"),
+    (FORM_EN, "ok submit the form"), ({"summary": "ضيف ٢ مهام لقائمة المهام: أ، ب"}, "اه ضيفيهم"),
+    ({"summary": "add 2 tasks to your task list: a, b"}, "yes add them"), ({"summary": "remove Lamp from your devices"}, "yes remove it"),
+    ({"summary": "أكمّل مهارة «س» بلا «ص»"}, "اه كمّلي"), ({"summary": "go on with the skill «s» without «p»"}, "yes go on"),
 ])
 def test_a_yes_said_the_way_people_say_it_is_one(held, said):
     assert confirm.answer(said, held) == "yes"

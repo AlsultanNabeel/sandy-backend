@@ -452,7 +452,8 @@ def register_blocks_api(app, mongo_db=None):
         ok = items.update(item_id, text=_new_text(body),
                           done=_flag(body.get("done")),
                           priority=_text(body.get("priority"), required=False),
-                          data=_data(LIST, current["list"], body.get("data")), **extra)
+                          data=_data(LIST, current["list"], body.get("data")),
+                          tick=_client_id({"id": body.get("tick")}) or "", **extra)
         return _found(ok, item_id, items.get, "data")
 
     @app.route("/api/items/<item_id>", methods=["DELETE"])

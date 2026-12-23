@@ -23,6 +23,8 @@ from app.utils.thread_pool import at_once
 logger = logging.getLogger(__name__)
 
 MAX_ROWS = 30
+# «احذفي كل المصاريف»: at most this many in one yes, each its own write that undo puts back.
+DELETE_AT_ONCE = 500
 SUMMARY_ROWS = 200
 # The moods strong enough to keep as an emotional moment.
 SIGNIFICANT_MOODS = ("stressed", "frustrated", "sad", "angry", "happy", "excited")
@@ -211,8 +213,8 @@ def _with_purchase(picked: List[Dict[str, Any]], recent: List[Dict[str, Any]]) -
     if not linked:
         return picked
     have = {c["_id"] for c in picked}
-    return [c for c in recent if c["_id"] in have
-            or (c.get("turn") in turns and c["row"] in linked)]
+    return picked + [c for c in recent if c["_id"] not in have
+                     and c.get("turn") in turns and c["row"] in linked]
 
 
 def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -235,7 +237,7 @@ def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     elif count and count > 0:
         picked = recent[:count]
     else:
-        picked = [c for c in recent if c.get("turn") == recent[0].get("turn")]
+        picked = changes.of_turn(recent[0]["turn"])
     picked = _with_purchase(picked, recent)
     # An expense taken away takes its tick with it: the item it bought, by id.
     taken = [entries.get(c["row"]) for c in picked
@@ -735,7 +737,7 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                     **({"qty": qty} if qty is not None else {})}
         try:
             items.update(r["id"], text=args.get("text"), done=args.get("done"), due=due, data=data,
-                         priority=args.get("priority"), list_name=move)
+                         priority=args.get("priority"), list_name=move, tick=ctx.turn_id)
         except KindError as exc:
             return refused(str(exc))
     if replies and len(replies) == len(rows):
@@ -1022,13 +1024,21 @@ def list_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def log_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """«احذفي آخر مصروف»، «احذفي هالمصروف»، «انسي إني بحب القهوة»."""
     kind, pool, getter = _log_pool(args)
-    everything = bool(args.get("everything"))
+    everything, left = bool(args.get("everything")), 0
     if everything and not kind:
         return refused("everything needs a kind", reply=lang.say("what_to_delete"))
+    if everything:
+        # All of them, not the newest few a name is looked for in; a very long log in several goes.
+        whole = [_entry_row(e) for e in entries.each_in_range(kind)]
+        pool, left = whole[:DELETE_AT_ONCE], len(whole[DELETE_AT_ONCE:])
     picked = _held_rows(ctx, getter) or (
         {"rows": pool} if everything else _log_targets(args, ctx, kind, pool, getter))
     picked = takeback.not_corrected("log_delete", picked, ctx)
     out = _remove(picked, ctx, "held_delete", "deleted", entries.delete, everything)
+    if left and out.get("needs_confirmation"):
+        out["summary"] += lang.say("held_delete_left", n=lang.number(left))
+    elif left and out.get("ok"):
+        out["reply"] += "\n" + lang.say("deleted_left", n=lang.number(left))
     if out.get("ok"):
         # A purchase deleted reopens the very item it ticked («خبز» of two).
         reopened = _reopen_bought(picked.get("rows") or [], ctx)

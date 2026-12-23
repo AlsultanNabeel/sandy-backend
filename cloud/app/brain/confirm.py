@@ -153,6 +153,7 @@ _NO_PHRASES = ("never mind", "no thanks", "no thank you", "leave it", "forget it
 # The held action's own verbs, by the verb its question opens with.
 _VERBS = {"تحذف": ("احذف", "امسح", "شيل"), "تلغي": ("الغ",),
           "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel",),
+          "remove": ("delete", "remove", "erase", "clear"), "ضيف": ("ضيف", "حط"), "add": ("add",),
           # A form's own (`lang` «fill_summary»).
           "ابعت": ("ابعت", "ارسل", "احجز", "اطلب"), "send": ("send", "submit", "book", "order")}
 # After a yes, only these carry it on to something new («اه وضيفي خبز», "yes and add bread"): a word
@@ -165,7 +166,7 @@ _HOLD_BACK = {"قبل", "بس", "لكن", "الا", "والا", "عدا", "لس�
 _CHANGES = ("غير", "عدل", "بدل", "صلح", "change", "edit", "update", "replace", "correct", "fix")
 # What the action's verb may be said with beside the names in the question («احذفي القائمة كلها»).
 _THINGS = {"قائمه", "جدول", "كل", "نموذج", "طلب", "مهمه", "list", "table", "form", "the", "now", "items", "my"}
-_ANY_VERB = ("نفذ", "اعمل", "كمل", "امش", "proceed")
+_ANY_VERB = ("نفذ", "اعمل", "كمل", "امش", "proceed", "continue")
 
 
 def _norm_answer(text: str) -> str:

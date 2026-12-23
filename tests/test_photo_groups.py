@@ -41,9 +41,9 @@ def _as(user):
     return active_user_profile_context(build_user_profile({"role": "user", "user_id": user, "sub": user}))
 
 
-def _run(name, user="u1", **args):
+def _run(name, user="u1", confirmed=False, **args):
     with _as(user):
-        return tools.execute(name, args, TurnCtx(user_id=user, message="x"))
+        return tools.execute(name, args, TurnCtx(user_id=user, message="x", confirmed=confirmed))
 
 
 def _chat_photo(user, name):
@@ -85,7 +85,9 @@ def test_one_photo_in_two_groups_and_a_group_changed_later(db):
     assert _run("photos_find", group=trip["id"])["count"] == 0
     assert _run("photos_find", query="غطسنا")["groups"][0]["story"] == "غطسنا وشفنا سمك"
     # The group goes; the photo stays in the album.
-    assert _run("photo_group_delete", id=sami["id"])["ok"]
+    asked = _run("photo_group_delete", id=sami["id"])
+    assert asked["needs_confirmation"] and "سامي" in asked["summary"]
+    assert _run("photo_group_delete", confirmed=True, id=sami["id"])["ok"]
     assert _run("photos_find")["count"] == 1
 
 

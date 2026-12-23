@@ -188,6 +188,6 @@ def test_two_changes_in_one_millisecond_keep_their_order(on, monkeypatch):
     monkeypatch.setattr(_base, "now", lambda: stamp)
     with active_user_profile_context(A), changes.recording("t9"):
         for i in range(12):
-            changes.keep("added", "items", f"row{i}", None, f"n{i}")
+            changes.keep({"op": "created", "coll": "items", "id": f"row{i}", "before": None, "text": f"n{i}"})
         got = [c["row"] for c in changes.of_turn("t9")]
     assert got == [f"row{i}" for i in range(11, -1, -1)]

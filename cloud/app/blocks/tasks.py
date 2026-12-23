@@ -191,6 +191,13 @@ def edit(task_id: str, *, title: Optional[str] = None, instructions: Optional[st
     return bool(changed)
 
 
+def back(task_id: str) -> None:
+    """A removed task put back by undo: what it had seen went with it, so it starts from now, and
+    tells nothing of what changed before."""
+    from app.blocks import events
+    save_state(task_id, {"made_seq": events.last_seq()})
+
+
 def remove(task_id: str) -> bool:
     if not get(task_id) or not schedules.delete(task_id):
         return False

@@ -65,17 +65,29 @@ _UNSET = object()
 
 
 REPEATS = ("daily", "weekly", "monthly")
+# The last «done»s of a repeating task kept by their id, against one sent twice.
+TICKS_KEPT = 8
 
 
-def next_due(due: Optional[datetime], rule: str, now: Optional[datetime] = None) -> datetime:
+def _day(due: Any) -> Optional[int]:
+    """The day of the month ``due`` is on, on his clock."""
+    from app.utils.time import USER_TZ
+    if not isinstance(due, datetime):
+        return None
+    return (due if due.tzinfo else due.replace(tzinfo=timezone.utc)).astimezone(USER_TZ).day
+
+
+def next_due(due: Optional[datetime], rule: str, now: Optional[datetime] = None,
+             day: Optional[int] = None) -> datetime:
     """The first time after now that the repeat lands on, counted from ``due``
-    (from now when there was none), in the user's zone so the hour stays put."""
+    (from now when there was none), in the user's zone so the hour stays put. ``day`` is a
+    monthly one's own day (the 31st), which a short month moves for that month only."""
     from dateutil.relativedelta import relativedelta
 
     from app.utils.time import USER_TZ
 
     step = {"daily": relativedelta(days=1), "weekly": relativedelta(weeks=1),
-            "monthly": relativedelta(months=1)}[rule]
+            "monthly": relativedelta(months=1, day=day)}[rule]
     now = (now or _base.now()).astimezone(USER_TZ)
     if isinstance(due, datetime):
         at = (due if due.tzinfo else due.replace(tzinfo=timezone.utc)).astimezone(USER_TZ)
@@ -90,13 +102,14 @@ def next_due(due: Optional[datetime], rule: str, now: Optional[datetime] = None)
 def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = None,
            due: Any = _UNSET, priority: Optional[str] = None,
            data: Optional[Mapping[str, Any]] = None, list_name: Optional[str] = None,
-           mongo_db=None) -> bool:
+           tick: str = "", mongo_db=None) -> bool:
     """Change fields; ``due=None`` clears it; ``list_name`` moves it to another list.
-    True when the item exists."""
+    ``tick`` names one «done» (a tap, a turn): sent again it never moves a repeating task a
+    second time on. True when the item exists."""
     coll = _base.coll(_base.ITEMS, mongo_db)
     if coll is None or not item_id:
         return False
-    current = coll.find_one({"_id": item_id}, {"list": 1, "due": 1, "data": 1})
+    current = coll.find_one({"_id": item_id}, {"list": 1, "due": 1, "data": 1, "ticks": 1, "month_day": 1})
     if current is None:
         return False
     changes: Dict[str, Any] = {}
@@ -104,8 +117,14 @@ def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = N
         changes["text"] = str(text).strip()
     rule = ((data if data is not None else current.get("data")) or {}).get("repeat")
     if done and rule in REPEATS:
-        # A repeating task is never closed: done moves it to its next time.
-        changes["due"] = next_due(current.get("due"), rule)
+        ticks = list(current.get("ticks") or [])
+        if tick and tick in ticks:
+            return True
+        # A repeating task is never closed: done moves it to its next time, and is kept as done
+        # now (`done_at`, `events`).
+        day = (current.get("month_day") or _day(current.get("due"))) if rule == "monthly" else None
+        changes.update(due=next_due(current.get("due"), rule, day=day), done_at=_base.now(), month_day=day,
+                       **({"ticks": [*ticks[1 - TICKS_KEPT:], tick]} if tick else {}))
         done = None
     if done is not None:
         changes["done"] = bool(done)
@@ -113,7 +132,7 @@ def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = N
         if not done:
             changes["hidden_at"] = None           # open again: shown again
     if due is not _UNSET and "due" not in changes:
-        changes["due"] = due
+        changes.update(due=due, month_day=None)      # his own date: a monthly one repeats on its day
     if priority is not None:
         changes["priority"] = str(priority).strip()
     target = list_name or current["list"]
@@ -124,8 +143,10 @@ def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = N
     elif data is not None:
         changes["data"] = validate(LIST, target, data)
     if changes:
+        # The same tick on its way twice at once: the second finds it kept, and changes nothing.
+        mine = {"_id": item_id, **({"ticks": {"$ne": tick}} if "ticks" in changes else {})}
         _base.write("updated", _base.ITEMS, item_id, coll,
-                    lambda s: coll.update_one({"_id": item_id}, {"$set": changes}, session=s))
+                    lambda s: coll.update_one(mine, {"$set": changes}, session=s))
     return True
 
 

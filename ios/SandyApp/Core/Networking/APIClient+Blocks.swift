@@ -164,6 +164,8 @@ extension APIClient {
         var data: [String: JSONValue]?
         /// nil keeps the time, `.some(nil)` clears it.
         var due: Date??
+        /// This tap's own id: sent again (a lost answer, the queue), a repeating task moves once.
+        var tick: String?
 
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: Key.self)
@@ -171,13 +173,14 @@ extension APIClient {
             try c.encodeIfPresent(text, forKey: .text)
             try c.encodeIfPresent(priority, forKey: .priority)
             try c.encodeIfPresent(data, forKey: .data)
+            try c.encodeIfPresent(tick, forKey: .tick)
             if let due {
                 if let date = due { try c.encode(APIClient.iso.string(from: date), forKey: .due) }
                 else { try c.encodeNil(forKey: .due) }
             }
         }
 
-        private enum Key: String, CodingKey { case done, text, priority, data, due }
+        private enum Key: String, CodingKey { case done, text, priority, data, due, tick }
     }
 
     func updateItem(id: String, _ change: ItemChange) async throws {
@@ -185,7 +188,7 @@ extension APIClient {
     }
 
     func updateItem(id: String, done: Bool) async throws {
-        try await updateItem(id: id, ItemChange(done: done))
+        try await updateItem(id: id, ItemChange(done: done, tick: done ? ClientID.make() : nil))
     }
 
     func deleteItem(id: String) async throws {

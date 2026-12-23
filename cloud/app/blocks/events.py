@@ -38,6 +38,7 @@ SOURCES = ("chat", "voice", "robot", "app", "system")
 # What a row carries that is no part of what he sees.
 _INNER = frozenset({"_id", "user_id", "embedding", "armed", "armed_once", "claimed_until",
                     "fire_tries", "fired_at", "last_error", "series_start", "migrated_from",
+                    "ticks", "month_day",
                     # a table's own bookkeeping (`tables`): its counters, keys and versions
                     "rev", "rows", "name_key", "text_key", "next_field", "history", "restored",
                     "updated_at",
@@ -86,6 +87,8 @@ def _what(op: str, before: Dict[str, Any], after: Dict[str, Any]) -> str:
         return "removed"
     if after.get("hidden_at") and not before.get("hidden_at"):
         return "hidden"
+    if after.get("done_at") and not after.get("done") and after["done_at"] != before.get("done_at"):
+        return "done"                       # a repeating task, done for its day and still open
     if "done" in after and bool(before.get("done")) != bool(after.get("done")):
         return "done" if after.get("done") else "reopened"
     return "edited"

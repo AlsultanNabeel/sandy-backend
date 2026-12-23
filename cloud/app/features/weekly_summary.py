@@ -131,7 +131,7 @@ def _week(now: datetime) -> Dict[str, List[Dict[str, Any]]]:
     start = now - timedelta(days=DAYS)
     done = [{"list": r.get("list"), "text": r.get("text")}
             for r in items.touched_between(start, now, limit=ROWS * 2)
-            if r.get("done") and isinstance(r.get("done_at"), datetime) and _aware(r["done_at"]) >= start][:ROWS]
+            if isinstance(r.get("done_at"), datetime) and _aware(r["done_at"]) >= start][:ROWS]
     late = [{"list": r.get("list"), "text": r.get("text"), "due": _local_day(r.get("due"))}
             for r in items.list_items(done=False, due_before=now, limit=ROWS)]
     late += [{"reminder": r.get("text"), "at": _local_day(r.get("fire_at"))}

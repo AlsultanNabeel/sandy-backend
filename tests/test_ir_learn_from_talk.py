@@ -55,9 +55,9 @@ def sent(brain_db, monkeypatch):  # noqa: F811
     return out
 
 
-def run(user=A, **args):
+def run(user=A, confirmed=False, **args):
     with active_user_profile_context(user):
-        return tools.execute("ir_remote", args, TurnCtx(user_id=user["chat_id"], message="x"))
+        return tools.execute("ir_remote", args, TurnCtx(user_id=user["chat_id"], message="x", confirmed=confirmed))
 
 
 def busy(sent, node=MINE):
@@ -125,6 +125,8 @@ def test_forget_drops_one_button_and_keeps_the_rest(sent):
         device_store.learn_ir_button("sandy_ir", "on", "1,2,3")
         device_store.learn_ir_button("sandy_ir", "off", "4,5,6")
     r = run(action="forget", button="ON")
+    assert r["needs_confirmation"] and buttons() == {"on": "1,2,3", "off": "4,5,6"}      # taught by hand: a yes first
+    r = run(action="forget", button="ON", confirmed=True)
     assert r["ok"] and buttons() == {"off": "4,5,6"}
     r = run(action="forget", button="on")
     assert not r["ok"] and r["reply"]

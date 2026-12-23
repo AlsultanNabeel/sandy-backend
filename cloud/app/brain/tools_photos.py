@@ -190,6 +190,9 @@ def photo_group_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def photo_group_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    group = PA.get_group(ctx.user_id, str(args.get("id") or ""))
+    if group is not None and not ctx.confirmed:
+        return needs_confirmation(lang.say("photo_group_held_delete", name=group.get("title") or "…"))
     if not PA.delete_group(ctx.user_id, str(args.get("id") or "")):
         return refused("no such group of his")
     return {"ok": True}
