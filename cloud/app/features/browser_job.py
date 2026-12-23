@@ -1165,12 +1165,13 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
 
 def _trusting(row: Dict[str, Any], gate, outcome: Dict[str, Any]) -> Dict[str, Any]:
     """A fill that could not get through its page (`TRUST_AFTER`) while the page's scripts called
-    other hosts the gate blocked: it ends asking him about them (`TRUST`, `hosts`). Never a fill a
-    gate stopped, and never a host a value of his was stopped on (`gate.backends`)."""
+    other hosts the gate blocked, or a script, a style or a font from a new site once she wrote:
+    it ends asking him about them (`TRUST`, `hosts`). Never a fill a gate stopped, and never a host
+    a value of his was stopped on (`gate.to_trust`)."""
     from app.features import browser_sites
     if outcome.get("status") != FAILED or outcome.get("reason") not in TRUST_AFTER:
         return outcome
-    met = [h for h in gate.backends() if browser_sites.trustable(h, row["site"])]
+    met = [h for h in gate.to_trust() if browser_sites.trustable(h, row["site"])]
     # He is asked once per host and site: a host he said no to there is not asked about again.
     said_no = set(browser_sites.refused(row["site"]))
     hosts = [h for h in met if h not in said_no][:TRUST_ASKED]

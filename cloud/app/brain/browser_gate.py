@@ -30,7 +30,8 @@ blocked (`Network.setBlockedURLs`) and watched
     `MAX_PAGES` steps a fill: only the final send waits for his yes;
   * another site (`away`): what a page loads goes (a script, a style, a font, an image, media, by
     GET) until Sandy writes on the page; after that only a script, a style or a font, from a site
-    the page had already loaded from (`_loads`);
+    the page had already loaded from (`_loads`), the host of one blocked from a new site kept to
+    be asked about if the fill fails (`to_trust`), an image's never;
     anything that sends (a fetch, a beacon, a form, a frame, any method but GET) is failed and
     logged, and a host a script of the page called (XHR, Fetch) is kept (`backends`): what he
     may be asked to trust for the site;
@@ -370,8 +371,10 @@ class Gate:
         # Whether Sandy typed on the page yet (or chose in a list): from then on a read after a
         # click is held too, and any request to the site that carries a value of hers.
         self.wrote = False
-        # The other sites the page loaded something from before she wrote (`_loads`).
+        # The other sites the page loaded something from before she wrote (`_loads`), and the hosts
+        # of a script, a style or a font blocked after it from a site it had not (`to_trust`).
         self._loaded: Set[str] = set()
+        self._late: List[str] = []
         # Whether his yes can send on this site (a `submit` site): if not, what would be held is failed.
         self.asks = True
         # A page he took over: what he sends to its own site goes (`browser_job._handing`).
@@ -544,6 +547,12 @@ class Gate:
         stopped on any of them: what he may be asked to trust for the site."""
         return [h for h in self._backends if h not in self._leaked]
 
+    def to_trust(self) -> List[str]:
+        """What he may be asked to trust for the site when a fill fails: the hosts its scripts
+        called (`backends`), then those a script, a style or a font was blocked from after she
+        wrote, a new site (`_loads`); never an image's, never one a value of his was stopped on."""
+        return [h for h in dict.fromkeys(self._backends + self._late) if h not in self._leaked]
+
     def _his_send(self, method: str, url: str, resource_type: str, session: str, frame: str) -> bool:
         """Whether this is the one send his yes lets through (and it is taken). A script's read
         with nothing of his in it, a check the click made first, goes without taking it."""
@@ -641,6 +650,9 @@ class Gate:
         self.blocked.append((method, url))
         if resource_type in CALLS and host_of(url) and host_of(url) not in self._backends:
             self._backends.append(host_of(url))
+        if (self.wrote and method == "GET" and resource_type in BUILDS and host_of(url)
+                and host_of(url) not in self._late):
+            self._late.append(host_of(url))
         return BLOCK
 
 

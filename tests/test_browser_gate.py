@@ -902,3 +902,35 @@ def test_a_refresh_of_the_total_to_another_site_or_a_trusted_backend_is_not_let_
     backend = "https://api.shopdata.io/?wc-ajax=update_order_review"
     assert gate.decide("POST", backend, "XHR", body=_ADDRESS, session="s1", request="r1") == G.HOLD
     assert gate.decide("POST", other, "XHR", body=_ADDRESS) == G.STOP and gate.breach == G.LEAK
+
+
+# ── What he may be asked to trust when a fill fails ──
+
+@pytest.mark.parametrize("kind", ["Script", "Stylesheet", "Font"])
+def test_a_load_of_a_form_blocked_from_a_new_site_after_she_writes_is_one_to_ask_about(kind):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("GET", "https://new.example.org/a", kind) == G.BLOCK
+    assert gate.to_trust() == ["new.example.org"] and gate.backends() == [] and gate.breach is None
+
+
+def test_an_image_a_load_before_she_writes_or_a_value_in_its_address_is_never_one_to_ask_about():
+    gate = _gate()
+    assert gate.decide("GET", "https://early.example.org/a.js", "Script") == G.GO
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("GET", "https://pics.example.org/p.gif", "Image") == G.BLOCK
+    assert gate.decide("GET", "https://pics.example.org/v.mp4", "Media") == G.BLOCK
+    assert gate.decide("POST", "https://pics.example.org/a.js", "Script") == G.BLOCK
+    assert gate.to_trust() == []
+    assert gate.decide("GET", "https://new.example.org/a.js?n=Nabeel+Alsultan", "Script") == G.STOP
+    assert gate.to_trust() == []
+
+
+def test_a_host_he_trusts_loads_after_she_writes_and_a_backend_he_trusts_still_works():
+    gate = G.Gate("forms.example.com", trusted=["new.example.org", "firestore.googleapis.com"])
+    gate.watch("Nabeel Alsultan")
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("GET", "https://new.example.org/a.js", "Script") == G.GO
+    assert gate.decide("GET", "https://firestore.googleapis.com/v1/docs", "XHR") == G.GO
+    assert gate.decide("POST", "https://firestore.googleapis.com/Listen", "XHR", body="x=1") == G.GO
+    assert gate.to_trust() == []
