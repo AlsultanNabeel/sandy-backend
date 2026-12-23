@@ -79,10 +79,7 @@ struct TodayView: View {
             .bubble(item: $editingReminder) { r, close in
                 BlockDetailCard(subject: .reminder(r, allowRepeat: true), title: lang.s("blocks.reminders"),
                                 save: { new in
-                                    Task { _ = await reminders.update(api: state.api, r, text: new.trimmed,
-                                                                     at: new.time ?? Date(),
-                                                                     recurrence: new.repeatRule.isEmpty ? nil : new.repeatRule,
-                                                                     alarm: new.alarm) }
+                                    Task { _ = await reminders.update(api: state.api, r, new.reminderEdit) }
                                 },
                                 delete: { reminders.delete(api: state.api, r) }, dismiss: close)
             }

@@ -324,9 +324,9 @@ private struct TimerSection: View {
     private func start() async {
         busy = true; notice = ""; typing = false
         do {
-            try await state.api.startFocus(
-                focusMin: focusMin, breakMin: breakMin, cycles: cycles,
-                scene: startScene, endScene: endScene, label: label)
+            try await state.api.startFocus(APIClient.FocusStart(
+                focus_min: focusMin, break_min: breakMin, cycles: cycles,
+                scene: startScene, end_scene: endScene, label: label))
             await refresh()
         } catch {
             notice = lang.s(error.localizedDescription == "already_active"

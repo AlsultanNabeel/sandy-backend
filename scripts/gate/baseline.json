@@ -14,7 +14,6 @@
   "ios/SandyApp/Features/Hub/WaitingSection.swift": 8,
   "ios/SandyApp/Features/Layout/CustomPageView.swift": 9,
   "ios/SandyApp/Features/Life/LifeView.swift": 9,
-  "ios/SandyApp/Features/Onboarding/OnboardingView.swift": 22,
   "ios/SandyApp/Features/Profile/ProfileView.swift": 9,
   "ios/SandyApp/Features/Sandy/RobotKeySection.swift": 9,
   "ios/SandyApp/Features/Tasks/ScheduledTasksView.swift": 8,
@@ -58,9 +57,6 @@
   "ios/SandyApp/Core/Networking/APIClient+Chat.swift": {
    "cyclomatic_complexity": 1
   },
-  "ios/SandyApp/Core/Networking/APIClient+Focus.swift": {
-   "function_parameter_count": 1
-  },
   "ios/SandyApp/Core/Networking/APIClient+Idle.swift": {
    "line_length": 1
   },
@@ -69,8 +65,7 @@
    "line_length": 1
   },
   "ios/SandyApp/Features/Blocks/BlockStores.swift": {
-   "file_length": 1,
-   "function_parameter_count": 1
+   "file_length": 1
   },
   "ios/SandyApp/Features/Blocks/BlockViews.swift": {
    "file_length": 1,
@@ -134,7 +129,6 @@
   },
   "ios/SandyApp/Features/Onboarding/OnboardingView.swift": {
    "file_length": 1,
-   "function_parameter_count": 1,
    "type_body_length": 1
   },
   "ios/SandyApp/Features/Photos/PhotoGroupViews.swift": {
@@ -146,7 +140,6 @@
   },
   "ios/SandyApp/Features/Profile/ProfileView.swift": {
    "file_length": 1,
-   "function_parameter_count": 1,
    "line_length": 6
   },
   "ios/SandyApp/Features/Sandy/ChatAttachments.swift": {
@@ -184,7 +177,7 @@
    "line_length": 1
   },
   "ios/SandyApp/Features/Today/TodayView.swift": {
-   "line_length": 3,
+   "line_length": 2,
    "type_body_length": 1
   },
   "ios/SandyApp/Features/Today/UpNextCard.swift": {

@@ -369,15 +369,15 @@ struct OnboardingView: View {
                 .accessibilityHidden(true)
             header("onboarding.permsTitle", "onboarding.permsBody")
             VStack(spacing: Theme.Spacing.md) {
-                permissionCard(icon: "bell.badge.fill",
-                               title: lang.s("onboarding.notifTitle"),
-                               body: lang.s("onboarding.notifBody"),
+                permissionCard(PermissionText(icon: "bell.badge.fill",
+                                              title: lang.s("onboarding.notifTitle"),
+                                              body: lang.s("onboarding.notifBody")),
                                status: notifStatus,
                                allow: allowNotifications,
                                notNow: { notifStatus = .skipped; Haptics.play(.selection) })
-                permissionCard(icon: "mic.fill",
-                               title: lang.s("onboarding.micTitle"),
-                               body: lang.s("onboarding.micBody"),
+                permissionCard(PermissionText(icon: "mic.fill",
+                                              title: lang.s("onboarding.micTitle"),
+                                              body: lang.s("onboarding.micBody")),
                                status: micStatus,
                                allow: allowMic,
                                notNow: { micStatus = .skipped; Haptics.play(.selection) })
@@ -388,18 +388,25 @@ struct OnboardingView: View {
         }
     }
 
-    private func permissionCard(icon: String, title: String, body: String,
+    /// What a permission card says: its symbol, its title and why the app asks.
+    private struct PermissionText {
+        let icon: String
+        let title: String
+        let body: String
+    }
+
+    private func permissionCard(_ text: PermissionText,
                                 status: PermissionState,
                                 allow: @escaping () -> Void,
                                 notNow: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                iconBadge(icon)
+                iconBadge(text.icon)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(title)
+                    Text(text.title)
                         .font(.headline)
                         .foregroundColor(Theme.Colors.primaryText)
-                    Text(body)
+                    Text(text.body)
                         .font(.subheadline)
                         .foregroundColor(Theme.Colors.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)

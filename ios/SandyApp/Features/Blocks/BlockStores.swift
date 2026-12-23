@@ -727,9 +727,17 @@ final class SchedulesStore: LoadableStore {
         everywhere { rows in if let i = rows.firstIndex(where: { $0.id == row.id }) { rows[i] = row } }
     }
 
-    /// Edit text, time or repeat; `recurrence` is the card's choice, nil for once.
-    func update(api: APIClient, _ item: ScheduleItem, text: String, at: Date, recurrence: String?,
-                alarm: ReminderAlarm) async -> Bool {
+    /// What the detail card saves of a reminder; `recurrence` is the card's choice, nil for once.
+    struct Edit {
+        let text: String
+        let at: Date
+        let recurrence: String?
+        let alarm: ReminderAlarm
+    }
+
+    /// Edit text, time or repeat.
+    func update(api: APIClient, _ item: ScheduleItem, _ edit: Edit) async -> Bool {
+        let text = edit.text, at = edit.at, recurrence = edit.recurrence, alarm = edit.alarm
         // Measured against the row as it is now: a detail card saves the same row more than once.
         let item = items.first { $0.id == item.id } ?? item
         let moved = NotificationManager.parseISO(item.fireAt).map { abs($0.timeIntervalSince(at)) >= 60 } ?? true

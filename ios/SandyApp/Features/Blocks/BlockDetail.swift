@@ -77,6 +77,12 @@ struct BlockDraft: Equatable {
                          repeatRule: time != nil && !repeatRule.isEmpty ? repeatRule : nil,
                          notes: hasNotes ? notes : nil)
     }
+
+    /// What a reminder store's update takes; no time chosen is now.
+    var reminderEdit: SchedulesStore.Edit {
+        SchedulesStore.Edit(text: trimmed, at: time ?? Date(),
+                            recurrence: repeatRule.isEmpty ? nil : repeatRule, alarm: alarm)
+    }
 }
 
 /// The blank rows a new card starts from: nothing is made until «ضيف».

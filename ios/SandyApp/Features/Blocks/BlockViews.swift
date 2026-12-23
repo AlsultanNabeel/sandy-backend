@@ -367,10 +367,7 @@ struct SchedulesView: View {
         .bubble(item: $editing) { item, close in
             BlockDetailCard(subject: .reminder(item, allowRepeat: store.kind == "reminder"), title: title,
                             save: { new in
-                                Task { _ = await store.update(api: state.api, item, text: new.trimmed,
-                                                             at: new.time ?? Date(),
-                                                             recurrence: new.repeatRule.isEmpty ? nil : new.repeatRule,
-                                                             alarm: new.alarm) }
+                                Task { _ = await store.update(api: state.api, item, new.reminderEdit) }
                             },
                             delete: { store.delete(api: state.api, item) }, dismiss: close)
         }

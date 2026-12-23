@@ -241,9 +241,8 @@ final class NotificationTests: XCTestCase {
         let store = try await loaded([row])
         let at = try XCTUnwrap(NotificationManager.parseISO(row.fireAt))
         func save(_ text: String, _ rule: String?) async {
-            _ = await store.update(api: api, row, text: text,
-                                   at: at, recurrence: rule,
-                                   alarm: ReminderAlarm(row))
+            _ = await store.update(api: api, row,
+                                   SchedulesStore.Edit(text: text, at: at, recurrence: rule, alarm: ReminderAlarm(row)))
         }
         await save("الدوا الجديد", EditTimes.repeatName(row.recurrence))
         await waitFor { sent("/api/schedules/s1").count == 1 }

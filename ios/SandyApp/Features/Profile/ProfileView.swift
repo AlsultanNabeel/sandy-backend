@@ -527,11 +527,11 @@ private struct DisplayCard: View {
                 }
                 .pickerStyle(.segmented)
 
-                slider(titleKey: "profile.display.text", icon: "textformat.size",
+                slider(("profile.display.text", "textformat.size"),
                        value: textStep,
                        range: Double(DisplaySettings.textSteps.lowerBound)...Double(DisplaySettings.textSteps.upperBound),
                        step: 1, valueText: stepText)
-                slider(titleKey: "profile.display.elements", icon: "square.resize",
+                slider(("profile.display.elements", "square.resize"),
                        value: $display.elementScale, range: DisplaySettings.elementRange, step: 0.05,
                        valueText: display.elementScale.formatted(.percent.precision(.fractionLength(0))
                            .locale(AppLocale.current)))
@@ -557,11 +557,11 @@ private struct DisplayCard: View {
             : (display.textStep > 0 ? "+" : "−") + AppLocale.number(abs(display.textStep))
     }
 
-    private func slider(titleKey: String, icon: String, value: Binding<Double>,
+    private func slider(_ title: (key: String, icon: String), value: Binding<Double>,
                         range: ClosedRange<Double>, step: Double, valueText: String) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack {
-                Label(lang.s(titleKey), systemImage: icon)
+                Label(lang.s(title.key), systemImage: title.icon)
                     .font(Theme.Typography.callout)
                     .foregroundColor(Theme.Colors.primaryText)
                 Spacer()
@@ -571,7 +571,7 @@ private struct DisplayCard: View {
             }
             Slider(value: value, in: range, step: step)
                 .tint(Theme.Colors.accent)
-                .accessibilityLabel(lang.s(titleKey))
+                .accessibilityLabel(lang.s(title.key))
                 .accessibilityValue(valueText)
         }
     }
