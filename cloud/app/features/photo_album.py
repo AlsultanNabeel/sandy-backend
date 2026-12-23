@@ -10,8 +10,13 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
-from app.db import configure, get_db
+
+from gridfs.errors import GridFSError
+from pymongo.errors import PyMongoError
+
 from app.brain import lang
+from app.db import configure, get_db
+from app.features import storage_cap
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +71,8 @@ def save_photo(
     albums: Optional[List[str]] = None,
     groups: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """يخزّن صورة؛ بيرجّع الموجودة لو نفس file_unique_id، أو None لو فشل.
+    """يخزّن صورة؛ بيرجّع الموجودة لو نفس file_unique_id، أو None لو فشل. Raises
+    `storage_cap.StorageFull` when his share of the database is used up.
 
     ``albums`` are the albums he chose. They are tags from the first moment, so the photo is
     in its album as soon as it is saved, not once the background tagging has run."""
@@ -78,8 +84,11 @@ def save_photo(
     if existing:
         return existing
 
+    storage_cap.check(get_db(), cid, len(image_bytes))
     try:
-        grid_id = _gridfs.put(image_bytes, filename=f"{cid}_{file_unique_id or 'photo'}")
+        # His id on the file itself too: its row lost, erasing the account still finds it.
+        grid_id = _gridfs.put(image_bytes, filename=f"{cid}_{file_unique_id or 'photo'}",
+                              metadata={"user_id": cid})
     except Exception as e:  # noqa: BLE001
         logger.warning("[photo_album] gridfs put failed: %s", e)
         return None
@@ -98,9 +107,22 @@ def save_photo(
         "groups": [g for g in _clean(groups or []) if get_group(cid, g)],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    res = get_db()[_META].insert_one(doc)
-    doc["_id"] = res.inserted_id
+    try:
+        doc["_id"] = get_db()[_META].insert_one(doc).inserted_id
+    except PyMongoError:
+        _delete_file(grid_id)   # with no row nobody would see it or delete it
+        raise
     return doc
+
+
+def _delete_file(grid_id: Any) -> bool:
+    """A photo's bytes gone; False when they may still be there."""
+    try:
+        _gridfs.delete(grid_id)
+        return True
+    except (GridFSError, PyMongoError, OSError) as exc:
+        logger.warning("[photo_album] a photo's file was not deleted: %s", exc)
+        return False
 
 
 def _default_name(caption: str) -> str:
@@ -284,17 +306,13 @@ def update_photo(chat_id: Any, photo_id: Any, *, name: Optional[str] = None,
 
 
 def delete_photo(chat_id: Any, photo_id: Any) -> bool:
-    """Delete one of his photos and its file; False when it is not his or was not deleted."""
+    """Delete one of his photos and its file; False when it is not his or was not deleted: the
+    row is the only way back to the bytes, so it stays until they are gone."""
     doc = get_photo(chat_id, photo_id)
     if doc is None:
         return False
-    if doc.get("grid_id") is not None and _gridfs is not None:
-        from gridfs.errors import GridFSError
-        from pymongo.errors import PyMongoError
-        try:
-            _gridfs.delete(doc["grid_id"])
-        except (GridFSError, PyMongoError, OSError) as e:   # the row goes even if its file stays
-            logger.debug("[photo_album] gridfs delete: %s", e)
+    if doc.get("grid_id") is not None and not (is_available() and _delete_file(doc["grid_id"])):
+        return False
     res = get_db()[_META].delete_one({"_id": doc["_id"], "chat_id": str(chat_id)})
     return res.deleted_count > 0
 

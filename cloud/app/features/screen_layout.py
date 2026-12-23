@@ -39,7 +39,7 @@ from app.features import users_store
 
 VERSION = 2
 FIELD = "ui_layout"
-HISTORY_FIELD = "ui_layout_history"
+HISTORY_FIELD = users_store.LAYOUT_HISTORY
 OLD_FIELD = "layouts"   # the home-layout lists of 20 Dec 2026, read once by `migrate`
 
 BUILTIN = ("today", "home", "life")
@@ -503,7 +503,11 @@ def _device_names() -> set:
 
 
 def _row(user_id: str) -> Dict[str, Any]:
-    return users_store.get_user(user_id) or {}
+    """His layout and its undo copies, read fresh: `users_store.get_user` leaves the copies out."""
+    coll = users_store.collection()
+    if coll is None or not user_id:
+        return {}
+    return coll.find_one({"_id": user_id}, {FIELD: 1, OLD_FIELD: 1, HISTORY_FIELD: 1}) or {}
 
 
 def _history(row: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
@@ -555,7 +559,8 @@ def _commit(user_id: str, new: Dict[str, Any], base_rev: int,
     saved = {**_snapshot(new), "rev": base_rev + 1}
     stored = row.get(FIELD)
     stored_ok = isinstance(stored, dict) and stored.get("version") == VERSION
-    match = {"_id": user_id, f"{FIELD}.rev": stored.get("rev", 0)} if stored_ok else {"_id": user_id}
+    # The first save too: two phones saving their first at once, the second is told to read again.
+    match = {"_id": user_id, **({f"{FIELD}.rev": stored.get("rev", 0)} if stored_ok else {FIELD: stored})}
     res = coll.update_one(match, {"$set": {FIELD: saved, HISTORY_FIELD: history}, "$unset": {OLD_FIELD: ""}})
     if res.matched_count == 0:
         raise Stale(get(user_id))

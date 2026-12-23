@@ -19,6 +19,8 @@ import logging
 from flask import Response, jsonify, request
 
 from app.api.auth_handlers import require_auth, require_tenant
+from app.brain import lang
+from app.features import storage_cap
 from app.utils.user_profiles import (
     active_user_profile_context,
     build_user_profile,
@@ -52,13 +54,6 @@ def _read_bytes(mongo_db, grid_id):
     except Exception as e:  # noqa: BLE001
         logger.warning("[photos_api] gridfs read failed: %s", e)
         return None
-
-
-def _delete_bytes(mongo_db, grid_id) -> None:
-    try:
-        _gridfs(mongo_db).delete(grid_id)
-    except Exception as e:  # noqa: BLE001
-        logger.debug("[photos_api] gridfs delete: %s", e)
 
 
 def _serialize(doc) -> dict:
@@ -234,10 +229,13 @@ def register_photos_api(app, mongo_db=None):
         refusal = meter_claims(claims)
         if refusal:
             return jsonify(refusal[0]), refusal[1]
-        saved = photo_album.save_photo(
-            uid, image_bytes, file_unique_id=sent_as, name=name, user_caption=name or "",
-            albums=[album] if album else None, groups=[group] if group else None,
-        )
+        try:
+            saved = photo_album.save_photo(
+                uid, image_bytes, file_unique_id=sent_as, name=name, user_caption=name or "",
+                albums=[album] if album else None, groups=[group] if group else None,
+            )
+        except storage_cap.StorageFull:
+            return jsonify({"error": "storage_full", "message": lang.say("storage_full")}), 413
         if not saved:
             return jsonify({"error": "save_failed"}), 500
 
@@ -317,21 +315,12 @@ def register_photos_api(app, mongo_db=None):
     def delete_photo(claims, photo_id):
         if _is_guest(claims) or mongo_db is None:
             return jsonify({"ok": False}), (403 if _is_guest(claims) else 200)
-        from bson import ObjectId
-        from bson.errors import InvalidId
-
-        try:
-            oid = ObjectId(photo_id)
-        except (InvalidId, TypeError):
-            return jsonify({"ok": False}), 200
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:
                 return jsonify({"ok": False}), 403
-            doc = mongo_db["sandy_photos"].find_one({"_id": oid, "chat_id": uid})
-            if not doc:
+            if photo_album.get_photo(uid, photo_id) is None:
                 return jsonify({"ok": False}), 404
-            if doc.get("grid_id") is not None:
-                _delete_bytes(mongo_db, doc["grid_id"])
-            res = mongo_db["sandy_photos"].delete_one({"_id": oid, "chat_id": uid})
-        return jsonify({"ok": res.deleted_count > 0}), 200
+            if not photo_album.delete_photo(uid, photo_id):
+                return jsonify({"ok": False, "error": "not_deleted"}), 503
+        return jsonify({"ok": True}), 200

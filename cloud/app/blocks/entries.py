@@ -34,6 +34,11 @@ def embed_text(text: str) -> Optional[List[float]]:
     return embeddings.embed(text)
 
 
+# Kept without a vector: a habit's day is found by its date, and a tick waited on the embedding
+# call to store 20 KB nobody searches.
+NO_VECTOR = ("habit",)
+
+
 def add(kind: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         at: Optional[datetime] = None, source: str = "app", embed: bool = True,
         embedding: Optional[List[float]] = None,
@@ -46,7 +51,7 @@ def add(kind: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
     if coll is None:
         return ""
     text = str(text or "").strip()
-    if embedding is None and embed and text:
+    if embedding is None and embed and text and kind not in NO_VECTOR:
         embedding = embed_text(text)
     doc = {
         "_id": doc_id or _base.new_id(),

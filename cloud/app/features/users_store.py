@@ -108,12 +108,16 @@ def _as_aware_utc(dt: Optional[datetime]) -> Optional[datetime]:
 
 # ── reads ────────────────────────────────────────────────────────────────
 
+LAYOUT_HISTORY = "ui_layout_history"
+
+
 def get_user(user_id: str) -> Optional[Dict[str, Any]]:
     coll = _coll()
     if coll is None or not user_id:
         return None
-    # Read once a request (auth's language, the persona, the profile, a tool's budget…).
-    return request_cache.read((_COLL, user_id), lambda: coll.find_one({"_id": user_id}))
+    # Read once a request (auth's language, the persona, the profile, a tool's budget…), without
+    # his pages' undo copies: up to twenty whole layouts, read by `screen_layout` alone.
+    return request_cache.read((_COLL, user_id), lambda: coll.find_one({"_id": user_id}, {LAYOUT_HISTORY: 0}))
 
 
 # The account's token generation: a token carries the one it was issued on, and only a

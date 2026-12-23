@@ -159,7 +159,8 @@ def _id_forms(user_id: str) -> List[Any]:
     return forms
 
 
-# GridFS photo bytes have no user field; removed via each sandy_photos row's grid_id.
+# GridFS photo bytes: found by each sandy_photos row's grid_id, and by the account's id on the
+# file itself (`metadata.user_id`, on photos saved since 23 Dec 2026).
 _PHOTO_BUCKET = "sandy_photo_files"
 
 
@@ -169,6 +170,9 @@ def _erase_photo_blobs(db, forms: List[Any]) -> int:
     ids = [row["grid_id"] for row in db["sandy_photos"].find(
         {"$or": [{"user_id": {"$in": forms}}, {"chat_id": {"$in": forms}}]},
         {"grid_id": 1}) if row.get("grid_id") is not None]
+    # بلا سقف: the files whose row was lost.
+    ids += [f["_id"] for f in db[f"{_PHOTO_BUCKET}.files"].find(
+        {"metadata.user_id": {"$in": [str(x) for x in forms]}, "_id": {"$nin": ids}}, {"_id": 1})]
     if not ids:
         return 0
     db[f"{_PHOTO_BUCKET}.chunks"].delete_many({"files_id": {"$in": ids}})

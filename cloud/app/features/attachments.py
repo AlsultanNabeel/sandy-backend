@@ -18,9 +18,10 @@ from typing import Any, Dict, List, Optional
 
 from bson import Binary
 
-from app.db import get_db
-from app.utils.tenant_db import scoped
 from app.brain import lang
+from app.db import get_db
+from app.features import storage_cap
+from app.utils.tenant_db import scoped
 
 COLL = "sandy_attachments"
 
@@ -139,6 +140,10 @@ def save(data: bytes, name: str, mime: str, *, source: str = "upload") -> Dict[s
     coll = _coll()
     if coll is None:
         raise AttachmentError("not_saved", lang.say("attachment_not_saved"), 503)
+    try:
+        storage_cap.check(get_db(), coll.tenant, len(data))
+    except storage_cap.StorageFull as exc:
+        raise AttachmentError("storage_full", lang.say("storage_full"), 413) from exc
     doc = {
         "_id": uuid.uuid4().hex,
         "kind": kind,

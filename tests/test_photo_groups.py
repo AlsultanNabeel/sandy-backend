@@ -18,7 +18,7 @@ class FakeGridFS:
     def __init__(self):
         self.files = {}
 
-    def put(self, data, filename=None):
+    def put(self, data, filename=None, metadata=None):
         oid = ObjectId()
         self.files[oid] = bytes(data)
         return oid

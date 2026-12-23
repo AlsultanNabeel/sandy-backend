@@ -17,6 +17,7 @@ from app.brain import lang
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.features import attachments as AT
 from app.features import photo_album as PA
+from app.features.storage_cap import StorageFull
 
 _S = {"type": "string"}
 _IDS = {"type": "array", "items": _S}
@@ -158,10 +159,17 @@ def _kept(ctx: TurnCtx, attachment_ids: List[Any], *, name: str = "", album: str
     return out
 
 
+def _full() -> Dict[str, Any]:
+    return refused("his space for photos is full", reply=lang.say("storage_full"))
+
+
 def photo_keep(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     ids = args.get("attachment_ids") or []
-    kept = _kept(ctx, ids if isinstance(ids, list) else [ids],
-                 name=str(args.get("name") or "").strip(), album=str(args.get("album") or "").strip())
+    try:
+        kept = _kept(ctx, ids if isinstance(ids, list) else [ids],
+                     name=str(args.get("name") or "").strip(), album=str(args.get("album") or "").strip())
+    except StorageFull:
+        return _full()
     if not kept:
         return refused("no photo of his chat with those ids (sent in the last 30 days)")
     return {"ok": True, "kept": kept}
@@ -179,7 +187,10 @@ def photo_group_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if group is None:
         return refused("no such group of his" if gid else "a new group needs a title")
     gid = str(group["_id"])
-    added = _kept(ctx, _list(args.get("attachment_ids")), group=gid)
+    try:
+        added = _kept(ctx, _list(args.get("attachment_ids")), group=gid)
+    except StorageFull:
+        return _full()
     PA.group_photos(uid, gid, add=_list(args.get("photo_ids")),
                     remove=_list(args.get("remove_photo_ids")))
     if _list(args.get("attachment_ids")) and not added:

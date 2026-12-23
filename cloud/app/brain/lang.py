@@ -419,6 +419,8 @@ PHRASES = {
     "sealed_message": {"ar": "(رسالة مختومة لحد موعدها)", "en": "(sealed until its time)"},
     "new_chat": {"ar": "محادثة جديدة", "en": "New chat"},
     "chat_untitled": {"ar": "محادثة", "en": "Chat"},
+    "storage_full": {"ar": "مساحة صورك وملفاتك امتلت. احذف صور ما بدك ياها من الألبوم وجرّب كمان مرة.",
+                     "en": "Your space for photos and files is full. Delete photos you don't need from the album, then try again."},
     "photo_title": {"ar": "صورة {when}", "en": "Photo {when}"},
     "research_no_service": {"ar": "ما قدرت أكمل البحث — خدمة البحث غير متوفرة حالياً.",
                             "en": "I couldn't search — the search service isn't available right now."},

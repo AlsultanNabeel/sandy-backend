@@ -199,6 +199,17 @@ def ensure_indexes() -> None:
         ("sandy_focus.user_id+state+started_at", lambda: mongo_db.sandy_focus.create_index(
             [("user_id", 1), ("state", 1), ("started_at", -1)], background=True
         )),
+        # A task's results: its own list, what he has not seen, what a channel still holds.
+        ("sandy_task_results.user_id+task_id+at", lambda: mongo_db.sandy_task_results.create_index(
+            [("user_id", 1), ("task_id", 1), ("at", -1)], background=True
+        )),
+        ("sandy_task_results.user_id+seen+at", lambda: mongo_db.sandy_task_results.create_index(
+            [("user_id", 1), ("seen", 1), ("at", -1)], background=True
+        )),
+        ("sandy_task_results.held", lambda: mongo_db.sandy_task_results.create_index(
+            [("email", 1), ("user_id", 1)], background=True,
+            partialFilterExpression={"email": "held"}
+        )),
         # one active session per user (a double tap made two)
         ("sandy_focus.one_active", lambda: ensure_one_active(mongo_db)),
         # focus stats by day
