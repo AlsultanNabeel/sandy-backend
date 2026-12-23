@@ -2053,7 +2053,11 @@ kept, and at the turn's end `speech_lang.redo` asks her (`turn_complete=True`) t
 words again in his language; that second answer is never cut itself. Nothing waits on the check,
 so a reply in Arabic or English plays as fast as before, and the audio runs up to
 `_OUT_AHEAD_MAX_S` ahead, so most of a wrong reply is still in the device's buffer when it is
-dropped (15 Dec 2026). At each turn's
+dropped (15 Dec 2026). Each reply's end logs how far ahead of the device's playback its audio
+went, on the server's own clock of that playback (`_pace_line`, 23 Dec 2026): `reply sent ahead of
+playback: least Xs, most Ys, ran dry N times, P pieces`, the least counted from its second piece;
+with the board's own numbers in the call's end event (§4 `sandy_events.c`) it tells a late server
+from a slow link. Measured only; the cushion is not tuned from it yet. At each turn's
 end `speech_lang.is_foreign` reads her transcript (a third script, accented Latin, or common
 Spanish/French/German words, over 30% of the words): a reply in a third language is logged and
 the next turn gets `speech_lang.steer` as a context note (`send_client_content`,

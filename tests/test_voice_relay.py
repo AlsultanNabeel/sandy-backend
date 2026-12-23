@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from types import SimpleNamespace as NS
 
@@ -282,6 +283,33 @@ def test_her_audio_never_runs_far_ahead_of_the_robot(monkeypatch):
     took = time.monotonic() - started
     assert len(ws.audio()) == 6
     assert took >= 0.8, f"1.2 s of audio went out in {took:.2f}s"
+
+
+def test_each_reply_logs_how_far_ahead_of_playback_it_went(monkeypatch, caplog):
+    """23 Dec 2026, choppy sound on the robot with her audio leaving cleanly: each reply now says
+    how far ahead of the device's playback its audio went (the least, after its first piece,
+    and the most) and how often the device would have run dry, on the server's own clock."""
+    monkeypatch.setattr(sess, "_OUT_AHEAD_MAX_S", 0.3)
+    chunk = b"\x00\x00" * 4800                       # 0.2 s at 24 kHz
+    with caplog.at_level("INFO", logger=sess.logger.name):
+        _relay(_Gemini([_audio(chunk) for _ in range(4)] + [_content(turn_complete=True)]))
+    lines = [r.getMessage() for r in caplog.records if "ahead of playback" in r.getMessage()]
+    assert len(lines) == 1, lines
+    m = re.search(r"least ([\d.]+)s, most ([\d.]+)s, ran dry (\d+) times, (\d+) pieces", lines[0])
+    assert m, lines[0]
+    least, most, dry, pieces = float(m[1]), float(m[2]), int(m[3]), int(m[4])
+    assert pieces == 4 and dry == 0
+    assert 0.0 < least <= most <= 0.3 + 0.05
+
+
+def test_the_pace_of_a_reply_is_counted_from_its_second_piece():
+    stats = sess._pace_stats()
+    sess._pace_note(stats, 0.0, ran_dry=False)       # the first piece: nothing queued yet
+    sess._pace_note(stats, 0.15, ran_dry=False)
+    sess._pace_note(stats, 0.0, ran_dry=True)        # the device ran out before this one
+    assert (stats["least"], stats["most"], stats["dry"], stats["n"]) == (0.0, 0.15, 1, 3)
+    assert "ran dry 1 times, 3 pieces" in sess._pace_line(stats)
+    assert sess._pace_line(sess._pace_stats()) is None
 
 
 def test_audio_that_is_not_24_khz_pcm_is_skipped():
