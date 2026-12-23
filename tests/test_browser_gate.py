@@ -822,3 +822,83 @@ def test_writing_stays_on_through_the_whole_fill():
     gate.acted("click", target="t1", node=2)   # a later plain click never turns it off
     assert gate.wrote is True
     assert gate.decide("GET", f"{OTHER}/x.png", "Image") == G.BLOCK
+
+
+# ── Once she has written, the page's own refresh of the order's total ──
+
+SHOP = "https://forms.example.com"
+_ADDRESS = "billing_first_name=Nabeel+Alsultan&billing_email=n%40example.com"
+
+
+@pytest.mark.parametrize("url", [
+    f"{SHOP}/?wc-ajax=update_order_review",
+    f"{SHOP}/checkout/?wc-ajax=update_order_review",
+    f"{SHOP}/wp-json/wc/store/v1/cart/update-customer",
+    f"{SHOP}/wp-json/wc/store/v1/cart/select-shipping-rate/",
+    f"{SHOP}/?rest_route=/wc/store/v1/cart/update-customer"])
+@pytest.mark.parametrize("kind", ["XHR", "Fetch"])
+def test_after_she_writes_the_pages_refresh_of_its_total_goes_with_her_address_in_it(url, kind):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    gate.acted("click", target="t1", node=4)   # a shipping choice clicked right before it
+    assert gate.decide("POST", url, kind, body=_ADDRESS, session="s1", request="r1") == G.GO
+    assert gate.asked is None and gate.blocked == [] and gate.breach is None
+
+
+def test_a_refresh_of_the_total_never_takes_his_yes():
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    gate.approve("s1", "f1")
+    assert gate.decide("POST", f"{SHOP}/?wc-ajax=update_order_review", "XHR", body=_ADDRESS,
+                       session="s1", frame="f1") == G.GO
+    assert gate.armed == ("s1", "f1") and gate.sent == []
+    assert gate.decide("POST", f"{SHOP}/?wc-ajax=checkout", "XHR", body=_ADDRESS, session="s1", frame="f1") == G.GO
+    assert gate.sent == [("POST", f"{SHOP}/?wc-ajax=checkout")]
+
+
+def test_before_she_writes_a_refresh_of_the_total_is_judged_as_before():
+    gate = _gate()
+    assert gate.decide("POST", f"{SHOP}/?wc-ajax=update_order_review", "XHR", body="x=1") == G.BLOCK
+
+
+@pytest.mark.parametrize("url", [
+    f"{SHOP}/?wc-ajax=checkout",                                   # places the order
+    f"{SHOP}/?wc-ajax=update_order_review&wc-ajax=checkout",       # two names: never one
+    f"{SHOP}/wp-json/wc/store/v1/cart/update-customer?wc-ajax=checkout",
+    f"{SHOP}/?rest_route=/wc/store/v1/checkout",
+    f"{SHOP}/wp-json/wc/store/v1/checkout",
+    f"{SHOP}/wp-json/wc/store/v1/cart/update-customer?rest_route=/wc/store/v1/checkout",
+    f"{SHOP}/booking/?wc-ajax=book", f"{SHOP}/?wc-ajax=pay", f"{SHOP}/my-account/?wc-ajax=login",
+    f"{SHOP}/my-account/?wc-ajax=register", f"{SHOP}/?wc-ajax=update_order_review_x",
+    f"{SHOP}/wc/store/v1/cart/update-customer-and-pay"])
+def test_a_request_that_orders_books_pays_signs_in_or_makes_an_account_is_held_as_before(url):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    assert gate.decide("POST", url, "XHR", body=_ADDRESS, session="s1", request="r1") == G.HOLD
+
+
+def test_his_values_in_the_address_of_a_refresh_are_held_as_before():
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    url = f"{SHOP}/?wc-ajax=update_order_review&{_ADDRESS}"
+    assert gate.decide("POST", url, "XHR", session="s1", request="r1") == G.HOLD
+
+
+@pytest.mark.parametrize("kind", ["Image", "Document", "Other", "Ping"])
+def test_a_refresh_of_the_total_is_a_scripts_post_only(kind):
+    gate = _gate()
+    gate.acted("type", "Nabeel Alsultan")
+    url = f"{SHOP}/?wc-ajax=update_order_review"
+    assert gate.decide("POST", url, kind, body=_ADDRESS) == G.BLOCK
+    assert gate.decide("PUT", url, "XHR", body=_ADDRESS) == G.BLOCK
+
+
+def test_a_refresh_of_the_total_to_another_site_or_a_trusted_backend_is_not_let_through():
+    gate = G.Gate("forms.example.com", trusted=["api.shopdata.io"])
+    gate.watch("Nabeel Alsultan")
+    gate.acted("type", "Nabeel Alsultan")
+    other = "https://new.other.net/?wc-ajax=update_order_review"
+    assert gate.decide("POST", other, "XHR", body="x=1") == G.BLOCK
+    backend = "https://api.shopdata.io/?wc-ajax=update_order_review"
+    assert gate.decide("POST", backend, "XHR", body=_ADDRESS, session="s1", request="r1") == G.HOLD
+    assert gate.decide("POST", other, "XHR", body=_ADDRESS) == G.STOP and gate.breach == G.LEAK

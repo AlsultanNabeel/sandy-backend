@@ -20,6 +20,10 @@ blocked (`Network.setBlockedURLs`) and watched
     that carries a value of hers, whatever made it (a script, a choice in a list) and whatever it
     is, a read or an image too, held the same way, or failed on a site she only fills (`asks`);
     any other send is failed and logged;
+    once Sandy wrote, a script's refresh of the order's total (`refreshes_total`: a POST named
+    exactly in `TOTALS_QUERY` or `TOTALS_ROUTES`, never one that orders, books, pays, signs in or
+    makes an account) goes to the page's own site and no other, her values in its body, never in
+    its address;
     on a site he lets her send on (`asks`), a step of a form in pages (`step`: the click on a
     page's Next, never a button that names a send) lets that page's own sends go, `STEP_SENDS` at
     most within `ACTED_S`, from that tab alone, until the agent's next action (`end_step`), and
@@ -61,7 +65,7 @@ import logging
 import re
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
-from urllib.parse import unquote_plus, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +84,14 @@ SENDS = ("Document", "XHR", "Fetch")
 CALLS = ("XHR", "Fetch")
 # What follows these on the page's own site is held for him: a click, an Enter or any other key.
 SENDING = ("click", "enter", "keys")
+# The only requests of a page's own scripts that go to its own site once she has written, with her
+# values in their body: the ones that refresh an order's total when an address or a shipping choice
+# changes. Each is exact, and none of them places an order, books, pays, signs in or makes an
+# account: a query key with its one value, or the route a request names (its path's end, or
+# WordPress's «rest_route»).
+TOTALS_QUERY = (("wc-ajax", "update_order_review"),)   # WooCommerce's classic checkout
+TOTALS_ROUTES = ("/wc/store/v1/cart/update-customer",   # WooCommerce's block checkout
+                 "/wc/store/v1/cart/select-shipping-rate")
 # What a click or a key made comes this soon after it; a request later is not its.
 ACTED_S = 10
 # A form in pages: the click on a page's Next (`step`) lets that page's own sends go, at most these
@@ -314,6 +326,22 @@ def root_of(url: str) -> str:
     return _root(urlsplit(str(url or "")).hostname or "")
 
 
+def refreshes_total(url: str) -> bool:
+    """Whether an address names one of the order-total refreshes (`TOTALS_QUERY`, `TOTALS_ROUTES`)
+    and nothing else: «wc-ajax» or «rest_route» given once, or no such key and the path's route.
+    Any other value, or two of them, is not one («wc-ajax=checkout» places the order)."""
+    parts = urlsplit(str(url or ""))
+    query = parse_qs(parts.query, keep_blank_values=True)
+    keys = {key for key, _ in TOTALS_QUERY}
+    named = [(key, value) for key in sorted(keys | {"rest_route"}) for value in query.get(key, [])]
+    if len(named) > 1:
+        return False
+    if named and named[0][0] in keys:
+        return named[0] in TOTALS_QUERY
+    route = (named[0][1] if named else parts.path).rstrip("/")
+    return any(route.endswith(end) for end in TOTALS_ROUTES)
+
+
 def host_of(url: str) -> str:
     return (urlsplit(str(url or "")).hostname or "").lower().rstrip(".")
 
@@ -542,6 +570,13 @@ class Gate:
             return True
         return resource_type in BUILDS and root_of(url) in self._loaded
 
+    def _totals(self, method: str, url: str, resource_type: str) -> bool:
+        """Once she has written, a script's refresh of the order's total on the page's own site
+        (`refreshes_total`) goes, her values in its body: the shop's total for his address. Never
+        with a value of hers in its address, and never taking his yes's one send."""
+        return (self.wrote and method == "POST" and resource_type in CALLS and refreshes_total(url)
+                and not self._carries(url, ""))
+
     def _carries(self, url: str, body: str) -> bool:
         """Whether a request carries a value Sandy typed, as typed or encoded: escaped for a link
         (once or twice), in base64 or its web form, or in hex."""
@@ -581,6 +616,8 @@ class Gate:
                 return self._hold(method, url, session, request)
             return GO
         if own:
+            if self._totals(method, url, resource_type):
+                return GO
             if self._his_send(method, url, resource_type, session, frame):
                 return GO
             if stepped:
