@@ -17,4 +17,3 @@ enum ControlType: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var labelKey: String { "control.type.\(rawValue)" }
 }
-

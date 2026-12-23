@@ -92,7 +92,6 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         }
     }
 
-
     func start(baseURL: String, token: String) {
         errorText = ""
         // One shared manager: an earlier «no mic» must not outlive the user allowing it.
@@ -158,7 +157,6 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
-
 
     /// The line and its sound let go, the call itself not yet over.
     private func hangUp() {
@@ -622,7 +620,6 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
         if engine.isRunning { engine.stop() }
     }
 
-
     private func onMic(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         let sp = speaking
@@ -662,7 +659,6 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
         guard status != .error, out.frameLength > 0, let ch = out.int16ChannelData else { return nil }
         return Data(bytes: ch[0], count: Int(out.frameLength) * 2)
     }
-
 
     func enqueuePlayback(_ data: Data) {
         guard let buf = makeBuffer(data) else { return }
@@ -740,7 +736,6 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
         }
         return buf
     }
-
 
     private func onOutput(_ buffer: AVAudioPCMBuffer) {
         lock.lock()

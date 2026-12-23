@@ -675,7 +675,7 @@ final class ChatStore: ObservableObject {
     /// (4xx/5xx), never on cancellation — with a short backoff. Safe because
     /// the send carries the same `client_msg_id` each time.
     static func withConnectionRetry<T>(onRetry: () -> Void,
-                                        _ op: () async throws -> T) async throws -> T {
+                                       _ op: () async throws -> T) async throws -> T {
         var attempt = 0
         while true {
             do {

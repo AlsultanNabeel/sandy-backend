@@ -114,7 +114,7 @@ struct SandyRobot: View {
             startRadius: 0, endRadius: 34))
 
         // ── الذراعان (مستطيلات مدوّرة) ────────────────────────────────
-        drawRoundedRect(&ctx, in: CGRect(x: 2,  y: 108, width: 16, height: 35),
+        drawRoundedRect(&ctx, in: CGRect(x: 2, y: 108, width: 16, height: 35),
                         radius: 8, fill: cyan(0.04), edge: Edge(color: cyan(0.36)))
         drawRoundedRect(&ctx, in: CGRect(x: 92, y: 108, width: 16, height: 35),
                         radius: 8, fill: cyan(0.04), edge: Edge(color: cyan(0.36)))

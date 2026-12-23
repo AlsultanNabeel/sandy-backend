@@ -1,6 +1,5 @@
 import SwiftUI
 
-
 // MARK: - 1) SandyButton
 
 /// The action button: primary (filled cyan, the screen's one main action) or secondary
@@ -168,7 +167,6 @@ struct SandyAvatar: View {
             .accessibilityHidden(true)
     }
 }
-
 
 /// A kind's shape on its colour's tint: the same everywhere a list, a reminder or a table shows.
 struct KindIcon: View {

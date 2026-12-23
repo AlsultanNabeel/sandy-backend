@@ -51,7 +51,6 @@ enum SpotlightIndexer {
         }
     }
 
-
     /// أول سطر، أقصى ٨٠ حرف.
     private static func headline(_ text: String) -> String {
         let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text

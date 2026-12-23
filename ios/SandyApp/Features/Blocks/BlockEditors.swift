@@ -54,7 +54,6 @@ struct ReminderAlarm: Equatable {
     }
 }
 
-
 enum EditTimes {
     /// The next whole hour at least half an hour away: a sensible first guess.
     static func nextRoundHour(from now: Date = Date()) -> Date {

@@ -72,8 +72,8 @@ private enum TelemetryValue: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         // البوليان أولًا: true بينفكّ كـ Int(1) لو جرّبنا الرقم قبله.
-        if let b = try? c.decode(Bool.self)   { self = .bool(b);   return }
-        if let i = try? c.decode(Int.self)    { self = .int(i);    return }
+        if let b = try? c.decode(Bool.self) { self = .bool(b); return }
+        if let i = try? c.decode(Int.self) { self = .int(i); return }
         if let s = try? c.decode(String.self) { self = .string(s); return }
         throw DecodingError.dataCorruptedError(in: c, debugDescription: "unsupported telemetry value")
     }

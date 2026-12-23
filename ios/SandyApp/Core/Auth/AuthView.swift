@@ -103,7 +103,6 @@ struct AuthView: View {
                                             fillWidth: true) { emailAuth(isSignUp: true) }
                             }
 
-
                             if !error.isEmpty {
                                 SandyNotice(error, kind: .gentleWarning)
                             }
