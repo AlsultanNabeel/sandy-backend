@@ -211,6 +211,24 @@ def _pytest_counts(out: str) -> dict[str, int]:
                                              tail)}
 
 
+def _test_findings(ctx: Context, out: str) -> list[Finding]:
+    """A failed test by the line of ours it failed on; a test that could not even load by its
+    file and pytest's reason. Lines inside Python or a package say nothing to fix, so not those."""
+    fix = "run that test alone with pytest and fix what it shows"
+    found, seen = [], set()
+    root = str(ctx.root.resolve())
+    for m in re.finditer(r"^(/\S+?\.py):(\d+): (.+)$", out, re.M):
+        if m.group(1).startswith(root) and "/site-packages/" not in m.group(1):
+            found.append(Finding(_rel(ctx, m.group(1)), int(m.group(2)), m.group(3)[:300], fix))
+    for m in re.finditer(r"^(FAILED|ERROR) (\S+?\.py)(?:::(\S+))?(?: - (.*))?$", out, re.M):
+        path, test, why = m.group(2), m.group(3), (m.group(4) or "")[:300]
+        if any(f.path == path for f in found) or (path, why) in seen:
+            continue
+        seen.add((path, why))
+        found.append(Finding(path, None, f"{test or 'could not load'}: {why}", fix))
+    return found
+
+
 def server_tests(ctx: Context) -> Result:
     problem = tools.python_tool_problem(ctx.python, "pytest")
     if problem is None and ctx.level == "full":
@@ -233,10 +251,7 @@ def server_tests(ctx: Context) -> Result:
     counts = _pytest_counts(out)
     scope = "all" if selected is None else f"{len(selected)} files"
     detail = f"{scope}: " + ", ".join(f"{n} {k}" for k, n in counts.items()) if counts else scope
-    findings = []
-    for m in re.finditer(r"^(/\S+?\.py):(\d+): (.+)$", out, re.M):
-        findings.append(Finding(_rel(ctx, m.group(1)), int(m.group(2)), m.group(3)[:300],
-                                "run that test alone with pytest and fix what it shows"))
+    findings = _test_findings(ctx, out)
     cov = re.search(r"FAIL Required test coverage of \S+ not reached\. Total coverage: (\S+)", out)
     if cov:
         findings.append(Finding("cloud/app", None, f"coverage {cov.group(1)}, the floor is "

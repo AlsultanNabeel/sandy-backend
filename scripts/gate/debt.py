@@ -78,8 +78,8 @@ def _meaningful(text: str, suffix: str) -> list[tuple[int, str]]:
     return out
 
 
-def duplicate_regions(root: Path, files: list[str]) -> dict[str, list[tuple[int, str, int]]]:
-    """For each file, the windows it shares: (its line, the other file, the other's line)."""
+def _windows(root: Path, files: list[str]) -> dict[str, list[tuple[str, int, int]]]:
+    """Each window of WINDOW meaningful lines, by its hash: where it is (file, index, line)."""
     seen: dict[str, list[tuple[str, int, int]]] = defaultdict(list)
     for path in files:
         suffix = Path(path).suffix
@@ -92,29 +92,43 @@ def duplicate_regions(root: Path, files: list[str]) -> dict[str, list[tuple[int,
                 continue
             key = hashlib.blake2b("\n".join(chunk).encode(), digest_size=12).hexdigest()
             seen[key].append((path, i, lines[i][0]))
-    regions: dict[str, list[tuple[int, str, int]]] = defaultdict(list)
-    for spots in seen.values():
+    return seen
+
+
+def duplicate_regions(root: Path, files: list[str]) -> dict[str, list[tuple[int, str, int]]]:
+    """For each file, the windows it shares: (its line, the other file, the other's line), the
+    first window of each run of overlapping ones only, so one copy is one entry."""
+    hits: dict[str, list[tuple[int, int, str, int]]] = defaultdict(list)
+    for spots in _windows(root, files).values():
         if len(spots) < 2:
             continue
         for path, index, line in spots:
             other = next(((p, ln) for p, ix, ln in spots
                           if p != path or abs(ix - index) >= WINDOW), None)
             if other:
-                regions[path].append((line, other[0], other[1]))
+                hits[path].append((index, line, other[0], other[1]))
+    regions: dict[str, list[tuple[int, str, int]]] = {}
+    for path, found in hits.items():
+        found.sort()
+        runs, last = [], None
+        for index, line, other, other_line in found:
+            if last is None or index - last >= WINDOW:
+                runs.append((line, other, other_line))
+            last = index
+        regions[path] = runs
     return regions
 
 
 def duplicates(root: Path, files: list[str]) -> dict[str, int]:
     """How many meaningful lines of each file sit inside a copy."""
-    out = {}
-    for path, spots in duplicate_regions(root, files).items():
-        covered: set[int] = set()
-        lines = {ln: k for k, (ln, _) in enumerate(_meaningful(_read(root, path), Path(path).suffix))}
-        for line, _, _ in spots:
-            start = lines[line]
-            covered.update(range(start, start + WINDOW))
-        out[path] = len(covered)
-    return dict(sorted(out.items()))
+    covered: dict[str, set[int]] = defaultdict(set)
+    for spots in _windows(root, files).values():
+        if len(spots) < 2:
+            continue
+        for path, index, _ in spots:
+            if any(p != path or abs(ix - index) >= WINDOW for p, ix, _ in spots):
+                covered[path].update(range(index, index + WINDOW))
+    return {path: len(lines) for path, lines in sorted(covered.items())}
 
 
 # ── Unused code ──────────────────────────────────────────────────────────────
