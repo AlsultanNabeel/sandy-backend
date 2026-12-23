@@ -3070,8 +3070,7 @@ so folders are organisation only.
   `clearForSignOut`, which also forgets the nudges' task count and habit names). The launch
   (`AppDelegate`) sets it up and marks a kept session, so a banner button or a silent push
   that launches the app with no screen is answered.
-- `Core/Networking/` — `APIClient` split into 9 extensions by domain, behind
-  `APIClientProtocol`. **Add new endpoints as an extension, not to the base class.**
+- `Core/Networking/` — `APIClient` split into extensions by domain. **Add new endpoints as an extension, not to the base class.**
   Every value put in a URL goes through `URLEscape` (`query` for a parameter, `segment` for a path
   piece), never `.urlQueryAllowed` alone, which lets `&`, `+`, `=` and `/` through.
 - `Core/Auth/` — Keychain (`…ThisDeviceOnly`), Google sign-in, auth view. `APIClient` keeps its

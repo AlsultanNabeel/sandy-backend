@@ -30,14 +30,14 @@ def test_the_robot_row_shows_its_firmware_version_when_it_has_one():
     """`GET /api/nodes` carries `firmware_version`; a board never heard from has none, and
     then nothing is shown rather than «Version »."""
     start = VIEW.index("private func nodeRow(")
-    row = VIEW[start:VIEW.index("if !store.demo {", start)]
+    row = VIEW[start:VIEW.index("Menu {", start)]
     guard = row.index("if !node.firmwareVersion.isEmpty {")
     assert guard < row.index('lang.s("control.node.firmware"), node.firmwareVersion')
 
 
 def test_update_now_is_its_own_button_behind_the_same_switch():
     gate = VIEW.index("if RobotUpdateAccess.shows(on: state.serverFeatures.on) {")
-    end = VIEW.index("\n                    }\n", gate)
+    end = VIEW.index("\n                }\n", gate)
     block = VIEW[gate:end]
     assert "checkForUpdate(api: state.api, node: node, force: true)" in block
     assert 'lang.s("control.node.update.now")' in block

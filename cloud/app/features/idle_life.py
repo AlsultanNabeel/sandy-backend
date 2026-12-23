@@ -270,6 +270,17 @@ def _scene(steps: str, days: int) -> str:
     return "+".join(step for step in steps.split("+") if step.split(":")[0] in mine)
 
 
+def _weight(move: str, local: datetime, cold: bool) -> float:
+    """How often a move comes at this hour: sleepier at night, colder on a cold day."""
+    dark = night(local)
+    w = QUIRKS[move][1][part_of_day(local)]
+    if w and dark and move in SLEEPY_MOVES:
+        w *= MOOD_WEIGHT
+    if w and cold and move in COLD_MOVES:
+        w *= MOOD_WEIGHT * (2 if dark else 1)
+    return w
+
+
 def _quirk(state: Dict[str, Any], local: datetime, days: int,
            rng: random.Random, cold: bool = False) -> Dict[str, Any]:
     """A move he has not seen just now; the first showing of a newly unlocked one says so."""
@@ -284,18 +295,7 @@ def _quirk(state: Dict[str, Any], local: datetime, days: int,
     mine = unlocked(days)
     keep = min(RECENT_KEEP, max(len(mine) - 3, 0))
     recent = set((state.get("recent") or [])[-keep:]) if keep else set()
-    part = part_of_day(local)
-    dark = night(local)
-
-    def weight(m: str) -> float:
-        w = QUIRKS[m][1][part]
-        if w and dark and m in SLEEPY_MOVES:
-            w *= MOOD_WEIGHT
-        if w and cold and m in COLD_MOVES:
-            w *= MOOD_WEIGHT * (2 if dark else 1)
-        return w
-
-    move = _pick(rng, {m: weight(m) for m in mine if m not in recent})
+    move = _pick(rng, {m: _weight(m, local, cold) for m in mine if m not in recent})
     return {"key": move, "move": move, "line": "",
             "scene": _scene(SCENES.get(move, move), days) if move else ""}
 
@@ -364,17 +364,7 @@ def _fill(state: Dict[str, Any], local: datetime, days: int, rng: random.Random,
     colder on a cold day)."""
     mine = [m for m in unlocked(days) if m not in FILL_NEVER]
     bored = [m for m in BORED_SCENES if m in mine]
-    part, dark = part_of_day(local), night(local)
-
-    def weight(m: str) -> float:
-        w = QUIRKS[m][1][part]
-        if w and dark and m in SLEEPY_MOVES:
-            w *= MOOD_WEIGHT
-        if w and cold and m in COLD_MOVES:
-            w *= MOOD_WEIGHT * (2 if dark else 1)
-        return w
-
-    others = {m: weight(m) for m in mine if m not in bored}
+    others = {m: _weight(m, local, cold) for m in mine if m not in bored}
     half = FILL_MAX // 2 if bored and any(others.values()) else FILL_MAX
     out = [rng.choice(bored) for _ in range(half)] if bored else []
     while len(out) < FILL_MAX and any(others.values()):
@@ -459,7 +449,7 @@ def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
     own = PACES.get(pace, PACES[DEFAULT_PACE])
     bored = (beat.get("bored_scene") or beat.get("bored")) and pace != "calm" and own[1] > BORED_GAP_S[1]
     gap = WAIT_GAP_S if beat.get("key") == WAIT_MOVE else BORED_GAP_S if bored else own
-    fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:], "last_beat": now,
+    fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:],
                               "next_at": now + timedelta(seconds=rng.randint(*gap)),
                               "glanced": bool(beat.get("glance"))}
     if beat.get("said"):

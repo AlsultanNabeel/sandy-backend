@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// Talks to the Sandy backend; endpoints live in the `APIClient+<Feature>` extensions.
-final class APIClient: APIClientProtocol {
+final class APIClient {
     /// `waitsForConnectivity` OFF on purpose: with it on, timeouts are ignored offline (endless
     /// spinner); `sendWithRetry` handles handover. Not private: the extensions send through it.
     /// A `var` only so the app tests can route it through a stub (`SandyAppTests/StubNetwork`).
