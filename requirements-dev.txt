@@ -11,6 +11,7 @@
 # in a commit whose only job is raising them, so a tooling change is never mixed
 # into a change in the code.
 
+-c constraints.txt
 pytest==9.1.1
 pytest-cov==7.1.0
 pytest-subtests==0.15.0
@@ -25,4 +26,4 @@ ruff==0.16.9
 # is `cryptography` and the ambient `pyOpenSSL` disagreeing about an OpenSSL
 # symbol. ARCHITECTURE_MAP.md §9 has carried this as a sentence telling the next
 # person to install it by hand; a line in a file does it instead.
-pyOpenSSL>=23.2.0
+pyOpenSSL==26.5.1
