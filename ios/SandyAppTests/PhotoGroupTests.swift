@@ -7,7 +7,8 @@ import XCTest
 final class PhotoGroupTests: XCTestCase {
     override func tearDown() { StubNetwork.uninstall() }
 
-    private static let group = #"{"id":"g1","title":"مؤتمر عمّان","kind":"مناسبة","story":"","people":["سامي","ليلى"],"place":"عمّان","date":"","count":2,"cover":"p1"}"#
+    private static let group = #"{"id":"g1","title":"مؤتمر عمّان","kind":"مناسبة","story":"","people":["سامي","# +
+        #""ليلى"],"place":"عمّان","date":"","count":2,"cover":"p1"}"#
 
     private func answers(_ request: URLRequest) -> (Int, Data) {
         let url = request.url?.absoluteString ?? ""
@@ -16,7 +17,8 @@ final class PhotoGroupTests: XCTestCase {
         }
         if url.contains("/groups") { return (200, Data(#"{"items":[\#(Self.group)]}"#.utf8)) }
         if url.contains("/albums") { return (200, Data(#"{"items":[]}"#.utf8)) }
-        return (200, Data(#"{"items":[{"id":"p1","name":"","caption":"","tags":[],"groups":["g1"],"created_at":""}]}"#.utf8))
+        return (200, Data((#"{"items":[{"id":"p1","name":"","caption":"","tags":[],"groups":["g1"],"# +
+            #""created_at":""}]}"#).utf8))
     }
 
     private func body(_ method: String) throws -> [String: Any] {

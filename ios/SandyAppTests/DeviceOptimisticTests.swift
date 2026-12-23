@@ -11,7 +11,8 @@ final class DeviceOptimisticTests: XCTestCase {
     func testACommandThatDidNotGoIsPutBack() async throws {
         StubNetwork.install { request in
             request.url?.path == "/api/devices"
-                ? (200, Data(#"{"items":[{"name":"lamp","label":"ضو","control_type":"switch","state":"off","transport":{}}]}"#.utf8))
+                ? (200, Data((#"{"items":[{"name":"lamp","label":"ضو","control_type":"switch","state":"off","# +
+                    #""transport":{}}]}"#).utf8))
                 : (200, Data(#"{"items":[]}"#.utf8))
         }
         let api = TestClient.make()
@@ -33,7 +34,8 @@ final class DeviceOptimisticTests: XCTestCase {
                 return (200, Data(#"{"ok":true,"sent":true}"#.utf8))
             }
             if path == "/api/devices" {
-                return (200, Data(#"{"items":[{"name":"lamp","label":"ضو","control_type":"switch","state":"off","transport":{}}]}"#.utf8))
+                return (200, Data((#"{"items":[{"name":"lamp","label":"ضو","control_type":"switch","state":"off","# +
+                    #""transport":{}}]}"#).utf8))
             }
             return (200, Data(#"{"items":[]}"#.utf8))
         }

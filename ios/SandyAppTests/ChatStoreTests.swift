@@ -28,7 +28,9 @@ final class ChatStoreTests: XCTestCase {
         store.conversations = (0..<ChatStore.listPage).map {
             ConversationMeta(id: "c\($0)", title: "", updatedAt: "2026-12-01T10:00:00+00:00")
         }
-        StubNetwork.install(status: 200, json: #"{"items":[{"id":"c199","title":"","updated_at":"2026-12-01T10:00:00+00:00"},{"id":"old","title":"","updated_at":"2026-11-01T10:00:00+00:00"}]}"#)
+        StubNetwork.install(status: 200, json: #"{"items":[{"id":"c199","title":"","# +
+            #""updated_at":"2026-12-01T10:00:00+00:00"},{"id":"old","title":"","# +
+            #""updated_at":"2026-11-01T10:00:00+00:00"}]}"#)
         await store.loadOlder(api: TestClient.make(), after: "c5")          // not the last row
         XCTAssertTrue(StubNetwork.requests.isEmpty)
         await store.loadOlder(api: TestClient.make(), after: "c199")
@@ -298,7 +300,8 @@ final class ChatStoreTests: XCTestCase {
 
     /// A line from the history is named too: its id comes with it.
     func testALineFromTheHistoryKeepsItsId() async {
-        StubNetwork.install(json: #"{"id":"c7","title":"","messages":[{"role":"user","text":"قديم","client_msg_id":"abc"}]}"#)
+        StubNetwork.install(json: #"{"id":"c7","title":"","messages":[{"role":"user","text":"قديم","# +
+            #""client_msg_id":"abc"}]}"#)
         let store = ChatStore()
         await store.open(api: TestClient.make(), id: "c7")
         XCTAssertEqual(store.messages.first?.clientMsgId, "abc")

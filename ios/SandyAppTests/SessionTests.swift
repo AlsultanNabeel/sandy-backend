@@ -278,7 +278,8 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(NotificationPrefs.unsent)
 
         // Back online, the server still has the old copy: ours goes up, theirs does not win.
-        StubNetwork.install(status: 200, json: #"{"reminders":true,"daily":true,"proactive":true,"quiet_start":"","quiet_end":""}"#)
+        StubNetwork.install(status: 200, json: #"{"reminders":true,"daily":true,"proactive":true,"quiet_start":"","# +
+            #""quiet_end":""}"#)
         await NotificationPrefs.pull(api: api)
         XCTAssertEqual(NotificationPrefs.current.quietStart, "22:00", "the offline change was overwritten")
         XCTAssertFalse(NotificationPrefs.unsent)

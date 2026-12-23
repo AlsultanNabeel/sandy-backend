@@ -198,16 +198,7 @@
   "ios/SandyAppTests/BoardsTests.swift": {
    "line_length": 1
   },
-  "ios/SandyAppTests/BrowserTests.swift": {
-   "line_length": 1
-  },
   "ios/SandyAppTests/ChatPartsTests.swift": {
-   "line_length": 2
-  },
-  "ios/SandyAppTests/ChatStoreTests.swift": {
-   "line_length": 2
-  },
-  "ios/SandyAppTests/DeviceOptimisticTests.swift": {
    "line_length": 2
   },
   "ios/SandyAppTests/HubTests.swift": {
@@ -216,26 +207,14 @@
   "ios/SandyAppTests/LearningTests.swift": {
    "line_length": 1
   },
-  "ios/SandyAppTests/LifeSearchTests.swift": {
-   "line_length": 2
-  },
   "ios/SandyAppTests/NodeWiFiTests.swift": {
    "line_length": 1
   },
   "ios/SandyAppTests/NotificationTests.swift": {
    "line_length": 1
   },
-  "ios/SandyAppTests/PersonaFormTests.swift": {
-   "line_length": 1
-  },
-  "ios/SandyAppTests/PhotoAddTests.swift": {
-   "line_length": 1
-  },
-  "ios/SandyAppTests/PhotoGroupTests.swift": {
-   "line_length": 2
-  },
   "ios/SandyAppTests/PhotoViewerTests.swift": {
-   "line_length": 2
+   "line_length": 1
   },
   "ios/SandyAppTests/SameRequestTests.swift": {
    "line_length": 1
@@ -247,7 +226,7 @@
    "type_body_length": 1
   },
   "ios/SandyAppTests/SessionTests.swift": {
-   "line_length": 2
+   "line_length": 1
   },
   "ios/SandyAppTests/TablesTests.swift": {
    "line_length": 2
