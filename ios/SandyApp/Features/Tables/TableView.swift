@@ -89,6 +89,11 @@ struct TableView: View {
         return TablesStore.sorted(rows, by: field, down: sortDown)
     }
 
+    private var wantsAll: Bool {
+        store.hasMore && !store.moreFailed
+            && (sortField != nil || !search.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
     private func sort(by id: String) {
         if sortField == id { sortDown.toggle() } else { sortField = id; sortDown = false }
     }
@@ -107,6 +112,8 @@ struct TableView: View {
             ToolbarItem(placement: .navigationBarLeading) { menu }
         }
         .task { await store.open(tableID, api: state.api) }
+        // A search or a sort looks in every row, so the pages left are read.
+        .task(id: wantsAll) { if wantsAll { await store.all(api: state.api) } }
         // Deleted from its fields sheet: the table's screen goes too («تراجع» brings it back).
         .onChange(of: store.tables.map(\.id)) { old, new in
             if old.contains(tableID) && !new.contains(tableID) { dismiss() }
@@ -145,7 +152,7 @@ struct TableView: View {
 
     @ViewBuilder
     private var empty: some View {
-        if shown.isEmpty && !store.loading {
+        if shown.isEmpty && !store.loading && !store.hasMore {
             LivelyEmptyState(line: lang.s("tables.emptyRows"))
         }
     }
@@ -157,7 +164,8 @@ struct TableView: View {
                 if let table {
                     TableGrid(table: table, rows: shown, sortField: sortField, sortDown: sortDown,
                               hasMore: store.hasMore, sort: sort(by:), open: { editing = $0 },
-                              remove: remove, more: { await store.more(api: state.api) })
+                              remove: remove, moreFailed: store.moreFailed,
+                              more: { await store.more(api: state.api) })
                     empty
                 }
             }
@@ -179,8 +187,8 @@ struct TableView: View {
                         }
                 }
                 if store.hasMore {
-                    ProgressView().frame(maxWidth: .infinity)
-                        .task { await store.more(api: state.api) }
+                    MoreRows(failed: store.moreFailed, have: store.rows.count) { await store.more(api: state.api) }
+                        .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -253,6 +261,7 @@ struct TableGrid: View {
     let open: (TableRow) -> Void
     /// nil on a page's table: a row is changed there only by its button.
     var remove: ((TableRow) -> Void)?
+    var moreFailed = false
     var more: () async -> Void = {}
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -335,7 +344,7 @@ struct TableGrid: View {
                 .accessibilityLabel(spoken(row))
             }
             if hasMore {
-                ProgressView().frame(height: rowHeight).task { await more() }
+                MoreRows(failed: moreFailed, have: rows.count, more: more).frame(height: rowHeight)
             }
         }
         .frame(width: first.map { width($0) } ?? numberWidth)
@@ -383,6 +392,30 @@ struct TableGrid: View {
             return s.isEmpty ? nil : "\(f.name) \(s)"
         }
         return ([title.text] + others).joined(separator: lang.s("common.listSeparator"))
+    }
+}
+
+/// The end of the rows read so far: reads the next page as it shows, or offers it again when
+/// it did not come.
+private struct MoreRows: View {
+    @EnvironmentObject var lang: LanguageManager
+    let failed: Bool
+    let have: Int
+    let more: () async -> Void
+
+    var body: some View {
+        if failed {
+            Button { Task { await more() } } label: {
+                Image(systemName: "arrow.clockwise")
+                    .foregroundColor(Theme.Colors.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(lang.s("common.retry"))
+        } else {
+            // Still on screen after a page (a short one, or a search): the next one is read too.
+            ProgressView().task(id: have) { await more() }
+        }
     }
 }
 
@@ -473,6 +506,7 @@ private struct TableVersionsSheet: View {
     @ObservedObject var store: TablesStore
     let tableID: String
     @State private var kept: [TableVersion] = []
+    @State private var failed = false
     @State private var asking = false
 
     var body: some View {
@@ -482,7 +516,7 @@ private struct TableVersionsSheet: View {
                     Button(lang.s("tables.restore")) { asking = true }
                 } footer: { Text(lang.s("tables.restoreHint")) }
                 Section(lang.s("tables.versions")) {
-                    if kept.isEmpty { Text(lang.s("tables.noVersions")).foregroundColor(Theme.Colors.secondaryText) }
+                    if kept.isEmpty { Text(lang.s(failed ? "boards.versionsFailed" : "tables.noVersions")).foregroundColor(Theme.Colors.secondaryText) }
                     ForEach(kept) { v in
                         VStack(alignment: .leading) {
                             Text(String(format: lang.s("tables.version"), AppLocale.number(v.version)))
@@ -495,7 +529,10 @@ private struct TableVersionsSheet: View {
             }
             .navigationTitle(lang.s("tables.versions"))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(lang.s("common.done")) { dismiss() } } }
-            .task { kept = (try? await state.api.tableVersions(id: tableID)) ?? [] }
+            .task {
+                do { kept = try await state.api.tableVersions(id: tableID); failed = false }
+                catch { failed = !error.isCancellation }
+            }
             .confirmationDialog(lang.s("tables.restoreAsk"), isPresented: $asking, titleVisibility: .visible) {
                 Button(lang.s("tables.restore")) {
                     Task {

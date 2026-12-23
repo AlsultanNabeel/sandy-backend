@@ -14,8 +14,11 @@ final class TablesStore: LoadableStore {
     @Published var tables: [SandyTable] = []
     @Published var rows: [TableRow] = []
     @Published var count = 0
-    private var next: String?
+    /// The next page did not come: the end of the list offers it again.
+    @Published private(set) var moreFailed = false
+    @Published private var next: String?
     private var openID: String?
+    private var loadingMore = false
 
     func load(api: APIClient) async {
         let gen = beginLoad()
@@ -34,7 +37,14 @@ final class TablesStore: LoadableStore {
 
     /// One table's rows from the first page.
     func open(_ id: String, api: APIClient) async {
-        openID = id
+        if openID != id {
+            // Another table's rows never stand under this one's columns.
+            openID = id
+            rows = []
+            count = 0
+            next = nil
+        }
+        moreFailed = false
         let gen = beginLoad()
         defer { endLoad(gen) }
         clearNotice()
@@ -54,11 +64,29 @@ final class TablesStore: LoadableStore {
     var hasMore: Bool { next != nil }
 
     func more(api: APIClient) async {
-        guard let id = openID, let cursor = next else { return }
-        next = nil
-        if let page = try? await api.tableRows(id: id, cursor: cursor), openID == id {
-            rows += page.rows.filter { r in !rows.contains { $0.id == r.id } }
+        guard let id = openID, let cursor = next, !loadingMore else { return }
+        loadingMore = true
+        moreFailed = false
+        defer { loadingMore = false }
+        do {
+            let page = try await api.tableRows(id: id, cursor: cursor)
+            // Opened again, or another table, meanwhile: this page is of the list before.
+            guard openID == id, next == cursor else { return }
+            let have = Set(rows.map(\.id))
+            rows += page.rows.filter { !have.contains($0.id) && !UndoCenter.shared.hidden.contains($0.id) }
             next = page.next
+        } catch {
+            if openID == id, next == cursor, !error.isCancellation { moreFailed = true }
+        }
+    }
+
+    /// Every page left, for a search or a sort: they look in all the rows, not the first hundred.
+    func all(api: APIClient) async {
+        while next != nil, !moreFailed, !Task.isCancelled {
+            let before = next
+            await more(api: api)
+            // Another caller's page is on its way.
+            if next == before { try? await Task.sleep(for: .milliseconds(100)) }
         }
     }
 

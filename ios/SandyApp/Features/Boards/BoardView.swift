@@ -233,6 +233,7 @@ private struct BoardVersionsSheet: View {
     @ObservedObject var store: BoardsStore
     let boardID: String
     @State private var kept: [BoardVersion] = []
+    @State private var failed = false
 
     var body: some View {
         NavigationStack {
@@ -249,9 +250,13 @@ private struct BoardVersionsSheet: View {
                     }
                 }
             }
+            .overlay { if failed { SandyNotice(lang.s("boards.versionsFailed"), kind: .gentleWarning).padding() } }
             .navigationTitle(lang.s("boards.versions"))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(lang.s("common.done")) { dismiss() } } }
-            .task { kept = (try? await state.api.boardVersions(id: boardID)) ?? [] }
+            .task {
+                do { kept = try await state.api.boardVersions(id: boardID); failed = false }
+                catch { failed = !error.isCancellation }
+            }
         }
     }
 
@@ -274,6 +279,7 @@ private struct BoardVersionView: View {
     let current: Bool
     let done: () -> Void
     @State private var board: SandyBoard?
+    @State private var failed = false
     @State private var asking = false
 
     var body: some View {
@@ -282,7 +288,13 @@ private struct BoardVersionView: View {
                 if current {
                     Text(lang.s("boards.current")).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
                 }
-                if let board { BoardPieces(board: board, canPress: false) } else { ProgressView() }
+                if let board {
+                    BoardPieces(board: board, canPress: false)
+                } else if failed {
+                    SandyNotice(lang.s("boards.loadFailed"), kind: .gentleWarning)
+                } else {
+                    ProgressView()
+                }
             }
             .padding()
         }
@@ -292,7 +304,10 @@ private struct BoardVersionView: View {
                 ToolbarItem(placement: .confirmationAction) { Button(lang.s("boards.restore")) { asking = true } }
             }
         }
-        .task { board = try? await state.api.boardVersion(id: boardID, version: version) }
+        .task {
+            do { board = try await state.api.boardVersion(id: boardID, version: version); failed = false }
+            catch { failed = !error.isCancellation }
+        }
         .confirmationDialog(lang.s("boards.restoreAsk"), isPresented: $asking, titleVisibility: .visible) {
             Button(lang.s("boards.restore")) {
                 Task {
