@@ -333,9 +333,11 @@ struct TodayView: View {
             }
         }
     }
+}
 
-    // MARK: - Pieces
+// MARK: - Pieces
 
+extension TodayView {
     /// The greeting on one line with the date and weather under it, and his initial that opens
     /// Profile.
     private var header: some View {
