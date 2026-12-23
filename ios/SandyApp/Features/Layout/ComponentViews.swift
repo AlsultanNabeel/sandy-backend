@@ -23,33 +23,29 @@ enum LayoutCatalog {
         }
     }
 
-    static func icon(_ feature: String) -> String {
-        switch feature {
-        case "focus": return "target"
-        case "focus_history": return "chart.bar"
-        case "home": return "house"
-        case "robot": return "face.smiling"
-        case "weather": return "cloud.sun"
-        case "photos": return "photo.on.rectangle"
-        case "reminders": return "bell"
-        case "expenses": return "creditcard"
-        case "tasks": return "checklist"
-        case "people": return "person.2"
-        case "skills": return "book.pages"
-        case "rules": return "text.badge.checkmark"
-        case "suggestions": return "lightbulb"
-        case "idle": return "sparkles"
-        case "browser": return "safari"
-        case "listen": return "ear"
-        case "tables": return "tablecells"
-        case "persona": return "theatermasks"
-        default: return "square.grid.2x2"
-        }
-    }
+    static func icon(_ feature: String) -> String { icons[feature] ?? "square.grid.2x2" }
+
+    private static let icons: [String: String] = [
+        "focus": "target", "focus_history": "chart.bar", "home": "house", "robot": "face.smiling",
+        "weather": "cloud.sun", "photos": "photo.on.rectangle", "reminders": "bell", "expenses": "creditcard",
+        "tasks": "checklist", "people": "person.2", "skills": "book.pages", "rules": "text.badge.checkmark",
+        "suggestions": "lightbulb", "idle": "sparkles", "browser": "safari", "listen": "ear",
+        "tables": "tablecells", "persona": "theatermasks",
+    ]
 
     /// The screen a feature's shortcut opens.
     @MainActor @ViewBuilder
     static func destination(_ feature: String) -> some View {
+        if dayScreens.contains(feature) { dayScreen(feature) } else { sandyScreen(feature) }
+    }
+
+    private static let dayScreens: Set<String> = [
+        "focus", "focus_history", "home", "robot", "weather", "photos", "reminders", "expenses", "tasks",
+    ]
+
+    /// His day's screens: focus, home and robot, weather, photos, reminders, spending, tasks.
+    @MainActor @ViewBuilder
+    private static func dayScreen(_ feature: String) -> some View {
         switch feature {
         case "focus": FocusView()
         case "focus_history": FocusHistoryView()
@@ -60,6 +56,15 @@ enum LayoutCatalog {
         case "reminders": SchedulesView()
         case "expenses": LogView(kind: "expense")
         case "tasks": ScheduledTasksView()
+        default: EmptyView()
+        }
+    }
+
+    /// What Sandy knows and does: people, skills, rules, ideas, idle life, the browser, listening,
+    /// tables and her persona.
+    @MainActor @ViewBuilder
+    private static func sandyScreen(_ feature: String) -> some View {
+        switch feature {
         case "people": PeopleView()
         case "skills": SkillsView()
         case "rules": RulesView()
