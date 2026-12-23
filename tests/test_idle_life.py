@@ -163,10 +163,12 @@ def test_work_in_her_pill_holds_beats_and_the_radio_alone_gets_a_hum(sent, brain
                                for b in beats(sent))
 
 
-def test_she_hums_as_soon_as_the_radio_starts_all_through_it_and_stops_with_it(sent, brain_db):  # noqa: F811
+def test_she_hums_as_soon_as_the_radio_starts_all_through_it_and_stops_with_it(sent, brain_db, monkeypatch):  # noqa: F811
     """16 Dec 2026: he put Fairuz on her and she never hummed. A hum came only when a beat was
     due, five seconds once every 4 to 11 minutes. Now she starts the moment the station does,
     hums on through it, and is still when it stops."""
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, _label=None, **k: fn(*a, **k))
     idle_life.tick(brain_db, now=NOON, rng=random.Random(1))   # her first beat: the radio is off
     sent.clear()
     with active_user_profile_context(A):

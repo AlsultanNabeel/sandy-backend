@@ -367,8 +367,10 @@ def _on_her_face() -> None:
     """A station that starts, changes or stops shows on his robots' faces (`robot_busy`), and she
     hums along or is still (`idle_life`)."""
     from app.features import idle_life, robot_busy
-    robot_busy.show_on_robots()
-    idle_life.radio_changed()
+    from app.utils.thread_pool import submit_latest
+    from app.utils.user_profiles import current_user_id
+    robot_busy.show_soon()
+    submit_latest(("hum", current_user_id()), idle_life.radio_changed, "radio_hum")
 
 
 def stop() -> Dict[str, Any]:

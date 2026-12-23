@@ -107,6 +107,16 @@ def show_on_robots(node_id: str = "") -> int:
     return shown
 
 
+def show_soon(user_id: str = "") -> None:
+    """`show_on_robots` in the background: a robot that does not answer never holds the turn, or
+    the work, that changed what she is busy with. ``user_id`` where his scope is not open."""
+    from app.utils.thread_pool import submit_latest
+    from app.utils.user_profiles import current_user_id
+    who = user_id or current_user_id() or ""
+    if who:
+        submit_latest(("busy", who), lambda: show_for(who), "robot_busy")
+
+
 def show_for(user_id: str, node_id: str = "") -> int:
     """`show_on_robots` for ``user_id``, from where his scope is not open (a sweep, a stop by
     his id, a board that came up)."""

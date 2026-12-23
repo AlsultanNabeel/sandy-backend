@@ -1082,7 +1082,10 @@ was asked) or
 (§3): her live audio goes to `robot_voice.push` instead of the phone. **What waits** is kept per
 robot in this process (one worker, §2.1): `push` asks the robot to open its socket
 (`radio_store.open_on_robot`, at most every `REOPEN_S`, 5 s) when none is open; words no socket
-took within `OPEN_WAIT_S` (15 s) are dropped, never played late. `serve` takes a socket with words
+took within `OPEN_WAIT_S` (15 s) are dropped, never played late, whoever looks first (`_drop_old`). The
+ask waits for the robot's answer in the background, never on a call's loop; on the app's call a robot that
+has not opened its socket within `_ROBOT_OPEN_S` (5 s) gives its words back (`take_back`), and they and the
+rest of the call play on the phone (`robot_voice` `{on: false, why: offline}`). `serve` takes a socket with words
 waiting even with the `radio` switch off: with no station it is `radio_relay.Speaking` (gain 100,
 paced `AHEAD_S` ahead like a station, then `_TAIL`, 1.2 s of silence, because the robot plays
 nothing until a second is buffered and its last chunk only with one behind it; `radio_end
@@ -2609,7 +2612,9 @@ report the `screen_busy` capability (firmware 0.13.14) whenever a station starts
 (`radio_store.start`, `change` with `state` or `station`), a background job starts or ends
 (`jobs.start`, `finish`, `stop_for`, `sweep`), and a fill's status changes (`browser_job._save`
 with a `status`, `start`, `stop_for`, `sweep`, `close_held`, `close_orphans`); a robot that comes up
-gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). A
+gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). It is sent in the background
+(`show_soon`, `thread_pool.submit_latest`: one at a time a user, once more after when asked meanwhile), so a
+robot that does not answer never holds a turn or a job. A
 link or store fault is logged and fails none of that work.
 
 `idle` (since 16 Dec 2026) carries `{"move":"sneeze","line":"","ms":8000}`, compact, UTF-8: one

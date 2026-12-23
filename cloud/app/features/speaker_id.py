@@ -13,7 +13,7 @@ import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -262,6 +262,23 @@ _ENROLL_WINDOW = timedelta(minutes=15)
 _ENROLL_MIN_BYTES = 32000 * 3
 
 
+# What a robot's call reads at every turn is kept this long in this process (the app runs one
+# worker, `Procfile`); each write here drops it at once.
+_KEPT_S = 60.0
+_prints: Dict[str, Tuple[Any, float, Dict[str, Any]]] = {}      # user: (database, until, row)
+_not_learning: Dict[str, Tuple[Any, float]] = {}
+
+
+def _print_row(chat_id) -> Dict[str, Any]:
+    """The owner's voiceprint row ({} when there is none). PyMongoError passes through."""
+    db, key, now = get_db(), str(chat_id), time.monotonic()
+    kept = _prints.get(key)
+    if kept is None or kept[0] is not db or now >= kept[1]:
+        kept = (db, now + _KEPT_S, db[_COLLECTION].find_one({"_id": key}, {"profile": 1}) or {})
+        _prints[key] = kept
+    return kept[2]
+
+
 def start_enrollment(chat_id: str) -> bool:
     """The owner asked (from the app): the robot's next turns teach her their voice."""
     db = get_db()
@@ -271,6 +288,7 @@ def start_enrollment(chat_id: str) -> bool:
         {"_id": str(chat_id)},
         {"_id": str(chat_id), "until": datetime.now(timezone.utc) + _ENROLL_WINDOW, "clips": []},
         upsert=True)
+    _not_learning.pop(str(chat_id), None)
     return True
 
 
@@ -294,11 +312,17 @@ def enrollment_progress(chat_id: str) -> Optional[int]:
 def add_enrollment_clip(chat_id: str, pcm: bytes) -> Optional[Tuple[bool, int, str]]:
     """One turn of the owner's voice. The result once the last clip is in, else None.
     The clips are deleted either way once the print is built."""
-    if enrollment_progress(chat_id) is None or len(pcm) < _ENROLL_MIN_BYTES:
+    db, now = get_db(), time.monotonic()
+    kept = _not_learning.get(str(chat_id))
+    if kept is not None and kept[0] is db and now < kept[1]:
+        return None
+    if enrollment_progress(chat_id) is None:
+        _not_learning[str(chat_id)] = (db, now + _KEPT_S)
+        return None
+    if len(pcm) < _ENROLL_MIN_BYTES:
         return None
     from bson import Binary
 
-    db = get_db()
     doc = db[_ENROLL_COLL].find_one_and_update(
         {"_id": str(chat_id)}, {"$push": {"clips": Binary(pcm)}},
         projection={"clips": 1}, return_document=True)
@@ -389,6 +413,7 @@ def _save_profile(chat_id: int, vector_bytes: bytes, n_samples: int) -> bool:
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     get_db()[_COLLECTION].replace_one({"_id": str(chat_id)}, doc, upsert=True)
+    _prints.pop(str(chat_id), None)
     return True
 
 
@@ -397,7 +422,7 @@ def get_profile_vector(chat_id: int):
     if get_db() is None:
         return None
     try:
-        doc = get_db()[_COLLECTION].find_one({"_id": str(chat_id)})
+        doc = _print_row(chat_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("[speaker_id] Mongo find failed: %s", e)
         return None
@@ -414,6 +439,7 @@ def get_profile_vector(chat_id: int):
                 get_db()[_COLLECTION].update_one(
                     {"_id": str(chat_id)}, {"$set": {"profile": upgraded}}
                 )
+                _prints.pop(str(chat_id), None)
                 logger.info("[speaker_id] voiceprint re-encrypted for %s", chat_id)
             except Exception as e:  # noqa: BLE001 — must not break the verification
                 logger.warning("[speaker_id] voiceprint re-encrypt failed: %s", e)
@@ -429,7 +455,7 @@ def profile_state(chat_id) -> str:
     if not chat_id or get_db() is None:
         return "none"
     try:
-        doc = get_db()[_COLLECTION].find_one({"_id": str(chat_id)}, {"profile": 1})
+        doc = _print_row(chat_id)
     except PyMongoError as e:
         logger.warning("[speaker_id] voiceprint lookup failed: %s", e)
         return "error"
@@ -447,7 +473,7 @@ def has_profile(chat_id: int) -> bool:
     if not chat_id or get_db() is None:
         return False
     try:
-        doc = get_db()[_COLLECTION].find_one({"_id": str(chat_id)}, {"profile": 1})
+        doc = _print_row(chat_id)
     except PyMongoError as e:  # fail closed
         logger.warning("[speaker_id] voiceprint lookup failed, keeping the gate on: %s", e)
         return True

@@ -32,6 +32,9 @@ def home(monkeypatch, brain_db):  # noqa: F811
     opened = []
     monkeypatch.setattr(R, "open_on_robot", lambda node_id: opened.append(node_id) or True)
     brain_db.opened = opened
+    # Asked in the background (`_ask_to_open`): here, at once.
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, _label=None, **k: fn(*a, **k))
     yield brain_db
     V._reset_for_tests()
 

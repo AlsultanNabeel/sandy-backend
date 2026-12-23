@@ -179,10 +179,7 @@ def _on_her_face(user_id: str = "") -> None:
     """A job that starts or ends shows on his robots' faces (`robot_busy`); ``user_id`` where
     his scope is not open."""
     from app.features import robot_busy
-    if user_id:
-        robot_busy.show_for(user_id)
-    else:
-        robot_busy.show_on_robots()
+    robot_busy.show_soon(user_id)
 
 
 # Jobs run on a pool of their own, never on the shared workers.

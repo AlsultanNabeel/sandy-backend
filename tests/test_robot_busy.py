@@ -36,6 +36,9 @@ def beat(node: str, caps=("screen_busy",), uptime: int = 100, online: bool = Tru
 @pytest.fixture
 def sent(brain_db, monkeypatch):  # noqa: F811
     """What went to the robots, through the real ownership checks."""
+    # Sent in the background (`show_soon`): here, at once.
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, _label=None, **k: fn(*a, **k))
     out = []
     monkeypatch.setattr(robot_link.RobotLinks, "_command",
                         lambda self, address, payload: out.append((address, payload)) or Sent(True))

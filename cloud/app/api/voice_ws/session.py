@@ -108,6 +108,8 @@ _OUT_AHEAD_MAX_S = 10.0
 # With his «reply on the robot» on (`robot_voice`), the robot's socket stays open this long after
 # her last words on the call, so her next turn does not wait for it to open again.
 _ROBOT_HOLD_S = 60.0
+# How long the robot has to open its socket for them before the phone says them instead.
+_ROBOT_OPEN_S = 5.0
 # What she is told when a tool gives no answer in time: it may still happen, so no claim.
 # The calls that switch a device: the same one twice for one request is answered with the
 # first's result, never sent again (a learned IR code toggles: on, then off; 20 Dec 2026).
@@ -1953,12 +1955,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
 
     # His «reply on the robot» on the app's call (`robot_voice`): the robot her audio goes to
     # instead of the phone, and why not when his switch is on and none can (sent to the app).
-    _robot: Dict[str, Any] = {"node": None, "why": robot_voice.OFF}
+    _robot: Dict[str, Any] = {"node": None, "why": robot_voice.OFF, "watch": None}
 
     async def _robot_route() -> None:
         """Read again where her voice goes: at the call's start, after each of her turns, and
         after his switch changed by talk. The robot's own call already speaks from it."""
-        if get_voice_channel() == _ROBOT_CHANNEL:
+        if get_voice_channel() == _ROBOT_CHANNEL or live_state.get("robot_silent"):
             return
         try:
             node, why = await loop.run_in_executor(None, robot_voice.route, get_voice_identity())
@@ -1976,6 +1978,28 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             frame["why"] = why
         await send_msg(frame)
 
+    async def _robot_or_phone(node: str) -> None:
+        """The robot was asked to open its socket for her words: one that has not within
+        `_ROBOT_OPEN_S` is not going to say them. They play on the phone, from the first, and
+        so does the rest of the call."""
+        deadline = time.monotonic() + _ROBOT_OPEN_S
+        while robot_voice.unopened(node):
+            if time.monotonic() < deadline:
+                await asyncio.sleep(0.25)
+                continue
+            words = robot_voice.take_back(node)
+            logger.warning("[voice_ws] %s never opened its socket: her voice goes to the phone", node)
+            live_state["robot_silent"], live_state["robot_node"] = True, None
+            _robot.update(node=None, why=robot_voice.OFFLINE)
+            _pace["t0"] = time.monotonic()
+            _pace["sent"] = sum(map(len, words)) / _OUT_BYTES_PER_S
+            # All handed over before anything newer: the thread they share keeps their order.
+            await asyncio.gather(
+                loop.run_in_executor(tx, _send_json, ws, {
+                    "type": "robot_voice", "on": False, "why": robot_voice.OFFLINE}),
+                *(loop.run_in_executor(tx, ws.send, w) for w in words))
+            return
+
     async def _paced_send(data: bytes) -> None:
         """Her audio to the device at most `_OUT_AHEAD_MAX_S` ahead of its playback: Gemini
         makes it faster than real time, and the robot's buffer holds only about 21 s. With his
@@ -1985,6 +2009,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         if _robot["node"]:
             robot_voice.push(_robot["node"], data)
             robot_voice.hold(_robot["node"], _ROBOT_HOLD_S)
+            if robot_voice.unopened(_robot["node"]) and (
+                    _robot["watch"] is None or _robot["watch"].done()):
+                _robot["watch"] = asyncio.ensure_future(_robot_or_phone(_robot["node"]))
             return
         now = time.monotonic()
         if _pace["t0"] is None or _pace["sent"] < now - _pace["t0"]:
@@ -2733,6 +2760,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         ka.cancel()
         lt.cancel()
         ib.cancel()
+        if _robot["watch"] is not None:
+            _robot["watch"].cancel()
         if _robot["node"]:
             robot_voice.hold(_robot["node"], 0)   # the robot's socket ends once she is done
         if reader is not None:

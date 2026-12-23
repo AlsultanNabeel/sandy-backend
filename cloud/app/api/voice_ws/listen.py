@@ -312,7 +312,9 @@ class Listening:
         logger.info("[listen] session %s ended (%s): %d batches, %d failed, %.0f min",
                     self.listen_id, reason, self.n, self.failed, self.listened_s / 60)
         error = f"listen: {self.failed} of {self.n} batches not written" if self.failed else None
-        self.trace.finish(request="", reply="", routed_by="listen", error=error)
+        from app.utils.thread_pool import submit_background
+        submit_background(self.trace.finish, request="", reply="", routed_by="listen", error=error,
+                          _label="listen-trace")
 
 
 def listened_now(state: Dict[str, Any], now: float) -> float:
