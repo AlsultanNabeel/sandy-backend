@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "esp_attr.h"
+#include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -15,7 +16,10 @@
 
 #include "sandy_clock.h"
 #include "sandy_health.h"
-#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH && CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF
+// ESP-IDF 6 writes the dump only as ELF and has no format option any more: a test on
+// CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF here was always false, so 0.13.17 to 0.13.24 never
+// read a dump and an interrupt watchdog restart came with no "crash" event.
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
 #include "esp_core_dump.h"
 #define EVENTS_COREDUMP 1
 #else
@@ -96,11 +100,24 @@ void events_note_restart(const char *why) {
 
 #if EVENTS_COREDUMP
 // The dump stays in flash, for `idf.py coredump-info` over a cable too.
+// A crash with no readable dump says why there is none: ESP_ERR_NOT_FOUND (nothing was
+// written), ESP_ERR_INVALID_CRC (the write stopped half way), ESP_ERR_INVALID_SIZE (it did
+// not fit the partition or is not a dump).
 static void add_crash(void) {
-    if (esp_core_dump_image_check() != ESP_OK) return;
+    const esp_err_t ok = esp_core_dump_image_check();
+    if (ok != ESP_OK) {
+        events_add("crash", "no_dump", esp_err_to_name(ok));
+        return;
+    }
     esp_core_dump_summary_t *s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM);
-    if (!s) return;
-    if (esp_core_dump_get_summary(s) == ESP_OK) {
+    if (!s) {
+        events_add("crash", "no_memory", NULL);
+        return;
+    }
+    const esp_err_t got = esp_core_dump_get_summary(s);
+    if (got != ESP_OK) {
+        events_add("crash", "no_summary", esp_err_to_name(got));
+    } else {
         char d[EVENT_DETAIL];
         int k = snprintf(d, sizeof(d), "%.16s pc=0x%08lx bt=", s->exc_task,
                          (unsigned long)s->exc_pc);

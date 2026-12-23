@@ -7,8 +7,11 @@ the radio stop?» and «why did she restart?» need no cable. These checks read 
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
+
+import pytest
 
 from app.features import robot_events
 from app.features.node_store import KNOWN_CAPABILITIES
@@ -88,6 +91,52 @@ def test_boot_says_the_reset_reason_and_reads_the_crash_summary():
     assert "esp_core_dump_erase" not in src   # the dump stays for a cable too
     main = _src("sandy_main.c")
     assert main.index("health_boot();") < main.index("events_boot();") < main.index("nvs_sandy_init")
+
+
+def _code(src: str) -> str:
+    """The source with its comments taken out."""
+    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    return re.sub(r"//[^\n]*", "", src)
+
+
+def test_the_crash_reader_is_built_with_esp_idf_6():
+    """ESP-IDF 6 has no dump format option (ELF is the only one): gating on
+    CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF compiled the reader out, and 0.13.24's interrupt
+    watchdog restart came with a boot event but no crash event."""
+    code = _code(_src("sandy_events.c"))
+    assert "DATA_FORMAT" not in code
+    assert re.search(r"^#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH\s*$", code, re.M)
+    defaults = (MAIN.parent / "sdkconfig.defaults").read_text(encoding="utf-8")
+    assert re.search(r"^CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y$", defaults, re.M)
+
+
+def test_a_crash_with_no_readable_dump_says_why():
+    crash = _fn(_src("sandy_events.c"), "static void add_crash(void)")
+    assert 'events_add("crash", "no_dump", esp_err_to_name(' in crash
+    assert 'events_add("crash", "no_summary", esp_err_to_name(' in crash
+    for why in ("no_dump", "no_memory", "no_summary"):
+        assert WORD.match(why)
+
+
+def test_every_config_name_the_board_tests_exists_in_esp_idf():
+    """A Kconfig name that ESP-IDF dropped reads as 0 with no warning. Checked against the
+    ESP-IDF the build uses, where one is installed (not in CI)."""
+    idf = Path(os.environ.get("IDF_PATH") or Path.home() / ".espressif/v6.0.1/esp-idf")
+    if not (idf / "components").is_dir():
+        pytest.skip("no ESP-IDF here")
+    kconfig = ""
+    for root in (idf / "components", MAIN.parent / "managed_components", MAIN):
+        for f in root.rglob("Kconfig*"):
+            kconfig += f.read_text(encoding="utf-8", errors="ignore")
+    known = set(re.findall(r"^\s*(?:menu)?config\s+([A-Z0-9_]+)", kconfig, re.M))
+    missing = set()
+    for f in sorted(MAIN.rglob("*.[ch]")):
+        for line in _code(f.read_text(encoding="utf-8", errors="ignore")).splitlines():
+            if line.lstrip().startswith("#"):
+                for name in re.findall(r"\bCONFIG_([A-Z0-9_]+)", line):
+                    if name not in known:
+                        missing.add(f"{f.name}: CONFIG_{name}")
+    assert not missing, sorted(missing)
 
 
 def test_every_restart_she_chooses_says_why_first():
