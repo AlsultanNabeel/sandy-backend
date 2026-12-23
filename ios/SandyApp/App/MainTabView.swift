@@ -203,8 +203,18 @@ struct MainTabView: View {
         case .hub:
             // What waits for him is «بانتظارك» on Today.
             withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { selection = .today }
+        case .browserLogin, .browserLive, .browserSite:
+            openBrowser(link)
+        case .board(let id):
+            if state.showsBoards { boardSheet = BoardSheet(id: id) }
+        }
+    }
+
+    /// A browser link: only for an account the server shows the browser to.
+    private func openBrowser(_ link: DeepLink) {
+        guard state.showsBrowser else { return }
+        switch link {
         case .browserLogin(let page, let outside):
-            guard state.showsBrowser else { return }
             guard outside else { browserSheet = .login(page); return }
             Task {
                 // From outside, a sign-in page opens only for a site he added; else it is his to add.
@@ -213,11 +223,11 @@ struct MainTabView: View {
                 browserSheet = mine.contains { $0.site == site } ? .login(page) : .site(site)
             }
         case .browserLive(let job):
-            if state.showsBrowser { browserSheet = .live(job) }
+            browserSheet = .live(job)
         case .browserSite(let site):
-            if state.showsBrowser { browserSheet = .site(site) }
-        case .board(let id):
-            if state.showsBoards { boardSheet = BoardSheet(id: id) }
+            browserSheet = .site(site)
+        default:
+            break
         }
     }
 
