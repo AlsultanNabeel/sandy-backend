@@ -3,8 +3,9 @@ import Foundation
 
 enum DeepLink: Equatable {
     case call, chat, quickAdd, scheduledTasks, suggestions, hub
-    /// A page to sign in to by hand (`sandy://browser/login?url=…`).
-    case browserLogin(URL)
+    /// A page to sign in to by hand (`sandy://browser/login?url=…`); `outside` when another app
+    /// or a web page opened it: only for a site already on his list.
+    case browserLogin(URL, outside: Bool)
     /// «Sandy's browser» for a fill (`sandy://browser/live?job=…`).
     case browserLive(String)
     /// The Sites screen on one site, from a refusal for its level (`sandy://browser/site?site=…`).
@@ -47,9 +48,10 @@ final class DeepLinkRouter: ObservableObject {
 
     let endCall = PassthroughSubject<Void, Never>()
 
-    /// Returns false for URLs that are not ours (e.g. Google sign-in).
+    /// Returns false for URLs that are not ours (e.g. Google sign-in). `outside` is false only
+    /// for a link tapped in the app itself (her reply).
     @discardableResult
-    func handle(_ url: URL) -> Bool {
+    func handle(_ url: URL, outside: Bool = true) -> Bool {
         guard url.scheme?.lowercased() == "sandy" else { return false }
         let host = (url.host ?? "").lowercased()
         let path = url.path.lowercased()
@@ -75,8 +77,8 @@ final class DeepLinkRouter: ObservableObject {
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let value = { (name: String) in query.first { $0.name == name }?.value }
             if path == "/login", let raw = value("url"), let page = URL(string: raw),
-               ["http", "https"].contains(page.scheme?.lowercased() ?? "") {
-                ask(.browserLogin(page))
+               page.scheme?.lowercased() == "https", page.host != nil {
+                ask(.browserLogin(page, outside: outside))
             } else if path == "/live", let job = value("job"), !job.isEmpty {
                 ask(.browserLive(job))
             } else if path == "/site", let site = value("site").map(BrowserSite.name(of:)), !site.isEmpty {

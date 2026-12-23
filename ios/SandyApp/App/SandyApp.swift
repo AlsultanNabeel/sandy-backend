@@ -113,6 +113,10 @@ struct SandyApp: App {
             .environment(\.locale, AppLocale.locale(for: lang.lang))
             // Text size, element size and light / dark from Profile › Display.
             .sandyDisplay()
+            // A link in her reply is told from the same one opened by another app or a page.
+            .environment(\.openURL, OpenURLAction { url in
+                DeepLinkRouter.shared.handle(url, outside: false) ? .handled : .systemAction
+            })
             .onOpenURL { url in
                 if DeepLinkRouter.shared.handle(url) { return }
                 #if canImport(GoogleSignIn)

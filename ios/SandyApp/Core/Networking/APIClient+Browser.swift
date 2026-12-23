@@ -147,10 +147,9 @@ extension APIClient {
 
     /// His words said in a conversation away from its screen (the live view's answer to a fill's
     /// question), as the chat says them: his line kept, the turn run on `/api/agent` under one
-    /// id, her reply kept with the fill it names.
-    @discardableResult
-    func say(_ text: String, in thread: String) async -> ChatReply? {
-        let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    /// id (kept by the caller for another try), her reply kept with the fill it names; nil when
+    /// no reply came.
+    func say(_ text: String, in thread: String, id: String) async -> ChatReply? {
         try? await appendMessage(cid: thread, role: "user", text: text, clientMsgId: id)
         guard let said = try? await sendMessageStreaming(text, conversationId: thread, clientMsgId: id,
                                                          onChunk: { _ in }) else { return nil }

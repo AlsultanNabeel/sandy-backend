@@ -727,7 +727,9 @@ nothing else, either language, «وقّفي» or «توقّفي», with or witho
 around it), the loop stops it by the code before
 any held question or model, and lets the question go. The app's Profile › Browser (`Features/Browser/`) holds the stop, the open
 fills and the sites; links in Sandy's replies are tappable (`DesignSystem/Linked.swift`; since 13 Dec 2026 a reply is read from its Markdown by `Features/Sandy/ChatMarkdown.swift`, our own block reader, with no bubble; copy and share give its plain words), and
-`sandy://browser/login` and `/live` open their sheets (`DeepLinkRouter`). *Proven on Steel* (2 Nov 2026, `scripts/steel_live_check.py --fill`, 17/17): what the browser draws
+`sandy://browser/login` and `/live` open their sheets (`DeepLinkRouter`): a sign-in page over https
+only, and from outside the app (another app, a web page) only for a site already on his list, else
+that site is offered to add. The live view ends on the server's word, never on a lost connection. *Proven on Steel* (2 Nov 2026, `scripts/steel_live_check.py --fill`, 17/17): what the browser draws
 hidden (rules put in by script, off the page, near white on white, of no size, in a transparent
 box) is never read; a script's form submit is
 blocked; a font and a style from Google's sites load; a send to another site is blocked; a frame
@@ -1446,7 +1448,8 @@ Who calls what:
   (control, IR learn, pairing, Wi-Fi), `/api/life/focus` (+ start /
   stop / history; history takes `limit` (at most 200), `before`, a session's `started_at`, for the
   page older than it, and `q`, kept to labels that hold it, case ignored, since 16 Dec 2026), `/api/life/scenes` (+ actions / apply / delete), photos
-  (+ albums, file; `GET /api/photos` is a page of 200 newest first with `next` to pass back as `before`,
+  (+ albums, file, with `?size=` for the photo at that short side, what the grid's squares ask for
+  and keep on disk (`PhotoThumb`); `GET /api/photos` is a page of 200 newest first with `next` to pass back as `before`,
   its text search and the album counts run over the whole album in the database; an album is a
   tag, and the album he picks is saved as `albums` and as the first tags at upload, the background
   tagging adding its tags after them; groups, `/api/photos/groups` (+ POST, PATCH with `add` /
@@ -2985,8 +2988,8 @@ so folders are organisation only.
 - `Features/Photos/` — the album (`PhotosView`, `PhotosStore`): a grid of equal squares, an album
   strip that stays when a filter is empty, and a tap that opens `PhotoViewer` full screen (swipe
   through the grid's photos, pinch or double tap to zoom; name, caption, albums and tags, date;
-  share, save to the phone, rename or move with `PATCH /api/photos/<id>` (`PhotoEditSheet`), delete
-  asked first, and «اسأل ساندي» that opens the chat with the photo named, `ChatPrefill`). Groups
+  share, save to the phone (`PhotoSaver`, which says when it did not), rename or move with
+  `PATCH /api/photos/<id>` (`PhotoEditSheet`), delete asked first, there and on the grid, and «اسأل ساندي» that opens the chat with the photo named, `ChatPrefill`). Groups
   (`PhotoGroupViews`): a strip of group cards (cover, title, count) with a new-group card, a tap
   showing that group's photos (`GET /api/photos?group=`) under its story, kind, place, date and
   people, and `PhotoGroupSheet` to make or change one with its photos ticked (`POST` with

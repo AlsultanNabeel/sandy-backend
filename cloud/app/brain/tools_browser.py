@@ -243,7 +243,9 @@ def task_read(ctx: TurnCtx, page: Dict[str, Any], words: str) -> None:
 def login_link(url: str) -> str:
     """Where the app opens the page for him to sign in by hand."""
     from urllib.parse import quote
-    return f"sandy://browser/login?url={quote(url, safe='')}"
+    # The app opens a sign-in page over https only: a password never goes in the clear.
+    page = "https" + url[4:] if url.lower().startswith("http:") else url
+    return f"sandy://browser/login?url={quote(page, safe='')}"
 
 
 def site_link(site: str) -> str:

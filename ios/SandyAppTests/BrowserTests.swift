@@ -59,12 +59,31 @@ final class BrowserTests: XCTestCase {
     func testTheLinksInHerRepliesOpenTheBrowsersScreens() {
         let router = DeepLinkRouter.shared
         XCTAssertTrue(router.handle(URL(string: "sandy://browser/login?url=https%3A%2F%2Fshop.example%2Forders")!))
-        XCTAssertEqual(router.take(), .browserLogin(URL(string: "https://shop.example/orders")!))
+        // Opened by another app or a page: told apart from her own link (`MainTabView` then opens it
+        // only for a site on his list).
+        XCTAssertEqual(router.take(), .browserLogin(URL(string: "https://shop.example/orders")!, outside: true))
+        router.handle(URL(string: "sandy://browser/login?url=https%3A%2F%2Fshop.example")!, outside: false)
+        XCTAssertEqual(router.take(), .browserLogin(URL(string: "https://shop.example")!, outside: false))
+        router.handle(URL(string: "sandy://browser/login?url=http%3A%2F%2Fshop.example")!)
+        XCTAssertNil(router.take(), "a password never goes in the clear")
         XCTAssertTrue(router.handle(URL(string: "sandy://browser/live?job=j1")!))
         XCTAssertEqual(router.take(), .browserLive("j1"))
         // A sign-in link to anything but a web page opens nothing.
         router.handle(URL(string: "sandy://browser/login?url=file%3A%2F%2F%2Fetc")!)
         XCTAssertNil(router.take())
+    }
+
+    func testNoNetworkIsNotTheFillsEnd() {
+        XCTAssertFalse(LiveBrowserView.isOver(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(LiveBrowserView.isOver(APIError(message: "", status: 503)))
+        XCTAssertTrue(LiveBrowserView.isOver(APIError(message: "", status: 404)))
+        XCTAssertTrue(LiveBrowserView.isOver(APIError(message: "", status: 409)))
+    }
+
+    func testAnAnswerThatDidNotGoSaysSo() async {
+        StubNetwork.install { _ in (StubNetwork.offline, Data()) }
+        let said = await TestClient.make().say("اه", in: "c2", id: "a1b2c3d4e5f60718")
+        XCTAssertNil(said)
     }
 
     func testHerLinksAreTappableInAReply() {
@@ -92,7 +111,7 @@ final class BrowserTests: XCTestCase {
         let job = try await api.browserJob(job: "j1")
         XCTAssertEqual(job.ask, BrowserJobView.Ask(kind: "confirm", text: "متأكد إنك بدك أبعت؟ (اه/لأ)"))
         XCTAssertEqual(job.thread, "c2")
-        let said = await api.say("اه", in: "c2")
+        let said = await api.say("اه", in: "c2", id: "a1b2c3d4e5f60718")
         XCTAssertEqual(said?.reply, "انبعت ✅")
         XCTAssertEqual(paths().suffix(3), ["POST /api/conversations/c2/messages", "POST /api/agent/stream",
                                            "POST /api/conversations/c2/messages"])

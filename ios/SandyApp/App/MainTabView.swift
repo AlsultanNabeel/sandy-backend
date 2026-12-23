@@ -203,8 +203,15 @@ struct MainTabView: View {
         case .hub:
             // What waits for him is «بانتظارك» on Today.
             withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { selection = .today }
-        case .browserLogin(let page):
-            if state.showsBrowser { browserSheet = .login(page) }
+        case .browserLogin(let page, let outside):
+            guard state.showsBrowser else { return }
+            guard outside else { browserSheet = .login(page); return }
+            Task {
+                // From outside, a sign-in page opens only for a site he added; else it is his to add.
+                let site = BrowserSite.name(of: page.absoluteString)
+                let mine = (try? await state.api.browserSites()) ?? []
+                browserSheet = mine.contains { $0.site == site } ? .login(page) : .site(site)
+            }
         case .browserLive(let job):
             if state.showsBrowser { browserSheet = .live(job) }
         case .browserSite(let site):
