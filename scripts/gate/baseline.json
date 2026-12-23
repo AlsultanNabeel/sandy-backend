@@ -9,7 +9,6 @@
   "firmware/brain-core/main/sandy_spktest.c": 8,
   "firmware/brain-core/main/sandy_voice.c": 8,
   "ios/SandyApp/DesignSystem/BubbleCard.swift": 8,
-  "ios/SandyApp/Features/Blocks/BlockStores.swift": 16,
   "ios/SandyApp/Features/Boards/BoardView.swift": 8,
   "ios/SandyApp/Features/Hub/WaitingSection.swift": 8,
   "ios/SandyApp/Features/Layout/CustomPageView.swift": 9,
@@ -50,77 +49,36 @@
   "ios/SandyApp/Core/Networking/APIClient+Chat.swift": {
    "cyclomatic_complexity": 1
   },
-  "ios/SandyApp/Features/Blocks/BlockDetail.swift": {
-   "file_length": 1
-  },
-  "ios/SandyApp/Features/Blocks/BlockStores.swift": {
-   "file_length": 1
-  },
-  "ios/SandyApp/Features/Blocks/BlockViews.swift": {
-   "file_length": 1
-  },
-  "ios/SandyApp/Features/Control/ControlView.swift": {
-   "cyclomatic_complexity": 1,
-   "file_length": 1
-  },
   "ios/SandyApp/Features/Control/DevicesStore.swift": {
    "cyclomatic_complexity": 1
   },
   "ios/SandyApp/Features/Layout/ComponentViews.swift": {
    "cyclomatic_complexity": 2
   },
-  "ios/SandyApp/Features/Life/LifeCards.swift": {
-   "file_length": 1
-  },
   "ios/SandyApp/Features/Onboarding/OnboardingView.swift": {
    "file_length": 1,
    "type_body_length": 1
   },
-  "ios/SandyApp/Features/Photos/PhotosView.swift": {
-   "file_length": 1
-  },
   "ios/SandyApp/Features/Profile/ProfileView.swift": {
-   "file_length": 1
-  },
-  "ios/SandyApp/Features/Sandy/ChatAttachments.swift": {
    "file_length": 1
   },
   "ios/SandyApp/Features/Sandy/ChatMarkdown.swift": {
    "cyclomatic_complexity": 1,
    "function_body_length": 1
   },
-  "ios/SandyApp/Features/Sandy/ChatStore.swift": {
-   "cyclomatic_complexity": 1,
-   "file_length": 1,
-   "function_body_length": 1,
-   "type_body_length": 1
-  },
-  "ios/SandyApp/Features/Sandy/ChatView.swift": {
-   "file_length": 1,
-   "type_body_length": 1
-  },
   "ios/SandyApp/Features/Sandy/SandyRobot.swift": {
    "cyclomatic_complexity": 1,
    "function_body_length": 1
-  },
-  "ios/SandyApp/Features/Tables/TableView.swift": {
-   "file_length": 1
   },
   "ios/SandyApp/Features/Today/TodayView.swift": {
    "type_body_length": 1
   },
   "ios/SandyApp/Services/GeminiLiveManager.swift": {
-   "cyclomatic_complexity": 1,
-   "file_length": 1
-  },
-  "ios/SandyApp/Services/NotificationManager.swift": {
-   "file_length": 1,
-   "type_body_length": 1
+   "cyclomatic_complexity": 1
   },
   "ios/SandyAppTests/ScreenSnapshots.swift": {
    "cyclomatic_complexity": 1,
    "file_length": 1,
-   "line_length": 1,
    "type_body_length": 1
   }
  },
