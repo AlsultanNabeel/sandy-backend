@@ -1,0 +1,366 @@
+{
+ "duplicates": {
+  "cloud/app/api/email_auth_api.py": 8,
+  "cloud/app/api/server.py": 18,
+  "cloud/app/api/social_auth_api.py": 24,
+  "cloud/app/api/voice_ws/session.py": 16,
+  "cloud/app/brain/tools_browser.py": 18,
+  "cloud/app/features/users_store.py": 16,
+  "firmware/brain-core/main/sandy_spktest.c": 8,
+  "firmware/brain-core/main/sandy_voice.c": 8,
+  "ios/SandyApp/DesignSystem/BubbleCard.swift": 8,
+  "ios/SandyApp/Features/Blocks/BlockStores.swift": 16,
+  "ios/SandyApp/Features/Boards/BoardView.swift": 8,
+  "ios/SandyApp/Features/Hub/WaitingSection.swift": 8,
+  "ios/SandyApp/Features/Layout/CustomPageView.swift": 9,
+  "ios/SandyApp/Features/Life/LifeView.swift": 9,
+  "ios/SandyApp/Features/Onboarding/OnboardingView.swift": 22,
+  "ios/SandyApp/Features/Profile/ProfileView.swift": 9,
+  "ios/SandyApp/Features/Sandy/RobotKeySection.swift": 9,
+  "ios/SandyApp/Features/Tasks/ScheduledTasksView.swift": 8,
+  "ios/SandyApp/Features/Today/TodayView.swift": 9
+ },
+ "size": {
+  "cloud/app/api/conversations_api.py": 827,
+  "cloud/app/api/voice_ws/session.py": 2902,
+  "cloud/app/blocks/boards.py": 1405,
+  "cloud/app/blocks/tables.py": 1284,
+  "cloud/app/brain/browser_gate.py": 860,
+  "cloud/app/brain/context.py": 854,
+  "cloud/app/brain/lang.py": 1779,
+  "cloud/app/brain/loop.py": 834,
+  "cloud/app/brain/tools_blocks.py": 1063,
+  "cloud/app/features/browser_job.py": 2741,
+  "cloud/app/features/idle_life.py": 986,
+  "cloud/app/features/web_page.py": 926,
+  "firmware/brain-core/main/sandy_face.c": 2046,
+  "firmware/brain-core/main/sandy_voice.c": 2910,
+  "tests/test_browser_fill.py": 1913,
+  "tests/test_browser_gate.py": 936
+ },
+ "swiftlint": {
+  "ios/SandyApp/App/AppLinks.swift": {
+   "optional_data_string_conversion": 1
+  },
+  "ios/SandyApp/App/DeepLinkRouter.swift": {
+   "cyclomatic_complexity": 1
+  },
+  "ios/SandyApp/App/MainTabView.swift": {
+   "cyclomatic_complexity": 1,
+   "line_length": 1
+  },
+  "ios/SandyApp/App/SandyApp.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Core/Auth/AuthView.swift": {
+   "vertical_whitespace": 1
+  },
+  "ios/SandyApp/Core/Cache/Outbox.swift": {
+   "type_name": 1
+  },
+  "ios/SandyApp/Core/Intents/AskSandyIntent.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Core/Models/BlockModels.swift": {
+   "implicit_optional_initialization": 6,
+   "statement_position": 5
+  },
+  "ios/SandyApp/Core/Models/ChatPart.swift": {
+   "cyclomatic_complexity": 1
+  },
+  "ios/SandyApp/Core/Models/Models.swift": {
+   "implicit_optional_initialization": 4
+  },
+  "ios/SandyApp/Core/Networking/APIClient+Blocks.swift": {
+   "statement_position": 1
+  },
+  "ios/SandyApp/Core/Networking/APIClient+Chat.swift": {
+   "cyclomatic_complexity": 1
+  },
+  "ios/SandyApp/Core/Networking/APIClient+Content.swift": {
+   "large_tuple": 1,
+   "statement_position": 3
+  },
+  "ios/SandyApp/Core/Networking/APIClient+Devices.swift": {
+   "opening_brace": 2
+  },
+  "ios/SandyApp/Core/Networking/APIClient+Focus.swift": {
+   "function_parameter_count": 1
+  },
+  "ios/SandyApp/Core/Networking/APIClient+Idle.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Core/Networking/APIClient+Owner.swift": {
+   "line_length": 1,
+   "optional_data_string_conversion": 1,
+   "statement_position": 5
+  },
+  "ios/SandyApp/Core/Networking/APIClient+Tables.swift": {
+   "large_tuple": 1
+  },
+  "ios/SandyApp/Core/Networking/APIClient.swift": {
+   "large_tuple": 1
+  },
+  "ios/SandyApp/Core/Spotlight/SpotlightIndexer.swift": {
+   "vertical_whitespace": 1
+  },
+  "ios/SandyApp/Core/Stores/LoadableStore.swift": {
+   "vertical_whitespace": 1
+  },
+  "ios/SandyApp/DesignSystem/BubbleCard.swift": {
+   "multiple_closures_with_trailing_closure": 1
+  },
+  "ios/SandyApp/DesignSystem/Components.swift": {
+   "implicit_optional_initialization": 1,
+   "vertical_whitespace": 2
+  },
+  "ios/SandyApp/DesignSystem/Theme.swift": {
+   "vertical_whitespace": 2
+  },
+  "ios/SandyApp/Features/Blocks/BlockDetail.swift": {
+   "file_length": 1,
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Blocks/BlockEditors.swift": {
+   "vertical_whitespace": 1
+  },
+  "ios/SandyApp/Features/Blocks/BlockStores.swift": {
+   "file_length": 1,
+   "function_parameter_count": 1,
+   "implicit_optional_initialization": 1
+  },
+  "ios/SandyApp/Features/Blocks/BlockViews.swift": {
+   "file_length": 1,
+   "line_length": 4
+  },
+  "ios/SandyApp/Features/Boards/BoardView.swift": {
+   "line_length": 1,
+   "statement_position": 2
+  },
+  "ios/SandyApp/Features/Boards/BoardsStore.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Boards/PieceViews.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Browser/BrowserStore.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Browser/BrowserView.swift": {
+   "implicit_optional_initialization": 1
+  },
+  "ios/SandyApp/Features/Browser/BrowserWebView.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Control/ControlView.swift": {
+   "cyclomatic_complexity": 1,
+   "file_length": 1,
+   "large_tuple": 2,
+   "line_length": 3
+  },
+  "ios/SandyApp/Features/Control/DeviceModels.swift": {
+   "trailing_newline": 1
+  },
+  "ios/SandyApp/Features/Control/DeviceSheet.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Control/DevicesStore.swift": {
+   "cyclomatic_complexity": 1
+  },
+  "ios/SandyApp/Features/Control/RobotPartsSection.swift": {
+   "line_length": 3
+  },
+  "ios/SandyApp/Features/Developer/DeveloperView.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Developer/RadioHealthView.swift": {
+   "line_length": 2
+  },
+  "ios/SandyApp/Features/Focus/FocusHistoryView.swift": {
+   "line_length": 2
+  },
+  "ios/SandyApp/Features/Focus/FocusView.swift": {
+   "line_length": 2,
+   "statement_position": 1
+  },
+  "ios/SandyApp/Features/Hub/WaitingSection.swift": {
+   "line_length": 2
+  },
+  "ios/SandyApp/Features/Idle/IdleView.swift": {
+   "line_length": 3
+  },
+  "ios/SandyApp/Features/Layout/ComponentViews.swift": {
+   "cyclomatic_complexity": 2
+  },
+  "ios/SandyApp/Features/Life/LifeCards.swift": {
+   "file_length": 1
+  },
+  "ios/SandyApp/Features/Listen/ListenView.swift": {
+   "line_length": 2
+  },
+  "ios/SandyApp/Features/Onboarding/OnboardingView.swift": {
+   "file_length": 1,
+   "function_parameter_count": 1,
+   "type_body_length": 1
+  },
+  "ios/SandyApp/Features/Photos/PhotoGroupViews.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Photos/PhotosView.swift": {
+   "file_length": 1,
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Profile/ProfileView.swift": {
+   "file_length": 1,
+   "function_parameter_count": 1,
+   "line_length": 6
+  },
+  "ios/SandyApp/Features/Sandy/ChatAttachments.swift": {
+   "file_length": 1,
+   "line_length": 3
+  },
+  "ios/SandyApp/Features/Sandy/ChatMarkdown.swift": {
+   "cyclomatic_complexity": 1,
+   "function_body_length": 1,
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Sandy/ChatStore.swift": {
+   "cyclomatic_complexity": 1,
+   "file_length": 1,
+   "function_body_length": 1,
+   "line_length": 3,
+   "multiple_closures_with_trailing_closure": 2,
+   "type_body_length": 1,
+   "vertical_parameter_alignment": 1
+  },
+  "ios/SandyApp/Features/Sandy/ChatView.swift": {
+   "file_length": 1,
+   "type_body_length": 1
+  },
+  "ios/SandyApp/Features/Sandy/LiveVoiceView.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Features/Sandy/SandyRobot.swift": {
+   "comma": 1,
+   "cyclomatic_complexity": 1,
+   "function_body_length": 1
+  },
+  "ios/SandyApp/Features/Tables/TableRowSheet.swift": {
+   "line_length": 2
+  },
+  "ios/SandyApp/Features/Tables/TableView.swift": {
+   "file_length": 1,
+   "line_length": 1,
+   "statement_position": 1
+  },
+  "ios/SandyApp/Features/Tasks/ScheduledTasksStore.swift": {
+   "statement_position": 1
+  },
+  "ios/SandyApp/Features/Today/AskBar.swift": {
+   "multiple_closures_with_trailing_closure": 2
+  },
+  "ios/SandyApp/Features/Today/TodayView.swift": {
+   "line_length": 3,
+   "type_body_length": 1
+  },
+  "ios/SandyApp/Features/Today/UpNextCard.swift": {
+   "line_length": 1
+  },
+  "ios/SandyApp/Services/GeminiLiveManager.swift": {
+   "cyclomatic_complexity": 1,
+   "file_length": 1,
+   "line_length": 1,
+   "statement_position": 1,
+   "vertical_whitespace": 5
+  },
+  "ios/SandyApp/Services/NotificationManager.swift": {
+   "file_length": 1,
+   "implicit_optional_initialization": 1,
+   "large_tuple": 2,
+   "type_body_length": 1
+  },
+  "ios/SandyApp/Services/PhotoSaver.swift": {
+   "line_length": 1
+  },
+  "ios/SandyAppTests/BlockDetailTests.swift": {
+   "optional_data_string_conversion": 1
+  },
+  "ios/SandyAppTests/BlockStoreTests.swift": {
+   "optional_data_string_conversion": 1
+  },
+  "ios/SandyAppTests/BoardsTests.swift": {
+   "line_length": 3
+  },
+  "ios/SandyAppTests/BrowserTests.swift": {
+   "line_length": 1
+  },
+  "ios/SandyAppTests/ChatPartsTests.swift": {
+   "line_length": 2
+  },
+  "ios/SandyAppTests/ChatStoreTests.swift": {
+   "line_length": 2
+  },
+  "ios/SandyAppTests/DeviceOptimisticTests.swift": {
+   "line_length": 2
+  },
+  "ios/SandyAppTests/HubTests.swift": {
+   "line_length": 3,
+   "multiple_closures_with_trailing_closure": 1
+  },
+  "ios/SandyAppTests/LanguageTests.swift": {
+   "statement_position": 3
+  },
+  "ios/SandyAppTests/LearningTests.swift": {
+   "line_length": 2
+  },
+  "ios/SandyAppTests/LifeSearchTests.swift": {
+   "line_length": 2
+  },
+  "ios/SandyAppTests/NodeWiFiTests.swift": {
+   "line_length": 1
+  },
+  "ios/SandyAppTests/NotificationTests.swift": {
+   "line_length": 1,
+   "optional_data_string_conversion": 2,
+   "statement_position": 1
+  },
+  "ios/SandyAppTests/PersonaFormTests.swift": {
+   "line_length": 1
+  },
+  "ios/SandyAppTests/PhotoAddTests.swift": {
+   "line_length": 1
+  },
+  "ios/SandyAppTests/PhotoGroupTests.swift": {
+   "line_length": 2
+  },
+  "ios/SandyAppTests/PhotoViewerTests.swift": {
+   "line_length": 2
+  },
+  "ios/SandyAppTests/RadioPlayerTests.swift": {
+   "large_tuple": 1,
+   "optional_data_string_conversion": 1
+  },
+  "ios/SandyAppTests/SameRequestTests.swift": {
+   "line_length": 1
+  },
+  "ios/SandyAppTests/ScreenSnapshots.swift": {
+   "cyclomatic_complexity": 1,
+   "file_length": 1,
+   "line_length": 65,
+   "multiple_closures_with_trailing_closure": 7,
+   "type_body_length": 1
+  },
+  "ios/SandyAppTests/SessionTests.swift": {
+   "line_length": 2
+  },
+  "ios/SandyAppTests/StubNetwork.swift": {
+   "static_over_final_class": 2
+  },
+  "ios/SandyAppTests/TablesTests.swift": {
+   "line_length": 3
+  }
+ },
+ "unused": [
+  "cloud/app/blocks/changes.py::current_turn"
+ ]
+}

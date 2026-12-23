@@ -1,0 +1,242 @@
+"""The gate catches each kind of fault it is there for (scripts/gate).
+
+Each test builds a throwaway repository with a copy of the gate, commits a clean base as main,
+plants one fault and runs `gate fast` the way the pre-push hook does. A check that cannot run
+here (a tool missing) must say blocked, never passed.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts/gate"))
+
+import checks  # noqa: E402
+import core  # noqa: E402
+import debt  # noqa: E402
+
+STATUSES = (core.NEEDS_ROBOT, core.PASSED, core.FAILED, core.SKIPPED, core.BLOCKED)
+
+_BASE = {
+    "cloud/app/__init__.py": "",
+    "cloud/app/thing.py": "def used():\n    return 1\n",
+    "tests/test_thing.py": "from app.thing import used\n\n\ndef test_used():\n    assert used() == 1\n",
+    "pytest.ini": "[pytest]\ntestpaths = tests\npythonpath = . cloud\n",
+    "firmware/brain-core/main/a.c": "static int helper(void) { return 1; }\n\n"
+                                    "void app_main(void) { helper(); }\n",
+    "ios/SandyApp/A.swift": "struct Thing {}\n\nlet thing = Thing()\n",
+    "README.md": "# a copy\n",
+}
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=gate", "-c", "user.email=gate@example.invalid",
+                           *args], cwd=root, check=True, capture_output=True, text=True).stdout
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+@pytest.fixture
+def copy(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    shutil.copytree(REPO / "scripts/gate", root / "scripts/gate",
+                    ignore=shutil.ignore_patterns("__pycache__", "baseline.json"))
+    for name in ("ruff.toml", "requirements-dev.txt", ".swiftlint.yml"):
+        shutil.copy(REPO / name, root / name)
+    if (REPO / ".gate-tools").is_dir():
+        (root / ".gate-tools").symlink_to(REPO / ".gate-tools")
+    _write(root, _BASE)
+    (root / ".gitignore").write_text(".gate-tools\n__pycache__/\n")
+    _git(root, "init", "-q", "-b", "main")
+    assert _gate(root, "baseline", "--init").returncode == 0
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "base")
+    _git(root, "checkout", "-qb", "change")
+    return root
+
+
+def _gate(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(root / "scripts/gate"), *args], cwd=root,
+                          capture_output=True, text=True, timeout=600)
+
+
+def _fast(root: Path) -> tuple[int, dict[str, str], str]:
+    run = _gate(root, "fast", "--base", "main")
+    got = {}
+    for line in run.stdout.splitlines():
+        for status in STATUSES:
+            if line.startswith(status + " "):
+                got[line[len(status):].strip().split("  ")[0]] = status
+    return run.returncode, got, run.stdout
+
+
+def _caught(root: Path, check: str, where: str) -> None:
+    code, got, out = _fast(root)
+    if got.get(check) == core.BLOCKED:
+        pytest.skip(f"{check} is blocked here: {out}")
+    assert got.get(check) == core.FAILED, out
+    assert code == 1, out
+    assert where in out, out
+
+
+def test_a_clean_change_passes(copy: Path):
+    _write(copy, {"cloud/app/thing.py": "def used():\n    return 1  # still one\n"})
+    code, got, out = _fast(copy)
+    assert code == 0, out
+    assert core.FAILED not in got.values(), out
+
+
+def test_a_committed_secret(copy: Path):
+    _write(copy, {".env": "KEY=1\n"})
+    _caught(copy, "repo: no secrets in the tree", ".env")
+
+
+def test_a_raised_baseline(copy: Path):
+    path = copy / "scripts/gate/baseline.json"
+    data = debt.load(path)
+    data["size"]["cloud/app/thing.py"] = 5000
+    path.write_text(debt.dump(data))
+    _caught(copy, "repo: the baseline only shrinks", "cloud/app/thing.py 0 -> 5000")
+
+
+def test_a_file_grown_too_big(copy: Path):
+    _write(copy, {"cloud/app/big.py": "".join(f"value_{n} = {n}\n" for n in range(900))})
+    _caught(copy, "repo: no file grows too big", "cloud/app/big.py: 900 lines, over 800")
+
+
+def test_repeated_code(copy: Path):
+    body = "".join(f"    total_{n} = compute_something_long(argument_{n}, other_{n})\n"
+                   for n in range(10))
+    _write(copy, {"cloud/app/one.py": f"def first():\n{body}",
+                  "cloud/app/two.py": f"def second():\n{body}",
+                  "tests/test_one.py": "from app.one import first\nfrom app.two import second\n"})
+    _caught(copy, "repo: no new repeated code", "lines the same as cloud/app/")
+
+
+@pytest.mark.parametrize("path,text,name", [
+    ("cloud/app/thing.py", "def used():\n    return 1\n\n\ndef never_called():\n    return 2\n",
+     "never_called"),
+    ("ios/SandyApp/B.swift", "struct Forgotten {}\n", "Forgotten"),
+    ("firmware/brain-core/main/a.c", "static int helper(void) { return 1; }\n"
+     "static int orphan(void) { return 2; }\n\nvoid app_main(void) { helper(); }\n", "orphan"),
+])
+def test_unused_code(copy: Path, path: str, text: str, name: str):
+    _write(copy, {path: text})
+    _caught(copy, "repo: no new unused code", f"'{name}' is defined and never used")
+
+
+def test_a_lint_error(copy: Path):
+    _write(copy, {"cloud/app/thing.py": "import os\n\n\ndef used():\n    return 1\n"})
+    _caught(copy, "server: ruff", "cloud/app/thing.py:1")
+
+
+def test_an_unsafe_call(copy: Path):
+    _write(copy, {"cloud/app/thing.py": "def used(text='1'):\n    return eval(text)\n"})
+    _caught(copy, "server: bandit", "cloud/app/thing.py:2")
+
+
+def test_a_failing_test(copy: Path):
+    _write(copy, {"cloud/app/thing.py": "def used():\n    return 2\n"})
+    _caught(copy, "server: tests", "tests/test_thing.py:5")
+
+
+def test_c_used_before_declared(copy: Path):
+    _write(copy, {"firmware/brain-core/main/a.c": "void app_main(void) { helper(); }\n\n"
+                                                  "static int helper(void) { return 1; }\n"})
+    _caught(copy, "robot: declaration order (C)", "firmware/brain-core/main/a.c:1")
+
+
+def test_a_swift_crash(copy: Path):
+    _write(copy, {"ios/SandyApp/A.swift": "struct Thing {}\n\nlet thing = Thing()\n"
+                                          "let number = Int(\"1\")!\n"})
+    _caught(copy, "app: SwiftLint", "ios/SandyApp/A.swift:4")
+
+
+def test_only_what_the_change_touches_runs(copy: Path):
+    _write(copy, {"firmware/brain-core/main/a.c": "static int helper(void) { return 1; }\n\n"
+                                                  "void app_main(void) { helper(); helper(); }\n"})
+    code, got, out = _fast(copy)
+    assert code == 0, out
+    assert got["robot: declaration order (C)"] == core.PASSED
+    assert got["app: SwiftLint"] == core.SKIPPED
+    assert got["server: tests"] == core.SKIPPED, out         # no test reads a.c
+
+
+def test_a_path_it_cannot_place_runs_everything():
+    assert core.areas_of("somewhere/new.thing") == frozenset(core.AREAS)
+    assert core.areas_of("README.md") == {"repo"}
+    assert core.areas_of("ios/SandyApp/A.swift") == {"app", "repo"}
+    assert core.touched_areas(None) == frozenset(core.AREAS)
+
+
+def _ctx(level: str = "fast", ci: bool = False) -> core.Context:
+    return core.Context(root=REPO, level=level, changed=None, touched=frozenset(core.AREAS),
+                        ci=ci, base=None)
+
+
+def test_blocked_and_skipped_are_never_passed(capsys):
+    stub = [core.Check("needs a tool", frozenset({"repo"}), checks.FAST_FULL,
+                       lambda ctx: core.Result(core.BLOCKED, "no tool")),
+            core.Check("another area", frozenset({"app"}), checks.FAST_FULL,
+                       lambda ctx: core.Result(core.PASSED))]
+    ctx = _ctx()
+    ctx.touched = frozenset({"repo"})
+    counts = core.run_checks(stub, ctx, None)
+    assert counts[core.PASSED] == 0
+    assert counts[core.BLOCKED] == 1 and counts[core.SKIPPED] == 1
+    assert "1 skipped, 1 blocked" in capsys.readouterr().out
+
+
+def test_a_broken_check_fails():
+    def broken(ctx):
+        raise RuntimeError("boom")
+    counts = core.run_checks([core.Check("broken", frozenset({"repo"}), checks.FAST_FULL, broken)],
+                             _ctx(), None)
+    assert counts[core.FAILED] == 1
+
+
+def test_a_missing_tool_is_blocked(monkeypatch):
+    monkeypatch.setattr(checks.tools, "idf_command", lambda: None)
+    monkeypatch.setattr(checks.tools, "swiftlint", lambda: None)
+    assert checks.robot_build(_ctx("full")).status == core.BLOCKED
+    assert checks.swiftlint(_ctx()).status == core.BLOCKED
+    assert checks.robot_on_board(_ctx("full")).status == core.NEEDS_ROBOT
+
+
+def test_the_baseline_never_goes_up():
+    old = {"size": {"a.py": 900}, "duplicates": {}, "unused": ["a.py::x"], "swiftlint": {}}
+    now = {"size": {"a.py": 950, "b.py": 820}, "duplicates": {}, "unused": [], "swiftlint": {}}
+    assert debt.tightened(old, now) == {"size": {"a.py": 900}, "duplicates": {}, "unused": [],
+                                        "swiftlint": {}}
+    assert debt.grown(old, now) == ["size: a.py 900 -> 950", "size: b.py 0 -> 820"]
+
+
+def test_the_hook_lets_a_branch_with_no_gate_push(tmp_path: Path):
+    _git(tmp_path, "init", "-q")
+    run = subprocess.run(["sh", str(REPO / ".githooks/pre-push")], cwd=tmp_path, input="",
+                         capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0
+    assert "no gate" in run.stdout
+
+
+def test_the_hook_stops_a_failing_push(copy: Path):
+    _write(copy, {".env": "KEY=1\n"})
+    shutil.copytree(REPO / ".githooks", copy / ".githooks")
+    sha = _git(copy, "rev-parse", "main").strip()
+    run = subprocess.run(["sh", ".githooks/pre-push"], cwd=copy, capture_output=True, text=True,
+                         input=f"refs/heads/change {sha} refs/heads/change {sha}\n", timeout=600,
+                         env={**os.environ, "SANDY_PYTHON": sys.executable})
+    assert run.returncode == 1, run.stdout + run.stderr
+    assert "the push is stopped" in run.stdout

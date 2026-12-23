@@ -1,0 +1,73 @@
+# The gate
+
+One command says whether Sandy is healthy. The laptop, the pre-push hook and CI all run it.
+
+```bash
+python3 scripts/gate fast     # what your change touches, for every push
+python3 scripts/gate full     # every check on what your change touches
+python3 scripts/gate full --all   # everything, whatever changed (CI on main)
+```
+
+Run it with the project's venv (`~/sandy_app_venv/bin/python scripts/gate fast`) so it finds the
+pinned test tools of `requirements-dev.txt`. `python3 scripts/gate tools` fetches the pinned
+SwiftLint into `.gate-tools/` (not in git).
+
+## What it says
+
+One line per check: passed, failed, skipped (the change does not touch it), blocked (a tool is
+missing here) or needs the robot. Skipped and blocked never count as passed. A failure names the
+file, the line and what to do. The exit code is 1 when a check failed; with `--ci` a blocked check
+fails too, because CI must have every tool.
+
+## What changed decides what runs
+
+The gate compares with `origin/main` (or `--base REF`), commits and uncommitted files both, and
+maps each path to the server, the app or the robot (`core.areas_of`). A path it cannot place runs
+everything. In fast, the server tests are the ones that name a changed module or import a changed
+test helper; when no test names it, or a conftest or a pin changed, all of them run.
+
+## Levels and checks
+
+| check | fast | full |
+|---|---|---|
+| no secrets in the tree, the baseline only shrinks | yes | yes |
+| no file grows too big, no new repeated code, no new unused code | yes | yes |
+| ruff, bandit, server tests | yes | yes, all tests with the coverage floor |
+| C declaration order | yes | yes |
+| firmware build (ESP-IDF v6.0.1) | | yes |
+| on the board | | needs the robot |
+| SwiftLint 0.65.1 | yes | yes |
+| Swift type check, layout engine tests, app build and tests on a simulator | | yes |
+
+A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
+level (security, contracts, speed) is one more name in `core.LEVELS`.
+
+## The baseline
+
+`baseline.json` holds today's debt: files over the size limit (800 lines of Python, 1000 of C;
+Swift goes by SwiftLint's own `file_length`), repeated code by file, unused names, and SwiftLint's
+warnings by file and rule. The gate fails when any of it grows or a new name shows up. The file
+can only go down: `python3 scripts/gate baseline` lowers it to what is measured now and never
+raises it, and the check "the baseline only shrinks" compares it with main's.
+
+## The pre-push hook
+
+`.githooks/pre-push` runs fast and stops a push that fails it. It is off until the owner turns it
+on, once, from the main folder after this reaches main:
+
+```bash
+git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
+```
+
+That setting is shared by every worktree of the clone. On a branch that has no gate the hook says
+so and lets the push go.
+
+## CI
+
+`.github/workflows/tests.yml` keeps its jobs `test`, `firmware` and `ios`. Each gives the gate its
+tools and runs it for its area. It runs on push only, so a pull request runs once; a new push
+cancels the old run of the same branch. Main always runs everything and is never cancelled,
+because Heroku waits for it.
+
+`tests/test_gate.py` plants one fault of each kind in a throwaway repository and checks the gate
+catches it.

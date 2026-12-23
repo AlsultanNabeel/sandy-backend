@@ -161,15 +161,13 @@ Health check: `GET /health` (503 when the database is down or the reminders stop
 
 ```bash
 pip install -r requirements-dev.txt   # pinned test and lint tools
-python -m pytest tests/ -q
-python -m pytest tests/ --cov=cloud/app --cov-report=term-missing
-ruff check cloud tests scripts
-bandit -r cloud/ -ll
+python3 scripts/gate fast             # what your change touches, about a minute
+python3 scripts/gate full             # every check
 ```
 
-CI (`.github/workflows/tests.yml`) runs the suite plus `ruff`, `bandit`, and a
-guard that fails the build if a secret-looking file is ever committed; it also
-builds the ESP-IDF firmware and type-checks the iPhone app.
+The gate ([`scripts/gate/README.md`](scripts/gate/README.md)) is the one command for the tests,
+ruff, bandit, the secret scan, the firmware build, SwiftLint and the app's tests. CI and the
+pre-push hook run the same command.
 
 The database is backed up every night, encrypted, by `.github/workflows/db-backup.yml`;
 [`BACKUPS.md`](BACKUPS.md) has the setup and the restore.

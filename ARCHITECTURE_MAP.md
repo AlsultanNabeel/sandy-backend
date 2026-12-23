@@ -52,7 +52,7 @@ firmware/             every board's program, one folder each:
 ios/SandyApp/         SwiftUI iPhone client
 tests/                backend tests (pytest + mongomock)
 scripts/              voice-WS probe, board provisioning, vector-index setup,
-                      firmware keygen/publish, hardware-doc generator, C checks
+                      firmware keygen/publish, hardware-doc generator, the gate (scripts/gate)
 docs/                 NOT IN GIT — see §11
 ```
 
@@ -3729,34 +3729,40 @@ run's log, result bundle and failed tests by name in `ios/test-results/` (not in
 bundle's principal class (`SandyAppTests/TestRun.swift`, `INFOPLIST_KEY_NSPrincipalClass`)
 removes the cache folders of the accounts the tests made once the run ends.
 
-CI (`.github/workflows/tests.yml`): pytest with coverage → Codecov → `bandit -ll`
-→ `ruff check` → a secret scan that fails the build if a `.env`, key, or
-service-account JSON is ever tracked.
+**The gate** (`scripts/gate`, its README is the reference): one command, `fast` or `full`, run by
+hand, by the pre-push hook (`.githooks/pre-push`, off until the owner sets `core.hooksPath`) and by
+CI. It maps what changed since `origin/main` to the server, the app or the robot and runs those
+checks; a path it cannot place runs everything. Each check says passed, failed, skipped, blocked
+(a tool missing) or needs the robot, and a failure names the file and line. The checks are one
+list, `CHECKS` in `scripts/gate/checks.py`; the debt they hold back (big files, repeated code,
+unused names, SwiftLint warnings) is `scripts/gate/baseline.json`, which can only go down.
+`tests/test_gate.py` plants each kind of fault in a throwaway repository.
 
 The database backup (`.github/workflows/db-backup.yml`, `scripts/db_backup.sh`, [`BACKUPS.md`](BACKUPS.md)):
 nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), uploaded as an
 artifact kept 7 days, then restored into a throwaway server under `<db>_restore_check` and
 failed unless every document came back. Atlas M0 keeps no backups of its own.
 
-**CI gates the client and the firmware too**, which §9 used to say it did not:
+CI (`.github/workflows/tests.yml`) has three jobs, `test`, `firmware` and `ios`, and each runs the
+gate for its area after giving it its tools:
 
-- `ios` job: `swiftc -typecheck` over the app's own sources first, because it is quick (a
-  renamed symbol, a wrong type, a missing argument); then `scripts/run_ios_tests.sh`, which builds
-  the whole scheme (the widgets and the share extension too) and runs the app's XCTests on a
-  simulator, its results kept as an artifact when it fails. Then SwiftLint, deliberately after
-  the compile — ordered the other way, a long line hid the answer to "does it
-  still build?", which is the only question that can block a merge. No
-  `--strict`: the rules that crash an app are `error` in `.swiftlint.yml` and do
-  stop the build; the rest print as advice.
-- `test` job: also fetches the cJSON of `dependencies.lock`, checked by its hash, so
-  `tests/test_firmware_link.py` (the robot's link against the server's, both real) runs there; with
-  `CI` set it fails without it instead of skipping.
-- `firmware` job — a C declaration-order check and a real `idf.py build` of the
-  robot brain, against a placeholder `secrets.h`.
+- `test`: the server and the whole tree. A real MongoDB replica set for the transaction tests, and
+  the cJSON of `dependencies.lock`, checked by its hash, so `tests/test_firmware_link.py` (the
+  robot's link against the server's, both real) runs there; with `CI` set it fails without it
+  instead of skipping. Coverage goes to Codecov when the tests ran.
+- `firmware`: the gate inside the ESP-IDF v6.0.1 image: the C declaration-order check and a real
+  `idf.py build` of the robot brain, against a placeholder `secrets.h` the gate puts in and takes
+  away.
+- `ios`: the pinned SwiftLint, then the gate: SwiftLint (errors and any warning over the baseline
+  fail), `swiftc -typecheck` over the app's sources, the layout engine's `swift test`, and
+  `scripts/run_ios_tests.sh`, which builds the whole scheme (the widgets and the share extension
+  too) and runs the app's XCTests on a simulator, its results kept as an artifact when it fails.
 
 Android has no gate because there is no Android (§7).
 
-CI runs on every push. Its token only reads, and its actions are pinned by commit.
+CI runs on push only, every branch, so a pull request runs once. A new push cancels the old run of
+the same branch; main always runs everything and is never cancelled, because Heroku waits for it.
+Its token only reads, and its actions are pinned by commit.
 
 Every package is pinned: `requirements.txt` names what the code uses, `constraints.txt` (which both
 requirements files read, so Heroku installs by it too) what those bring, `tests/test_pins.py` says
@@ -3765,8 +3771,7 @@ alongside. It carries `pyOpenSSL` — without it
 collection dies before the first test on an OpenSSL symbol mismatch
 (`AttributeError: module 'lib' has no attribute ...`), which this paragraph used
 to ask the next person to fix by hand. Coverage has a floor
-(`--cov-fail-under=86`, 88.6% on 22 Dec 2026), and the Codecov upload is skipped on
-forks, where `secrets` are not available and it could only fail.
+(`COVERAGE_FLOOR` in `scripts/gate/checks.py`, 86; 88.6% on 22 Dec 2026).
 
 ---
 

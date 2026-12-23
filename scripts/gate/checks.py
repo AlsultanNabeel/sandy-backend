@@ -1,0 +1,448 @@
+"""Every check the gate runs, in the order it runs them. This list is the one place to add one.
+
+A check is a name, the areas a change must touch for it to run, the levels it belongs to, and a
+function that returns a Result. It never says passed for something it did not look at: a tool
+that is missing is blocked, and a part it cannot reach here (the board) needs the robot.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+
+import c_order
+import debt
+import tools
+from core import (BLOCKED, FAILED, NEEDS_ROBOT, PASSED, SKIPPED, Check, Context, Finding,
+                  Result, git, run_tool, tracked_files)
+
+FAST_FULL = frozenset({"fast", "full"})
+FULL = frozenset({"full"})
+
+# Coverage of cloud/app may not fall under this. 86 sits under the 88.6 of 22 Dec 2026: close
+# enough that deleting a tested module is caught, loose enough that an ordinary refactor is not.
+# Raise it when it earns raising; never lower it to make a run pass.
+COVERAGE_FLOOR = 86
+
+
+def _rel(ctx: Context, path: str) -> str:
+    try:
+        return str(Path(path).resolve().relative_to(ctx.root.resolve()))
+    except ValueError:
+        return path
+
+
+# ── The whole tree ───────────────────────────────────────────────────────────
+
+_SECRET = re.compile(r"(^|/)\.env($|\.)|.*(gcloud|service[-_]account).*key.*\.json$"
+                     r"|.*\.(pem|p12|pfx|key)$", re.I)
+
+
+def secret_scan(ctx: Context) -> Result:
+    found = []
+    for path in tracked_files(ctx.root):
+        if not _SECRET.match(path) or path.endswith(".env.example"):
+            continue
+        # The firmware's public signing key ships in the firmware; it passes while it holds no
+        # private key.
+        if path.endswith("fw_pubkey.pem"):
+            if "PRIVATE KEY" not in (ctx.root / path).read_text(errors="replace"):
+                continue
+        found.append(Finding(path, None, "a file that looks like a secret is in the tree",
+                             "remove it from git and rotate the key it holds"))
+    return Result(FAILED if found else PASSED, findings=found)
+
+
+def _baseline_at_base(ctx: Context) -> dict | None:
+    if ctx.base is None:
+        return None
+    since = git(ctx.root, "merge-base", ctx.base, "HEAD")
+    text = since and git(ctx.root, "show", f"{since.strip()}:scripts/gate/baseline.json")
+    if not text:
+        return None
+    return {s: json.loads(text).get(s, [] if s == "unused" else {}) for s in debt.SECTIONS}
+
+
+def baseline_only_shrinks(ctx: Context) -> Result:
+    before = _baseline_at_base(ctx)
+    if before is None:
+        return Result(SKIPPED, f"no baseline on {ctx.base or 'a base branch'} to compare with")
+    raised = debt.grown(before, debt.load(ctx.root / "scripts/gate/baseline.json"))
+    findings = [Finding("scripts/gate/baseline.json", None, f"raised: {r}",
+                        "fix the code instead; the baseline only goes down") for r in raised]
+    return Result(FAILED if findings else PASSED, findings=findings)
+
+
+def _against_baseline(ctx: Context, section: str, now, findings_for) -> Result:
+    allowed = debt.load(ctx.root / "scripts/gate/baseline.json")[section]
+    if section == "unused":
+        new = sorted(set(now) - set(allowed))
+        lower = len(set(allowed) - set(now))
+    else:
+        new = sorted(k for k, v in now.items() if v > allowed.get(k, 0))
+        lower = sum(1 for k, v in allowed.items() if now.get(k, 0) < v)
+    findings = [f for key in new for f in findings_for(key)]
+    note = f"{lower} baseline entries can come down: python3 scripts/gate baseline" if lower else ""
+    return Result(FAILED if findings else PASSED, note, findings)
+
+
+def file_size(ctx: Context) -> Result:
+    now = debt.sizes(ctx.root, tracked_files(ctx.root))
+    allowed = debt.load(ctx.root / "scripts/gate/baseline.json")["size"]
+
+    def say(path: str) -> list[Finding]:
+        limit = debt.SIZE_LIMITS[Path(path).suffix]
+        was = allowed.get(path)
+        what = f"{now[path]} lines, over {limit}" + (f" and over its {was} of today" if was else "")
+        return [Finding(path, None, what, "split it by job, one file to each job")]
+    return _against_baseline(ctx, "size", now, say)
+
+
+def duplicate_code(ctx: Context) -> Result:
+    files = tracked_files(ctx.root)
+    regions = debt.duplicate_regions(ctx.root, files)
+    now = debt.duplicates(ctx.root, files)
+
+    def say(path: str) -> list[Finding]:
+        return [Finding(path, line, f"{debt.WINDOW} lines the same as {other}:{other_line}",
+                        "keep one copy and call it from both places")
+                for line, other, other_line in regions[path][:3]]
+    return _against_baseline(ctx, "duplicates", now, say)
+
+
+def unused_code(ctx: Context) -> Result:
+    now = debt.unused(ctx.root, tracked_files(ctx.root))
+
+    def say(entry: str) -> list[Finding]:
+        path, name = entry.split("::")
+        text = (ctx.root / path).read_text(encoding="utf-8", errors="replace").split("\n")
+        line = next((i for i, t in enumerate(text, 1) if re.search(rf"\b{re.escape(name)}\b", t)),
+                    None)
+        return [Finding(path, line, f"'{name}' is defined and never used",
+                        "delete it, or use it in the same change")]
+    return _against_baseline(ctx, "unused", now, say)
+
+
+# ── The server ───────────────────────────────────────────────────────────────
+
+def ruff(ctx: Context) -> Result:
+    problem = tools.python_tool_problem(ctx.python, "ruff")
+    if problem:
+        return Result(BLOCKED, problem, [Finding("requirements-dev.txt", None, problem,
+                                                 "pip install -r requirements-dev.txt")])
+    code, out = run_tool(ctx, [ctx.python, "-m", "ruff", "check", "cloud/", "tests/", "scripts/",
+                               "--output-format", "concise", "--no-cache"], timeout=300)
+    findings = []
+    for m in re.finditer(r"^(\S+?):(\d+):\d+: (.+)$", out, re.M):
+        findings.append(Finding(m.group(1), int(m.group(2)), m.group(3),
+                                "fix it as ruff says (ruff.toml has the rules)"))
+    if code and not findings:
+        findings.append(Finding("ruff.toml", None, out.strip()[-300:], "run ruff check by hand"))
+    return Result(FAILED if code else PASSED, findings=findings)
+
+
+def bandit(ctx: Context) -> Result:
+    problem = tools.python_tool_problem(ctx.python, "bandit")
+    if problem:
+        return Result(BLOCKED, problem, [Finding("requirements-dev.txt", None, problem,
+                                                 "pip install -r requirements-dev.txt")])
+    code, out = run_tool(ctx, [ctx.python, "-m", "bandit", "-r", "cloud/", "-ll", "-q", "-f",
+                               "custom", "--msg-template", "{relpath}:{line}: {test_id} {msg}"],
+                         timeout=600)
+    findings = [Finding(m.group(1), int(m.group(2)), m.group(3),
+                        "make it safe; a # nosec needs a reason beside it")
+                for m in re.finditer(r"^(\S+?):(\d+): (B\d+ .+)$", out, re.M)]
+    if code and not findings:
+        findings.append(Finding("cloud/", None, out.strip()[-300:], "run bandit by hand"))
+    return Result(FAILED if code else PASSED, findings=findings)
+
+
+_TESTS_FOR_ALL = ("tests/conftest.py", "conftest.py", "pytest.ini", "requirements",
+                  "constraints.txt")
+
+
+def tests_for(ctx: Context) -> list[str] | None:
+    """The test files a change reaches, or None for all of them: a test file that changed, and
+    every test that names a changed module or imports a changed helper. A change no test names,
+    one under every test (a conftest, a pin) or a file gone means all."""
+    changed = ctx.changed
+    if changed is None or ctx.level == "full":
+        return None
+    test_files = sorted(p for p in tracked_files(ctx.root)
+                        if p.startswith("tests/") and Path(p).name.startswith("test_")
+                        and p.endswith(".py"))
+    texts = {p: (ctx.root / p).read_text(encoding="utf-8", errors="replace") for p in test_files}
+    picked: set[str] = set()
+    for path in changed:
+        if not (ctx.root / path).exists():
+            if path.startswith(("cloud/", "tests/")):
+                return None                   # it went away: whatever used it must run
+            continue
+        if path in test_files:
+            picked.add(path)
+            continue
+        if path.startswith(_TESTS_FOR_ALL):
+            return None
+        if path.startswith("tests/") and path.endswith(".py"):
+            # A helper the tests share: the tests that import it.
+            pattern = re.compile(rf"\b(?:import|from) {re.escape(Path(path).stem)}\b")
+        elif path.startswith("cloud/") and path.endswith(".py"):
+            module = path[len("cloud/"):-3].replace("/", ".").removesuffix(".__init__")
+            parent, _, leaf = module.rpartition(".")
+            pattern = re.compile(rf"\b{re.escape(module)}\b|\bfrom {re.escape(parent)} import "
+                                 rf"(?:\([^)]*|[^\n]*)\b{re.escape(leaf)}\b")
+        elif path.startswith(("cloud/", "firmware/", "tests/")):
+            pattern = re.compile(rf"\b{re.escape(Path(path).name)}\b")
+        else:
+            continue                           # not something the server tests read
+        hits = [p for p, text in texts.items() if pattern.search(text)]
+        if not hits and path.startswith(("cloud/", "tests/")):
+            return None
+        picked.update(hits)
+    return sorted(picked)
+
+
+def _pytest_counts(out: str) -> dict[str, int]:
+    tail = out.strip().split("\n")[-1] if out.strip() else ""
+    return {k: int(n) for n, k in re.findall(r"(\d+) (passed|failed|skipped|errors?|xfailed)",
+                                             tail)}
+
+
+def server_tests(ctx: Context) -> Result:
+    problem = tools.python_tool_problem(ctx.python, "pytest")
+    if problem is None and ctx.level == "full":
+        code, _ = run_tool(ctx, [ctx.python, "-c", "import pytest_cov"], timeout=60)
+        problem = None if code == 0 else "pytest-cov is not installed"
+    if problem:
+        return Result(BLOCKED, problem, [Finding("requirements-dev.txt", None, problem,
+                                                 "pip install -r requirements-dev.txt")])
+    selected = tests_for(ctx)
+    if selected == []:
+        return Result(SKIPPED, "no server test reads what changed")
+    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfE"]
+    if selected is None:
+        cmd += ["tests/"]
+        if ctx.level == "full":
+            cmd += ["--cov=cloud/app", "--cov-report=xml", f"--cov-fail-under={COVERAGE_FLOOR}"]
+    else:
+        cmd += selected
+    code, out = run_tool(ctx, cmd, timeout=3600)
+    counts = _pytest_counts(out)
+    scope = "all" if selected is None else f"{len(selected)} files"
+    detail = f"{scope}: " + ", ".join(f"{n} {k}" for k, n in counts.items()) if counts else scope
+    findings = []
+    for m in re.finditer(r"^(/\S+?\.py):(\d+): (.+)$", out, re.M):
+        findings.append(Finding(_rel(ctx, m.group(1)), int(m.group(2)), m.group(3)[:300],
+                                "run that test alone with pytest and fix what it shows"))
+    cov = re.search(r"FAIL Required test coverage of \S+ not reached\. Total coverage: (\S+)", out)
+    if cov:
+        findings.append(Finding("cloud/app", None, f"coverage {cov.group(1)}, the floor is "
+                                f"{COVERAGE_FLOOR}%", "add tests for the code this change left bare"))
+    if code == 124:
+        findings.append(Finding("tests/", None, "the tests ran out of time", "find the test that hangs"))
+    if code and not findings:
+        findings.append(Finding("tests/", None, out.strip()[-400:], "run pytest by hand"))
+    if code == 5 and not counts:
+        return Result(FAILED, "pytest collected no tests", findings)
+    return Result(FAILED if code else PASSED, detail, findings)
+
+
+# ── The robot ────────────────────────────────────────────────────────────────
+
+def c_declaration_order(ctx: Context) -> Result:
+    files = [p for p in tracked_files(ctx.root) if p.startswith("firmware/") and p.endswith(".c")
+             and "managed_components" not in p and "/build" not in p]
+    findings = [Finding(path, line, what, "declare it above its first use, or move the use down")
+                for path in files for line, what in c_order.check(ctx.root / path)]
+    return Result(FAILED if findings else PASSED, f"{len(files)} files", findings)
+
+
+def robot_build(ctx: Context) -> Result:
+    idf = tools.idf_command()
+    if idf is None:
+        return Result(BLOCKED, "ESP-IDF is not installed here",
+                      [Finding("firmware/brain-core", None, f"no idf.py and no {tools.IDF_ACTIVATE}",
+                               f"install ESP-IDF {tools.IDF_VERSION}")])
+    project = ctx.root / "firmware/brain-core"
+    code, out = run_tool(ctx, idf + ["--version"], cwd=project, timeout=120)
+    if tools.IDF_VERSION not in out:
+        return Result(BLOCKED, f"ESP-IDF here is not {tools.IDF_VERSION}: {out.strip()[-80:]}")
+    # secrets.h is not in git (the Wi-Fi password, the voice key); the compiler needs only its
+    # names, so a build without one uses the example and takes it away again.
+    secrets = project / "main/secrets.h"
+    placeholder = not secrets.exists()
+    if placeholder:
+        secrets.write_text((project / "main/secrets.example.h").read_text())
+    try:
+        with tempfile.TemporaryDirectory(prefix="gate-idf-") as build:
+            code, out = run_tool(ctx, idf + ["-B", build, "build"], cwd=project, timeout=2400)
+    finally:
+        if placeholder:
+            secrets.unlink()
+    findings = [Finding(_rel(ctx, m.group(1)), int(m.group(2)), m.group(3),
+                        "fix the code the compiler names")
+                for m in re.finditer(r"^(\S+?\.[ch]):(\d+):\d+: error: (.+)$", out, re.M)]
+    if code and not findings:
+        findings.append(Finding("firmware/brain-core", None, out.strip()[-400:],
+                                "run idf.py build by hand"))
+    return Result(FAILED if code else PASSED, findings=findings)
+
+
+def robot_on_board(ctx: Context) -> Result:
+    return Result(NEEDS_ROBOT, "what the board does is not tried here",
+                  [Finding("firmware/brain-core", None, "flash the dev build and talk to her",
+                           "scripts/publish_firmware.py --flash-lan <robot ip>")])
+
+
+# ── The app ──────────────────────────────────────────────────────────────────
+
+def _no_xcode(ctx: Context) -> Result | None:
+    code, _ = run_tool(ctx, ["xcrun", "--find", "swiftc"], timeout=60)
+    return None if code == 0 else Result(BLOCKED, "Xcode is not installed here")
+
+
+def swiftlint_report(ctx: Context) -> tuple[list[dict], dict[str, dict[str, int]]] | Result:
+    """Every SwiftLint finding, and their count by file and rule; a Result when it cannot run."""
+    binary = tools.swiftlint()
+    if binary is None:
+        return Result(BLOCKED, f"SwiftLint {tools.SWIFTLINT_VERSION} is not here",
+                      [Finding(".swiftlint.yml", None, "the pinned SwiftLint is missing",
+                               "python3 scripts/gate tools")])
+    code, out = run_tool(ctx, [binary, "lint", "--config", ".swiftlint.yml", "--quiet",
+                               "--reporter", "json"], timeout=600)
+    try:
+        # The report, without what SwiftLint says about its own config after it.
+        items = json.JSONDecoder().raw_decode(out[out.index("["):])[0] if "[" in out else []
+    except ValueError:
+        return Result(FAILED, "SwiftLint said something that is not its report",
+                      [Finding(".swiftlint.yml", None, out.strip()[-300:], "run swiftlint by hand")])
+    now: dict[str, dict[str, int]] = {}
+    for item in items:
+        path = _rel(ctx, item["file"])
+        item["path"] = path
+        rules = now.setdefault(path, {})
+        rules[item["rule_id"]] = rules.get(item["rule_id"], 0) + 1
+    return items, now
+
+
+def swiftlint(ctx: Context) -> Result:
+    report = swiftlint_report(ctx)
+    if isinstance(report, Result):
+        return report
+    items, now = report
+    allowed = debt.load(ctx.root / "scripts/gate/baseline.json")["swiftlint"]
+    findings = []
+    for item in items:
+        if item["severity"].lower() == "error":
+            findings.append(Finding(item["path"], item["line"], item["reason"],
+                                    f"fix the code ({item['rule_id']} is an error)"))
+    over = {(p, r) for p, rules in now.items() for r, n in rules.items()
+            if n > allowed.get(p, {}).get(r, 0)}
+    for item in items:
+        if (item["path"], item["rule_id"]) in over and item["severity"].lower() != "error":
+            findings.append(Finding(item["path"], item["line"], item["reason"],
+                                    f"fix the code; {item['rule_id']} warnings here may not grow"))
+    count = sum(sum(r.values()) for r in now.values())
+    lower = sum(1 for p, rules in allowed.items() for r, n in rules.items()
+                if now.get(p, {}).get(r, 0) < n)
+    detail = f"{count} warnings, the baseline allows {sum(sum(r.values()) for r in allowed.values())}"
+    if lower:
+        detail += f"; {lower} baseline entries can come down: python3 scripts/gate baseline"
+    return Result(FAILED if findings else PASSED, detail, findings)
+
+
+def swift_typecheck(ctx: Context) -> Result:
+    blocked = _no_xcode(ctx)
+    if blocked:
+        return blocked
+    # Not Finder's copies ("View 2.swift"), which are never part of the app.
+    sources = sorted(p for p in tracked_files(ctx.root)
+                     if p.startswith("ios/SandyApp/") and p.endswith(".swift")
+                     and not re.search(r" \d+(/|\.swift$)", p))
+    code, sdk = run_tool(ctx, ["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], timeout=60)
+    if code:
+        return Result(BLOCKED, "the iPhone SDK is not installed here")
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as listing:
+        listing.write("\n".join(str(ctx.root / p) for p in sources))
+    try:
+        code, out = run_tool(ctx, ["xcrun", "swiftc", "-typecheck", "-sdk", sdk.strip(), "-target",
+                                   "arm64-apple-ios18.0", "-swift-version", "5",
+                                   f"@{listing.name}"], timeout=1200)
+    finally:
+        os.unlink(listing.name)
+    findings = [Finding(_rel(ctx, m.group(1)), int(m.group(2)), m.group(3),
+                        "fix the code the compiler names")
+                for m in re.finditer(r"^(\S+?\.swift):(\d+):\d+: error: (.+)$", out, re.M)]
+    if code and not findings:
+        findings.append(Finding("ios/SandyApp", None, out.strip()[-400:], "build it in Xcode"))
+    return Result(FAILED if code else PASSED, f"{len(sources)} files", findings)
+
+
+def layout_engine_tests(ctx: Context) -> Result:
+    blocked = _no_xcode(ctx)
+    if blocked:
+        return blocked
+    code, out = run_tool(ctx, ["swift", "test"], cwd=ctx.root / "ios", timeout=1200)
+    findings = [Finding(_rel(ctx, m.group(1)), int(m.group(2)), m.group(3),
+                        "fix the engine or the test")
+                for m in re.finditer(r"^(\S+?\.swift):(\d+): error: (.+)$", out, re.M)]
+    if code and not findings:
+        findings.append(Finding("ios/Package.swift", None, out.strip()[-400:], "run swift test in ios/"))
+    m = re.search(r"Executed (\d+) tests?, with (\d+) failures?", out)
+    detail = f"{m.group(1)} tests, {m.group(2)} failed" if m else ""
+    return Result(FAILED if code else PASSED, detail, findings)
+
+
+def app_build_and_tests(ctx: Context) -> Result:
+    blocked = _no_xcode(ctx)
+    if blocked:
+        return blocked
+    code, out = run_tool(ctx, ["xcodebuild", "-version"], timeout=60)
+    if code:
+        return Result(BLOCKED, "xcodebuild cannot run here")
+    simulator = os.environ.get("SANDY_SIM", "iPhone 16 Pro")
+    code, listing = run_tool(ctx, ["xcrun", "simctl", "list", "devices", "available"], timeout=120)
+    if simulator not in listing:
+        return Result(BLOCKED, f"no {simulator} simulator here",
+                      [Finding("scripts/run_ios_tests.sh", None, "the simulator is missing",
+                               "add it in Xcode, or name another one in SANDY_SIM")])
+    code, out = run_tool(ctx, ["zsh", "scripts/run_ios_tests.sh"], timeout=3600)
+    findings = []
+    for m in re.finditer(r"^(\S+?\.swift):(\d+):\d+: error: (.+)$", out, re.M):
+        findings.append(Finding(_rel(ctx, m.group(1)), int(m.group(2)), m.group(3),
+                                "fix the code the compiler names"))
+    for m in re.finditer(r"^FAILED (\S+): (.*)$", out, re.M):
+        findings.append(Finding("ios/SandyAppTests", None, f"{m.group(1)}: {m.group(2)[:200]}",
+                                "open ios/test-results/latest/result.xcresult in Xcode"))
+    if code and not findings:
+        findings.append(Finding("ios/test-results/latest/log.txt", None, out.strip()[-300:],
+                                "read the log"))
+    m = re.search(r"passed: (\d+)\s+failed: (\d+)", out)
+    detail = f"{m.group(1)} passed, {m.group(2)} failed" if m else ""
+    return Result(FAILED if code else PASSED, detail, findings)
+
+
+def _check(name: str, areas: set[str], levels: frozenset[str], run) -> Check:
+    return Check(name, frozenset(areas), levels, run)
+
+
+CHECKS: list[Check] = [
+    _check("repo: no secrets in the tree", {"repo"}, FAST_FULL, secret_scan),
+    _check("repo: the baseline only shrinks", {"repo"}, FAST_FULL, baseline_only_shrinks),
+    _check("repo: no file grows too big", {"repo"}, FAST_FULL, file_size),
+    _check("repo: no new repeated code", {"repo"}, FAST_FULL, duplicate_code),
+    _check("repo: no new unused code", {"repo"}, FAST_FULL, unused_code),
+    _check("server: ruff", {"server"}, FAST_FULL, ruff),
+    _check("server: bandit", {"server"}, FAST_FULL, bandit),
+    _check("server: tests", {"server"}, FAST_FULL, server_tests),
+    _check("robot: declaration order (C)", {"robot"}, FAST_FULL, c_declaration_order),
+    _check("robot: build (ESP-IDF)", {"robot"}, FULL, robot_build),
+    _check("robot: on the board", {"robot"}, FULL, robot_on_board),
+    _check("app: SwiftLint", {"app"}, FAST_FULL, swiftlint),
+    _check("app: type check", {"app"}, FULL, swift_typecheck),
+    _check("app: layout engine tests", {"app"}, FULL, layout_engine_tests),
+    _check("app: build and tests (simulator)", {"app"}, FULL, app_build_and_tests),
+]

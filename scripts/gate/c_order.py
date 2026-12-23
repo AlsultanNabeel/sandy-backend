@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Catch "used before declared" in the firmware, before the compiler does.
 
 Why this exists: I cannot compile ESP-IDF here, so every firmware edit reaches
@@ -20,17 +19,13 @@ trusted.
 So this one tracks every file-scope `static` — function or variable — and looks
 for the bare identifier rather than a call, skipping comments and strings.
 
-Usage:  python3 scripts/check_c_decl_order.py [files...]
-        (no arguments = every .c file under firmware/)
+The gate runs it over every .c file of the firmware (checks.c_declaration_order).
 """
 
 from __future__ import annotations
 
 import re
-import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent.parent
 
 # A file-scope `static` definition: `static <stuff> name` followed by `(` for a
 # function, or `=` / `;` / `[` for a variable.
@@ -49,7 +44,8 @@ def strip_noise(line: str) -> str:
     return line.split("//", 1)[0]
 
 
-def check(path: Path) -> list[str]:
+def check(path: Path) -> list[tuple[int, str]]:
+    """Each use above its declaration: (the line of the use, what is wrong)."""
     raw = path.read_text(encoding="utf-8").split("\n")
 
     # Blank out /* ... */ blocks across lines.
@@ -81,36 +77,6 @@ def check(path: Path) -> list[str]:
         use = re.compile(r"\b" + re.escape(name) + r"\b")
         for i, line in enumerate(lines[: decl_line - 1], 1):
             if use.search(line):
-                try:
-                    shown = path.relative_to(ROOT)
-                except ValueError:
-                    shown = path          # a file from outside the tree, e.g. a
-                                          # copy under /tmp while testing this
-                problems.append(
-                    f"{shown}:{i}: '{name}' used here, declared at line {decl_line}"
-                )
+                problems.append((i, f"'{name}' used here, declared at line {decl_line}"))
                 break
     return problems
-
-
-def main(argv: list[str]) -> int:
-    targets = ([Path(a) for a in argv] if argv
-               else sorted((ROOT / "firmware").rglob("*.c")))
-    targets = [t for t in targets if "managed_components" not in str(t)
-               and "/build/" not in str(t)]
-
-    problems = []
-    for path in targets:
-        problems += check(path)
-
-    if problems:
-        print("Used before declared:")
-        for p in problems:
-            print("  " + p)
-        return 1
-    print(f"declaration order OK ({len(targets)} files)")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
