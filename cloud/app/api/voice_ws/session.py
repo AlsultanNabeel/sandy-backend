@@ -100,6 +100,11 @@ _SEND_TIMEOUT_S = 10.0
 # Gemini dropping a resumable call: resumed this many times, waiting 0.5, 1, 2 s.
 _RESUME_RETRIES = 3
 _RESUME_BACKOFF_S = 0.5
+# A resume refused because the device's old call still holds the session («already connected»):
+# dialled again every second for this long, while the old call sees it was replaced and ends.
+_TAKEOVER_S = 8.0
+_TAKEOVER_EVERY_S = 1.0
+_ALREADY_RE = re.compile(r"already connected", re.IGNORECASE)
 # Reading or keeping a dropped call's handle (`resume`) may take at most this long.
 _RESUME_STORE_S = 2.0
 # Her audio out: 24 kHz, 16-bit mono.
@@ -1060,6 +1065,7 @@ async def _live_session(ws, remote: str) -> None:
             live_state["model"] = kept[1]
         from_cache = resume_handle is not None
         retries = 0
+        takeover_by = time.monotonic() + _TAKEOVER_S
         bridge_started = time.monotonic()
         # One clock for the whole call, reconnects included (`_call_watchdog`).
         live_state["call_started"] = time.monotonic()
@@ -1079,6 +1085,14 @@ async def _live_session(ws, remote: str) -> None:
             _ms_dial = (time.monotonic() - _t_dial) * 1000
 
             refusal = _live_refusal(last_error)
+            if (not model_name and from_cache and _ALREADY_RE.search(str(last_error or ""))
+                    and time.monotonic() < takeover_by and not reader.finished):
+                # The device's old call still holds the session; it ends within
+                # `calls.REPLACED_S` of seeing this one's claim, on either worker.
+                logger.info("[voice_ws] the session is still held by this device's old call — "
+                            "trying it again")
+                await asyncio.sleep(_TAKEOVER_EVERY_S)
+                continue
             if not model_name and from_cache and not refusal:
                 # The handle the board left is stale: a fresh session instead.
                 logger.info("[voice_ws] the kept session could not be resumed — opening a new one")
@@ -1256,19 +1270,27 @@ def _listen_allowed(user_id: str, channel: str) -> bool:
 async def _keep_call_claim(account: str, token: str, device: str,
                            state: Dict[str, Any], kept_as: str) -> None:
     """Renew the call's claim while it lasts; once the same device opened a newer call,
-    this one ends (`call_replaced`). The session's handle is kept beside it (as ``kept_as``,
+    this one ends (`call_replaced`), seen within `calls.REPLACED_S`. The session's handle is kept beside it (as ``kept_as``,
     `resume`): a device whose Wi-Fi went is back before its old socket is seen closed, and its
     new call finds the session there."""
     loop = asyncio.get_running_loop()
     kept, kept_at = None, 0.0
     while True:
         beat = time.monotonic() + calls.HEARTBEAT_S
+        look = time.monotonic() + calls.REPLACED_S
         while (left := beat - time.monotonic()) > 0:
             await asyncio.sleep(min(left, 0.5))
             if calls.told_to_end(token):
                 logger.info("[voice_ws] the account is being erased — ending its call")
                 state.setdefault("ended", "user_ended")
                 return
+            if time.monotonic() >= look:
+                look = time.monotonic() + calls.REPLACED_S
+                if await loop.run_in_executor(None, calls.replaced, account, token):
+                    logger.info("[voice_ws] a newer call of the same device took over — "
+                                "ending this one")
+                    state.setdefault("ended", "call_replaced")
+                    return
         if not await loop.run_in_executor(None, calls.still_ours, account, token, device):
             logger.info("[voice_ws] a newer call of the same device took over — ending this one")
             state.setdefault("ended", "call_replaced")

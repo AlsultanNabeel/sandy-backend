@@ -3,8 +3,9 @@
 One call per account, kept in Mongo so both gunicorn workers see it. A day's minutes are
 read once when a call opens, so two calls at once would each be handed the whole of what
 is left; with one at a time they cannot be. The same device calling again (a board back
-within its grace, the app reconnecting) replaces its old call, whose heartbeat then finds
-the claim gone and ends it; another device of the account is refused while the call is
+within its grace, the app reconnecting) replaces its old call, which reads the claim every
+`REPLACED_S` and ends once another call holds it, on whichever worker it runs (the new call
+cannot resume the Gemini session while the old one still holds it); another device of the account is refused while the call is
 live. The claim is a lease renewed by the call's heartbeat, so a worker that died holding
 one frees it within `LEASE_S`; a call whose claim never landed or lapsed takes it back on
 its next heartbeat unless another call holds it by then.
@@ -25,6 +26,8 @@ from app.db import get_db
 _COLL = "sandy_voice_calls"
 LEASE_S = 30.0
 HEARTBEAT_S = 10.0
+# How often a call reads whether a newer call of its device took the claim (`replaced`).
+REPLACED_S = 1.0
 
 _index_on: Any = None   # the database its TTL index was made on
 
@@ -94,6 +97,21 @@ def still_ours(account: str, token: str, device: str) -> bool:
     except PyMongoError as exc:
         logger.warning("[voice_ws] call lease not renewed (database): %s", exc)
         return True
+
+
+def replaced(account: str, token: str) -> bool:
+    """A live claim of the account is held by another call: this one was replaced. A read only;
+    False when there is no claim or it cannot be read (the heartbeat decides then)."""
+    try:
+        coll = _coll()
+        if coll is None or not account:
+            return False
+        row = coll.find_one({"_id": account, "until": {"$gte": datetime.now(timezone.utc)}},
+                            {"token": 1})
+    except PyMongoError as exc:
+        logger.warning("[voice_ws] could not read whether the call was replaced: %s", exc)
+        return False
+    return bool(row) and row.get("token") != token
 
 
 def told_to_end(token: str) -> bool:

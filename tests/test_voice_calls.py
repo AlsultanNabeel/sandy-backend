@@ -200,3 +200,28 @@ def test_a_socket_still_saying_hello_holds_no_call_slot(monkeypatch, route, work
     getattr(sess, route)(_Socket())
     assert free_during_hello == [True]
     assert calls.slots.acquire(blocking=False), "a refused handshake kept its slot"
+
+
+def test_replaced_reads_whether_another_call_holds_the_claim(db):
+    mine = calls.claim("u1", "8421")
+    assert not calls.replaced("u1", mine)
+    newer = calls.claim("u1", "8421")
+    assert calls.replaced("u1", mine) and not calls.replaced("u1", newer)
+    db[calls._COLL].delete_many({})
+    assert not calls.replaced("u1", mine), "no claim at all is not a replacement"
+
+
+def test_the_old_call_on_the_other_worker_ends_within_a_second_or_so(live, db, monkeypatch):
+    """Its heartbeat is ten seconds; the board's new call cannot take the session up until the
+    old one lets it go, so the old one reads the claim each second."""
+    monkeypatch.setattr(sess, "_CALL_IDLE_S", 30.0)
+    old = _Socket()
+    t = threading.Thread(target=live, args=(old, "8421"))
+    t.start()
+    time.sleep(0.5)
+    # The other worker took the claim: nothing of this process's memory, only the database.
+    db[calls._COLL].update_one({"_id": "u1"}, {"$set": {"token": "the-other-workers"}})
+    began = time.monotonic()
+    t.join(5)
+    assert not t.is_alive() and old.errors() == ["call_replaced"]
+    assert time.monotonic() - began < 3, "the old call waited for its heartbeat"

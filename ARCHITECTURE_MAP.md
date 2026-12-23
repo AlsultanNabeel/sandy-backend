@@ -2162,7 +2162,10 @@ listing, since a handle opens on no other model; kept as the call goes on, besid
 Wi-Fi went is back before its old socket is seen closed, and dropped when the call ends as calls do; read and written off the call's loop within `_RESUME_STORE_S` 2 s, a slow or
 failing database a fresh session, never a held call). One call per account across both
 workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
-again replaces its call (`call_replaced`), another device gets `call_busy`; a call whose
+again replaces its call (`call_replaced`; the old call reads the claim every second,
+`calls.REPLACED_S`, on either worker, since 23 Dec 2026: Gemini refuses the new call's resume with
+1008 «already connected» while the old one holds the session, and the new call dials it again
+each second for up to `_TAKEOVER_S` 8 s), another device gets `call_busy`; a call whose
 claim never landed or lapsed takes it back on its next heartbeat unless another call holds
 it by then. Each worker
 takes `SANDY_VOICE_MAX_CALLS` (6) calls (a slot is taken after the handshake, so a socket
