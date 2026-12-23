@@ -91,26 +91,12 @@ class Chrome:
         it; ``until`` is what to wait for (else `QUIET_S`), ``then`` what to read from the page after."""
         return asyncio.run(asyncio.wait_for(self._run(script, gate or browser_gate.Gate(SITE), wrote, until, then), 60))
 
-    @staticmethod
-    async def _first_page(client) -> str:
-        """The browser's first page, asked again when the one found was a new tab of the test
-        before, closed between being listed and being attached to."""
-        for _ in range(5):
-            try:
-                return await browser_cdp.first_page(client)
-            except RuntimeError as exc:
-                if "No target with given id" not in str(exc):
-                    raise
-                await asyncio.sleep(0.2)
-        return await browser_cdp.first_page(client)
-
     async def _run(self, script, gate, wrote, until, then) -> SimpleNamespace:
         client = await browser_cdp.connect(self.url)
         try:
-            tab = await self._first_page(client)
-            mine = (await client.send.Target.getTargetInfo(params={}, session_id=tab))["targetInfo"]["targetId"]
+            # A tab of this run's own: one found open may be the last run's, on its way out.
+            mine = (await client.send.Target.createTarget(params={"url": "about:blank"}))["targetId"]
             await self._close_others(client, mine)
-            await client.send.Page.navigate(params={"url": "about:blank"}, session_id=tab)
             await browser_gate.install(client, gate)
             tab = gate.sessions[mine]
             await browser_cdp.goto(client, tab, f"http://{SITE}/form")
@@ -135,14 +121,18 @@ class Chrome:
             seen.opened = [t["url"] for t in tabs if t["type"] == "page" and t["targetId"] != mine]
             seen.arrived = seen.arrived_now()
             seen.tried = [url for _, url in gate.blocked if f"//{OTHER}" in url]
-            await self._close_others(client, mine)
             return seen
         finally:
             await client.stop()
 
     @staticmethod
     async def _close_others(client, mine: str) -> None:
-        for target in (await client.send.Target.getTargets())["targetInfos"]:
-            if target["type"] == "page" and target["targetId"] != mine:
-                with contextlib.suppress(RuntimeError):   # gone meanwhile, by itself or by the gate
-                    await client.send.Target.closeTarget(params={"targetId": target["targetId"]})
+        """Every other tab closed, and gone: a tab is still listed for a moment after it is told to close."""
+        deadline = time.monotonic() + WAIT_S
+        while others := [t["targetId"] for t in (await client.send.Target.getTargets())["targetInfos"]
+                         if t["type"] == "page" and t["targetId"] != mine]:
+            assert time.monotonic() < deadline, "a tab of the last run did not close"
+            for target in others:
+                with contextlib.suppress(RuntimeError):   # gone meanwhile
+                    await client.send.Target.closeTarget(params={"targetId": target})
+            await asyncio.sleep(0.05)
