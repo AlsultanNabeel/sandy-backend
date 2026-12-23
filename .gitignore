@@ -89,5 +89,5 @@ scripts/voice_laptop_client.py
 ios/test-results/
 
 # The gate's pinned tools (python3 scripts/gate tools) and what `swift test` builds in ios/
-.gate-tools/
+.gate-tools
 ios/.build/

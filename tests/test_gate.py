@@ -122,7 +122,7 @@ def test_repeated_code(copy: Path):
     _write(copy, {"cloud/app/one.py": f"def first():\n{body}",
                   "cloud/app/two.py": f"def second():\n{body}",
                   "tests/test_one.py": "from app.one import first\nfrom app.two import second\n"})
-    _caught(copy, "repo: no new repeated code", "lines the same as cloud/app/")
+    _caught(copy, "repo: no new repeated code", "a copy of cloud/app/")
 
 
 @pytest.mark.parametrize("path,text,name", [
