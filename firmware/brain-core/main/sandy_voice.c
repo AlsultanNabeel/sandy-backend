@@ -56,6 +56,7 @@
 #include "sandy_echo_probe.h"
 #include "sandy_clips.h"
 #include "sandy_say_rules.h"
+#include "sandy_rx_rules.h"
 #include <math.h>   // sqrt for the per-mic level meters
 #if ENABLE_BUZZER
 #include "sandy_buzzer.h"
@@ -109,25 +110,17 @@ static volatile uint32_t s_spk_drop_bytes;   // received but didn't fit the buff
 static uint32_t s_spk_play_bytes;            // actually written to the amp
 static int s_spk_gaps;                       // playback restarts within 2s
 
-// Barge-in: flush dumps the buffer; squelch drops incoming audio until the server answers
-// the barge-in with "interrupted" (or the stopped turn's end_turn): everything before that
-// frame on the socket is the reply she was stopped in, everything after it is new.
+// Barge-in: the buffer is dumped.
 static volatile bool s_spk_flush;
-// Her reply is still coming: set by its first audio, cleared by end_turn or "interrupted".
-// While it is open an empty buffer is a gap on the network, not the end of what she says.
-static volatile bool s_turn_open;
+// What the server's frames leave behind: her open reply, the mute after a barge-in, a cut
+// frame's half sample, the call's mode (sandy_rx_rules.h).
+static rx_state_t s_rx;
 // Her face for this reply, and the one to hold once it has played (MOOD_COUNT: none).
 static volatile sandy_mood_t s_talk_mood = MOOD_HAPPY;
 static volatile sandy_mood_t s_after_mood = MOOD_COUNT;
 static _Atomic int64_t s_after_until_ms;   // 0: not holding an after-reply face
-static _Atomic int64_t s_squelch_until_ms;
 // Safety cap only: a server that never answers the barge-in does not mute her for good.
 #define SPK_SQUELCH_MAX_MS  5000
-
-// Carry an odd byte across WS fragments so the buffer holds only whole samples
-// (a shifted stream plays as static).
-static uint8_t s_rx_carry;
-static volatile bool s_rx_has_carry;
 
 // The audio front end: spk_task keeps a 16 kHz copy of what the amp plays (the
 // reference, s_ref_ring); mic_task feeds it with both mics; proc_task reads one clean voice back.
@@ -281,12 +274,6 @@ static volatile bool s_server_closed; // the server closed the socket cleanly: t
 // The server repeats {"type":"working"} while a tool runs (a search, a picture): each one keeps
 // the call open, up to VOICE_WORKING_MAX_MS from the first, so a slow tool's answer is heard.
 static _Atomic int64_t s_working_since;   // 0: no tool running
-// The call's mode, set by the server's {"type":"mode","mode":…} frame. In listening mode she
-// stays silent and the server writes down what is said; her own limits are the session
-// manager's listening branch, never the talk limits (the server decides, these are wider).
-typedef enum { CALL_TALK = 0, CALL_LISTEN } call_mode_t;
-static volatile call_mode_t s_call_mode;
-static _Atomic int64_t s_listen_since;    // when listening mode began
 static _Atomic int64_t s_last_rx_any_ms;  // any frame from the server (its ping every 20 s)
 // The wake word while listening: he is done; the uplink task tells the server.
 static volatile bool s_listen_end_pending;
@@ -834,6 +821,13 @@ static void on_ws_text(const char *msg, int len) {
             VOICE_FACE(MOOD_FOCUSED);   // she's listening now
             VOICE_LED(LED_STATE_LISTENING);
             ESP_LOGI(TAG, "auth ok, streaming");
+            if (rx_new_socket(&s_rx)) {
+                // The link dropped while she listened: the server kept the note and ended the
+                // listening with the old socket, and this one is a talk call, which would answer
+                // the people in the room. It ends here, and she shows why.
+                server_ended(SANDY_PART_LINK, SANDY_ST_LINK_DROPPED, MELODY_ERROR, MOOD_WORRIED);
+                ESP_LOGW(TAG, "the link dropped while listening: the note is kept, the call ends");
+            }
         }
 
         char dk[DEVKEY_HEX + 8];
@@ -842,16 +836,13 @@ static void on_ws_text(const char *msg, int len) {
         mbedtls_platform_zeroize(dk, sizeof(dk));
     } else if (!strcmp(type, "interrupted")) {
         // Server confirmed barge-in: drop stale audio.
-        s_turn_open = false;
+        rx_interrupted(&s_rx);
         s_spk_flush = true;
-        s_squelch_until_ms = 0;
-        s_rx_has_carry = false;
         s_talk_mood = MOOD_HAPPY;   // the reply that set it is gone
         s_after_mood = MOOD_COUNT;
         ESP_LOGI(TAG, "interrupted by user (server)");
     } else if (!strcmp(type, "end_turn")) {
-        s_squelch_until_ms = 0;   // stale turn fully drained server-side
-        s_turn_open = false;
+        rx_end_turn(&s_rx);   // stale turn fully drained server-side
         // It usually comes long before her audio ends, so the face waits for playback to
         // finish; when nothing is left to play, it shows now.
         sandy_mood_t mood = MOOD_HAPPY;
@@ -874,7 +865,7 @@ static void on_ws_text(const char *msg, int len) {
     } else if (!strcmp(type, "working")) {
         // A tool is running: her thinking face while she is not speaking (in listening mode
         // her face stays the listening one).
-        if (!s_playing && xStreamBufferIsEmpty(s_spk_stream) && s_call_mode != CALL_LISTEN) {
+        if (!s_playing && xStreamBufferIsEmpty(s_spk_stream) && s_rx.mode != CALL_LISTEN) {
             VOICE_FACE(MOOD_THINKING);
         }
 #if ENABLE_WAKEWORD
@@ -887,23 +878,23 @@ static void on_ws_text(const char *msg, int len) {
         char mode[12];
         if (!json_str_field(msg, len, "mode", mode, sizeof(mode))) mode[0] = '\0';
         const int64_t t = now_ms();
-        if (!strcmp(mode, "listen") && s_call_mode != CALL_LISTEN) {
-            s_call_mode = CALL_LISTEN;
-            s_listen_since = t;
+        if (!strcmp(mode, "listen") && s_rx.mode != CALL_LISTEN) {
+            s_rx.mode = CALL_LISTEN;
+            s_rx.listen_since = t;
             VOICE_FACE(MOOD_LISTENING);
             VOICE_LED(LED_STATE_LISTENING);   // white: what is said leaves the device
             ESP_LOGI(TAG, "listening mode: silent, writing it down");
-        } else if (!strcmp(mode, "talk") && s_call_mode == CALL_LISTEN) {
-            s_call_mode = CALL_TALK;
+        } else if (!strcmp(mode, "talk") && s_rx.mode == CALL_LISTEN) {
+            s_rx.mode = CALL_TALK;
 #if ENABLE_WAKEWORD
             // Her caps count the talk only: the cap moves on by the time listened, and the
             // quiet and no-reply clocks start now, or the call would end the moment she talks.
-            s_session_open_ms += t - s_listen_since;
+            s_session_open_ms += t - s_rx.listen_since;
             s_session_voice_ms = t;
 #endif
             s_last_rx_audio_ms = t - VOICE_HALF_DUPLEX_TAIL_MS;
             VOICE_FACE(MOOD_FOCUSED);
-            ESP_LOGI(TAG, "listening mode over after %lld s", (long long)((t - s_listen_since) / 1000));
+            ESP_LOGI(TAG, "listening mode over after %lld s", (long long)((t - s_rx.listen_since) / 1000));
         }
     } else if (!strcmp(type, "listen_cue")) {
         // Ten quiet minutes: a soft tone, then the server keeps the note and hangs up.
@@ -1019,37 +1010,27 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
                 break;
             }
 #endif
-            if (ev->data_len > 0 && now_ms() >= s_squelch_until_ms &&
+            if (ev->data_len > 0 && !rx_muted(&s_rx, now_ms()) &&
                 xSemaphoreTake(s_spk_wr_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
                 s_last_rx_audio_ms = now_ms();
-                s_turn_open = true;
+                s_rx.turn_open = true;
                 s_working_since = 0;   // her answer is here: the tool is done
-                const uint8_t *p = (const uint8_t *)ev->data_ptr;
-                size_t len = (size_t)ev->data_len;
-                s_spk_rx_bytes += len;
-                // Re-pair the byte carried from the previous fragment.
-                if (s_rx_has_carry) {
-                    uint8_t pair[2] = { s_rx_carry, p[0] };
-                    s_rx_has_carry = false;
+                s_spk_rx_bytes += (uint32_t)ev->data_len;
+                const rx_cut_t cut = rx_cut(&s_rx, (const uint8_t *)ev->data_ptr,
+                                            (size_t)ev->data_len);
+                if (cut.has_pair) {
                     if (xStreamBufferSpacesAvailable(s_spk_stream) >= 2) {
-                        xStreamBufferSend(s_spk_stream, pair, 2, 0);
+                        xStreamBufferSend(s_spk_stream, cut.pair, 2, 0);
                     } else {
                         s_spk_drop_bytes += 2;
                     }
-                    p++;
-                    len--;
-                }
-                if (len & 1) {           // stash the trailing half-sample
-                    s_rx_carry = p[len - 1];
-                    s_rx_has_carry = true;
-                    len--;
                 }
                 size_t space = xStreamBufferSpacesAvailable(s_spk_stream) & ~(size_t)1;
-                size_t n = len < space ? len : space;
-                xStreamBufferSend(s_spk_stream, p, n, 0);
-                if (n < len) s_spk_drop_bytes += len - n;
+                size_t n = cut.len < space ? cut.len : space;
+                xStreamBufferSend(s_spk_stream, cut.body, n, 0);
+                if (n < cut.len) s_spk_drop_bytes += cut.len - n;
                 xSemaphoreGive(s_spk_wr_lock);
-            } else if (ev->data_len > 0 && now_ms() >= s_squelch_until_ms) {
+            } else if (ev->data_len > 0 && !rx_muted(&s_rx, now_ms())) {
                 // A local sound held the buffer: drop and count this fragment rather than wait.
                 s_spk_drop_bytes += (uint32_t)ev->data_len;
             }
@@ -1074,7 +1055,13 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
         // session manager waits instead of hanging up.
         if (s_session_active && !s_link_lost_ms) s_link_lost_ms = now_ms();
 #if SANDY_RADIO
-        if (s_radio_active) s_radio_dropped = true;   // no auto-reconnect on its socket (ws_open)
+        if (s_radio_active) {
+            // No auto-reconnect on its socket (ws_open): the session manager opens it again, and
+            // no call was on, so her face says nothing of one.
+            s_radio_dropped = true;
+            ESP_LOGW(TAG, "the radio's socket disconnected");
+            break;
+        }
 #endif
         // After this call's auth_ok: a dropped link. Before it: the server was never reached
         // (the call is marked open as soon as the socket starts, so that was no test).
@@ -1396,7 +1383,7 @@ static void spk_task(void *arg) {
                 first_seen = 0;
                 if (paused) {
                     // The rest of the reply is late: wait while the turn is open, up to the cap.
-                    if (!s_turn_open || now_ms() - dry_since >= SPK_TURN_GAP_MAX_MS) {
+                    if (!s_rx.turn_open || now_ms() - dry_since >= SPK_TURN_GAP_MAX_MS) {
                         paused = false;
                         spk_reply_done();
                     }
@@ -1495,7 +1482,7 @@ static void spk_task(void *arg) {
         playing = false;
         first_seen = 0;
         last_stop = now_ms();
-        if (s_turn_open) {
+        if (s_rx.turn_open) {
             paused = true;    // a gap: the cushion fills again before she goes on
             continue;
         }
@@ -1809,9 +1796,7 @@ static void preroll_flush(void) {
 // Someone talks over her: silence her here at once (no round trip), and tell the server.
 static void barge_in(const char *why) {
     ESP_LOGI(TAG, "barge-in: %s", why);
-    s_squelch_until_ms = now_ms() + SPK_SQUELCH_MAX_MS;  // until "interrupted" or end_turn
-    s_rx_has_carry = false;
-    s_turn_open = false;
+    rx_barge(&s_rx, now_ms(), SPK_SQUELCH_MAX_MS);   // muted until "interrupted" or end_turn
     s_spk_flush = true;
     // End the half-duplex tail now, but keep it a time: zero sent the no-reply check back to
     // the call's opening, so stopping her after ninety seconds hung the call up.
@@ -2083,7 +2068,7 @@ static void proc_task(void *arg) {
         const bool vad = res->vad_state == VAD_SPEECH;
         // Listening, the other side of his conversation counts too: a lower bar (the TV
         // across the room stays under it; the server's own far filter is lower as well).
-        const int heard_level = s_call_mode == CALL_LISTEN
+        const int heard_level = s_rx.mode == CALL_LISTEN
                                     ? near_level * VOICE_LISTEN_NEAR_PCT / 100 : near_level;
         const bool speech = vad && avg >= heard_level;
         if (speech && caller_level) {
@@ -2200,7 +2185,7 @@ static void proc_task(void *arg) {
                 barged = true;
                 sandy_talking = false;
             }
-            if (wake && s_call_mode == CALL_LISTEN && !sandy_talking) {
+            if (wake && s_rx.mode == CALL_LISTEN && !sandy_talking) {
                 // Her name while she listens: he is done.
 #if ENABLE_BUZZER
                 buzzer_play(MELODY_YES);
@@ -2221,8 +2206,12 @@ static void proc_task(void *arg) {
             }
             was_talking = sandy_talking;
             if (!s_authed) {
-                // Connecting or reconnecting: capture, flush once authed.
-                if (s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
+                // Connecting or reconnecting: kept, and flushed once authed.
+                if (speech && !sandy_talking) s_tx_open_until = now_ms() + TX_HANGOVER_MS;
+                if (s_preroll && rx_keep_while_down(s_call_authed, now_ms() < s_tx_open_until,
+                                                    sandy_talking)) {
+                    xStreamBufferSend(s_preroll, out, bytes, 0);
+                }
             } else if (sandy_talking) {
                 // Held until it is clearly a person (VOICE_BARGE_MS), then she stops here and
                 // what was held goes up first, so the start of the interruption isn't lost.
@@ -2348,7 +2337,7 @@ static void ws_close(void) {
     ws_transports_free();   // after the client: its task used them until destroy
     s_tx_protected = 0;
     s_preroll_due = false;
-    s_turn_open = false;   // no end_turn will come for a reply cut off with the call
+    rx_new_socket(&s_rx);   // no end_turn will come for a reply cut off with the call
     // Clear again after teardown: a late auth_ok can land during stop().
     s_authed = false;
     // Drop audio queued from the call that just ended.
@@ -2379,7 +2368,6 @@ static void session_end(const char *why) {
     ws_err_take(err, sizeof(err));
     events_add("call", why, err[0] ? err : NULL);
     s_session_active = false;
-    s_call_mode = CALL_TALK;   // no early return leaves her listening face (§4.4)
     VOICE_SESSION(false);
     s_link_lost_ms = 0;
     // A close frame plus the client's stop: bounded by its network timeout, not by us.
@@ -2643,10 +2631,10 @@ static void voice_task(void *arg) {
 
 
     // Core 1: the amp (highest), the mics and the echo cancelling's feed, about all it has.
-    // Core 0: Wi-Fi/TLS, the uplink (6, may wait; 3 KB internal stack), the front-end reader,
-    // the face. Separate checks so the log says which failed.
+    // Core 0: Wi-Fi/TLS, the uplink (6, may wait), the front-end reader, the face. Separate
+    // checks so the log says which failed.
     int audio_task_fail = 0;
-    if (xTaskCreatePinnedToCore(ws_tx_task, "voice_tx", 3072, NULL, 6, NULL, 0) != pdPASS) {
+    if (xTaskCreatePinnedToCore(ws_tx_task, "voice_tx", VOICE_TX_STACK, NULL, 6, NULL, 0) != pdPASS) {
         audio_task_fail++;
         ESP_LOGE(TAG, "audio task voice_tx create FAILED");
     }
@@ -2873,11 +2861,11 @@ static void voice_task(void *arg) {
                 session_heap_report();
                 session_end("link_lost");
             }
-        } else if (s_call_mode == CALL_LISTEN) {
+        } else if (s_rx.mode == CALL_LISTEN) {
             // Listening: the server keeps the clocks (two hours, ten quiet minutes). These are
             // wider, for a server that died silently, so the mic is never left open for ever.
             const int64_t t = now_ms();
-            if (t - s_listen_since > VOICE_LISTEN_MAX_MS) {
+            if (t - s_rx.listen_since > VOICE_LISTEN_MAX_MS) {
                 ESP_LOGW(TAG, "listening passed its %d min cap, closing", VOICE_LISTEN_MAX_MS / 60000);
                 session_heap_report();
                 session_end("listen_cap");
@@ -2886,7 +2874,7 @@ static void voice_task(void *arg) {
                          VOICE_LISTEN_IDLE_MS / 60000);
                 session_heap_report();
                 session_end("listen_idle");
-            } else if (t - max_ms(s_last_rx_any_ms, s_listen_since) > VOICE_LISTEN_DEAD_MS) {
+            } else if (t - max_ms(s_last_rx_any_ms, s_rx.listen_since) > VOICE_LISTEN_DEAD_MS) {
                 ESP_LOGW(TAG, "nothing from the server for %d s while listening, closing",
                          VOICE_LISTEN_DEAD_MS / 1000);
                 session_heap_report();

@@ -26,6 +26,7 @@ idf_component_register(
         "sandy_led.c"
         "sandy_status.c"
         "sandy_say_rules.c"
+        "sandy_rx_rules.c"
         "sandy_clips.c"
         "sandy_health.c"
         "sandy_events.c"

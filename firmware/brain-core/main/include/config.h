@@ -129,6 +129,9 @@
 #define LINK_EVENTS_EACH        4
 // Its task's stack, internal: the TLS handshake and every command run on it.
 #define LINK_STACK              7168
+// The call's uplink. A write that fails tears the socket down on this task: the TLS error path,
+// the drop's event and her face, for which the socket's own task needed 6 KB too.
+#define VOICE_TX_STACK          6144
 
 // ─── Health (sandy_health.c) ───
 // This many crash restarts (panic or watchdog) without a run of HEALTH_STABLE_MS between
