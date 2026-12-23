@@ -158,7 +158,6 @@ static volatile bool s_preroll_due;
 // Two writers (websocket, local sounds); a stream buffer allows one at a time.
 static SemaphoreHandle_t s_spk_wr_lock;
 
-#if ENABLE_WAKEWORD
 // The WS (paid link) is up only between a wake word and the following silence.
 static volatile bool s_session_active;       // WS up + mic streaming
 static volatile bool s_wake_req;             // wake heard; manager should open
@@ -177,9 +176,6 @@ static int64_t s_session_open_ms;            // when this session opened
 // When full, the OLDEST audio is kept (the question).
 static StreamBufferHandle_t s_preroll;
 #define PREROLL_BYTES   (128 * 1024)  // 4 s at 16 kHz / 16-bit
-#else
-static const bool s_session_active = true;    // no gate: always streaming
-#endif
 
 // ~100 ms frames at 16 kHz.
 #define MIC_FRAME_SAMPLES   1600
@@ -868,12 +864,10 @@ static void on_ws_text(const char *msg, int len) {
         if (!s_playing && xStreamBufferIsEmpty(s_spk_stream) && s_rx.mode != CALL_LISTEN) {
             VOICE_FACE(MOOD_THINKING);
         }
-#if ENABLE_WAKEWORD
         // Always-on build: no idle close to hold off.
         const int64_t t = now_ms();
         if (!s_working_since) s_working_since = t;
         if (t - s_working_since < VOICE_WORKING_MAX_MS) s_session_voice_ms = t;
-#endif
     } else if (!strcmp(type, "mode")) {
         char mode[12];
         if (!json_str_field(msg, len, "mode", mode, sizeof(mode))) mode[0] = '\0';
@@ -886,12 +880,10 @@ static void on_ws_text(const char *msg, int len) {
             ESP_LOGI(TAG, "listening mode: silent, writing it down");
         } else if (!strcmp(mode, "talk") && s_rx.mode == CALL_LISTEN) {
             s_rx.mode = CALL_TALK;
-#if ENABLE_WAKEWORD
             // Her caps count the talk only: the cap moves on by the time listened, and the
             // quiet and no-reply clocks start now, or the call would end the moment she talks.
             s_session_open_ms += t - s_rx.listen_since;
             s_session_voice_ms = t;
-#endif
             s_last_rx_audio_ms = t - VOICE_HALF_DUPLEX_TAIL_MS;
             VOICE_FACE(MOOD_FOCUSED);
             ESP_LOGI(TAG, "listening mode over after %lld s", (long long)((t - s_rx.listen_since) / 1000));
@@ -1307,11 +1299,7 @@ static bool say_chunk(int *spk_fails) {
     // A closed radio's buffer plays on, low, until it is empty.
     radio = s_radio_active || (s_radio_stream && xStreamBufferBytesAvailable(s_radio_stream));
 #endif
-#if ENABLE_WAKEWORD
     const bool wake = s_wake_req;
-#else
-    const bool wake = false;   // no wake word: always streaming, so never free anyway
-#endif
     if (!say_rules_speaker_free(s_session_active, wake, s_playing,
                                 xStreamBufferBytesAvailable(s_spk_stream) > 0, radio)) {
         // A call or the radio takes the speaker: the line stops where it is and is not
@@ -1438,12 +1426,10 @@ static void spk_task(void *arg) {
         size_t n = xStreamBufferReceive(s_spk_stream, buf, sizeof(buf), 0) & ~(size_t)1;
         if (n) {
             dry_since = 0;
-#if SPK_VOL_SHIFT
             int16_t *s = (int16_t *)buf;
             for (int i = 0; i < (int)(n / sizeof(int16_t)); i++) {
                 s[i] = (int16_t)(((int32_t)s[i] * SPK_VOL_MUL) >> SPK_VOL_SHIFT);
             }
-#endif
             // Runtime volume BEFORE the reference is taken, so the AEC sees what the amp plays.
             {
                 int16_t *v = (int16_t *)buf;
@@ -1564,7 +1550,7 @@ static bool afe_init(void) {
         ESP_LOGE(TAG, "audio front end: no configuration");
         return false;
     }
-    cfg->wakenet_init = ENABLE_WAKEWORD && cfg->wakenet_model_name;
+    cfg->wakenet_init = cfg->wakenet_model_name != NULL;
     cfg->wakenet_mode = DET_MODE_90;
     // A fixed gain follows it (VOICE_MIC_GAIN_SHIFT): the levels below were tuned on that.
     cfg->agc_init = false;
@@ -1754,7 +1740,6 @@ static void ws_tx_task(void *arg) {
     }
 }
 
-#if ENABLE_WAKEWORD
 // Internal SRAM after every call vs. the first call: a leak keeps falling,
 // fragmentation settles.
 static void session_heap_report(void) {
@@ -1770,9 +1755,7 @@ static void session_heap_report(void) {
              (unsigned)s_sessions, (unsigned)freeb, (unsigned)large,
              (int)freeb - (int)s_first_free);
 }
-#endif
 
-#if ENABLE_WAKEWORD
 // ── Uplink: speech, not the room ──
 // The front end says when it is speech; a hangover keeps trailing words and lets the
 // server see the quiet that ends the turn.
@@ -1804,7 +1787,6 @@ static void barge_in(const char *why) {
     s_session_voice_ms = now_ms();
     s_barge_pending = true;
 }
-#endif
 
 // The front end works at full headroom; this fixed gain (saturating) brings its output
 // to the level the thresholds and the server expect. Returns the mean level.
@@ -2023,9 +2005,7 @@ static void proc_task(void *arg) {
     int level_at = 0;
     int caller_level = 0;              // how loud the caller is (wake word, then their speech)
     int near_level = VOICE_NEAR_MIN;   // VOICE_NEAR_PCT of it
-#if ENABLE_WAKEWORD
     bool was_talking = false;          // she was talking on the last chunk
-#endif
 #if SANDY_RADIO
     int confirm_ms = 0;                // his speech since a wake word over the radio
     int radio_turn = -1;               // the neck's angle, kept until his words come
@@ -2096,7 +2076,6 @@ static void proc_task(void *arg) {
         bool barged = false;
 
 
-#if ENABLE_WAKEWORD
         if (!s_session_active) {
             // Woken, the call not open yet (freeing memory, waiting out an update check, the
             // socket): keep what is said, or the start of the question is lost.
@@ -2244,9 +2223,6 @@ static void proc_task(void *arg) {
                 mic_send(out, bytes);
             }
         }
-#else
-        if (s_authed) mic_send(out, bytes);
-#endif
         echo_probe_out(res->data, frames, probe_talking, vad, speech, avg, near_level, barged);
 
         int64_t t = now_ms();
@@ -2360,7 +2336,6 @@ bool voice_play_local_pcm(const int16_t *pcm, size_t bytes) {
     return ok;
 }
 
-#if ENABLE_WAKEWORD
 // The one way a session ends. Releases, in order: socket, network claim,
 // command model, face. `why` is kept as the call's end event (sandy_events.h).
 static void session_end(const char *why) {
@@ -2508,7 +2483,6 @@ static void end_cue(void) {
     s_end_melody = MELODY_NONE;
     s_end_mood = MOOD_COUNT;
 }
-#endif
 
 // From the session manager: the Wi-Fi status after a few seconds without it.
 static void net_tick(void) {
@@ -2561,7 +2535,7 @@ static void clock_tick(void) {
     }
 }
 
-#if ENABLE_WAKEWORD && ENABLE_SERVO
+#if ENABLE_SERVO
 // The turn toward the caller, kept back until the call is open.
 static void neck_turn_tick(void) {
     const int angle = s_turn_to;
@@ -2584,9 +2558,7 @@ static void voice_task(void *arg) {
     // 1 MB PSRAM ≈ 21 s at 24 kHz: Gemini streams faster than realtime (192 KB overflowed).
     s_spk_stream = xStreamBufferCreateWithCaps(1024 * 1024, 1, MALLOC_CAP_SPIRAM);
     s_tx_stream  = xStreamBufferCreateWithCaps(TX_STREAM_BYTES, 1, MALLOC_CAP_SPIRAM);
-#if ENABLE_WAKEWORD
     s_preroll = xStreamBufferCreateWithCaps(PREROLL_BYTES, 1, MALLOC_CAP_SPIRAM);
-#endif
     s_ws_mutex = xSemaphoreCreateMutex();
     s_spk_wr_lock = xSemaphoreCreateMutex();
     s_rx_text = heap_caps_malloc(RX_TEXT_MAX, MALLOC_CAP_SPIRAM);
@@ -2669,7 +2641,6 @@ static void voice_task(void *arg) {
         status_set(SANDY_PART_VOICE, SANDY_ST_LOW_MEMORY);
     }
 
-#if ENABLE_WAKEWORD
     if (!s_wake_ready) {
         // Fail closed: without a wake word the mic stays local (no always-on streaming).
         // Command words still open a session if loaded.
@@ -2897,15 +2868,6 @@ static void voice_task(void *arg) {
         }
         vTaskDelay(pdMS_TO_TICKS(100));
     }
-#else
-    // Always-on build: the link needs the network and the clock first.
-    while (!wifi_sandy_is_connected() || !clock_ok()) {
-        net_tick();
-        vTaskDelay(pdMS_TO_TICKS(500));
-    }
-    ws_open();
-    vTaskDelete(NULL);  // setup done; the audio tasks carry on
-#endif
 }
 
 esp_err_t voice_init(void) {
@@ -2916,9 +2878,7 @@ esp_err_t voice_init(void) {
 
 #if ENABLE_ECHO_PROBE
 void voice_dev_wake(void) {
-#if ENABLE_WAKEWORD
     if (!s_session_active) s_wake_req = true;
-#endif
 }
 #endif
 
@@ -2946,9 +2906,5 @@ bool voice_is_connected(void) {
 }
 
 bool voice_session_is_active(void) {
-#if ENABLE_WAKEWORD
     return s_session_active;
-#else
-    return s_authed;  // always-on build: connected = in conversation
-#endif
 }

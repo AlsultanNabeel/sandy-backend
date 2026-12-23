@@ -24,14 +24,13 @@ A subsystem set to 0 is not present in the binary. It is not broken and not hidd
 | `ENABLE_OTA` | on | needs WIFI: signed releases from the server |
 | `ENABLE_LINK` | on | needs WIFI: the control link, commands and heartbeat |
 | `ENABLE_VOICE` | on | needs WIFI |
-| `ENABLE_WAKEWORD` | on | local WakeNet gate for voice (needs VOICE) |
 | `ENABLE_SPK_TEST` | off | triple-beep amp + speaker check |
 | `ENABLE_REMOTE` | off (sale) / on (dev) | OTA upload + serial log over WiFi (needs WIFI) |
 | `ENABLE_ECHO_PROBE` | on (if ENABLE_REMOTE && defined(SANDY_ECHO_PROBE) && SANDY_ECHO_PROBE) / off (unless ENABLE_REMOTE && defined(SANDY_ECHO_PROBE) && SANDY_ECHO_PROBE) |  |
 | `ENABLE_PROVISION` | on | needs WIFI: SoftAP setup page when no network answers |
 | `ENABLE_IR` | on | needs LINK: IR learn + replay over RMT |
 | `ENABLE_LED` | on | on-board WS2812 status LED |
-| `ENABLE_RADIO` | on | needs VOICE + WAKEWORD: a station from the server on her speaker |
+| `ENABLE_RADIO` | on | needs VOICE: a station from the server on her speaker |
 
 ## Reachable from the app
 

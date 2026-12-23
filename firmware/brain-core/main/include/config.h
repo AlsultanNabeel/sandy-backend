@@ -12,7 +12,6 @@
 #define ENABLE_OTA      1   // needs WIFI: signed releases from the server
 #define ENABLE_LINK     1   // needs WIFI: the control link, commands and heartbeat
 #define ENABLE_VOICE    1   // needs WIFI
-#define ENABLE_WAKEWORD 1   // local WakeNet gate for voice (needs VOICE)
 #define ENABLE_SPK_TEST 0   // triple-beep amp + speaker check
 // Dev only (`idf.py -B build-dev -DSANDY_DEV=1 build`): signed image upload + log stream on
 // the LAN. Every other build defines SANDY_RETAIL (main/CMakeLists.txt) and closes them.
@@ -41,7 +40,7 @@
 #define PROVISION_NO_SERVER_MS (10 * 60 * 1000)
 #define ENABLE_IR       1   // needs LINK: IR learn + replay over RMT
 #define ENABLE_LED      1   // on-board WS2812 status LED
-#define ENABLE_RADIO    1   // needs VOICE + WAKEWORD: a station from the server on her speaker
+#define ENABLE_RADIO    1   // needs VOICE: a station from the server on her speaker
 
 // The speaker test opens the very I2S port the voice holds (the amp): beside it, it
 // failed at boot. It is a bench tool for a board without voice.
@@ -50,7 +49,7 @@
 #endif
 // The radio lives in the voice's session manager (its wake word closes it for the call):
 // without the voice and the wake word it is simply off.
-#define SANDY_RADIO (ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD)
+#define SANDY_RADIO (ENABLE_RADIO && ENABLE_VOICE)
 
 // ─── GPIO Pins (ESP32-S3-DevKitC-1 N16R8) ───
 // Do not use: 33-37 octal PSRAM, 0/3/45/46 strapping, 43/44 UART0, 19/20 USB, 48 RGB LED.

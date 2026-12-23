@@ -1454,23 +1454,6 @@ static void sleep_timer_cb(lv_timer_t *t) {
     }
 }
 
-// ─── Demo: cycle every mood for hardware checks ───
-#define FACE_DEMO 0
-#if FACE_DEMO
-static const char *MOOD_NAMES[MOOD_COUNT] = {
-    "IDLE", "HAPPY", "CURIOUS", "SAD", "ALERT", "SURPRISED", "BIG_HAPPY",
-    "FOCUSED", "BORED", "EXCITED", "LOVE", "ANGRY", "CONFUSED", "THINKING",
-    "SLEEPY", "SHY", "PROUD", "WORRIED", "PLAYFUL", "CALM", "GRUMPY",
-    "HOPEFUL", "GRATEFUL", "DISAPPOINTED", "SILLY", "LISTENING",
-};
-static void demo_timer_cb(lv_timer_t *t) {
-    sandy_mood_t m = (s_mood + 1) % MOOD_COUNT;
-    s_mood = m;
-    g_current_mood = m;
-    ESP_LOGI(TAG, "demo mood [%d/%d]: %s", (int)m + 1, MOOD_COUNT, MOOD_NAMES[m]);
-}
-#endif
-
 // ─── Build the face objects ───
 static lv_obj_t *make_eye(int x) {
     lv_obj_t *eye = lv_obj_create(lv_scr_act());
@@ -1747,9 +1730,6 @@ static void build_face(void) {
     lv_obj_move_foreground(s_banner);   // above the picture panel too
     lv_timer_create(screen_timer_cb, 100, NULL);
     lv_timer_create(stuck_face_timer_cb, 500, NULL);
-#if FACE_DEMO
-    lv_timer_create(demo_timer_cb, 5000, NULL);   // cycle all moods, 5 s each
-#endif
 }
 
 // ─── LCD hardware init ───

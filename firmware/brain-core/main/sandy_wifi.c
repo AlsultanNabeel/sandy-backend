@@ -43,7 +43,6 @@ static TaskHandle_t       s_retry_task;
 static volatile bool s_switching;
 static volatile bool s_hold;      // wifi_sandy_hold: a scan owns the radio
 static volatile int  s_bad_pass_count;
-static volatile bool s_had_ip_this_try;
 
 // The saved networks (WIFI_NETS_MAX), last joined first; defined with the store below.
 static volatile int s_net_count;
@@ -174,7 +173,6 @@ static void _retry_task(void *arg) {
 // that worked. Slots 1.. are "ssid1"/"pass1" and on.
 #define K_SSID    "ssid"
 #define K_PASS    "pass"
-#define K_TRYING  "trying"
 
 typedef struct { char ssid[33]; char pass[65]; } wifi_net_t;
 static wifi_net_t s_nets[WIFI_NETS_MAX];   // last joined first
@@ -296,14 +294,6 @@ static void _load_creds(void) {
     nvs_handle_t h;
     if (nvs_open(WIFI_NS, NVS_READWRITE, &h) != ESP_OK) return;
 
-    // حارس الإقلاع: علامة «قيد التجربة» بتنمسح عند كل إقلاع، والشبكة المحفوظة
-    // بتنقرا دايمًا لأنها آخر شبكة نجحت.
-    uint8_t trying = 0;
-    if (nvs_get_u8(h, K_TRYING, &trying) == ESP_OK && trying) {
-        ESP_LOGW(TAG, "a network switch was interrupted — back on the last good one");
-        nvs_erase_key(h, K_TRYING);
-        if (nvs_commit(h) != ESP_OK) ESP_LOGW(TAG, "could not clear the switch marker");
-    }
     // Slot 0 is the old single network's keys: a board that kept one network reads it as a
     // list of one. A gap is skipped, not taken as the end.
     for (int i = 0; i < WIFI_NETS_MAX; i++) {
@@ -354,17 +344,6 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
     char old_ssid[33], old_pass[65];
     snprintf(old_ssid, sizeof(old_ssid), "%s", s_ssid);
     snprintf(old_pass, sizeof(old_pass), "%s", s_pass);
-
-    // «قيد التجربة» بينكتب قبل ما نلمس الراديو.
-    nvs_handle_t h;
-    if (nvs_open(WIFI_NS, NVS_READWRITE, &h) != ESP_OK ||
-        nvs_set_u8(h, K_TRYING, 1) != ESP_OK || nvs_commit(h) != ESP_OK) {
-        // Without the marker, a power cut could boot into an unproven network.
-        ESP_LOGE(TAG, "could not mark the trial — switch refused");
-        s_switching = false;
-        return WIFI_SWITCH_FAILED;
-    }
-    nvs_close(h);
 
     ESP_LOGW(TAG, "trying network '%s' (%d s for an address and %d for the server, "
              "then back to '%s')", ssid, WIFI_TRY_WINDOW_MS / 1000,
@@ -418,19 +397,16 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
         no_server = !ok;
     }
 
-    if (nvs_open(WIFI_NS, NVS_READWRITE, &h) == ESP_OK) {
-        esp_err_t e = ESP_OK;
-        if (ok) {
-            // Kept first of the saved networks (the same name again replaces its old
-            // password); the others stay, up to WIFI_NETS_MAX, the oldest dropped.
-            nets_lock();
-            int at = 0;
-            while (at < s_net_count && strcmp(s_nets[at].ssid, ssid)) at++;
-            nets_to_front(at, ssid, pass);
-            e = nets_save(h);
-            nets_unlock();
-        }
-        nvs_erase_key(h, K_TRYING);
+    nvs_handle_t h;
+    if (ok && nvs_open(WIFI_NS, NVS_READWRITE, &h) == ESP_OK) {
+        // Kept first of the saved networks (the same name again replaces its old
+        // password); the others stay, up to WIFI_NETS_MAX, the oldest dropped.
+        nets_lock();
+        int at = 0;
+        while (at < s_net_count && strcmp(s_nets[at].ssid, ssid)) at++;
+        nets_to_front(at, ssid, pass);
+        esp_err_t e = nets_save(h);
+        nets_unlock();
         if (e == ESP_OK) e = nvs_commit(h);
         nvs_close(h);
         if (e != ESP_OK) ESP_LOGE(TAG, "the new network works but was not saved: %s",

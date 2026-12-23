@@ -37,7 +37,7 @@ def _define(name: str) -> str:
 
 def test_the_switch_and_its_limits():
     assert _define("ENABLE_RADIO") == "1"
-    assert _define("SANDY_RADIO") == "(ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD)"
+    assert _define("SANDY_RADIO") == "(ENABLE_RADIO && ENABLE_VOICE)"
     assert _define("RADIO_DUCK_PCT") == "15"
     assert _define("RADIO_MAX_MS") == "(255 * 60 * 1000)"          # four and a quarter hours
     assert _define("RADIO_STREAM_BYTES") == "(512 * 1024)"
