@@ -1471,18 +1471,6 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
             speaking = False
             silence_ms = utter_ms = speech_ms = 0.0
             return
-        # Measured in speech, not elapsed time (the closing silence is inside utter_ms).
-        if state.get("replying") and _she_is_really_answering(state) \
-                and speech_ms < _barge_bar_ms(state):
-            logger.info("[voice_ws] ignoring a %.1fs blip while she is answering "
-                        "(last audio from her %.1fs ago)", speech_ms / 1000,
-                        time.monotonic() - float(state.get("last_out_at") or 0))
-            speaking = False
-            silence_ms = 0.0
-            utter_ms = 0.0
-            speech_ms = 0.0
-            turn_levels = []
-            return
         if utter_ms >= _VAD_MIN_UTTER_MS:
             # This turn's own audio (16 kHz, 16-bit = 32 bytes a millisecond).
             await _learn_voice(session, recent.snapshot()[-int(utter_ms * 32):])

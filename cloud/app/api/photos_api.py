@@ -194,7 +194,7 @@ def register_photos_api(app, mongo_db=None):
     def add_photo(claims):
         """Add a base64 photo (or data URI); caption/tags are generated in the background."""
         body = request.get_json(silent=True) or {}
-        image_b64 = (body.get("image") or "").strip()
+        image_b64 = str(body.get("image") or "").strip()
         if not image_b64:
             return jsonify({"error": "image_required"}), 400
         if "," in image_b64 and image_b64.lstrip().startswith("data:"):
@@ -213,9 +213,9 @@ def register_photos_api(app, mongo_db=None):
             # Whitespace can slip past the character check.
             return jsonify({"error": "image_too_large"}), 413
 
-        name = (body.get("name") or "").strip() or None
-        album = (body.get("album") or "").strip()
-        group = (body.get("group") or "").strip()
+        name = str(body.get("name") or "").strip() or None
+        album = str(body.get("album") or "").strip()
+        group = str(body.get("group") or "").strip()
 
         uid = current_user_id()
         if not uid:

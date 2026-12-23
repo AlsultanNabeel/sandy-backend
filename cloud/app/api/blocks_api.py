@@ -49,33 +49,6 @@ APP_STATUSES = ("pending", "cancelled")
 MAX_SNOOZE_MIN = 24 * 60
 MAX_ARMED = 500
 
-_MESSAGES = {
-    "invalid_body": "الطلب مش مفهوم.",
-    "text_required": "اكتب النص أول.",
-    "text_too_long": "النص طويل كثير.",
-    "data_too_big": "المعلومات الإضافية كبيرة كثير.",
-    "invalid_kind": "النوع أو الحقول مش معروفة.",
-    "invalid_date": "التاريخ مش مفهوم.",
-    "invalid_limit": "العدد مش صحيح.",
-    "invalid_cursor": "الصفحة المطلوبة مش مفهومة.",
-    "invalid_done": "قيمة «تم» لازم تكون صح أو غلط.",
-    "fire_at_required": "حدّد وقت التذكير.",
-    "fire_at_in_past": "الوقت لازم يكون بالمستقبل.",
-    "invalid_recurrence": "التكرار مش مفهوم.",
-    "invalid_status": "الحالة مش مسموحة.",
-    "invalid_minutes": "عدد الدقايق مش صحيح.",
-    "unknown_token": "هالجهاز مش مسجّل للإشعارات.",
-    "invalid_period": "الفترة مش معروفة.",
-    "not_found": "ما لقيته.",
-    "not_saved": "ما قدرت أحفظ، جرّب كمان شوي.",
-    "invalid_id": "رقم التعريف مش صحيح.",
-    "invalid_amount": "المبلغ مش صحيح.",
-    "invalid_turn": "ما في رد محدد للتراجع عنه.",
-    "nothing_to_undo": "ما ضل إشي من هالرد لأرجّعه.",
-    "id_taken": "رقم التعريف مستعمل.",
-    "summary_failed": "ما قدرت أعمل الملخّص هلّق، جرّب كمان شوي.",
-}
-
 _TYPE_NAMES = {str: "string", int: "int", float: "number", bool: "bool",
                list: "list", dict: "object", datetime: "datetime"}
 
@@ -87,7 +60,7 @@ class _Invalid(Exception):
 
 
 def _refuse(code: str, status: int = 400):
-    return jsonify({"error": code, "message": _MESSAGES.get(code, _MESSAGES["invalid_body"])}), status
+    return jsonify({"error": code, "message": say(f"blocks_{code}")}), status
 
 
 def _answers_invalid(view):

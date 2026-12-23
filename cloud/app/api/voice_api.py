@@ -28,8 +28,8 @@ def register_voice_api(app) -> None:
     @require_auth
     def api_voice_tts(claims):
         body = request.get_json(silent=True) or {}
-        text = (body.get("text") or "").strip()
-        mood = (body.get("mood") or "neutral").strip() or "neutral"
+        text = str(body.get("text") or "").strip()
+        mood = str(body.get("mood") or "neutral").strip() or "neutral"
         if not text:
             return jsonify({"error": "text_required"}), 400
 

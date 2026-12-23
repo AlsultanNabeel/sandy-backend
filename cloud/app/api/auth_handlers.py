@@ -159,12 +159,9 @@ def verify_token(token: str) -> Optional[dict]:
 
 
 def _claims_from_request() -> Optional[dict]:
-    """Verified claims from the Authorization header, else a ``token`` field in the JSON body."""
+    """Verified claims from the Authorization header."""
     auth_header = request.headers.get("Authorization", "")
     token_str = auth_header.removeprefix("Bearer ").strip()
-    if not token_str:
-        body = request.get_json(silent=True) or {}
-        token_str = (body.get("token") or "").strip()
     if not token_str:
         return None
     return verify_token(token_str)

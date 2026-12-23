@@ -27,7 +27,7 @@ class TurnCtx:
     confirmed: bool = False         # set only when replaying a held action after "yes"
     # On that replay, the rows the question named: the yes acts on these, never a new search.
     held_ids: Optional[List[str]] = None
-    image_state: Optional[Dict[str, Any]] = None
+    with_image: bool = False        # a photo came with this message
     # Things a tool made that are not for the model (image bytes).
     artifacts: Dict[str, Any] = field(default_factory=dict)
     # Every tool call of the turn and its result, in order (`tools.execute`), and the names

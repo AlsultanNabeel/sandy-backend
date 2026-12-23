@@ -10,7 +10,7 @@ import queue
 import threading
 import time
 
-from flask import Flask, jsonify, request, Response
+from flask import Flask, jsonify, request, Request, Response
 from flask_cors import CORS
 
 from app.brain import lang, language_guard
@@ -37,6 +37,15 @@ _ROUTE_BUDGET_S = ROUTE_BUDGET_S
 # turn goes on in its thread; Siri and the share sheet send no client_msg_id, so their retry
 # is a new paid turn, and without a cap those piled up.
 _MAX_AGENT_TURNS_PER_USER = 2
+
+
+class _Request(Request):
+    """A JSON body that is not an object (a list, a number) reads as no body, so every route
+    refuses it as it refuses an empty one."""
+
+    def get_json(self, *args, **kwargs):
+        body = super().get_json(*args, **kwargs)
+        return body if isinstance(body, dict) else None
 
 
 class _TurnsRunning:
@@ -72,6 +81,7 @@ def create_app(*, mongo_db=None):
     from app.api.auth_handlers import require_auth
 
     app = Flask(__name__)
+    app.request_class = _Request
     app.config["MAX_CONTENT_LENGTH"] = _MAX_CONTENT_LENGTH
     from app.config import APP_ENV, RELEASE_ID
     _frontend = os.getenv("FRONTEND_URL", "").strip()
@@ -112,6 +122,11 @@ def create_app(*, mongo_db=None):
         if err.http_status >= 500:
             logger.error("[api] %s: %s", err.code, err)
         return jsonify({"error": err.code}), err.http_status
+
+    @app.errorhandler(500)
+    def _handle_crash(_err):
+        # Flask has logged it; the app reads JSON, never a web page.
+        return jsonify({"error": "server_error"}), 500
 
     @app.route("/health", methods=["GET"])
     def health():
@@ -289,7 +304,7 @@ def create_app(*, mongo_db=None):
 
         user_id = claims.get("user_id") or ""
         role = claims.get("role", "guest")
-        message = (body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
+        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
 
         with turn_timing.step("profile"):
             _profile = build_user_profile(claims)
@@ -297,7 +312,7 @@ def create_app(*, mongo_db=None):
         with turn_timing.step("wait_saves"):
             wait_for_saves(mongo_db, user_id)
         # Optional chat session: each conversation gets its own memory thread.
-        conversation_id = (body.get("conversation_id") or "").strip()
+        conversation_id = str(body.get("conversation_id") or "").strip()
         # Must match run_turn's thread_id so the held action round-trips.
         thread_id = conversation_id or user_id
         from app.features import attachments
@@ -389,7 +404,7 @@ def create_app(*, mongo_db=None):
 
     def _conversation_refusal(user_id: str, body: dict):
         """A named conversation must be the caller's; the first turn naming a new app-chosen id creates it."""
-        cid = (body.get("conversation_id") or "").strip()
+        cid = str(body.get("conversation_id") or "").strip()
         if not cid or mongo_db is None:
             return None
         if ensure_conversation(mongo_db, user_id, cid):
@@ -408,7 +423,7 @@ def create_app(*, mongo_db=None):
     def web_agent(claims):
         body = request.get_json(silent=True) or {}
 
-        message = (body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
+        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
         if not message and not body.get("attachments"):
             return jsonify({"error": "no message"}), 400
 
@@ -424,7 +439,7 @@ def create_app(*, mongo_db=None):
         # Idempotency: a retried send (same client_msg_id, same conversation) is
         # answered from the ledger — never run, never metered twice.
         cmid = _client_msg_id(body)
-        cid = (body.get("conversation_id") or "").strip()
+        cid = str(body.get("conversation_id") or "").strip()
         if cmid:
             with turn_timing.step("claim"):
                 turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
@@ -485,7 +500,7 @@ def create_app(*, mongo_db=None):
         from app.brain.model import clear_stream_hooks, set_stream_hooks
 
         body = request.get_json(silent=True) or {}
-        message = (body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
+        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
         if not message and not body.get("attachments"):
             return jsonify({"error": "no message"}), 400
 
@@ -506,7 +521,7 @@ def create_app(*, mongo_db=None):
 
         # A retry of a send the network cut: replay the stored reply, or wait for the running one.
         cmid = _client_msg_id(body)
-        cid = (body.get("conversation_id") or "").strip()
+        cid = str(body.get("conversation_id") or "").strip()
         if cmid:
             with turn_timing.step("claim"):
                 turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
@@ -631,7 +646,7 @@ def create_app(*, mongo_db=None):
     def web_image(claims):
         body = request.get_json(silent=True) or {}
 
-        prompt = (body.get("prompt") or "").strip()
+        prompt = str(body.get("prompt") or "").strip()
         if not prompt:
             return jsonify({"error": "no prompt"}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
@@ -664,8 +679,8 @@ def create_app(*, mongo_db=None):
     def web_image_edit(claims):
         body = request.get_json(silent=True) or {}
 
-        prompt = (body.get("prompt") or "").strip()
-        image_b64 = (body.get("image") or "").strip()
+        prompt = str(body.get("prompt") or "").strip()
+        image_b64 = str(body.get("image") or "").strip()
         if not prompt or not image_b64:
             return jsonify({"error": "no_prompt_or_image", "message": lang.say("image_needs_both")}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
@@ -704,8 +719,8 @@ def create_app(*, mongo_db=None):
         """Describe a base64 image in Sandy's voice."""
         body = request.get_json(silent=True) or {}
 
-        image_b64 = (body.get("image") or "").strip()
-        question = (body.get("question") or "صف هذه الصورة بتفصيل").strip()
+        image_b64 = str(body.get("image") or "").strip()
+        question = str(body.get("question") or "صف هذه الصورة بتفصيل").strip()
         if len(question) > _MAX_IMAGE_PROMPT_CHARS:
             return jsonify({"error": "question_too_long"}), 413
         # لغة الردّ من السؤال نفسه، نفس القاعدة بكل القنوات.

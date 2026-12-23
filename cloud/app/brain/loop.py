@@ -100,7 +100,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
     with turn_timing.step("tools_spec"):
         # The core, what his message points at, and `more_tools` for the rest (`tool_groups`).
         turn = tool_groups.Turn(tools.openai_tools(ctx.user_id), ctx.message,
-                                thread_id=ctx.thread_id, with_image=bool(ctx.image_state))
+                                thread_id=ctx.thread_id, with_image=ctx.with_image)
     # The groups this turn used stay sent in the conversation's next turns, however it ends.
     try:
         on_step = model.step_hook()
@@ -360,8 +360,8 @@ def _opened_note(opened: List[Dict[str, Any]]) -> str:
             + "\n".join(json.dumps(o, ensure_ascii=False, default=str) for o in opened))
 
 
-def _fast(message: str, ctx: TurnCtx, image_state) -> Optional[Dict[str, Any]]:
-    fc = try_fast_route(message, image_state=image_state)
+def _fast(message: str, ctx: TurnCtx) -> Optional[Dict[str, Any]]:
+    fc = try_fast_route(message)
     if fc is None:
         return None
     result = tools.execute(fc["name"], fc.get("args") or {}, ctx)
@@ -371,7 +371,6 @@ def _fast(message: str, ctx: TurnCtx, image_state) -> Optional[Dict[str, Any]]:
 
 def run_turn(message: str, user_id: str, chat_id: str, *,
              pending_state: Optional[Dict[str, Any]] = None, source: str = "user",
-             image_state: Optional[Dict[str, Any]] = None,
              conversation_id: Optional[str] = None,
              attachments: Optional[List[Dict[str, Any]]] = None,
              complete: Optional[Callable] = None, client_msg_id: str = "",
@@ -394,8 +393,7 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
             lang.naming(), events.using_source("voice" if source == "voice" else "chat"):
         try:
             state = _run_turn(message, user_id, chat_id, pending_state=pending_state,
-                              source=source, image_state=image_state,
-                              conversation_id=conversation_id, attachments=attachments or [],
+                              source=source, conversation_id=conversation_id, attachments=attachments or [],
                               complete=complete or router.for_user(user_id),
                               client_msg_id=client_msg_id, history=history,
                               turn_id=trace.id, answer=answer, claim=claim)
@@ -476,15 +474,15 @@ def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
     return (message + " " + marks).strip()
 
 
-def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
+def _run_turn(message, user_id, chat_id, *, pending_state, source,
               conversation_id, attachments, complete, client_msg_id, history,
               turn_id, answer="", claim=None) -> Dict[str, Any]:
     t0 = time.perf_counter()
     began = datetime.now(timezone.utc)
     thread_id = str(conversation_id or chat_id)
     ctx = TurnCtx(user_id=str(user_id), message=message, thread_id=thread_id,
-                  source="voice" if source == "voice" else "chat", image_state=image_state,
-                  turn_id=turn_id, claim=claim)
+                  source="voice" if source == "voice" else "chat",
+                  with_image=any(a.get("kind") == "image" for a in attachments), turn_id=turn_id, claim=claim)
     with turn_timing.step("before_turn"):
         held = confirm.live(pending_state)
         if history is None:
@@ -497,7 +495,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     # or edited reply can take it all back.
     with blocks_base.journal() as effects, changes.recording(ctx.turn_id):
         try:
-            settled = _settle(held, message, ctx, image_state, user_id, thread_id,
+            settled = _settle(held, message, ctx, user_id, thread_id,
                               history, complete, attachments, began, answer)
             with turn_timing.step("suggestion"):
                 outcome = _with_suggestion(settled, ctx, message, history)
@@ -645,7 +643,7 @@ def _undo_offer(turn: str) -> Optional[Dict[str, Any]]:
     return {"turn": turn, "label": "، ".join(f"«{n}»" for n in names[:3] if n)}
 
 
-def _settle(held, message, ctx, image_state, user_id, thread_id, history, complete,
+def _settle(held, message, ctx, user_id, thread_id, history, complete,
             attachments, began, answer="") -> Dict[str, Any]:
     """The turn's outcome: the held question's answer first, then the rest of the message.
     The emergency stop typed is done by the code at once, whatever was held (`stop_all.asks`)."""
@@ -660,7 +658,7 @@ def _settle(held, message, ctx, image_state, user_id, thread_id, history, comple
     with turn_timing.step("pending"):
         resolved = _resolve_pending(held, message, ctx, answer) if held else None
     settled = resolved if resolved is not None and resolved.get("rest") else None
-    outcome = _answer(None if settled else resolved, message, ctx, image_state, user_id,
+    outcome = _answer(None if settled else resolved, message, ctx, user_id,
                       thread_id, history, complete, attachments, began,
                       note=settled["rest"] if settled else "")
     if settled:
@@ -782,14 +780,14 @@ def _each(writes: List[Callable[[], None]]) -> None:
             logger.exception("[brain] a write after the answer failed")
 
 
-def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, complete,
+def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
             attachments=(), began=None, note=""):
     """The held confirmation's outcome, else the fast path's, else the model loop's.
     A line with attachments, or with `note` (what an answer already settled), always goes
     to the model."""
     if outcome is None and not attachments and not note:
         with turn_timing.step("fast_path"):
-            outcome = _fast(message, ctx, image_state)
+            outcome = _fast(message, ctx)
     if outcome is None:
         try:
             with turn_timing.step("brief"):

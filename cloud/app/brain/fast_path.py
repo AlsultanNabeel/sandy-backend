@@ -236,14 +236,14 @@ def _enabled() -> bool:
     return SANDY_FAST_PATH
 
 
-def try_fast_route(message: str, *, image_state: Any = None) -> Optional[Dict[str, Any]]:
+def try_fast_route(message: str) -> Optional[Dict[str, Any]]:
     """``{"name", "args"}`` this turn can have without a model, or None.
 
     None is the answer for everything that is not unmistakable, and it is the
     answer this function is biased towards — see the module docstring.
     """
     try:
-        if not _enabled() or image_state:
+        if not _enabled():
             return None
 
         raw = str(message or "")

@@ -147,10 +147,11 @@ def set_scene_actions(name: str, actions: List[Dict[str, str]]) -> Dict[str, Any
     name = (name or "").strip().lower()
     if not name:
         return {"ok": False, "error": "empty_name"}
-    coll.update_one(
+    if not coll.update_one(
         {"name": name},
         {"$set": {"actions": _clean_actions(actions), "updated_at": _now()}},
-    )
+    ).matched_count:
+        return {"ok": False, "error": "not_found"}
     return {"ok": True, "name": name}
 
 
@@ -237,17 +238,20 @@ def apply_scene(name: str) -> Dict[str, Any]:
 
 
 def restore_room() -> Dict[str, Any]:
-    """Puts the devices the last scene changed back as they were, and drops its timers."""
-    from app.features.device_store import take_before_scene
+    """Puts the devices the last scene changed back as they were, and drops its timers. One that
+    did not take it keeps what it was, so asking again finishes the rest."""
+    from app.features.device_store import before_scene, forget_before_scene
 
-    actions = take_before_scene()
+    actions = before_scene()
     if not actions:
         return {"ok": False, "error": "nothing_kept"}
     pending = _base.coll(_base.SCHEDULES)
     if pending is not None:
         pending.update_many(_SCENE_TIMERS,
                             {"$set": {"status": "cancelled"}})
-    return {"ok": True, **_actuate(actions)}
+    r = _actuate(actions)
+    forget_before_scene(r["took"])
+    return {"ok": True, **r}
 
 
 def _legacy_targets() -> Dict[str, Dict[str, Any]]:
@@ -318,11 +322,11 @@ def _payload(device: Dict[str, Any], value: str) -> Optional[str]:
 
 
 def _send(resolved: List[list]) -> Dict[str, Any]:
-    """Send each [device, value]; {sent, missed (labels), offline (labels)}."""
+    """Send each [device, value]; {sent, took (names), missed (labels), offline (labels)}."""
     from app.features.device_store import device_address, set_state
     from app.integrations.robot_link import get_robot_link
 
-    sent, missed, offline = 0, [], []
+    took_it, missed, offline = [], [], []
     for device, value in resolved:
         label = device.get("label") or device["name"]
         try:
@@ -336,7 +340,7 @@ def _send(resolved: List[list]) -> Dict[str, Any]:
             took = get_robot_link().send_to_device(device_address(device), payload)
             if took:
                 set_state(device["name"], payload)
-                sent += 1
+                took_it.append(device["name"])
             elif took.why == "offline":
                 offline.append(label)
             else:
@@ -344,4 +348,4 @@ def _send(resolved: List[list]) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             logger.debug("[SceneStore] %s failed: %s", device.get("name"), exc)
             missed.append(label)
-    return {"sent": sent, "missed": missed, "offline": offline}
+    return {"sent": len(took_it), "took": took_it, "missed": missed, "offline": offline}

@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 from pymongo.errors import PyMongoError
 
 from app.db import get_db
+from app.utils import tenant_version
 from app.utils.tenant_db import scoped
 
 ENTRIES = "sandy_entries"
@@ -91,7 +92,7 @@ def _in_transaction(handle, fn: Callable[[Any], Any]) -> Any:
         finally:
             _session.reset(token)
 
-    with client.start_session() as session:
+    with tenant_version.after_commit(), client.start_session() as session:
         return session.with_transaction(body)
 
 

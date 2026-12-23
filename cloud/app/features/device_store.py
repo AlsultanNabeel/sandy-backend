@@ -385,15 +385,20 @@ def keep_before_scene(planned: Dict[str, str]) -> None:
                      {"$unset": {"before_scene": ""}})
 
 
-def take_before_scene() -> List[Dict[str, str]]:
-    """The kept states as scene actions ({device, value}), forgotten once taken."""
+def before_scene() -> List[Dict[str, str]]:
+    """The kept states as scene actions ({device, value})."""
     coll = _coll()
     if coll is None:
         return []
-    kept = [{"device": d["name"], "value": d["before_scene"]}
+    return [{"device": d["name"], "value": d["before_scene"]}
             for d in coll.find({"before_scene": {"$exists": True}}).limit(MAX_DEVICES)]
-    coll.update_many({"before_scene": {"$exists": True}}, {"$unset": {"before_scene": ""}})
-    return kept
+
+
+def forget_before_scene(names: List[str]) -> None:
+    """These devices are back as they were."""
+    coll = _coll()
+    if coll is not None and names:
+        coll.update_many({"name": {"$in": names}}, {"$unset": {"before_scene": ""}})
 
 
 def learn_ir_button(name: str, button: str, code: str) -> Dict[str, Any]:

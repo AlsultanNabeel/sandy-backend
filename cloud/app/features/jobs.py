@@ -234,7 +234,8 @@ def start(request: str, title: str, *, user_id: str, thread_id: str, source: str
     if same:
         return same
     if not _SLOTS.acquire(blocking=False):
-        raise Busy("too_many")
+        # Full with his own, or with everyone's: only the first is said to be his.
+        raise Busy("too_many" if len(open_jobs()) >= EACH else "busy")
     job_id = _base.new_id()
     try:
         from app.utils.ltm_crypto import encrypt_field

@@ -378,6 +378,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# A title he gives a conversation is kept to this many characters.
+_TITLE_MAX = 200
+
+
 def _title_from(text: str) -> str:
     """Fallback title from the first user message, until the LLM title lands."""
     t = " ".join((text or "").split())
@@ -481,7 +485,8 @@ def register_conversations_api(app, mongo_db=None):
         coll = _coll()
         if not uid or coll is None:
             return jsonify({"error": "no_user"}), 403
-        title = (request.get_json(silent=True) or {}).get("title", "").strip()
+        body = request.get_json(silent=True) or {}
+        title = str(body.get("title") or "").strip()[:_TITLE_MAX]
         coll.update_one({"_id": cid, "user_id": uid},
                         {"$set": {"title": title, "updated_at": _now()}})
         return jsonify({"ok": True}), 200
@@ -504,8 +509,8 @@ def register_conversations_api(app, mongo_db=None):
         if not uid or coll is None:
             return jsonify({"error": "no_user"}), 403
         body = request.get_json(silent=True) or {}
-        role = (body.get("role") or "").strip()
-        text = (body.get("text") or "").strip()
+        role = str(body.get("role") or "").strip()
+        text = str(body.get("text") or "").strip()
         files = _attachment_refs(body.get("attachments"))
         if role not in ("user", "sandy") or not (text or files):
             return jsonify({"error": "bad_message"}), 400
