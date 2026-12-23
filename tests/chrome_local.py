@@ -91,10 +91,23 @@ class Chrome:
         it; ``until`` is what to wait for (else `QUIET_S`), ``then`` what to read from the page after."""
         return asyncio.run(asyncio.wait_for(self._run(script, gate or browser_gate.Gate(SITE), wrote, until, then), 60))
 
+    @staticmethod
+    async def _first_page(client) -> str:
+        """The browser's first page, asked again when the one found was a new tab of the test
+        before, closed between being listed and being attached to."""
+        for _ in range(5):
+            try:
+                return await browser_cdp.first_page(client)
+            except RuntimeError as exc:
+                if "No target with given id" not in str(exc):
+                    raise
+                await asyncio.sleep(0.2)
+        return await browser_cdp.first_page(client)
+
     async def _run(self, script, gate, wrote, until, then) -> SimpleNamespace:
         client = await browser_cdp.connect(self.url)
         try:
-            tab = await browser_cdp.first_page(client)
+            tab = await self._first_page(client)
             mine = (await client.send.Target.getTargetInfo(params={}, session_id=tab))["targetInfo"]["targetId"]
             await self._close_others(client, mine)
             await client.send.Page.navigate(params={"url": "about:blank"}, session_id=tab)
