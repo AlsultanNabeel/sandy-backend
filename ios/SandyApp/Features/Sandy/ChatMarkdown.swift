@@ -387,7 +387,8 @@ enum CodeColors {
         (try? NSRegularExpression(pattern: #"\b(\d+(\.\d+)?)\b"#), Color(light: 0xB4541A, dark: 0xF78C6C)),
         (try? NSRegularExpression(pattern: #"\b("# + keywords + #")\b"#),
          Color(light: 0x7C3AED, dark: 0xC792EA)),
-        (try? NSRegularExpression(pattern: #""(\\.|[^"\\])*"|'(\\.|[^'\\])*'"#), Color(light: 0x2F7D32, dark: 0xC3E88D)),
+        (try? NSRegularExpression(pattern: #""(\\.|[^"\\])*"|'(\\.|[^'\\])*'"#),
+         Color(light: 0x2F7D32, dark: 0xC3E88D)),
         (try? NSRegularExpression(pattern: #"(//|#)[^\n]*"#), Color(light: 0x6B7C8C, dark: 0x6B8094)),
     ]
 

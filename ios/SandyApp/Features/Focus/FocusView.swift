@@ -161,8 +161,9 @@ private struct TimerSection: View {
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
                 if status.active {
-                    Text(status.label.isEmpty ? lang.s(status.isBreak ? "focus.timer.phaseBreak" : "focus.timer.phaseFocus")
-                                              : status.label)
+                    Text(status.label.isEmpty
+                         ? lang.s(status.isBreak ? "focus.timer.phaseBreak" : "focus.timer.phaseFocus")
+                         : status.label)
                         .font(Theme.Typography.headline)
                         .foregroundColor(Theme.Colors.secondaryText)
                         .lineLimit(2)

@@ -49,7 +49,8 @@ struct RadioHealthView: View {
 
     /// «Benched · 3 in a row · mp3», «Playing», «Not checked».
     static func line(_ link: RadioHealthRow.Link) -> String {
-        var parts = [L10nRadio.s(link.benched ? "benched" : link.ok == true ? "ok" : link.ok == false ? "dead" : "unchecked")]
+        var parts = [L10nRadio.s(link.benched ? "benched"
+                                 : link.ok == true ? "ok" : link.ok == false ? "dead" : "unchecked")]
         if link.failsInRow > 0 {
             parts.append(LanguageManager.shared.n("radio.fails", link.failsInRow))
         }

@@ -516,7 +516,10 @@ private struct TableVersionsSheet: View {
                     Button(lang.s("tables.restore")) { asking = true }
                 } footer: { Text(lang.s("tables.restoreHint")) }
                 Section(lang.s("tables.versions")) {
-                    if kept.isEmpty { Text(lang.s(failed ? "boards.versionsFailed" : "tables.noVersions")).foregroundColor(Theme.Colors.secondaryText) }
+                    if kept.isEmpty {
+                        Text(lang.s(failed ? "boards.versionsFailed" : "tables.noVersions"))
+                            .foregroundColor(Theme.Colors.secondaryText)
+                    }
                     ForEach(kept) { v in
                         VStack(alignment: .leading) {
                             Text(String(format: lang.s("tables.version"), AppLocale.number(v.version)))

@@ -40,10 +40,14 @@ struct IdleView: View {
                 set: { on in Task { await store.change(api: state.api) { try await state.api.setIdle(on: on) } } }))
             Toggle(lang.s("idle.talk"), isOn: Binding(
                 get: { s.talk },
-                set: { talk in Task { await store.change(api: state.api) { try await state.api.setIdle(talk: talk) } } }))
+                set: { talk in
+                    Task { await store.change(api: state.api) { try await state.api.setIdle(talk: talk) } }
+                }))
             Picker(lang.s("idle.pace"), selection: Binding(
                 get: { s.pace },
-                set: { pace in Task { await store.change(api: state.api) { try await state.api.setIdle(pace: pace) } } })) {
+                set: { pace in
+                    Task { await store.change(api: state.api) { try await state.api.setIdle(pace: pace) } }
+                })) {
                 ForEach(s.paces, id: \.self) { Text(IdleText.pace($0, lang)).tag($0) }
             }
             .pickerStyle(.segmented)

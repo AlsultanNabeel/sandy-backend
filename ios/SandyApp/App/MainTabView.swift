@@ -324,7 +324,9 @@ private struct SandyOrb: View {
         }
         .popoverTip(OrbCallTip(), arrowEdge: .bottom)
         .onAppear {
-            withAnimation(Animation.easeInOut(duration: 2.4).repeatForever(autoreverses: true).reduced) { breathe = true }
+            withAnimation(Animation.easeInOut(duration: 2.4).repeatForever(autoreverses: true).reduced) {
+                breathe = true
+            }
         }
         .accessibilityLabel(lang.s("tabs.sandy"))
         .accessibilityHint(lang.s("today.holdToTalk"))

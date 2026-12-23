@@ -534,7 +534,8 @@ private struct DisplayCard: View {
 
                 slider(("profile.display.text", "textformat.size"),
                        value: textStep,
-                       range: Double(DisplaySettings.textSteps.lowerBound)...Double(DisplaySettings.textSteps.upperBound),
+                       range: Double(DisplaySettings.textSteps.lowerBound)
+                           ... Double(DisplaySettings.textSteps.upperBound),
                        step: 1, valueText: stepText)
                 slider(("profile.display.elements", "square.resize"),
                        value: $display.elementScale, range: DisplaySettings.elementRange, step: 0.05,

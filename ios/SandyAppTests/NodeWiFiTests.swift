@@ -8,7 +8,8 @@ final class NodeWiFiTests: XCTestCase {
         let rows = try JSONSerialization.data(withJSONObject: ["ssid": ssid])
         let tele = NodeTelemetry(try JSONSerialization.jsonObject(with: rows) as? [String: Any])
         return NodeItem(nodeId: "abc", label: "", capabilities: [], outputs: [], firmwareVersion: "",
-                        online: true, lastSeen: ISO8601DateFormatter().string(from: seen), pairedAt: "", telemetry: tele)
+                        online: true, lastSeen: ISO8601DateFormatter().string(from: seen), pairedAt: "",
+                        telemetry: tele)
     }
 
     func testTheResultIsReadFromTheFreshNode() throws {

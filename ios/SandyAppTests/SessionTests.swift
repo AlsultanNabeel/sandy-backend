@@ -157,8 +157,9 @@ final class SessionTests: XCTestCase {
     /// K3: My Life's numbers live in a shared store; the next account on the phone saw them.
     func testMyLifeNumbersDoNotOutliveTheSession() throws {
         StubNetwork.install(status: 200, json: "{}")
+        let now = ISO8601DateFormatter().string(from: Date())
         let entry = try JSONDecoder().decode(LogEntry.self, from: Data("""
-            {"id":"e1","kind":"expense","text":"قهوة","at":"\(ISO8601DateFormatter().string(from: Date()))","data":{"amount":7}}
+            {"id":"e1","kind":"expense","text":"قهوة","at":"\(now)","data":{"amount":7}}
             """.utf8))
         LogStore.noteMade(entry)
         LifeStatsStore.shared.setBudget(api: TestClient.make(), 500)

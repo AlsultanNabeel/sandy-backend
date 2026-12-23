@@ -145,7 +145,8 @@ final class LearningTests: XCTestCase {
             }
         }
         XCTAssertEqual(StubNetwork.requests.count, 1)
-        let body = try JSONSerialization.jsonObject(with: StubNetwork.body(of: StubNetwork.requests[0])) as? [String: Any]
+        let sent = StubNetwork.body(of: StubNetwork.requests[0])
+        let body = try JSONSerialization.jsonObject(with: sent) as? [String: Any]
         XCTAssertEqual(body?["at"] as? String, "18:05")
     }
 

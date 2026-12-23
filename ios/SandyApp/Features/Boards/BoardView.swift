@@ -304,7 +304,9 @@ private struct BoardVersionView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 if current {
-                    Text(lang.s("boards.current")).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+                    Text(lang.s("boards.current"))
+                        .font(Theme.Typography.caption)
+                        .foregroundColor(Theme.Colors.secondaryText)
                 }
                 if let board {
                     BoardPieces(board: board, canPress: false)

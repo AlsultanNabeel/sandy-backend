@@ -109,7 +109,8 @@ final class ChatStore: ObservableObject {
 
     /// The history's last row is on screen: the ones before it, once.
     func loadOlder(api: APIClient, after id: String) async {
-        guard !loadingOlder, conversations.count >= Self.listPage, let last = conversations.last, last.id == id else { return }
+        guard !loadingOlder, conversations.count >= Self.listPage,
+              let last = conversations.last, last.id == id else { return }
         loadingOlder = true
         defer { loadingOlder = false }
         guard let older = try? await api.listConversations(before: last.updatedAt) else { return }
@@ -149,7 +150,8 @@ final class ChatStore: ObservableObject {
             saveLines(api, id: id)
         } else if let lines = DiskCache.load([Line].self, key: "chat." + id, userId: api.currentUserId) {
             messages = lines.map { ChatMessage(role: $0.role, text: $0.text, attachments: $0.attachments ?? [],
-                                               clientMsgId: $0.clientMsgId, liveJob: $0.liveJob, boards: $0.boards ?? [], parts: $0.parts ?? []) }
+                                               clientMsgId: $0.clientMsgId, liveJob: $0.liveJob,
+                                               boards: $0.boards ?? [], parts: $0.parts ?? []) }
         } else {
             return
         }
@@ -485,7 +487,8 @@ final class ChatStore: ObservableObject {
                 Task {
                     _ = await saveUser.value
                     try? await api.appendMessage(cid: cid, role: "sandy", text: reply, attachments: drawn,
-                                                 clientMsgId: clientMsgID, liveJob: liveJob, boards: boards, parts: parts)
+                                                 clientMsgId: clientMsgID, liveJob: liveJob,
+                                                 boards: boards, parts: parts)
                     await self.loadList(api: api)
                 }
                 Announce.say(String(format: LanguageManager.shared.s("a11y.replyArrived"), reply))

@@ -91,7 +91,8 @@ struct TableRowSheet: View {
                     } label: {
                         Image(systemName: n <= (draft.stars[f.id] ?? 0) ? "star.fill" : "star")
                             .scaledFont(22)
-                            .foregroundColor(n <= (draft.stars[f.id] ?? 0) ? Theme.Kinds.shopping : Theme.Colors.tertiaryText)
+                            .foregroundColor(n <= (draft.stars[f.id] ?? 0)
+                                             ? Theme.Kinds.shopping : Theme.Colors.tertiaryText)
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(PressScale())

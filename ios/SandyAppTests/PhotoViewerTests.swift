@@ -33,7 +33,8 @@ final class PhotoViewerTests: XCTestCase {
     }
 
     func testAnOldCopyOnDiskStillOpens() throws {
-        let old = Data(#"{"id":"p1","name":"n","caption":"","tags":["t"],"createdAt":"2026-12-15T10:00:00+00:00"}"#.utf8)
+        let old = Data((#"{"id":"p1","name":"n","caption":"","tags":["t"],"# +
+            #""createdAt":"2026-12-15T10:00:00+00:00"}"#).utf8)
         let photo = try JSONDecoder().decode(AlbumPhoto.self, from: old)
         XCTAssertEqual(photo.albums, [])
         XCTAssertEqual(photo.groups, [])

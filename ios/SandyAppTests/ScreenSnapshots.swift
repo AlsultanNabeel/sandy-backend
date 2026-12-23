@@ -382,12 +382,18 @@ final class ScreenSnapshots: XCTestCase {
                     #""text": "\#(ar ? "خد الدوا" : "Take the pills")", "fire_at": "\#(at(4.5))", "# +
                     #""status": "pending"}]}"#
             case "/api/daily-nudge":
-                json = #"{"kind": "agenda", "text": "\#(ar ? "يومك مرتّب، بس البنك قبل الضهر أحسن." : "Your day looks fine, but the bank is better before noon.")"}"#
+                let agenda = ar ? "يومك مرتّب، بس البنك قبل الضهر أحسن."
+                    : "Your day looks fine, but the bank is better before noon."
+                json = #"{"kind": "agenda", "text": "\#(agenda)"}"#
             case "/api/hub":
+                let cheaper = ar ? "الأرخص آيفون ١٦، والبطارية أحسن بسامسونج."
+                    : "The iPhone 16 is cheaper, the Samsung lasts longer."
+                let deleteAll = ar ? "أحذف قائمة «رحلة العقبة» كلها؟" : "Delete the whole «Aqaba trip» list?"
+                let walk = ar ? "بتحب أذكّرك بالمشي كل يوم الساعة ٦؟" : "Want a reminder to walk every day at 6?"
                 json = empty ? #"{"results": [], "drafts": [], "waiting": [], "count": 0}"# : #"""
                 {"results": [{"kind": "job", "id": "j1",
                  "title": "\#(ar ? "خلصت: مقارنة الجوالات" : "Done: comparing the phones")",
-                              "line": "\#(ar ? "الأرخص آيفون ١٦، والبطارية أحسن بسامسونج." : "The iPhone 16 is cheaper, the Samsung lasts longer.")",
+                              "line": "\#(cheaper)",
                               "at": "\#(at(-0.5))", "actions": ["open", "seen"], "thread": "c1",
                               "parts": [{"type": "compare",
                                "title": "\#(ar ? "آيفون ١٦ ولا سامسونج S24" : "iPhone 16 or Galaxy S24")",
@@ -400,12 +406,12 @@ final class ScreenSnapshots: XCTestCase {
                  "drafts": [],
                  "waiting": [{"kind": "question", "id": "c2",
                   "title": "\#(ar ? "بستنّى جوابك" : "Waiting for your answer")",
-                              "line": "\#(ar ? "أحذف قائمة «رحلة العقبة» كلها؟" : "Delete the whole «Aqaba trip» list?")", "at": "\#(at(-0.1))",
+                              "line": "\#(deleteAll)", "at": "\#(at(-0.1))",
                               "actions": ["yes", "no"], "thread": "c2", "nonce": "n1", "expires_at": "\#(at(0.12))",
                                "destructive": true},
                              {"kind": "suggestion", "id": "s1",
                               "title": "\#(ar ? "فكرة من روتينك" : "An idea from your routine")",
-                              "line": "\#(ar ? "بتحب أذكّرك بالمشي كل يوم الساعة ٦؟" : "Want a reminder to walk every day at 6?")", "at": "\#(at(-3))",
+                              "line": "\#(walk)", "at": "\#(at(-3))",
                               "actions": ["accept", "refuse"]}],
                  "count": 3}
                 """#
@@ -439,11 +445,15 @@ final class ScreenSnapshots: XCTestCase {
         let now = ISO8601DateFormatter().string(from: Date())
         let ask = ar ? "قارني بين آيفون ١٦ وسامسونج S24" : "Compare the iPhone 16 and the Galaxy S24"
         let reply = ar
-            ? "الاتنين قريبين، بس آيفون أرخص وسامسونج بطاريته أطول.\\n\\n| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n| السعر | 799$ | 859$ |\\n| البطارية | 22 ساعة | 27 ساعة |"
-            : "They're close, but the iPhone is cheaper and the Samsung lasts longer.\\n\\n| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n| Price | $799 | $859 |\\n| Battery | 22 h | 27 h |"
+            ? "الاتنين قريبين، بس آيفون أرخص وسامسونج بطاريته أطول.\\n\\n| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n"
+                + "| السعر | 799$ | 859$ |\\n| البطارية | 22 ساعة | 27 ساعة |"
+            : "They're close, but the iPhone is cheaper and the Samsung lasts longer.\\n\\n"
+                + "| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n| Price | $799 | $859 |\\n| Battery | 22 h | 27 h |"
+        let longer = ar ? "آيفون أرخص، وسامسونج بطاريته أطول."
+            : "The iPhone is cheaper, the Samsung lasts longer."
         let compare = #"""
         {"type": "compare", "title": "\#(ar ? "آيفون ١٦ ولا سامسونج S24" : "iPhone 16 or Galaxy S24")",
-         "summary": "\#(ar ? "آيفون أرخص، وسامسونج بطاريته أطول." : "The iPhone is cheaper, the Samsung lasts longer.")",
+         "summary": "\#(longer)",
          "items": ["iPhone 16", "Galaxy S24"],
          "rows": [{"label": "\#(ar ? "السعر" : "Price")", "values": ["$799", "$859"], "best": 0},
                   {"label": "\#(ar ? "البطارية" : "Battery")", "values": ["\#(ar ? "22 ساعة" : "22 h")",
@@ -547,7 +557,8 @@ final class ScreenSnapshots: XCTestCase {
 
     func testChat() async throws {
         for lang in [AppLang.ar, .en] {
-            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("sandy_current_conv.") {
+            let keys = UserDefaults.standard.dictionaryRepresentation().keys
+            for key in keys where key.hasPrefix("sandy_current_conv.") {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             StubNetwork.install(Self.chatAnswers(lang))
