@@ -136,7 +136,7 @@ final class APIClient {
                           auth: Bool,
                           timeout: TimeInterval = 30,
                           bearer: String? = nil,
-                          ifNoneMatch: String? = nil) async throws -> (data: Data, status: Int, etag: String?) {
+                          ifNoneMatch: String? = nil) async throws -> Exchanged {
         // `bearer` lets sign-out send a request after `token` is already cleared.
         let sentToken = auth ? (bearer ?? token) : nil
         var req = try prepared(path, method: method, timeout: timeout, token: sentToken)
@@ -155,7 +155,15 @@ final class APIClient {
             throw Self.notReached(urlError)
         }
         let code = try accepted(resp, body: data, sent: sentToken, auth: auth)
-        return (data, code, (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag"))
+        return Exchanged(data: data, status: code,
+                         etag: (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag"))
+    }
+
+    /// What came back for a request that went through: the body, the status and the ETag.
+    private struct Exchanged {
+        let data: Data
+        let status: Int
+        let etag: String?
     }
 
     // The rules every request shares, those built by hand too (an upload with its progress, the

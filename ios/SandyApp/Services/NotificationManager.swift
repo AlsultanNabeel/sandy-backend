@@ -225,9 +225,9 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         let candidates = (NotificationPrefs.current.reminders ? known : [:])
             .filter { Self.reminderPrefixes.contains($0.key) }
             .flatMap { prefix, items in
-                items.compactMap { raw -> (id: String, item: NotificationItem, next: Date)? in
+                items.compactMap { raw -> Ring? in
                     let it = prefix == "reminder." ? Self.firstRing(raw, after: now) : raw
-                    return Self.nextRing(it, after: now).map { (prefix + it.id, it, $0) }
+                    return Self.nextRing(it, after: now).map { Ring(id: prefix + it.id, item: it, next: $0) }
                 }
             }
             .sorted { $0.next < $1.next }
@@ -463,10 +463,23 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     private var signedIn = false
 
     /// What the morning and evening nudges would say now; nil with no one signed in.
-    func nudgeInputs() -> (tasks: Int, habitsLeft: [String], habits: Int)? {
+    func nudgeInputs() -> NudgeInputs? {
         knownLock.lock()
         defer { knownLock.unlock() }
-        return signedIn ? (openTasks, habitsLeft, habitsTotal) : nil
+        return signedIn ? NudgeInputs(tasks: openTasks, habitsLeft: habitsLeft, habits: habitsTotal) : nil
+    }
+
+    struct NudgeInputs {
+        let tasks: Int
+        let habitsLeft: [String]
+        let habits: Int
+    }
+
+    /// A notification's next ring, under the id it is scheduled by.
+    private struct Ring {
+        let id: String
+        let item: NotificationItem
+        let next: Date
     }
 
     /// A session began: the stores' counts and items are scheduled from now on. Until then,
@@ -517,7 +530,8 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     }
 
     func scheduleProactiveNudges() {
-        guard let (tasks, left, habitCount) = nudgeInputs() else { return }
+        guard let inputs = nudgeInputs() else { return }
+        let tasks = inputs.tasks, left = inputs.habitsLeft, habitCount = inputs.habits
         knownLock.lock()
         let known = knownItems
         knownLock.unlock()

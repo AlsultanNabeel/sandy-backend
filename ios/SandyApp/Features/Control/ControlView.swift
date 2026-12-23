@@ -467,9 +467,9 @@ struct DeviceTile: View {
             .tint(Theme.Colors.accent)
             .accessibilityLabel(device.label)
         case "cover":
-            pair(("control.action.open", "open", nil), ("control.action.close", "close", nil))
+            pair(("control.action.open", "open"), ("control.action.close", "close"))
         case "media":
-            pair(("control.action.play", "on", nil), ("control.action.off", "off", nil))
+            pair(("control.action.play", "on"), ("control.action.off", "off"))
         case "enum" where device.name != SandyMood.Device.face:
             enumControls
         case "ir":
@@ -488,11 +488,10 @@ struct DeviceTile: View {
         }
     }
 
-    private func pair(_ a: (key: String, action: String, value: String?),
-                      _ b: (key: String, action: String, value: String?)) -> some View {
+    private func pair(_ a: (key: String, action: String), _ b: (key: String, action: String)) -> some View {
         HStack(spacing: Theme.Spacing.xs) {
-            chip(lang.s(a.key)) { store.control(api: state.api, device: device, action: a.action, value: a.value) }
-            chip(lang.s(b.key)) { store.control(api: state.api, device: device, action: b.action, value: b.value) }
+            chip(lang.s(a.key)) { store.control(api: state.api, device: device, action: a.action, value: nil) }
+            chip(lang.s(b.key)) { store.control(api: state.api, device: device, action: b.action, value: nil) }
         }
     }
 

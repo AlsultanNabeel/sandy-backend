@@ -58,20 +58,11 @@
   "ios/SandyApp/Core/Networking/APIClient+Chat.swift": {
    "cyclomatic_complexity": 1
   },
-  "ios/SandyApp/Core/Networking/APIClient+Content.swift": {
-   "large_tuple": 1
-  },
   "ios/SandyApp/Core/Networking/APIClient+Focus.swift": {
    "function_parameter_count": 1
   },
   "ios/SandyApp/Core/Networking/APIClient+Idle.swift": {
    "line_length": 1
-  },
-  "ios/SandyApp/Core/Networking/APIClient+Tables.swift": {
-   "large_tuple": 1
-  },
-  "ios/SandyApp/Core/Networking/APIClient.swift": {
-   "large_tuple": 1
   },
   "ios/SandyApp/Features/Blocks/BlockDetail.swift": {
    "file_length": 1,
@@ -103,7 +94,6 @@
   "ios/SandyApp/Features/Control/ControlView.swift": {
    "cyclomatic_complexity": 1,
    "file_length": 1,
-   "large_tuple": 2,
    "line_length": 3
   },
   "ios/SandyApp/Features/Control/DeviceSheet.swift": {
@@ -207,7 +197,6 @@
   },
   "ios/SandyApp/Services/NotificationManager.swift": {
    "file_length": 1,
-   "large_tuple": 2,
    "type_body_length": 1
   },
   "ios/SandyApp/Services/PhotoSaver.swift": {
@@ -254,9 +243,6 @@
   },
   "ios/SandyAppTests/PhotoViewerTests.swift": {
    "line_length": 2
-  },
-  "ios/SandyAppTests/RadioPlayerTests.swift": {
-   "large_tuple": 1
   },
   "ios/SandyAppTests/SameRequestTests.swift": {
    "line_length": 1

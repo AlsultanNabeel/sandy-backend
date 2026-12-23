@@ -66,10 +66,17 @@ extension APIClient {
     // ok = طُبّق المشهد، online = وصل لجهاز واحد على الأقل، passedOver = اللي تخطّاه: أجهزة لوحها
     // غايب، والكلمات القديمة (متل ضو الغرفة) اللي ما في جهاز عنده إلها.
     @discardableResult
-    func applyScene(name: String) async throws -> (ok: Bool, online: Bool, passedOver: [String]) {
+    func applyScene(name: String) async throws -> SceneApplied {
         let r: ApplySceneResponse = try await fetch("/api/life/scenes/apply", method: "POST",
                                                     body: SceneName(name: name))
-        return (r.ok ?? false, r.online ?? false, (r.offline ?? []) + (r.skipped ?? []))
+        return SceneApplied(ok: r.ok ?? false, online: r.online ?? false,
+                            passedOver: (r.offline ?? []) + (r.skipped ?? []))
+    }
+
+    struct SceneApplied {
+        let ok: Bool
+        let online: Bool
+        let passedOver: [String]
     }
 
     private struct SceneCreate: Encodable {
