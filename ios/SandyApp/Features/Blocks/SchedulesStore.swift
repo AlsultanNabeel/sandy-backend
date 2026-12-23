@@ -39,21 +39,12 @@ final class SchedulesStore: LoadableStore {
 
     func load(api: APIClient) async {
         restore(api)
-        let gen = beginLoad()
-        defer { endLoad(gen) }
-        await Outbox.shared.drain(api)
-        guard Outbox.shared.isEmpty else { offline = true; return }
-        let edits = localEdits
-        do {
-            let rows = try await api.schedules(kind: kind)
-            guard isCurrentLoad(gen), edits == localEdits else { return }
+        await loadRows(api: api, { try await api.schedules(kind: kind) }, apply: { rows in
             let hidden = UndoCenter.shared.hidden
             applyLoad { items = Self.byTime(rows.filter { !hidden.contains($0.id) }) }
-            markLoaded()
+        }, loaded: {
             if kind == "reminder" { SpotlightIndexer.indexReminders(items) }
-        } catch {
-            failLoad(error, generation: gen) { notify("blocks.errorLoad") }
-        }
+        })
     }
 
     private static func byTime(_ rows: [ScheduleItem]) -> [ScheduleItem] {

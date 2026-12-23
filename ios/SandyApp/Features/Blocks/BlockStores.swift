@@ -81,3 +81,26 @@ let dayFormat: DateFormatter = {
     f.dateFormat = "yyyy-MM-dd"
     return f
 }()
+
+extension LoadableStore {
+    /// A block list's load: his queued writes go up first (offline while any is left), then
+    /// `fetch`; its rows are applied only when no newer load or edit came meanwhile, and
+    /// `loaded` runs once they are.
+    func loadRows<T>(api: APIClient, _ fetch: () async throws -> T,
+                     apply: (T) -> Void, loaded: () -> Void) async {
+        let gen = beginLoad()
+        defer { endLoad(gen) }
+        await Outbox.shared.drain(api)
+        guard Outbox.shared.isEmpty else { offline = true; return }
+        let edits = localEdits
+        do {
+            let rows = try await fetch()
+            guard isCurrentLoad(gen), edits == localEdits else { return }
+            apply(rows)
+            markLoaded()
+            loaded()
+        } catch {
+            failLoad(error, generation: gen) { notify("blocks.errorLoad") }
+        }
+    }
+}

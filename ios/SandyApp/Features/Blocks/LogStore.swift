@@ -41,21 +41,12 @@ final class LogStore: LoadableStore {
 
     func load(api: APIClient) async {
         restore(api)
-        let gen = beginLoad()
-        defer { endLoad(gen) }
-        await Outbox.shared.drain(api)
-        guard Outbox.shared.isEmpty else { offline = true; return }
-        let edits = localEdits
-        do {
-            let rows = try await api.entries(kind: kind)
-            guard isCurrentLoad(gen), edits == localEdits else { return }
+        await loadRows(api: api, { try await api.entries(kind: kind) }, apply: { rows in
             let hidden = UndoCenter.shared.hidden
             applyLoad { entries = rows.filter { !hidden.contains($0.id) } }
-            markLoaded()
+        }, loaded: {
             if kind == nil { SpotlightIndexer.indexEntries(entries) }
-        } catch {
-            failLoad(error, generation: gen) { notify("blocks.errorLoad") }
-        }
+        })
     }
 
     /// Every copy an entry of `kind` belongs in: that kind's, and "all" (which leaves
