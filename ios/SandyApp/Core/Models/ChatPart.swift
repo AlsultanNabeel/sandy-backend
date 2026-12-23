@@ -156,37 +156,47 @@ extension ChatPart: Codable {
             guard let url = ChatPart.safeURL(text(.url)) else { throw Unreadable() }
             self = .link(url: url, title: text(.title), site: text(.site))
         case "compare":
-            guard let title = text(.title),
-                  let items = try? c.decode([String].self, forKey: .items), (2...4).contains(items.count),
-                  items.allSatisfy({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
-                  let rows = try? c.decode([ChatCompare.Row].self, forKey: .rows), (1...12).contains(rows.count),
-                  rows.allSatisfy({ $0.values.count == items.count && !$0.label.isEmpty })
-            else { throw Unreadable() }
-            let checked = rows.map { row -> ChatCompare.Row in
-                var r = row
-                if let best = r.best, !(0..<items.count).contains(best) { r.best = nil }
-                return r
-            }
-            struct RawSource: Decodable { let url: String?; let site: String? }
-            let raw: [RawSource] = (try? c.decodeIfPresent([RawSource].self, forKey: .sources)) ?? []
-            let sources = raw.compactMap { s -> ChatCompare.Source? in
-                guard let url = ChatPart.safeURL(s.url) else { return nil }
-                return ChatCompare.Source(url: url, site: s.site?.isEmpty == false ? s.site : nil)
-            }
-            self = .compare(ChatCompare(title: title, summary: text(.summary), items: items,
-                                        rows: checked, sources: Array(sources.prefix(6))))
+            self = try Self.compare(c, text)
         case "action":
-            guard let label = text(.label) else { throw Unreadable() }
-            switch text(.action) {
-            case "undo":
-                guard let turn = text(.turn) else { throw Unreadable() }
-                self = .undo(label: label, turn: turn)
-            case "send":
-                guard let said = text(.text) else { throw Unreadable() }
-                self = .send(label: label, text: said)
-            default:
-                throw Unreadable()
-            }
+            self = try Self.action(text)
+        default:
+            throw Unreadable()
+        }
+    }
+
+    /// A table of two to four things side by side; a best column out of range is dropped.
+    private static func compare(_ c: KeyedDecodingContainer<Keys>, _ text: (Keys) -> String?) throws -> ChatPart {
+        guard let title = text(.title),
+              let items = try? c.decode([String].self, forKey: .items), (2...4).contains(items.count),
+              items.allSatisfy({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+              let rows = try? c.decode([ChatCompare.Row].self, forKey: .rows), (1...12).contains(rows.count),
+              rows.allSatisfy({ $0.values.count == items.count && !$0.label.isEmpty })
+        else { throw Unreadable() }
+        let checked = rows.map { row -> ChatCompare.Row in
+            var r = row
+            if let best = r.best, !(0..<items.count).contains(best) { r.best = nil }
+            return r
+        }
+        struct RawSource: Decodable { let url: String?; let site: String? }
+        let raw: [RawSource] = (try? c.decodeIfPresent([RawSource].self, forKey: .sources)) ?? []
+        let sources = raw.compactMap { s -> ChatCompare.Source? in
+            guard let url = ChatPart.safeURL(s.url) else { return nil }
+            return ChatCompare.Source(url: url, site: s.site?.isEmpty == false ? s.site : nil)
+        }
+        return .compare(ChatCompare(title: title, summary: text(.summary), items: items,
+                                    rows: checked, sources: Array(sources.prefix(6))))
+    }
+
+    /// A button under the reply: take back what it did, or send a line.
+    private static func action(_ text: (Keys) -> String?) throws -> ChatPart {
+        guard let label = text(.label) else { throw Unreadable() }
+        switch text(.action) {
+        case "undo":
+            guard let turn = text(.turn) else { throw Unreadable() }
+            return .undo(label: label, turn: turn)
+        case "send":
+            guard let said = text(.text) else { throw Unreadable() }
+            return .send(label: label, text: said)
         default:
             throw Unreadable()
         }
