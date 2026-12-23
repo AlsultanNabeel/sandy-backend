@@ -105,6 +105,9 @@ _RESUME_BACKOFF_S = 0.5
 _TAKEOVER_S = 8.0
 _TAKEOVER_EVERY_S = 1.0
 _ALREADY_RE = re.compile(r"already connected", re.IGNORECASE)
+# A resume its own model refused for the handle (a policy or argument close, or words about the
+# session or its handle), not the account's quota or key: a fresh session instead.
+_HANDLE_RE = re.compile(r"\b100[78]\b|handle|session", re.IGNORECASE)
 # Reading or keeping a dropped call's handle (`resume`) may take at most this long.
 _RESUME_STORE_S = 2.0
 # Her audio out: 24 kHz, 16-bit mono.
@@ -1093,9 +1096,12 @@ async def _live_session(ws, remote: str) -> None:
                             "trying it again")
                 await asyncio.sleep(_TAKEOVER_EVERY_S)
                 continue
-            if not model_name and from_cache and not refusal:
-                # The handle the board left is stale: a fresh session instead.
-                logger.info("[voice_ws] the kept session could not be resumed — opening a new one")
+            if (not model_name and resume_handle and not refusal
+                    and (from_cache or _HANDLE_RE.search(str(last_error or ""))
+                         or getattr(last_error, "code", None) in (1007, 1008))):
+                # The handle is stale (the board's, or a drop's): a fresh session instead.
+                logger.info("[voice_ws] the session could not be resumed (%r) — opening a new one",
+                            last_error)
                 resume_handle = live_state["resume"] = None
                 from_cache = False
                 continue

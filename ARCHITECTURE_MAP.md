@@ -2147,7 +2147,9 @@ board's `barge_in` sends `interrupted` and drops the rest of her reply at once. 
 audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
 A GoAway finishes the turn first, and never while a tool round is out (up to its
 tool timeout), so the resumed session gets its answer. A drop with a resume handle reconnects (3 tries,
-backoff, a reconnect dial that fails counting as one), and what the call carries over (`session._Carried`)
+backoff, a reconnect dial that fails counting as one; a resume its model refuses for the handle, a 1007
+or 1008 close or words about the session or handle, opens a fresh session at once, since 23 Dec 2026,
+as a board's stale kept handle does; a quota, key or timeout refusal ends the call as before), and what the call carries over (`session._Carried`)
 goes on: his words not yet answered, what was done and switched for them, and the tool rounds still
 running, whose answers are told to the session taken up (`voice_ran_before_drop`), which is from before
 them. The device hears of it: `interrupted` when it cut her, `working` until she is back (a quiet

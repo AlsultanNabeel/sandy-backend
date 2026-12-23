@@ -615,3 +615,58 @@ def test_a_board_calling_back_while_its_old_call_holds_the_session_takes_it_up(b
     assert ws.errors() == ["call_idle"], ws.errors()
     assert {m for m, _ in live.opened} == {"gemini-3.8-live"}, live.opened
     assert live.opened[-1] == ("gemini-3.8-live", "kept"), "the session was not taken up"
+
+
+def test_a_drop_whose_handle_is_refused_opens_a_fresh_session(bridge):
+    """It was dialled with the same handle three times and the call ended."""
+    ws, handles, _ = bridge([_Gemini([_handle("h1"), _ApiError(1011, "Internal error")]),
+                             _ApiError(1008, "invalid session handle"), _blocks()])
+    assert handles == [None, "h1", None]
+    assert ws.errors() == ["call_idle"]
+
+
+def test_a_board_whose_kept_handle_is_stale_opens_a_fresh_session(bridge, monkeypatch):
+    from app.api.voice_ws import resume
+    assert resume.keep("u1", "8421", "stale", "gemini-3.8-live")
+
+    class _Stale(_HeldLive):
+        def connect(self, *, model, config=None):
+            if config is not None and config.session_resumption.handle:
+                self.opened.append((model, "stale"))
+
+                @contextlib.asynccontextmanager
+                async def _cm():
+                    raise _ApiError(1008, "invalid session handle")
+                    yield
+                return _cm()
+            return super().connect(model=model, config=config)
+    live = _Stale(held_for=0)
+    ws = _held_call(monkeypatch, live)
+    assert ws.errors() == ["call_idle"], ws.errors()
+    assert live.opened == [("gemini-3.8-live", "stale"), ("gemini-3.8-live", None)]
+
+
+def test_a_real_quota_from_the_handle_s_model_still_says_so(bridge, monkeypatch):
+    from app.api.voice_ws import resume
+    assert resume.keep("u1", "8421", "kept", "gemini-3.8-live")
+
+    class _Spent(_HeldLive):
+        def connect(self, *, model, config=None):
+            self.opened.append((model, config.session_resumption.handle))
+
+            @contextlib.asynccontextmanager
+            async def _cm():
+                raise _ApiError(1011, "RESOURCE_EXHAUSTED: You exceeded your current quota")
+                yield
+            return _cm()
+    live = _Spent(held_for=0)
+    ws = _held_call(monkeypatch, live)
+    assert ws.errors() == ["live_quota"]
+    assert live.opened == [("gemini-3.8-live", "kept")], "a spent quota was dialled again"
+
+
+def test_a_first_call_is_unchanged(bridge, monkeypatch):
+    live = _HeldLive(held_for=0)
+    ws = _held_call(monkeypatch, live)
+    assert ws.errors() == ["call_idle"]
+    assert live.opened == [("gemini-3.8-live", None)]
