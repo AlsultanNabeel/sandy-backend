@@ -21,6 +21,7 @@
 #include "sandy_wifi.h"
 #include "sandy_nvs.h"
 #include "sandy_echo_probe.h"
+#include "sandy_ota_rules.h"
 #include "sandy_voice.h"
 #include "config.h"
 #include "lwip/sockets.h"
@@ -116,6 +117,9 @@ static esp_err_t root_get(httpd_req_t *req) {
 
 static esp_err_t update_write(httpd_req_t *req);
 
+// Receive timeouts in a row (`recv_wait_timeout`, 20 s each) before an upload is given up.
+#define UPLOAD_QUIET_MAX 3
+
 // The echo cancelling waits while flash is written (sandy_voice.h); on success she restarts.
 static esp_err_t update_post(httpd_req_t *req) {
     voice_hold_for_update(true);
@@ -132,6 +136,14 @@ static esp_err_t update_write(httpd_req_t *req) {
     if (httpd_req_get_hdr_value_str(req, "X-Sandy-Version", version, sizeof(version)) != ESP_OK ||
         httpd_req_get_hdr_value_str(req, "X-Sandy-Signature", sig, sizeof(sig)) != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "unsigned image refused");
+        return ESP_FAIL;
+    }
+    // Every release and its signature can be downloaded by anyone, so a good signature alone
+    // would let anyone on the LAN put an old one back: going back has to be asked for.
+    char older[4];
+    if (version_cmp(version, SANDY_FW_VERSION) < 0 &&
+        httpd_req_get_hdr_value_str(req, "X-Sandy-Allow-Older", older, sizeof(older)) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "older than the one running");
         return ESP_FAIL;
     }
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
@@ -161,10 +173,12 @@ static esp_err_t update_write(httpd_req_t *req) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no buffer");
         return ESP_FAIL;
     }
-    int remaining = req->content_len;
+    int remaining = req->content_len, quiet = 0;
     while (remaining > 0) {
         int r = httpd_req_recv(req, buf, MIN(remaining, 1460));
-        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        // A sender that vanished mid-image would hold her deaf until the power is cut.
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++quiet < UPLOAD_QUIET_MAX) continue;
+        if (r > 0) quiet = 0;
         if (r <= 0 || mbedtls_md_update(&sh, (const unsigned char *)buf, (size_t)r) != 0) {
             free(buf); mbedtls_md_free(&sh); esp_ota_abort(h);
             httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "recv error");
@@ -232,7 +246,9 @@ static void bind_http(void) {
     httpd_uri_t upd  = { .uri = "/update", .method = HTTP_POST, .handler = update_post };
     httpd_register_uri_handler(s_http, &root);
     httpd_register_uri_handler(s_http, &upd);
+#if ENABLE_ECHO_PROBE
     echo_probe_register(s_http);
+#endif
 }
 
 static void start_http(void) {

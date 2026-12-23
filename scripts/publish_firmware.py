@@ -160,6 +160,8 @@ def main() -> int:
                     help="run every refusal on build-retail, then stop (no key, no upload)")
     ap.add_argument("--flash-lan", metavar="ROBOT_IP",
                     help="sign build-dev (or --image) and flash it to the robot on the LAN")
+    ap.add_argument("--allow-older", action="store_true",
+                    help="with --flash-lan: put back a version older than the one she runs")
     ap.add_argument("--image", help=f"the image for --flash-lan (default {DEV_IMAGE})")
     ap.add_argument("--dev-to", metavar="DEVICE_ID",
                     help=f"publish {DEVOTA_IMAGE.parent.name} (dev, no secrets) to this one robot")
@@ -258,7 +260,8 @@ def _flash_lan(a) -> int:
     sha, signature = _sign(a, version, image)
     req = urllib.request.Request(url + "/update", data=image, method="POST", headers={
         "Content-Type": "application/octet-stream",
-        "X-Sandy-Version": version, "X-Sandy-Signature": signature.hex()})
+        "X-Sandy-Version": version, "X-Sandy-Signature": signature.hex(),
+        **({"X-Sandy-Allow-Older": "1"} if a.allow_older else {})})
     try:
         with urllib.request.urlopen(req, timeout=180) as r:
             print(r.read().decode("utf-8", "replace").strip())

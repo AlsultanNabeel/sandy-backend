@@ -19,8 +19,8 @@ SCHEMAS: List[Dict[str, Any]] = [
     {"name": "robot_events",
      "description": ("سجل شو صار عالروبوت آخر 30 يوم: «ليش وقف الراديو؟»، «ليش طفيتي/عدتي التشغيل؟»، «انقطع "
                      "الواي فاي؟». الأحدث أول. boot=تشغيل وسبب الإعادة (panic، watchdog، brownout، update...)، "
-                     "crash=ملخص الانهيار، radio/call=فتح وسكّر مع السبب، wake=كلمة التنبيه، wifi=انقطاع "
-                     "ورجوع. قوليله السبب بكلمات بسيطة. Read what happened on his robot, newest first."),
+                     "crash=ملخص الانهيار، radio/call=فتح وسكّر مع السبب، wake=كلمة التنبيه، "
+                     "update=تحديث ما زبط، wifi=انقطاع ورجوع. قوليله السبب بكلمات بسيطة. Read what happened on his robot, newest first."),
      "parameters": {"type": "object", "properties": {
          "days": {"type": "integer", "description": "كم يوم لورا، 1 لـ 30 (افتراضي 2)"},
          "kind": {"type": "string", "enum": sorted(RE.KINDS)}}}},

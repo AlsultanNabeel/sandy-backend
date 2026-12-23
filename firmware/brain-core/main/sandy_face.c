@@ -761,6 +761,9 @@ static void life_shift(int dx, int dy) {
     lv_obj_t *parts[] = { s_eye_l, s_eye_r, s_brow_l, s_brow_r, s_mouth_arc, s_mouth_bar,
                           s_mouth_o, s_blush_l, s_blush_r };
     for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        // Setting a style redraws, even to the same value.
+        if (lv_obj_get_style_translate_x(parts[i], 0) == dx &&
+            lv_obj_get_style_translate_y(parts[i], 0) == dy) continue;
         lv_obj_set_style_translate_x(parts[i], dx, 0);
         lv_obj_set_style_translate_y(parts[i], dy, 0);
     }
@@ -1378,6 +1381,7 @@ static void focus_timer_cb(lv_timer_t *t) {
     (void)t;
     static int shown_sec = -1;
     static int shown_dots = -1;   // rounds * 100 + done, as drawn
+    static int shown_phase = 0;
     int phase = s_focus_phase;
     if (phase == 0) {
         if (!lv_obj_has_flag(s_focus_ring, LV_OBJ_FLAG_HIDDEN)) {
@@ -1413,8 +1417,11 @@ static void focus_timer_cb(lv_timer_t *t) {
 
     uint32_t col = (phase == 2) ? 0x21D07A : 0xFF8C00;   // break green / focus orange
     lv_arc_set_value(s_focus_ring, val);
-    lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(col), LV_PART_INDICATOR);
-    lv_obj_set_style_text_color(s_focus_time, lv_color_hex(col), 0);
+    if (phase != shown_phase) {   // setting a style redraws the whole ring, even to the same colour
+        shown_phase = phase;
+        lv_obj_set_style_arc_color(s_focus_ring, lv_color_hex(col), LV_PART_INDICATOR);
+        lv_obj_set_style_text_color(s_focus_time, lv_color_hex(col), 0);
+    }
 
     if (remaining != shown_sec) {   // a new label repaints, so only once a second
         shown_sec = remaining;

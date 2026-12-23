@@ -2914,7 +2914,7 @@ esp_err_t voice_init(void) {
     return ESP_OK;
 }
 
-#if ENABLE_REMOTE
+#if ENABLE_ECHO_PROBE
 void voice_dev_wake(void) {
 #if ENABLE_WAKEWORD
     if (!s_session_active) s_wake_req = true;

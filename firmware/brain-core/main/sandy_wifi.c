@@ -341,6 +341,9 @@ static void apply_config(const char *ssid, const char *pass) {
     esp_wifi_set_config(WIFI_IF_STA, &cfg);
 }
 
+// How long a word from the server may still be one the old network brought.
+#define WIFI_OLD_WORDS_MS 2000
+
 wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
     if (!ssid || !*ssid || strlen(ssid) > 32 || (pass && strlen(pass) > 64)) {
         return WIFI_SWITCH_BAD_ARGS;
@@ -407,6 +410,9 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
             if (now - got_ip >= WIFI_REACH_WINDOW_MS || !wifi_sandy_is_connected()) break;
             const reach_t r = reach_probe();
             if (r == REACH_OK || r == REACH_UNSET) { ok = true; break; }
+            // A call or an update holds the network, so nothing can be asked: a word from the
+            // server on it is the same answer, once what the old network left queued is read.
+            if (r == REACH_BUSY && reach_last_ms() > got_ip + WIFI_OLD_WORDS_MS) { ok = true; break; }
             vTaskDelay(pdMS_TO_TICKS(r == REACH_BUSY ? 500 : 2000));
         }
         no_server = !ok;

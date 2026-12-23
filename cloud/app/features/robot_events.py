@@ -38,7 +38,8 @@ COLL = "sandy_robot_events"
 KEEP_DAYS = 30
 CAPABILITY = "events"
 
-KINDS = frozenset({"boot", "crash", "wake", "call", "radio", "status", "wifi", "offline", "online"})
+KINDS = frozenset({"boot", "crash", "wake", "call", "radio", "status", "wifi", "update",
+                   "offline", "online"})
 
 # esp_reset_reason_t, in ESP-IDF's order (esp_system.h).
 RESET_REASONS = (

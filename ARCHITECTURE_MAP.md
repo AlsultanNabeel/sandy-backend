@@ -2277,6 +2277,7 @@ where the difficulty lives.
 | `sandy_status.c` | **the health surface** — see §4.2 |
 | `sandy_say_rules.c` `sandy_clips.c` | when she says a status line, and the clip pack's reader, ADPCM decoder and 16 to 24 kHz step; pure C, compiled on the host by the tests (§4.2) |
 | `sandy_rx_rules.c` | what is done with the sound the server sends: which reply is open, how long an old one stays muted after a barge-in, the half sample carried between frames, and what a new or lost socket does to the call's mode; pure C, compiled on the host by the tests |
+| `sandy_ota_rules.c` | an update's trial, step by step (`ota_trial`), the strikes against a release (`ota_strike`, `ota_buried`) and `version_cmp`; pure C, run by the tests |
 | `tools/build_feature_matrix.sh` | builds the brain once per enabled `ENABLE_*` flag with that one off; every one must build. A module whose feature is off keeps no-op versions of what other parts call (`sandy_screen.c`, `sandy_led.c`) |
 | `sandy_health.c` | the task watchdog (`CONFIG_ESP_TASK_WDT_PANIC`, 10 s): the session manager, `voice_mic`, `voice_feed`, `voice_proc`, `voice_spk`, `voice_tx`, `lvgl`, `link` and `app_main` call `health_watch()` and feed it from their loops (the names the watchdog caught are kept in RTC memory and logged once at the next boot, after the network log is up); waits that are long on purpose (socket open and close, a command being run) sit between `health_unwatch()` and `health_watch()`. **Boot-loop guard:** `health_boot()` runs first in `app_main` and counts crash restarts (panic, watchdog) in RTC memory; `HEALTH_SAFE_AFTER_CRASHES` (3) with no `HEALTH_STABLE_MS` (10 min) run between them boots **safe mode** — Wi-Fi, setup page, remote flash, OTA and the control link only, no voice, face or body, and she takes only `wifi`, `ota` and `factory_reset`. Status `SAFE_MODE`. A power cut or any normal restart (an update) clears the count. A brownout (the supply sagged) is neutral, the owner's decision: it neither counts nor clears; it is counted on its own in the settings store (`brownouts` ever, `brown_row` in a row, ended by a clean start or a stable run, not by a crash), and `HEALTH_POWER_WEAK_AFTER` (2) in a row is status `POWER_LOW` (part `POWER`, «POWER LOW» on her face), cleared by the stable run. **Memory monitor:** internal RAM under `HEALTH_HEAP_DANGER` free or `HEALTH_BLOCK_DANGER` largest block for a minute, or a `LOW_MEMORY` status standing 30 s, outside a call, ends in `health_restart()` — deferred settings saved first, and counted toward safe mode so a board always short ends there instead of looping. Every other restart saves them first too (an installed update, a rollback, the setup page), except the factory reset, which has just erased them. **Heartbeat:** `health_json()` adds `boot` (last reset reason), `boots` (restarts ever, NVS), `brownouts` (ever, NVS), `power_weak` (`POWER_LOW` stands; the app's robot card says so), `heap_min` (least internal RAM since boot), `heap_big`, `safe`, `nvs_wiped` (the settings store was erased at this boot to recover —
 Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the 20 KB store), `faults` (each part not OK, `{}` when none, so the server's merge clears old ones) and `stacks` (each task's least headroom in bytes); `node_store._TELEMETRY_KEYS` keeps them, the two maps capped at 24 short members. **Stacks:** `CONFIG_COMPILER_STACK_CHECK_MODE_NORM` (compiler canaries) on top of FreeRTOS's end-of-stack canary; the monitor logs once any task under `HEALTH_STACK_EDGE` (512 bytes) of headroom |
@@ -2286,7 +2287,7 @@ Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the
 | `sandy_wifi.c` | association; power save is explicitly **off** (`WIFI_PS_NONE`) for real-time audio, transmit power set to the full 20 dBm |
 | `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_touch.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
 | `sandy_audio_ctl.c` | mic gain/mute, volume; persisted in NVS (noise is the front end's job now) |
-| `sandy_echo_probe.c` | dev builds only (`ENABLE_REMOTE`, so never the sale build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
+| `sandy_echo_probe.c` | only in a dev build made with `-DSANDY_ECHO_PROBE=1` as well (`ENABLE_ECHO_PROBE`; anyone on the LAN can use it, so never the daily build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
 | `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32; the server's cards (`screen_show_card`, the 64 px digits font, §4.5) and notes (`screen_show_note`, §4.5); every screen on her dark head and outline with her small face (`sandy_mini_face.c`): over a line or a note's bubble, peeking up over a picture or a number; Arabic-Indic digits drawn as 0-9 (`sandy_screen_text.c`, LVGL 8.3 draws them backwards) |
 | `sandy_ir.c` | IR learn + replay (§4.5) |
 | `sandy_provision.c` | first-run SoftAP setup (§4.5) |
@@ -2605,7 +2606,7 @@ capability (firmware 0.13.17). `control_ws` hands it to `features/robot_events.i
 keeps it in `sandy_robot_events` under the account that owns the board (a board nobody owns is
 dropped), at most `PER_MINUTE` (60) a minute a board, `why` a lower-case word, `d` printable and
 at most 160 characters, `t` taken when it is within two days back or two minutes ahead of ours.
-Kinds: `boot`, `crash`, `wake`, `call`, `radio`, `status`, `wifi`, and from the link itself
+Kinds: `boot`, `crash`, `wake`, `call`, `radio`, `status`, `wifi`, `update`, and from the link itself
 (`robot_events.from_heartbeat`, from `node_store.ingest_status`, any firmware) `offline` (`link_closed`), `online`, and `boot` with `reset_reason(telemetry.boot)` when `boots` went up on a board
 without `events`. A TTL index on `at` drops a row after `KEEP_DAYS` (30). Read in his scope only
 (`robot_events.recent`, newest first, `at` then `_id`): `GET /api/robot/events` and her tool. What
@@ -2916,6 +2917,12 @@ On a network that works and reaches nothing, the setup network comes up too: aft
 (`reach_mark` on `auth_ok` and on every answered beat), a call's `auth_ok`, an update
 check, or a probe — and a probe failing; the station stays on the network meanwhile, the
 server is asked once a minute, and its first answer takes the setup network down.
+
+While the page tries a network (`s_testing`) and for `PROVISION_SAY_MS` (6 s) after, the watcher
+leaves the page up and her face says how it went; then the setup code comes back. The page answers
+only requests that came over the setup network itself (`from_setup_network`): during an outage
+anyone on the home network could have moved her. A switch made during a call or an update cannot
+probe (`REACH_BUSY`), so a word from the server on the new network counts.
 
 Three things here are load-bearing and easy to undo by accident:
 
@@ -3821,11 +3828,13 @@ stopped being true.
    it is in the rollout of, so a canary held at 0 % never hides the stable one; releases older than
    the newest one out to everyone are deleted with their chunks, `firmware_store._prune`), never a downgrade,
    bootloader rollback if the new image cannot reach Wi-Fi or, within thirteen minutes, the update
-   server (`_health_task`; time a call holds the network is not counted, and nothing rolls back
-   while a call is on). The version is noted as `trying` before
+   server (`_health_task`, `ota_trial`; time a call or the radio holds the network is not counted,
+   and nothing rolls back meanwhile; with the radio on, the server's answer on its own socket
+   confirms the image). The version is noted as `trying` before
    the boot slot is switched and stays noted until that image is confirmed (`ota_confirmed`), so an
-   old image the bootloader came back to finds it, counts the failed trial and, after
-   `OTA_BAD_MAX_TRIES` (2), is not offered it again. A failed check, download or
+   old image the bootloader came back to finds it, counts a strike and, after `OTA_FAILED_MAX` (2)
+   or `OTA_POWER_CUTS_MAX` (6) when the power went during the trial, is not offered it again. It
+   says so in an `update` event (`rolled_back`, `power_cut`, `buried`; the detail is the version). A failed check, download or
    install comes back in five minutes, doubling to an hour (`OTA_FAIL_RETRY_MAX_MS`), not
    after the six-hour period; nothing downloads under `OTA_MIN_RSSI` (-80 dBm), and from
    the download to the restart her face says `UPDATING - DO NOT UNPLUG` (status
@@ -3837,7 +3846,8 @@ stopped being true.
    An older board treats `force` as a plain check. Published images
    are always the sale build, which since 6 Dec 2026 is also the plain `idf.py build`
    (the dev build is opt-in, `idf.py -B build-dev -DSANDY_DEV=1`, and its LAN `/update`
-   takes only images carrying the release signature: `publish_firmware.py --flash-lan`).
+   takes only images carrying the release signature: `publish_firmware.py --flash-lan`, and one
+   older than the running version only with `--allow-older`; three silent receives end it).
    One exception, the owner's own robot with no cable or shared network: `--dev-to <device>`
    publishes `build-devota` (`-DSANDY_DEV=1 -DSANDY_NO_SECRETS=1`: dev features, the
    placeholder secrets, since anyone can fetch a published image) to that one device,

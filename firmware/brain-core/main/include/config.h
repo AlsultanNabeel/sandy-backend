@@ -22,6 +22,13 @@
 #else
 #define ENABLE_REMOTE   1   // OTA upload + serial log over WiFi (needs WIFI)
 #endif
+// The echo probe records the room and opens a call for anyone on the LAN who asks, so a dev
+// build leaves it out unless it is asked for too (`-DSANDY_ECHO_PROBE=1`).
+#if ENABLE_REMOTE && defined(SANDY_ECHO_PROBE) && SANDY_ECHO_PROBE
+#define ENABLE_ECHO_PROBE 1
+#else
+#define ENABLE_ECHO_PROBE 0
+#endif
 #define ENABLE_PROVISION 1  // needs WIFI: SoftAP setup page when no network answers
 // No network this long (at boot, password refused, or a network that worked is gone) raises
 // the setup network. Short so the owner can change the Wi-Fi soon; the station keeps trying
@@ -153,7 +160,7 @@
 #define HEALTH_STACK_EDGE          512
 
 // Said as the control link opens. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.23"
+#define SANDY_FW_VERSION "0.13.24"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
