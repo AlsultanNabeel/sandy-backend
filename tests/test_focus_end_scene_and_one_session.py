@@ -83,3 +83,46 @@ def test_the_index_is_built_over_old_doubles_keeping_the_newest(brain_db, monkey
     states = {d["_id"]: d["state"] for d in brain_db["sandy_focus"].find()}
     assert states == {"old": "cancelled", "new": "active", "b": "active", "done": "done"}
     assert focus_store.ensure_one_active(brain_db) == 0  # every boot runs it
+
+
+# December audit B7b-13: the minute runner and a chat prompt read the same ended phase, and both
+# rang and ran the scene.
+
+def test_a_phase_read_over_by_two_at_once_ends_once(scenes, brain_db, monkeypatch):  # noqa: F811
+    rung = []
+    monkeypatch.setattr(focus_store, "show_on_robots", lambda tone="": rung.append(tone))
+    assert focus_store.start_focus(focus_min=25, break_min=5, cycles=2, scene="study", end_scene="relax")["ok"]
+    scenes.clear()
+    rung.clear()
+    brain_db["sandy_focus"].update_many({}, {"$set": {
+        "phase_ends_at": datetime.now(timezone.utc) - timedelta(seconds=5)}})
+    row = focus_store.active_focus()
+    focus_store._advance(row)
+    focus_store._advance(row)
+    assert rung == [focus_store.TONE_BREAK]
+    brain_db["sandy_focus"].update_many({}, {"$set": {
+        "phase": "focus", "cycle_idx": 2, "phase_ends_at": datetime.now(timezone.utc) - timedelta(seconds=5)}})
+    rung.clear()
+    row = focus_store.active_focus()
+    focus_store._advance(row)
+    assert focus_store.start_focus(focus_min=25)["ok"]          # a new one, begun in between
+    rung.clear()
+    focus_store._advance(row)
+    assert scenes == ["relax"] and rung == []
+    assert focus_store.focus_status()["active"]
+
+
+def test_ending_it_by_hand_as_its_phase_moves_still_ends_it(scenes, brain_db, monkeypatch):  # noqa: F811
+    assert focus_store.start_focus(focus_min=25, break_min=5)["ok"]
+    real, reads = focus_store.active_focus, []
+
+    def stale():
+        row = real()
+        reads.append(1)
+        if len(reads) == 1:
+            brain_db["sandy_focus"].update_many({}, {"$set": {
+                "phase": "break", "phase_ends_at": datetime.now(timezone.utc) + timedelta(minutes=5)}})
+        return row
+    monkeypatch.setattr(focus_store, "active_focus", stale)
+    assert focus_store.stop_focus(completed=False)["ok"]
+    assert brain_db["sandy_focus"].find_one({})["state"] == "cancelled"

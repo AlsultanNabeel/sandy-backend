@@ -223,13 +223,18 @@ def stop_focus(completed: bool = True, end_scene: bool = True,
 
     The robot's ring goes either way; its end tone only with ``chime`` (not for a session
     found over long ago)."""
-    coll = _coll()
-    if coll is None:
-        return {"ok": False, "error": "no_session"}
-    s = active_focus()
-    if not s:
-        return {"ok": False, "error": "no_session"}
+    for _ in range(3):      # its phase may move just as he ends it
+        s = active_focus()
+        if not s:
+            break
+        ended = _finish(s, completed=completed, end_scene=end_scene, chime=chime)
+        if ended["ok"]:
+            return ended
+    return {"ok": False, "error": "no_session"}
 
+
+def _finish(s: Dict[str, Any], *, completed: bool, end_scene: bool, chime: bool) -> Dict[str, Any]:
+    """``stop_focus`` of the session as it was read, once."""
     now = datetime.now(timezone.utc)
     started = _aware(s["started_at"])
     elapsed_min = max(0, int((now - started).total_seconds() / 60))
@@ -247,11 +252,9 @@ def stop_focus(completed: bool = True, end_scene: bool = True,
             focused_min += max(0, int((focus_min * 60 - rem) // 60))
     focused_min = max(0, focused_min)
 
-    coll.update_one(
-        {"_id": s["_id"]},
-        {"$set": {"state": "done" if completed else "cancelled",
-                  "ended_at": now, "focused_min": focused_min}},
-    )
+    if not _moved(_coll(), s, {"state": "done" if completed else "cancelled",
+                              "ended_at": now, "focused_min": focused_min}):
+        return {"ok": False, "error": "no_session"}
     if completed and end_scene and s.get("end_scene"):
         try:
             _apply_scene(s["end_scene"])
@@ -268,48 +271,36 @@ def stop_focus(completed: bool = True, end_scene: bool = True,
     }
 
 
-def _advance(s: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """ينقل الجلسة ``s`` لطورها التالي لو خلص وقته؛ بيرجّع حدث {event: focus|break|done} أو None."""
+def _advance(s: Optional[Dict[str, Any]]) -> bool:
+    """ينقل الجلسة ``s`` لطورها التالي لو خلص وقته. True when it moved, here or in another
+    thread that read the same row first: only the one that moves it rings and runs the scene."""
     coll = _coll()
-    if coll is None:
-        return None
-    if not s or s.get("state") != "active":
-        return None
+    if coll is None or not s or s.get("state") != "active":
+        return False
     pe = _aware(s.get("phase_ends_at"))
     now = datetime.now(timezone.utc)
     if pe is None or now < pe:
-        return None
+        return False
 
     phase = s.get("phase", "focus")
     cycle_idx = int(s.get("cycle_idx", 1))
-    cycles = int(s.get("cycles", 1))
     focus_min = int(s.get("focus_min", 25))
     break_min = int(s.get("break_min", 0))
-    label = s.get("label", "")
-
-    if phase == "focus" and cycle_idx >= cycles:
+    if phase == "focus" and cycle_idx >= int(s.get("cycles", 1)):
         fresh = now - pe <= END_SCENE_LATE
-        r = stop_focus(completed=True, end_scene=fresh, chime=fresh)
-        return {"event": "done", "label": label, "cycles": cycles,
-                "minutes": r.get("minutes", 0)}
+        _finish(s, completed=True, end_scene=fresh, chime=fresh)
+        return True
 
+    # From when the phase ended, not now, so a late catch-up keeps the real timeline.
     if phase == "focus" and break_min > 0:
-        # From when the phase ended, not now, so a late catch-up keeps the real timeline.
-        coll.update_one(
-            {"_id": s["_id"]},
-            {"$set": {"phase": "break", "phase_ends_at": pe + timedelta(minutes=break_min)}},
-        )
-        _show_phase(pe, pe + timedelta(minutes=break_min), now, TONE_BREAK)
-        return {"event": "break", "break_min": break_min,
-                "cycle_idx": cycle_idx, "cycles": cycles, "label": label}
+        new_end = pe + timedelta(minutes=break_min)
+        if _moved(coll, s, {"phase": "break", "phase_ends_at": new_end}):
+            _show_phase(pe, new_end, now, TONE_BREAK)
+        return True
 
-    cycle_idx += 1
     new_end = pe + timedelta(minutes=focus_min)
-    coll.update_one(
-        {"_id": s["_id"]},
-        {"$set": {"phase": "focus", "cycle_idx": cycle_idx,
-                  "phase_ends_at": new_end}},
-    )
+    if not _moved(coll, s, {"phase": "focus", "cycle_idx": cycle_idx + 1, "phase_ends_at": new_end}):
+        return True
     # Re-apply the scene only for a phase running now, not ones skipped while catching up.
     if s.get("scene") and new_end > now:
         try:
@@ -317,8 +308,14 @@ def _advance(s: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         except Exception:
             logger.debug("ignoring non-critical error", exc_info=True)
     _show_phase(pe, new_end, now, TONE_START)
-    return {"event": "focus", "cycle_idx": cycle_idx, "cycles": cycles,
-            "focus_min": focus_min, "label": label}
+    return True
+
+
+def _moved(coll, s: Dict[str, Any], change: Dict[str, Any]) -> bool:
+    """The session changed as it was read (its phase's end names the phase); False when another
+    thread changed it first."""
+    return bool(coll.update_one({"_id": s["_id"], "state": "active", "phase_ends_at": s.get("phase_ends_at")},
+                                {"$set": change}).modified_count)
 
 
 def _show_phase(began: datetime, ends: datetime, now: datetime, tone: str) -> None:
@@ -334,7 +331,7 @@ def _catch_up() -> Optional[Dict[str, Any]]:
     was a second round trip on every chat prompt for the same row (20 Dec 2026)."""
     for _ in range(64):  # 12 cycles × 2 phases, with room to spare
         s = active_focus()
-        if _advance(s) is None:
+        if not _advance(s):
             return s
     return active_focus()
 
