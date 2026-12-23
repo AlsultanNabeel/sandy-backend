@@ -234,7 +234,7 @@ def _call(monkeypatch, gemini, save=None):
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: None)
     monkeypatch.setattr(sess, "_save_voice_turn", save or (lambda *a: None))
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         return _Manager(), gemini, "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
     sess.set_voice_identity("userA")

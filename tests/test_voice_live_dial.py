@@ -96,3 +96,21 @@ def test_listing_models_does_not_block_the_audio_loop():
     models = type("_M", (), {"list": staticmethod(listing)})()
     asyncio.run(sess._open_live_session(_Client(live, models), None))
     assert seen["thread"] is not threading.main_thread(), "models.list() ran on the event loop"
+
+
+def test_a_resumed_session_dials_only_the_model_that_made_its_handle():
+    """23 Dec 2026: a handle refused by its own model was walked through every other one, and
+    the models list's last answer (a quota) ended the call."""
+    def _listed():
+        raise AssertionError("a resume asked the API for other models")
+    live = _Live(fail=_ApiError(1008, "session is already connected to an existing client"))
+    client = _Client(live, models=type("_M", (), {"list": staticmethod(_listed)})())
+    cm, session, name, err = asyncio.run(sess._open_live_session(client, None, only="m-b"))
+    assert name == "" and live.opened == ["m-b"], live.opened
+    assert "already connected" in str(err)
+
+
+def test_a_resumed_session_opens_on_its_model():
+    live = _Live()
+    cm, session, name, err = asyncio.run(sess._open_live_session(_Client(live), None, only="m-c"))
+    assert name == "m-c" and live.opened == ["m-c"] and err is None

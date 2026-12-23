@@ -2155,8 +2155,10 @@ reconnect under 2 s says nothing), then `end_turn`. A switch whose outcome is no
 the robot, a timeout, some of several: `unsure` in the tool's result) is not sent again for the same
 request; one offline or refused is. A board back within 60 s takes up its session
 on either worker (`voice_ws/resume.py`, since 13 Dec 2026: `sandy_voice_resume`, one row per account and
-device holding only the handle and `until`, a TTL index, taken once and only by its own account, a handle
-over 2048 characters not kept; kept as the call goes on, beside its claim's heartbeat, since a device whose
+device holding only the handle, the model that made it and `until`, a TTL index, taken once and only by its
+own account, a handle over 2048 characters or with no model not kept; since 23 Dec 2026 a resume, the
+board's or a drop's, dials only that model (`_open_live_session(only=)`), never the model walk or the
+listing, since a handle opens on no other model; kept as the call goes on, beside its claim's heartbeat, since a device whose
 Wi-Fi went is back before its old socket is seen closed, and dropped when the call ends as calls do; read and written off the call's loop within `_RESUME_STORE_S` 2 s, a slow or
 failing database a fresh session, never a held call). One call per account across both
 workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling

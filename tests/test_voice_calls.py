@@ -127,7 +127,7 @@ def live(db, monkeypatch):
         monkeypatch.setattr(sess, name, fake)
     opened = []
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         opened.append(1)
         return _Manager(), _Gemini(), "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)

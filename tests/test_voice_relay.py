@@ -392,7 +392,7 @@ def bridge(monkeypatch):
     def run(sessions, ws=None, device=""):
         handles = []
 
-        async def _open(client, config):
+        async def _open(client, config, only=""):
             handles.append(config.session_resumption.handle)
             nxt = sessions.pop(0)
             if isinstance(nxt, BaseException):     # this dial fails
@@ -472,10 +472,10 @@ def test_a_board_back_within_its_grace_takes_up_the_session_it_left(bridge):
 
 def test_a_stale_kept_handle_falls_back_to_a_fresh_session(bridge, monkeypatch):
     from app.api.voice_ws import resume
-    assert resume.keep("u1", "8421", "old")
+    assert resume.keep("u1", "8421", "old", "fake-live")
     handles = []
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         handles.append(config.session_resumption.handle)
         if config.session_resumption.handle:
             return None, None, "", RuntimeError("1008 session not found")
@@ -521,7 +521,7 @@ def test_cancelling_the_call_is_not_swallowed_by_its_bridge(bridge, monkeypatch)
                 await asyncio.sleep(0.6)        # winding down when the call is cancelled
             yield None
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         return _Manager(), _SlowToLeave([]), "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 30.0)
@@ -533,3 +533,23 @@ def test_cancelling_the_call_is_not_swallowed_by_its_bridge(bridge, monkeypatch)
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(task, 3)
     asyncio.run(main())
+
+
+def test_a_resume_dials_the_model_its_handle_was_made_on(bridge, monkeypatch):
+    """The board's resume and a drop's resume both go to the handle's own model, never a walk."""
+    from app.api.voice_ws import resume
+    assert resume.keep("u1", "8421", "kept", "m-made-it")
+    dials = []
+    sessions = [_Gemini([_handle("h2"), _ApiError(1011, "Internal error")]), _blocks()]
+
+    async def _open(client, config, only=""):
+        dials.append((config.session_resumption.handle, only))
+        return _Manager(), sessions.pop(0), only or "fake-live", None
+
+    monkeypatch.setattr(sess, "_open_live_session", _open)
+
+    async def main():
+        sess._device_var.set("8421")
+        await asyncio.wait_for(sess._live_session(_Socket(), "test"), 10)
+    asyncio.run(main())
+    assert dials == [("kept", "m-made-it"), ("h2", "m-made-it")]

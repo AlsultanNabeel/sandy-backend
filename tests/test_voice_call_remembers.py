@@ -142,10 +142,10 @@ def test_a_replaced_call_leaves_the_newer_ones_handle(bridge, monkeypatch):  # n
     monkeypatch.setattr(sess.calls, "HEARTBEAT_S", 0.1)
 
     def newer(_):
-        resume.keep("u1", "8421", "theirs")
+        resume.keep("u1", "8421", "theirs", "m-live")
         monkeypatch.setattr(sess.calls, "still_ours", lambda *a: False)
     bridge([_Live([_handle("h1"), newer, lambda g: asyncio.sleep(3600)])], device="8421")
-    assert resume.take("u1", "8421") == "theirs"
+    assert resume.take("u1", "8421") == ("theirs", "m-live")
 
 
 @pytest.mark.parametrize("why, times", [("no_answer", 1), ("offline", 2), ("refused", 2)])

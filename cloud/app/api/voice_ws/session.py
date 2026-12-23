@@ -753,8 +753,9 @@ def _discover_live_models(client) -> tuple[str, ...]:
     return tuple(found)
 
 
-async def _open_live_session(client, config):
-    """Open the first Live model that actually accepts audio.
+async def _open_live_session(client, config, only: str = ""):
+    """Open the first Live model that actually accepts audio, or with ``only`` that model alone
+    (a resumed session: its handle opens on the model that made it and no other).
 
     connect() succeeding proves nothing (1007 arrives at the first audio frame), so
     each candidate is probed with real silence. Returns ``(cm, session,
@@ -769,8 +770,8 @@ async def _open_live_session(client, config):
 
     # Known names first; discovery (a ~700 ms models.list()) runs only once they all refused.
     tried: set[str] = set()
-    queue = list(live_model_candidates())
-    asked = False
+    queue = [only] if only else list(live_model_candidates())
+    asked = bool(only)
     while True:
         if not queue:
             if asked:
@@ -1051,8 +1052,12 @@ async def _live_session(ws, remote: str) -> None:
             )
         # The session outlives the connection: on GoAway or a drop we reconnect with the
         # resumption handle; a board back within its grace takes up the one it left.
-        resume_handle: Optional[str] = await _kept_handle(resume.take, _who, call_device)
+        kept = await _kept_handle(resume.take, _who, call_device)
+        resume_handle: Optional[str] = kept[0] if kept else None
         live_state["resume"] = resume_handle
+        if kept:
+            # The model the handle was made on: the only one it opens on.
+            live_state["model"] = kept[1]
         from_cache = resume_handle is not None
         retries = 0
         bridge_started = time.monotonic()
@@ -1069,7 +1074,8 @@ async def _live_session(ws, remote: str) -> None:
             config = types.LiveConnectConfig(**config_kwargs)
 
             _t_dial = time.monotonic()
-            cm, session, model_name, last_error = await _open_live_session(client, config)
+            cm, session, model_name, last_error = await _open_live_session(
+                client, config, only=live_state.get("model", "") if resume_handle else "")
             _ms_dial = (time.monotonic() - _t_dial) * 1000
 
             refusal = _live_refusal(last_error)
@@ -1172,7 +1178,7 @@ async def _live_session(ws, remote: str) -> None:
                 dropped = not device_here and not live_state.get("ended")
                 if (dropped or live_state.get("ended") == RESTART) and resume_handle:
                     # The board dropped: kept a moment, it reconnects within its grace.
-                    await _kept_handle(resume.keep, _who, call_device, resume_handle)
+                    await _kept_handle(resume.keep, _who, call_device, resume_handle, model_name)
                 elif live_state.get("ended") != "call_replaced":
                     # Over for good: the next call is a new one. (A newer call of this device
                     # has taken the handle, or keeps its own there.)
@@ -1268,8 +1274,8 @@ async def _keep_call_claim(account: str, token: str, device: str,
             state.setdefault("ended", "call_replaced")
             return
         handle, now = state.get("resume"), time.monotonic()
-        if handle and (handle != kept or now - kept_at >= resume.KEPT_S / 2):
-            await _kept_handle(resume.keep, account, kept_as, handle)
+        if handle and state.get("model") and (handle != kept or now - kept_at >= resume.KEPT_S / 2):
+            await _kept_handle(resume.keep, account, kept_as, handle, state["model"])
             kept, kept_at = handle, now
 
 
