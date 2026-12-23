@@ -31,6 +31,10 @@ final class ChatStore: ObservableObject {
     /// for the send that replaced it.
     private var sendGeneration = 0
 
+    /// Bumped when a conversation is opened or begun, or a line sent: one still loading then is
+    /// no longer wanted (it took the place of what he had begun to write).
+    private var opening = 0
+
     /// Which account this store is showing. `UserDefaults` is one store for the
     /// whole device, so a bare `"sandy_current_conv"` is the *previous*
     /// account's conversation id sitting there when the next one signs in. It
@@ -48,6 +52,7 @@ final class ChatStore: ObservableObject {
         userScope = uid
         sendTask?.cancel()
         sendGeneration += 1
+        opening += 1
         messages = []
         conversations = []
         currentID = nil
@@ -106,12 +111,14 @@ final class ChatStore: ObservableObject {
         var liveJob: String?
         var boards: [ChatBoardLink]?
         var parts: [ChatPart]?
+        var clientMsgId: String?
     }
 
     private func saveLines(_ api: APIClient, id: String) {
         DiskCache.save(messages.map { Line(role: $0.role, text: $0.text, attachments: $0.attachments,
                                            liveJob: $0.liveJob, boards: $0.boards,
-                                           parts: $0.parts.filter { !$0.isAction }) },
+                                           parts: $0.parts.filter { !$0.isAction },
+                                           clientMsgId: $0.clientMsgId) },
                        key: "chat." + id, userId: api.currentUserId)
     }
 
@@ -119,12 +126,16 @@ final class ChatStore: ObservableObject {
         // The conversation on screen, its reply still coming: it stays as it is.
         if id == currentID && replying { return }
         leave(api)
-        if let r = try? await api.getConversation(id: id) {
+        opening += 1
+        let mine = opening
+        let loaded = try? await api.getConversation(id: id)
+        guard mine == opening else { return }
+        if let r = loaded {
             messages = r.messages
             saveLines(api, id: id)
         } else if let lines = DiskCache.load([Line].self, key: "chat." + id, userId: api.currentUserId) {
             messages = lines.map { ChatMessage(role: $0.role, text: $0.text, attachments: $0.attachments ?? [],
-                                               liveJob: $0.liveJob, boards: $0.boards ?? [], parts: $0.parts ?? []) }
+                                               clientMsgId: $0.clientMsgId, liveJob: $0.liveJob, boards: $0.boards ?? [], parts: $0.parts ?? []) }
         } else {
             return
         }
@@ -229,6 +240,7 @@ final class ChatStore: ObservableObject {
     /// محادثة جديدة فورية (كسولة): يصفّي العرض، والإنشاء الفعلي عند أول رسالة.
     func startNew(api: APIClient) {
         leave(api)
+        opening += 1
         messages = []
         editingLast = false
         errorMessage = ""
@@ -242,7 +254,7 @@ final class ChatStore: ObservableObject {
         let removed = conversations.remove(at: idx)
         if id == currentID { startNew(api: api) }
         UndoCenter.shared.offer(
-            String(format: LanguageManager.shared.s("blocks.deletedToast"), removed.title),
+            String(format: LanguageManager.shared.s("chat.deletedToast"), removed.title),
             icon: "trash",
             undo: { [weak self] in
                 guard let self, !self.conversations.contains(where: { $0.id == id }) else { return }
@@ -280,10 +292,12 @@ final class ChatStore: ObservableObject {
               appendUser: Bool = true, resendID: String? = nil) async -> String? {
         sendTask?.cancel()
         sendGeneration += 1
+        opening += 1
         let generation = sendGeneration
         // مفتاح الرسالة: نفسه بكل محاولة، فالخادم ما بيشغّل الدور مرتين.
-        let clientMsgID = resendID ?? Self.newID()
-        let savesUser = appendUser || resendID != nil
+        let clientMsgID = resendID ?? ClientID.make()
+        // A line answered again is in the conversation already, under its first id.
+        let savesUser = appendUser || (resendID != nil && resendID == messages.last { $0.role == "user" }?.clientMsgId)
         if appendUser {
             messages.append(ChatMessage(role: "user", text: text, attachments: attachments,
                                         clientMsgId: clientMsgID))
@@ -302,7 +316,7 @@ final class ChatStore: ObservableObject {
         if let id = currentID {
             cid = id
         } else {
-            cid = Self.newID()
+            cid = ClientID.make()
             currentID = cid
             UserDefaults.standard.set(cid, forKey: currentKey)
         }
@@ -345,7 +359,7 @@ final class ChatStore: ObservableObject {
                 var parts: [ChatPart] = []
                 var robotVoice: RobotVoiceHeard?
                 do {
-                    let result = try await withConnectionRetry(onRetry: {
+                    let result = try await Self.withConnectionRetry(onRetry: {
                         // المحاولة الجديدة بتبدأ الرد من أوله: نشيل الفقاعة
                         // الجزئية ونرجّع مؤشّر الكتابة، فما يتكرّر النص.
                         if let id = sandyID { self.messages.removeAll { $0.id == id } }
@@ -398,9 +412,15 @@ final class ChatStore: ObservableObject {
                     RobotVoice.shared.heard(result.robotVoice)
                     if let made = result.undoForBar { ChatStep.offerUndo(made, api: api) }
                     if let radio = result.radio { RadioPlayer.shared.apply(radio) } else { RadioPlayer.shared.heard() }
-                } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty {
-                    // كل المحاولات انقطعت بس وصل جزء من الرد: نحتفظ فيه.
-                    reply = bestPartial
+                } catch let e as APIError where e.kind == .connection && !bestPartial.isEmpty
+                            && generation == sendGeneration {
+                    // كل المحاولات انقطعت بس وصل جزء من الرد: نحتفظ فيه، ومبيّن إنه مقطوع. The
+                    // server finished the turn: «أعد المحاولة» brings the whole of it.
+                    var bubble = ChatMessage(role: "sandy", text: bestPartial)
+                    bubble.cut = true
+                    if let id = sandyID { messages.removeAll { $0.id == id } }
+                    messages.append(bubble)
+                    throw e
                 }
                 try Task.checkCancellation()
                 if let id = sandyID, let idx = messages.firstIndex(where: { $0.id == id }) {
@@ -423,7 +443,7 @@ final class ChatStore: ObservableObject {
                 Task {
                     _ = await saveUser.value
                     try? await api.appendMessage(cid: cid, role: "sandy", text: reply, attachments: drawn,
-                                                 liveJob: liveJob, boards: boards, parts: parts)
+                                                 clientMsgId: clientMsgID, liveJob: liveJob, boards: boards, parts: parts)
                     await self.loadList(api: api)
                 }
                 Announce.say(String(format: LanguageManager.shared.s("a11y.replyArrived"), reply))
@@ -436,8 +456,9 @@ final class ChatStore: ObservableObject {
                     // The line itself is marked, with «أعد المحاولة» on it.
                     if let id = userLineID, let idx = messages.firstIndex(where: { $0.id == id }) {
                         messages[idx].failed = true
+                        messages[idx].failedSend = clientMsgID
                     }
-                    errorMessage = nextErrorLine()
+                    errorMessage = errorLine(error)
                     ReviewPrompter.shared.noteError()
                     Announce.say(errorMessage)
                     Haptics.play(.failure)
@@ -447,6 +468,16 @@ final class ChatStore: ObservableObject {
         }
         sendTask = t
         return await t.value
+    }
+
+    /// What the server said when it refused (a limit, a turn still going), or that the reply was
+    /// cut; when it could not be reached, or said nothing, one of her own lines.
+    private func errorLine(_ error: Error) -> String {
+        guard let refused = error as? APIError, refused.kind == .server,
+              let code = refused.code, code != "internal_error" else {
+            return messages.last?.cut == true ? L10nErrors.s("replyCut") : nextErrorLine()
+        }
+        return refused.message
     }
 
     /// One of the error lines, in Sandy's voice with the user's name, never the same twice in a row.
@@ -479,20 +510,26 @@ final class ChatStore: ObservableObject {
             // Sandy is told it was cut here, and the turn runs no further tool.
             try? await api.stopReply(conversationId: cid, partial: partial, clientMsgId: cmid)
             self.stopping = false
-            if !partial.isEmpty { try? await api.appendMessage(cid: cid, role: "sandy", text: partial) }
+            if !partial.isEmpty { try? await api.appendMessage(cid: cid, role: "sandy", text: partial,
+                                                                   clientMsgId: cmid) }
         }
     }
 
     /// A failed line, sent again as the same message: last, so the reply follows it, and under
     /// its own id, so a turn the server already ran is answered from its ledger, not run again.
     func retry(api: APIClient, _ message: ChatMessage) async -> String? {
-        guard let idx = messages.firstIndex(where: { $0.id == message.id }) else { return nil }
+        // A reply coming now would be stopped with nothing said (the button is off meanwhile).
+        guard !replying, !stopping, let idx = messages.firstIndex(where: { $0.id == message.id }) else { return nil }
         var line = messages.remove(at: idx)
+        // What arrived of its reply: the whole one takes its place.
+        if messages.indices.contains(idx), messages[idx].cut { messages.remove(at: idx) }
+        let failedSend = line.failedSend ?? line.clientMsgId
         line.failed = false
+        line.failedSend = nil
         messages.append(line)
         errorMessage = ""
         return await send(api: api, text: line.text, appendUser: false,
-                          resendID: line.clientMsgId ?? Self.newID())
+                          resendID: failedSend ?? ClientID.make())
     }
 
     /// A button under a reply. «تراجع» takes back what the reply did; a send button says its
@@ -524,17 +561,20 @@ final class ChatStore: ObservableObject {
 
     /// Sandy's last reply, written again: dropped here and on the server, the same line re-answered.
     func regenerate(api: APIClient) async -> String? {
-        guard !sending, !stopping, let last = messages.last, last.role == "sandy", let cid = currentID,
-              let line = messages.last(where: { $0.role == "user" })?.text else { return nil }
-        messages.removeLast()
+        guard !sending, !stopping, messages.last?.role == "sandy", let cid = currentID,
+              let at = messages.lastIndex(where: { $0.role == "user" }) else { return nil }
+        let line = messages[at]
+        // Her reply, and what background work wrote after it: all of it follows the line.
+        let dropped = Array(messages[(at + 1)...])
+        messages.removeSubrange((at + 1)...)
         errorMessage = ""
         // The old reply's changes (a task it added, a reminder it moved) are taken back.
-        guard await rewound(api, cid: cid, keepUser: true) else {
-            messages.append(last)
+        guard await rewound(api, cid: cid, keepUser: true, line: line.clientMsgId) else {
+            messages.append(contentsOf: dropped)
             return nil
         }
         NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil)
-        let reply = await send(api: api, text: line, appendUser: false)
+        let reply = await send(api: api, text: line.text, appendUser: false)
         showRewindKept()
         return reply
     }
@@ -547,7 +587,7 @@ final class ChatStore: ObservableObject {
         messages.removeSubrange(idx...)
         errorMessage = ""
         if let cid = currentID {
-            guard await rewound(api, cid: cid, keepUser: false) else {
+            guard await rewound(api, cid: cid, keepUser: false, line: dropped.first?.clientMsgId) else {
                 messages.append(contentsOf: dropped)
                 return nil
             }
@@ -571,14 +611,14 @@ final class ChatStore: ObservableObject {
 
     /// The last reply dropped on the server; false (with the reason shown) when it was not,
     /// so nothing is answered twice. A stopped turn still running holds it back a moment.
-    private func rewound(_ api: APIClient, cid: String, keepUser: Bool) async -> Bool {
+    private func rewound(_ api: APIClient, cid: String, keepUser: Bool, line: String?) async -> Bool {
         do {
-            rewindKept = try await api.rewindConversation(id: cid, keepUser: keepUser) ?? ""
+            rewindKept = try await api.rewindConversation(id: cid, keepUser: keepUser, line: line) ?? ""
             return true
         } catch {
             if !error.isCancellation {
                 errorMessage = (error as? APIError)?.code == "turn_running"
-                    ? LanguageManager.shared.s("chat.stillStopping") : nextErrorLine()
+                    ? LanguageManager.shared.s("chat.stillStopping") : errorLine(error)
                 Announce.say(errorMessage)
             }
             return false
@@ -592,23 +632,18 @@ final class ChatStore: ObservableObject {
     /// connection, stream cut before `done`) — never on what the server said
     /// (4xx/5xx), never on cancellation — with a short backoff. Safe because
     /// the send carries the same `client_msg_id` each time.
-    private func withConnectionRetry<T>(onRetry: () -> Void,
+    static func withConnectionRetry<T>(onRetry: () -> Void,
                                         _ op: () async throws -> T) async throws -> T {
         var attempt = 0
         while true {
             do {
                 return try await op()
-            } catch let e as APIError where e.kind == .connection && attempt < Self.sendRetries {
+            } catch let e as APIError where e.kind == .connection && attempt < sendRetries {
                 attempt += 1
                 onRetry()
                 try await Task.sleep(nanoseconds: UInt64(attempt) * 500_000_000)
             }
         }
-    }
-
-    /// معرّف بصيغة الخادم (uuid hex).
-    private static func newID() -> String {
-        UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     }
 
     /// مقارنة تقريبية (بادئة التاريخ بتوقيت UTC) — تكفي لسلوك "سيشن اليوم".

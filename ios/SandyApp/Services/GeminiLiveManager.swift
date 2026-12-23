@@ -47,6 +47,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     @Published var workingLine = ""
     @Published var permissionDenied = false
     @Published var errorText = ""
+    /// The server no longer knows this sign-in: the app goes to the sign-in screen, as for a 401.
+    var onSignedOut: (() -> Void)?
 
     private var ws: URLSessionWebSocketTask?
     /// Sends a control frame on the call's socket; set when it connects (tests set their own).
@@ -94,11 +96,11 @@ final class GeminiLiveManager: NSObject, ObservableObject {
 
     /// The call cannot go on (its sound did not start, or did not come back after an
     /// interruption): everything is let go, as when it drops, and the screen says why.
-    private func fail(_ line: String) {
+    private func fail(_ line: String, alarm: Bool = true) {
         stopped = true
         teardown()
         errorText = line
-        Haptics.play(.failure)
+        if alarm { Haptics.play(.failure) }
     }
 
     /// Shared by user stop and a dropped connection, so a drop also releases mic and audio session.
@@ -223,7 +225,10 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             Haptics.play(.cue)
             AudioServicesPlaySystemSound(Self.cueSound)
         case "error":
-            errorText = Self.errorLine(m["msg"] as? String)
+            // The server closes after it: its own reason stays, not «the connection dropped».
+            let code = m["msg"] as? String
+            fail(Self.errorLine(code, why: m["why"] as? String), alarm: !Self.ordinaryEnds.contains(code ?? ""))
+            if code == "auth_fail" { onSignedOut?() }
         default:
             break
         }
@@ -238,9 +243,14 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         sendText(#"{"type":"listen_end","by":"button"}"#)
     }
 
+    /// Ends that are not a fault: no failure buzz.
+    private static let ordinaryEnds: Set<String> = ["call_idle", "call_time_limit", "call_replaced", "listen_idle"]
+
     /// What the call screen says for an error frame: the server's own endings of a call read
-    /// as a sentence; anything else is shown as sent.
-    static func errorLine(_ code: String?) -> String {
+    /// as a sentence; one this app does not know is a plain line, never its code.
+    static func errorLine(_ code: String?, why: String? = nil) -> String {
+        if why == "restart" { return LanguageManager.shared.s("sandy.callRestart") }
+        if code == "auth_fail" { return L10nErrors.s("sessionEnded") }
         let lines = ["call_idle": "sandy.callIdle", "call_time_limit": "sandy.callTimeLimit",
                      "call_minutes_exceeded": "sandy.callMinutesExceeded",
                      "live_quota": "sandy.callUnavailable", "live_timeout": "sandy.callUnavailable",
@@ -248,9 +258,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
                      "server_error": "sandy.callUnavailable", "call_busy": "sandy.callBusy",
                      "call_replaced": "sandy.callReplaced", "server_busy": "sandy.serverBusy",
                      "listen_idle": "sandy.listenIdleSaved"]
-        guard let code else { return L10nErrors.s("generic") }
-        guard let key = lines[code] else { return code }
-        return LanguageManager.shared.s(key)
+        return LanguageManager.shared.s(code.flatMap { lines[$0] } ?? "sandy.callUnavailable")
     }
 
     static func wsURL(from baseURL: String) -> URL? {

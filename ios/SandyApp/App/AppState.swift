@@ -36,6 +36,8 @@ final class AppState: ObservableObject {
                 self?.signOut(keepingUnsent: true)
             }
         }
+        // A call the server refuses for its sign-in is the same dead session.
+        GeminiLiveManager.shared.onSignedOut = { [weak self] in self?.api.onUnauthorized?() }
         // Pick the first screen before the first frame so a known user skips the launch screen.
         if api.token != nil && onboardingDoneCached {
             stage = .chat

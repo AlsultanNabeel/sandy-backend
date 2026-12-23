@@ -8,11 +8,15 @@ struct ChatMessage: Identifiable {
     var text: String
     /// A line of the user's that did not go through; its bubble offers «أعد المحاولة».
     var failed = false
+    /// A reply whose connection dropped for good before its end: what arrived of it.
+    var cut = false
     /// Photos and documents sent with it, or the picture Sandy drew.
     var attachments: [ChatAttachment] = []
     /// A line of the user's: the id its send went under, so «أعد المحاولة» sends it again as
     /// the same message (the server answers a turn it already ran from its ledger).
     var clientMsgId: String?
+    /// The id of its send that failed, when it was answered again under another one.
+    var failedSend: String?
     /// The fill a reply of Sandy's named: «خليني أشوف» under it, from the reply's `live`, never
     /// a link in its words.
     var liveJob: String?

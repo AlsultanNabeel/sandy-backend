@@ -233,4 +233,133 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertFalse(StubNetwork.requests.contains { $0.url?.path == "/api/browser/jobs" })
         XCTAssertFalse(store.followingFill)
     }
+
+    // MARK: - December audit (I2-01, I2-02, I2-03, I2-06, I1-14)
+
+    private static let ok = Data(#"{"ok":true}"#.utf8)
+
+    /// I2-01: editing a line that never got there took back the exchange before it. The rewind
+    /// names its line, so the server drops nothing when its last line is another.
+    func testARewindNamesTheLineItIsAbout() async throws {
+        StubNetwork.install { request in
+            request.url?.path == "/api/agent/stream" ? (200, Self.reply) : (200, Self.ok)
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        _ = await store.send(api: api, text: "ضيف حليب")
+        let line = try XCTUnwrap(store.messages.first?.clientMsgId)
+        _ = await store.regenerate(api: api)
+        XCTAssertEqual(sent("/rewind").first.flatMap { field($0, "client_msg_id") }, line)
+        _ = await store.editLast(api: api, to: "ضيف خبز")
+        XCTAssertEqual(sent("/rewind").last.flatMap { field($0, "client_msg_id") }, line,
+                       "answered again, the line keeps its id")
+        await settle { sent("/messages").count >= 5 && listReloads >= 3 }
+        let replies = sent("/messages").filter { field($0, "role") == "sandy" }.map { field($0, "client_msg_id") }
+        XCTAssertEqual(Set(replies), Set(sent("/api/agent/stream").map { field($0, "client_msg_id") }),
+                       "a reply goes under its send's id, so the server keeps it once")
+    }
+
+    /// A line from the history is named too: its id comes with it.
+    func testALineFromTheHistoryKeepsItsId() async {
+        StubNetwork.install(json: #"{"id":"c7","title":"","messages":[{"role":"user","text":"قديم","client_msg_id":"abc"}]}"#)
+        let store = ChatStore()
+        await store.open(api: TestClient.make(), id: "c7")
+        XCTAssertEqual(store.messages.first?.clientMsgId, "abc")
+    }
+
+    /// I2-02: a conversation still loading took the place of the one he had begun to write.
+    func testAConversationThatLoadsLateDoesNotReplaceWhatHeSent() async {
+        StubNetwork.install { request in
+            if request.httpMethod == "GET" {
+                return (200, Data(#"{"id":"old","title":"","messages":[{"role":"user","text":"قديم"}]}"#.utf8))
+            }
+            return request.url?.path == "/api/agent/stream" ? (200, Self.reply) : (200, Self.ok)
+        }
+        StubNetwork.delay("GET", by: 0.6)
+        let api = TestClient.make()
+        let store = ChatStore()
+        let opening = Task { await store.open(api: api, id: "old") }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        _ = await store.send(api: api, text: "جديد")
+        await opening.value
+        XCTAssertEqual(store.messages.map(\.text), ["جديد", "تمام"])
+        XCTAssertNotEqual(store.currentID, "old")
+        await settle { listReloads >= 1 }
+    }
+
+    /// I2-03: a reply cut for good was shown and saved as if it were whole.
+    func testAReplyCutForGoodSaysSoAndIsNotSavedAsWhole() async throws {
+        var whole = false
+        StubNetwork.install { request in
+            guard request.url?.path == "/api/agent/stream" else { return (200, Self.ok) }
+            return (200, whole ? Data("data: {\"reply\":\"نص الرد كامل\",\"done\":true}\n\n".utf8)
+                               : Data("data: {\"text\":\"نص\"}\n\n".utf8))
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        let reply = await store.send(api: api, text: "سؤال")
+        XCTAssertNil(reply, "half a reply is not read aloud")
+        XCTAssertEqual(store.messages.map(\.text), ["سؤال", "نص"])
+        XCTAssertTrue(store.messages[1].cut)
+        XCTAssertEqual(store.errorMessage, L10nErrors.s("replyCut"))
+        XCTAssertTrue(sent("/messages").allSatisfy { field($0, "role") == "user" })
+
+        whole = true
+        _ = await store.retry(api: api, store.messages[0])
+        XCTAssertEqual(store.messages.map(\.text), ["سؤال", "نص الرد كامل"])
+        XCTAssertEqual(Set(sent("/api/agent/stream").map { field($0, "client_msg_id") }).count, 1,
+                       "the same message: the server hands back the reply it has")
+        await settle { sent("/messages").count >= 3 && listReloads >= 1 }
+    }
+
+    /// I2-06: «أعد المحاولة» on an old line stopped the reply that was coming.
+    func testRetryWaitsForTheReplyThatIsComing() async throws {
+        StubNetwork.install { request in
+            guard request.url?.path == "/api/agent/stream" else { return (200, Self.ok) }
+            let first = StubNetwork.requests.filter { $0.url?.path == "/api/agent/stream" }.count == 1
+            return first ? (500, Data(#"{"error":"internal_error"}"#.utf8)) : (200, Self.reply)
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        _ = await store.send(api: api, text: "أول")
+        let failed = try XCTUnwrap(store.messages.first)
+        StubNetwork.delay("POST", by: 0.5)
+        let second = Task { await store.send(api: api, text: "تاني") }
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        let again = await store.retry(api: api, failed)
+        XCTAssertNil(again)
+        let reply = await second.value
+        XCTAssertEqual(reply, "تمام")
+        await settle { listReloads >= 1 }
+    }
+
+    /// I1-14: today's limit read as «try again», for the rest of the day.
+    func testWhatTheServerRefusedIsSaid() async {
+        StubNetwork.install { request in
+            request.url?.path == "/api/agent/stream"
+                ? (429, Data(#"{"error":"quota","message":"خلصت رسائل اليوم."}"#.utf8)) : (200, Self.ok)
+        }
+        let store = ChatStore()
+        _ = await store.send(api: TestClient.make(), text: "مرحبا")
+        XCTAssertEqual(store.errorMessage, "خلصت رسائل اليوم.")
+    }
+
+    /// A line answered again that failed goes again as that answer, not as the one taken back.
+    func testRetryAfterAFailedRewriteAsksForTheNewAnswer() async throws {
+        StubNetwork.install { request in
+            guard request.url?.path == "/api/agent/stream" else { return (200, Self.ok) }
+            let n = StubNetwork.requests.filter { $0.url?.path == "/api/agent/stream" }.count
+            return n == 2 ? (500, Data(#"{"error":"internal_error"}"#.utf8)) : (200, Self.reply)
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        _ = await store.send(api: api, text: "سؤال")
+        _ = await store.regenerate(api: api)
+        _ = await store.retry(api: api, try XCTUnwrap(store.messages.first))
+        let ids = sent("/api/agent/stream").map { field($0, "client_msg_id") }
+        XCTAssertEqual(ids.count, 3)
+        XCTAssertNotEqual(ids[0], ids[1])
+        XCTAssertEqual(ids[1], ids[2])
+        await settle { listReloads >= 2 }
+    }
 }

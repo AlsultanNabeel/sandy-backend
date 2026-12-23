@@ -453,6 +453,7 @@ def sweep() -> int:
     if db is None:
         return 0
     old, stopped = _now() - timedelta(seconds=GONE_S), 0
+    # بلا سقف: صف واحد لكل حساب، واللي عم يشغّل روبوت بس؛ واحد مقصوص بيضل شغّال
     for r in list(db[COLLECTION].find({"now.state": PLAYING, "now.where": ROBOT,
                                        "now.started_at": {"$lt": old},
                                        "now.relay_at": {"$not": {"$gte": old}}})):

@@ -21,6 +21,20 @@ final class SpeechManager: NSObject, ObservableObject {
         synth.delegate = self
     }
 
+    /// Her voice for a reply, on its way: `stopSpeaking` ends it, so an old reply is never read
+    /// over the next one or after the chat was left.
+    private var fetching: Task<Void, Never>?
+
+    /// Reads `text` in her voice (`voice` fetches it), else in the phone's own.
+    func readReply(_ text: String, localeID: String, voice: @escaping () async -> Data?) {
+        fetching?.cancel()
+        fetching = Task { @MainActor [weak self] in
+            let wav = await voice()
+            guard !Task.isCancelled else { return }
+            self?.playReply(wav: wav, fallbackText: text, localeID: localeID)
+        }
+    }
+
     func playReply(wav: Data?, fallbackText: String, localeID: String) {
         guard !callActive() else { return }
         // `.duckOthers` lowers other apps only: the app's own radio is lowered here.
@@ -30,6 +44,7 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     func stopSpeaking() {
+        fetching?.cancel()
         let was = player != nil || synth.isSpeaking
         player?.stop()
         player = nil

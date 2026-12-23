@@ -507,7 +507,13 @@ def keep_turn(mongo_db, uid: str, cid: str, cmid: str, said: str, said_files: li
         coll = _conversations(mongo_db, uid)
         d = coll.find_one({"_id": cid}, {"messages": {"$slice": -1}}) or {}
         last = (d.get("messages") or [{}])[-1]
-        if (said or said_files) and (last.get("role"), last.get("text")) != ("user", said[:_MAX_MESSAGE_CHARS]):
+        if (last.get("role"), last.get("text")) == ("user", said[:_MAX_MESSAGE_CHARS]):
+            named = last.get("client_msg_id")
+            if named and named != cmid:
+                # Answered again: memory has that turn under the new id, for a rewind of the line.
+                coll.update_one({"_id": cid, "messages.client_msg_id": named},
+                                {"$set": {"messages.$.answered_as": cmid}})
+        elif said or said_files:
             keep_line(mongo_db, uid, cid, "user", said, cmid=cmid, files=_attachment_refs(said_files))
         if shown is not None:
             if shown.strip():
@@ -661,7 +667,7 @@ def register_conversations_api(app, mongo_db=None):
             from app.brain import stm
             # What the dropped reply did (added, changed, deleted) goes back; devices stay
             # as they are. Memory forgets the turn only when it is this line's.
-            effects = stm.rewind(cid, uid, msg_id=str(line.get("client_msg_id") or ""),
+            effects = stm.rewind(cid, uid, msg_id=str(line.get("answered_as") or line.get("client_msg_id") or ""),
                                  text=str(line.get("text") or ""))
             from app.blocks.tables import TableError
             with active_user_profile_context({"chat_id": uid}):

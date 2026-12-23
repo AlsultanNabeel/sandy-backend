@@ -235,3 +235,24 @@ enum ClientID {
         UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     }
 }
+
+/// The id each request goes under, kept until the server clearly answered it: the same one asked
+/// again after a lost reply is the same request there, never a second one.
+struct RequestIDs {
+    private var open: [String: String] = [:]
+
+    mutating func id(for request: String) -> String {
+        if let id = open[request] { return id }
+        let id = ClientID.make()
+        open[request] = id
+        return id
+    }
+
+    mutating func answered(_ request: String) { open[request] = nil }
+
+    /// Failed: a refusal (a 4xx) was an answer too; no connection and a 5xx were not.
+    mutating func failed(_ request: String, _ error: Error) {
+        guard let error = error as? APIError, let status = error.status, status < 500 else { return }
+        answered(request)
+    }
+}

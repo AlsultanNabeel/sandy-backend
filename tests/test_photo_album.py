@@ -116,6 +116,15 @@ def test_a_new_photo_comes_back_as_the_album_lists_it(album):
     assert body["item"]["created_at"]
 
 
+def test_a_photo_sent_again_under_its_id_is_saved_once(album):
+    c, h, db, later = album
+    body = {"image": _jpeg(), "id": "a" * 32}
+    first, again = (c.post("/api/photos", json=body, headers=h).get_json() for _ in range(2))
+    assert first["id"] == again["id"] and db["sandy_photos"].count_documents({}) == 1 and len(later) == 1
+    c.post("/api/photos", json={"image": _jpeg()}, headers=h)
+    assert db["sandy_photos"].count_documents({}) == 2
+
+
 def test_an_album_past_one_page_reads_its_next_page(album, monkeypatch):
     """Past 200 photos the second page was a 400: the cursor was built for a date, but the
     date is kept as text, so `next` came out as "|<id>"."""

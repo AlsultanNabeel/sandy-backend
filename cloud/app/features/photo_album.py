@@ -48,6 +48,13 @@ def is_available() -> bool:
     return get_db() is not None and _gridfs is not None
 
 
+def by_file_id(chat_id: Any, file_unique_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """His photo saved under this file's id, or None."""
+    if not file_unique_id or not is_available():
+        return None
+    return get_db()[_META].find_one({"chat_id": str(chat_id), "file_unique_id": file_unique_id})
+
+
 def save_photo(
     chat_id: Any,
     image_bytes: bytes,
@@ -66,12 +73,9 @@ def save_photo(
         return None
     cid = str(chat_id)
 
-    if file_unique_id:
-        existing = get_db()[_META].find_one(
-            {"chat_id": cid, "file_unique_id": file_unique_id}
-        )
-        if existing:
-            return existing
+    existing = by_file_id(cid, file_unique_id)
+    if existing:
+        return existing
 
     try:
         grid_id = _gridfs.put(image_bytes, filename=f"{cid}_{file_unique_id or 'photo'}")

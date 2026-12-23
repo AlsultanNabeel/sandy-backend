@@ -68,7 +68,7 @@ final class TablesStore: LoadableStore {
     func create(name: String, fields: [NewTableField], api: APIClient) async -> SandyTable? {
         clearNotice()
         do {
-            let made = try await api.createTable(id: Self.newID(), name: name, fields: fields)
+            let made = try await api.createTable(id: ClientID.make(), name: name, fields: fields)
             tables.append(made)
             return made
         } catch let error as APIError {
@@ -117,7 +117,7 @@ final class TablesStore: LoadableStore {
             rows[i].values.merge(values) { _, new in new }
             rows[i].text = text
         } else {
-            rows.append(TableRow(id: Self.newID(), text: text, values: values))
+            rows.append(TableRow(id: ClientID.make(), text: text, values: values))
             count += 1
         }
         do {
@@ -247,6 +247,4 @@ final class TablesStore: LoadableStore {
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
-
-    static func newID() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 }

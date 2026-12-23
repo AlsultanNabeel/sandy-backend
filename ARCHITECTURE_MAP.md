@@ -1721,7 +1721,7 @@ requests cannot all pass the limit) and give it back when nothing was billed; a 
 timed out still drawing (`FluxTimedOut`, raised through `vision`) keeps it; `/api/summary`
 bounds its model chain; `/api/agent` without streaming answers 504 `still_processing`
 past it and finishes the turn into the retry ledger; a user has at most two of those turns
-running per worker (Siri and the share sheet retry without a `client_msg_id`), the next is
+running per worker (an older app's Siri and share sheet retry without a `client_msg_id`), the next is
 refused 429 `busy` before it is metered. `/api/agent/stream` sends `done` before the writes the
 next turn reads, and both chat routes start a turn by waiting for those writes of the turn
 before it (§2.3, item 6). Mongo gives up on an unreachable
@@ -2037,8 +2037,9 @@ third language does not move the call's language (`_spoken_in` keeps the last on
 app alike: `call_idle` after `SANDY_CALL_IDLE_S` (90 s) with neither a turn she understood (`understood_at`:
 words in its transcript, not dropped by `noise`, so a TV in the room does not hold it) nor her voice, and `call_time_limit` at `SANDY_CALL_MAX_MIN`
 (20 min). The deadline is set once per call, so a GoAway reconnect neither resets nor extends it;
-the reason goes to the device as `{"type":"error","msg":…}` (the app shows a sentence,
-`GeminiLiveManager.errorLine`; the board logs it and stays unlocked).
+the reason goes to the device as `{"type":"error","msg":…}` (the app ends its side with it and shows a
+sentence, `GeminiLiveManager.errorLine`, a plain one for a code it does not know; `why: "restart"` has its
+own, and `auth_fail` leads to the sign-in screen as a 401 does; the board logs it and stays unlocked).
 **Voice has a daily allowance in minutes** (`metering.voice_seconds_left`): `SANDY_CALL_MINUTES_FREE`
 (10) or, for a subscriber or an account named in `SANDY_OWNER_ACCOUNTS` (user ids; the account,
 never the way it signed in), `SANDY_CALL_MINUTES_SUBSCRIBER` (60), counted in seconds on
@@ -3330,7 +3331,11 @@ so folders are organisation only.
   the server writes both its lines there itself (`conversations_api.keep_turn`; of a stopped
   reply, what was shown), so a reply the app never got is in the chat when it is opened again.
   The app sends the same lines and each is kept once (`keep_line`): a user line by its
-  `client_msg_id`, her reply by `reply_to`, the id of the message it answers.
+  `client_msg_id`, her reply by `reply_to`, the id of the message it answers. A reply whose
+  stream was cut for good shows as cut (`ChatMessage.cut`) and is not saved; «أعد المحاولة» asks
+  under the same id and gets the whole one. Every door keeps its request's id until the server
+  answers clearly (`RequestIDs`: Today's bar, a page's button; `AskedBySiri`, ten minutes; the
+  share sheet's `ids`, an id for each action, its button off once done).
   Attachments (`Features/Sandy/ChatAttachments.swift`): photos, the camera and documents
   upload at once to `POST /api/attachments` (`features/attachments.py`, `sandy_attachments`,
   bytes inline; images 8 MB, documents 5 MB; PDF / Word / text read to at most 20 000

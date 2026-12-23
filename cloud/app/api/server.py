@@ -35,8 +35,8 @@ _DUPLICATE_WAIT_S = 120
 # Under Heroku's 30 s for a route answering in one piece (`config.ROUTE_BUDGET_S`).
 _ROUTE_BUDGET_S = ROUTE_BUDGET_S
 # Plain /api/agent turns one user may have running in this worker. Past the route budget a
-# turn goes on in its thread; Siri and the share sheet send no client_msg_id, so their retry
-# is a new paid turn, and without a cap those piled up.
+# turn goes on in its thread; another question meanwhile is a new paid turn (an older app's
+# retry too, which has no client_msg_id), and without a cap those piled up.
 _MAX_AGENT_TURNS_PER_USER = 2
 
 

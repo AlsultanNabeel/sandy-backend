@@ -157,6 +157,18 @@ def test_writing_it_again_keeps_the_question_once(chat):
     assert _lines(chat, cid) == [("user", "ضيف حليب"), ("sandy", "رد 2")]
 
 
+def test_an_edit_after_writing_it_again_undoes_the_new_answer(chat):
+    cid, cmid, again = _new(), _new(), _new()
+    _send(chat, cid, cmid=cmid)
+    _wait(chat, cid, cmid)
+    _rewind(chat, cid, keep_user=True, client_msg_id=cmid)
+    chat.undone.clear()
+    _send(chat, cid, cmid=again)
+    _wait(chat, cid, again)
+    assert _rewind(chat, cid, keep_user=False, client_msg_id=cmid) == {"ok": True, "dropped": 2, "undone": 1}
+    assert _lines(chat, cid) == [] and chat.undone == [{"line": "ضيف حليب"}]
+
+
 def test_a_conversation_that_cannot_be_written_never_costs_the_reply(chat, monkeypatch):
     from pymongo.errors import AutoReconnect
 

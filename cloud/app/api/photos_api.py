@@ -220,12 +220,18 @@ def register_photos_api(app, mongo_db=None):
         uid = current_user_id()
         if not uid:
             return jsonify({"error": "forbidden"}), 403
+        from app.api.conversations_api import valid_client_id
         from app.api.metering import meter_claims
+        # The app's id for this photo: sent again (its answer was lost), it is the one saved.
+        sent_as = body.get("id") if valid_client_id(body.get("id")) else None
+        known = photo_album.by_file_id(uid, sent_as)
+        if known:
+            return jsonify({"ok": True, "id": str(known["_id"]), "item": _serialize(known)}), 200
         refusal = meter_claims(claims)
         if refusal:
             return jsonify(refusal[0]), refusal[1]
         saved = photo_album.save_photo(
-            uid, image_bytes, name=name, user_caption=name or "",
+            uid, image_bytes, file_unique_id=sent_as, name=name, user_caption=name or "",
             albums=[album] if album else None, groups=[group] if group else None,
         )
         if not saved:

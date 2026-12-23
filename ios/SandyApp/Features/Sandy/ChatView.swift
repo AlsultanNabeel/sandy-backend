@@ -43,6 +43,8 @@ struct ChatView: View {
 
     /// محرّك الصوت — مكالمة حيّة + قراءة ردود الكتابة بصوت ساندي.
     @StateObject private var speech = SpeechManager()
+    /// A reply that comes after he left the chat is not read aloud.
+    @State private var onScreen = false
     /// Photos and documents picked for the next message.
     @StateObject private var composer = AttachmentComposer()
     /// هل ساندي تقرأ ردود الكتابة بصوت؟ (a switch in the history sheet, kept).
@@ -136,13 +138,17 @@ struct ChatView: View {
             Task { await store.openRequested(api: state.api, id: id) }
         }
         // نوقف صوت ساندي عند مغادرة الشاشة.
-        .onDisappear { speech.stopSpeaking() }
+        .onDisappear {
+            onScreen = false
+            speech.stopSpeaking()
+        }
         // Read aloud turned off in the history sheet: what she is saying stops now.
         .onChange(of: voiceReplies) { _, on in if !on { speech.stopSpeaking() } }
         .sheet(item: $selecting) { m in
             SelectTextSheet(text: m.text).environmentObject(lang)
         }
         .onAppear {
+            onScreen = true
             store.userName = state.onboarding.preferredName.isEmpty ? state.onboarding.name
                                                                    : state.onboarding.preferredName
         }
@@ -425,6 +431,7 @@ struct ChatView: View {
                     .foregroundColor(Theme.Colors.warn)
             }
             .buttonStyle(.plain)
+            .disabled(store.replying || store.stopping)
         }
     }
 
@@ -438,9 +445,10 @@ struct ChatView: View {
         Task {
             let reply = await run()
             // Said by the robot already: the phone does not say it a second time.
-            if voiceReplies, let reply, !RobotVoice.shared.spokeLast {
-                let wav = try? await state.api.synthesizeVoice(text: reply)
-                speech.playReply(wav: wav, fallbackText: reply, localeID: voiceLocaleID)
+            if voiceReplies, onScreen, let reply, !RobotVoice.shared.spokeLast {
+                speech.readReply(reply, localeID: voiceLocaleID) {
+                    try? await state.api.synthesizeVoice(text: reply)
+                }
             }
         }
     }
