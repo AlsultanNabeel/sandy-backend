@@ -959,7 +959,7 @@ def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             if _rang_lately(r):
                 # Just rang: snooze this ring (a repeat's series stays as it is), as the
                 # notification's «later» does.
-                schedules.snooze(r, shift, W.now_utc())
+                schedules.snooze(r, W.now_utc() + timedelta(minutes=shift))
                 moved = W.now_utc() + timedelta(minutes=shift)
                 continue
             # From its own time, not from now: «أجّليه كمان نص ساعة» adds to what is set.

@@ -10,7 +10,7 @@ ring's own time, and «every day at 8» is eight on whatever clock the user is o
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from app.blocks import _base, events
@@ -138,14 +138,12 @@ def update(schedule_id: str, *, text: Optional[str] = None,
     return True
 
 
-def snooze(row: Mapping[str, Any], minutes: int, now: datetime,
-           copy_id: Optional[str] = None) -> Optional[str]:
-    """Ring a reminder that rang once more, ``minutes`` from now; the id that will ring.
+def snooze(row: Mapping[str, Any], at: datetime, copy_id: Optional[str] = None) -> Optional[str]:
+    """Ring a reminder that rang once more, at ``at``; the id that will ring.
     A one-off goes back to pending at the new time; a repeat gets a one-time copy (its
     payload kept, so an alarm stays an alarm; ``copy_id`` when the phone named it) and its
     series is left as it is. Shared by `POST /api/schedules/<id>/snooze` (the notification's
     «later») and `schedule_update`."""
-    at = now + timedelta(minutes=minutes)
     if row.get("recurrence"):
         return add(row.get("kind") or "reminder", row.get("text", ""), at,
                    row.get("payload") or None, doc_id=copy_id) or None

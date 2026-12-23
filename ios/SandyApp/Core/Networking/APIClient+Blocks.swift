@@ -242,14 +242,16 @@ extension APIClient {
 
     private struct Snooze: Encodable {
         let minutes: Int
+        let fire_at: String
         let id: String?
     }
 
-    /// «Later»: it rings again `minutes` from now; a repeat's one-time copy takes `copyId`
+    /// «Later»: it rings again `minutes` from now, at `at`: the moment itself goes too, so a
+    /// tap sent hours late from the outbox does not ring it again; a repeat's one-time copy takes `copyId`
     /// (the phone's own, so it is known offline and a resend makes no second).
-    func snoozeSchedule(id: String, minutes: Int, copyId: String? = nil) async throws {
+    func snoozeSchedule(id: String, minutes: Int, at: String, copyId: String? = nil) async throws {
         try await queued("/api/schedules/\(id)/snooze", method: "POST",
-                         body: Snooze(minutes: minutes, id: copyId))
+                         body: Snooze(minutes: minutes, fire_at: at, id: copyId))
     }
 
     /// Done on a repeat: the series stays, this ring is over, so it comes off her face.

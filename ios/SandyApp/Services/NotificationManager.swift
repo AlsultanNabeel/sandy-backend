@@ -237,7 +237,16 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         center.getPendingNotificationRequests { [weak self] reqs in
             guard let self else { return }
             let ids = reqs.map(\.identifier)
-            let stale = ids.filter { id in known.keys.contains { id.hasPrefix($0) } }
+            // An alarm that just rang is off the server's list, and still rings its two times
+            // more unless he answered it (`clearAgain`) or took it away here (`forget`).
+            let next = Set(candidates.map(\.id))
+            let ringing = NotificationPrefs.current.reminders ? Set(ids.filter { id in
+                let base = Self.baseId(id)
+                return base != id && !ids.contains(base) && !next.contains(base)
+            }) : []
+            let stale = ids.filter { id in
+                !ringing.contains(id) && known.keys.contains { id.hasPrefix($0) }
+            }
             let others = ids.filter { id in
                 !stale.contains(id) && Self.reminderPrefixes.contains { id.hasPrefix($0) }
             }.count
@@ -412,7 +421,7 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                                   userInfo: [Self.reminderIdKey: ring.id, Self.reminderRecurrenceKey: ""],
                                   alarm: alarm, breaksFocus: breaksFocus)
                     SchedulesStore.bannerSnoozed(ring, userId: api.currentUserId)
-                    try await api.snoozeSchedule(id: reminderId, minutes: Self.snoozeMinutes,
+                    try await api.snoozeSchedule(id: reminderId, minutes: Self.snoozeMinutes, at: ring.fireAt,
                                                  copyId: ring.id == reminderId ? nil : ring.id)
                 case .done:
                     // A repeating one keeps its repeating notification; a one-off is closed.

@@ -696,7 +696,7 @@ final class SchedulesStore: LoadableStore {
 
     func delete(api: APIClient, _ item: ScheduleItem) {
         deleteWithUndo(item.text, id: item.id,
-                       remove: { self.everywhere { $0.removeAll { $0.id == item.id } } },
+                       remove: { self.takeOff(item) },
                        restore: { self.everywhere { rows in
                            if !rows.contains(where: { $0.id == item.id }) { rows.append(item) }
                        } },
@@ -711,26 +711,35 @@ final class SchedulesStore: LoadableStore {
     /// Takes it off the list now and puts it back if the server refuses.
     private func drop(_ item: ScheduleItem, call: @escaping () async throws -> Void) {
         optimistic("blocks.errorSave",
-                   apply: { self.everywhere { $0.removeAll { $0.id == item.id } } },
+                   apply: { self.takeOff(item) },
                    rollback: { self.everywhere { rows in
                        if !rows.contains(where: { $0.id == item.id }) { rows.append(item) }
                    } },
                    call: call)
     }
 
+    /// Off every copy, and an alarm that just rang does not ring its times more.
+    private func takeOff(_ item: ScheduleItem) {
+        if kind == "reminder" { NotificationManager.shared.forget(prefix: "reminder.", id: item.id) }
+        everywhere { $0.removeAll { $0.id == item.id } }
+    }
+
     private func replace(_ row: ScheduleItem) {
         everywhere { rows in if let i = rows.firstIndex(where: { $0.id == row.id }) { rows[i] = row } }
     }
 
-    /// Edit text, time or repeat; recurrence nil makes it ring once.
+    /// Edit text, time or repeat; `recurrence` is the card's choice, nil for once.
     func update(api: APIClient, _ item: ScheduleItem, text: String, at: Date, recurrence: String?,
                 alarm: ReminderAlarm) async -> Bool {
         // Measured against the row as it is now: a detail card saves the same row more than once.
         let item = items.first { $0.id == item.id } ?? item
         let moved = NotificationManager.parseISO(item.fireAt).map { abs($0.timeIntervalSince(at)) >= 60 } ?? true
+        // The card knows four plain repeats: only a choice he changed is sent, or «every Monday
+        // and Wednesday» became every week the day he fixed a word.
+        let repeats = EditTimes.repeatName(item.recurrence) == (recurrence ?? "") ? nil : recurrence ?? ""
         var new = item
         new.text = text
-        new.recurrence = Self.rule(recurrence) ?? ""
+        if let repeats { new.recurrence = repeats.isEmpty ? "" : Self.rule(repeats) }
         if moved { new.fireAt = isoOut.string(from: at) }
         var payload: [String: JSONValue]? = nil
         if alarm != ReminderAlarm(item) {
@@ -743,7 +752,7 @@ final class SchedulesStore: LoadableStore {
                    rollback: { self.replace(item) },
                    call: { try await api.updateSchedule(id: item.id, at: moved ? at : nil,
                                                         text: text == item.text ? nil : text,
-                                                        recurrence: recurrence ?? "", payload: payload) })
+                                                        recurrence: repeats, payload: payload) })
         return true
     }
 
@@ -756,7 +765,7 @@ final class SchedulesStore: LoadableStore {
                    rollback: { self.everywhere { rows in
                        if copy { rows.removeAll { $0.id == ring.id } } else { Self.upsert(item, into: &rows) }
                    } },
-                   call: { try await api.snoozeSchedule(id: item.id, minutes: minutes,
+                   call: { try await api.snoozeSchedule(id: item.id, minutes: minutes, at: ring.fireAt,
                                                         copyId: copy ? ring.id : nil) })
     }
 

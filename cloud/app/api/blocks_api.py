@@ -21,7 +21,7 @@ import functools
 import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Mapping, Optional
 
 from flask import jsonify, request
@@ -544,8 +544,9 @@ def register_blocks_api(app, mongo_db=None):
     @_answers_invalid
     def api_schedules_snooze(claims, schedule_id):
         """{minutes} (1–1440), {id} for a repeat's copy when the phone names it (a resend
-        answers the copy already made): ring it again that long from now; answers the row
-        that will ring."""
+        answers the copy already made): ring it again that long from now, or at {fire_at},
+        the moment the phone itself rings it (a tap sent hours late). One already past rang
+        on the phone: nothing is set again. Answers the row that will ring."""
         body = _body()
         minutes = body.get("minutes")
         if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= MAX_SNOOZE_MIN:
@@ -556,7 +557,14 @@ def register_blocks_api(app, mongo_db=None):
         current = schedules.get(schedule_id)
         if current is None or current.get("kind") != "reminder" or current.get("status") == "cancelled":
             raise _Invalid("not_found", 404)
-        rings = schedules.snooze(current, minutes, datetime.now(timezone.utc), copy_id=cid)
+        now = datetime.now(timezone.utc)
+        at = _when(body.get("fire_at")) or now + timedelta(minutes=minutes)
+        if at <= now:
+            _off_her_face(schedule_id)
+            return _found(True, schedule_id, schedules.get, "payload")
+        if at > now + timedelta(minutes=MAX_SNOOZE_MIN):
+            raise _Invalid("invalid_date")
+        rings = schedules.snooze(current, at, copy_id=cid)
         if not rings:
             raise _Invalid("not_saved", 503)
         _off_her_face(schedule_id)

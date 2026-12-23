@@ -291,6 +291,28 @@ def test_a_repeat_snoozed_with_the_phones_id_gets_one_copy(c, brain_db):  # noqa
     assert brain_db["sandy_schedules"].count_documents({"text": "الدوا"}) == 2  # the series and one copy
 
 
+def test_a_snooze_sent_late_does_not_ring_again(c, brain_db):  # noqa: F811
+    """«Later» tapped with no signal rings on the phone at its moment; the change reaching
+    the server hours after rang it again ten minutes from then."""
+    now = datetime.now(timezone.utc)
+    sid = c.post("/api/schedules", json={"kind": "reminder", "text": "المي", "fire_at": _iso(1)},
+                 headers=_h()).get_json()["id"]
+    daily = c.post("/api/schedules", json={"kind": "reminder", "text": "الدوا", "fire_at": _iso(1),
+                                           "recurrence": "daily"}, headers=_h()).get_json()["id"]
+    brain_db["sandy_schedules"].update_one({"_id": sid}, {"$set": {"status": "sent"}})
+    late = {"minutes": 10, "fire_at": (now - timedelta(hours=2)).isoformat()}
+    assert c.post(f"/api/schedules/{sid}/snooze", json=late, headers=_h()).status_code == 200
+    assert c.post(f"/api/schedules/{daily}/snooze", json={**late, "id": "d" * 32}, headers=_h()).status_code == 200
+    assert brain_db["sandy_schedules"].find_one({"_id": sid})["status"] == "sent"
+    assert brain_db["sandy_schedules"].count_documents({}) == 2
+    soon = now + timedelta(minutes=4)
+    row = c.post(f"/api/schedules/{sid}/snooze", json={"minutes": 10, "fire_at": soon.isoformat()},
+                 headers=_h()).get_json()["item"]
+    assert row["status"] == "pending" and abs(datetime.fromisoformat(row["fire_at"]) - soon) < timedelta(seconds=1)
+    _bad(c.post(f"/api/schedules/{sid}/snooze", json={"minutes": 10, "fire_at": (now + timedelta(days=3)).isoformat()},
+                headers=_h()), "invalid_date")
+
+
 def test_a_snooze_copy_id_must_be_well_formed_and_not_another_users(c):
     sid = c.post("/api/schedules", json={"kind": "reminder", "text": "x", "fire_at": _iso(1),
                                          "recurrence": "daily"}, headers=_h()).get_json()["id"]
