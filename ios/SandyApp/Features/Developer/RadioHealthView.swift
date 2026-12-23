@@ -51,7 +51,7 @@ struct RadioHealthView: View {
     static func line(_ link: RadioHealthRow.Link) -> String {
         var parts = [L10nRadio.s(link.benched ? "benched" : link.ok == true ? "ok" : link.ok == false ? "dead" : "unchecked")]
         if link.failsInRow > 0 {
-            parts.append(String(format: L10nRadio.s("fails"), link.failsInRow.formatted(.number.locale(AppLocale.current))))
+            parts.append(LanguageManager.shared.n("radio.fails", link.failsInRow))
         }
         if link.phoneDead > 0 {
             parts.append(String(format: L10nRadio.s("phoneDead"), link.phoneDead.formatted(.number.locale(AppLocale.current))))

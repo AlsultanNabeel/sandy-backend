@@ -562,8 +562,9 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                 id: Self.morningID,
                 title: translate(lang, "blocks.notif.morning.title"),
                 body: busy ? String(format: translate(lang, "blocks.notif.morning.body"),
-                                    AppLocale.number(tasks), AppLocale.number(reminders),
-                                    AppLocale.number(habitCount))
+                                    counted(lang, "blocks.notif.morning.tasks", tasks),
+                                    counted(lang, "blocks.notif.morning.reminders", reminders),
+                                    counted(lang, "blocks.notif.morning.habits", habitCount))
                            : translate(lang, "blocks.notif.morning.free"),
                 trigger: Self.at(morning))
 
@@ -746,6 +747,15 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     // MARK: - Focus
 
     private static let focusPrefix = "focus."
+
+    /// Rings of a focus session are still to come.
+    func hasFocusPending() async -> Bool {
+        await withCheckedContinuation { done in
+            center.getPendingNotificationRequests { reqs in
+                done.resume(returning: reqs.contains { $0.identifier.hasPrefix(Self.focusPrefix) })
+            }
+        }
+    }
 
     /// A running session's changes of phase, each rung at its time, so a locked phone hears
     /// the break, the next round and the end; nil clears them (the session ended).

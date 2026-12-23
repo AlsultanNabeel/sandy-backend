@@ -12,7 +12,7 @@ struct TablesCards: View {
             ForEach(store.tables) { t in
                 NavigationLink { TableView(store: store, tableID: t.id) } label: {
                     TableCard(icon: "tablecells", title: t.name,
-                              detail: String(format: lang.s("tables.rows"), AppLocale.number(t.rows)))
+                              detail: lang.n("tables.rows", t.rows))
                 }
                 .buttonStyle(.plain)
             }

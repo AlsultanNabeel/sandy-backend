@@ -4,16 +4,25 @@ import XCTest
 /// After a network change the screen judged success from the node it was opened with, an
 /// old copy: a move that worked read as «rolled back».
 final class NodeWiFiTests: XCTestCase {
-    private func node(ssid: String) throws -> NodeItem {
+    private func node(ssid: String, seen: Date = Date()) throws -> NodeItem {
         let rows = try JSONSerialization.data(withJSONObject: ["ssid": ssid])
         let tele = NodeTelemetry(try JSONSerialization.jsonObject(with: rows) as? [String: Any])
         return NodeItem(nodeId: "abc", label: "", capabilities: [], outputs: [], firmwareVersion: "",
-                        online: true, lastSeen: "", pairedAt: "", telemetry: tele)
+                        online: true, lastSeen: ISO8601DateFormatter().string(from: seen), pairedAt: "", telemetry: tele)
     }
 
     func testTheResultIsReadFromTheFreshNode() throws {
-        XCTAssertTrue(NodeWiFiView.landed(on: "Office", fresh: try node(ssid: "Office")))
-        XCTAssertFalse(NodeWiFiView.landed(on: "Office", fresh: try node(ssid: "Home")))
-        XCTAssertFalse(NodeWiFiView.landed(on: "Office", fresh: nil))
+        let sent = Date().addingTimeInterval(-55)
+        func outcome(_ fresh: NodeItem?, from before: String = "Home") -> NodeWiFiView.Outcome {
+            NodeWiFiView.outcome(of: "Office", from: before, sentAt: sent, fresh: fresh)
+        }
+        XCTAssertEqual(outcome(try node(ssid: "Office")), .moved)
+        XCTAssertEqual(outcome(try node(ssid: "Home")), .rolledBack)
+        XCTAssertEqual(outcome(nil), .unsure)
+        // The same network again with a wrong password: its name proves nothing.
+        XCTAssertEqual(outcome(try node(ssid: "Office"), from: "Office"), .unsure)
+        // No beat since it was sent, or only the last one before it switched.
+        XCTAssertEqual(outcome(try node(ssid: "Home", seen: sent.addingTimeInterval(-5))), .unsure)
+        XCTAssertEqual(outcome(try node(ssid: "Home", seen: sent.addingTimeInterval(4))), .unsure)
     }
 }

@@ -143,7 +143,7 @@ struct RobotTestView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(muted ? lang.s("robot.test.mic.mutedValue")
-                                  : "\(min(100, max(0, level)))٪")
+                                  : AppLocale.number(min(100, max(0, level))) + (lang.lang == .ar ? "٪" : "%"))
     }
 
     // ── السماعة ──────────────────────────────────────────────────────────────

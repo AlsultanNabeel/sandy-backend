@@ -7,7 +7,7 @@ enum L10nTables {
     static let table = L10nTable(
         ar: [
             "new": .text("جدول جديد"),
-            "rows": .text("%@ صف"),
+            "rows": .text("صف|صفين|%@ صفوف|%@ صف"),
             "emptyRows": .text("لسا ما في صفوف. ضيف من «+» أو احكي لساندي «ضيفي…»."),
             "search": .text("دوّر بالجدول"),
             "addRow": .text("صف جديد"),
@@ -48,7 +48,7 @@ enum L10nTables {
         ],
         en: [
             "new": .text("New table"),
-            "rows": .text("%@ rows"),
+            "rows": .text("%@ row|%@ rows"),
             "emptyRows": .text("No rows yet. Add one with «+», or tell Sandy «add…»."),
             "search": .text("Search the table"),
             "addRow": .text("New row"),

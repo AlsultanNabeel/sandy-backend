@@ -223,7 +223,7 @@ extension APIClient {
     }
 
     // هلّق نحفظ اسم الزر (وكود إن توفّر).
-    func irLearn(name: String, button: String, code: String = "") async throws {
+    func irLearn(name: String, button: String, code: String) async throws {
         try await send("/api/devices/\(URLEscape.segment(name))/ir-learn", method: "POST",
                        body: ["button": button, "code": code])
     }

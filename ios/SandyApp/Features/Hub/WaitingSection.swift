@@ -331,6 +331,8 @@ struct HubFollow: ViewModifier {
     @EnvironmentObject var state: AppState
     @Environment(\.scenePhase) private var phase
     @ObservedObject var store: HubStore
+    /// False where nothing of the hub is shown: no reads for it.
+    var on = true
     @State private var onScreen = false
 
     func body(content: Content) -> some View {
@@ -338,19 +340,19 @@ struct HubFollow: ViewModifier {
             .onAppear { onScreen = true }
             .onDisappear { onScreen = false }
             .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
-                Task { await store.refresh(api: state.api) }
+                if on { Task { await store.refresh(api: state.api) } }
             }
             .onReceive(NotificationCenter.default.publisher(for: .sandyHubChanged)) { _ in
-                Task { await store.refresh(api: state.api) }
+                if on { Task { await store.refresh(api: state.api) } }
             }
             .onReceive(NotificationCenter.default.publisher(for: .sandyJobEnded)) { _ in
-                Task { await store.refresh(api: state.api) }
+                if on { Task { await store.refresh(api: state.api) } }
             }
             .onChange(of: phase) { _, now in
-                if now == .active { Task { await store.refresh(api: state.api) } }
+                if on, now == .active { Task { await store.refresh(api: state.api) } }
             }
             .task(id: onScreen) {
-                guard onScreen else { return }
+                guard on, onScreen else { return }
                 await store.refresh(api: state.api)
                 while !Task.isCancelled {
                     try? await Task.sleep(for: Self.every)

@@ -139,7 +139,8 @@ def command_payload(device: Dict[str, Any], action: str,
     if ctype == "ir":
         buttons = {str(k).strip().lower(): v for k, v in (meta.get("buttons") or {}).items()}
         btn = raw if raw in buttons else (action if action in buttons else "")
-        if btn:
+        # A name saved with no code (from an app before Dec 2026) has nothing to send.
+        if btn and str(buttons[btn] or "").strip():
             return {"ok": True, "payload": str(buttons[btn]), "button": btn}
         return {"ok": False, "error": "not_learned", "allowed": sorted(buttons)}
 

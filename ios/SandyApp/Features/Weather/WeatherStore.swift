@@ -6,7 +6,7 @@ final class WeatherStore: LoadableStore {
     @Published var city: String
 
     /// مفتاح حفظ آخر مدينة — تُسترجع تلقائيًا عند الإقلاع.
-    private static let cityKey = "sandy_weather_city"
+    static let cityKey = "sandy_weather_city"
 
     private var loadTask: Task<Void, Never>?
 

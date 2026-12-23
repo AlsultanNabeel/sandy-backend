@@ -755,17 +755,17 @@ struct HabitProgressLine: View {
         let streak = progress.streak(todayComplete: done)
         let committed = progress.committed(todayComplete: done)
         HStack(spacing: Theme.Spacing.sm) {
-            Label(String(format: lang.s("blocks.habitStreak"), AppLocale.number(streak)), systemImage: "flame.fill")
+            Label(lang.n("blocks.habitStreak", streak), systemImage: "flame.fill")
                 .foregroundColor(streak > 0 ? Theme.Colors.warn : Theme.Colors.tertiaryText)
             Text("·").foregroundColor(Theme.Colors.tertiaryText)
-            Text(String(format: lang.s("blocks.habitCommitted"), AppLocale.number(committed)))
+            Text(lang.n("blocks.habitCommitted", committed))
                 .foregroundColor(Theme.Colors.secondaryText)
         }
         .font(Theme.Typography.caption.weight(.semibold))
         .contentTransition(.numericText())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(format: lang.s("a11y.habitProgress"),
-                                   AppLocale.number(streak), AppLocale.number(committed)))
+                                   lang.n("blocks.habitStreak", streak), AppLocale.number(committed)))
     }
 }
 

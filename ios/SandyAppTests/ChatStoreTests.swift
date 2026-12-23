@@ -380,4 +380,28 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertEqual(ids[1], ids[2])
         await settle { listReloads >= 2 }
     }
+
+    /// I2-09: three hundred chunks were three hundred readings of the whole reply.
+    func testQuickChunksAreShownAFewTimesAndTheLastOneIs() async throws {
+        var shown: [String] = []
+        let pacer = ChunkPacer { shown.append($0) }
+        for n in 1...300 { pacer.take("\(n)") }
+        XCTAssertEqual(shown, ["1"])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(shown, ["1", "300"])
+        pacer.take("301")
+        pacer.take("302")
+        pacer.stop()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(shown, ["1", "300", "301"])
+    }
+
+    /// I2-11: a file that cannot be read did nothing at all.
+    func testAFileThatCannotBeReadSaysSo() async throws {
+        let composer = AttachmentComposer()
+        composer.addFile(at: URL(fileURLWithPath: "/no/such/file.pdf"), api: TestClient.make())
+        XCTAssertEqual(composer.items.map(\.name), ["file.pdf"])
+        for _ in 0..<40 where composer.busy { try await Task.sleep(nanoseconds: 25_000_000) }
+        XCTAssertEqual(composer.items.first?.error, LanguageManager.shared.s("chat.fileUnreadable"))
+    }
 }

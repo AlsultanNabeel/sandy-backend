@@ -144,7 +144,7 @@ struct LifeSearchResults: View {
             if !found.tables.isEmpty {
                 group(lang.s("life.tablesPages")) {
                     ForEach(found.tables) { t in
-                        link(t.name, detail: String(format: lang.s("tables.rows"), AppLocale.number(t.rows)),
+                        link(t.name, detail: lang.n("tables.rows", t.rows),
                              symbol: "tablecells", color: Theme.Kinds.money) { TablesIndexView() }
                     }
                 }

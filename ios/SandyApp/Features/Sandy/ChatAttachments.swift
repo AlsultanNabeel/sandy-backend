@@ -59,15 +59,33 @@ final class AttachmentComposer: ObservableObject {
 
     func addFile(at url: URL, api: APIClient) {
         guard !isFull else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        start(Pending(name: url.lastPathComponent, isImage: false, preview: nil), data: data, mime: mime, api: api)
+        let item = Pending(name: url.lastPathComponent, isImage: false, preview: nil)
+        items.append(item)
+        // Off the main thread: a big file, or one iCloud has yet to bring down, takes its time.
+        uploads[item.id] = Task {
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: url)
+            }.value
+            guard !Task.isCancelled else { return }
+            if let data {
+                upload(item, data: data, mime: mime, api: api)
+            } else {
+                let line = LanguageManager.shared.s("chat.fileUnreadable")
+                update(item.id) { $0.error = line }
+                Announce.say(line)
+            }
+        }
     }
 
     private func start(_ item: Pending, data: Data, mime: String, api: APIClient) {
         items.append(item)
+        upload(item, data: data, mime: mime, api: api)
+    }
+
+    private func upload(_ item: Pending, data: Data, mime: String, api: APIClient) {
         let id = item.id
         uploads[id] = Task { @MainActor [weak self] in
             do {

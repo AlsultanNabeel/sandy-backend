@@ -89,6 +89,9 @@ def test_ir_requires_learned_button():
     assert ok["ok"] is True and ok["payload"] == "CODE_A"
     bad = device_store.command_payload(dev, "send", "turbo")
     assert bad["ok"] is False and bad["error"] == "not_learned"
+    # A button saved by its name alone, with no code, is not learned either.
+    dev = {"control_type": "ir", "meta": {"buttons": {"mute": "", "power": "CODE_A"}}}
+    assert device_store.command_payload(dev, "send", "mute")["error"] == "not_learned"
 
 
 # ── CRUD + tenant isolation ─────────────────────────────────────────────────

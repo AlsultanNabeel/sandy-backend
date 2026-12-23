@@ -23,9 +23,16 @@ enum ChatMarkdown {
     static func blocks(_ text: String) -> [MarkdownBlock] {
         if let kept = cache.object(forKey: text as NSString) { return kept.blocks }
         let read = parse(text)
+        // The steps of a reply on its way are read once each: only the last is worth keeping,
+        // or one long reply pushes the whole chat's out.
+        if let last = newest, text.hasPrefix(last) { cache.removeObject(forKey: last as NSString) }
+        newest = text
         cache.setObject(Kept(read), forKey: text as NSString)
         return read
     }
+
+    /// The last text read (the screen's thread only).
+    private static var newest: String?
 
     private final class Kept {
         let blocks: [MarkdownBlock]

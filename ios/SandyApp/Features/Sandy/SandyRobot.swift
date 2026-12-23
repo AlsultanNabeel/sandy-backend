@@ -46,7 +46,9 @@ struct SandyRobot: View {
             // Reduced motion: she stays still (no blinking, no drifting gaze).
             if animated && !reduceMotion {
                 // ساعة موحّدة تقود الغمزة الدورية وانجراف النظرة (iOS 16-safe).
-                TimelineView(.animation) { timeline in
+                // Twenty a second is smooth for a blink and a drifting gaze; at the screen's own
+                // speed every face on it was drawn, blurs and all, up to 120 times a second.
+                TimelineView(.animation(minimumInterval: 1 / 20)) { timeline in
                     let t = timeline.date.timeIntervalSinceReferenceDate
                     robotCanvas(autoBlink: autoBlink(at: t),
                                 drift: idleDrift(at: t))

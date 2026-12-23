@@ -388,7 +388,8 @@ struct ChatView: View {
         // Equatable row: a streamed chunk re-renders only the growing bubble.
         ChatBubbleRow(isUser: m.role == "user", text: m.role == "user" ? m.text : m.parts.shownText(m.text),
                       failed: m.failed, attachments: m.attachments,
-                      liveJob: m.liveJob, boards: m.boards, job: m.job)
+                      liveJob: m.liveJob, boards: m.boards, job: m.job,
+                      newest: m.id == store.messages.last?.id)
             .equatable()
             .contextMenu { menu(for: m) }
             .accessibilityAction(named: lang.s("chat.copy")) { UIPasteboard.general.string = words(m) }
@@ -645,6 +646,8 @@ private struct ChatBubbleRow: View, Equatable {
     var boards: [ChatBoardLink] = []
     /// Background work the reply started: its line under it.
     var job: String?
+    /// The last line: her face moves there only, not beside every reply above it.
+    var newest = false
 
     var body: some View {
         if isUser {
@@ -655,7 +658,7 @@ private struct ChatBubbleRow: View, Equatable {
         } else {
             // Sandy's reply has no bubble: the whole width, so tables and code have room.
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                SandyAvatar(size: ChatMetrics.avatar, mood: .happy)
+                SandyAvatar(size: ChatMetrics.avatar, mood: .happy, animated: newest)
                 content.frame(maxWidth: .infinity, alignment: .leading)
             }
         }

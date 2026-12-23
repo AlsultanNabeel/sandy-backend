@@ -17,8 +17,12 @@ final class APIClient: APIClientProtocol {
     }
     /// يُحفظ تلقائياً بالـKeychain المشترك (nil = خروج)، فالويدجت والمشاركة بيقروه.
     var token: String? {
-        didSet { tokenStore.save(token) }
+        get { tokenLock.withLock { kept } }
+        set { tokenLock.withLock { kept = newValue; tokenStore.save(newValue) } }
     }
+    /// Answers land on other threads: the token is read, compared and written under one lock.
+    private let tokenLock = NSLock()
+    private var kept: String?
     /// Where the token is kept (the shared Keychain) and whether the address is mirrored for
     /// the widget and the share extension. A test passes its own, so it never signs the app out.
     private let tokenStore: TokenStore
@@ -45,7 +49,7 @@ final class APIClient: APIClientProtocol {
         self.tokenStore = tokenStore
         self.mirrorsShared = mirrorsShared
         // التعيين بالـinit ما يشغّل didSet.
-        self.token = tokenStore.load()
+        self.kept = tokenStore.load()
         // توكن قديم قبل مجموعة الوصول المشتركة: إعادة الحفظ بتنقله للإضافات.
         if token != nil { tokenStore.save(token) }
         if mirrorsShared { SharedAuth.mirror(baseURL: baseURL) }
@@ -218,8 +222,13 @@ final class APIClient: APIClientProtocol {
     /// (a reply to a request sent before a sign-out or a switch must not bring it back).
     func keepRenewed(_ resp: URLResponse, sent: String?) {
         guard let renewed = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: Self.renewedHeader),
-              !renewed.isEmpty, let sent, sent == token else { return }
-        token = renewed
+              !renewed.isEmpty, let sent else { return }
+        // Compared and written in one step: a sign-out in between must stay one.
+        tokenLock.withLock {
+            guard sent == kept else { return }
+            kept = renewed
+            tokenStore.save(renewed)
+        }
     }
 
     /// nil لو فاضي، حتى `{"message": ""}` ما ينتصر على رمز فيه معلومة.

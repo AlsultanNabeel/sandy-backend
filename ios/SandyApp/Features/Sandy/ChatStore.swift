@@ -369,6 +369,21 @@ final class ChatStore: ObservableObject {
             var sandyID: UUID?
             // أطول نص وصل بأي محاولة — لو فشلت كل المحاولات بنحتفظ فيه بدل ما نمسحه.
             var bestPartial = ""
+            // What is shown of it, at most fifteen times a second: each step reads the whole reply again.
+            let chunks = ChunkPacer { [weak self] partial in
+                guard let self, generation == self.sendGeneration else { return }
+                if let id = sandyID, let idx = self.messages.firstIndex(where: { $0.id == id }) {
+                    self.messages[idx].text = partial
+                } else if sandyID == nil {
+                    self.sending = false
+                    let bubble = ChatMessage(role: "sandy", text: partial)
+                    sandyID = bubble.id
+                    self.streamingID = bubble.id
+                    self.streamingCid = cid
+                    self.messages.append(bubble)
+                }
+            }
+            defer { chunks.stop() }
             do {
                 let reply: String
                 var drawn: [ChatAttachment] = []
@@ -381,6 +396,7 @@ final class ChatStore: ObservableObject {
                     let result = try await Self.withConnectionRetry(onRetry: {
                         // المحاولة الجديدة بتبدأ الرد من أوله: نشيل الفقاعة
                         // الجزئية ونرجّع مؤشّر الكتابة، فما يتكرّر النص.
+                        chunks.stop()
                         if let id = sandyID { self.messages.removeAll { $0.id == id } }
                         sandyID = nil
                         if generation == self.sendGeneration { self.sending = true }
@@ -409,18 +425,10 @@ final class ChatStore: ObservableObject {
                             guard let self, !Task.isCancelled,
                                   generation == self.sendGeneration else { return }
                             if partial.count > bestPartial.count { bestPartial = partial }
-                            if let id = sandyID, let idx = self.messages.firstIndex(where: { $0.id == id }) {
-                                self.messages[idx].text = partial
-                            } else if sandyID == nil {
-                                self.sending = false
-                                let bubble = ChatMessage(role: "sandy", text: partial)
-                                sandyID = bubble.id
-                                self.streamingID = bubble.id
-                                self.streamingCid = cid
-                                self.messages.append(bubble)
-                            }
+                            chunks.take(partial)
                         }
                     }
+                    chunks.stop()
                     reply = result.reply
                     drawn = result.made
                     liveJob = result.liveJob
@@ -435,6 +443,7 @@ final class ChatStore: ObservableObject {
                             && generation == sendGeneration {
                     // كل المحاولات انقطعت بس وصل جزء من الرد: نحتفظ فيه، ومبيّن إنه مقطوع. The
                     // server finished the turn: «أعد المحاولة» brings the whole of it.
+                    chunks.stop()
                     var bubble = ChatMessage(role: "sandy", text: bestPartial)
                     bubble.cut = true
                     if let id = sandyID { messages.removeAll { $0.id == id } }
@@ -729,4 +738,42 @@ extension Notification.Name {
     static let sandyTablesChanged = Notification.Name("sandyTablesChanged")
     /// One of his pages changed away from its screen (a press, or the server's `{"sync": "boards"}`).
     static let sandyBoardsChanged = Notification.Name("sandyBoardsChanged")
+}
+
+/// Hands on the newest of many quick steps, the first at once and then one every `gap`.
+@MainActor
+final class ChunkPacer {
+    static let gap: Duration = .milliseconds(66)
+    private let show: (String) -> Void
+    private var waiting: String?
+    private var timer: Task<Void, Never>?
+
+    init(show: @escaping (String) -> Void) { self.show = show }
+
+    func take(_ partial: String) {
+        waiting = partial
+        guard timer == nil else { return }
+        flush()
+        timer = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: Self.gap)
+                guard !Task.isCancelled, let self else { return }
+                guard self.waiting != nil else { self.timer = nil; return }
+                self.flush()
+            }
+        }
+    }
+
+    /// Nothing more is shown: the whole reply is here, or it was stopped.
+    func stop() {
+        timer?.cancel()
+        timer = nil
+        waiting = nil
+    }
+
+    private func flush() {
+        guard let next = waiting else { return }
+        waiting = nil
+        show(next)
+    }
 }

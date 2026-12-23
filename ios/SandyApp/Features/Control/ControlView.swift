@@ -91,7 +91,8 @@ struct ControlView: View {
     @ViewBuilder
     private var whole: some View {
         if let only {
-            sectionView(only)
+            // The stack is there before the part has anything to show: the load hangs on it.
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) { sectionView(only) }
         } else {
             screen
         }
@@ -623,7 +624,7 @@ struct DeviceTile: View {
             return s
         case "ir":
             return device.irButtonNames.isEmpty ? lang.s("control.ir.noButtonsShort")
-                : String(format: lang.s("control.ir.buttonsCount"), AppLocale.number(device.irButtonNames.count))
+                : lang.n("control.ir.buttonsCount", device.irButtonNames.count)
         default:
             return ""
         }

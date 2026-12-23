@@ -283,7 +283,7 @@ private struct RatingPiece: View {
         .accessibilityHidden(true)
         Text(verbatim: String(format: lang.s("boards.ratingOf"), BoardsStore.number(data?.value, unit: nil),
                               AppLocale.number(most))
-             + (data?.count.map { " · " + String(format: lang.s("boards.ratings"), AppLocale.number($0)) } ?? ""))
+             + (data?.count.map { " · " + lang.n("boards.ratings", $0) } ?? ""))
             .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
     }
 }

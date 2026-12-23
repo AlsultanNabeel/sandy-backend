@@ -29,6 +29,7 @@ final class Outbox {
         var firstFailedAt: Date?
     }
 
+    private var held = false
     private var ops: [Op] = []
     /// Writes that kept failing: out of the queue's way, kept on disk, queued again when
     /// the app comes back to the front or before a sign-out.
@@ -74,9 +75,17 @@ final class Outbox {
     /// Anything this account would lose by signing out.
     var hasUnsent: Bool { !ops.isEmpty || !parked.isEmpty }
 
+    /// Runs `work` with nothing sent meanwhile («reset my data»: a change sent during it would
+    /// bring back a row it removed); one already on its way ends first.
+    func paused(_ work: () async throws -> Void) async rethrows {
+        held = true
+        defer { held = false }
+        if let running = pass { await running.value }
+        try await work()
+    }
+
     /// Drops this account's unsent changes: a sign-out the user chose after the warning, a
-    /// deleted account, or before «reset my data» (sent after it, they would bring back
-    /// rows the reset removed).
+    /// deleted account, or once «reset my data» went through.
     func discard() {
         ops = []
         parked = []
@@ -130,6 +139,7 @@ final class Outbox {
 
     private func sendAll(_ api: APIClient) async {
         while let op = ops.first {
+            if held { return }
             if let wait = notBefore, wait > now() { return }
             do {
                 try await api.sendData(op.path, method: op.method, body: op.body)

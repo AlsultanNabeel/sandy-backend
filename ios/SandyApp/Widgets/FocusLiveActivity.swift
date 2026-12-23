@@ -66,11 +66,12 @@ final class FocusLiveActivity {
         }
     }
 
-    /// Back in front with an activity up: the session is read again, so the lock screen is
+    /// Back in front with an activity up, or rings to come (activities are off): the session is read again, so the lock screen is
     /// on the right phase (or gone) whether or not the focus screen is open.
     func refresh(api: APIClient) async {
-        guard !Activity<SandyFocusAttributes>.activities.isEmpty,
-              let status = try? await api.getFocusStatus() else { return }
+        var watched = !Activity<SandyFocusAttributes>.activities.isEmpty
+        if !watched { watched = await NotificationManager.shared.hasFocusPending() }
+        guard watched, let status = try? await api.getFocusStatus() else { return }
         sync(status)
         changed.send()
     }
@@ -84,11 +85,13 @@ final class FocusLiveActivity {
             do {
                 try await api.stopFocus(cancel: false)
                 Haptics.play(.success)
+                end()
+                changed.send()
             } catch {
+                // Still running on the server: the timer stays, and why is said.
                 Haptics.play(.failure)
+                NoticeCenter.shared.post(LanguageManager.shared.s("focus.timer.stopError"))
             }
-            end()
-            changed.send()
         }
     }
 }

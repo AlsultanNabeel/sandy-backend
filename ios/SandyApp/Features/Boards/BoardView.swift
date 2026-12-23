@@ -3,19 +3,33 @@ import SwiftUI
 /// His pages in «حياتي», under his tables: a card each (its icon and title). There is no card for
 /// a new one: a page is made by talking to Sandy.
 struct BoardsCards: View {
-    @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
-    @Environment(\.scenePhase) private var phase
-    @StateObject private var store = BoardsStore()
+    @ObservedObject var store: BoardsStore
 
     var body: some View {
         ForEach(store.boards) { b in
             NavigationLink { BoardView(boardID: b.id) } label: {
                 TableCard(icon: b.icon ?? "rectangle.grid.1x2", title: b.title,
-                          detail: String(format: lang.s("boards.pieces"), AppLocale.number(b.pieces)))
+                          detail: lang.n("boards.pieces", b.pieces))
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+/// Reads his pages for `BoardsCards`, on the screen that shows them: with no page yet the cards
+/// are nothing at all, and a load hung on them never ran.
+struct BoardsFollow: ViewModifier {
+    @EnvironmentObject var state: AppState
+    @Environment(\.scenePhase) private var phase
+    @ObservedObject var store: BoardsStore
+
+    func body(content: Content) -> some View {
+        if state.showsBoards { follow(content) } else { content }
+    }
+
+    private func follow(_ content: Content) -> some View {
+        content
         .task { await store.load(api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             Task { await store.load(api: state.api) }

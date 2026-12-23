@@ -289,4 +289,28 @@ final class SessionTests: XCTestCase {
         SessionReset.clearShared()
         XCTAssertNil(center.notice, "a message outlived the sign-out")
     }
+
+    /// The city and what Today knew of his home went on to the next account on the phone.
+    func testSigningOutForgetsTheCityAndTheHome() {
+        let keys = [WeatherStore.cityKey, TodayView.hasHomeKey, TodayView.hasRobotKey]
+        for key in keys { UserDefaults.standard.set("x", forKey: key) }
+        SessionReset.clearShared()
+        for key in keys { XCTAssertNil(UserDefaults.standard.object(forKey: key), key) }
+    }
+
+    /// I1-09: a renewed sign-in landing as he signs out signed him in again.
+    func testARenewalNeverUndoesASignOut() throws {
+        let renewed = SessionTests.token("b")
+        let answer = try XCTUnwrap(HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200,
+                                                   httpVersion: nil, headerFields: [APIClient.renewedHeader: renewed]))
+        for _ in 0..<300 {
+            let api = TestClient.make()
+            let first = SessionTests.token("a")
+            api.token = first
+            DispatchQueue.concurrentPerform(iterations: 8) { n in
+                if n == 4 { api.token = nil } else { api.keepRenewed(answer, sent: first) }
+            }
+            XCTAssertNil(api.token)
+        }
+    }
 }

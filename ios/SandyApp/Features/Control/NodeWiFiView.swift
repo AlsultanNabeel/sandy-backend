@@ -30,17 +30,24 @@ struct NodeWiFiView: View {
 
     enum Phase: Equatable {
         case idle
+        case sending
         case trying(secondsLeft: Int)
-        case done(success: Bool)
     }
 
     private var currentSSID: String { node.telemetry?.ssid ?? "" }
 
     private var currentIP: String { node.telemetry?.ip ?? "" }
 
-    /// Whether the robot is on `target` by the node as read after the try.
-    static func landed(on target: String, fresh: NodeItem?) -> Bool {
-        fresh?.telemetry?.ssid == target
+    enum Outcome { case moved, rolledBack, unsure }
+
+    /// Where the robot is, by the node as read after the try: only a beat it sent since counts
+    /// (one from before the switch still says the old network, so not in its first seconds), and
+    /// the name proves nothing when it was on that network already.
+    static func outcome(of target: String, from before: String, sentAt: Date, fresh: NodeItem?) -> Outcome {
+        guard let fresh, let ssid = fresh.telemetry?.ssid, target != before,
+              let seen = NotificationManager.parseISO(fresh.lastSeen), seen > sentAt else { return .unsure }
+        if ssid == target { return .moved }
+        return seen.timeIntervalSince(sentAt) > 15 ? .rolledBack : .unsure
     }
 
     var body: some View {
@@ -106,7 +113,9 @@ struct NodeWiFiView: View {
                         .font(Theme.Typography.subheadline)
                         .foregroundColor(Theme.Colors.secondaryText)
                 }
-            default:
+            case .sending:
+                LoadingDots()
+            case .idle:
                 SandyButton(title: lang.s("wifi.send"),
                             systemImage: "wifi", fillWidth: true) {
                     Task { await send() }
@@ -148,7 +157,12 @@ struct NodeWiFiView: View {
     // ── الإرسال ثم الانتظار ──────────────────────────────────────────────────
 
     private func send() async {
+        guard phase == .idle else { return }
+        phase = .sending
+        defer { phase = .idle }
         notice = ""
+        let before = currentSSID
+        let sentAt = Date()
         let target = ssid.trimmingCharacters(in: .whitespaces)
         var window = 55
         do {
@@ -176,9 +190,10 @@ struct NodeWiFiView: View {
         let fresh = await onFinished()
 
         // النتيجة من النبضة: الاسم اللي بيرجّعه اللوح هو اللي هو عليه فعلًا.
-        let ok = Self.landed(on: target, fresh: fresh)
-        phase = .done(success: ok)
-        notice = ok ? "" : lang.s("wifi.rolledBack")
-        if ok { dismiss() }
+        switch Self.outcome(of: target, from: before, sentAt: sentAt, fresh: fresh) {
+        case .moved: dismiss()
+        case .rolledBack: notice = lang.s("wifi.rolledBack")
+        case .unsure: notice = lang.s("wifi.unsure")
+        }
     }
 }

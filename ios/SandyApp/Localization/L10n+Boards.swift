@@ -7,7 +7,7 @@ enum L10nBoards {
     static let table = L10nTable(
         ar: [
             "title": .text("صفحاتي"),
-            "pieces": .text("%@ قطعة"),
+            "pieces": .text("قطعة|قطعتين|%@ قطع|%@ قطعة"),
             "loadFailed": .text("ما قدرت أجيب الصفحة. جرّب كمان شوي."),
             "versionsFailed": .text("ما قدرت أجيب النسخ السابقة. جرّب كمان شوي."),
             "tableGone": .text("ما لقيت الجدول. يمكن تغيّر اسمه أو انحذف."),
@@ -20,7 +20,7 @@ enum L10nBoards {
             "emptyList": .text("ما في شي هون هلق."),
             "noValue": .text("—"),
             "ratingOf": .text("%@ من %@"),
-            "ratings": .text("من %@ تقييم"),
+            "ratings": .text("من تقييم واحد|من تقييمين|من %@ تقييمات|من %@ تقييم"),
             "options": .text("خيارات الصفحة"),
             "rename": .text("غيّر الاسم"),
             "name": .text("اسم الصفحة"),
@@ -53,7 +53,7 @@ enum L10nBoards {
         ],
         en: [
             "title": .text("My pages"),
-            "pieces": .text("%@ pieces"),
+            "pieces": .text("%@ piece|%@ pieces"),
             "loadFailed": .text("Couldn't load the page. Try again in a bit."),
             "versionsFailed": .text("Couldn't load the earlier versions. Try again in a bit."),
             "tableGone": .text("I can't find the table. It may have been renamed or deleted."),
@@ -66,7 +66,7 @@ enum L10nBoards {
             "emptyList": .text("Nothing here right now."),
             "noValue": .text("—"),
             "ratingOf": .text("%@ of %@"),
-            "ratings": .text("from %@ ratings"),
+            "ratings": .text("from %@ rating|from %@ ratings"),
             "options": .text("Page options"),
             "rename": .text("Rename"),
             "name": .text("Page name"),

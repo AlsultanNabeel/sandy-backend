@@ -197,15 +197,24 @@ struct AccountView: View {
     }
 
     private func resetData() async {
-        // Unsent changes go before the reset, never after it to bring rows back.
-        Outbox.shared.discard()
         do {
-            try await state.api.resetAccountData()
+            // Unsent changes wait for it, and go only once it went through: a reset that failed
+            // keeps them, one that began never has them bring rows back.
+            try await Outbox.shared.paused {
+                do {
+                    try await state.api.resetAccountData()
+                } catch {
+                    if Self.isPartial(error) { Outbox.shared.discard() }
+                    throw error
+                }
+                Outbox.shared.discard()
+            }
             state.resetLocalData()
             // This screen goes with the rebuilt main screen; the «done» shows on the new one.
             NoticeCenter.shared.post(lang.s("account.reset.done"))
         } catch {
             notice = lang.s(Self.isPartial(error) ? "account.reset.partial" : "account.reset.failed")
+            await Outbox.shared.drain(state.api)
         }
     }
 

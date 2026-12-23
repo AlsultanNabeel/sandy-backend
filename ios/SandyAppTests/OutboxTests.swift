@@ -200,4 +200,25 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(NoticeCenter.shared.notice?.text, LanguageManager.shared.s("blocks.outboxRefused"))
         await fulfillment(of: [reloaded], timeout: 1)
     }
+
+    /// I3-23: «start over» threw the unsent changes away even when it then failed.
+    func testNothingIsSentDuringAResetAndAFailedOneKeepsTheChange() async {
+        answer(503)
+        _ = await send()
+        XCTAssertEqual(Outbox.shared.count, 1)
+        Outbox.shared.stopWaiting()
+        answer(200)
+        struct Refused: Error {}
+        do {
+            try await Outbox.shared.paused {
+                await Outbox.shared.drain(self.api)
+                XCTAssertEqual(self.writes(), 0, "sent while the reset ran")
+                throw Refused()
+            }
+            XCTFail("the reset's failure was swallowed")
+        } catch {}
+        XCTAssertEqual(Outbox.shared.count, 1)
+        await Outbox.shared.drain(api)
+        XCTAssertEqual(writes(), 1)
+    }
 }
