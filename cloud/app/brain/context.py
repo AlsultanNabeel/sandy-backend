@@ -840,7 +840,7 @@ def _nothing() -> str:
 
 
 def history_messages(history: Optional[List[Dict[str, Any]]],
-                     limit: int = RECENT_TURNS) -> List[Dict[str, str]]:
+                     limit: int = RECENT_TURNS + stm.CROSS_TURNS) -> List[Dict[str, str]]:
     out = []
     for m in (history or [])[-limit:]:
         role, content = m.get("role"), str(m.get("content") or "").strip()
