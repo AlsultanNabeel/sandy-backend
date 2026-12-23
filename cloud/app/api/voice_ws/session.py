@@ -807,6 +807,78 @@ def _live_client(api_key: str):
         return client
 
 
+class _Carried:
+    """What a call keeps when its Gemini connection is opened again (a drop, a GoAway): his
+    request not yet answered and what was done for it, the tool rounds still running, and the
+    threads they use. Made by the call and closed as it ends (`_live_session`)."""
+
+    def __init__(self) -> None:
+        # One thread for everything written to the device: strict FIFO, never starved.
+        self.tx = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-tx")
+        # الأدوات بمجمعها (ممكن كذا أداة بنفس الدور، بالتوازي) عشان ما تأخّر الصوت.
+        self.tools = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-tool")
+        # His words of the turn not yet answered (`_handle`, at each of the live model's turns).
+        self.heard: List[str] = []
+        # The tools that worked since she last answered: what she may say she did (`honesty`).
+        self.worked: List[str] = []
+        # The device switches of this request, by call (`_SWITCH_ONCE`), until she answers it.
+        self.switched: Dict[str, "asyncio.Future[Dict[str, Any]]"] = {}
+        # What the call read so far, pages and his data: its model keeps them all till it ends.
+        self.browsed: Dict[str, Any] = {}
+        # Tool rounds running beside the relay.
+        self.rounds: set = set()
+        # (tool, what it answered) that a lost connection never took, and the bridge now up that
+        # tells her (`_tell_undelivered`).
+        self.undelivered: List["tuple[str, str]"] = []
+        self.on_undelivered: Optional[Any] = None
+        self.new_turn()
+
+    def new_turn(self) -> None:
+        """The next turn: its id, under which its writes are kept for «تراجعي»
+        (`blocks.changes`), and its trace (`trace_store`: tokens, tools, words)."""
+        self.turn_id = uuid.uuid4().hex
+        self.trace = trace_store.Trace(get_voice_identity(), "voice", thread_id="voice",
+                                       turn_id=self.turn_id)
+
+    def finish_trace(self, request: str, reply: str) -> None:
+        """Write the turn's trace, if it holds anything, and open the next turn's."""
+        done = self.trace
+        if request or reply or done.model_calls or done.tools:
+            asyncio.get_running_loop().run_in_executor(None, lambda: done.finish(
+                request=request, reply=reply, routed_by="voice"))
+        self.new_turn()
+
+    def close(self) -> None:
+        # A turn she never answered (the call ended after its tool) is still kept.
+        self.finish_trace(" ".join(self.heard), "")
+        for task in list(self.rounds):
+            task.cancel()
+        self.tx.shutdown(wait=False)
+        self.tools.shutdown(wait=False)
+
+
+async def _while_away(ws, state: Dict[str, Any]) -> None:
+    """The device is told while Gemini is dialled again, until cancelled: her cut reply is
+    stopped, and she is «working». A quiet reconnect of under `_QUIET_REDIAL_S` says nothing."""
+    loop, tx = asyncio.get_running_loop(), state["carried"].tx
+
+    async def send(frame: Dict[str, Any]) -> None:
+        await loop.run_in_executor(tx, _send_json, ws, frame)
+    answering = bool(state.get("replying"))
+    if answering and state.get("last_out_at"):
+        await send({"type": "interrupted"})
+    state["replying"] = state["turn_suspect"] = False
+    state.pop("last_out_at", None)
+    state.pop("turn_closed_at", None)
+    if not answering:
+        await asyncio.sleep(_QUIET_REDIAL_S)
+    if _is_listening(state) or state.get("tools_out"):
+        return                       # her silence is right, or the tool's own frames say it
+    state["said_working"] = True
+    await send({"type": "working"})
+    await _keep_saying_working(send)
+
+
 async def _live_session(ws, remote: str) -> None:
     """Open a Gemini Live speech-to-speech session and bridge it to the device WS."""
     try:
@@ -847,8 +919,12 @@ async def _live_session(ws, remote: str) -> None:
     reader: Optional["_DeviceReader"] = None
     _held = ""
     # The call's own state, shared by both bridges and kept across GoAway reconnects.
-    live_state: Dict[str, Any] = {"resume": None, "goaway": False}
-    lease = asyncio.create_task(_keep_call_claim(_account, _token, _device, live_state))
+    live_state: Dict[str, Any] = {"resume": None, "goaway": False, "carried": _Carried()}
+    # Where the session's handle is kept for this device (`resume`).
+    call_device = _device_var.get() or get_voice_channel()
+    lease = asyncio.create_task(
+        _keep_call_claim(_account, _token, _device, live_state, call_device))
+    away: Optional["asyncio.Task"] = None
     try:
         reader = _DeviceReader(ws).start()
 
@@ -941,8 +1017,8 @@ async def _live_session(ws, remote: str) -> None:
             )
         # The session outlives the connection: on GoAway or a drop we reconnect with the
         # resumption handle; a board back within its grace takes up the one it left.
-        call_device = _device_var.get() or _channel
         resume_handle: Optional[str] = await _kept_handle(resume.take, _who, call_device)
+        live_state["resume"] = resume_handle
         from_cache = resume_handle is not None
         retries = 0
         bridge_started = time.monotonic()
@@ -966,7 +1042,8 @@ async def _live_session(ws, remote: str) -> None:
             if not model_name and from_cache and not refusal:
                 # The handle the board left is stale: a fresh session instead.
                 logger.info("[voice_ws] the kept session could not be resumed — opening a new one")
-                resume_handle, from_cache = None, False
+                resume_handle = live_state["resume"] = None
+                from_cache = False
                 continue
             if (not model_name and resume_handle and refusal in ("", "timeout")
                     and retries < _RESUME_RETRIES and not reader.finished):
@@ -991,6 +1068,12 @@ async def _live_session(ws, remote: str) -> None:
             if time.monotonic() - bridge_started > resume.KEPT_S:
                 retries = 0          # a while since the last drop: the next one gets all its tries
             bridge_started = time.monotonic()
+            if away is not None:
+                await _stop_side(away)
+                away = None
+                if live_state.pop("said_working", False):
+                    await _loop.run_in_executor(live_state["carried"].tx, _send_json, ws,
+                                                {"type": "end_turn"})
             try:
                 # وين راح وقت فتح المكالمة (المايك شغّال طول الوقت؛ مئات المللي = الكاش انكسر).
                 logger.info(
@@ -1056,10 +1139,15 @@ async def _live_session(ws, remote: str) -> None:
                 if (dropped or live_state.get("ended") == RESTART) and resume_handle:
                     # The board dropped: kept a moment, it reconnects within its grace.
                     await _kept_handle(resume.keep, _who, call_device, resume_handle)
+                elif live_state.get("ended") != "call_replaced":
+                    # Over for good: the next call is a new one. (A newer call of this device
+                    # has taken the handle, or keeps its own there.)
+                    await _kept_handle(resume.drop, _who, call_device)
                 break
             if live_state.get("goaway") and resume_handle:
                 live_state["goaway"] = False
                 logger.info("[voice_ws] reconnecting to the same session after GoAway")
+                away = asyncio.create_task(_while_away(ws, live_state))
                 continue
             if failure is None:
                 break
@@ -1070,6 +1158,7 @@ async def _live_session(ws, remote: str) -> None:
             elif kind in ("", "timeout") and resume_handle and retries < _RESUME_RETRIES:
                 # Dropped (1011, a reset) with the session resumable: back to it.
                 retries += 1
+                away = asyncio.create_task(_while_away(ws, live_state))
                 await asyncio.sleep(_RESUME_BACKOFF_S * 2 ** (retries - 1))
                 logger.warning("[voice_ws] Gemini dropped the call (%r) — resuming, try %d of %d",
                                failure, retries, _RESUME_RETRIES)
@@ -1082,6 +1171,9 @@ async def _live_session(ws, remote: str) -> None:
         _send_json(ws, {"type": "error", "msg": "live_error"})
     finally:
         lease.cancel()
+        if away is not None:
+            away.cancel()
+        live_state["carried"].close()
         if reader is not None:
             reader.stop()
         # Listening mode's time is its own, never the call's minutes (`listen`).
@@ -1122,16 +1214,23 @@ def _listen_allowed(user_id: str, channel: str) -> bool:
 
 
 async def _keep_call_claim(account: str, token: str, device: str,
-                           state: Dict[str, Any]) -> None:
+                           state: Dict[str, Any], kept_as: str) -> None:
     """Renew the call's claim while it lasts; once the same device opened a newer call,
-    this one ends (`call_replaced`)."""
+    this one ends (`call_replaced`). The session's handle is kept beside it (as ``kept_as``,
+    `resume`): a device whose Wi-Fi went is back before its old socket is seen closed, and its
+    new call finds the session there."""
     loop = asyncio.get_running_loop()
+    kept, kept_at = None, 0.0
     while True:
         await asyncio.sleep(calls.HEARTBEAT_S)
         if not await loop.run_in_executor(None, calls.still_ours, account, token, device):
             logger.info("[voice_ws] a newer call of the same device took over — ending this one")
             state.setdefault("ended", "call_replaced")
             return
+        handle, now = state.get("resume"), time.monotonic()
+        if handle and (handle != kept or now - kept_at >= resume.KEPT_S / 2):
+            await _kept_handle(resume.keep, account, kept_as, handle)
+            kept, kept_at = handle, now
 
 
 # How long the bridge waits for a side it stopped before it stops it again (`_stop_side`).
@@ -1236,6 +1335,8 @@ _HAS_LETTERS = re.compile(r"[^\W\d_]")
 
 # «عم أشتغل» كل هالقد والأداة شغّالة: أقل من مهلة السكون بالروبوت (تمن ثواني) بكتير.
 _WORKING_EVERY_S = 3.0
+# A reconnect to Gemini in a quiet moment shorter than this is not shown on the device.
+_QUIET_REDIAL_S = 2.0
 
 
 async def _keep_saying_working(send_msg, every: float = _WORKING_EVERY_S,
@@ -1719,8 +1820,7 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
 
 
 async def _live_to_device(ws, session, recent: "_RecentAudio",
-                          live_state: Optional[Dict[str, Any]] = None,
-                          gate_on: bool = False,
+                          live_state: Dict[str, Any], gate_on: bool = False,
                           reader: Optional["_DeviceReader"] = None) -> None:
     """Relay Gemini Live responses to the device and handle tool calls.
 
@@ -1729,18 +1829,14 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     so a slow one never stops it reading. `reader`'s barge_in cuts the reply at once. Listening mode is run here too
     (`_listen_loop`): it starts after her one word, and leaving it has her ask him.
     """
-    if live_state is None:
-        live_state = {}
     from google.genai import types
 
 
     loop = asyncio.get_event_loop()
 
-    # One thread for everything written to the device: strict FIFO, never starved.
-    tx = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-tx")
-
-    # الأدوات بمجمعها (ممكن كذا أداة بنفس الدور، بالتوازي) عشان ما تأخّر الصوت.
-    tools_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-tool")
+    # What outlives this connection (a drop, a GoAway).
+    carried: _Carried = live_state["carried"]
+    tx = carried.tx
 
     # ── Keeping the socket alive ─────────────────────────────────────────────
     # Heroku's router closes a connection with <~50 bytes in 55 s (H15); healthy
@@ -1770,9 +1866,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
 
     _user_buf: List[str] = []
     _sandy_buf: List[str] = []
-    # The tools that worked since she last answered: what she may say she did (`honesty`); and the
-    # turn's id, under which its writes are kept for «تراجعي» (`blocks.changes`).
-    _turn_worked: List[str] = []
+    _turn_worked, _switched, _heard = carried.worked, carried.switched, carried.heard
     # A tool's own turn may not be her answer: the live model may speak in it («هلا بشغّلها»),
     # end it, and answer the tool's result in the next. `on` while this turn holds a tool call;
     # `said`, what she said in a turn that ended before its tools answered, waiting for them.
@@ -1794,28 +1888,6 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             said = f"{before} {said}".strip()
         return said, in_tool_turn
 
-    # The device switches of this request, by call (`_SWITCH_ONCE`), until she answers it.
-    _switched: Dict[str, "asyncio.Future[Dict[str, Any]]"] = {}
-    _turn_id = {"id": uuid.uuid4().hex}
-    # What the call read so far, pages and his data: its model keeps them all till it ends.
-    _browsed: Dict[str, Any] = {}
-    # What the turn did, for the owner's trace (`trace_store`): tokens, tools, words.
-    _trace = {"t": trace_store.Trace(get_voice_identity(), "voice", thread_id="voice",
-                                     turn_id=_turn_id["id"])}
-
-    # His words of the turn not yet answered (`_handle`, at each of the live model's turns).
-    _heard: List[str] = []
-
-    def _finish_trace(request: str, reply: str) -> None:
-        """Write the turn's trace, if it holds anything, and open the next turn's."""
-        done = _trace["t"]
-        if request or reply or done.model_calls or done.tools:
-            asyncio.get_running_loop().run_in_executor(None, lambda: done.finish(
-                request=request, reply=reply, routed_by="voice"))
-        _turn_id["id"] = uuid.uuid4().hex
-        _trace["t"] = trace_store.Trace(get_voice_identity(), "voice", thread_id="voice",
-                                        turn_id=_turn_id["id"])
-
     def _spoken_in(heard: str) -> str:
         """The turn's language: what was heard of it, else the last turn's, else the user's.
         What was heard as a third language is no language he speaks (`speech_lang`)."""
@@ -1831,15 +1903,17 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         return types.FunctionResponse(id=fc.id, name=fc.name, response={
             "output": output, "answer_in": "English" if spoken == lang.EN else "Arabic"})
 
-    async def _tell(text: str, reply: bool, what: str) -> None:
+    async def _tell(text: str, reply: bool, what: str) -> bool:
         """A note to the live model: answered at once when `reply`, else kept for her next
-        turn (no reply of its own, no model call)."""
+        turn (no reply of its own, no model call). Whether it was sent."""
         try:
             await session.send_client_content(
                 turns=[types.Content(role="user", parts=[types.Part(text=text)])],
                 turn_complete=reply)
         except Exception as exc:  # noqa: BLE001 — external call edge (Gemini)
             logger.warning("[voice_ws] %s not sent: %s", what, exc)
+            return False
+        return True
 
     def _in_turn_language(key: str) -> str:
         with lang.using(_spoken_in("".join(_user_buf))):
@@ -1868,7 +1942,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     # (`by`), or while a tool round runs, until its tools must have answered (`tools_by`).
     _goaway: Dict[str, Any] = {"by": None, "tools_by": 0.0}
     # Tool rounds running beside the relay, the call ids still out, and those Gemini took back.
-    _tool_rounds: set = set()
+    _tool_rounds = carried.rounds
+    # This connection is over: an answer still coming goes to the next one (`_undelivered`).
+    _over = {"on": False}
     _inflight: set = set()
     _cancelled: set = set()
     # What each call that worked answered, by its id, until its round is over.
@@ -2062,7 +2138,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             row = await loop.run_in_executor(None, inbox.take, who)
             if row is None:
                 continue
-            _trace["t"].spoken_by, _trace["t"].job_id = "job", str(row.get("job_id") or "")
+            carried.trace.spoken_by, carried.trace.job_id = "job", str(row.get("job_id") or "")
             logger.info("[voice_ws] background work %s said on the call", row.get("job_id"))
             try:
                 await session.send_client_content(
@@ -2193,7 +2269,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             _cancelled.update(ids)
             logger.info("[voice_ws] Gemini cancelled %d tool call(s)", len(ids))
 
-        trace_store.note_live_usage(_trace["t"], live_state.get("model", ""),
+        trace_store.note_live_usage(carried.trace, live_state.get("model", ""),
                                     getattr(response, "usage_metadata", None))
 
         # Capture user speech transcript
@@ -2356,7 +2432,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             # the trace and memory keep the two together.
             if user_text:
                 _heard.append(user_text)
-            _trace["t"].end_live_turn()
+            carried.trace.end_live_turn()
             sandy_text, in_tool_turn = _her_answer(sandy_text)
             fix = honesty.voice_correction(sandy_text, _turn_worked, spoken)
             redone, _lang_cut["on"] = _lang_cut["on"], False
@@ -2388,7 +2464,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     # His greeting got his day's brief (`day_brief.call_block`): told once.
                     live_state["briefed"] = True
                     loop.run_in_executor(None, brief_told, get_voice_identity(), live_state.get("brief"))
-                _finish_trace(heard, sandy_text)
+                carried.finish_trace(heard, sandy_text)
                 # What the tools did stands until she answers, past a tool's own turn.
                 if not in_tool_turn:
                     _turn_worked.clear()
@@ -2468,12 +2544,13 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             try:
                 result = await _run_tool(fc)
             except BaseException:
-                result = {"ok": False, "reply": _TOOL_TIMED_OUT}
+                result = {"ok": False, "unsure": True, "reply": _TOOL_TIMED_OUT}
                 raise
             finally:
                 mine.set_result(result)
-                if not result.get("ok"):
-                    # Not done: asked again, it is tried again.
+                if not result.get("ok") and not result.get("unsure"):
+                    # Not done: asked again, it is tried again. One that may have been done
+                    # (no answer from the robot, some of several) is not: he asks again himself.
                     _switched.pop(key, None)
         else:
             result = await _run_tool(fc)
@@ -2485,16 +2562,16 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # The identity travels with the tool call.
         try:
             result = await asyncio.wait_for(loop.run_in_executor(
-                tools_pool, _dispatch_tool, fc.name,
-                dict(fc.args or {}), get_voice_identity(), _turn_id["id"], _trace["t"],
+                carried.tools, _dispatch_tool, fc.name,
+                dict(fc.args or {}), get_voice_identity(), carried.turn_id, carried.trace,
                 _spoken_in("".join(_user_buf)),
-                "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", _browsed,
+                "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", carried.browsed,
                 " ".join([*_heard, "".join(_user_buf)]).strip()
             ), TOOL_TIMEOUT_S)
         except asyncio.TimeoutError:
             logger.warning("[voice_ws] tool %s gave no answer in %.0fs — told her so",
                            fc.name, TOOL_TIMEOUT_S)
-            return {"ok": False, "reply": _TOOL_TIMED_OUT}
+            return {"ok": False, "unsure": True, "reply": _TOOL_TIMED_OUT}
         if result.get("ok"):
             _turn_worked.append(fc.name)
             _ran[fc.id] = str(result.get("reply") or "")
@@ -2547,11 +2624,20 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # written): she is told, so she neither says nothing of it nor does it twice.
         unheard = [ran[fc.id] for fc in calls if fc.id in _cancelled and fc.id in ran]
         _cancelled.difference_update(fc.id for fc in calls)
+        if _over["on"]:
+            await _undelivered(calls, wanted, unheard)
+            return
         if any(fc.name == "settings" for fc in calls):
             # «خلي الروبوت يرد»: her answer to it already comes from where he asked.
             await _robot_route()
         if wanted:
-            await session.send_tool_response(function_responses=wanted)
+            try:
+                await session.send_tool_response(function_responses=wanted)
+            except (asyncio.TimeoutError, WebSocketException, OSError, RuntimeError) as exc:
+                # Gemini's socket closed under the answer: the bridge sees that on its own.
+                logger.warning("[voice_ws] tool answer not delivered: %r", exc)
+                await _undelivered(calls, wanted, unheard)
+                return
         if unheard:
             logger.info("[voice_ws] %d tool call(s) taken back after they ran: %s",
                         len(unheard), ", ".join(n for n, _ in unheard))
@@ -2559,6 +2645,31 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 note = lang.say("voice_ran_unheard", what="; ".join(
                     f"{name}: {out}" if out else name for name, out in unheard))
             await _tell(note, False, "a taken-back tool's result")
+
+    async def _undelivered(calls: List[Any], wanted: List[Any], unheard: List[Any]) -> None:
+        """This round's answers, for the connection that comes after this one: the session it
+        takes up is from before the calls, so she knows nothing of them."""
+        carried.undelivered += [(a.name, str(a.response.get("output") or "")) for a in wanted
+                                if a.name not in (END_CALL, LISTEN_START, LISTEN_STOP)] + unheard
+        if carried.on_undelivered is not None:
+            await carried.on_undelivered()
+
+    async def _tell_undelivered() -> None:
+        """What his request before the drop came to, told to her as the line is back: she
+        answers him with it and does none of it twice."""
+        if not carried.undelivered or _tool_rounds - {asyncio.current_task()}:
+            return                   # the last round still out tells it all
+        ran, carried.undelivered = carried.undelivered, []
+        logger.info("[voice_ws] %d tool answer(s) from before the drop told to her: %s",
+                    len(ran), ", ".join(n for n, _ in ran))
+        said = " ".join(_heard)
+        with lang.using(_spoken_in(said)):
+            note = lang.say("voice_ran_before_drop", said=said or "—", what="; ".join(
+                f"{name}: {out}" if out else name for name, out in ran))
+        # Over him, or in listening mode, it waits for her next turn.
+        if not await _tell(note, not _user_buf and not _is_listening(live_state),
+                           "what ran before the drop"):
+            carried.undelivered = ran + carried.undelivered
 
     # receive() yields one turn then ends, so loop across turns; try/finally so
     # a cancelled task still returns its threads.
@@ -2573,6 +2684,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         return await asyncio.wait_for(stream.__anext__(), max(0.0, by - time.monotonic()))
 
     await _robot_route()
+    carried.on_undelivered = _tell_undelivered
+    await _tell_undelivered()
     ka = asyncio.create_task(_keepalive())
     lt = asyncio.create_task(_listen_loop())
     ib = asyncio.create_task(_inbox_loop())
@@ -2612,20 +2725,18 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                         _audio["wait"], _audio["worst"], _audio["send"])
                 break
     finally:
-        # A turn she never answered (the call ended after its tool) is still kept.
-        if _heard or _trace["t"].model_calls or _trace["t"].tools:
-            _finish_trace(" ".join(_heard), "")
+        _over["on"] = True
+        carried.on_undelivered = None
+        if "".join(_user_buf).strip():
+            # His words of a turn the drop cut stay with his request.
+            _heard.append("".join(_user_buf).strip())
         ka.cancel()
         lt.cancel()
         ib.cancel()
         if _robot["node"]:
             robot_voice.hold(_robot["node"], 0)   # the robot's socket ends once she is done
-        for task in list(_tool_rounds):
-            task.cancel()
         if reader is not None:
             reader.on_barge = None
-        tx.shutdown(wait=False)
-        tools_pool.shutdown(wait=False)
 
 
 # Helpers

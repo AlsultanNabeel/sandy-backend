@@ -217,7 +217,8 @@ def test_scene_actuates_registry_device_via_validated_path(db, mock_actuation, m
     with as_tenant("t1"):
         _add_light()  # dimmer "living_light" -> n1/light
         r = _actuate([{"device": "living_light", "value": "on"}])
-    assert r == {"sent": 1, "missed": [], "offline": [], "skipped": []}
+    assert r == {"sent": 1, "took": ["living_light"], "missed": [], "offline": [], "skipped": [],
+                 "unsure": False}
     assert mock_actuation["address"] == "n1/light"
     assert mock_actuation["payload"] == "on"
 

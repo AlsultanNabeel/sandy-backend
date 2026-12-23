@@ -2110,10 +2110,17 @@ board's `barge_in` sends `interrupted` and drops the rest of her reply at once. 
 audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
 A GoAway finishes the turn first, and never while a tool round is out (up to its
 tool timeout), so the resumed session gets its answer. A drop with a resume handle reconnects (3 tries,
-backoff, a reconnect dial that fails counting as one); a board back within 60 s takes up its session
+backoff, a reconnect dial that fails counting as one), and what the call carries over (`session._Carried`)
+goes on: his words not yet answered, what was done and switched for them, and the tool rounds still
+running, whose answers are told to the session taken up (`voice_ran_before_drop`), which is from before
+them. The device hears of it: `interrupted` when it cut her, `working` until she is back (a quiet
+reconnect under 2 s says nothing), then `end_turn`. A switch whose outcome is not known (no answer from
+the robot, a timeout, some of several: `unsure` in the tool's result) is not sent again for the same
+request; one offline or refused is. A board back within 60 s takes up its session
 on either worker (`voice_ws/resume.py`, since 13 Dec 2026: `sandy_voice_resume`, one row per account and
 device holding only the handle and `until`, a TTL index, taken once and only by its own account, a handle
-over 2048 characters not kept; read and written off the call's loop within `_RESUME_STORE_S` 2 s, a slow or
+over 2048 characters not kept; kept as the call goes on, beside its claim's heartbeat, since a device whose
+Wi-Fi went is back before its old socket is seen closed, and dropped when the call ends as calls do; read and written off the call's loop within `_RESUME_STORE_S` 2 s, a slow or
 failing database a fresh session, never a held call). One call per account across both
 workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
 again replaces its call (`call_replaced`), another device gets `call_busy`; a call whose

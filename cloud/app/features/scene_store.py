@@ -322,11 +322,13 @@ def _payload(device: Dict[str, Any], value: str) -> Optional[str]:
 
 
 def _send(resolved: List[list]) -> Dict[str, Any]:
-    """Send each [device, value]; {sent, took (names), missed (labels), offline (labels)}."""
+    """Send each [device, value]; {sent, took (names), missed (labels), offline (labels), unsure
+    (one gave no answer: it may have happened)}."""
     from app.features.device_store import device_address, set_state
     from app.integrations.robot_link import get_robot_link
 
     took_it, missed, offline = [], [], []
+    unsure = False
     for device, value in resolved:
         label = device.get("label") or device["name"]
         try:
@@ -345,7 +347,9 @@ def _send(resolved: List[list]) -> Dict[str, Any]:
                 offline.append(label)
             else:
                 missed.append(label)
+                unsure = unsure or took.why == "no_answer"
         except Exception as exc:  # noqa: BLE001
             logger.debug("[SceneStore] %s failed: %s", device.get("name"), exc)
             missed.append(label)
-    return {"sent": len(took_it), "took": took_it, "missed": missed, "offline": offline}
+    return {"sent": len(took_it), "took": took_it, "missed": missed, "offline": offline,
+            "unsure": unsure}

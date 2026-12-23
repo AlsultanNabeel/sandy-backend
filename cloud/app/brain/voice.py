@@ -92,8 +92,12 @@ def _tagged(result: Dict[str, Any]) -> Dict[str, Any]:
         return {"handled": False, "ok": False,
                 "reply": lang.say("voice_failed",
                                   text=text or result.get("error") or lang.say("voice_tool_broke"))}
-    return {"handled": True, "ok": False,
-            "reply": lang.say("voice_not_done", text=text or _brief(result))}
+    out = {"handled": True, "ok": False,
+           "reply": lang.say("voice_not_done", text=text or _brief(result))}
+    if result.get("unsure"):
+        # It may have been done, all or part (`session._one_tool`): not to be sent twice.
+        out["unsure"] = True
+    return out
 
 
 # What the live model is handed of a result with no sentence of its own: an opened skill whole
