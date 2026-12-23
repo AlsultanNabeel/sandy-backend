@@ -1052,13 +1052,18 @@ his row. Four hours with no turn from him (`RADIO_QUIET_MAX_S`, `SANDY_RADIO_QUI
 It ends with `{"type":"radio_end","why":…}` (`stopped`, `sleep`, `limit`, `dead`, `busy`,
 `restart` on a worker's shutdown, `nothing` when the switch is off or the board is not paired) and
 writes one background trace row (`tool radio_stream`, fee `radio_hour` × hours, `pricing.FEES`, 0.0
-today). Whatever ends the run, an error too (a database error reading his row, a frame the robot
-cannot take), the station's feeder thread and stream are closed (`Relay.run`'s `finally`, since
+today). A row that could not be read ends nothing: the station goes on and the next poll reads it (at the
+stream's start: `restart`, so the robot tries again). While it runs it writes `now.relay_at` every `BEAT_S`
+(20 s, no `rev`); the minute runner's `radio_store.sweep` stops a robot's row silent for `GONE_S` (90 s, past
+the robot's own retries), unless the robot is on a call, and asking for the same station again opens it again
+when no socket is attached. A station moved to on its own is written only if nothing changed the row since
+(`change(at_rev=…)`), so his pick wins. A new station keeps the volume and a sleep timer still running.
+Whatever ends the run, an error too (a frame the robot cannot take), the station's feeder thread and stream are closed (`Relay.run`'s `finally`, since
 9 Dec 2026). A call closes the radio socket and runs its old path untouched; a wake word over the
 playing radio first waits for his words (0.13.17, §4.1).
 
 **On the phone.** The app plays the link itself (§6); `POST /api/radio/event {event: dead, uuid}`
-counts a dead link (`radio_health.note_phone_dead`) and moves on.
+counts a dead link of a curated station for the owner's page (`radio_health.note_phone_dead`) and moves on.
 
 **Her replies on the robot (20 Dec 2026, `features/robot_voice.py`).** His switch
 `sandy_users.reply_on_robot` (the chat's and the call's button through `GET/POST /api/robot-voice`

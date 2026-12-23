@@ -520,13 +520,14 @@ def _idle_life(mongo_db) -> None:
 
 
 def _sweep_jobs() -> None:
-    """Background jobs a restart cut off, ended and told (`features/jobs.sweep`), and what waited to
-    be said on a call it cut (`inbox.sweep`)."""
+    """Background jobs a restart cut off, ended and told (`features/jobs.sweep`), what waited to
+    be said on a call it cut (`inbox.sweep`), and a radio its robot dropped (`radio_store.sweep`)."""
     from app.api.voice_ws import inbox
-    from app.features import jobs
+    from app.features import jobs, radio_store
     try:
         jobs.sweep()
         inbox.sweep()
+        radio_store.sweep()
     except PyMongoError as exc:  # the sweep never stops the tick
         logger.warning("[schedules] the jobs sweep failed: %s", exc)
 

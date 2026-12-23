@@ -37,6 +37,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from pymongo.errors import PyMongoError
+
 from app.api.voice_ws._config import RADIO_MAX, RADIO_QUIET_MAX_S
 from app.brain import lang
 from app.features import radio_store as R
@@ -61,6 +63,9 @@ LINGER_S = 4.0
 _TAIL = bytes(int(radio_stream.BYTES_PER_S * 1.2) & ~1)
 _phrases: Dict[str, List[bytes]] = {}
 _phrases_lock = threading.Lock()
+# One that could not be made is tried again after this, never asked for at every station.
+_PHRASE_AGAIN_S = 60.0
+_phrase_failed: Dict[str, float] = {}
 
 
 def _phrase(key: str, language: str) -> List[bytes]:
@@ -70,6 +75,8 @@ def _phrase(key: str, language: str) -> List[bytes]:
     with _phrases_lock:
         if name in _phrases:
             return _phrases[name]
+        if time.monotonic() - _phrase_failed.get(name, float("-inf")) < _PHRASE_AGAIN_S:
+            return []
     from app.integrations.gemini_tts import synthesize_voice_with_gemini
     with lang.using(language):
         wav = synthesize_voice_with_gemini(lang.say(key))
@@ -80,7 +87,10 @@ def _phrase(key: str, language: str) -> List[bytes]:
         except radio_stream.StreamError:
             chunks = []
     with _phrases_lock:
-        _phrases[name] = chunks
+        if chunks:
+            _phrases[name] = chunks
+        else:
+            _phrase_failed[name] = time.monotonic()
     return chunks
 
 
@@ -194,6 +204,8 @@ class Relay:
         self.cpu_s = 0.0
         self.t0 = self.clock()
         self.sent_s = 0.0
+        self.next_poll = self.t0 + POLL_S
+        self.next_beat = self.t0
 
     # The socket
 
@@ -251,7 +263,7 @@ class Relay:
 
     def _station_died(self) -> bool:
         """The station stopped: its next link, else another station with a sentence first.
-        False when nothing is left."""
+        False when nothing is left. A station he picked meanwhile is his, read at once."""
         logger.info("[radio] %s: a station stopped (%s)", self.device_id,
                     self.feeder.failed if self.feeder else "?")
         if self._open_next_link():
@@ -259,19 +271,35 @@ class Relay:
         nxt = self._alternative(self.tried)
         if nxt is None:
             return False
+        tried = [*self.tried, nxt["uuid"]][-R.TRIED_KEPT:]
+        try:
+            row = R.change(at_rev=self.rev, station=nxt, tried=tried)
+            if not row:
+                self.next_poll = self.clock()
+                self.nap(0.05)
+                return True
+            self.rev = int(row.get("rev") or self.rev)
+        except PyMongoError as exc:
+            logger.warning("[radio] the station it moved to was not kept: %s", exc)
         self.switches += 1
+        self.tried = tried
         self._say("radio_switched")
-        self.tried = [*self.tried, nxt["uuid"]][-R.TRIED_KEPT:]
-        row = R.change(station=nxt, tried=self.tried)
-        self.rev = int(row.get("rev") or self.rev)
         self._tune(nxt)
         return True
 
     # The loop
 
     def _poll(self) -> Optional[str]:
-        """The row read again: why it ends, or None."""
-        row = R.row()
+        """The row read again: why it ends, or None. A database that does not answer ends
+        nothing: what plays goes on, and the next poll reads it."""
+        try:
+            return self._read_again()
+        except PyMongoError as exc:
+            logger.warning("[radio] %s: its row was not read: %s", self.device_id, exc)
+            return None
+
+    def _read_again(self) -> Optional[str]:
+        row = R.read()
         now = self._mine(row)
         if now is None:
             return "stopped"
@@ -282,6 +310,9 @@ class Relay:
             if self.wall() >= at:
                 R.stop()
                 return "sleep"
+        if self.clock() >= self.next_beat:
+            self.next_beat = self.clock() + R.BEAT_S
+            R.beat()
         rev = int(row.get("rev") or 0)
         if rev != self.rev:
             self.rev = rev
@@ -300,14 +331,23 @@ class Relay:
         return None
 
     def _quiet_too_long(self) -> bool:
-        row = R.row()
-        if self.wall() - _last_talk(self.user_id, row) < RADIO_QUIET_MAX_S:
+        try:
+            if self.wall() - _last_talk(self.user_id, R.read()) < RADIO_QUIET_MAX_S:
+                return False
+            R.stop()
+        except PyMongoError as exc:
+            logger.warning("[radio] %s: when he last spoke was not read: %s", self.device_id, exc)
             return False
-        R.stop()
         return True
 
     def run(self) -> str:
-        row = R.row()
+        try:
+            row = R.read()
+        except PyMongoError as exc:
+            # Not «nothing to play»: the robot tries again in a moment, as after a restart.
+            logger.warning("[radio] %s: its row was not read: %s", self.device_id, exc)
+            self._json({"type": "radio_end", "why": "restart"})
+            return "restart"
         now = self._mine(row)
         if now is None:
             self._json({"type": "radio_end", "why": "nothing"})
@@ -332,7 +372,6 @@ class Relay:
         return why
 
     def _loop(self) -> str:
-        next_poll = self.clock() + POLL_S
         next_quiet = self.clock() + QUIET_EVERY_S
         while True:
             if STOPPING.is_set():
@@ -340,8 +379,8 @@ class Relay:
             if not self.is_open():
                 return "gone"
             now = self.clock()
-            if now >= next_poll:
-                next_poll = now + POLL_S
+            if now >= self.next_poll:
+                self.next_poll = now + POLL_S
                 why = self._poll()
                 if why:
                     return why
@@ -353,7 +392,10 @@ class Relay:
             if feeder is None or feeder.dead(now):
                 if not self._station_died():
                     self._say("radio_all_dead")
-                    R.stop()
+                    try:
+                        R.stop()
+                    except PyMongoError as exc:      # `R.sweep` stops it
+                        logger.warning("[radio] %s: its stop was not kept: %s", self.device_id, exc)
                     return "dead"
                 continue
             if self._ahead() >= AHEAD_S:

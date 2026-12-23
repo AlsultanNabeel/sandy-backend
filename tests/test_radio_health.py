@@ -62,6 +62,9 @@ class _Raw(io.BytesIO):
     def read(self, n=-1, decode_content=False):
         return super().read(n)
 
+    def read1(self, n=-1, decode_content=False):
+        return super().read1(n)
+
 
 class _Resp:
     def __init__(self, status=200, headers=None, body=b""):
@@ -176,6 +179,7 @@ def test_the_phones_dead_station_is_marked_and_the_next_comes_back(on, monkeypat
     app = _app(monkeypatch)
     with active_user_profile_context(A):
         first = R.mood_stations("sleep", "ar")[0]
+        on[R.HEALTH].insert_one({"_id": first["uuid"], "ok": True})     # its check's row
         R.start(first, R.PHONE)
     with app.test_request_context(json={"event": "dead", "uuid": first["uuid"]}):
         with active_user_profile_context(A):
