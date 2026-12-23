@@ -169,11 +169,14 @@ def _pcm_to_float(pcm_bytes: bytes):
 
 def _embed(pcm_bytes: bytes):
     """بصمة صوت مُطبَّعة من مقطع PCM، أو None."""
+    return _embed_samples(_pcm_to_float(pcm_bytes))
+
+
+def _embed_samples(samples):
     ext = _get_extractor()
     if ext is None:
         return None
     import numpy as np
-    samples = _pcm_to_float(pcm_bytes)
     if samples.size < _MIN_SAMPLES:
         return None
     try:
@@ -350,6 +353,53 @@ def verify_speaker(chat_id: int, pcm_bytes: bytes) -> Tuple[bool, float]:
         return False, 0.0
     score = _cosine(stored, emb)
     return score >= _MATCH_THRESHOLD, score
+
+
+# Two people inside one turn sound, taken as a whole, like the one who talked more. So each
+# second of it is held to the print as well. Measured on the real model with eight synthetic
+# voices, clean and with noise: the owner's own seconds stayed above this nearly always, a
+# guest's second under it unless the two voices are near twins.
+_PART_THRESHOLD = float(os.getenv("SANDY_SPEAKER_PART", "0.28"))
+_PART_SAMPLES = 16000
+_FRAME = 320                       # 20 ms
+_PAUSE_FRAMES = 10                 # a pause is cut to this: a second of quiet is no one's voice
+
+
+def _without_pauses(samples):
+    """The sound with its long pauses cut short. Quiet = near the turn's own quietest
+    moments (the room's noise), and never as much as half its loud ones."""
+    import numpy as np
+    n = samples.size // _FRAME
+    if n < 2:
+        return samples
+    frames = samples[: n * _FRAME].reshape(n, _FRAME)
+    level = np.sqrt(np.mean(frames ** 2, axis=1))
+    floor, loud = np.quantile(level, (0.05, 0.95))
+    quiet = level < min(max(1.6 * floor, 0.1 * loud), 0.5 * loud)
+    keep, run = [], 0
+    for i, q in enumerate(quiet):
+        run = run + 1 if q else 0
+        if run <= _PAUSE_FRAMES:
+            keep.append(i)
+    return frames[keep].reshape(-1)
+
+
+def another_voice(chat_id: int, pcm_bytes: bytes, last_only: bool = False) -> bool:
+    """Whether some second of this turn is clearly not the owner's (``last_only``: its last
+    second alone, the one who is talking now). For a turn that matched as a whole."""
+    stored = get_profile_vector(chat_id)
+    if stored is None:
+        return False
+    voice = _without_pauses(_pcm_to_float(pcm_bytes))
+    last = max(0, voice.size - _PART_SAMPLES)
+    starts = [last] if last_only else [last, *range(0, last, _PART_SAMPLES // 2)]
+    for at in starts:
+        emb = _embed_samples(voice[at: at + _PART_SAMPLES])
+        if emb is not None and _cosine(stored, emb) < _PART_THRESHOLD:
+            logger.info("[speaker_id] another voice in the turn, at %.1fs of %.1fs (%.2f)",
+                        at / 16000, voice.size / 16000, _cosine(stored, emb))
+            return True
+    return False
 
 
 def _get_fernet():

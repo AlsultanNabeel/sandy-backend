@@ -341,7 +341,7 @@ def test_the_speaker_gate_is_told_who_it_is_verifying(db):
     src = inspect.getsource(vs._verify_and_inject)
     assert "get_voice_identity()" in src, \
         "the gate runs without an identity — on a fresh pool thread it fails open"
-    assert "_verify_owner, pcm, get_voice_identity()" in src
+    assert "_verify_owner, pcm, get_voice_identity(), False)" in src
 
 
 def test_the_dialect_preset_does_not_outrank_the_language_rule(db):

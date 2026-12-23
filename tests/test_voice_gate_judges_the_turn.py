@@ -45,8 +45,9 @@ def test_a_word_too_short_to_tell_is_not_called_a_stranger_nor_the_owner(monkeyp
     from app.features import speaker_id
     monkeypatch.setattr(speaker, "_stm_chat_id", lambda: "u1")
     for name, answer in (("has_profile", True), ("profile_state", "ok"), ("get_profile_vector", [1.0]),
-                         ("can_verify", True), ("verify_speaker", (True, 0.9))):
-        monkeypatch.setattr(speaker_id, name, lambda *a, answer=answer: answer)
+                         ("can_verify", True), ("another_voice", False),
+                         ("verify_speaker", (True, 0.9))):
+        monkeypatch.setattr(speaker_id, name, lambda *a, answer=answer, **k: answer)
     assert speaker._verify_owner(b"\0\0" * 4000, "u1") is None
     assert speaker._verify_owner(b"\0\0" * 16000, "u1") is True
 

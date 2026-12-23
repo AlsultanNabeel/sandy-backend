@@ -35,8 +35,7 @@ def _voice(hz, amp=9000):
 VOICES = {who: _voice(hz) for who, hz in HZ.items()}
 
 
-def _print_of(pcm):
-    x = np.frombuffer(pcm, dtype="<i2").astype("float64")
+def _print_of(x):
     if len(x) < speaker_id._MIN_SAMPLES:
         return None
     t = np.arange(len(x)) / 16000
@@ -47,7 +46,7 @@ def _print_of(pcm):
 @pytest.fixture()
 def owner_known(monkeypatch):
     monkeypatch.setattr(speaker, "_stm_chat_id", lambda: "u1")
-    monkeypatch.setattr(speaker_id, "_embed", _print_of)
+    monkeypatch.setattr(speaker_id, "_embed_samples", _print_of)
     for name, answer in (("is_available", True), ("has_profile", True), ("profile_state", "ok"),
                          ("can_verify", True), ("get_profile_vector", np.array([1, 0], "float32"))):
         monkeypatch.setattr(speaker_id, name, lambda *a, answer=answer: answer)
@@ -163,3 +162,31 @@ def test_what_was_said_while_she_listened_is_the_last_voice_too(owner_known):
     asyncio.run(sess._device_to_live(_Reader(talk), _Session(), recent, verify=True,
                                      live_state={"listen": lis}))
     assert speaker._verify_owner(recent.turn, "u1") is False
+
+
+# ── Two people inside one turn: no pause long enough to end it ──
+
+@pytest.mark.parametrize("parts, request_, note", [
+    ([("owner", 3.0)], True, True),
+    ([("owner", 1.6), (None, 0.8), ("owner", 1.6)], True, True),        # his own pause is not a stranger
+    ([("owner", 3.0), ("guest", 1.2)], None, None),                     # the guest's words on the owner's voice
+    ([("guest", 1.2), ("owner", 3.0)], None, True),                     # he is talking now; the request may be the guest's
+    ([("guest", 2.0), ("owner", 7.0)], None, True),                     # older than the five seconds of the print
+    ([("guest", 3.0)], False, False),
+])
+def test_a_mix_of_two_people_is_nobodys_yes(owner_known, parts, request_, note):
+    pcm = b"".join(b"".join((VOICES.get(who, [QUIET] * 25) * 8)[:round(s * 25)]) for who, s in parts)
+    assert speaker._verify_owner(pcm, "u1") is request_
+    assert speaker._verify_owner(pcm, "u1", False) is note
+
+
+def test_a_guest_who_goes_on_from_the_owners_words_runs_nothing(call, monkeypatch, owner_known):  # noqa: F811
+    monkeypatch.setattr(call.sess, "speaker_gate", lambda who, channel: True)
+    ran = []
+    monkeypatch.setattr(call.sess, "_dispatch_tool",
+                        lambda name, *a: ran.append(name) or {"ok": True, "reply": "رجّعت"})
+    gemini = _AsksAt(6.3)
+    call.run(_TwoPeople([(0.5, 3.3, "owner"), (3.3, 4.6, "guest")], 7.5), gemini)
+    (note,) = [t for _, t in gemini.texts if "المتحدث الحالي" in t]
+    assert "ما قدرتي تتأكدي" in note and not ran
+    assert "أكتر من صوت" in gemini.tool_answers[0].response["output"]
