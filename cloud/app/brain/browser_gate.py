@@ -293,6 +293,8 @@ class Gate:
         self.on_breach: Optional[Callable[[str], None]] = None
         self.blocked: List[Tuple[str, str]] = []
         self.sent: List[Tuple[str, str]] = []
+        # Whether the action his yes was for has begun on this page: from then on a send may have gone.
+        self.approved = False
         # The send his yes let through, by its network id, and the status the site answered it
         # with (None until it answers): what «sent ✅» stands on.
         self.sent_id = ""
@@ -329,6 +331,7 @@ class Gate:
         (``session``) and frame goes, and none after it (`shut`). When he was asked about a request
         (``request``: its method and address), only that very one goes."""
         self.end_step()
+        self.approved = True
         self.armed = (str(session or ""), str(frame or ""))
         self.armed_for = (str(request[0]).upper(), _no_fragment(request[1])) if request else None
         self.last = None

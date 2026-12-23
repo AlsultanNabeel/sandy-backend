@@ -1005,6 +1005,10 @@ PHRASES = {
                         "قلّي وبعبّيها من جديد.",
                   "en": "The form on {site} was cut off: the work holding it stopped, so I closed the page. "
                         "Nothing was sent. Tell me and I'll fill it again."},
+    "fill_maybe_sent": {"ar": "انقطع الشغل على {site} بعد ما وافقت، وممكن يكون النموذج انبعت وممكن لأ. شيّك على "
+                              "الموقع قبل ما نعيده.",
+                        "en": "The work on {site} was cut off after your yes, so the form may or may not have been "
+                              "sent. Check the site before we send it again."},
     "fill_step_slow": {"ar": "ما خلصت التعبئة على {site}: خطوة علقت أكتر من {seconds} ثانية، فوقّفتها وسكّرت "
                              "الصفحة. ما انبعت شي.",
                        "en": "I didn't finish the form on {site}: a step got stuck for more than {seconds} "

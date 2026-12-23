@@ -554,6 +554,21 @@ async def _shut(row: Dict[str, Any]) -> None:
 STALE_S = 120
 
 
+def _cut(db, job_id: str, statuses: tuple, reason: str) -> bool:
+    """A fill whose holder is gone or going, marked failed. One cut after his yes may have been
+    sent already: that is kept (`maybe_sent`), so he is never told nothing went (`told`)."""
+    for _ in range(3):                        # his yes may come between the read and the write
+        row = db[COLLECTION].find_one({"_id": job_id}, {"status": 1}) or {}
+        if row.get("status") not in statuses:
+            return False
+        if db[COLLECTION].update_one(
+                {"_id": job_id, "status": row["status"]},
+                {"$set": {"status": FAILED, "reason": reason, "maybe_sent": row["status"] == APPROVED,
+                          "updated_at": _now()}}).modified_count:
+            return True
+    return False
+
+
 def sweep() -> int:
     """Every session no one holds any more, closed and billed on its account (every minute,
     `schedule_runner`): a fill or a handed page whose holder stopped beating, a fill that ended
@@ -572,9 +587,7 @@ def sweep() -> int:
         logger.warning("[browser] the sweep could not read", exc_info=True)
         return 0
     for r in rows:
-        lost = r.get("status") in _HOLDING and db[COLLECTION].update_one(
-            {"_id": r["_id"], "status": r["status"]},
-            {"$set": {"status": FAILED, "reason": "lost", "updated_at": now}}).modified_count
+        lost = r.get("status") in _HOLDING and _cut(db, r["_id"], _HOLDING, "lost")
         with trace_store.background(str(r.get("user_id") or ""), "browser_sweep", keep=True):
             _release(r)
         if lost:
@@ -635,8 +648,7 @@ def close_held() -> int:
             continue
         if db is not None:
             try:
-                db[COLLECTION].update_one({"_id": row["_id"], "status": {"$in": list(OPEN)}},
-                                          {"$set": {"status": FAILED, "reason": "restart", "updated_at": _now()}})
+                _cut(db, row["_id"], OPEN, "restart")
             except PyMongoError:
                 logger.warning("[browser] could not mark a fill ended by a restart", exc_info=True)
         with trace_store.background(h["user_id"], "browser_exit", keep=True):
@@ -748,13 +760,16 @@ def close_orphans() -> int:
         elif _held_elsewhere(row, now):
             continue
         else:
+            cut = False
             try:
-                db[COLLECTION].update_one({"_id": row["_id"], "status": {"$in": list(OPEN)}},
-                                          {"$set": {"status": FAILED, "reason": "restart", "updated_at": now}})
+                cut = _cut(db, row["_id"], OPEN, "restart")
             except PyMongoError:
                 logger.warning("[browser] could not mark a fill ended by a restart", exc_info=True)
             with trace_store.background(str(row.get("user_id") or ""), "browser_orphan", keep=True):
                 closed = _release(row, timeout=CLOSE_S)
+            if cut:
+                # The process that ran it died with no word: he is told here, where he asked.
+                _tell_as(str(row.get("user_id") or ""), row["_id"])
             _on_her_face(str(row.get("user_id") or ""))
         if closed:
             done += 1
@@ -1415,6 +1430,7 @@ async def _act(row, gate, client, session: str, asked: Dict[str, Any], user_id: 
     a typed value or a key made, that element's change told again; and what the page answers.
     Nothing is ever sent from a copy: no element, no send. The emergency stop pressed since his
     yes, or the fill stopped, and nothing is done."""
+    from app.brain import browser_gate
     from app.features import stop_all
     from app.integrations import browser_cdp
     from app.integrations.browser_cdp import within
@@ -1428,10 +1444,35 @@ async def _act(row, gate, client, session: str, asked: Dict[str, Any], user_id: 
     if spot is None:
         # Something else lies over it now: acting there is not what he said yes to.
         return {"status": FAILED, "reason": "moved"}
-    frame = spot["frame"]
     if stop_all.stopped(user_id) or (get(row["_id"]) or {}).get("status") != APPROVED:
         # Asked last, just before the action: nothing between his yes and it may undo a stop.
         return {"status": STOPPED}
+    gate.approved = False
+    try:
+        await _press(client, session, gate, asked, element, spot)
+        _note("browser_send", {"site": row["site"], "element": asked.get("label", "")})
+        try:
+            await asyncio.sleep(1)
+            await browser_cdp.settle(client, session, LOAD_S)
+        finally:
+            gate.shut()
+        return await _answered_page(gate, await browser_cdp.html(client, session),
+                                    await browser_cdp.where(client, session), user_id)
+    except browser_gate._WIRE_ERRORS as exc:
+        if not gate.approved:
+            raise                             # nothing was pressed: a fault like any other
+        # The send may have gone before it broke: never told as not sent, which he would answer
+        # by sending it again.
+        logger.warning("[browser] a fill broke after its send was pressed: %s", type(exc).__name__)
+        gate.shut()
+        return _sent_blind(gate)
+
+
+async def _press(client, session: str, gate, asked: Dict[str, Any], element: str, spot: Dict[str, Any]) -> None:
+    """The action his yes was for, made again: the one send it lets through is the gate's to pass
+    from the moment of the action itself (`gate.approve`)."""
+    from app.integrations.browser_cdp import within
+    frame = spot["frame"]
     if asked["kind"] == "click":
         point = {"x": spot["x"], "y": spot["y"], "button": "left", "clickCount": 1}
         for kind in ("mouseMoved", "mousePressed"):
@@ -1454,14 +1495,18 @@ async def _act(row, gate, client, session: str, asked: Dict[str, Any], user_id: 
             await within(client.send.Input.dispatchKeyEvent(params={
                 "type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13,
                 **({"text": "\r"} if kind == "keyDown" else {})}, session_id=session))
-    _note("browser_send", {"site": row["site"], "element": asked.get("label", "")})
-    try:
-        await asyncio.sleep(1)
-        await browser_cdp.settle(client, session, LOAD_S)
-    finally:
-        gate.shut()
-    return await _answered_page(gate, await browser_cdp.html(client, session), await browser_cdp.where(client, session),
-                                user_id)
+
+
+def _sent_blind(gate) -> Dict[str, Any]:
+    """What a send came to when the page could not be read after it: by what the site answered it,
+    when that was seen."""
+    if gate.breach is not None:
+        return _breach(gate)
+    if gate.sent_status is None:
+        return {"status": FAILED, "reason": "no_answer"}
+    if gate.sent_status >= 400:
+        return {"status": FAILED, "reason": "site_refused", "http": gate.sent_status}
+    return {"status": DONE}
 
 
 async def _spot(client, session: str, node: int, element: str) -> Optional[Dict[str, Any]]:
@@ -1539,10 +1584,9 @@ async def _answered_page(gate, html: str, url: str, user_id: str) -> Dict[str, A
         return _breach(gate)
     if not gate.sent:
         return {"status": FAILED, "reason": "unsent"}
-    if gate.sent_status is None:
-        return {"status": FAILED, "reason": "no_answer"}
-    if gate.sent_status >= 400:
-        return {"status": FAILED, "reason": "site_refused", "http": gate.sent_status}
+    known = _sent_blind(gate)
+    if known["status"] != DONE:
+        return known
     judged = await _off_loop(_judged, web_page.extract(html, url)["text"], user_id)
     if judged and judged.get("more"):
         # Only the next page of the order (his shop, 11 Dec 2026: «إتمام الطلب» opened the delivery
@@ -2593,6 +2637,10 @@ def told(row: Dict[str, Any]) -> str:
         from app.brain import tools_browser
         return lang.say("fill_untrusted", site=site, hosts=lang.say("sep").join(row.get("hosts") or []),
                         link=tools_browser.site_link(site))
+    if reason in ("restart", "lost") and row.get("his"):
+        return lang.say("fill_his_closed", site=site)
+    if reason in ("restart", "lost") and row.get("maybe_sent"):
+        return lang.say("fill_maybe_sent", site=site)
     if reason in ("restart", "lost"):
         return lang.say(f"fill_{reason}", site=site)
     if reason == "slow":
