@@ -54,7 +54,7 @@ CUE_S = 2.0
 
 # What ends it, said alone, normalised (`noise._norm`); «ساندي»/«Sandy» may come first.
 _EXITS = (
-    "خلصت", "خلصنا", "خلص", "خلصنا يا ساندي", "خلصت يا ساندي", "ساندي خلصنا", "ساندي خلصت",
+    "خلصت", "خلصنا", "خلصنا يا ساندي", "خلصت يا ساندي", "ساندي خلصنا", "ساندي خلصت",
     "i'm done", "im done", "i am done", "we're done", "were done", "we are done",
     "done listening", "you can stop listening", "stop listening", "وقفي الاستماع",
     "وقفي استماع", "بس هيك", "هيك خلصنا", "that's it", "that's all", "that is all",
@@ -62,9 +62,10 @@ _EXITS = (
 _NAMES = ("ساندي", "يا ساندي", "sandy", "hey sandy")
 # A sentence of these words only, one of them a done word, ends it too: said again, with «خلاص»,
 # «تمام», «يلا», «شكراً» around it («خلصت خلصت», «طيب خلصنا يا ساندي», «okay, I'm done, thanks»).
-# «خلاص» alone does not («خلاص ماشي» is talk), nor does a sentence with any other word.
-_DONE_WORDS = ("خلصت", "خلصنا", "خلص", "انتهيت", "انتهينا", "done", "finished")
-_FILLER_WORDS = ("خلاص", "ساندي", "يا", "هيك", "بس", "طيب", "تمام", "اوكي", "اوك", "يلا", "هلق", "شكرا", "ok",
+# «خلاص» alone does not («خلاص ماشي» is talk), nor «خلص», the same word as it is mostly written;
+# said with her name it does («خلص يا ساندي»). Nor does a sentence with any other word.
+_DONE_WORDS = ("خلصت", "خلصنا", "انتهيت", "انتهينا", "done", "finished")
+_FILLER_WORDS = ("خلاص", "خلص", "ساندي", "يا", "هيك", "بس", "طيب", "تمام", "اوكي", "اوك", "يلا", "هلق", "شكرا", "ok",
                  "okay", "alright", "so", "now", "thanks", "im", "i", "am", "were",
                  "we", "are", "all", "sandy", "hey")
 
@@ -76,6 +77,8 @@ def _norm(text: str) -> str:
 
 _EXIT_SET = frozenset(_norm(p) for p in _EXITS)
 _DONE_SET = frozenset(_norm(w) for w in _DONE_WORDS)
+_KHALAS = _norm("خلص")
+_HER = frozenset({_norm("ساندي"), "sandy"})
 _ALL_WORDS = _DONE_SET | frozenset(_norm(w) for w in _FILLER_WORDS)
 
 
@@ -89,8 +92,9 @@ def is_exit(text: str) -> bool:
         if t.startswith(name + " ") and t[len(name) + 1:] in _EXIT_SET:
             return True
     words = t.split()
-    if words and all(w in _ALL_WORDS for w in words) and any(w in _DONE_SET for w in words):
-        return True
+    if words and all(w in _ALL_WORDS for w in words):
+        if any(w in _DONE_SET for w in words) or (_KHALAS in words and _HER & set(words)):
+            return True
     return any(t == " ".join([p] * k) for p in _EXIT_SET for k in (2, 3))
 
 
