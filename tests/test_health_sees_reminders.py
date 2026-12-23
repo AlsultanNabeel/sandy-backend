@@ -38,6 +38,7 @@ def _tick(monkeypatch):
         monkeypatch.setattr(schedule_runner, name, lambda db: None)
     monkeypatch.setattr(schedule_runner, "_sweep_jobs", lambda: None)
     schedule_runner.run_due_reminders(None)
+    schedule_runner.run_due_tasks(None)
     schedule_runner.run_all_due(None)
 
 

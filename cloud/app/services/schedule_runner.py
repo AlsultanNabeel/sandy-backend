@@ -67,6 +67,8 @@ MAX_FIRE_TRIES = 3
 # few seconds and fires reminders only, so the rest of the minute's work is not read as often.
 REMINDER_TICK_S = 5
 REMINDER_ONLY = ("reminder",)
+TASK_ONLY = ("task",)
+QUICK = tuple(k for k in RUNNABLE if k not in TASK_ONLY)
 # How long a reminder stays on her face. A `text:` line has no expiry on the board, so the
 # server takes it down; only if it is still the last thing put on that screen.
 FACE_HOLD_S = 30
@@ -80,9 +82,9 @@ NOTE_GRACE_S = 5
 _started = False
 _scheduler = None
 # When each tick last went through whole (`time.monotonic`), and how old it may be before the
-# reminders count as dead (`health`). The minute tick runs a task's model calls, so it gets longer.
+# reminders count as dead (`health`). A tick of tasks runs their model calls, so it gets longest.
 _ticked: Dict[str, float] = {}
-STALE_AFTER_S = {"reminders": 120, "schedules": 15 * 60}
+STALE_AFTER_S = {"reminders": 120, "schedules": 15 * 60, "tasks": 60 * 60}
 
 
 def _due_query(now: datetime, kinds: Tuple[str, ...] = RUNNABLE) -> Dict[str, Any]:
@@ -451,10 +453,19 @@ def _run_due(uid: str, now: Optional[datetime], kinds: Tuple[str, ...]) -> Dict[
     return counts
 
 
+def run_due_tasks(mongo_db) -> int:
+    """The tasks' tick, a job of its own: each one asks the model and the web and can take
+    minutes, and behind it the focus rings, the scenes and the held mail of everyone waited."""
+    fired = _fire_tenants(mongo_db, None, TASK_ONLY)
+    _ticked["tasks"] = time.monotonic()
+    return fired
+
+
 def run_all_due(mongo_db) -> int:
-    """One tick over every tenant with something due; returns how many fired. Then what the
-    channels hold for a task's results goes, for each account it may (`notify.flush`)."""
-    total = _fire_tenants(mongo_db, None, RUNNABLE)
+    """One tick over every tenant with something due but its tasks (`run_due_tasks`); returns how
+    many fired. Then what the channels hold for a task's results goes, for each account it may
+    (`notify.flush`)."""
+    total = _fire_tenants(mongo_db, None, QUICK)
     _flush_held(mongo_db)
     _scan_routines(mongo_db)
     _finish_listening(mongo_db)
@@ -573,6 +584,11 @@ def start_schedule_runner(mongo_db) -> bool:
         _scheduler.add_job(
             run_all_due, "interval", minutes=1, args=[mongo_db],
             id="block_schedules", replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=120,
+        )
+        _scheduler.add_job(
+            run_due_tasks, "interval", minutes=1, args=[mongo_db],
+            id="tasks", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
         _scheduler.add_job(
