@@ -164,7 +164,13 @@ def _english(text: str) -> List[str]:
 
 def _clauses(text: str) -> List[str]:
     """A negation reaches no further than its clause: «لا تقلق، حذفته», «No, deleted»."""
-    return re.split(r"[،,.!?؟;؛:\n—–]+", str(text or ""))
+    return [clause for clause, _ in _ended(text)]
+
+
+def _ended(text: str) -> List[Tuple[str, str]]:
+    """Each clause with the mark it ends in."""
+    parts = re.split(r"([،,.!?؟;؛:\n—–]+)", str(text or ""))
+    return [(parts[k], (parts[k + 1] if k + 1 < len(parts) else "")[:1]) for k in range(0, len(parts), 2)]
 
 
 def _negated(words: List[str], i: int, nots: Set[str], between: Set[str]) -> bool:
@@ -175,25 +181,96 @@ def _negated(words: List[str], i: int, nots: Set[str], between: Set[str]) -> boo
     return j >= 0 and words[j] in nots
 
 
+# Whose doing a claim is (23 Dec 2026: «موعدك تم تأجيله», "you added milk yesterday", "your meeting is
+# scheduled for Tuesday" were true answers taken out as claims of hers). Hers is said in her own
+# voice («ضفت», "I've added"), with no one named ("Added milk", "Milk added"), or of what she just
+# acted on ("it's been deleted"); his doing, another's, and how a thing stands are not.
+_LEAD_EN = {"ok", "okay", "yes", "yep", "yeah", "sure", "alright", "right", "great", "perfect", "good", "so", "well",
+            "and", "also", "then", "just", "already", "now", "all", "both", "successfully", "there", "finally",
+            "actually", "really", "or", "got"}
+_HER_EN = {"i", "i've", "i'd", "we", "we've", "i'm"}
+_AUX_EN = {"have", "had", "it", "them"}
+_OTHERS_EN = {"you", "you've", "you'd", "he", "he's", "she", "she's", "they", "they've", "who", "who's", "which"}
+_BE_EN = {"that", "was", "were", "is", "are", "by", "be", "the"}
+_IT_EN = {"it", "it's", "that", "that's", "they", "they're", "those", "these", "everything", "your"}
+# "It's scheduled", "it's cancelled" say how a thing stands; these say it was just done.
+_STANDS_EN = {"scheduled", "created", "cancelled", "canceled", "changed", "moved", "rescheduled", "renamed"}
+_LONG_AGO = {"yesterday", "last", "امبارح", "مبارح", "الماضي", "الماضيه"}
+_LEAD = {"تمام", "طيب", "اوكي", "اوك", "اه", "ايوه", "خلص", "ولا", "يهمك", "حاضر", "هلق", "هلا", "كمان", "هيك",
+         "يلا", "ماشي", "حبيبي", "كلو", "كله", "هي", "هيو", "هاي"}
+_HIS = {"انت", "انتي", "انته", "وانت", "وانتي", "انك", "انو", "حضرتك"}
+_WHICH = {"اللي", "يلي", "الي", "واللي"}
+_DAYS = {"اليوم", "الحين", "الان", "الصبح", "المسا"}
+# «تم» with one of these is hers; «تم تأجيله», «تم افتتاحه» say what happened to a thing.
+_WROTE = ("حذف", "مسح", "ازال", "شيل", "اضاف", "حفظ", "تسجيل", "تعديل", "تغيير", "تحديث", "الغا", "ضبط",
+          "انشا", "جدول", "تشغيل", "اطفا", "تنفيذ", "نقل")
+
+
+def _hers_en(words: List[str], i: int) -> bool:
+    """Whether the English claim at ``i`` is of her doing."""
+    kinds = {f for forms in _CLAIMS_EN.values() for f in forms}
+    j = i - 1
+    while j >= 0 and (words[j] in _LEAD_EN or words[j] in _AUX_EN):
+        if words[j] == "it" and words[j + 1:j + 2] != ["all"] and j + 1 < len(words) and j == i - 1:
+            break                                  # "it added a fee"
+        j -= 1
+    if j < 0 or words[j] in _HER_EN:
+        return True
+    before = words[:i]
+    if "been" in words[max(0, i - 3):i]:           # "it has been deleted", "your reminder has been removed"
+        return bool(_IT_EN & set(before)) or bool(_MADE_THINGS_EN & set(before))
+    if words[j] in ("is", "are", "it's", "that's", "they're") and words[i] not in _STANDS_EN:
+        whose = "it" if words[j] not in ("is", "are") else words[j - 1] if j else ""
+        return whose in _IT_EN or (whose in _MADE_THINGS_EN and words[i] != "done")
+    if words[i - 1] == "and":                      # "I added bread and removed the milk", "I went ahead and moved it"
+        said = [k for k, w in enumerate(before) if w in kinds]
+        return _hers_en(words, said[-1]) if said else bool(_HER_EN & set(before)) and not _OTHERS_EN & set(before)
+    # "Milk added", "Reminder cancelled for Sunday": a thing, then what was done, and no one named.
+    return i <= 4 and not (_OTHERS_EN | _BE_EN) & set(before) and words[i + 1:i + 2] in ([], ["to"], ["from"], ["for"])
+
+
+def _hers(words: List[str], i: int) -> bool:
+    """Whether the Arabic claim at ``i`` is of her doing: «ضفت» is hers and his alike, so his is
+    known by «إنت» before it, by «اللي», or by another's name («الشركة غيرت السعر»)."""
+    before = words[:i]
+    if before and before[-1] in _WHICH or _HIS & set(before[-3:]):
+        return False
+    w = words[i]
+    if w == "تم":
+        after = words[i + 1:]
+        wrote = bool(after) and any((after[0][2:] if after[0].startswith("ال") else after[0]).startswith(x)
+                                    or after[0].startswith(x) for x in _WROTE)
+        return wrote or (all(b in _LEAD for b in before) and len(after) <= 2)
+    if w in ("انلغي", "انلغت"):
+        return all(b in _LEAD for b in before) or _thing(before[-1]) is not None
+    bare = any(w == s for stems in _CLAIMS.values() for s in stems if not s.startswith("ان"))
+    return not (bare and before and before[-1].startswith("ال") and before[-1] not in _DAYS)
+
+
 def claims(text: str) -> Set[str]:
     """The kinds of write the text says happened; a negated one («ما حذفت», «I haven't
     deleted») or one still to come («it will be added») is not a claim. The negation is the
-    verb's own: a reassurance before it («لا تقلق، حذفته», «no worries, deleted it») is not."""
+    verb's own: a reassurance before it («لا تقلق، حذفته», «no worries, deleted it») is not. Nor is
+    what he or another did, how a thing stands, a day that is past, or a question (`_hers`)."""
     found = set()
-    for clause in _clauses(text):
+    for clause, end in _ended(text):
         words = _norm(clause)
+        english = _english(clause)
+        if _LONG_AGO & {*words, *english}:
+            continue
+        asked = end in ("?", "؟")
         for i, w in enumerate(words):
             kind = _kind_of(w) or ("add" if _made_claim(words, i) else None)
-            if kind and not _negated(words, i, _NOT | _ASK, _VERB):
+            if kind and not _negated(words, i, _NOT | _ASK, _VERB) and _hers(words, i) \
+                    and not (asked and not _ASK & set(words[i:])):
                 found.add(kind)
-        english = _english(clause)
         for i, w in enumerate(english):
             kind = next((k for k, forms in _CLAIMS_EN.items() if w in forms), None)
             if w == "turned" and english[i + 1:i + 2] in (["on"], ["off"]):
                 kind = "switch"
             if w == "made" and _made_claim_en(english, i):
                 kind = "add"
-            if kind and not _negated(english, i, _NOT_EN, _VERB_EN):
+            if kind and not asked and not _negated(english, i, _NOT_EN, _VERB_EN) and _hers_en(english, i):
                 found.add(kind)
     return found
 

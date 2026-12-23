@@ -191,7 +191,8 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    deleted, removed, added, changed or cancelled («حذفت»، «شلت»، «ضفت»، «عدّلت»، «لغيت», a
    negated one aside: the negation is the verb's own, in its clause, «ما حذفت», «haven't
    added»; a reassurance before it, «لا تقلق، حذفته», «no worries, deleted it», is no
-   negation) must have a tool of that kind that worked in the same turn (switching a device too, «طفّيت»، «شغّلت», «turned off», «switched»: a device tool that worked)
+   negation; and hers only: «إنت سجلت», "your meeting is scheduled", «تم تأجيله», a day that is past
+   and a question are answers, not claims, `_hers`) must have a tool of that kind that worked in the same turn (switching a device too, «طفّيت»، «شغّلت», «turned off», «switched»: a device tool that worked)
    (`ctx.worked`, kept by `tools.execute`). The sentence that claims it is taken out and
    what the tools really said goes in its place («ما لقيت…»; a reply the kept text already
    holds is not put in twice), or `NOTHING_DONE`; a held question stays last. On the call her words are heard already, so at the turn's end
