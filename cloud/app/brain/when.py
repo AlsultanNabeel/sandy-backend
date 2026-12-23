@@ -98,8 +98,20 @@ _MONTH_DAY = re.compile(r"(?<!ال)(?:\bيوم|\bبيوم)\s*(\d{1,2})(?![\d:.])
 # Whole words only: «مع» is not «م», «صالة» is not «ص».
 _MORNING = {"الصبح", "صبح", "الصباح", "صباحا", "صباحاً", "الفجر", "ص", "am", "morning"}
 _EVENING = {"المسا", "مسا", "مساء", "مساءً", "مساءا", "بالليل", "الليل", "العصر", "الظهر",
-            "المغرب", "العشا", "م", "pm", "afternoon", "evening", "tonight", "night", "noon"}
-_NIGHT = {"بالليل", "الليل", "night"}
+            "المغرب", "العشا", "الليله", "الليلة", "م", "pm", "afternoon", "evening", "tonight", "night", "noon"}
+_NIGHT = {"بالليل", "الليل", "الليله", "الليلة", "night", "tonight", "midnight"}
+_TODAY = {"اليوم", "النهارده", "النهاردة", "today", "tonight", "الليله", "الليلة"}
+# Each with the space some write inside it («و ربع»), and what it adds to the hour.
+_PARTS = ((re.compile(r"\bو\s?نصف?\b|\band a half\b"), 30), (re.compile(r"\bو\s?ربع\b"), 15),
+          (re.compile(r"\bو\s?(?:ثلث|تلت)\b"), 20), (re.compile(r"\b[اإ]لا\s?ربع\b"), -15),
+          (re.compile(r"\b[اإ]لا\s?(?:ثلث|تلت)\b"), -20))
+_PART_FIRST = re.compile(r"\b(half|(?:a\s)?quarter)\s(past|to)\s(?=\d)")
+_AFTER_TOMORROW = re.compile(r"\bبعد\s(?:بكر[اهة]|غدا?ً?)(?!\w)|\b(?:the\s)?day after tomorrow\b")
+# A day behind us: said with an hour it is no time to remind at, and a table wants the day.
+_YESTERDAY = re.compile(r"(?<!\w)(?:امبارح|مبارح|[اأ]مس|البارح[ةه]|yesterday)(?!\w)")
+_BEFORE_YESTERDAY = re.compile(r"(?<!\w)[اأ]ول\s(?:امبارح|مبارح|[اأ]مس)(?!\w)|\b(?:the\s)?day before yesterday\b")
+_PAST = re.compile(r"\blast\s(?=\w+day\b|(?:mon|tue|wed|thu|fri|sat|sun)\b)|(?<!\w)الماضي[ةه]?(?!\w)"
+                   r"|(?<!\w)(?:اللي\s)?(?:فات|فاتت|الفايت[ةه]?)(?!\w)")
 _TOMORROW = {"بكرا", "بكرة", "بكره", "غدا", "غداً", "tomorrow"}
 
 
@@ -136,21 +148,28 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     month_day = None if said else _MONTH_DAY.search(t)
     if month_day:
         t = t[:month_day.start()] + " " + t[month_day.end():]
+    if _behind(t, now or datetime.now(USER_TZ)):
+        return None
+    t, later = _AFTER_TOMORROW.subn(" ", t)
     if _RELATIVE.search(t):
         return None
+    part = _PART_FIRST.search(t)
+    if part:
+        t = t[:part.start()] + "at " + t[part.end():]
     m = _MARKED.search(t) or _BARE.search(t)
     if not m or not 0 <= int(m.group(1)) <= 23:
         return None
     hour, minute = int(m.group(1)), int(m.group(2) or 0)
-    if "ونص" in t:
-        minute += 30
-    elif "وربع" in t:
-        minute += 15
-    elif "الا ربع" in t or "إلا ربع" in t:
-        minute -= 15
+    if part:
+        minute += (30 if part[1] == "half" else 15) * (1 if part[2] == "past" else -1)
+    else:
+        minute += next((n for said_so, n in _PARTS if said_so.search(t)), 0)
     words = set(re.sub(r"[^\w\s]", " ", t).split())
     if hour == 12:
-        hours = [0] if words & _NIGHT else [12]          # «12 الظهر» is noon, «12 بالليل» midnight
+        # «12 الظهر» is noon; «12 بالليل», «12 الصبح» and "12 am" are midnight.
+        hours = [0] if words & (_NIGHT | _MORNING) else [12]
+    elif hour < 5 and words & _NIGHT:
+        hours = [hour]                                   # «1 بالليل» is after midnight
     elif hour > 12 or words & _MORNING:
         hours = [hour]
     elif words & _EVENING:
@@ -176,8 +195,13 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
         first = next_weekday_date(weekday, reference=now.date(), allow_today=True)
         days = [first, first + timedelta(days=7)]
     else:
-        first = now.date() + timedelta(days=1) if words & _TOMORROW else now.date()
+        ahead = 2 if later else 1 if words & _TOMORROW else 0
+        first = now.date() + timedelta(days=ahead)
         days = [first, first + timedelta(days=1)]
+        if ahead or (words & _TODAY and not (words & _NIGHT and max(hours) < 5)):
+            # The day he named, never the one after it («اليوم الساعة 3» at four is over);
+            # tonight's one o'clock is tomorrow's date.
+            days = [first]
     for d in days:
         if len(hours) == 2 and d != now.date():
             # Another day with no morning/evening word: 1–6 is the afternoon, 7–11 the morning.
@@ -187,6 +211,19 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
             if at > now:
                 return at.astimezone(timezone.utc)
     return None
+
+
+def _behind(t: str, now: datetime) -> Optional[date]:
+    """The day before today that ``t`` names («امبارح», «الجمعة الماضية», "last friday")."""
+    today = now.astimezone(USER_TZ).date()
+    if _BEFORE_YESTERDAY.search(t):
+        return today - timedelta(days=2)
+    if _YESTERDAY.search(t):
+        return today - timedelta(days=1)
+    weekday = find_day_in_text(t)
+    if weekday is None or not _PAST.search(t):
+        return None
+    return today - timedelta(days=(today.weekday() - weekday) % 7 or 7)
 
 
 def _aware(dt: datetime) -> datetime:
@@ -213,16 +250,19 @@ def is_now(text: str) -> bool:
     return match_key(str(text or "")) in _NOW
 
 
-def parse_when(text: str) -> Optional[datetime]:
-    """A future moment (UTC) from ISO or words ("بكرا الساعة 5"), else None."""
+def parse_when(text: str, *, due: bool = False) -> Optional[datetime]:
+    """A future moment (UTC) from ISO or words ("بكرا الساعة 5"), else None. A date with no hour
+    is nine that morning: a ``due`` of today keeps it though it has gone (it is due that day),
+    a reminder never rings in the past, so it is None and he is asked for the hour."""
     text = str(text or "").strip()
     if not text:
         return None
     if plausible_future_iso(text):
         dt = _aware(datetime.fromisoformat(text.replace("Z", "+00:00"))).astimezone(USER_TZ)
-        if (dt.hour, dt.minute, dt.second) == (0, 0, 0):
+        midnight = (dt.hour, dt.minute, dt.second) == (0, 0, 0)
+        if midnight and (due or len(text) <= 10):
             dt = dt.replace(hour=9)  # a date with no time, same default as arabic_days
-        return dt.astimezone(timezone.utc)
+        return dt.astimezone(timezone.utc) if due or dt > datetime.now(USER_TZ) else None
     if _is_iso(text):
         # Written out but in the past or over a year away: refused, never handed to the
         # clock words, which read the month and day as an hour.
@@ -241,9 +281,14 @@ def parse_when(text: str) -> Optional[datetime]:
         if day is None or day > (now + FAR).date():
             return None
         return datetime(day.year, day.month, day.day, 9, tzinfo=USER_TZ).astimezone(timezone.utc)
+    if _behind(_spaced(text), datetime.now(USER_TZ)):
+        return None
     iso = _parse_with_model(text)
     if not iso and not has_explicit_time(text):
         # Day-only phrases still resolve without a model; a clock time never falls to 9am.
+        if _AFTER_TOMORROW.search(_spaced(text)):
+            day = datetime.now(USER_TZ) + timedelta(days=2)
+            return day.replace(hour=9, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         iso = parse_date_from_text(normalize_user_message(text))
     if not iso:
         return None
@@ -277,7 +322,13 @@ def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
     if found:
         n = 2 if found[1] in ("يومين", "two") else int(found[1])
         return today + timedelta(days=n)
-    said = calendar_date.find(_spaced(raw))
+    spaced = _spaced(raw)
+    behind = _behind(spaced, now)
+    if behind is not None:
+        return behind
+    if _AFTER_TOMORROW.search(spaced):
+        return today + timedelta(days=2)
+    said = calendar_date.find(spaced)
     if said is not None:
         return calendar_date.nearest(said, today)
     clock = _clock(raw, now)

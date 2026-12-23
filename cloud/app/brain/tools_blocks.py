@@ -535,7 +535,7 @@ def list_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                        f"call remember with kind={name}")
     due = None
     if args.get("due"):
-        due = W.parse_when(args["due"])
+        due = W.parse_when(args["due"], due=True)
         if due is None:
             return refused("could not read the due time", due=args["due"])
     qty = _number(args.get("qty"))
@@ -716,7 +716,7 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rows = picked["rows"]
     due: Any = None if args.get("no_due") else items._UNSET
     if args.get("due") and not args.get("no_due"):
-        due = W.parse_when(args["due"])
+        due = W.parse_when(args["due"], due=True)
         if due is None:
             return refused("could not read the due time", due=args["due"])
     move = _list_name({"list": args.get("move_to"), "project": args.get("move_to_project")}) or None
