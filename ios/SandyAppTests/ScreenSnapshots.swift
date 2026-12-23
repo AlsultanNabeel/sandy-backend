@@ -445,7 +445,8 @@ final class ScreenSnapshots: XCTestCase {
         let now = ISO8601DateFormatter().string(from: Date())
         let ask = ar ? "قارني بين آيفون ١٦ وسامسونج S24" : "Compare the iPhone 16 and the Galaxy S24"
         let reply = ar
-            ? "الاتنين قريبين، بس آيفون أرخص وسامسونج بطاريته أطول.\\n\\n| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n"
+            ? "الاتنين قريبين، بس آيفون أرخص وسامسونج بطاريته أطول.\\n\\n"
+                + "| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n"
                 + "| السعر | 799$ | 859$ |\\n| البطارية | 22 ساعة | 27 ساعة |"
             : "They're close, but the iPhone is cheaper and the Samsung lasts longer.\\n\\n"
                 + "| | iPhone 16 | Galaxy S24 |\\n|---|---|---|\\n| Price | $799 | $859 |\\n| Battery | 22 h | 27 h |"
