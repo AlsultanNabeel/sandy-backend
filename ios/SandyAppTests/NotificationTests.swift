@@ -76,8 +76,11 @@ final class NotificationTests: XCTestCase {
     override func tearDown() async throws {
         notes.clearForSignOut()
         if let original { notes.center = original }
-        if let savedPrefs { UserDefaults.standard.set(savedPrefs, forKey: "notifications.prefs") }
-        else { UserDefaults.standard.removeObject(forKey: "notifications.prefs") }
+        if let savedPrefs {
+            UserDefaults.standard.set(savedPrefs, forKey: "notifications.prefs")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "notifications.prefs")
+        }
         Outbox.shared.discard()
         StubNetwork.uninstall()
         try await super.tearDown()

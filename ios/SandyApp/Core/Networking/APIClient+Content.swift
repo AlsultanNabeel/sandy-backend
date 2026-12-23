@@ -6,10 +6,15 @@ extension APIClient {
         let value: String
         init(from decoder: Decoder) throws {
             let c = try decoder.singleValueContainer()
-            if let s = try? c.decode(String.self) { value = s }
-            else if let i = try? c.decode(Int.self) { value = String(i) }
-            else if let d = try? c.decode(Double.self) { value = String(d) }
-            else { value = "" }
+            if let s = try? c.decode(String.self) {
+                value = s
+            } else if let i = try? c.decode(Int.self) {
+                value = String(i)
+            } else if let d = try? c.decode(Double.self) {
+                value = String(d)
+            } else {
+                value = ""
+            }
         }
     }
 

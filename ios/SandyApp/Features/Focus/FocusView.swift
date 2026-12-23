@@ -314,8 +314,7 @@ private struct TimerSection: View {
             if wasActive && !next.active && !busy { Haptics.play(.success); ended() }
             // الجزيرة الديناميكية/شاشة القفل تتبع حالة الخادم.
             FocusLiveActivity.shared.sync(next)
-        }
-        catch {
+        } catch {
             clock.refreshed()
             // «Start» over a session that may be running: say it is not known.
             if !status.active, !error.isCancellation { notice = lang.s("focus.timer.unknown") }

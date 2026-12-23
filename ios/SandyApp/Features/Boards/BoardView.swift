@@ -268,8 +268,12 @@ private struct BoardVersionsSheet: View {
             .navigationTitle(lang.s("boards.versions"))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(lang.s("common.done")) { dismiss() } } }
             .task {
-                do { kept = try await state.api.boardVersions(id: boardID); failed = false }
-                catch { failed = !error.isCancellation }
+                do {
+                    kept = try await state.api.boardVersions(id: boardID)
+                    failed = false
+                } catch {
+                    failed = !error.isCancellation
+                }
             }
         }
     }
@@ -319,8 +323,12 @@ private struct BoardVersionView: View {
             }
         }
         .task {
-            do { board = try await state.api.boardVersion(id: boardID, version: version); failed = false }
-            catch { failed = !error.isCancellation }
+            do {
+                board = try await state.api.boardVersion(id: boardID, version: version)
+                failed = false
+            } catch {
+                failed = !error.isCancellation
+            }
         }
         .confirmationDialog(lang.s("boards.restoreAsk"), isPresented: $asking, titleVisibility: .visible) {
             Button(lang.s("boards.restore")) {

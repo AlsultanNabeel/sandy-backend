@@ -385,8 +385,11 @@ final class GeminiLiveManager: NSObject, ObservableObject {
 
     static func wsURL(from baseURL: String) -> URL? {
         var s = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasPrefix("https") { s = "wss" + s.dropFirst(5) }
-        else if s.hasPrefix("http") { s = "ws" + s.dropFirst(4) }
+        if s.hasPrefix("https") {
+            s = "wss" + s.dropFirst(5)
+        } else if s.hasPrefix("http") {
+            s = "ws" + s.dropFirst(4)
+        }
         while s.hasSuffix("/") { s.removeLast() }
         return URL(string: s + "/voice")
     }

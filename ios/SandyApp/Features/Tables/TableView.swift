@@ -530,8 +530,12 @@ private struct TableVersionsSheet: View {
             .navigationTitle(lang.s("tables.versions"))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(lang.s("common.done")) { dismiss() } } }
             .task {
-                do { kept = try await state.api.tableVersions(id: tableID); failed = false }
-                catch { failed = !error.isCancellation }
+                do {
+                    kept = try await state.api.tableVersions(id: tableID)
+                    failed = false
+                } catch {
+                    failed = !error.isCancellation
+                }
             }
             .confirmationDialog(lang.s("tables.restoreAsk"), isPresented: $asking, titleVisibility: .visible) {
                 Button(lang.s("tables.restore")) {
