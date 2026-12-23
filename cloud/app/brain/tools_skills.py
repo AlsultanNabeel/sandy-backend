@@ -246,7 +246,7 @@ def skill_open(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         # Asked every time it is opened: the yes is never kept, and the steps never reach the
         # model before it.
         return needs_confirmation(lang.say("skill_blocked", name=row.get("name", ""),
-                                           steps=_quoted(steps, stop)))
+                                           steps=_quoted(steps, stop)), destructive=False)
     from app.features import trace_store
     trace_store.note_skill(row["_id"], int(words.get("version") or 0), row.get("status", ""), "open",
                            blocked=len(stop), name=row.get("name", ""))

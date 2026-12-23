@@ -1256,6 +1256,8 @@ PHRASES.update({
     "listen_discarded": {"ar": "تمام، ما حفظتها ومسحت النص.", "en": "OK, I didn't keep it and the words are gone."},
     "listen_tasks_confirm": {"ar": "ضيف {n} مهام لقائمة المهام: {tasks}", "en": "add {n} tasks to your task list: {tasks}"},
     "listen_tasks_added": {"ar": "ضفت {n} مهام لقائمة المهام ✅", "en": "Added {n} tasks to your task list ✅"},
+    "listen_tasks_not_added": {"ar": "ما زبط أضيف المهام هلّق، ولا وحدة انضافت. جرّب كمان شوي.",
+                               "en": "I couldn't add the tasks just now, none of them went in. Try again in a bit."},
     "listen_tasks_none": {"ar": "ما في مهام مقترحة لسا ما انضافت من هالجلسة.",
                           "en": "There are no suggested tasks from that session left to add."},
     "listen_task_from": {"ar": "من ملاحظة «{title}»", "en": "From the note «{title}»"},

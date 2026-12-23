@@ -2506,7 +2506,7 @@ def _tell(row: Dict[str, Any]) -> None:
             body = confirm.ask(held)
         elif row.get("reason") == TRUST and row.get("hosts"):
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, trust_question(row),
-                                     ids=[TRUST_ID + str(row["id"])])
+                                     ids=[TRUST_ID + str(row["id"])], destructive=False)
             pending.save(thread, uid, get_db(), held, None)
             body = confirm.ask(held)
         else:

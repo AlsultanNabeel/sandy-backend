@@ -229,7 +229,7 @@ def _answer_choice(answer: str, held: Dict[str, Any], chat_id: str, heard: str) 
     result = tools.execute(name, args, TurnCtx(user_id=chat_id, source="voice"))
     waiting = None
     if result.get("needs_confirmation"):
-        waiting = confirm.with_step(None, name, args, result["summary"], result.get("ids"))
+        waiting = confirm.add(None, name, args, result)
     results = [] if waiting else [_tagged(result)["reply"]]
     if rest:
         results.append(lang.say("voice_said_more_pick"))

@@ -1383,12 +1383,14 @@ def answer(user_id: str, board_id: str, press_id: str, yes: bool) -> Dict[str, A
         return _answered(row)
     at = row["at"] if row["at"].tzinfo else row["at"].replace(tzinfo=timezone.utc)
     late = _base.now() - at > timedelta(seconds=HOLD_S)
-    state = "yes" if yes and not late else "let_go" if yes else "no"
-    claimed = presses.find_one_and_update({"_id": press_id, "state": "held"}, {"$set": {"state": state}},
+    state = "running" if yes and not late else "let_go" if yes else "no"
+    # Its question goes with the claim: a yes sent twice hears «still on it», never the question again.
+    claimed = presses.find_one_and_update({"_id": press_id, "state": "held"},
+                                          {"$set": {"state": state}, "$unset": {"outcome": ""}},
                                           return_document=ReturnDocument.AFTER)
     if claimed is None:
         return _answered(presses.find_one({"_id": press_id}) or {})
-    if state != "yes":
+    if state != "running":
         outcome = {"done": False, "reply": _say("board_press_late" if late else "board_press_no")}
     else:
         board = get(board_id) or {}
@@ -1397,6 +1399,7 @@ def answer(user_id: str, board_id: str, press_id: str, yes: bool) -> Dict[str, A
         result, turn = _run(user_id, label, row["tool"], row.get("args") or {}, confirmed=True,
                             held_ids=list(row.get("ids") or []) or None)
         outcome = _outcome(result, turn, label)
+        state = "yes"
         presses.update_one({"_id": press_id}, {"$set": {"turn": turn}})
-    presses.update_one({"_id": press_id}, {"$set": {"outcome": outcome}})
+    presses.update_one({"_id": press_id}, {"$set": {"state": state, "outcome": outcome}})
     return outcome

@@ -321,7 +321,7 @@ def offer(row: Dict[str, Any], channel: str, now: Optional[datetime] = None) -> 
         return None
     _note(row["id"], OFFERED)
     held = confirm.hold([{"tool": "suggestion_accept", "args": {"id": row["id"]},
-                          "summary": summary(row)}])
+                          "summary": summary(row), "destructive": False}])
     return {**held, "asked": text(row)}
 
 

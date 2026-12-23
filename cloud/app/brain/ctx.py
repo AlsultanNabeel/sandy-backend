@@ -40,6 +40,8 @@ class TurnCtx:
     for_later: Set[Tuple[str, str]] = field(default_factory=set)
     # The devices a command for later was asked for this turn, set or refused (`takeback`).
     timer_tried: Set[str] = field(default_factory=set)
+    # The reminders and timed commands set this turn, by what and when, and the answer each got.
+    scheduled: Dict[Tuple[Any, ...], Dict[str, Any]] = field(default_factory=dict)
     # The skills opened this turn (`tools_skills.skill_open`): {id, version, draft, blocked}.
     skills: List[Dict[str, Any]] = field(default_factory=list)
     # On the call, which has no text turn: his words heard so far this turn (the live
@@ -48,9 +50,14 @@ class TurnCtx:
     heard: str = ""
 
 
-def needs_confirmation(summary: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    """A tool's answer when it will not act without a yes; ``ids`` are the rows it names."""
+def needs_confirmation(summary: str, ids: Optional[List[str]] = None, *,
+                       destructive: bool = True) -> Dict[str, Any]:
+    """A tool's answer when it will not act without a yes; ``ids`` are the rows it names.
+    ``destructive`` is False for a yes that takes nothing away and sends nothing out: the hub
+    asks once more before the others."""
     out: Dict[str, Any] = {"ok": False, "needs_confirmation": True, "summary": summary}
+    if not destructive:
+        out["destructive"] = False
     if ids:
         out["ids"] = ids
     return out

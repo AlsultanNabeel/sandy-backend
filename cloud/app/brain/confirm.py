@@ -32,12 +32,13 @@ def hold(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def with_step(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
-              summary: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
+              summary: str, ids: Optional[List[str]] = None, *, destructive: bool = True) -> Dict[str, Any]:
     """``held`` with one more action (the same call twice is held once, never run); what waits
     behind it still does. ``ids`` are the rows the question names, which a yes acts on."""
     steps = list((held or {}).get("steps") or [])
     if not any(s["tool"] == name and s["args"] == args for s in steps):
-        steps.append({"tool": name, "args": args, "summary": summary, **({"ids": ids} if ids else {})})
+        steps.append({"tool": name, "args": args, "summary": summary, **({"ids": ids} if ids else {}),
+                      **({} if destructive else {"destructive": False})})
     out = hold(steps)
     if (held or {}).get("then"):
         out["then"] = held["then"]
@@ -357,7 +358,8 @@ def add(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
     waits behind whatever is already asked."""
     if result.get("needs_confirmation"):
         if held is None or held.get("action") != CHOOSE:
-            return with_step(held, name, args, result["summary"], result.get("ids"))
+            return with_step(held, name, args, result["summary"], result.get("ids"),
+                             destructive=result.get("destructive", True))
     elif held is None:
         return hold_choice(name, args, result["candidates"])
     return {**held, "then": add(held.get("then"), name, args, result)}

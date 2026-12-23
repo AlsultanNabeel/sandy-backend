@@ -584,7 +584,8 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": True, "reply": browser_job.told(row), "source": row.get("url", "")}
     if row.get("reason") == browser_job.TRUST and row.get("hosts"):
         # It ended on other hosts the site talks to: one yes keeps them for this site.
-        return needs_confirmation(browser_job.trust_question(row), ids=[browser_job.TRUST_ID + job])
+        return needs_confirmation(browser_job.trust_question(row), ids=[browser_job.TRUST_ID + job],
+                                  destructive=False)
     if row.get("reason") == browser_job.UNTRUSTED:
         # Hosts he said no to: why, and where to change his mind, whatever the model writes.
         said = browser_job.told(row)

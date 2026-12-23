@@ -11,6 +11,7 @@ from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_r
 from app import notify
 from app.blocks import items
 from app.brain import confirm, lang, pending
+from app.brain.ctx import needs_confirmation
 from app.features import hub, jobs
 from app.utils.user_profiles import active_user_profile_context
 
@@ -138,3 +139,13 @@ def test_off_without_the_switch(on, monkeypatch):
     hub_api.register_hub_api(app)
     with app.test_request_context():
         assert app.view_functions["api_hub"](claims={"user_id": "userA"})[1] == 404
+
+
+@pytest.mark.parametrize("result, destructive", [
+    (needs_confirmation("أحذف الجهاز"), True), (needs_confirmation("أشيل جدول"), True),
+    (needs_confirmation("أضيف ٣ مهام", ["s:1"], destructive=False), False)])
+def test_the_tool_says_whether_its_yes_takes_something_away(on, result, destructive):
+    """A dropped table (`table_change`) and a removed device were not marked: guessed by the tool's name."""
+    pending.save("c1", "userA", on, confirm.add(None, "table_change", {}, result), None)
+    with active_user_profile_context(A):
+        assert hub.read("userA")["waiting"][0].get("destructive", False) is destructive

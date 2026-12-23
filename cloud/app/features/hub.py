@@ -114,13 +114,10 @@ def _waiting(user_id: str) -> List[Dict[str, Any]]:
     return out[:SECTION_MAX]
 
 
-# Held steps whose yes takes something away or sends it out: the app asks once more first.
-_DESTRUCTIVE = ("delete", "page_fill", "cancel", "drop", "send")
-
-
 def _destructive(held: Dict[str, Any]) -> bool:
-    tools = [str(s.get("tool") or "") for s in held.get("steps") or []] or [str(held.get("tool") or "")]
-    return any(any(w in t for w in _DESTRUCTIVE) for t in tools)
+    """Whether a yes to it takes something away or sends it out, as its tool said
+    (`ctx.needs_confirmation`): the app asks once more first."""
+    return any(s.get("destructive", True) for s in held.get("steps") or [])
 
 
 def read(user_id: str) -> Dict[str, Any]:

@@ -872,6 +872,11 @@ def _schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rule = W.recurrence_rule(args.get("recurrence"))
     if rule is None:
         return refused("recurrence must be daily|weekly|monthly|yearly or an RRULE")
+    # The same reminder twice in one turn is the model repeating itself, never two of them.
+    same = (kind, text, fire_at.replace(second=0, microsecond=0), rule)
+    before = ctx.scheduled.get(same)
+    if before and (schedules.get(before["id"]) or {}).get("status") == "pending":
+        return before
     try:
         sid = schedules.add(kind, text, fire_at, payload, recurrence=rule)
     except KindError as exc:
@@ -881,8 +886,9 @@ def _schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("device"):
         takeback.set_for_later(ctx, payload["device"], payload["value"])
     said = "scheduled_scene" if kind == "scene" else "scheduled_alarm" if payload else "scheduled"
-    return {"ok": True, "id": sid, "when": W.local_text(fire_at),
-            "reply": lang.say(said, text=text, time=W.local_text(fire_at))}
+    ctx.scheduled[same] = {"ok": True, "id": sid, "when": W.local_text(fire_at),
+                           "reply": lang.say(said, text=text, time=W.local_text(fire_at))}
+    return ctx.scheduled[same]
 
 
 def _device_timers() -> List[Dict[str, Any]]:
