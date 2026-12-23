@@ -236,9 +236,10 @@ final class NotificationTests: XCTestCase {
     func testAChangedWordLeavesTheRepeatAsItWas() async throws {
         let row = Self.row("s1", recurrence: "FREQ=WEEKLY;BYDAY=MO,WE")
         let store = try await loaded([row])
+        let at = try XCTUnwrap(NotificationManager.parseISO(row.fireAt))
         func save(_ text: String, _ rule: String?) async {
             _ = await store.update(api: api, row, text: text,
-                                   at: NotificationManager.parseISO(row.fireAt)!, recurrence: rule,
+                                   at: at, recurrence: rule,
                                    alarm: ReminderAlarm(row))
         }
         await save("الدوا الجديد", EditTimes.repeatName(row.recurrence))
