@@ -46,14 +46,14 @@ final class RobotKeyTests: XCTestCase {
                                               "neck":"neck_off","power":"power_low"}}}]}
             """#)
         let live = try await TestClient.make().getRobotLive()
-        let node = try XCTUnwrap(live.nodes.first)
+        let node = try XCTUnwrap(live.first)
         XCTAssertEqual(node.faults, ["rekey_needed", "call_busy"])
     }
 
     func testABoardWithNoFaultsHasNone() async throws {
         StubNetwork.install(json: #"{"items":[{"node_id":"abc","online":true,"telemetry":{}}]}"#)
         let live = try await TestClient.make().getRobotLive()
-        let node = try XCTUnwrap(live.nodes.first)
+        let node = try XCTUnwrap(live.first)
         XCTAssertEqual(node.faults, [])
     }
 

@@ -119,7 +119,7 @@ final class ScreenSnapshots: XCTestCase {
             StubNetwork.install(Self.lifeAnswers)
             let task = ScheduledTask(id: "t1", title: "Gold", instructions: lang == .ar ? "شوف سعر الدهب" : "Check the gold price",
                                      everyMinutes: 120, status: "running", nextAt: "", failures: 0, lastError: "",
-                                     lastResult: "", unseen: 0, delivery: nil)
+                                     unseen: 0, delivery: nil)
             try await snap("task-edit", lang, TaskEditSheet(task: task, store: ScheduledTasksStore()))
             await LifeStatsStore.shared.load(api: TestClient.make())
             try await snap("spending", lang, ScrollView {

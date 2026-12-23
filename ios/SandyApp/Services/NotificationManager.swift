@@ -828,8 +828,8 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         return f
     }()
 
-    static func parseISO(_ s: String) -> Date? {
-        if s.isEmpty { return nil }
+    static func parseISO(_ s: String?) -> Date? {
+        guard let s, !s.isEmpty else { return nil }
         return isoFrac.date(from: s)
             ?? isoPlain.date(from: s)
             ?? isoNoTZ.date(from: s)

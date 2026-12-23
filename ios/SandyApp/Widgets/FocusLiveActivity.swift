@@ -15,7 +15,7 @@ final class FocusLiveActivity {
     private var lastState: SandyFocusAttributes.ContentState?
 
     func sync(_ status: FocusStatus) {
-        guard status.active, !status.demo else { end(); return }
+        guard status.active else { end(); return }
 
         let now = Date()
         let remaining = max(0, status.remainingSec)

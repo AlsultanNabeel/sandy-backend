@@ -3,13 +3,6 @@ import Foundation
 // The Skills screen (`api/skills_api.py`, behind the `skills` switch): the ways of doing things
 // Sandy learned with him, their versions, and his permission for a draft to turn on by itself.
 
-/// The server's ISO time (microseconds and all) as a date.
-private func skillDate(_ iso: String?) -> Date? {
-    guard let iso, !iso.isEmpty else { return nil }
-    let plain = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-    return ISO8601DateFormatter().date(from: plain)
-}
-
 /// One skill in the list: its state, current version, the tools its steps use in people's words,
 /// and how many of its steps cannot run here.
 struct Skill: Decodable, Identifiable, Hashable {
@@ -20,17 +13,16 @@ struct Skill: Decodable, Identifiable, Hashable {
     let version: Int
     let successes: Int
     let lastUsedAt: String
-    let activatedBy: String?
     let tools: [String]
     let blocked: Int
 
     static let draft = "draft", active = "active", paused = "paused"
 
-    var lastUsed: Date? { skillDate(lastUsedAt) }
+    var lastUsed: Date? { NotificationManager.parseISO(lastUsedAt) }
 
     enum CodingKeys: String, CodingKey {
         case id, name, description, status, version, successes, tools, blocked
-        case lastUsedAt = "last_used_at", activatedBy = "activated_by"
+        case lastUsedAt = "last_used_at"
     }
 }
 
@@ -67,7 +59,7 @@ struct SkillVersion: Decodable, Identifiable, Hashable {
     let restoredFrom: Int?
 
     var id: Int { version }
-    var date: Date? { skillDate(at) }
+    var date: Date? { NotificationManager.parseISO(at) }
 
     enum CodingKeys: String, CodingKey { case version, at, author, reason, restoredFrom = "restored_from" }
 }

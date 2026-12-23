@@ -69,7 +69,7 @@ struct RobotMoods: View {
     let enabled: Bool
 
     var body: some View {
-        let moods = store.values(SandyMood.Device.face, fallback: SandyMood.all)
+        let moods = store.moods
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(spacing: Theme.Spacing.md) {
                 SandyRobot(size: 58, animated: enabled, mood: store.displayMood)
@@ -94,7 +94,7 @@ struct RobotMoods: View {
         let selected = store.displayMood == mood
         return Button {
             Haptics.play(.selection)
-            Task { await store.send(api: state.api, device: SandyMood.Device.face, value: mood) }
+            Task { await store.show(mood: mood, api: state.api) }
         } label: {
             VStack(spacing: Theme.Spacing.xs) {
                 SandyRobot(size: 24, animated: false, mood: mood)
@@ -112,7 +112,7 @@ struct RobotMoods: View {
                 .stroke(selected ? Theme.Colors.accent.opacity(0.6) : Theme.Colors.hairline, lineWidth: 1))
         }
         .buttonStyle(PressScale())
-        .disabled(!enabled || store.demo)
+        .disabled(!enabled)
         .accessibilityLabel(Self.label("mood", mood, lang))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

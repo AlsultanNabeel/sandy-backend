@@ -120,7 +120,6 @@ final class TablesTests: XCTestCase {
         StubNetwork.install(status: 500, json: "{}")
         await store.open("b", api: api)
         XCTAssertEqual(store.rows.count, 0)
-        XCTAssertEqual(store.count, 0)
     }
 
     /// I2-19: a page that failed ended the list, and a search saw only the first hundred.

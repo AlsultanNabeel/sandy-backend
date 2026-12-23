@@ -15,7 +15,6 @@ extension APIClient {
 
     private struct ScenesResponse: Decodable {
         let items: [Row]?
-        let demo: Bool?
         struct Row: Decodable {
             let name: String?
             let label: String?
@@ -28,7 +27,7 @@ extension APIClient {
         }
     }
 
-    func getScenes() async throws -> ListResult<DeviceScene> {
+    func getScenes() async throws -> [DeviceScene] {
         let r: ScenesResponse = try await fetch("/api/life/scenes")
         let parsed: [DeviceScene] = (r.items ?? []).compactMap { row in
             guard let name = row.name, !name.isEmpty else { return nil }
@@ -40,7 +39,7 @@ extension APIClient {
                                icon: row.icon ?? "🎛️",
                                actions: acts)
         }
-        return ListResult(items: parsed, demo: r.demo ?? false)
+        return parsed
     }
 
     private struct SceneName: Encodable {

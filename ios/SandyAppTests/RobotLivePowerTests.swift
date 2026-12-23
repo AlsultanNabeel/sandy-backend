@@ -12,14 +12,14 @@ final class RobotLivePowerTests: XCTestCase {
                        "telemetry":{"power_weak":true,"brownouts":3}}]}
             """#)
         let live = try await TestClient.make().getRobotLive()
-        let node = try XCTUnwrap(live.nodes.first)
+        let node = try XCTUnwrap(live.first)
         XCTAssertTrue(node.powerWeak)
     }
 
     func testAnOlderBoardIsNotWeak() async throws {
         StubNetwork.install(json: #"{"items":[{"node_id":"abc","online":true,"telemetry":{}}]}"#)
         let live = try await TestClient.make().getRobotLive()
-        let node = try XCTUnwrap(live.nodes.first)
+        let node = try XCTUnwrap(live.first)
         XCTAssertFalse(node.powerWeak)
     }
 }

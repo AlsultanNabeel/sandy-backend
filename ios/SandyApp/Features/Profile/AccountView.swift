@@ -173,7 +173,7 @@ struct AccountView: View {
     // ── الأفعال ──────────────────────────────────────────────────────────────
 
     private func reload() async {
-        nodes = (try? await state.api.getNodes())?.items ?? []
+        nodes = (try? await state.api.getNodes()) ?? []
     }
 
     private func pair() async {

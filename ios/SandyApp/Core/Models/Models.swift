@@ -90,15 +90,7 @@ struct PersonaData {
 struct TaskItem: Identifiable {
     let id: String
     let text: String
-    var done: Bool
-    let dueAt: String       // ISO أو فاضي
-    var note: String = ""    // ملاحظة اختيارية
     var priority: String = "normal"   // "low" | "normal" | "high"
-}
-
-struct ListResult<T> {
-    let items: [T]
-    let demo: Bool
 }
 
 // ── الفوكس + المشاهد ──
@@ -114,7 +106,6 @@ struct FocusStatus {
     var breakMin: Int = 0
     var remainingSec: Int = 0
     var totalSec: Int = 0
-    var demo: Bool = false
     /// When the phase now ends, from the server's clock (`phase_ends_at_ms`).
     var phaseEndsAt: Date? = nil
     var isBreak: Bool { phase == "break" }
@@ -286,7 +277,7 @@ struct SubscriptionStatus {
     let isSubscriber: Bool
 }
 
-enum APIErrorKind { case connection, unauthorized, server, decoding, unknown }
+enum APIErrorKind { case connection, unauthorized, server, unknown }
 
 struct APIError: LocalizedError {
     let message: String

@@ -13,7 +13,6 @@ enum TablesAccess {
 final class TablesStore: LoadableStore {
     @Published var tables: [SandyTable] = []
     @Published var rows: [TableRow] = []
-    @Published var count = 0
     /// The next page did not come: the end of the list offers it again.
     @Published private(set) var moreFailed = false
     @Published private var next: String?
@@ -41,7 +40,6 @@ final class TablesStore: LoadableStore {
             // Another table's rows never stand under this one's columns.
             openID = id
             rows = []
-            count = 0
             next = nil
         }
         moreFailed = false
@@ -54,7 +52,6 @@ final class TablesStore: LoadableStore {
             guard isCurrentLoad(gen), openID == id else { return }
             // A row deleted with «تراجع» still offered stays out until its delete is sent.
             rows = page.rows.filter { !UndoCenter.shared.hidden.contains($0.id) }
-            count = page.count
             next = page.next
         } catch {
             failLoad(error, generation: gen) { notify("tables.loadFailed") }
@@ -146,7 +143,6 @@ final class TablesStore: LoadableStore {
             rows[i].text = text
         } else {
             rows.append(TableRow(id: ClientID.make(), text: text, values: values))
-            count += 1
         }
         do {
             if let row {
@@ -171,12 +167,10 @@ final class TablesStore: LoadableStore {
         deleteWithUndo(label, id: row.id,
                        remove: {
                            self.rows.remove(at: idx)
-                           self.count = max(0, self.count - 1)
                        },
                        restore: {
                            guard !self.rows.contains(where: { $0.id == row.id }) else { return }
                            self.rows.insert(row, at: min(idx, self.rows.count))
-                           self.count += 1
                        },
                        call: { try await api.deleteTableRow(table: table, row: row.id) })
     }

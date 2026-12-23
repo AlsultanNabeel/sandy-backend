@@ -153,8 +153,8 @@ struct TodayView: View {
         async let f: Void = shows("sandy_line") ? nudge.loadIfNeeded(api: state.api) : ()
         async let h: Void = refreshHub()
         _ = await (a, b, c, d, e, f, g, h)
-        // Only a real answer moves the buttons: a failed or demo read keeps what was known.
-        if only == nil, devices.notice.isEmpty, !devices.demo {
+        // Only a real answer moves the buttons: a failed read keeps what was known.
+        if only == nil, devices.notice.isEmpty {
             hasRobot = devices.nodes.contains { $0.capabilities.contains("audio") }
             hasHome = !devices.homeDevices.isEmpty
         }

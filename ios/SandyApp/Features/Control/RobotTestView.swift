@@ -225,7 +225,6 @@ struct RobotTestView: View {
                                 .background(Capsule().fill(Theme.Colors.surface))
                         }
                         .buttonStyle(PressScale())
-                        .disabled(store.demo)
                     }
                 }
             }

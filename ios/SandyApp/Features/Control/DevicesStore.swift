@@ -80,14 +80,13 @@ final class DevicesStore: LoadableStore {
                 // A command still on its way keeps the state it asked for: this answer may
                 // predate it.
                 // One removed with «تراجع» still offered stays out until its delete is sent.
-                devices = dev.items.filter { !UndoCenter.shared.hidden.contains("device:" + $0.name) }.map { d in
+                devices = dev.filter { !UndoCenter.shared.hidden.contains("device:" + $0.name) }.map { d in
                     guard let asked = pending[d.name] else { return d }
                     var shown = d
                     shown.state = asked.state
                     return shown
                 }
-                nodes = nod.items
-                demo = dev.demo || nod.demo
+                nodes = nod
             } catch {
                 if !error.isCancellation, isCurrentLoad(gen) {
                     notify("control.loadFailed")
@@ -102,7 +101,6 @@ final class DevicesStore: LoadableStore {
     // الأوامر تُنفَّذ بطابور تسلسلي (FIFO): كل ضغطة تنتظر اللي قبلها تخلص، فعشر
     // ضغطات سريعة توصل العتاد بالترتيب بلا تسابق — ولا يُلغى أي أمر.
     func control(api: APIClient, device: DeviceItem, action: String, value: String? = nil) {
-        guard !demo else { return }
         // تحديث متفائل للحالة المعروضة.
         controlGeneration &+= 1
         let myGeneration = controlGeneration

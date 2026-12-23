@@ -47,9 +47,9 @@ struct IdleSettings: Decodable, Equatable {
         talk = try c.decodeIfPresent(Bool.self, forKey: .talk) ?? true
         pace = try c.decodeIfPresent(String.self, forKey: .pace) ?? "always"
         paces = try c.decodeIfPresent([String].self, forKey: .paces) ?? ["calm", "normal", "lively", "always"]
-        mutedUntil = IdleSettings.date(try c.decodeIfPresent(String.self, forKey: .mutedUntil))
+        mutedUntil = NotificationManager.parseISO(try c.decodeIfPresent(String.self, forKey: .mutedUntil))
         birthday = try c.decodeIfPresent(Birthday.self, forKey: .birthday)
-        coming = try c.decodeIfPresent(ComingRaw.self, forKey: .coming).map { Coming(eta: IdleSettings.date($0.eta)) }
+        coming = try c.decodeIfPresent(ComingRaw.self, forKey: .coming).map { Coming(eta: NotificationManager.parseISO($0.eta)) }
         days = try c.decodeIfPresent(Int.self, forKey: .days) ?? 0
         robot = try c.decodeIfPresent(Bool.self, forKey: .robot) ?? false
         moves = try c.decodeIfPresent([Move].self, forKey: .moves) ?? []
@@ -57,16 +57,6 @@ struct IdleSettings: Decodable, Equatable {
     }
 
     private struct ComingRaw: Decodable { let eta: String? }
-
-    /// The server's ISO times, with or without fractions of a second.
-    static func date(_ raw: String?) -> Date? {
-        guard let raw, !raw.isEmpty else { return nil }
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: raw) { return d }
-        f.formatOptions = [.withInternetDateTime]
-        return f.date(from: raw)
-    }
 
     /// Her own moves play now: on, and not quiet till later.
     func moving(at now: Date = Date()) -> Bool {

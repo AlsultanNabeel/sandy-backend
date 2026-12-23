@@ -6,7 +6,6 @@ enum L10nBoards {
 
     static let table = L10nTable(
         ar: [
-            "title": .text("صفحاتي"),
             "pieces": .text("قطعة|قطعتين|%@ قطع|%@ قطعة"),
             "loadFailed": .text("ما قدرت أجيب الصفحة. جرّب كمان شوي."),
             "versionsFailed": .text("ما قدرت أجيب النسخ السابقة. جرّب كمان شوي."),
@@ -52,7 +51,6 @@ enum L10nBoards {
             "kind.unknown": .text("قطعة"),
         ],
         en: [
-            "title": .text("My pages"),
             "pieces": .text("%@ piece|%@ pieces"),
             "loadFailed": .text("Couldn't load the page. Try again in a bit."),
             "versionsFailed": .text("Couldn't load the earlier versions. Try again in a bit."),

@@ -523,8 +523,7 @@ final class ItemsStore: LoadableStore {
 
     /// Tasks feed the home-screen widget and their due-time notifications.
     private func publishTasks() {
-        let tasks = items.map { TaskItem(id: $0.id, text: $0.text, done: false,
-                                         dueAt: $0.due ?? "", priority: $0.priority ?? "normal") }
+        let tasks = items.map { TaskItem(id: $0.id, text: $0.text, priority: $0.priority ?? "normal") }
         WidgetData.setOpenTasks(tasks)
         WidgetData.setActiveTasks(count: tasks.count)
         NotificationManager.shared.setOpenTasks(tasks.count)

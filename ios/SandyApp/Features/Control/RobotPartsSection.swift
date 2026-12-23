@@ -95,7 +95,7 @@ struct RobotScreenControls: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .disabled(!enabled || store.demo)
+        .disabled(!enabled)
         .onChange(of: picked) { _, item in Task { await upload(item) } }
     }
 
@@ -178,7 +178,7 @@ struct NeckDial: View {
             .environment(\.layoutDirection, .leftToRight)
         }
         .frame(maxWidth: .infinity)
-        .disabled(!enabled || store.demo)
+        .disabled(!enabled)
         .onAppear { angle = Self.level(device.state, fallback: middle) }
         .onChange(of: device.state) { _, new in
             if !dragging { angle = Self.level(new, fallback: angle) }
@@ -307,7 +307,7 @@ struct RobotVolume: View {
                 .frame(minWidth: 64, alignment: .trailing)
                 .accessibilityHidden(true)
         }
-        .disabled(!enabled || store.demo)
+        .disabled(!enabled)
         .onAppear { level = Double(Int(device.state) ?? device.dimmerMin) }
         .onChange(of: device.state) { _, new in
             level = DeviceCard.sliderLevel(state: new, min: device.dimmerMin, current: level, dragging: dragging)
