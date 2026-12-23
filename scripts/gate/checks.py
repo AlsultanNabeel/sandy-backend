@@ -107,7 +107,7 @@ def duplicate_code(ctx: Context) -> Result:
     now = debt.duplicates(ctx.root, files)
 
     def say(path: str) -> list[Finding]:
-        return [Finding(path, line, f"{debt.WINDOW} lines the same as {other}:{other_line}",
+        return [Finding(path, line, f"a copy of {other}:{other_line} ({debt.WINDOW} lines or more)",
                         "keep one copy and call it from both places")
                 for line, other, other_line in regions[path][:3]]
     return _against_baseline(ctx, "duplicates", now, say)
