@@ -312,16 +312,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
               let type = m["type"] as? String else { return }
         switch type {
         case "auth_ok":
-            // المايك مفتوح وهي بتحكي بس لمّا السيرفر يقول، حتى التراجع يصير من السيرفر.
-            let duplex = (m["duplex"] as? Bool) ?? false
-            do {
-                try audio.start(duplex: duplex)
-                answered = true
-                phase = .listening
-            } catch {
-                // Not a call left open with no sound: the socket and the call bar go too.
-                fail(L10nErrors.s("liveAudioFailed"))
-            }
+            answer(duplex: (m["duplex"] as? Bool) ?? false)
         case "end_turn":
             audio.markEndTurn()
             working = false
@@ -345,13 +336,29 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             Haptics.play(.cue)
             AudioServicesPlaySystemSound(Self.cueSound)
         case "error":
-            // The server closes after it: its own reason stays, not «the connection dropped».
-            let code = m["msg"] as? String
-            fail(Self.errorLine(code, why: m["why"] as? String), alarm: !Self.ordinaryEnds.contains(code ?? ""))
-            if code == "auth_fail" { onSignedOut?() }
+            serverError(m)
         default:
             break
         }
+    }
+
+    /// The server let the call in. المايك مفتوح وهي بتحكي بس لمّا السيرفر يقول، حتى التراجع يصير من السيرفر.
+    private func answer(duplex: Bool) {
+        do {
+            try audio.start(duplex: duplex)
+            answered = true
+            phase = .listening
+        } catch {
+            // Not a call left open with no sound: the socket and the call bar go too.
+            fail(L10nErrors.s("liveAudioFailed"))
+        }
+    }
+
+    /// The server closes after it: its own reason stays, not «the connection dropped».
+    private func serverError(_ m: [String: Any]) {
+        let code = m["msg"] as? String
+        fail(Self.errorLine(code, why: m["why"] as? String), alarm: !Self.ordinaryEnds.contains(code ?? ""))
+        if code == "auth_fail" { onSignedOut?() }
     }
 
     /// The system's soft «tink».
