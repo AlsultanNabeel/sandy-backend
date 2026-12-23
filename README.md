@@ -155,7 +155,7 @@ Production runs under gunicorn:
 web: gunicorn --chdir cloud wsgi:app --workers 1 --threads 32 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
-Health check: `GET /health`.
+Health check: `GET /health` (503 when the database is down or the reminders stopped ticking).
 
 ## Tests
 

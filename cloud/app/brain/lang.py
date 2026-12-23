@@ -727,6 +727,8 @@ PHRASES = {
               "إذا مش إنت اللي طلبته، تجاهله وما رح يوصلك شي.",
         "en": "Hi! This is Sandy asking you to confirm your email.\nOpen the link to get your "
               "tasks' results here:\n{link}\n\nIf it wasn't you, ignore it and nothing will be sent."},
+    "mail_gave_up": {"ar": "(ما قدرت أبعتلك هالنتيجة عالإيميل بعد يوم من المحاولات.)",
+                     "en": "(I couldn't email you this result after a day of trying.)"},
     "mail_open_task": {"ar": "افتح المهمة", "en": "Open the task"},
     "mail_stop_task": {"ar": "وقّف التنبيهات", "en": "Stop the alerts"},
     "mail_open_page": {"ar": "عم بفتحلك المهمة بالتطبيق. إذا ما انفتحت، اضغط هون.",

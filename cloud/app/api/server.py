@@ -127,12 +127,17 @@ def create_app(*, mongo_db=None):
                 logger.warning("[health] mongo ping failed: %s", exc)
                 mongo_status["error"] = type(exc).__name__
 
+        from app.services import schedule_runner
+        ringing = schedule_runner.health()
+        ok = bool(mongo_status.get("ok")) and ringing.get("ok", True)
         return jsonify({
-            "ok": bool(mongo_status.get("ok")),
+            "ok": ok,
             # Which build is serving.
             "release": RELEASE_ID,
             "mongo": mongo_status,
-        }), (200 if mongo_status.get("ok") else 503)
+            # The reminders' own ticks: a server that answers but rings nothing is not well.
+            **({"schedules": ringing} if ringing else {}),
+        }), (200 if ok else 503)
 
     from app.api.voice_ws import register_voice_ws
     register_voice_ws(app)

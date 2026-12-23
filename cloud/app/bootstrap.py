@@ -265,9 +265,10 @@ def bootstrap(app_env: str = "prod", app=None) -> None:
             from app.db import get_db
             from app.services.schedule_runner import start_schedule_runner
             init_blocks(get_db())
-            start_schedule_runner(get_db())
-        except Exception as exc:
-            logger.warning("[Bootstrap] schedule runner start failed: %s", exc)
+            if not start_schedule_runner(get_db()):
+                logger.error("[Bootstrap] the schedule runner did not start: no reminder will ring")
+        except Exception:
+            logger.exception("[Bootstrap] schedule runner start failed: no reminder will ring")
 
     # Every worker: the Steel sessions it holds are closed before it ends (a restart, a deploy),
     # and as it boots those no live process of ours holds are closed at once.

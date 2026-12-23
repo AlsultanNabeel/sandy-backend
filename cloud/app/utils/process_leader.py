@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 _held: dict[str, object] = {}
 
 
+def leads(job: str) -> bool:
+    """True if this process claimed ``job``."""
+    return job in _held
+
+
 def claim_leadership(job: str) -> bool:
     """True if this process should run ``job``.
 

@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -78,6 +79,10 @@ NOTE_GRACE_S = 5
 
 _started = False
 _scheduler = None
+# When each tick last went through whole (`time.monotonic`), and how old it may be before the
+# reminders count as dead (`health`). The minute tick runs a task's model calls, so it gets longer.
+_ticked: Dict[str, float] = {}
+STALE_AFTER_S = {"reminders": 120, "schedules": 15 * 60}
 
 
 def _due_query(now: datetime, kinds: Tuple[str, ...] = RUNNABLE) -> Dict[str, Any]:
@@ -456,6 +461,7 @@ def run_all_due(mongo_db) -> int:
     _sweep_jobs()
     _move_focus(mongo_db)
     _idle_life(mongo_db)
+    _ticked["schedules"] = time.monotonic()
     return total
 
 
@@ -474,7 +480,21 @@ def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> 
 def run_due_reminders(mongo_db, now: Optional[datetime] = None) -> int:
     """The reminders' tick: only due reminders, fired by the same claim as the minute tick's,
     so the two never ring one twice. Returns how many fired."""
-    return _fire_tenants(mongo_db, now, REMINDER_ONLY)
+    fired = _fire_tenants(mongo_db, now, REMINDER_ONLY)
+    _ticked["reminders"] = time.monotonic()
+    return fired
+
+
+def health() -> Dict[str, Any]:
+    """Whether this process still rings his reminders: ``{"ok", "age_s"}``, the seconds since each
+    tick last went through. Empty where another worker holds the job."""
+    from app.utils.process_leader import leads
+    if not leads("schedulers"):
+        return {}
+    now = time.monotonic()
+    age = {name: int(now - at) for name, at in _ticked.items()}
+    return {"ok": _started and all(age.get(n, STALE_AFTER_S[n] + 1) <= STALE_AFTER_S[n] for n in STALE_AFTER_S),
+            "age_s": age}
 
 
 def _move_focus(mongo_db) -> None:
@@ -570,6 +590,7 @@ def start_schedule_runner(mongo_db) -> bool:
         )
         _scheduler.start()
         _started = True
+        _ticked.update(dict.fromkeys(STALE_AFTER_S, time.monotonic()))
         logger.info("[schedules] started — checking sandy_schedules every minute")
         return True
     except Exception as exc:  # noqa: BLE001
