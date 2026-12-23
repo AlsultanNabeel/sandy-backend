@@ -40,7 +40,7 @@ def web_results(query: str) -> List[Dict[str, str]]:
     Raises when the search cannot run (no service, the provider failed)."""
     if not EXA_API_KEY:
         raise RuntimeError("no web search service configured")
-    results = search_exa(query, exa_api_key=EXA_API_KEY, num_results=MAX_RESULTS) or []
+    results = search_exa(query, exa_api_key=EXA_API_KEY, num_results=MAX_RESULTS)
     out = []
     for r in results[:MAX_RESULTS]:
         row = {"title": (r.get("title") or "").strip(), "url": (r.get("url") or "").strip(),

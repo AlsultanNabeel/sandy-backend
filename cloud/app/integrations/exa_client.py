@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 
 import requests
 
-from app.utils.circuit_breaker import CircuitBreaker, CircuitOpenError
+from app.utils.circuit_breaker import CircuitBreaker
 
 logger = logging.getLogger(__name__)
 
@@ -49,16 +49,8 @@ def search_exa(
     num_results: int = 10,
     timeout: int = 60,
 ) -> List[Dict[str, Any]]:
-    if not exa_api_key:
-        logger.warning("[Exa] EXA_API_KEY missing")
-        return []
-    try:
-        results = _cb.call(_do_search, query, exa_api_key, num_results, timeout)
-        logger.info("[Exa] found %d results", len(results))
-        return results
-    except CircuitOpenError:
-        logger.warning("[Exa] circuit open, skipping search")
-        return []
-    except Exception as e:
-        logger.error("[Exa] search failed: %s", e)
-        return []
+    """What the search found. Raises when it could not run (the provider failed, the circuit is
+    open): never an empty list then, which would read as «nothing found»."""
+    results = _cb.call(_do_search, query, exa_api_key, num_results, timeout)
+    logger.info("[Exa] found %d results", len(results))
+    return results
