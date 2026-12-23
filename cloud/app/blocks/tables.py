@@ -29,6 +29,7 @@ import io
 import logging
 import math
 import re
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
@@ -556,10 +557,23 @@ def _write_table(coll, table_id: str, sets: Dict[str, Any], label: str,
 
 def _retext(table_id: str, key_field: str) -> None:
     """A new key field: every row is named by it now."""
+    # بلا سقف: every row of the table (`TABLE_ROWS_MAX` at most).
+    _name_rows([r["_id"] for r in _coll(ROWS).find({"table": table_id, "expire_at": None}, {"_id": 1})],
+               key_field, None)
+
+
+def _name_rows(row_ids: List[str], key_field: str, session) -> None:
+    """Each row's text from its key field, one write for all the rows that get the same one."""
     rows = _coll(ROWS)
-    for r in rows.find({"table": table_id, "expire_at": None}, {"values": 1}):
+    named: Dict[str, List[str]] = {}
+    # بلا سقف: exactly the rows named.
+    for r in rows.find({"_id": {"$in": row_ids}}, {"values": 1, "text": 1}, session=session):
         text = _text_of(r.get("values") or {}, key_field)
-        rows.update_one({"_id": r["_id"]}, {"$set": {"text": text, "text_key": match_key(text)}})
+        if text != r.get("text"):
+            named.setdefault(text, []).append(r["_id"])
+    for text, ids in named.items():
+        rows.update_many({"_id": {"$in": ids}}, {"$set": {"text": text, "text_key": match_key(text)}},
+                         session=session)
 
 
 def drop(table_id: str) -> Dict[str, Any]:
@@ -614,6 +628,17 @@ def row(table: Mapping[str, Any], row_id: str) -> Optional[Dict[str, Any]]:
     doc = rows.find_one({"_id": str(row_id), "table": table["id"], "expire_at": None}) if (
         rows is not None and row_id) else None
     return _row_out(doc)
+
+
+def rows_of(table: Mapping[str, Any], row_ids: List[str]) -> List[Dict[str, Any]]:
+    """Its rows with these ids, in their order; one that is not there is left out."""
+    ids = list(dict.fromkeys(str(i) for i in row_ids if i))
+    rows = _coll(ROWS)
+    if rows is None or not ids:
+        return []
+    # بلا سقف: exactly the rows named.
+    found = {d["_id"]: d for d in rows.find({"_id": {"$in": ids}, "table": table["id"], "expire_at": None})}
+    return [_row_out(found[i]) for i in ids if i in found]
 
 
 def _row_out(doc: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -731,50 +756,47 @@ def update_rows(table: Mapping[str, Any], row_ids: List[str], *, set_values: Any
             raise TableError("not_a_number_field", field=f["name"])
         if incs[fid] is None:
             raise TableError("bad_number", field=f["name"], got="")
-    targets = [r for r in (row(table, i) for i in dict.fromkeys(row_ids)) if r]
-    if not targets:
+    ids = [r["id"] for r in rows_of(table, row_ids)]
+    if not ids:
         raise TableError("no_row", said="")
-    now = _now()
+    update: Dict[str, Any] = {"$set": {"updated_at": _now(), **{f"values.{k}": v for k, v in sets.items()}}}
+    if incs:
+        update["$inc"] = {f"values.{k}": v for k, v in incs.items()}
 
-    def changed(session, row_id: str, update: Dict[str, Any]) -> Any:
+    def changed(session):
         # A number left blank is nothing yet: it becomes 0 first, in the same write ($inc
         # refuses a null).
         for k in incs:
-            rows.update_one({"_id": row_id, f"values.{k}": None}, {"$set": {f"values.{k}": 0}},
-                            session=session)
-        return rows.update_one({"_id": row_id}, update, session=session)
+            rows.update_many({"_id": {"$in": ids}, f"values.{k}": None}, {"$set": {f"values.{k}": 0}},
+                             session=session)
+        rows.update_many({"_id": {"$in": ids}}, update, session=session)
+        if table["key_field"] in sets or table["key_field"] in incs:
+            _name_rows(ids, table["key_field"], session)
 
-    def each(session):
-        for r in targets:
-            update: Dict[str, Any] = {"$set": {"updated_at": now,
-                                               **{f"values.{k}": v for k, v in sets.items()}}}
-            if incs:
-                update["$inc"] = {f"values.{k}": v for k, v in incs.items()}
-            _base.write("updated", ROWS, r["id"], rows,
-                        apply=lambda s, i=r["id"], u=update: changed(s, i, u))
-            if table["key_field"] in sets or table["key_field"] in incs:
-                doc = rows.find_one({"_id": r["id"]}, {"values": 1}, session=session) or {}
-                text = _text_of(doc.get("values") or {}, table["key_field"])
-                rows.update_one({"_id": r["id"]}, {"$set": {"text": text, "text_key": match_key(text)}},
-                                session=session)
-
-    _guarded(rows, each)
-    return [row(table, r["id"]) for r in targets]
+    _guarded(rows, lambda _s: _base.write_rows("updated", ids, rows, changed))
+    return rows_of(table, ids)
 
 
 def delete_rows(table: Mapping[str, Any], row_ids: List[str]) -> List[Dict[str, Any]]:
     """The rows go (each kept seven days for an undo, `changes`). The rows that went."""
     rows = _coll(ROWS)
-    targets = [r for r in (row(table, i) for i in dict.fromkeys(row_ids)) if r]
-
-    def each(session):
-        for r in targets:
-            _base.write("deleted", ROWS, r["id"], rows,
-                        apply=lambda s, i=r["id"]: rows.delete_one({"_id": i}, session=s))
-
-    if targets:
-        _guarded(rows, each)
+    targets = rows_of(table, row_ids)
+    ids = [r["id"] for r in targets]
+    if ids:
+        _guarded(rows, lambda _s: _base.write_rows("deleted", ids, rows, lambda s: rows.delete_many(
+            {"_id": {"$in": ids}}, session=s)))
     return targets
+
+
+def rows_written(op: str, before: List[Mapping[str, Any]], session) -> None:
+    """`written` for many rows at once: each table's rev and count moved by how many changed."""
+    counts = Counter(b.get("table") for b in before if b.get("table"))
+    for table_id, n in counts.items():
+        _base.coll(TABLES).update_one({"_id": table_id}, {
+            "$inc": {"rev": n, "rows": -n if op == "deleted" else 0}, "$set": {"updated_at": _now()}},
+            session=session)
+    from app.services import schedule_sync
+    schedule_sync.changed("table")
 
 
 def written(name: str, op: str, doc_id: str, before: Optional[Mapping[str, Any]],

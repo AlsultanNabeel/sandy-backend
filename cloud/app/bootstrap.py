@@ -149,6 +149,8 @@ def _attachments_expiry(mongo_db) -> None:
 
 def ensure_indexes() -> None:
     """Create every boot-time index independently (on the raw handle, before any tenant)."""
+    import pymongo
+
     from app.db import get_db
     from app.features.focus_store import ensure_one_active
 
@@ -219,7 +221,9 @@ def ensure_indexes() -> None:
     ]
     for label, job in index_jobs:
         try:
-            job()
+            # Longer than a request's call: an index on a grown collection is built whole.
+            with pymongo.timeout(120):
+                job()
         except Exception as exc:  # noqa: BLE001 — external call edge (Mongo)
             logger.warning("[Bootstrap] create_index %s failed: %s", label, exc)
 

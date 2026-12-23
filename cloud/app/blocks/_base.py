@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
+import pymongo
 from pymongo.errors import PyMongoError
 
 from app.db import get_db
@@ -75,6 +76,9 @@ def _mock(client: Any) -> bool:
     return type(client).__module__.startswith("mongomock")
 
 
+TRANSACTION_S = 25
+
+
 def _in_transaction(handle, fn: Callable[[Any], Any]) -> Any:
     """``fn(session)`` in one transaction (inside one already open, in that one). Production's
     database is a replica set and always has them; only the tests' stand-in runs it bare."""
@@ -92,7 +96,8 @@ def _in_transaction(handle, fn: Callable[[Any], Any]) -> Any:
         finally:
             _session.reset(token)
 
-    with tenant_version.after_commit(), client.start_session() as session:
+    # Its retries too: the driver goes on trying for two minutes, long past the request.
+    with tenant_version.after_commit(), pymongo.timeout(TRANSACTION_S), client.start_session() as session:
         return session.with_transaction(body)
 
 
@@ -137,6 +142,34 @@ def write(op: str, name: str, doc_id: str, handle, apply: Callable[[Any], Any], 
     if change is not None and _journal.get() is not None:
         _journal.get().append(change)
     return out
+
+
+def write_rows(op: str, row_ids: List[str], handle, apply: Callable[[Any], Any]) -> None:
+    """`write` for many table rows at once ("updated" or "deleted"): the same events, the same
+    undo and the same table's count and rev, in a handful of trips however many the rows are. One
+    by one, a few hundred took minutes inside one transaction and were thrown away at its limit."""
+    from app.blocks import changes, events, tables
+
+    seen = {"embedding": 0, "user_id": 0}
+
+    def read(session) -> Dict[str, Dict[str, Any]]:
+        # بلا سقف: exactly the rows named.
+        return {r["_id"]: r for r in handle.find({"_id": {"$in": row_ids}}, seen, session=session)}
+
+    def run(session):
+        before = read(session)
+        apply(session)
+        after = read(session) if op == "updated" else {}
+        told = [(i, before[i], after.get(i)) for i in row_ids if i in before]
+        tables.rows_written(op, [b for _i, b, _a in told], session)
+        events.add_many(TABLE_ROWS, op, told, session=session)
+        made = [_change(op, TABLE_ROWS, i, b, a, "") for i, b, a in told]
+        changes.keep_many(made, session=session)
+        return made
+
+    made = _in_transaction(handle, run)
+    if _journal.get() is not None:
+        _journal.get().extend(made)
 
 
 # Rows changed as one whole (a table's fields, a page and its versions): undo puts them back whole.

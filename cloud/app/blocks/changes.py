@@ -69,16 +69,22 @@ _SEQ = itertools.count()
 def keep(change: Dict[str, Any], session=None) -> None:
     """Keep one write (`_base._change`): a delete always, an add or an edit while a turn is
     recorded. Raises as the database does: in a transaction, the write goes with it."""
+    keep_many([change], session=session)
+
+
+def keep_many(made: List[Dict[str, Any]], session=None) -> None:
+    """`keep` for the writes of one change, all of one kind."""
     turn = _turn.get()
-    if turn is None and change["op"] != "deleted":
+    if not made or (turn is None and made[0]["op"] != "deleted"):
         return
     coll = _base.coll(CHANGES)
     if coll is None:
         return
-    coll.insert_one({"_id": _base.new_id(), "at": _base.now(), "turn": turn or _base.new_id(),
-                     "op": change["op"], "coll": change["coll"], "row": change["id"],
-                     "before": change["before"], **({"set": change["set"]} if "set" in change else {}),
-                     "label": change["text"], "undone_at": None, "seq": next(_SEQ)}, session=session)
+    coll.insert_many([{"_id": _base.new_id(), "at": _base.now(), "turn": turn or _base.new_id(),
+                       "op": c["op"], "coll": c["coll"], "row": c["id"],
+                       "before": c["before"], **({"set": c["set"]} if "set" in c else {}),
+                       "label": c["text"], "undone_at": None, "seq": next(_SEQ)} for c in made],
+                     session=session)
 
 
 def recent() -> List[Dict[str, Any]]:

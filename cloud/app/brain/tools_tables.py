@@ -274,15 +274,15 @@ def _targets(t: Dict[str, Any], args: Dict[str, Any], ctx: TurnCtx, everything: 
     """{"rows": [...]} the call names, or a refusal the model can act on (a near name is never used,
     two that match are asked «which one?»)."""
     if ctx.confirmed and ctx.held_ids:
-        rows = [r for r in (tables.row(t, i) for i in ctx.held_ids) if r]
+        rows = tables.rows_of(t, ctx.held_ids)
         return {"rows": rows} if rows else refused("the rows asked about are gone", reply=lang.say("held_gone"))
     ids = [str(i) for i in [args.get("id"), *(args.get("ids") or [])] if i]
     if ids:
-        rows = [r for r in (tables.row(t, i) for i in dict.fromkeys(ids)) if r]
+        rows = tables.rows_of(t, ids)
         return {"rows": rows} if rows else _refused(TableError("no_row", said=""))
     if everything or args.get("where"):
         found = tables.select(t, {"where": args.get("where") or []})
-        return {"rows": [tables.row(t, r["id"]) for r in found["rows"]]}
+        return {"rows": tables.rows_of(t, [r["id"] for r in found["rows"]])}
     said = str(args.get("match_text") or "").strip()
     if not said:
         return refused("name the row: id, ids, match_text or where")
