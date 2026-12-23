@@ -69,7 +69,7 @@ def _instruction() -> str:
     with patch("app.api.voice_ws.tools._stm_chat_id", return_value="owner-42"), \
          patch("app.brain.persona.build_effective_persona",
                return_value="persona"), \
-         patch("app.db.get_db", return_value=None):
+         patch("app.db._mongo_db", None):
         return with_recent_turns(_build_cached_instruction(""), "")
 
 

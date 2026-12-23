@@ -166,7 +166,7 @@ def test_a_failed_stm_index_is_retried_rather_than_given_up_on(monkeypatch):
                 raise RuntimeError("transient")
 
     monkeypatch.setattr(stm, "_stm_index_ready", False)
-    monkeypatch.setattr("app.db.get_db", lambda: {"sandy_stm": _Coll()})
+    monkeypatch.setattr("app.db._mongo_db", {"sandy_stm": _Coll()})
 
     stm._stm_collection()
     assert stm._stm_index_ready is False, "a failed pass must not latch"
