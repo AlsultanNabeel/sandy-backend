@@ -735,8 +735,14 @@ def _live_refusal(exc: Optional[BaseException]) -> str:
     return ""
 
 
+# Listed as live but made for something else: they cannot hold a call, and dialling one only
+# costs a refusal (on 23 Dec 2026 the last of them answered «quota» and ended the call).
+_NOT_A_CALL_RE = re.compile(r"transcri|translat|robotics", re.IGNORECASE)
+
+
 def _discover_live_models(client) -> tuple[str, ...]:
-    """Ask the API which models do bidirectional audio right now (fallback when the static list is stale)."""
+    """Ask the API which models do bidirectional audio right now (fallback when the static list
+    is stale), leaving out those made for transcription, translation or robotics."""
     try:
         models = list(client.models.list())
     except Exception as exc:  # noqa: BLE001 — discovery is a bonus, never a gate
@@ -750,7 +756,7 @@ def _discover_live_models(client) -> tuple[str, ...]:
         if "bidiGenerateContent" not in set(actions):
             continue
         name = str(getattr(m, "name", "") or "").removeprefix("models/")
-        if name:
+        if name and not _NOT_A_CALL_RE.search(name):
             found.append(name)
 
     if found:

@@ -2133,7 +2133,8 @@ Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each sen
 8 Dec 2026): the 2.5 native-audio line gets `thinking_budget=0`, the 3.x line (`gemini-3.8-live`
 refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a model that
 refuses its thinking setting is dialled again without one (remembered per process); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
-model listing runs off the audio loop. Tools run beside the relay, together when a turn
+model listing runs off the audio loop, never offering a model made for transcription, translation or
+robotics (`_NOT_A_CALL_RE`, since 23 Dec 2026). Tools run beside the relay, together when a turn
 asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout answers
 the model «unknown, don't claim it»), and calls Gemini cancels are never answered; one that
 ran all the same is told to her as a note with no reply of its own (`voice_ran_unheard`: do not
