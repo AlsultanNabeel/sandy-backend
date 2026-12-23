@@ -1712,7 +1712,10 @@ Speech-to-text on the voice path is Gemini Live's own input transcription. TTS
 fallback, taken only when FLUX failed, not when it timed out (`azure_flux.FluxTimedOut`: it may still be
 drawing and billing, and a second sixty seconds is past the worker's limit). Embeddings are Azure (`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`) or OpenAI
 direct. Research is Exa; a page a plain request cannot read is Steel's (§2.4b). Push is APNs over HTTP/2 (`h2`
-is in `requirements.txt` for exactly this).
+is in `requirements.txt` for exactly this): one more try at once when the line to Apple broke, the
+same `apns-collapse-id` both times so it shows once, and a provider token Apple refused is signed
+again. A one-time row whose push failed for a passing reason (`apns.may_pass`) goes again a minute
+later, `schedule_runner.MAX_PUSH_TRIES` (4) in all, and her robot rings the first time only.
 
 Circuit breakers (`utils/circuit_breaker.py`) wrap `openai_client`, `exa_client`,
 `gemini_tts` and `features/weather`. Not wrapped: `azure_flux`, `azure_image`,
@@ -3599,7 +3602,9 @@ Written today, and what reads it:
   `sandy_usage_rl`.
 - **Conversation** — `sandy_stm`, `sandy_pending_state`, `sandy_prompt_cache`,
   `sandy_cache_stamps`, `conversations` (the app's chat threads, filtered by
-  `user_id` by hand in `conversations_api.py`), `agent_turns` (the send ledger,
+  `user_id` by hand in `conversations_api.py`; one document each, so one that reached Mongo's 16 MB
+  is marked `full` and her replies in it say to open a new chat, `chat_full`; the list gives 200 at
+  a time, `?before=<updated_at>` the older ones), `agent_turns` (the send ledger,
   keyed by the send's `client_msg_id` within its conversation, TTL a day), `turn_stops` (a stopped reply, `_id` `<user>:<thread>`, TTL a day) and
   `sandy_traces` (one row per turn, thirty days, §2.3).
 - **Hardware** — `sandy_devices`, `sandy_nodes`, `sandy_device_keys`,

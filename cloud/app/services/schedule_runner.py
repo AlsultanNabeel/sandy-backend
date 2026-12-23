@@ -212,10 +212,20 @@ def follow_zone(uid: str, old_zone: tzinfo, now: Optional[datetime] = None) -> i
     return moved
 
 
+# A push Apple did not take for a passing reason is sent again a minute later, this many times.
+PUSH_LATER = "the push did not go out"
+MAX_PUSH_TRIES = 4
+
+
+def _tries(doc: Dict[str, Any]) -> int:
+    return int((doc.get("payload") or {}).get("tries") or 0)
+
+
 def _push(tokens: List[str], text: str, data: Dict[str, Any], silent: bool = False,
-          category: Optional[str] = None) -> Tuple[int, int]:
-    """(devices tried, devices that took it)."""
+          category: Optional[str] = None) -> Tuple[int, int, bool]:
+    """(devices tried, devices that took it, whether trying again may deliver it)."""
     tried = took = 0
+    later = False
     for token in tokens:
         tried += 1
         ok, status = apns.send(token, lang.say("push_title"), text, data=data, silent=silent,
@@ -224,7 +234,9 @@ def _push(tokens: List[str], text: str, data: Dict[str, Any], silent: bool = Fal
             took += 1
         elif status == "gone":
             push_tokens_store.unregister_token(token)
-    return tried, took
+        else:
+            later = later or apns.may_pass(status)
+    return tried, took, later
 
 
 def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
@@ -245,7 +257,7 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
         return (True, "") if r["sent"] else (False, "device missed")
     if kind == "weekly_summary":
         return _weekly(doc, uid, now)
-    if kind == "reminder" and not late:
+    if kind == "reminder" and not late and not _tries(doc):   # a push tried again rings once
         _ring_robot(uid, text, now, doc)
     if not apns.is_configured():
         # A reminder still rings on the phone; a push-only nudge reached no one.
@@ -267,10 +279,10 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
                      "alarm": "1" if payload.get("important") else "0",
                      "alarm_focus": "1" if payload.get("break_focus") else "0"})
         category = REMINDER_CATEGORY
-    tried, took = _push(tokens, text, data, silent=silent, category=category)
+    tried, took, later = _push(tokens, text, data, silent=silent, category=category)
     if took or (kind == "reminder" and not tried):
         return True, ""
-    return False, "no device took the push"
+    return False, PUSH_LATER if later else "no device took the push"
 
 
 def _weekly(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
@@ -405,11 +417,13 @@ def _face_text(text: str, limit: int = 250) -> str:
 
 def _settle_failure(coll, doc: Dict[str, Any], lease: datetime, nxt: Optional[datetime],
                     error: str, now: datetime) -> None:
-    if doc["kind"] == "scene":
-        # Import here for the same reason as in _fire.
-        from app.features.scene_store import MAX_TIMER_TRIES
-        tries = int((doc.get("payload") or {}).get("tries") or 0) + 1
-        if tries < MAX_TIMER_TRIES:
+    # Import here for the same reason as in _fire.
+    from app.features.scene_store import MAX_TIMER_TRIES
+    most = (MAX_TIMER_TRIES if doc["kind"] == "scene"
+            else MAX_PUSH_TRIES if error == PUSH_LATER and nxt is None else 0)
+    if most:
+        tries = _tries(doc) + 1
+        if tries < most:
             _settle(coll, doc, lease, {"fire_at": now + timedelta(minutes=1), "fired_at": now,
                                        "payload.tries": tries, "last_error": error})
             return

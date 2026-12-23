@@ -80,6 +80,7 @@ struct ChatHistorySheet: View {
                         Section {
                             ForEach(convs) { c in
                                 Button { open(c.id) } label: { row(c.title, sub: "") }
+                                    .task { await store.loadOlder(api: state.api, after: c.id) }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                         Button(role: .destructive) {
                                             Task { await store.delete(api: state.api, id: c.id) }

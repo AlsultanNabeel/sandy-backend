@@ -256,8 +256,10 @@ extension APIClient {
 
     // MARK: - سجل المحادثات
 
-    func listConversations() async throws -> [ConversationMeta] {
-        let r: ConversationListResponse = try await fetch("/api/conversations")
+    /// The newest first; `before` (a row's `updatedAt`) asks for the ones from there back.
+    func listConversations(before: String? = nil) async throws -> [ConversationMeta] {
+        let from = before.map { "?before=\(URLEscape.query($0))" } ?? ""
+        let r: ConversationListResponse = try await fetch("/api/conversations" + from)
         return (r.items ?? []).map {
             ConversationMeta(id: $0.id ?? "",
                              title: $0.title ?? "",

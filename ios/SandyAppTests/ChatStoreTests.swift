@@ -22,6 +22,25 @@ final class ChatStoreTests: XCTestCase {
         NoticeCenter.shared.drop()
     }
 
+    /// B3-09: chats past the newest two hundred were reachable by search only.
+    func testTheEndOfTheHistoryBringsTheOlderOnesOnce() async {
+        let store = ChatStore()
+        store.conversations = (0..<ChatStore.listPage).map {
+            ConversationMeta(id: "c\($0)", title: "", updatedAt: "2026-12-01T10:00:00+00:00")
+        }
+        StubNetwork.install(status: 200, json: #"{"items":[{"id":"c199","title":"","updated_at":"2026-12-01T10:00:00+00:00"},{"id":"old","title":"","updated_at":"2026-11-01T10:00:00+00:00"}]}"#)
+        await store.loadOlder(api: TestClient.make(), after: "c5")          // not the last row
+        XCTAssertTrue(StubNetwork.requests.isEmpty)
+        await store.loadOlder(api: TestClient.make(), after: "c199")
+        XCTAssertEqual(store.conversations.count, ChatStore.listPage + 1)
+        XCTAssertEqual(store.conversations.last?.id, "old")
+        XCTAssertEqual(StubNetwork.requests.last?.url?.query, "before=2026-12-01T10:00:00%2B00:00")
+        store.conversations = [ConversationMeta(id: "one", title: "", updatedAt: "")]
+        let asked = StubNetwork.requests.count
+        await store.loadOlder(api: TestClient.make(), after: "one")         // nothing before it
+        XCTAssertEqual(StubNetwork.requests.count, asked)
+    }
+
     override func tearDown() {
         StubNetwork.uninstall()
         // The store keeps the open conversation per account; the tests have none.

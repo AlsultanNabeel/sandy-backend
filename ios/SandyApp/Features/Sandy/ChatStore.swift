@@ -103,6 +103,20 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    private var loadingOlder = false
+    /// The server's rows at a time: a shorter list has nothing before it.
+    static let listPage = 200
+
+    /// The history's last row is on screen: the ones before it, once.
+    func loadOlder(api: APIClient, after id: String) async {
+        guard !loadingOlder, conversations.count >= Self.listPage, let last = conversations.last, last.id == id else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let older = try? await api.listConversations(before: last.updatedAt) else { return }
+        let shown = Set(conversations.map(\.id))
+        conversations += older.filter { !shown.contains($0.id) }
+    }
+
     /// One saved line of a conversation, for opening it offline.
     private struct Line: Codable {
         let role: String

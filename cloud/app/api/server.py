@@ -325,9 +325,10 @@ def create_app(*, mongo_db=None):
             sent = attachments.for_message(body.get("attachments") or [])
             # The held confirmation and the conversation so far, read at once.
             with turn_timing.step("load"):
-                loaded_pending, (_, history) = (f.result() for f in at_once(
+                loaded_pending, (_, history), full = (f.result() for f in at_once(
                     lambda: pending.load(thread_id, user_id, mongo_db),
-                    lambda: stm.history(thread_id, user_id)))
+                    lambda: stm.history(thread_id, user_id),
+                    lambda: is_full(mongo_db, user_id, conversation_id)))
             state = run_turn(
                 message,
                 user_id=user_id,
@@ -355,6 +356,8 @@ def create_app(*, mongo_db=None):
         text = state.get("final_response") or ""
         made = state.get("execution_result") or {}
         result = {"reply": text, "role": role}
+        if full:
+            result["reply"] = f"{text}\n\n{lang.say('chat_full')}".strip()
         if state.get("undo"):
             # The «تراجع» the app shows under this reply for a few seconds (`POST /api/undo`).
             result["undo"] = state["undo"]
@@ -415,7 +418,7 @@ def create_app(*, mongo_db=None):
         except (ValueError, TypeError, KeyError):
             logger.warning("[timing] the line could not be written", exc_info=True)
 
-    from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn, keep_turn,
+    from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn, is_full, keep_turn,
                                            release_turn, saving_turn, turn_status, valid_client_id,
                                            wait_for_saves)
 

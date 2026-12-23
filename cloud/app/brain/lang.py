@@ -396,6 +396,8 @@ PHRASES = {
                         "en": "Sandy is still answering this message, one moment."},
     "still_stopping": {"ar": "لسا عم خلّص الرد اللي وقّفته، جرّب كمان شوي.",
                        "en": "I'm still finishing the reply you stopped, try again in a bit."},
+    "chat_full": {"ar": "هالمحادثة امتلت، واللي بنحكيه هون ما عاد ينحفظ فيها. افتح محادثة جديدة ومنكمّل هناك.",
+                  "en": "This chat is full, so what we say here is no longer kept in it. Open a new chat and we'll go on there."},
     "rewind_kept": {"ar": "انتبه: اللي عملته بالرد القديم ضل بجداولك، لأنه رجوعه بيتعدّى حدودها. شيله بإيدك إذا بدك.",
                     "en": "Heads up: what the old reply did stays in your tables, since taking it back would pass their limits. Remove it yourself if you want."},
     "image_needs_both": {"ar": "لازم وصف وصورة مع بعض.", "en": "I need both a description and a picture."},

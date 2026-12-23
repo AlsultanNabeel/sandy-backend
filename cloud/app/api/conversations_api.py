@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
 from flask import jsonify, request
-from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError
+from pymongo.errors import DocumentTooLarge, DuplicateKeyError, OperationFailure, PyMongoError
 
 from app.api.auth_handlers import require_auth
 from app.utils.tenant_db import ScopedCollection, scoped
@@ -45,6 +45,10 @@ logger = logging.getLogger(__name__)
 _MAX_MESSAGE_CHARS = 20_000
 
 _MAX_SEARCH_RESULTS = 50
+# How long after a turn was kept a line with no id may still be the app's copy of it.
+_SAME_TURN_S = 30
+# The history list's rows at a time.
+_PAGE = 200
 # Search runs as the user types: the query is cut, and the search by meaning (one
 # embedding call each) is skipped past this many a minute; the text match still answers.
 MAX_SEARCH_QUERY = 200
@@ -385,6 +389,14 @@ _REWIND_LINES = 10
 _TITLE_MAX = 200
 
 
+def _since(ts: Any) -> float:
+    """Seconds since a line's `ts`; endless when it cannot be read."""
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(str(ts))).total_seconds()
+    except (ValueError, TypeError):
+        return float("inf")
+
+
 def _title_from(text: str) -> str:
     """Fallback title from the first user message, until the LLM title lands."""
     t = " ".join((text or "").split())
@@ -450,10 +462,16 @@ def keep_line(mongo_db, uid: str, cid: str, role: str, text: str, *, cmid: str =
     if not ensure_conversation(mongo_db, uid, cid):
         return False
     coll = _conversations(mongo_db, uid)
-    d = coll.find_one({"_id": cid}, {"title": 1, "title_generated": 1, "messages": {"$slice": -1}}) or {}
-    last = (d.get("messages") or [{}])[-1]
+    d = coll.find_one({"_id": cid}, {"title": 1, "title_generated": 1, "messages": {"$slice": -2}}) or {}
+    *before, last = d.get("messages") or [{}]
     text = text[:_MAX_MESSAGE_CHARS]        # every message is pushed onto one document (16 MB cap)
     cmid = cmid if valid_client_id(cmid) else ""
+    if role == "user" and not cmid and before and last.get("role") == "sandy":
+        # An older app's own copy of the turn the server has just kept whole.
+        said = before[-1]
+        if (said.get("role"), said.get("text")) == ("user", text) and said.get("client_msg_id") \
+                and said["client_msg_id"] == last.get("reply_to") and _since(last.get("ts")) < _SAME_TURN_S:
+            return True
     message = {"role": role, "text": text, "ts": _now()}
     if files:
         message["attachments"] = files
@@ -497,6 +515,34 @@ def keep_line(mongo_db, uid: str, cid: str, role: str, text: str, *, cmid: str =
     return True
 
 
+# Mongo's codes for an update that would take a document past its 16 MB.
+_TOO_LARGE = (10334, 17419, 17420)
+
+
+def _is_full(exc: PyMongoError) -> bool:
+    return isinstance(exc, DocumentTooLarge) or (
+        isinstance(exc, OperationFailure) and exc.code in _TOO_LARGE)
+
+
+def is_full(mongo_db, uid: str, cid: str) -> bool:
+    """Whether what is said in this conversation is no longer kept in it."""
+    coll = _conversations(mongo_db, uid) if cid and mongo_db is not None else None
+    try:
+        return coll is not None and coll.find_one({"_id": cid, "full": True}, {"_id": 1}) is not None
+    except PyMongoError:   # a sentence about the chat never costs him the answer
+        logger.warning("[conversations] whether %s is full was not read", cid, exc_info=True)
+        return False
+
+
+def mark_full(mongo_db, uid: str, cid: str) -> None:
+    """The conversation's document is at its end: nothing more is kept in it. Its turns say so
+    (`is_full`) and he opens a new chat; what is in it stays."""
+    try:
+        _conversations(mongo_db, uid).update_one({"_id": cid}, {"$set": {"full": True}})
+    except PyMongoError:
+        logger.warning("[conversations] %s is full and could not be marked", cid, exc_info=True)
+
+
 def keep_turn(mongo_db, uid: str, cid: str, cmid: str, said: str, said_files: list,
               result: dict, shown: Optional[str]) -> None:
     """A turn's two lines in its conversation, as it ends: what he said (unless it is there: the
@@ -525,8 +571,10 @@ def keep_turn(mongo_db, uid: str, cid: str, cmid: str, said: str, said_files: li
         if text or made:
             keep_line(mongo_db, uid, cid, "sandy", text, cmid=cmid, files=_attachment_refs(made),
                       live=result.get("live"), boards=result.get("boards"), reply_parts=result.get("parts"))
-    except PyMongoError:
+    except PyMongoError as exc:
         logger.warning("[conversations] a turn's lines were not kept", exc_info=True)
+        if _is_full(exc):
+            mark_full(mongo_db, uid, cid)
 
 
 def _cut_line(mongo_db, uid: str, cid: str, cmid: str, partial: str) -> None:
@@ -549,15 +597,21 @@ def register_conversations_api(app, mongo_db=None):
     @app.route("/api/conversations", methods=["GET"])
     @require_auth
     def list_conversations(claims):
+        """The newest `_PAGE` first; `before` (a row's `updated_at`) gives the ones from there back,
+        that moment's own included, since two rows may share it."""
         uid = _uid(claims)
         coll = _coll()
         if not uid or coll is None:
             return jsonify({"items": []}), 200
         items = []
+        query: dict = {"user_id": uid}
+        before = str(request.args.get("before") or "")[:40]
+        if before:
+            query["updated_at"] = {"$lte": before}
         for d in coll.find(
-            {"user_id": uid},
+            query,
             {"title": 1, "created_at": 1, "updated_at": 1},
-        ).sort("updated_at", -1).limit(200):
+        ).sort([("updated_at", -1), ("_id", 1)]).limit(_PAGE):
             items.append({
                 "id": str(d["_id"]),
                 "title": d.get("title", "") or lang.say("chat_untitled"),
@@ -620,9 +674,21 @@ def register_conversations_api(app, mongo_db=None):
         files = _attachment_refs(body.get("attachments"))
         if role not in ("user", "sandy") or not (text or files):
             return jsonify({"error": "bad_message"}), 400
-        if not keep_line(mongo_db, uid, cid, role, text, cmid=str(body.get("client_msg_id") or ""),
-                         files=files, live=body.get("live"), boards=body.get("boards"),
-                         reply_parts=body.get("parts")):
+        cmid = str(body.get("client_msg_id") or "")
+        if not cmid:
+            # An older app names no message, so only the order tells its line from the server's
+            # own: the turn that just answered finishes writing first.
+            wait_for_saves(mongo_db, uid)
+        try:
+            kept = keep_line(mongo_db, uid, cid, role, text, cmid=cmid,
+                             files=files, live=body.get("live"), boards=body.get("boards"),
+                             reply_parts=body.get("parts"))
+        except PyMongoError as exc:
+            if not _is_full(exc):
+                raise
+            mark_full(mongo_db, uid, cid)
+            return jsonify({"error": "chat_full", "message": lang.say("chat_full")}), 409
+        if not kept:
             # Its id is new and the app's, or it is someone else's.
             return jsonify({"error": "not_found"}), 404
         return jsonify({"ok": True}), 200
