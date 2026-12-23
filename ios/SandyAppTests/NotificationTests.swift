@@ -209,7 +209,7 @@ final class NotificationTests: XCTestCase {
 
     /// A reminders store holding `rows`, as loaded from the server.
     private func loaded(_ rows: [ScheduleItem]) async throws -> SchedulesStore {
-        let json = String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)
+        let json = String(bytes: try JSONEncoder().encode(rows), encoding: .utf8) ?? ""
         StubNetwork.install { req in
             req.httpMethod == "GET" ? (200, Data("{\"items\":\(json)}".utf8)) : (200, Data("{}".utf8))
         }
@@ -333,7 +333,7 @@ final class NotificationTests: XCTestCase {
     /// app was opened in time; the server's silent push now reloads and schedules it.
     func testASilentPushSchedulesTheRemindersMadeElsewhere() async throws {
         let row = Self.row("robot1", recurrence: "", in: 3600)
-        let json = String(decoding: try JSONEncoder().encode([row]), as: UTF8.self)
+        let json = String(bytes: try JSONEncoder().encode([row]), encoding: .utf8) ?? ""
         StubNetwork.install { req in
             req.httpMethod == "GET" ? (200, Data("{\"items\":\(json)}".utf8)) : (200, Data("{}".utf8))
         }

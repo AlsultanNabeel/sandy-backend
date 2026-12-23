@@ -740,7 +740,7 @@ final class SchedulesStore: LoadableStore {
         new.text = text
         if let repeats { new.recurrence = repeats.isEmpty ? "" : Self.rule(repeats) }
         if moved { new.fireAt = isoOut.string(from: at) }
-        var payload: [String: JSONValue]? = nil
+        var payload: [String: JSONValue]?
         if alarm != ReminderAlarm(item) {
             payload = (item.payload ?? [:]).merging(["important": .bool(alarm.on),
                                                      "break_focus": .bool(alarm.on && alarm.breaksFocus)]) { $1 }

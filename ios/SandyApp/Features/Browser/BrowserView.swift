@@ -10,7 +10,7 @@ struct BrowserView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @StateObject private var store = BrowserStore()
-    var focus: String? = nil
+    var focus: String?
     @State private var adding: String?
 
     var body: some View {

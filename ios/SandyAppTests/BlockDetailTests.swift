@@ -124,7 +124,7 @@ final class BlockDetailTests: XCTestCase {
         let first = ScheduleItem(id: "s1", kind: "reminder", text: "Pills",
                                  fireAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600)),
                                  recurrence: "", status: "pending")
-        let json = String(decoding: try JSONEncoder().encode([first]), as: UTF8.self)
+        let json = String(bytes: try JSONEncoder().encode([first]), encoding: .utf8) ?? ""
         StubNetwork.install { req in
             req.httpMethod == "GET" ? (200, Data("{\"items\":\(json)}".utf8)) : (200, Data("{}".utf8))
         }

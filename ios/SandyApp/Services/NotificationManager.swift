@@ -16,7 +16,7 @@ struct NotificationItem {
     /// From the reminder's RRULE. `.none` rings once.
     var repeats: NotificationRepeat = .none
     /// Action category (banner buttons); nil = plain notification.
-    var category: String? = nil
+    var category: String?
     /// What the buttons need to act without the app running (reminder id + rule).
     var userInfo: [String: String] = [:]
     /// Rings like an alarm: its own long sound, and again if unanswered.

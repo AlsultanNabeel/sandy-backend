@@ -19,7 +19,7 @@ import Network
 final class Outbox {
     static let shared = Outbox()
 
-    struct Op: Codable {
+    struct QueuedWrite: Codable {
         let id: UUID
         let method: String
         let path: String
@@ -30,10 +30,10 @@ final class Outbox {
     }
 
     private var held = false
-    private var ops: [Op] = []
+    private var ops: [QueuedWrite] = []
     /// Writes that kept failing: out of the queue's way, kept on disk, queued again when
     /// the app comes back to the front or before a sign-out.
-    private var parked: [Op] = []
+    private var parked: [QueuedWrite] = []
     private var userId: String?
     private var api: APIClient?
     private var pass: Task<Void, Never>?
@@ -101,7 +101,7 @@ final class Outbox {
             throw APIError(message: L10nErrors.s("sessionEnded"), kind: .unauthorized)
         }
         bind(api)
-        let op = Op(id: UUID(), method: method, path: path,
+        let op = QueuedWrite(id: UUID(), method: method, path: path,
                     body: try body.map { try JSONEncoder().encode($0) })
         ops.append(op)
         save()
@@ -130,7 +130,7 @@ final class Outbox {
         guard api.currentUserId != nil else { return }
         bind(api)
         if !parked.isEmpty {
-            ops += parked.map { Op(id: $0.id, method: $0.method, path: $0.path, body: $0.body) }
+            ops += parked.map { QueuedWrite(id: $0.id, method: $0.method, path: $0.path, body: $0.body) }
             parked = []
             save()
         }
@@ -166,7 +166,7 @@ final class Outbox {
     /// The server refused it for good. Its caller, still waiting, undoes it; one queued
     /// earlier has no caller left, so the user is told and the screens reload the server's
     /// copy.
-    private func refuse(_ op: Op, _ error: Error) {
+    private func refuse(_ op: QueuedWrite, _ error: Error) {
         if awaited.contains(op.id) {
             refused[op.id] = error
             return
@@ -229,8 +229,8 @@ final class Outbox {
         guard uid != userId else { return }
         userId = uid
         stopWaiting()
-        ops = DiskCache.load([Op].self, key: Self.fileKey, userId: uid) ?? []
-        parked = DiskCache.load([Op].self, key: Self.parkedKey, userId: uid) ?? []
+        ops = DiskCache.load([QueuedWrite].self, key: Self.fileKey, userId: uid) ?? []
+        parked = DiskCache.load([QueuedWrite].self, key: Self.parkedKey, userId: uid) ?? []
     }
 
     private func save() {

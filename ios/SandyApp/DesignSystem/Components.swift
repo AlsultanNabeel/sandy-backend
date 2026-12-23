@@ -8,7 +8,7 @@ struct SandyButton: View {
     enum Style { case primary, secondary }
 
     let title: String
-    var systemImage: String? = nil
+    var systemImage: String?
     var style: Style = .primary
     var isLoading: Bool = false
     var fillWidth: Bool = false

@@ -107,7 +107,7 @@ struct FocusStatus {
     var remainingSec: Int = 0
     var totalSec: Int = 0
     /// When the phase now ends, from the server's clock (`phase_ends_at_ms`).
-    var phaseEndsAt: Date? = nil
+    var phaseEndsAt: Date?
     var isBreak: Bool { phase == "break" }
 }
 
@@ -282,12 +282,12 @@ enum APIErrorKind { case connection, unauthorized, server, unknown }
 struct APIError: LocalizedError {
     let message: String
     /// رمز الخطأ الآلي (`error`) للتفريع بالكود؛ `message` للعرض.
-    var code: String? = nil
+    var code: String?
     var kind: APIErrorKind = .unknown
     /// The HTTP status when the server answered (nil for no connection or a bad reply).
-    var status: Int? = nil
+    var status: Int?
     /// How long the server asked to wait before trying again (a 429's `Retry-After`).
-    var retryAfter: TimeInterval? = nil
+    var retryAfter: TimeInterval?
     var errorDescription: String? { message }
 }
 

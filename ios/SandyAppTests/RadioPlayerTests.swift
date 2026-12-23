@@ -28,7 +28,7 @@ final class RadioPlayerTests: XCTestCase {
                     "action": cmd.action, "where": cmd.place, "rev": cmd.rev, "gain": cmd.gain,
                     "station": ["uuid": cmd.station?.uuid ?? "", "name": cmd.station?.name ?? "",
                                 "url": cmd.station?.url ?? "", "backups": cmd.station?.backups ?? []]])
-                return String(decoding: data, as: UTF8.self)
+                return String(bytes: data, encoding: .utf8) ?? ""
             }
             let json = #"{"ok": true, "reply": "", "radio": \#(radio ?? "null")}"#
             return try JSONDecoder().decode(RadioOutcome.self, from: Data(json.utf8))

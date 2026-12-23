@@ -112,7 +112,7 @@ struct LogEntry: Codable, Identifiable, Hashable {
     var at: String?
     var data: [String: JSONValue]?
     /// Where it came in (chat, voice, robot, app, system); rows from before have none.
-    var source: String? = nil
+    var source: String?
 
     var amount: Double? { data?["amount"]?.number }
 
@@ -134,8 +134,8 @@ struct ListItem: Codable, Identifiable, Hashable {
     /// When it was done (ISO); a done item stays in its list with it.
     var doneAt: String?
     /// When and where it came in, for the detail card's «where it came from».
-    var createdAt: String? = nil
-    var source: String? = nil
+    var createdAt: String?
+    var source: String?
 
     enum CodingKeys: String, CodingKey {
         case id, list, text, done, due, priority, data, source
@@ -221,10 +221,10 @@ struct ScheduleItem: Codable, Identifiable, Hashable {
     var fireAt: String
     var recurrence: String?
     var status: String?
-    var payload: [String: JSONValue]? = nil
+    var payload: [String: JSONValue]?
     /// When and where it came in, for the detail card's «where it came from».
-    var createdAt: String? = nil
-    var source: String? = nil
+    var createdAt: String?
+    var source: String?
 
     /// Rings like an alarm (`payload.important`), not a quiet banner.
     var isAlarm: Bool { flag("important") }

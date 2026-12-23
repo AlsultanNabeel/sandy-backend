@@ -12,7 +12,7 @@ struct JSONText: Decodable, Equatable {
         if case .string(let s) = value { text = s; return }
         let data = try JSONSerialization.data(withJSONObject: value.foundation,
                                               options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
-        text = String(decoding: data, as: UTF8.self)
+        text = String(bytes: data, encoding: .utf8) ?? ""
     }
 }
 
