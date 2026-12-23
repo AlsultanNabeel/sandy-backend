@@ -227,8 +227,8 @@ def test_deleting_revokes_every_token_before_anything_is_erased(monkeypatch):
 
     seen = {}
     monkeypatch.setattr(node_store, "list_nodes", lambda: [{"node_id": "n1"}])
-    monkeypatch.setattr(node_store, "unpair_node", lambda _n: seen.setdefault(
-        "gen_at_unpair", d.sandy_users.find_one({"_id": "u1"}).get("token_gen")))
+    monkeypatch.setattr(node_store, "unpair_node", lambda _n: seen.update(
+        gen_at_unpair=d.sandy_users.find_one({"_id": "u1"}).get("token_gen")) or {"ok": True})
     monkeypatch.setattr(account_delete, "_erase_photo_blobs",
                         lambda *_a: (_ for _ in ()).throw(PyMongoError("down")))
     _photo(d)

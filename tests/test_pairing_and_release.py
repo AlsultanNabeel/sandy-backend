@@ -303,6 +303,7 @@ def test_it_goes_again_at_most_once_a_minute(released):
 
 @pytest.mark.parametrize("after", [{"boots": 1, "ssid": "Home"}, {"boots": 9, "ssid": "Buyer"}])
 def test_a_board_that_shows_it_was_wiped_is_left_alone(released, after):
+    released["db"]["node_pending_erase"].update_one({"_id": "sandy8421"}, {"$set": {"taken": True}})
     _beat({"online": True, **after})          # restarts counted from one again, or a new network
     _beat({"online": True, **after})
     assert released["sent"] == []

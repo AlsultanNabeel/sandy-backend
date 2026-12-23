@@ -59,7 +59,7 @@ final class SameRequestTests: XCTestCase {
         let error = await refusal(401, "{}") { api in
             api.token = "t"
             api.onUnauthorized = { signedOut += 1 }
-            _ = try await api.uploadAttachment(Data([1]), name: "a.png", mime: "image/png") { _ in }
+            _ = try await api.uploadAttachment(Data([1]), id: "pick-0001", name: "a.png", mime: "image/png") { _ in }
         }
         XCTAssertEqual(error?.kind, .unauthorized)
         XCTAssertEqual(signedOut, 1)

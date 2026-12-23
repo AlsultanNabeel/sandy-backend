@@ -5,14 +5,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from bson import ObjectId
 from gridfs.errors import GridFSError
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.brain import lang
 from app.db import configure, get_db
@@ -107,8 +109,14 @@ def save_photo(
         "groups": [g for g in _clean(groups or []) if get_group(cid, g)],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    if file_unique_id:
+        # One row for one file's id, however many times it comes at once.
+        doc["_id"] = ObjectId(hashlib.sha256(f"{cid}:{file_unique_id}".encode()).hexdigest()[:24])
     try:
         doc["_id"] = get_db()[_META].insert_one(doc).inserted_id
+    except DuplicateKeyError:
+        _delete_file(grid_id)
+        return by_file_id(cid, file_unique_id)
     except PyMongoError:
         _delete_file(grid_id)   # with no row nobody would see it or delete it
         raise

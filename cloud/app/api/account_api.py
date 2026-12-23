@@ -99,9 +99,14 @@ def register_account_api(app):
             return jsonify({"error": "unavailable", "message": lang.say("account_unavailable")}), 503
 
         # Release the hardware next: a half-deleted account must not keep a robot claimed.
+        # One that could not be released would keep its key and his Wi-Fi with no row left to
+        # try again with: the account stays, and asking again finishes it.
         from app.features.node_store import list_nodes, unpair_node
         for n in list_nodes() or []:
-            unpair_node(str(n.get("node_id") or ""))
+            released = unpair_node(str(n.get("node_id") or ""))
+            if not released.get("ok") and released.get("error") != "not_found":
+                return jsonify({"ok": False, "error": "partial",
+                                "message": lang.say("account_partial_delete")}), 500
 
         r = delete_account(uid)
         if not r.get("ok"):

@@ -381,11 +381,6 @@ def _authenticate(ws, remote: str) -> bool:
                     return False
                 sign_key = record["key"]
             else:
-                if record and record["state"] == "confirmed":
-                    logger.warning("[voice_ws] shared key refused for %s — it has "
-                                   "its own key (remote=%s)", device_id, remote)
-                    ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
-                    return False
                 sign_key = _HMAC_KEY
 
             expected = _hmac.new(
@@ -409,11 +404,13 @@ def _authenticate(ws, remote: str) -> bool:
             from app.features.node_store import get_node_any_tenant
             node = get_node_any_tenant(device_id) or {}
             owner = str(node.get("user_id") or "")
-            if kv != KEY_VERSION and owner and not enrolment_open(device_id):
-                # A paired board on the shared key past its window never took its own key:
-                # the shared key would speak for it for ever. Its owner re-keys it.
-                logger.warning("[voice_ws] %s is paired but still on the shared key and "
-                               "its window is closed — re-key needed (remote=%s)",
+            own_key = bool(record) and record["state"] == "confirmed"
+            if kv != KEY_VERSION and owner and (own_key or not enrolment_open(device_id)):
+                # Paired and on the shared key though it has its own (its memory was wiped), or
+                # past its window without taking one: the shared key would speak for it for
+                # ever. Its owner re-keys it, and it is told so.
+                logger.warning("[voice_ws] shared key refused for %s, it needs its own "
+                               "— re-key needed (remote=%s)",
                                device_id, remote)
                 ws.send(json.dumps({"type": "error", "msg": "rekey_needed"}))
                 return False
@@ -1257,7 +1254,13 @@ async def _keep_call_claim(account: str, token: str, device: str,
     loop = asyncio.get_running_loop()
     kept, kept_at = None, 0.0
     while True:
-        await asyncio.sleep(calls.HEARTBEAT_S)
+        beat = time.monotonic() + calls.HEARTBEAT_S
+        while (left := beat - time.monotonic()) > 0:
+            await asyncio.sleep(min(left, 0.5))
+            if calls.told_to_end(token):
+                logger.info("[voice_ws] the account is being erased — ending its call")
+                state.setdefault("ended", "user_ended")
+                return
         if not await loop.run_in_executor(None, calls.still_ours, account, token, device):
             logger.info("[voice_ws] a newer call of the same device took over — ending this one")
             state.setdefault("ended", "call_replaced")

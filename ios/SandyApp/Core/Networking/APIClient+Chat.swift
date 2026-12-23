@@ -228,12 +228,13 @@ extension APIClient {
 
     /// Uploads a photo or a document for the chat; `progress` gets 0…1 as it goes out.
     /// A refusal (too big, a type Sandy cannot read) comes back with the line to show.
-    func uploadAttachment(_ data: Data, name: String, mime: String,
+    /// Sent again under its `id` (the pick, not the picture) it is kept once.
+    func uploadAttachment(_ data: Data, id: String, name: String, mime: String,
                           progress: @escaping @Sendable (Double) -> Void) async throws -> ChatAttachment {
         let sentToken = token
         let req = try prepared("/api/attachments", method: "POST", timeout: 120, token: sentToken)
         let body = try JSONSerialization.data(withJSONObject: [
-            "data": data.base64EncodedString(), "name": name, "mime": mime])
+            "id": id, "data": data.base64EncodedString(), "name": name, "mime": mime])
         let (out, resp): (Data, URLResponse)
         do {
             (out, resp) = try await APIClient.session.upload(for: req, from: body,

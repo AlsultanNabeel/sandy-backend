@@ -190,8 +190,12 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
     if db is None:
         return {"ok": False, "error": "no_store"}
 
-    # His browser's sessions close before their rows go (Steel would keep them a quarter hour).
-    from app.features import browser_job
+    # What still runs for him stops first, or it writes again into what was erased: his work in
+    # the background, his calls, and his browser's sessions (Steel would keep them a quarter hour).
+    from app.api.voice_ws import calls
+    from app.features import browser_job, jobs
+    jobs.stop_for(user_id)
+    calls.end_for(user_id)
     try:
         browser_job.stop_for(user_id)
     except (PyMongoError, RuntimeError, OSError):

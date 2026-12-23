@@ -97,13 +97,24 @@ def _iso(dt: Any) -> str:
     return dt.isoformat() if isinstance(dt, datetime) else ""
 
 
+# Digits as an Arabic keyboard types them, to the ones printed on the robot.
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
 def _hash_code(code: str) -> str:
     return hashlib.sha256((code or "").strip().lower().encode("utf-8")).hexdigest()
 
 
 def code_to_node_id(code: str) -> str:
     """node_id from the printed pairing code (lowercase alphanumerics); the firmware applies the same transform."""
-    return re.sub(r"[^a-z0-9]", "", (code or "").strip().lower())
+    return re.sub(r"[^a-z0-9]", "", (code or "").translate(_DIGITS).strip().lower())
+
+
+def _already_ours(coll, code: str) -> Optional[Dict[str, Any]]:
+    """The caller's own row for this code, however it is typed this time (the row's hash is of
+    the spelling it was first paired with)."""
+    return coll.find_one({"$or": [{"code_hash": _hash_code(code)},
+                                  {"node_id": code_to_node_id(code)}]})
 
 
 def _heard_lately(seen: Any) -> bool:
@@ -250,7 +261,7 @@ def pair_precheck(code: str) -> Dict[str, Any]:
     coll = _coll()
     if coll is None:
         return {"state": "no_store"}
-    if coll.find_one({"code_hash": _hash_code(code)}) is not None:
+    if _already_ours(coll, code) is not None:
         return {"state": "ours", "node_id": node_id}
     if get_db() is not None:
         claimed = get_db()[_COLL].find_one({"node_id": node_id})
@@ -269,9 +280,7 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
     code = (code or "").strip()
     if len(code) < 4:
         return {"ok": False, "error": "bad_code"}
-    code_hash = _hash_code(code)
-
-    existing = coll.find_one({"code_hash": code_hash})
+    existing = _already_ours(coll, code)
     if existing is not None:
         # Already ours; still provision (it may have paired before any heartbeat).
         _provision(existing["node_id"], existing.get("outputs"),
@@ -306,7 +315,7 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
         coll.insert_one({
             "node_id": node_id,
             "label": (label or "Sandy node").strip(),
-            "code_hash": code_hash,
+            "code_hash": _hash_code(code),
             "capabilities": [],
             "outputs": [],
             "firmware_version": "",
@@ -320,6 +329,14 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
             return {"ok": False, "error": "one_robot"}
         logger.warning("[NodeStore] %s claimed concurrently — refusing", node_id)
         return {"ok": False, "error": "already_claimed"}
+    # A key left from whoever had it before is not this owner's.
+    from app.features.device_keys import revoke_key
+    try:
+        revoke_key(node_id)
+    except PyMongoError as exc:
+        coll.delete_one({"node_id": node_id})
+        logger.warning("[NodeStore] could not revoke the old key of %s: %s", node_id, exc)
+        return {"ok": False, "error": "pair_failed"}
     _open_key_enrolment(node_id)
     _renew_link(node_id)   # his now: its next link takes everything, and hands it its own key
     return {"ok": True, "node_id": node_id, "already": False}
@@ -447,8 +464,9 @@ def unpair_node(node_id: str) -> Dict[str, Any]:
     # the board said it took it.
     board_wiped = _wipe_board(node_id)
     # Taken is not yet done: keep it until the board shows it was wiped.
-    _keep_erase(node_id)
+    _keep_erase(node_id, taken=board_wiped)
 
+    from app.features.device_keys import revoke_key
     from app.features.device_store import delete_devices_for_node
 
     # Devices before the node row, so a racing heartbeat can't re-provision them.
@@ -457,13 +475,13 @@ def unpair_node(node_id: str) -> Dict[str, Any]:
     if devices_removed is None:
         # Its devices would outlive it, with nothing left to refuse them: stop here.
         return {"ok": False, "error": "release_failed", "board_wiped": board_wiped}
-    # A sold robot must enrol a fresh voice key.
+    # A sold robot must enrol a fresh voice key: with the old one still on record the next
+    # owner's could not. Not revoked, the release stops here and asking again finishes it.
     try:
-        from app.features.device_keys import revoke_key
         revoke_key(node_id)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[NodeStore] could not revoke the voice key of %s: %s",
-                       node_id, exc)
+    except PyMongoError as exc:
+        logger.warning("[NodeStore] could not revoke the voice key of %s: %s", node_id, exc)
+        return {"ok": False, "error": "release_failed", "board_wiped": board_wiped}
     r = coll.delete_one({"node_id": node_id})
     if r.deleted_count == 0:
         return {"ok": False, "error": "not_found",
@@ -480,10 +498,11 @@ def _renew_link(node_id: str) -> None:
     get_robot_link().renew(node_id)
 
 
-def _keep_erase(node_id: str) -> None:
+def _keep_erase(node_id: str, taken: bool) -> None:
     """The release's erase, kept for the board's next heartbeats (`_erase_if_pending`):
     its own key, sealed (it is revoked next and the board still checks with it), and the
-    restart count and network it had, which is how its wipe shows (both reset or change)."""
+    restart count and network it had, which is how its wipe shows (both reset or change).
+    ``taken``: the board said it took the erase."""
     from app.features.device_keys import KeyUnreadable, get_key
     from app.utils.ltm_crypto import encrypt_field
 
@@ -498,7 +517,7 @@ def _keep_erase(node_id: str) -> None:
             "key": encrypt_field(record["hex"]) if record else None,
             "boots": tel.get("boots") if isinstance(tel.get("boots"), int) else None,
             "ssid": str(tel.get("ssid") or "") or None,
-            "since": _now(), "sent_at": None,
+            "taken": taken, "since": _now(), "sent_at": None,
         }}, upsert=True)
     except (PyMongoError, KeyUnreadable) as exc:  # the release itself must still go through
         logger.warning("[NodeStore] erase of %s not kept for later: %s", node_id, exc)
@@ -506,8 +525,9 @@ def _keep_erase(node_id: str) -> None:
 
 def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
     """A released board's heartbeat: send its erase again, unless it shows it was wiped
-    (its restart count fell below the one at release, or it is on another network), or it
-    belongs to an account again, which it is never sent to."""
+    (its restart count fell below the one at release, or it took the erase and is on another
+    network), or it belongs to an account again, which it is never sent to. Another network
+    alone is no sign: a board that was off at the release may know several of his."""
     db = get_db()
     pending = db[_PENDING_ERASE].find_one({"_id": node_id})
     if pending is None:
@@ -516,7 +536,7 @@ def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
     boots, ssid = tel.get("boots"), str(tel.get("ssid") or "")
     wiped = (isinstance(boots, int) and isinstance(pending.get("boots"), int)
              and boots < pending["boots"])
-    moved = bool(ssid and pending.get("ssid") and ssid != pending["ssid"])
+    moved = bool(pending.get("taken") and ssid and pending.get("ssid") and ssid != pending["ssid"])
     if wiped or moved:
         db[_PENDING_ERASE].delete_one({"_id": node_id})
         logger.info("[NodeStore] %s shows it was wiped (%s); erase dropped", node_id,
@@ -548,8 +568,11 @@ def _resend_erase(node_id: str) -> bool:
         return False
     own = bytes.fromhex(decrypt_field(claimed["key"])) if claimed.get("key") else None
     commands = [_erase_command(node_id, key) for key in (own, _HMAC_KEY) if key]
-    return any(get_robot_link().send_service(f"{node_id}/factory_reset", c)
-               for c in commands if c)
+    taken = any(get_robot_link().send_service(f"{node_id}/factory_reset", c)
+                for c in commands if c)
+    if taken:
+        db[_PENDING_ERASE].update_one({"_id": node_id}, {"$set": {"taken": True}})
+    return taken
 
 
 # ── Heartbeat ingest (firmware-facing, runs outside a tenant) ────────────────

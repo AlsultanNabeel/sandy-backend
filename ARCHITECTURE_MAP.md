@@ -2091,7 +2091,7 @@ actually means:
 | Frame | Meaning |
 |---|---|
 | `auth_ok` | accepted, start streaming |
-| `auth_fail` | the HMAC did not match, a board with its own confirmed key signed with the shared one, or the JWT is not a signed-in account |
+| `auth_fail` | the HMAC did not match, or the JWT is not a signed-in account |
 | `replay` | `ts` was outside ±30 s — the **board's clock** is wrong, not the key |
 | `bad_handshake` | malformed hello |
 | `auth_not_configured` | the server has no `SANDY_WS_HMAC_KEY` at all |
@@ -2118,7 +2118,8 @@ it): the same hello again is `replay`. A paired board still on the shared factor
 let in only inside its enrolment window (`device_keys.enrolment_open`); otherwise it
 gets `rekey_needed`, before any key is sent. Its owner re-opens the window
 by typing the board's pairing code again in the app (`pair_node`'s «already ours» branch →
-`open_enrolment`, a board with no confirmed key only), or through
+`open_enrolment`, a board with no confirmed key only: one whose memory was wiped while its key
+stayed confirmed gets `rekey_needed` too, and takes the second way), or through
 `POST /api/devices/<node_id>/rekey` → `device_keys.reopen_enrolment`, which also revokes a
 confirmed key; the robot screen calls it (`RobotKeySection`, since 9 Dec 2026). Either way the board must say hello
 inside the window. Socket messages
@@ -2785,9 +2786,10 @@ that was off at release does not keep the seller's Wi-Fi. Its sealed own key, re
 network (`ssid`) at release are kept with it; each heartbeat of the released board sends the
 erase again (at most once a minute, signed with its own key, then with the shared one if it
 refused that, since it checks with whichever it still has) until it shows the wipe: `boots` lower than at release
-(the erase empties the settings store) or another network. Pairing the board again, by
+(the erase empties the settings store) or, once it said it took the erase, another network. Pairing the board again, by
 anyone, drops the row first, and the send checks the board is still nobody's: an erase never
-reaches a paired robot. `board_wiped` in the release's answer is true only when the board
+reaches a paired robot. A key that cannot be revoked stops the release (`release_failed`), and a
+robot that cannot be released stops the account's delete (`partial`): asking again finishes it. `board_wiped` in the release's answer is true only when the board
 itself took the erase; otherwise the app says it erases itself once back.
 
 `node_id` is derived on the board from `SANDY_PAIR_CODE` in `secrets.h` using the

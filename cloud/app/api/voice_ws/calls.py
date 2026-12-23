@@ -12,9 +12,10 @@ its next heartbeat unless another call holds it by then.
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -26,6 +27,11 @@ LEASE_S = 30.0
 HEARTBEAT_S = 10.0
 
 _index_on: Any = None   # the database its TTL index was made on
+
+# This process's calls: each one's token and account, and the tokens told to end.
+_here: Dict[str, str] = {}
+_to_end: set = set()
+END_WAIT_S = 6.0
 
 
 def _coll():
@@ -50,6 +56,7 @@ def claim(account: str, device: str) -> Optional[str]:
     try:
         coll = _coll()
         if coll is None or not account:
+            _here[token] = account
             return token
         now = datetime.now(timezone.utc)
         coll.find_one_and_update(
@@ -62,6 +69,7 @@ def claim(account: str, device: str) -> Optional[str]:
         return None
     except PyMongoError as exc:
         logger.warning("[voice_ws] call claim skipped (database): %s", exc)
+    _here[token] = account
     return token
 
 
@@ -86,6 +94,25 @@ def still_ours(account: str, token: str, device: str) -> bool:
     except PyMongoError as exc:
         logger.warning("[voice_ws] call lease not renewed (database): %s", exc)
         return True
+
+
+def told_to_end(token: str) -> bool:
+    return token in _to_end
+
+
+def end_for(account: str) -> bool:
+    """Every call of the account in this process is ended and waited for, before its data goes:
+    a call still open would write into what was erased. False when one is still closing."""
+    until = time.monotonic() + END_WAIT_S
+    while True:
+        mine = [t for t, who in list(_here.items()) if who == account]
+        if not mine:
+            return True
+        _to_end.update(mine)
+        if time.monotonic() >= until:
+            logger.warning("[voice_ws] a call of an account being erased is still closing")
+            return False
+        time.sleep(0.05)
 
 
 def live(account: str) -> bool:
@@ -116,6 +143,8 @@ def device_on_call(account: str) -> str:
 
 def release(account: str, token: str) -> None:
     """The call is over: its claim goes (never a newer call's)."""
+    _here.pop(token, None)
+    _to_end.discard(token)
     try:
         coll = _coll()
         if coll is not None and account:
