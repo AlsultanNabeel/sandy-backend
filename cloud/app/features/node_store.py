@@ -98,9 +98,6 @@ def _iso(dt: Any) -> str:
     return dt.isoformat() if isinstance(dt, datetime) else ""
 
 
-# Digits as an Arabic keyboard types them, to the ones printed on the robot.
-
-
 def _hash_code(code: str) -> str:
     return hashlib.sha256((code or "").strip().lower().encode("utf-8")).hexdigest()
 
