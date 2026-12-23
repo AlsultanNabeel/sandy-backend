@@ -82,7 +82,8 @@ struct ProfileView: View {
                     ConfirmCard(title: lang.s("profile.signOutUnsent"), note: lang.s("profile.signOutUnsentNote"),
                                 action: lang.s("profile.signOutAnyway"), dismiss: close) { state.signOut() }
                 } else {
-                    ConfirmCard(title: lang.s("profile.signOutAsk"), action: lang.s("profile.signOut"), dismiss: close) {
+                    ConfirmCard(title: lang.s("profile.signOutAsk"), action: lang.s("profile.signOut"),
+                                dismiss: close) {
                         // Unsent changes go first; whatever is still waiting is warned about.
                         Task {
                             if await state.sendUnsent() { state.signOut() } else {
@@ -258,13 +259,15 @@ struct ProfileSettingsView: View {
                     divider
                     link("cloud.sun", "weather.title") { WeatherView() }
                     divider
-                    Button { showPaywall = true } label: { rowLabel("crown", lang.s("paywall.title"), trailing: "chevron.forward") }
+                    Button { showPaywall = true } label: { rowLabel("crown", lang.s("paywall.title"),
+                                                                    trailing: "chevron.forward") }
                         .buttonStyle(.plain)
                 }
                 section("permissions.title") {
                     permissionRow(icon: "mic", titleKey: "permissions.mic", off: permissions.micDenied)
                     divider
-                    permissionRow(icon: "bell", titleKey: "permissions.notifications", off: permissions.notificationsDenied)
+                    permissionRow(icon: "bell", titleKey: "permissions.notifications",
+                                  off: permissions.notificationsDenied)
                     PermissionCard(kind: .mic)
                     PermissionCard(kind: .notifications)
                 }
@@ -315,7 +318,8 @@ struct ProfileSettingsView: View {
         }
     }
 
-    private func rowLabel(_ icon: String, _ title: String, value: String = "", valueColor: Color = Theme.Colors.tertiaryText,
+    private func rowLabel(_ icon: String, _ title: String, value: String = "",
+                          valueColor: Color = Theme.Colors.tertiaryText,
                           trailing: String?) -> some View {
         HStack(spacing: Theme.Spacing.md) {
             Image(systemName: icon)
@@ -353,7 +357,8 @@ struct ProfileSettingsView: View {
     @ViewBuilder
     private func linkRow(icon: String, titleKey: String, link: String) -> some View {
         if let url = AppLinks.url(link) {
-            Link(destination: url) { rowLabel(icon, lang.s(titleKey), trailing: "arrow.up.forward") }.buttonStyle(.plain)
+            Link(destination: url) { rowLabel(icon, lang.s(titleKey),
+                                              trailing: "arrow.up.forward") }.buttonStyle(.plain)
         } else {
             rowLabel(icon, lang.s(titleKey), value: lang.s("settings.soon"), trailing: nil)
         }

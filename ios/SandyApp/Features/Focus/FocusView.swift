@@ -241,7 +241,8 @@ private struct TimerSection: View {
 
     private var running: some View {
         VStack(spacing: Theme.Spacing.md) {
-            Text(String(format: lang.s("focus.line.cycle"), AppLocale.number(status.cycleIdx), AppLocale.number(status.cycles)))
+            Text(String(format: lang.s("focus.line.cycle"), AppLocale.number(status.cycleIdx),
+                        AppLocale.number(status.cycles)))
                 .font(Theme.Typography.callout)
                 .foregroundColor(Theme.Colors.secondaryText)
                 .contentTransition(.numericText())

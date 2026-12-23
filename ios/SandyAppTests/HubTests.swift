@@ -175,7 +175,8 @@ final class HubTests: XCTestCase {
         XCTAssertTrue(job.isRunning)
         XCTAssertFalse(job.settled)
         XCTAssertEqual(StubNetwork.requests.first?.url?.absoluteString.contains("/api/jobs/j%2F1"), true)
-        XCTAssertNotEqual(JobCard.text(job, lang: LanguageManager.shared), JobCard.text(nil, lang: LanguageManager.shared))
+        XCTAssertNotEqual(JobCard.text(job, lang: LanguageManager.shared),
+                          JobCard.text(nil, lang: LanguageManager.shared))
     }
 
     func testTheStreamCarriesTheLineAndTheJob() async throws {

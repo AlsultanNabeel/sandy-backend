@@ -62,7 +62,8 @@ struct LiveVoiceView: View {
                 )
                 .frame(width: 320, height: 320)
                 .scaleEffect(pulse ? pulseHigh : pulseLow)
-                .animation(Animation.easeInOut(duration: pulseSpeed).repeatForever(autoreverses: true).reduced, value: pulse)
+                .animation(Animation.easeInOut(duration: pulseSpeed).repeatForever(autoreverses: true).reduced,
+                           value: pulse)
 
             SandyRobot(size: 168,
                        blink: false,

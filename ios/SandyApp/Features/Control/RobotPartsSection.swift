@@ -205,12 +205,14 @@ struct NeckDial: View {
             let knob = CGPoint(x: centre.x + radius * cos(theta), y: centre.y - radius * sin(theta))
             ZStack {
                 Path { p in
-                    p.addArc(center: centre, radius: radius, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                    p.addArc(center: centre, radius: radius, startAngle: .degrees(180), endAngle: .degrees(0),
+                             clockwise: false)
                 }
                 .stroke(Theme.Colors.surface, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 Path { p in
                     // From under the number out to the knob, so it never crosses the words.
-                    p.move(to: CGPoint(x: centre.x + radius * 0.62 * cos(theta), y: centre.y - radius * 0.62 * sin(theta)))
+                    p.move(to: CGPoint(x: centre.x + radius * 0.62 * cos(theta),
+                                       y: centre.y - radius * 0.62 * sin(theta)))
                     p.addLine(to: knob)
                 }
                 .stroke(Theme.Colors.accent.opacity(0.5), style: StrokeStyle(lineWidth: 2, lineCap: .round))
@@ -288,7 +290,8 @@ struct RobotVolume: View {
                 .foregroundColor(Theme.Colors.secondaryText)
                 .frame(width: 28)
                 .accessibilityHidden(true)
-            Slider(value: $level, in: Double(device.dimmerMin)...Double(max(device.dimmerMax, device.dimmerMin + 1)), step: 1,
+            Slider(value: $level, in: Double(device.dimmerMin)...Double(max(device.dimmerMax, device.dimmerMin + 1)),
+                   step: 1,
                    onEditingChanged: { editing in
                        dragging = editing
                        if !editing {

@@ -550,7 +550,8 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
         engine.prepare()
         if !engine.isRunning {
             do { try engine.start() } catch {
-                Self.log.error("restart after configuration change failed: \(error.localizedDescription, privacy: .public)")
+                let reason = error.localizedDescription
+                Self.log.error("restart after configuration change failed: \(reason, privacy: .public)")
             }
         }
         playIfRunning()

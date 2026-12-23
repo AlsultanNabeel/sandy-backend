@@ -68,12 +68,14 @@ struct TodayView: View {
             .bubble(item: $editingTask) { t, close in
                 let notes = ListItem.listsWithNotes.contains(t.list)
                 BlockDetailCard(subject: .item(t, isHabit: false, hasNotes: notes), title: lang.s("today.task"),
-                                save: { tasks.update(api: state.api, t, $0.itemDraft(isHabit: false, hasNotes: notes)) },
+                                save: { tasks.update(api: state.api, t,
+                                                     $0.itemDraft(isHabit: false, hasNotes: notes)) },
                                 delete: { tasks.delete(api: state.api, t) }, dismiss: close)
             }
             .bubble(item: $editingHabit) { h, close in
                 BlockDetailCard(subject: .item(h, isHabit: true, hasNotes: false), title: lang.s("today.habit"),
-                                save: { habits.update(api: state.api, h, $0.itemDraft(isHabit: true, hasNotes: false)) },
+                                save: { habits.update(api: state.api, h,
+                                                      $0.itemDraft(isHabit: true, hasNotes: false)) },
                                 delete: { habits.delete(api: state.api, h) }, dismiss: close)
             }
             .bubble(item: $editingReminder) { r, close in

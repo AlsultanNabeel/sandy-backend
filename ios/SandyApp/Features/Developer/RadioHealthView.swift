@@ -54,7 +54,8 @@ struct RadioHealthView: View {
             parts.append(LanguageManager.shared.n("radio.fails", link.failsInRow))
         }
         if link.phoneDead > 0 {
-            parts.append(String(format: L10nRadio.s("phoneDead"), link.phoneDead.formatted(.number.locale(AppLocale.current))))
+            parts.append(String(format: L10nRadio.s("phoneDead"),
+                                link.phoneDead.formatted(.number.locale(AppLocale.current))))
         }
         if !link.codec.isEmpty { parts.append(link.codec) }
         return parts.joined(separator: " · ")

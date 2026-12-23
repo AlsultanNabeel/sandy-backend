@@ -96,7 +96,8 @@ struct ItemsView: View {
             let store = item.done ? closed : open
             let notes = ListItem.listsWithNotes.contains(item.list)
             BlockDetailCard(subject: .item(item, isHabit: isHabits, hasNotes: notes), title: title,
-                            save: { store.update(api: state.api, item, $0.itemDraft(isHabit: isHabits, hasNotes: notes)) },
+                            save: { store.update(api: state.api, item,
+                                                 $0.itemDraft(isHabit: isHabits, hasNotes: notes)) },
                             delete: { store.delete(api: state.api, item) }, dismiss: close)
         }
         .sheet(isPresented: $addingFull) {
@@ -106,7 +107,8 @@ struct ItemsView: View {
                                 title: title, isNew: true, draft: BlockDraft(text: draft),
                                 save: { new in
                                     draft = ""
-                                    Task { await open.add(api: state.api, new.itemDraft(isHabit: isHabits, hasNotes: notes)) }
+                                    Task { await open.add(api: state.api,
+                                                          new.itemDraft(isHabit: isHabits, hasNotes: notes)) }
                                 }, dismiss: { addingFull = false })
             }
             .environmentObject(lang)
@@ -357,8 +359,10 @@ struct SchedulesView: View {
                                                    allowRepeat: store.kind == "reminder"),
                                 title: title, isNew: true,
                                 save: { new in
-                                    Task { _ = await store.add(api: state.api, text: new.trimmed, at: new.time ?? Date(),
-                                                               recurrence: new.repeatRule.isEmpty ? nil : new.repeatRule,
+                                    Task { _ = await store.add(api: state.api, text: new.trimmed,
+                                                               at: new.time ?? Date(),
+                                                               recurrence: new.repeatRule.isEmpty
+                                                                   ? nil : new.repeatRule,
                                                                alarm: new.alarm) }
                                 }, dismiss: { adding = false })
             }

@@ -327,7 +327,8 @@ struct TableSchemaSheet: View {
 
     private func newFields() -> [NewTableField] {
         fields.filter { $0.fieldID == nil && !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
-            .map { NewTableField(name: $0.name, type: $0.type, options: $0.type == "choice" ? options($0.options) : nil) }
+            .map { NewTableField(name: $0.name, type: $0.type,
+                                 options: $0.type == "choice" ? options($0.options) : nil) }
     }
 
     private func save() async {

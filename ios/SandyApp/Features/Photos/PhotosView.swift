@@ -179,7 +179,8 @@ struct PhotosView: View {
         .buttonStyle(PressScale())
         .accessibilityLabel(photo.name)
         .contextMenu {
-            Button(role: .destructive) { deleting = photo } label: { Label(lang.s("photos.delete"), systemImage: "trash") }
+            Button(role: .destructive) { deleting = photo } label: { Label(lang.s("photos.delete"),
+                                                                           systemImage: "trash") }
         }
     }
 

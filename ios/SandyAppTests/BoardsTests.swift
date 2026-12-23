@@ -31,7 +31,8 @@ final class BoardsTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        return try files.map { ($0.lastPathComponent, try JSONDecoder().decode(SandyBoard.self, from: Data(contentsOf: $0))) }
+        return try files.map { ($0.lastPathComponent,
+                                try JSONDecoder().decode(SandyBoard.self, from: Data(contentsOf: $0))) }
     }
 
     func testTheTenPagesDecodeWithNoUnknownPiece() throws {

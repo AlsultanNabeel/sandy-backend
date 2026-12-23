@@ -94,7 +94,8 @@ extension ListItem {
 
 extension ScheduleItem {
     static func blank(kind: String) -> ScheduleItem {
-        ScheduleItem(id: "", kind: kind, text: "", fireAt: ISO8601DateFormatter().string(from: EditTimes.nextRoundHour()))
+        ScheduleItem(id: "", kind: kind, text: "",
+                     fireAt: ISO8601DateFormatter().string(from: EditTimes.nextRoundHour()))
     }
 }
 

@@ -186,8 +186,10 @@ final class TablesTests: XCTestCase {
     /// either way.
     func testAColumnSortsByItsType() {
         let rows = [
-            TableRow(id: "a", text: "", values: ["amount": .number(75), "day": .string("2026-12-01"), "note": .string("ب")]),
-            TableRow(id: "b", text: "", values: ["amount": .number(9), "day": .string("2026-11-30"), "note": .string("أ")]),
+            TableRow(id: "a", text: "",
+                     values: ["amount": .number(75), "day": .string("2026-12-01"), "note": .string("ب")]),
+            TableRow(id: "b", text: "",
+                     values: ["amount": .number(9), "day": .string("2026-11-30"), "note": .string("أ")]),
             TableRow(id: "c", text: "", values: ["day": .string("2026-12-08"), "note": .string("ت")]),
         ]
         let amount = expenses.fields[2], day = expenses.fields[3], note = expenses.fields[0]

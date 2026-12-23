@@ -144,7 +144,8 @@ struct BrowserLoginView: View {
             }
         }
         do {
-            _ = try await state.api.saveBrowserSignIn(site: site, signIn: BrowserSignIn(cookies: cookies, storage: storage))
+            _ = try await state.api.saveBrowserSignIn(site: site,
+                                                      signIn: BrowserSignIn(cookies: cookies, storage: storage))
             await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
             dismiss()
         } catch {

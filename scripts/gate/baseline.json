@@ -57,24 +57,16 @@
   "ios/SandyApp/Core/Networking/APIClient+Chat.swift": {
    "cyclomatic_complexity": 1
   },
-  "ios/SandyApp/Core/Networking/APIClient+Idle.swift": {
-   "line_length": 1
-  },
   "ios/SandyApp/Features/Blocks/BlockDetail.swift": {
-   "file_length": 1,
-   "line_length": 1
+   "file_length": 1
   },
   "ios/SandyApp/Features/Blocks/BlockStores.swift": {
    "file_length": 1
   },
   "ios/SandyApp/Features/Blocks/BlockViews.swift": {
-   "file_length": 1,
-   "line_length": 4
+   "file_length": 1
   },
   "ios/SandyApp/Features/Boards/BoardView.swift": {
-   "line_length": 1
-  },
-  "ios/SandyApp/Features/Boards/BoardsStore.swift": {
    "line_length": 1
   },
   "ios/SandyApp/Features/Boards/PieceViews.swift": {
@@ -83,13 +75,9 @@
   "ios/SandyApp/Features/Browser/BrowserStore.swift": {
    "line_length": 1
   },
-  "ios/SandyApp/Features/Browser/BrowserWebView.swift": {
-   "line_length": 1
-  },
   "ios/SandyApp/Features/Control/ControlView.swift": {
    "cyclomatic_complexity": 1,
-   "file_length": 1,
-   "line_length": 3
+   "file_length": 1
   },
   "ios/SandyApp/Features/Control/DeviceSheet.swift": {
    "line_length": 1
@@ -97,35 +85,20 @@
   "ios/SandyApp/Features/Control/DevicesStore.swift": {
    "cyclomatic_complexity": 1
   },
-  "ios/SandyApp/Features/Control/RobotPartsSection.swift": {
-   "line_length": 3
-  },
-  "ios/SandyApp/Features/Developer/DeveloperView.swift": {
+  "ios/SandyApp/Features/Developer/RadioHealthView.swift": {
    "line_length": 1
   },
-  "ios/SandyApp/Features/Developer/RadioHealthView.swift": {
-   "line_length": 2
-  },
-  "ios/SandyApp/Features/Focus/FocusHistoryView.swift": {
-   "line_length": 2
-  },
   "ios/SandyApp/Features/Focus/FocusView.swift": {
-   "line_length": 2
-  },
-  "ios/SandyApp/Features/Hub/WaitingSection.swift": {
-   "line_length": 2
+   "line_length": 1
   },
   "ios/SandyApp/Features/Idle/IdleView.swift": {
-   "line_length": 3
+   "line_length": 2
   },
   "ios/SandyApp/Features/Layout/ComponentViews.swift": {
    "cyclomatic_complexity": 2
   },
   "ios/SandyApp/Features/Life/LifeCards.swift": {
    "file_length": 1
-  },
-  "ios/SandyApp/Features/Listen/ListenView.swift": {
-   "line_length": 2
   },
   "ios/SandyApp/Features/Onboarding/OnboardingView.swift": {
    "file_length": 1,
@@ -135,16 +108,14 @@
    "line_length": 1
   },
   "ios/SandyApp/Features/Photos/PhotosView.swift": {
-   "file_length": 1,
-   "line_length": 1
+   "file_length": 1
   },
   "ios/SandyApp/Features/Profile/ProfileView.swift": {
    "file_length": 1,
-   "line_length": 6
+   "line_length": 1
   },
   "ios/SandyApp/Features/Sandy/ChatAttachments.swift": {
-   "file_length": 1,
-   "line_length": 3
+   "file_length": 1
   },
   "ios/SandyApp/Features/Sandy/ChatMarkdown.swift": {
    "cyclomatic_complexity": 1,
@@ -162,22 +133,18 @@
    "file_length": 1,
    "type_body_length": 1
   },
-  "ios/SandyApp/Features/Sandy/LiveVoiceView.swift": {
-   "line_length": 1
-  },
   "ios/SandyApp/Features/Sandy/SandyRobot.swift": {
    "cyclomatic_complexity": 1,
    "function_body_length": 1
   },
   "ios/SandyApp/Features/Tables/TableRowSheet.swift": {
-   "line_length": 2
+   "line_length": 1
   },
   "ios/SandyApp/Features/Tables/TableView.swift": {
    "file_length": 1,
    "line_length": 1
   },
   "ios/SandyApp/Features/Today/TodayView.swift": {
-   "line_length": 2,
    "type_body_length": 1
   },
   "ios/SandyApp/Features/Today/UpNextCard.swift": {
@@ -185,8 +152,7 @@
   },
   "ios/SandyApp/Services/GeminiLiveManager.swift": {
    "cyclomatic_complexity": 1,
-   "file_length": 1,
-   "line_length": 1
+   "file_length": 1
   },
   "ios/SandyApp/Services/NotificationManager.swift": {
    "file_length": 1,
@@ -195,14 +161,8 @@
   "ios/SandyApp/Services/PhotoSaver.swift": {
    "line_length": 1
   },
-  "ios/SandyAppTests/BoardsTests.swift": {
-   "line_length": 1
-  },
   "ios/SandyAppTests/ChatPartsTests.swift": {
    "line_length": 2
-  },
-  "ios/SandyAppTests/HubTests.swift": {
-   "line_length": 1
   },
   "ios/SandyAppTests/LearningTests.swift": {
    "line_length": 1
@@ -210,26 +170,17 @@
   "ios/SandyAppTests/NodeWiFiTests.swift": {
    "line_length": 1
   },
-  "ios/SandyAppTests/NotificationTests.swift": {
-   "line_length": 1
-  },
   "ios/SandyAppTests/PhotoViewerTests.swift": {
-   "line_length": 1
-  },
-  "ios/SandyAppTests/SameRequestTests.swift": {
    "line_length": 1
   },
   "ios/SandyAppTests/ScreenSnapshots.swift": {
    "cyclomatic_complexity": 1,
    "file_length": 1,
-   "line_length": 13,
+   "line_length": 8,
    "type_body_length": 1
   },
   "ios/SandyAppTests/SessionTests.swift": {
    "line_length": 1
-  },
-  "ios/SandyAppTests/TablesTests.swift": {
-   "line_length": 2
   }
  },
  "unused": [

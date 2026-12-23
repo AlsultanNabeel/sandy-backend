@@ -137,7 +137,8 @@ private struct ListenSessionSheet: View {
                         .foregroundColor(Theme.Colors.primaryText)
                     Spacer(minLength: 0)
                     if !task.added {
-                        Button(lang.s("listen.addOne")) { run { try await state.api.addListenTasks(id: session.id, which: [task.n]) } }
+                        Button(lang.s("listen.addOne")) { run { try await state.api.addListenTasks(id: session.id,
+                                                                                                   which: [task.n]) } }
                             .font(Theme.Typography.caption)
                             .disabled(store.working)
                     }
@@ -160,7 +161,8 @@ private struct ListenSessionSheet: View {
                     Text(lang.s("listen.discard")).frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .disabled(store.working)
-                .confirmationDialog(lang.s("listen.discardAsk"), isPresented: $askingDiscard, titleVisibility: .visible) {
+                .confirmationDialog(lang.s("listen.discardAsk"), isPresented: $askingDiscard,
+                                    titleVisibility: .visible) {
                     Button(lang.s("listen.discard"), role: .destructive) {
                         Task {
                             if await store.act(api: state.api, { try await state.api.discardListen(id: session.id) }) {

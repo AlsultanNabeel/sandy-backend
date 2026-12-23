@@ -75,7 +75,8 @@ struct IdleView: View {
                 Stepper(String(format: lang.s("idle.day"), AppLocale.number(day)), value: $day, in: 1...31)
                 Button(lang.s("idle.saveBirthday")) {
                     editingBirthday = false
-                    Task { await store.act(api: state.api) { try await state.api.setIdleBirthday(month: month, day: day) } }
+                    Task { await store.act(api: state.api) { try await state.api.setIdleBirthday(month: month,
+                                                                                                 day: day) } }
                 }
             } else {
                 HStack {

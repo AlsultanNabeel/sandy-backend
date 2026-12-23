@@ -123,7 +123,8 @@ final class ScreenSnapshots: XCTestCase {
     func testSheets() async throws {
         for lang in [AppLang.ar, .en] {
             StubNetwork.install(Self.lifeAnswers)
-            let task = ScheduledTask(id: "t1", title: "Gold", instructions: lang == .ar ? "شوف سعر الدهب" : "Check the gold price",
+            let task = ScheduledTask(id: "t1", title: "Gold",
+                                     instructions: lang == .ar ? "شوف سعر الدهب" : "Check the gold price",
                                      everyMinutes: 120, status: "running", nextAt: "", failures: 0, lastError: "",
                                      unseen: 0, delivery: nil)
             try await snap("task-edit", lang, TaskEditSheet(task: task, store: ScheduledTasksStore()))
@@ -423,7 +424,8 @@ final class ScreenSnapshots: XCTestCase {
         for lang in [AppLang.ar, .en] {
             for empty in [false, true] {
                 StubNetwork.install(Self.todayAnswers(lang, empty: empty))
-                try await snap(empty ? "today-empty" : "today", lang, wait: 4, height: empty ? 852 : 1500, state: { state in
+                try await snap(empty ? "today-empty" : "today", lang, wait: 4, height: empty ? 852 : 1500,
+                               state: { state in
                     state.serverFeatures = ServerFeatures(on: ["hub"])
                     state.onboarding.name = lang == .ar ? "نبيل" : "Nabeel"
                 }, NavigationStack { TodayView() })
@@ -502,9 +504,12 @@ final class ScreenSnapshots: XCTestCase {
                     let now = ISO8601DateFormatter().string(from: Date())
                     let old = snapISO(-9 * 86400)
                     json = """
-                    {"items": [{"id": "c1", "title": "\(ar ? "خطة رحلة عمّان" : "Amman trip plan")", "updated_at": "\(now)"},
-                               {"id": "c2", "title": "\(ar ? "وصفة المقلوبة" : "Maqluba recipe")", "updated_at": "\(now)"},
-                               {"id": "c3", "title": "\(ar ? "مصاريف الشهر" : "This month's spending")", "updated_at": "\(old)"}]}
+                    {"items": [{"id": "c1", "title": "\(ar ? "خطة رحلة عمّان" : "Amman trip plan")",
+                                "updated_at": "\(now)"},
+                               {"id": "c2", "title": "\(ar ? "وصفة المقلوبة" : "Maqluba recipe")",
+                                "updated_at": "\(now)"},
+                               {"id": "c3", "title": "\(ar ? "مصاريف الشهر" : "This month's spending")",
+                                "updated_at": "\(old)"}]}
                     """
                 default: json = "{}"
                 }

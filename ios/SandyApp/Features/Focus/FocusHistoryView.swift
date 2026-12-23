@@ -196,8 +196,10 @@ enum FocusHistoryText {
             if calendar.isDateInYesterday(start) { return lang.s("focus.history.yesterday") }
             return AppLocale.dateTime(start, dateStyle: .medium, timeStyle: .none)
         case .week:
-            if calendar.isDate(start, equalTo: now, toGranularity: .weekOfYear) { return lang.s("focus.history.thisWeek") }
-            return String(format: lang.s("focus.history.weekOf"), AppLocale.dateTime(start, dateStyle: .medium, timeStyle: .none))
+            if calendar.isDate(start, equalTo: now,
+                               toGranularity: .weekOfYear) { return lang.s("focus.history.thisWeek") }
+            return String(format: lang.s("focus.history.weekOf"),
+                          AppLocale.dateTime(start, dateStyle: .medium, timeStyle: .none))
         case .month:
             if calendar.isDate(start, equalTo: now, toGranularity: .month) { return lang.s("focus.history.thisMonth") }
             return AppLocale.month(start)

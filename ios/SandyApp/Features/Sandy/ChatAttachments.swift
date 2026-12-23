@@ -89,7 +89,8 @@ final class AttachmentComposer: ObservableObject {
         let id = item.id
         uploads[id] = Task { @MainActor [weak self] in
             do {
-                let saved = try await api.uploadAttachment(data, id: id.uuidString, name: item.name, mime: mime) { share in
+                let saved = try await api.uploadAttachment(data, id: id.uuidString, name: item.name,
+                                                           mime: mime) { share in
                     Task { @MainActor in self?.update(id) { $0.progress = share } }
                 }
                 self?.update(id) { $0.uploaded = saved; $0.progress = 1 }
@@ -157,7 +158,8 @@ struct AttachButton: View {
 
     var body: some View {
         Menu {
-            Button { showPhotos = true } label: { Label(lang.s("chat.attachPhotos"), systemImage: "photo.on.rectangle") }
+            Button { showPhotos = true } label: { Label(lang.s("chat.attachPhotos"),
+                                                        systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { showCamera = true } label: { Label(lang.s("chat.attachCamera"), systemImage: "camera") }
             }
@@ -551,7 +553,8 @@ struct ImageViewer: View {
                         Task { await keep() }
                     }
                     viewerButton("chat.editImage", "wand.and.stars", busy: working) {
-                        withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.85).reduced) { editing = true }
+                        withAnimation(Animation.spring(response: 0.35,
+                                                       dampingFraction: 0.85).reduced) { editing = true }
                         wordsFocused = true
                     }
                 }

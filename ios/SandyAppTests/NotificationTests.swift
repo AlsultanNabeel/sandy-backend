@@ -169,7 +169,8 @@ final class NotificationTests: XCTestCase {
         XCTAssertNil(fake.pending["reminder.r29"], "the farthest went past the cap")
         await waitFor { !sent("/api/schedules/armed").isEmpty }
         let armed = try XCTUnwrap(sent("/api/schedules/armed").last?["ids"] as? [String])
-        XCTAssertEqual(Set(armed), Set(items.filter { !$0.contains(".again") }.map { String($0.dropFirst("reminder.".count)) }),
+        XCTAssertEqual(Set(armed),
+                       Set(items.filter { !$0.contains(".again") }.map { String($0.dropFirst("reminder.".count)) }),
                        "a reminder not scheduled was told to the server")
     }
 

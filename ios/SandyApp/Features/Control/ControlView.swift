@@ -74,7 +74,8 @@ struct ControlView: View {
                 .environmentObject(lang)
             }
             .bubble(item: $renamingNode) { node, close in
-                RenameCard(heading: lang.s("control.node.renameTitle"), placeholder: lang.s("control.node.labelPlaceholder"),
+                RenameCard(heading: lang.s("control.node.renameTitle"),
+                           placeholder: lang.s("control.node.labelPlaceholder"),
                            current: node.label, dismiss: close) { label in
                     Task { try? await store.rename(api: state.api, node: node, label: label) }
                 }
@@ -259,7 +260,8 @@ struct ControlView: View {
                     ForEach(Array(parts.enumerated()), id: \.element.id) { index, part in
                         if index > 0 { divider }
                         NavigationLink { RobotView() } label: {
-                            RobotRow(icon: DeviceTile.icon(part), title: part.label, value: DeviceTile.stateWord(part, lang))
+                            RobotRow(icon: DeviceTile.icon(part), title: part.label,
+                                     value: DeviceTile.stateWord(part, lang))
                         }
                         .buttonStyle(.plain)
                     }
@@ -387,7 +389,8 @@ struct ControlView: View {
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.vertical, Theme.Spacing.xs)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.card,
+                                             style: .continuous).fill(Theme.Colors.card))
         }
     }
 }

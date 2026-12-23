@@ -185,7 +185,8 @@ final class BoardsStore: LoadableStore {
     /// and its unit after a space that never breaks («٥٠ جنيه»).
     static func number(_ value: Double?, unit: String?) -> String {
         guard let value else { return LanguageManager.shared.s("boards.noValue") }
-        let shown = value == value.rounded() && abs(value) < 1e15 ? AppLocale.number(Int(value)) : AppLocale.number(value)
+        let shown = value == value.rounded() && abs(value) < 1e15
+            ? AppLocale.number(Int(value)) : AppLocale.number(value)
         let unit = (unit ?? "").trimmingCharacters(in: .whitespaces)
         return unit.isEmpty ? shown : shown + "\u{00A0}" + unit
     }
