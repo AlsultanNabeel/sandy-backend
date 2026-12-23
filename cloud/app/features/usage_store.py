@@ -135,7 +135,7 @@ def _seconds_today(user_id: str, field: str) -> float:
 
 
 def _add_seconds(user_id: str, field: str, seconds: float) -> None:
-    if get_db() is None or not user_id or seconds <= 0:
+    if get_db() is None or not user_id or not seconds:
         return
     now = _now()
     try:
@@ -155,7 +155,8 @@ def voice_seconds_today(user_id: str) -> float:
 
 
 def add_voice_seconds(user_id: str, seconds: float) -> None:
-    """Add a finished call's (or a read-aloud's) seconds to today's count."""
+    """Add a finished call's (or a read-aloud's) seconds to today's count; below zero gives back
+    what a read-aloud took before its speech was made."""
     _add_seconds(user_id, "voice_s", seconds)
 
 

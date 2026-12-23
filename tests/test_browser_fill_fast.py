@@ -246,3 +246,22 @@ def test_a_page_the_fast_path_does_not_take_is_kept_so_and_goes_to_the_agent_at_
         browser_job.stop_for("userA")
     _fill("en", "fill it, name Nabeel")
     assert fast.reads == [1] and len(fast.agent_ran) == 2
+
+
+def test_a_card_field_a_choice_shows_stops_the_fast_fill_as_it_stops_the_agent(fast, monkeypatch):
+    import json
+
+    from app.brain import browser_guard
+    _level("submit")
+    page = _page("form_reveals.html")
+    fast.pages = [page, page.replace(' data-sandy-hidden="1"', "")]
+    fast.table = [{"field": "name", "value": "Nabeel"}, {"field": "topic", "value": "Other"}]
+    evaluate = browser_cdp.evaluate
+
+    async def shown(client, tab, js):
+        if js == browser_guard.SNAPSHOT_JS and fast.sets:
+            return json.dumps({"url": URL, "fields": [{"type": "text", "autocomplete": "cc-number"}]})
+        return await evaluate(client, tab, js)
+    monkeypatch.setattr(browser_cdp, "evaluate", shown)
+    out = _fill("en", "contact them: name Nabeel, topic other")
+    assert not out["ok"] and not out.get("needs_confirmation") and fast.agent_ran == []

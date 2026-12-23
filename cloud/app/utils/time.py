@@ -11,8 +11,8 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timedelta, tzinfo
-from typing import Dict, Optional, Tuple
+from datetime import datetime, timedelta, timezone, tzinfo
+from typing import Any, Dict, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -24,6 +24,13 @@ _DEFAULT = ZoneInfo(DEFAULT_ZONE)
 _TTL_SECONDS = 60
 _cache: Dict[str, Tuple[ZoneInfo, float]] = {}
 _lock = threading.Lock()
+
+
+def as_utc(value: Any) -> Optional[datetime]:
+    """A stored time with its zone (Mongo hands them back naive, in UTC); None for anything else."""
+    if not isinstance(value, datetime):
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 def _zone_or_none(name: str) -> Optional[ZoneInfo]:

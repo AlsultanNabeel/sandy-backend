@@ -49,9 +49,11 @@ struct ControlView: View {
                     .environmentObject(state)
                     .environmentObject(lang)
             }
-            .task {
-                await store.load(api: state.api)
-                await loadTimers()
+            .task { await reload() }
+            .refreshOnReturn { await reload() }
+            // After a chat turn or a call: «طفي الضو» shows on the tile too.
+            .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
+                Task { await reload() }
             }
             .sheet(item: $adding) { type in
                 DeviceSheet(nodes: store.nodes, startType: type) { draft in
@@ -89,7 +91,8 @@ struct ControlView: View {
     @ViewBuilder
     private var whole: some View {
         if let only {
-            sectionView(only)
+            // The stack is there before the part has anything to show: the load hangs on it.
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) { sectionView(only) }
         } else {
             screen
         }
@@ -98,7 +101,6 @@ struct ControlView: View {
     private var screen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                if store.demo { DemoBanner() }
                 if !store.notice.isEmpty {
                     SandyNotice(store.notice, kind: .gentleWarning)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -112,27 +114,25 @@ struct ControlView: View {
         .background(SandyBackground())
         .navigationTitle(lang.s("control.title"))
         .toolbar {
-            if !store.demo {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        if !store.nodes.isEmpty {
-                            Button { adding = .ir } label: {
-                                Label(lang.s("control.teach.title"), systemImage: "dot.radiowaves.left.and.right")
-                            }
-                            Button { adding = .switch } label: {
-                                Label(lang.s("control.device.add"), systemImage: "plus")
-                            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    if !store.nodes.isEmpty {
+                        Button { adding = .ir } label: {
+                            Label(lang.s("control.teach.title"), systemImage: "dot.radiowaves.left.and.right")
                         }
-                        Button { showPairNode = true } label: {
-                            Label(lang.s("control.node.pair"), systemImage: "antenna.radiowaves.left.and.right")
+                        Button { adding = .switch } label: {
+                            Label(lang.s("control.device.add"), systemImage: "plus")
                         }
-                    } label: {
-                        Image(systemName: "plus")
-                            .scaledFont(Theme.Icon.md, weight: .semibold)
-                            .frame(minWidth: 44, minHeight: 44)
                     }
-                    .accessibilityLabel(lang.s("control.add"))
+                    Button { showPairNode = true } label: {
+                        Label(lang.s("control.node.pair"), systemImage: "antenna.radiowaves.left.and.right")
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .scaledFont(Theme.Icon.md, weight: .semibold)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
+                .accessibilityLabel(lang.s("control.add"))
             }
         }
         .pullToRefresh {
@@ -229,20 +229,18 @@ struct ControlView: View {
                 .foregroundColor(Theme.Colors.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            if !store.demo {
-                Button {
-                    Haptics.play(.selection)
-                    if store.nodes.isEmpty { showPairNode = true } else { adding = .ir }
-                } label: {
-                    Text(lang.s(store.nodes.isEmpty ? "control.node.pair" : "control.teach.start"))
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.onAccent)
-                        .padding(.horizontal, Theme.Spacing.xl)
-                        .frame(minHeight: 48)
-                        .background(Capsule().fill(Theme.Colors.accent))
-                }
-                .buttonStyle(PressScale())
+            Button {
+                Haptics.play(.selection)
+                if store.nodes.isEmpty { showPairNode = true } else { adding = .ir }
+            } label: {
+                Text(lang.s(store.nodes.isEmpty ? "control.node.pair" : "control.teach.start"))
+                    .font(Theme.Typography.button)
+                    .foregroundColor(Theme.Colors.onAccent)
+                    .padding(.horizontal, Theme.Spacing.xl)
+                    .frame(minHeight: 48)
+                    .background(Capsule().fill(Theme.Colors.accent))
             }
+            .buttonStyle(PressScale())
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Theme.Spacing.xl)
@@ -308,55 +306,58 @@ struct ControlView: View {
                 }
             }
             Spacer(minLength: 0)
-            if !store.demo {
-                Menu {
-                    Button { renamingNode = node } label: {
-                        Label(lang.s("control.node.rename"), systemImage: "pencil")
-                    }
-                    NavigationLink {
-                        NodeWiFiView(node: node, onFinished: {
-                            await store.load(api: state.api)
-                            return store.nodes.first { $0.id == node.id }
-                        })
-                    } label: { Label(lang.s("wifi.title"), systemImage: "wifi") }
-                    NavigationLink { RobotTestView(store: store, node: node) } label: {
-                        Label(lang.s("robot.test.title"), systemImage: "waveform.badge.magnifyingglass")
-                    }
-                    if RobotUpdateAccess.shows(on: state.serverFeatures.on) {
-                        Button {
-                            Task { await store.checkForUpdate(api: state.api, node: node) }
-                        } label: {
-                            Label(lang.s("control.node.update.check"),
-                                  systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .disabled(store.checkingUpdate != nil)
-                        Button {
-                            Task { await store.checkForUpdate(api: state.api, node: node, force: true) }
-                        } label: {
-                            Label(lang.s("control.node.update.now"),
-                                  systemImage: "arrow.down.circle")
-                        }
-                        .disabled(store.checkingUpdate != nil)
-                    }
-                    Button(role: .destructive) { unpairing = node } label: {
-                        Label(lang.s("control.node.unpair"), systemImage: "minus.circle")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .scaledFont(Theme.Icon.md, weight: .semibold)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            Menu {
+                Button { renamingNode = node } label: {
+                    Label(lang.s("control.node.rename"), systemImage: "pencil")
                 }
-                .accessibilityLabel(lang.s("control.node.more"))
+                NavigationLink {
+                    NodeWiFiView(node: node, onFinished: {
+                        await store.load(api: state.api)
+                        return store.nodes.first { $0.id == node.id }
+                    })
+                } label: { Label(lang.s("wifi.title"), systemImage: "wifi") }
+                NavigationLink { RobotTestView(store: store, node: node) } label: {
+                    Label(lang.s("robot.test.title"), systemImage: "waveform.badge.magnifyingglass")
+                }
+                if RobotUpdateAccess.shows(on: state.serverFeatures.on) {
+                    Button {
+                        Task { await store.checkForUpdate(api: state.api, node: node) }
+                    } label: {
+                        Label(lang.s("control.node.update.check"),
+                              systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(store.checkingUpdate != nil)
+                    Button {
+                        Task { await store.checkForUpdate(api: state.api, node: node, force: true) }
+                    } label: {
+                        Label(lang.s("control.node.update.now"),
+                              systemImage: "arrow.down.circle")
+                    }
+                    .disabled(store.checkingUpdate != nil)
+                }
+                Button(role: .destructive) { unpairing = node } label: {
+                    Label(lang.s("control.node.unpair"), systemImage: "minus.circle")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .scaledFont(Theme.Icon.md, weight: .semibold)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(lang.s("control.node.more"))
         }
         .frame(minHeight: 52)
         .accessibilityElement(children: .contain)
     }
 
+    private func reload() async {
+        await store.load(api: state.api)
+        await loadTimers()
+    }
+
     private func loadTimers() async {
-        guard !store.demo, let rows = try? await state.api.schedules(kind: "scene") else { return }
+        guard let rows = try? await state.api.schedules(kind: "scene") else { return }
         timers = DeviceTimer.make(rows)
     }
 
@@ -437,12 +438,10 @@ struct DeviceTile: View {
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: lang.s("control.device.open")) { open() }
         .contextMenu {
-            if !store.demo {
-                Button { edit() } label: { Label(lang.s("control.device.edit"), systemImage: "pencil") }
-                // At once, with «تراجع» on the bar (`DevicesStore.delete`).
-                Button(role: .destructive) { store.delete(api: state.api, device: device) } label: {
-                    Label(lang.s("control.device.delete"), systemImage: "trash")
-                }
+            Button { edit() } label: { Label(lang.s("control.device.edit"), systemImage: "pencil") }
+            // At once, with «تراجع» on the bar (`DevicesStore.delete`).
+            Button(role: .destructive) { store.delete(api: state.api, device: device) } label: {
+                Label(lang.s("control.device.delete"), systemImage: "trash")
             }
         }
     }
@@ -467,7 +466,6 @@ struct DeviceTile: View {
             .labelsHidden()
             .tint(Theme.Colors.accent)
             .accessibilityLabel(device.label)
-            .disabled(store.demo)
         case "cover":
             pair(("control.action.open", "open", nil), ("control.action.close", "close", nil))
         case "media":
@@ -513,7 +511,7 @@ struct DeviceTile: View {
                 .background(Capsule().fill(Theme.Colors.background.opacity(0.6)))
         }
         .buttonStyle(PressScale())
-        .disabled(store.demo || !device.online)
+        .disabled(!device.online)
     }
 
     /// Its choices as a menu and its one-shot commands as buttons, every one of them.
@@ -533,7 +531,7 @@ struct DeviceTile: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Capsule().fill(Theme.Colors.background.opacity(0.6)))
                 }
-                .disabled(store.demo || !device.online)
+                .disabled(!device.online)
             }
             if !device.momentaryValues.isEmpty && !mainOnly {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Theme.Spacing.xs)],
@@ -616,7 +614,7 @@ struct DeviceTile: View {
             return s
         case "ir":
             return device.irButtonNames.isEmpty ? lang.s("control.ir.noButtonsShort")
-                : String(format: lang.s("control.ir.buttonsCount"), AppLocale.number(device.irButtonNames.count))
+                : lang.n("control.ir.buttonsCount", device.irButtonNames.count)
         default:
             return ""
         }
@@ -692,19 +690,17 @@ struct DeviceDetailSheet: View {
                     .font(Theme.Typography.subheadline)
                     .foregroundColor(Theme.Colors.secondaryText)
                 DeviceCard(device: device, store: store, chrome: false)
-                if !store.demo {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        action(lang.s("control.device.edit"), "pencil") {
-                            dismiss()
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(350))
-                                edit(device)
-                            }
+                HStack(spacing: Theme.Spacing.sm) {
+                    action(lang.s("control.device.edit"), "pencil") {
+                        dismiss()
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(350))
+                            edit(device)
                         }
-                        action(lang.s("control.device.delete"), "trash", tint: Theme.Colors.danger) {
-                            store.delete(api: state.api, device: device)
-                            dismiss()
-                        }
+                    }
+                    action(lang.s("control.device.delete"), "trash", tint: Theme.Colors.danger) {
+                        store.delete(api: state.api, device: device)
+                        dismiss()
                     }
                 }
             }

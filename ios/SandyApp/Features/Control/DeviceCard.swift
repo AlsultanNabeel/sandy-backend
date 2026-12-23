@@ -27,7 +27,7 @@ struct DeviceCard: View {
         }
         .modifier(CardChrome(on: chrome))
         .contextMenu {
-            if chrome && !store.demo && DevicesStore.isRobotPart(device) {
+            if chrome && DevicesStore.isRobotPart(device) {
                 Button { renaming = device } label: {
                     Label(lang.s("control.node.rename"), systemImage: "pencil")
                 }
@@ -110,7 +110,6 @@ struct DeviceCard: View {
                 .foregroundColor(Theme.Colors.secondaryText)
         }
         .tint(Theme.Colors.accent)
-        .disabled(store.demo)
     }
 
     // dimmer — تبديل on/off + شريط قيمة (يُرسل set عند الإفلات).
@@ -127,7 +126,6 @@ struct DeviceCard: View {
                         .foregroundColor(Theme.Colors.secondaryText)
                 }
                 .tint(Theme.Colors.accent)
-                .disabled(store.demo)
             }
 
             HStack(spacing: Theme.Spacing.sm) {
@@ -146,7 +144,6 @@ struct DeviceCard: View {
                            }
                        })
                     .tint(Theme.Colors.accent)
-                    .disabled(store.demo)
                 Text(dimmerValueText)
                     .font(Theme.Typography.caption)
                     .foregroundColor(Theme.Colors.secondaryText)
@@ -208,7 +205,6 @@ struct DeviceCard: View {
             } label: {
                 Label(lang.s("control.device.play"), systemImage: "play.circle")
             }
-            .disabled(store.demo)
         } else if !values.isEmpty {
             HStack(spacing: Theme.Spacing.sm) {
                 ForEach(values, id: \.self) { v in
@@ -216,7 +212,6 @@ struct DeviceCard: View {
                         .buttonStyle(.bordered)
                 }
             }
-            .disabled(store.demo)
         }
     }
 
@@ -251,13 +246,11 @@ struct DeviceCard: View {
                     ForEach(device.choiceValues, id: \.self) { v in Text(v).tag(v) }
                 }
                 .pickerStyle(.segmented)
-                .disabled(store.demo)
             } else {
                 Picker("", selection: binding) {
                     ForEach(device.choiceValues, id: \.self) { v in Text(v).tag(v) }
                 }
                 .pickerStyle(.menu)
-                .disabled(store.demo)
             }
         }
     }
@@ -274,7 +267,6 @@ struct DeviceCard: View {
                 TextField(device.textPlaceholder, text: $draftText, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...3)
-                    .disabled(store.demo)
                     .submitLabel(.send)
                     .onSubmit { sendText() }
 
@@ -285,7 +277,7 @@ struct DeviceCard: View {
                                          ? Theme.Colors.tertiaryText : Theme.Colors.accent)
                 }
                 .buttonStyle(.plain)
-                .disabled(store.demo || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel(lang.s("control.text.send"))
             }
 
@@ -302,7 +294,6 @@ struct DeviceCard: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(Theme.Colors.accent)
-                .disabled(store.demo)
 
                 Spacer(minLength: 0)
 
@@ -359,7 +350,7 @@ struct DeviceCard: View {
                         .font(Theme.Typography.caption)
                         .foregroundColor(Theme.Colors.secondaryText)
                 }
-            } else if !store.demo {
+            } else {
                 Button { learning = BubbleAsk(id: "learn") } label: {
                     Label(lang.s("control.ir.learnNew"), systemImage: "plus.circle")
                         .font(Theme.Typography.callout)
@@ -403,7 +394,6 @@ struct DeviceCard: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(store.demo)
     }
 
     /// A dimmer says what its number is: the neck an angle, a volume a level, only a light

@@ -16,6 +16,7 @@ from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
 from app.brain.matching import match_rows
 from app.features import rules_store as R
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 _S = {"type": "string"}
 _TARGET = {"id": {**_S, "description": "رقم القاعدة (#… ببلوك قواعده)"},
@@ -236,12 +237,9 @@ def weekly_offered(user_id: str) -> bool:
     return S.offered_to(user_id)
 
 
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-
-
 def _clock(value: Any) -> str:
     """«١٨:٠٠», «9» or «9:30» as "HH:MM"; anything else as it came (the store refuses it)."""
-    text = str(value or "").strip().translate(_DIGITS)
+    text = str(value or "").strip().translate(LATIN_DIGITS)
     hour, _, minute = text.partition(":")
     if hour.isdigit() and (minute.isdigit() or not minute):
         return f"{int(hour):02d}:{int(minute or 0):02d}"

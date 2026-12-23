@@ -15,7 +15,7 @@ class FakeGridFS:
     def __init__(self):
         self.files = {}
 
-    def put(self, data, filename=None):
+    def put(self, data, filename=None, metadata=None):
         oid = ObjectId()
         self.files[oid] = bytes(data)
         return oid
@@ -116,6 +116,15 @@ def test_a_new_photo_comes_back_as_the_album_lists_it(album):
     assert body["item"]["created_at"]
 
 
+def test_a_photo_sent_again_under_its_id_is_saved_once(album):
+    c, h, db, later = album
+    body = {"image": _jpeg(), "id": "a" * 32}
+    first, again = (c.post("/api/photos", json=body, headers=h).get_json() for _ in range(2))
+    assert first["id"] == again["id"] and db["sandy_photos"].count_documents({}) == 1 and len(later) == 1
+    c.post("/api/photos", json={"image": _jpeg()}, headers=h)
+    assert db["sandy_photos"].count_documents({}) == 2
+
+
 def test_an_album_past_one_page_reads_its_next_page(album, monkeypatch):
     """Past 200 photos the second page was a 400: the cursor was built for a date, but the
     date is kept as text, so `next` came out as "|<id>"."""
@@ -142,3 +151,39 @@ def test_an_album_past_one_page_reads_its_next_page(album, monkeypatch):
     assert pages == 3
     assert sorted(seen) == [f"p{i}" for i in range(7)]
     assert len(seen) == len(set(seen))
+
+
+def _picture(width, height):
+    import io
+
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (200, 60, 20)).save(out, "JPEG")
+    return out.getvalue()
+
+
+def test_the_grid_gets_a_small_copy_and_the_viewer_the_whole_photo(album, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    from app.features import photo_album
+    c, h, _db, _later = album
+    monkeypatch.setattr(photo_album, "photo_bytes", lambda doc: photo_album._gridfs.files[doc["grid_id"]])
+    whole = _picture(1600, 1200)
+    sent = {"image": base64.b64encode(whole).decode()}
+    photo = c.post("/api/photos", json=sent, headers=h).get_json()["id"]
+    small = c.get(f"/api/photos/{photo}/file?size=320", headers=h)
+    assert small.status_code == 200 and small.mimetype == "image/jpeg"
+    assert Image.open(io.BytesIO(small.data)).size == (427, 320)
+    assert len(small.data) < len(whole)
+    assert c.get(f"/api/photos/{photo}/file", headers=h).data == whole
+    # A size that is no number, or one past the photo's own, is the photo as it is.
+    assert c.get(f"/api/photos/{photo}/file?size=x", headers=h).data == whole
+
+
+def test_a_photo_that_cannot_be_read_is_sent_as_it_is():
+    from app.features import photo_album
+    assert photo_album.smaller(b"not a photo", 320) == b"not a photo"
+    tiny = _picture(100, 100)
+    assert photo_album.smaller(tiny, 320) == tiny

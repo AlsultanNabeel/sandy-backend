@@ -29,6 +29,12 @@ enum L10nAccount {
             "sell.offline":     .text("انفكّ من حسابك. اللوح ما كان متصل فلسا ما انمسح، ورح ينمسح لحاله أول ما يرجع على الشبكة. شغّله على شبكة البيت قبل ما تبيعه."),
             "sell.failed":      .text("ما قدرت أفكّه. جرّب كمان مرّة."),
 
+            "others":           .text("أجهزتك التانية"),
+            "others.warn":      .text("إذا ضاع تلفونك أو أعطيته لحدا، طلّع حسابك من كل جهاز غير هاد."),
+            "others.button":    .text("طلّعني من الأجهزة التانية"),
+            "others.done":      .text("تم. حسابك مفتوح على هالجهاز بس."),
+            "others.failed":    .text("ما زبطت. جرّب كمان مرّة."),
+
             "reset":            .text("صفّر كل البيانات"),
             "reset.confirm":    .text("تمسح كل بياناتك؟"),
             "reset.warn":       .text("بيمسح المحادثات والذاكرة والمهام واليوميات والصور وبصمة صوتك، وبيخلّي حسابك وروبوتك زي ما هنّ. للبداية من جديد."),
@@ -62,6 +68,12 @@ enum L10nAccount {
             "sell.done":        .text("Released and wiped. Ready for its next owner."),
             "sell.offline":     .text("Released from your account. The board wasn't connected, so it isn't erased yet; it erases itself as soon as it's back online. Turn it on at home before selling it."),
             "sell.failed":      .text("Couldn't release it. Try again."),
+
+            "others":           .text("Your other devices"),
+            "others.warn":      .text("If you lost your phone or gave it away, sign your account out everywhere but here."),
+            "others.button":    .text("Sign out other devices"),
+            "others.done":      .text("Done. Your account is open on this device only."),
+            "others.failed":    .text("That didn't work. Try again."),
 
             "reset":            .text("Erase all data"),
             "reset.confirm":    .text("Erase all your data?"),

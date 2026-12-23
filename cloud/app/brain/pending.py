@@ -13,6 +13,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from pymongo.errors import DuplicateKeyError
+
 from app.utils.time import USER_TZ
 
 logger = logging.getLogger(__name__)
@@ -47,8 +49,13 @@ def _key(chat_id: str, thread_id: str) -> str:
     return f"{chat_id}:{thread_id}"
 
 
+# What `load` hands back when the read itself failed: nothing to answer (`live` is False), and not
+# «nothing waits» either, so the turn's save leaves what is there.
+UNREAD: Dict[str, Any] = {"nonce": "unread"}
+
+
 def load(thread_id: str, chat_id: str, mongo_db) -> Optional[Dict[str, Any]]:
-    """The raw pending dict for this user's thread, or None."""
+    """The raw pending dict for this user's thread, or None; `UNREAD` when it could not be read."""
     if mongo_db is None or not thread_id or not chat_id:
         return None
     try:
@@ -56,7 +63,7 @@ def load(thread_id: str, chat_id: str, mongo_db) -> Optional[Dict[str, Any]]:
         return doc.get("pending") if doc else None
     except Exception as exc:  # noqa: BLE001 — external call edge (Mongo)
         logger.warning("[pending] load failed: %s", exc)
-        return None
+        return UNREAD
 
 
 def waiting(chat_id: str, mongo_db, limit: int = 20) -> List[Tuple[str, Dict[str, Any]]]:
@@ -86,17 +93,48 @@ def claim(thread_id: str, chat_id: str, mongo_db, nonce: str) -> Optional[Dict[s
     return held if taken.modified_count else None
 
 
-def save(thread_id: str, chat_id: str, mongo_db, pending: Optional[Dict[str, Any]]) -> None:
-    """Persist the turn's pending, or clear it when there is none."""
+def save(thread_id: str, chat_id: str, mongo_db, pending: Optional[Dict[str, Any]],
+         seen: Optional[Dict[str, Any]]) -> None:
+    """Keep what waits after a turn (None: nothing), over ``seen``, what the turn had read. A
+    question another turn, the hub or a fill left there meanwhile is never lost to it, nor one
+    answered meanwhile brought back: `_after` settles the two."""
     if mongo_db is None or not thread_id or not chat_id:
         return
+    key = _key(chat_id, thread_id)
+    coll = mongo_db[_COLL]
     try:
-        key = _key(chat_id, thread_id)
-        if not pending:
-            mongo_db[_COLL].delete_one({"_id": key})
-            return
-        mongo_db[_COLL].update_one({"_id": key}, {"$set": {
-            "chat_id": chat_id, "pending": pending,
-            "updated_at": datetime.now(timezone.utc)}}, upsert=True)
+        for _ in range(4):                     # written over by another between the read and the write
+            now = (coll.find_one({"_id": key}) or {}).get("pending")
+            new = _after(now, pending, seen)
+            if new is now:
+                return
+            still = {"_id": key, "pending.nonce": now.get("nonce"), "pending.consumed_at": now.get("consumed_at", ""),
+                     "pending.asked_again": now.get("asked_again")} if now else {"_id": key, "pending": None}
+            if new is None:
+                if coll.delete_one(still).deleted_count:
+                    return
+                continue
+            try:
+                done = coll.update_one(still, {"$set": {
+                    "chat_id": chat_id, "pending": new, "updated_at": datetime.now(timezone.utc)}}, upsert=not now)
+            except DuplicateKeyError:
+                continue
+            if done.matched_count or done.upserted_id is not None:
+                return
+        logger.warning("[pending] not saved: it kept changing under this turn")
     except Exception as exc:  # noqa: BLE001 — external call edge (Mongo)
         logger.warning("[pending] save failed: %s", exc)
+
+
+def _after(now: Optional[Dict[str, Any]], new: Optional[Dict[str, Any]],
+           seen: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What stays: ``now`` is there, a turn that had read ``seen`` leaves ``new``."""
+    from app.brain import confirm
+    had, there, mine = ((p or {}).get("nonce") for p in (seen, now, new))
+    if there == had:
+        # Nothing else touched it. Asked again, but answered elsewhere since: it stays answered.
+        return now if new is not None and mine == had and now and now.get("consumed_at") else new
+    if new is None or mine == had:
+        return now                             # another question came, or this one is gone: not ours to touch
+    # Two questions: the one just asked first, the other after it.
+    return confirm.then(new, now) if live(now) and mine != there else new

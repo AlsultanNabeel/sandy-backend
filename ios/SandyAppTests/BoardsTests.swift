@@ -136,6 +136,28 @@ final class BoardsTests: XCTestCase {
         XCTAssertEqual((body["press"] as? String)?.count, 32)
     }
 
+    /// I3-09: a press whose answer was lost, pressed again, ran twice.
+    func testAPressWithNoAnswerGoesAgainAsTheSamePress() async throws {
+        var status = StubNetwork.offline
+        StubNetwork.install { request in
+            request.url?.path.hasSuffix("/press") == true ? (status, Data(#"{"done": true, "reply": "تم"}"#.utf8))
+                                                          : (200, Data(Self.page.utf8))
+        }
+        let api = TestClient.make()
+        let store = BoardsStore()
+        await store.open("b1", api: api)
+        for next in [200, 200, 200] {
+            await store.press(piece: "p1", api: api)
+            status = next
+        }
+        let ids = StubNetwork.requests.filter { $0.url?.path.hasSuffix("/press") == true }.compactMap {
+            (try? JSONSerialization.jsonObject(with: StubNetwork.body(of: $0)) as? [String: Any])?["press"] as? String
+        }
+        XCTAssertEqual(ids.count, 3)
+        XCTAssertEqual(ids[0], ids[1])
+        XCTAssertNotEqual(ids[1], ids[2])
+    }
+
     func testAPressThatAsksWaitsForHisAnswer() async throws {
         let api = TestClient.make()
         let press = String(repeating: "a", count: 32)

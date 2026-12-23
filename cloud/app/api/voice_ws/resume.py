@@ -65,6 +65,18 @@ def keep(account: str, device: str, handle: str) -> bool:
     return True
 
 
+def drop(account: str, device: str) -> None:
+    """The call ended as calls do: nothing of it is taken up by the next one."""
+    if not account or not device:
+        return
+    try:
+        coll = _coll()
+        if coll is not None:
+            coll.delete_one({"_id": _key(account, device), "account": account})
+    except PyMongoError as exc:
+        logger.warning("[voice_ws] resume handle not dropped (database): %s", exc)
+
+
 def take(account: str, device: str) -> Optional[str]:
     """This account's device's kept handle, removed as it is taken; None when there is none,
     it lapsed, or the database failed."""

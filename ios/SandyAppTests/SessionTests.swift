@@ -4,6 +4,23 @@ import XCTest
 /// Audit batch three: the session, sign-out and switching accounts.
 @MainActor
 final class SessionTests: XCTestCase {
+    /// I1-02: one failed read of the switches took his tables and pages off the screen until
+    /// the app was closed and opened.
+    func testTheSwitchesStayWhenTheirReadFails() async {
+        defer { StubNetwork.uninstall() }
+        let state = AppState()
+        state.api.token = SessionTests.token("features-\(UUID().uuidString.prefix(8))")
+        StubNetwork.install(json: #"{"on":["tables","boards"],"hidden":[]}"#)
+        await state.refreshFeatures()
+        XCTAssertTrue(state.showsTables)
+        StubNetwork.install(status: StubNetwork.offline, json: "{}")
+        await state.refreshFeatures()
+        XCTAssertTrue(state.showsTables)
+        await DiskCache.written()
+        XCTAssertEqual(DiskCache.load(ServerFeatures.self, key: "features", userId: state.api.currentUserId)?.on,
+                       ["tables", "boards"])
+    }
+
     override func tearDown() {
         StubNetwork.uninstall()
         super.tearDown()
@@ -31,6 +48,35 @@ final class SessionTests: XCTestCase {
         api.token = nil
         api.keepRenewed(resp, sent: "first")
         XCTAssertNil(api.token, "a renewal signed a signed-out phone back in")
+    }
+
+    /// Signing the other devices out ends every token, this phone's too: it goes on with the new
+    /// one, and a call that was under way with the old one does not sign him out here.
+    func testSigningTheOthersOutKeepsThisPhoneIn() async throws {
+        let api = TestClient.make()
+        api.token = "old"
+        var endedHere = false
+        api.onUnauthorized = { endedHere = true }
+        let dead = try XCTUnwrap(HTTPURLResponse(url: URL(string: "https://example.test")!, statusCode: 401,
+                                                 httpVersion: nil, headerFields: nil))
+        StubNetwork.install(status: 200, json: #"{"ok":true,"token":"new"}"#)
+        let answer = StubURLProtocol.handler
+        StubURLProtocol.handler = { request in
+            _ = try? api.accepted(dead, body: Data(), sent: "old")
+            return answer?(request) ?? (500, Data())
+        }
+        try await api.signOutOthers(pushToken: "mine")
+        XCTAssertEqual(api.token, "new")
+        XCTAssertFalse(endedHere, "a call under way signed this phone out")
+        let body = try XCTUnwrap(StubNetwork.requests.last?.httpBody)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: body) as? [String: String])?["push_token"], "mine")
+
+        // Refused: the session it had goes on, and its real end is seen again.
+        StubNetwork.install(status: 503, json: #"{"error":"unavailable"}"#)
+        do { try await api.signOutOthers(pushToken: nil); XCTFail("a refusal passed") } catch {}
+        XCTAssertEqual(api.token, "new")
+        _ = try? api.accepted(dead, body: Data(), sent: "new")
+        XCTAssertTrue(endedHere)
     }
 
     /// An unsigned token for `uid`: the client reads the account from it, never checks it.
@@ -271,5 +317,29 @@ final class SessionTests: XCTestCase {
         center.post("انمسح كل إشي")
         SessionReset.clearShared()
         XCTAssertNil(center.notice, "a message outlived the sign-out")
+    }
+
+    /// The city and what Today knew of his home went on to the next account on the phone.
+    func testSigningOutForgetsTheCityAndTheHome() {
+        let keys = [WeatherStore.cityKey, TodayView.hasHomeKey, TodayView.hasRobotKey]
+        for key in keys { UserDefaults.standard.set("x", forKey: key) }
+        SessionReset.clearShared()
+        for key in keys { XCTAssertNil(UserDefaults.standard.object(forKey: key), key) }
+    }
+
+    /// I1-09: a renewed sign-in landing as he signs out signed him in again.
+    func testARenewalNeverUndoesASignOut() throws {
+        let renewed = SessionTests.token("b")
+        let answer = try XCTUnwrap(HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200,
+                                                   httpVersion: nil, headerFields: [APIClient.renewedHeader: renewed]))
+        for _ in 0..<300 {
+            let api = TestClient.make()
+            let first = SessionTests.token("a")
+            api.token = first
+            DispatchQueue.concurrentPerform(iterations: 8) { n in
+                if n == 4 { api.token = nil } else { api.keepRenewed(answer, sent: first) }
+            }
+            XCTAssertNil(api.token)
+        }
     }
 }

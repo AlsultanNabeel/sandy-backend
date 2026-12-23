@@ -4,13 +4,6 @@ import Foundation
 // work), what is drafted (a skill, a fill), and what waits for his answer (a held question, a
 // routine). A question is answered here; the others through their own routes.
 
-/// The server's ISO time (microseconds and all) as a date.
-private func hubDate(_ iso: String?) -> Date? {
-    guard let iso, !iso.isEmpty else { return nil }
-    let plain = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-    return ISO8601DateFormatter().date(from: plain)
-}
-
 struct HubItem: Decodable, Identifiable, Hashable {
     /// result, job, skill, fill, question, suggestion.
     let kind: String
@@ -55,8 +48,8 @@ struct HubItem: Decodable, Identifiable, Hashable {
     /// Unique across the sections: a question's id is its thread, which a job can share.
     var key: String { kind + ":" + id }
 
-    var date: Date? { hubDate(at) }
-    var expires: Date? { hubDate(expiresAt) }
+    var date: Date? { NotificationManager.parseISO(at) }
+    var expires: Date? { NotificationManager.parseISO(expiresAt) }
 }
 
 struct HubPage: Decodable, Equatable {

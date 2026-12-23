@@ -72,6 +72,21 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(store.count, 2)
     }
 
+    /// I2-23: a read that left before his «yes» landed after it and showed the question again.
+    func testAReadFromBeforeTheAnswerDoesNotBringItBack() async throws {
+        StubNetwork.install(json: page)
+        let api = TestClient.make()
+        let store = HubStore()
+        await store.load(api: api)
+        let question = store.page.waiting[0]
+        StubNetwork.delay("GET", by: 0.4)
+        let late = Task { await store.refresh(api: api) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        store.drop(question)
+        await late.value
+        XCTAssertTrue(store.page.waiting.isEmpty)
+    }
+
     func testAQuestionAlreadyAnsweredSaysSoAndGoes() async {
         StubNetwork.install(json: page)
         let api = TestClient.make()

@@ -32,6 +32,7 @@ from app.blocks._base import new_id
 from app.db import get_db
 from app.utils import ltm_crypto
 from app.utils.tenant_db import scoped
+from app.utils.time import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -75,12 +76,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _aware(value: Any) -> Optional[datetime]:
-    if not isinstance(value, datetime):
-        return None
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
-
-
 def _out(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if doc is None:
         return None
@@ -106,7 +101,7 @@ def listed() -> List[Dict[str, Any]]:
 
 def _seen(old: List[Any], new: List[datetime]) -> List[datetime]:
     """The last ``SEEN_KEPT`` times, oldest first, each once."""
-    every = {(_aware(t) or _now()).replace(microsecond=0) for t in [*old, *new]}
+    every = {(as_utc(t) or _now()).replace(microsecond=0) for t in [*old, *new]}
     return sorted(every)[-SEEN_KEPT:]
 
 
@@ -145,8 +140,8 @@ def note(routine: Dict[str, Any], proposal: Dict[str, Any], now: Optional[dateti
 
 def _since(seen: List[Any], at: Any) -> int:
     """How many of the times it happened came after ``at``."""
-    at = _aware(at)
-    return sum(1 for t in seen if at is None or (_aware(t) or at) > at)
+    at = as_utc(at)
+    return sum(1 for t in seen if at is None or (as_utc(t) or at) > at)
 
 
 # ── what is said, and when it would run ────────────────────────────────────
@@ -235,7 +230,7 @@ def may_offer(user_id: str, now: Optional[datetime] = None) -> bool:
 
 def _unanswered(row: Dict[str, Any], now: datetime) -> bool:
     """An offer whose question lapsed with no answer at all (its hold lives minutes)."""
-    last = _aware(((row.get("offers") or [{}])[-1]).get("at"))
+    last = as_utc(((row.get("offers") or [{}])[-1]).get("at"))
     return row.get("status") == OFFERED and last is not None and now - last > timedelta(hours=1)
 
 
@@ -253,11 +248,11 @@ def ready(limit: int = 3, now: Optional[datetime] = None) -> List[Dict[str, Any]
         if status == NEW:
             out.append(row)
         elif status == REFUSED and int(row.get("refusals") or 0) < REFUSALS_TO_DROP:
-            answered = _aware(row.get("answered_at"))
+            answered = as_utc(row.get("answered_at"))
             if answered and now - answered >= timedelta(days=OFFER_AGAIN_DAYS) \
                     and _since(row.get("seen") or [], answered) >= REPEATS:
                 out.append(row)
-    out.sort(key=lambda r: max([_aware(t) for t in r.get("seen") or []] or [now]), reverse=True)
+    out.sort(key=lambda r: max([as_utc(t) for t in r.get("seen") or []] or [now]), reverse=True)
     return out[:limit]
 
 
@@ -321,7 +316,7 @@ def offer(row: Dict[str, Any], channel: str, now: Optional[datetime] = None) -> 
         return None
     _note(row["id"], OFFERED)
     held = confirm.hold([{"tool": "suggestion_accept", "args": {"id": row["id"]},
-                          "summary": summary(row)}])
+                          "summary": summary(row), "destructive": False}])
     return {**held, "asked": text(row)}
 
 

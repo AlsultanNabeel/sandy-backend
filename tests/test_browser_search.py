@@ -58,11 +58,13 @@ def _agent(monkeypatch, result="", commits=False, sends="send"):
         js = params["functionDeclaration"]
         if js == browser_job._FIELD_JS:
             return {"result": {"value": {"label": "Where are you going?", "type": "text", "tag": "input"}}}
-        if js == browser_job._COMMITS_JS:
+        if js in (browser_job._COMMITS_JS, getattr(browser_job, "_KEY_COMMITS_JS", None)):
             return {"result": {"value": commits}}
         return {"result": {"value": sends}}
     client = FakeCDP({"DOM.resolveNode": {"object": {"objectId": "o7"}}, "Runtime.callFunctionOn": called,
-                      "Runtime.evaluate": {"result": {"value": json.dumps({"fields": [], "frames": [], "marks": []})}}})
+                      "DOM.describeNode": {"node": {"backendNodeId": 8, "nodeName": "BUTTON", "attributes": []}},
+                      "Runtime.evaluate": {"result": {"objectId": "o8", "value": json.dumps(
+                          {"fields": [], "frames": [], "marks": []})}}})
     gate = browser_gate.Gate(SITE)
     gate.browsing = True
     gate.sessions["t1"] = "s1"
@@ -291,3 +293,40 @@ def test_the_gates_stop_keeps_its_host_on_the_job():
     gate = browser_gate.Gate(SITE)
     gate.stop("uncovered")
     assert browser_job._breach(gate) == {"status": browser_job.FAILED, "reason": "uncovered"}
+
+
+@pytest.mark.parametrize("keys", ["Enter", "Return", "Space", "Control+Enter"])
+def test_a_key_on_a_button_that_would_commit_him_is_not_pressed(monkeypatch, keys):
+    a = _agent(monkeypatch, commits=True)
+    assert a.run(send_keys={"keys": keys}).error == browser_job.COMMIT_ERROR and a.done == []
+    a = _agent(monkeypatch, commits=False)
+    assert a.run(send_keys={"keys": keys}) == "done by browser-use" and len(a.done) == 1
+
+
+@pytest.mark.parametrize("keys, pressed", [
+    ("Tab", True), ("Escape", True), ("PageDown", True), ("Control+a", True), ("F5", True), ("shift+Tab", True),
+    ("secret street 12", False), ("a", False), ("Shift+a", False), ("مرحبا", False), ("x+y", False), ("", False)])
+def test_keys_never_type_words(monkeypatch, keys, pressed):
+    a = _agent(monkeypatch)
+    out = a.run(send_keys={"keys": keys})
+    assert (a.done != []) is pressed and (pressed or out.error == browser_job.KEYS_ERROR)
+
+
+_RUN_KEY = """
+const f = eval("(" + %s + ")");
+const el = (c, form) => ({nodeType: 1, innerText: c.text || "", value: c.value || "", form,
+  getAttribute: () => null, closest() { return this; }, matches: () => !!c.field});
+const cases = %s;
+console.log(JSON.stringify(cases.map((c) => f.call(el(c, c.send && {querySelector: () => el({text: c.send})})))));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node to run the page's script")
+def test_enter_in_a_field_is_judged_by_its_forms_own_button_and_not_by_his_words():
+    cases = [({"field": True, "value": "book a hotel", "send": "Search"}, False),
+             ({"field": True, "value": "Madrid", "send": "Subscribe"}, True),
+             ({"field": True, "value": "book"}, False), ({"text": "Book now"}, True), ({"text": "Search"}, False)]
+    out = subprocess.run(["node", "-e", _RUN_KEY % (json.dumps(browser_job._KEY_COMMITS_JS),
+                                                    json.dumps([c for c, _ in cases]))],
+                         capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [want for _, want in cases]

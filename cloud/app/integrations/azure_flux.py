@@ -11,6 +11,8 @@ from typing import Optional
 
 import requests
 
+from app.features import trace_store
+
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_S = 60.0
@@ -51,6 +53,7 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
         "Authorization": f"Bearer {config['api_key']}",
         "Content-Type": "application/json",
     }
+    fee = "flux_image" if image is None else "flux_edit"
     payload = {"prompt": prompt}
     if image is not None:
         payload["image"] = base64.b64encode(image).decode("utf-8")
@@ -72,10 +75,12 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
 
         image_bytes = base64.b64decode(b64_image)
         logger.info(f"[azure_flux] {what} {len(image_bytes)} bytes in {elapsed_ms:.0f}ms")
+        trace_store.note_fee(fee)
         return image_bytes
 
     except requests.Timeout as exc:
         logger.error(f"[azure_flux] timed out after {timeout:.0f}s")
+        trace_store.note_fee(fee)   # still drawing there, and billed
         raise FluxTimedOut(what) from exc
     except requests.RequestException as exc:
         logger.error(f"[azure_flux] Request failed: {exc}")

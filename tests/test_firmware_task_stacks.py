@@ -24,6 +24,14 @@ def test_the_link_task_keeps_room_above_a_handshake():
     assert _define("LINK_STACK") >= TLS_STACK + _define("HEALTH_STACK_EDGE")
 
 
+def test_a_failed_write_has_the_room_the_sockets_own_task_needed():
+    """The client tears the socket down, and tells of the drop, on the task whose write failed."""
+    src = (MAIN / "sandy_voice.c").read_text(encoding="utf-8")
+    socket_task = int(re.search(r"\.task_stack = (\d+)", src).group(1))
+    assert _define("VOICE_TX_STACK") >= socket_task
+    assert '"voice_tx", VOICE_TX_STACK,' in src
+
+
 def test_its_stack_is_internal_and_the_health_log_watches_it():
     src = (MAIN / "sandy_link.c").read_text(encoding="utf-8")
     assert 'xTaskCreate(link_task, "link", LINK_STACK,' in src

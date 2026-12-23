@@ -65,10 +65,17 @@ def _a_token_has_an_account(monkeypatch):
 
     def make_token(role, user_id=None, gen=0):
         db = appdb.get_db()
-        if user_id and role != "guest" and db is not None:
+        if user_id and db is not None:
             db["sandy_users"].update_one({"_id": user_id}, {"$setOnInsert": {"_id": user_id}},
                                          upsert=True)
         return real(role, user_id=user_id, gen=gen)
 
     monkeypatch.setattr(auth_handlers, "make_token", make_token)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _sign_up_open(monkeypatch):
+    """Tests open accounts freely; who may is tested on its own (`test_sign_in_under_pressure`)."""
+    from app import config
+    monkeypatch.setattr(config, "SANDY_SIGNUP", "open", raising=False)

@@ -10,10 +10,15 @@ struct TableRowSheet: View {
     @ObservedObject var store: TablesStore
     let table: SandyTable
     let row: TableRow?
-    @State private var texts: [String: String] = [:]
-    @State private var days: [String: Date] = [:]
-    @State private var stars: [String: Int] = [:]
+    @State private var draft: RowDraft
     @State private var saving = false
+
+    init(store: TablesStore, table: SandyTable, row: TableRow?) {
+        self.store = store
+        self.table = table
+        self.row = row
+        _draft = State(initialValue: RowDraft(table: table, row: row))
+    }
 
     var body: some View {
         SandySheet(title: lang.s(row == nil ? "tables.addRow" : "tables.editRow"),
@@ -26,7 +31,6 @@ struct TableRowSheet: View {
                 SheetSection(title: f.name + (f.unit.map { " (\($0))" } ?? "")) { editor(f) }
             }
         }
-        .onAppear(perform: fill)
     }
 
     @ViewBuilder
@@ -35,18 +39,37 @@ struct TableRowSheet: View {
         case "number":
             TextField(f.name, text: binding(f.id)).keyboardType(.decimalPad).sheetField()
         case "date":
-            DatePicker(f.name, selection: Binding(get: { days[f.id] ?? Date() }, set: { days[f.id] = $0 }),
-                       displayedComponents: .date)
-                .labelsHidden()
-                .tint(Theme.Colors.accent)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: Theme.Spacing.sm) {
+                if let day = draft.days[f.id] {
+                    DatePicker(f.name, selection: Binding(get: { day }, set: { draft.days[f.id] = $0 }),
+                               displayedComponents: .date)
+                        .labelsHidden()
+                        .tint(Theme.Colors.accent)
+                    Button { draft.days[f.id] = nil } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(Theme.Colors.tertiaryText)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel(lang.s("tables.noDate"))
+                } else {
+                    Button { draft.days[f.id] = Date() } label: {
+                        Label(lang.s("tables.setDate"), systemImage: "calendar")
+                            .font(Theme.Typography.callout)
+                            .foregroundColor(Theme.Colors.primaryText)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(PressScale())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         case "choice":
             ChipWrap(spacing: Theme.Spacing.sm) {
                 ForEach(f.options ?? [], id: \.self) { option in
-                    let on = texts[f.id] == option
+                    let on = draft.texts[f.id] == option
                     Button {
                         Haptics.play(.selection)
-                        texts[f.id] = on ? "" : option
+                        draft.texts[f.id] = on ? "" : option
                     } label: {
                         Text(option)
                             .font(Theme.Typography.callout)
@@ -64,16 +87,16 @@ struct TableRowSheet: View {
                 ForEach(1...(f.max ?? 5), id: \.self) { n in
                     Button {
                         Haptics.play(.selection)
-                        stars[f.id] = n
+                        draft.stars[f.id] = n
                     } label: {
-                        Image(systemName: n <= (stars[f.id] ?? 0) ? "star.fill" : "star")
+                        Image(systemName: n <= (draft.stars[f.id] ?? 0) ? "star.fill" : "star")
                             .scaledFont(22)
-                            .foregroundColor(n <= (stars[f.id] ?? 0) ? Theme.Kinds.shopping : Theme.Colors.tertiaryText)
+                            .foregroundColor(n <= (draft.stars[f.id] ?? 0) ? Theme.Kinds.shopping : Theme.Colors.tertiaryText)
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(PressScale())
                     .accessibilityLabel(AppLocale.number(n))
-                    .accessibilityAddTraits(n == stars[f.id] ? .isSelected : [])
+                    .accessibilityAddTraits(n == draft.stars[f.id] ? .isSelected : [])
                 }
             }
         default:
@@ -82,11 +105,35 @@ struct TableRowSheet: View {
     }
 
     private func binding(_ id: String) -> Binding<String> {
-        Binding(get: { texts[id] ?? "" }, set: { texts[id] = $0 })
+        Binding(get: { draft.texts[id] ?? "" }, set: { draft.texts[id] = $0 })
     }
 
-    private func fill() {
-        guard let row else { return }
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        let changes = draft.changes()
+        if row != nil && changes.isEmpty { dismiss(); return }
+        await store.save(table: table.id, row: row, values: changes, api: state.api)
+        if store.notice.isEmpty { dismiss() }
+    }
+}
+
+/// What the row's sheet holds, and what of it he changed. A new row's days start at today, as
+/// the sheet shows them; taking one off leaves it empty.
+@MainActor
+struct RowDraft {
+    var texts: [String: String] = [:]
+    var days: [String: Date] = [:]
+    var stars: [String: Int] = [:]
+    private let table: SandyTable
+    private var opened: [String: JSONValue] = [:]
+
+    init(table: SandyTable, row: TableRow?, now: Date = Date()) {
+        self.table = table
+        guard let row else {
+            for f in table.fields where f.type == "date" { days[f.id] = now }
+            return
+        }
         for f in table.fields {
             guard let value = row.values[f.id], value != .null else { continue }
             switch f.type {
@@ -100,9 +147,19 @@ struct TableRowSheet: View {
                 texts[f.id] = TablesStore.plain(value)
             }
         }
+        opened = values()
     }
 
-    /// What changed (a new row: what was filled), as the server reads it.
+    /// What changed since the sheet opened (a new row: what is filled), so a field Sandy changed
+    /// meanwhile is not written back.
+    func changes() -> [String: JSONValue] {
+        let now = values()
+        var out = now.filter { opened[$0.key] != $0.value }
+        for id in opened.keys where now[id] == nil { out[id] = .null }
+        return out
+    }
+
+    /// Everything filled, as the server reads it.
     private func values() -> [String: JSONValue] {
         var out: [String: JSONValue] = [:]
         for f in table.fields {
@@ -121,13 +178,6 @@ struct TableRowSheet: View {
             }
         }
         return out
-    }
-
-    private func save() async {
-        saving = true
-        defer { saving = false }
-        await store.save(table: table.id, row: row, values: values(), api: state.api)
-        if store.notice.isEmpty { dismiss() }
     }
 }
 

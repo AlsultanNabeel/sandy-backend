@@ -67,7 +67,7 @@ def test_the_model_sees_the_photo_and_reads_the_document(brain_db):  # noqa: F81
         photo = attachments.save(b"\xff\xd8jpeg", "cat.jpg", "image/jpeg")
         doc = attachments.save("سطر من ملف".encode(), "notes.txt", "text/plain")
         model = ScriptedModel(text_reply("قطة حلوة"))
-        state = loop.run_turn("شو هاد؟", user_id="userA", chat_id="userA", source="web",
+        state = loop.run_turn("شو هاد؟", user_id="userA", chat_id="userA",
                               attachments=attachments.for_message([photo["id"], doc["id"]]),
                               complete=model)
     assert state["final_response"] == "قطة حلوة"

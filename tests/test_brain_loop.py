@@ -17,7 +17,7 @@ from app.integrations.robot_link import Sent
 
 def _turn(model, message="ضيفي حليب", pending=None):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              pending_state=pending, complete=model)
 
 
@@ -143,18 +143,10 @@ def test_she_knows_it_is_a_chat_and_answers_in_the_messages_language(brain_db): 
     model = ScriptedModel(text_reply("hi"))
     _turn(model, "how are you today?")
     system = system_of(model.seen[0])
-    assert context.CHAT_CHANNEL in system and context.SPOKEN_CHANNEL not in system
+    assert context.CHAT_CHANNEL in system
     assert system.endswith(context.reply_language("how are you today?"))
     assert "English" in context.reply_language("ok remind me at 5 please")
     assert "بالعربي" in context.reply_language("ذكريني بالـ meeting")
-
-
-def test_a_spoken_turn_is_told_it_is_heard(brain_db):  # noqa: F811
-    from app.brain import context
-    model = ScriptedModel(text_reply("أهلين"))
-    with active_user_profile_context(A):
-        loop.run_turn("مرحبا", user_id="userA", chat_id="userA", source="voice", complete=model)
-    assert context.SPOKEN_CHANNEL in system_of(model.seen[0])
 
 
 def test_a_rewound_turn_takes_back_what_it_did(brain_db):  # noqa: F811

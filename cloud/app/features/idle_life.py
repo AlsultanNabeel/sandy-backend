@@ -32,11 +32,12 @@ import random
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db import get_db
 from app.utils import flags
 from app.utils.tenant_db import scoped
+from app.utils.time import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +208,15 @@ def _coll():
     return scoped(get_db(), _COLL, bump=False)
 
 
+def init_idle_life(mongo_db) -> None:
+    if mongo_db is None:
+        return
+    try:
+        mongo_db[_COLL].create_index("user_id", unique=True, background=True)
+    except PyMongoError as exc:
+        logger.warning("[idle] index skipped: %s", exc)
+
+
 def _state() -> Dict[str, Any]:
     coll = _coll()
     return (coll.find_one({}) if coll is not None else None) or {}
@@ -214,15 +224,12 @@ def _state() -> Dict[str, Any]:
 
 def _save(**fields: Any) -> None:
     coll = _coll()
-    if coll is not None:
+    if coll is None:
+        return
+    try:
         coll.update_one({}, {"$set": fields}, upsert=True)
-
-
-def _aware(dt: Any) -> Optional[datetime]:
-    # Mongo hands datetimes back naive (UTC).
-    if not isinstance(dt, datetime):
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    except DuplicateKeyError:       # his row's first write, made by the other thread
+        coll.update_one({}, {"$set": fields})
 
 
 def part_of_day(local: datetime) -> int:
@@ -263,6 +270,17 @@ def _scene(steps: str, days: int) -> str:
     return "+".join(step for step in steps.split("+") if step.split(":")[0] in mine)
 
 
+def _weight(move: str, local: datetime, cold: bool) -> float:
+    """How often a move comes at this hour: sleepier at night, colder on a cold day."""
+    dark = night(local)
+    w = QUIRKS[move][1][part_of_day(local)]
+    if w and dark and move in SLEEPY_MOVES:
+        w *= MOOD_WEIGHT
+    if w and cold and move in COLD_MOVES:
+        w *= MOOD_WEIGHT * (2 if dark else 1)
+    return w
+
+
 def _quirk(state: Dict[str, Any], local: datetime, days: int,
            rng: random.Random, cold: bool = False) -> Dict[str, Any]:
     """A move he has not seen just now; the first showing of a newly unlocked one says so."""
@@ -277,18 +295,7 @@ def _quirk(state: Dict[str, Any], local: datetime, days: int,
     mine = unlocked(days)
     keep = min(RECENT_KEEP, max(len(mine) - 3, 0))
     recent = set((state.get("recent") or [])[-keep:]) if keep else set()
-    part = part_of_day(local)
-    dark = night(local)
-
-    def weight(m: str) -> float:
-        w = QUIRKS[m][1][part]
-        if w and dark and m in SLEEPY_MOVES:
-            w *= MOOD_WEIGHT
-        if w and cold and m in COLD_MOVES:
-            w *= MOOD_WEIGHT * (2 if dark else 1)
-        return w
-
-    move = _pick(rng, {m: weight(m) for m in mine if m not in recent})
+    move = _pick(rng, {m: _weight(m, local, cold) for m in mine if m not in recent})
     return {"key": move, "move": move, "line": "",
             "scene": _scene(SCENES.get(move, move), days) if move else ""}
 
@@ -319,7 +326,7 @@ def _glance_line(kind: str, user_id: str, local: datetime, state: Optional[Dict[
         now = local.astimezone(timezone.utc)
         rows = schedules.list_schedules("reminder", status="pending", since=now,
                                         until=now + timedelta(hours=NEXT_WITHIN_H), limit=1)
-        at = _aware(rows[0].get("fire_at")) if rows else None
+        at = as_utc(rows[0].get("fire_at")) if rows else None
         if not at or not str(rows[0].get("text") or "").strip():
             return ""
         at = at.astimezone(local.tzinfo)
@@ -357,17 +364,7 @@ def _fill(state: Dict[str, Any], local: datetime, days: int, rng: random.Random,
     colder on a cold day)."""
     mine = [m for m in unlocked(days) if m not in FILL_NEVER]
     bored = [m for m in BORED_SCENES if m in mine]
-    part, dark = part_of_day(local), night(local)
-
-    def weight(m: str) -> float:
-        w = QUIRKS[m][1][part]
-        if w and dark and m in SLEEPY_MOVES:
-            w *= MOOD_WEIGHT
-        if w and cold and m in COLD_MOVES:
-            w *= MOOD_WEIGHT * (2 if dark else 1)
-        return w
-
-    others = {m: weight(m) for m in mine if m not in bored}
+    others = {m: _weight(m, local, cold) for m in mine if m not in bored}
     half = FILL_MAX // 2 if bored and any(others.values()) else FILL_MAX
     out = [rng.choice(bored) for _ in range(half)] if bored else []
     while len(out) < FILL_MAX and any(others.values()):
@@ -437,7 +434,7 @@ def _quiet(user_id: str, now: datetime) -> bool:
 
 
 def _days_with_her(nodes: List[Dict[str, Any]], now: datetime) -> int:
-    paired = [p for p in (_aware(n.get("paired_at")) for n in nodes) if p]
+    paired = [p for p in (as_utc(n.get("paired_at")) for n in nodes) if p]
     return max(0, (now - min(paired)).days) if paired else 0
 
 
@@ -452,7 +449,7 @@ def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
     own = PACES.get(pace, PACES[DEFAULT_PACE])
     bored = (beat.get("bored_scene") or beat.get("bored")) and pace != "calm" and own[1] > BORED_GAP_S[1]
     gap = WAIT_GAP_S if beat.get("key") == WAIT_MOVE else BORED_GAP_S if bored else own
-    fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:], "last_beat": now,
+    fields: Dict[str, Any] = {"recent": recent[-RECENT_KEEP:],
                               "next_at": now + timedelta(seconds=rng.randint(*gap)),
                               "glanced": bool(beat.get("glance"))}
     if beat.get("said"):
@@ -514,7 +511,7 @@ def occasion(state: Dict[str, Any], local: datetime) -> Optional[Dict[str, Any]]
 
 def _moving(state: Dict[str, Any], now: datetime) -> bool:
     """Her own moves may play: he has not turned them off, nor asked for quiet till later."""
-    muted = _aware(state.get("muted_until"))
+    muted = as_utc(state.get("muted_until"))
     return not state.get("off") and not (muted and now < muted)
 
 
@@ -574,7 +571,7 @@ def settings(user_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     state = _state()
     days = _days_with_her(_boards(), now)
-    muted = _aware(state.get("muted_until"))
+    muted = as_utc(state.get("muted_until"))
     coming = _coming(state, now)
     birthday = state.get("birthday") or {}
     return {
@@ -585,7 +582,7 @@ def settings(user_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
         "muted_until": muted if muted and now < muted else None,
         "birthday": {"month": int(birthday["month"]), "day": int(birthday["day"])}
         if birthday.get("month") else None,
-        "coming": {"at": _aware(coming.get("at")), "eta": _aware(coming.get("eta"))} if coming else None,
+        "coming": {"at": as_utc(coming.get("at")), "eta": as_utc(coming.get("eta"))} if coming else None,
         "days": days,
         "moves": [{"name": m, "day": day, "unlocked": day <= days} for m, (day, _) in QUIRKS.items()],
         "moments": list(MOMENTS),
@@ -700,7 +697,7 @@ def forget_birthday() -> None:
 def _coming(state: Dict[str, Any], now: datetime) -> Optional[Dict[str, Any]]:
     """His «on my way home», while it still stands."""
     row = state.get("coming") or {}
-    at, eta = _aware(row.get("at")), _aware(row.get("eta"))
+    at, eta = as_utc(row.get("at")), as_utc(row.get("eta"))
     if not at:
         return None
     ends = min(at + COMING_MAX, eta + COMING_LATE) if eta else at + COMING_MAX
@@ -767,12 +764,11 @@ def welcome(user_id: str, now: Optional[datetime] = None) -> int:
 def heard_on_robot(user_id: str) -> None:
     """A call opened on his robot: he is home (`api/voice_ws/session`, on the background pool)."""
     from app.brain import lang
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     if not offered(user_id):
         return
     try:
-        with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
-                                          "permissions": "all", "relation": "user"}), \
+        with active_user_profile_context(as_user(user_id)), \
                 lang.using(lang.for_user(user_id)):
             heard(user_id)
             welcome(user_id)
@@ -829,7 +825,7 @@ def _waiting_beat(state: Dict[str, Any], rng: random.Random) -> Dict[str, Any]:
 def _bored_beat(state: Dict[str, Any], now: datetime, rng: random.Random,
                 days: int = 0) -> Optional[Dict[str, Any]]:
     from app.brain import lang
-    talk, bored = _aware(state.get("last_talk")), _aware(state.get("last_bored"))
+    talk, bored = as_utc(state.get("last_talk")), as_utc(state.get("last_bored"))
     if not talk or now - talk < BORED_AFTER or (bored and now - bored < BORED_EVERY):
         return None
     lines = [k for k in BORED_LINES if k != state.get("said")] or list(BORED_LINES)
@@ -854,7 +850,7 @@ def _bored_steps(state: Dict[str, Any], days: int, rng: random.Random) -> tuple:
 def _bored_scene_beat(state: Dict[str, Any], now: datetime, days: int,
                       rng: random.Random) -> Optional[Dict[str, Any]]:
     """Not a word from him for `BORED_SCENE_AFTER`: most beats are a long scene of her own."""
-    talk = _aware(state.get("last_talk"))
+    talk = as_utc(state.get("last_talk"))
     if (state.get("pace") or DEFAULT_PACE) == "always":
         # Her boredom shows all the time (his words, 20 Dec 2026), even while he talks.
         if rng.random() >= BORED_SHARE_ALWAYS:
@@ -882,7 +878,7 @@ def _keep_humming(user_id: str, state: Dict[str, Any], nodes: List[Dict[str, Any
                                and len(robot_busy.lines_for(nid)) == 1]
     stopped = [nid for nid in state.get("humming") or [] if nid not in humming]
     sent = 0
-    last = _aware(state.get("hummed_at"))
+    last = as_utc(state.get("hummed_at"))
     fresh = [nid for nid in humming if nid not in (state.get("humming") or [])]
     due = humming if (not last or now - last >= timedelta(seconds=RADIO_HUM_GAP_S)) else fresh
     if due:
@@ -905,11 +901,12 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
     from app.utils.time import zone_for
     state = _state()
     days = _days_with_her(nodes, now)
-    if not state:
+    if "learned" not in state:
         # What she can do the day the switch comes on is hers already: only what unlocks
-        # later is news.
-        state = {"learned": unlocked(days), "last_talk": now}
-        _save(learned=state["learned"], next_at=now, last_talk=now)
+        # later is news. The row may be there already (he talked to her first, or set her moves).
+        first = {"learned": unlocked(days), "last_talk": state.get("last_talk") or now}
+        state = {**state, **first}
+        _save(**first, next_at=now)
     if not _moving(state, now):   # he turned her moves off, or quiet for a while
         if state.get("humming"):
             _send(state["humming"], _still())
@@ -917,7 +914,7 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
         return 0
     hummed = _keep_humming(user_id, state, nodes, now)
     sent = hummed
-    next_at = _aware(state.get("next_at"))
+    next_at = as_utc(state.get("next_at"))
     if (next_at and now < next_at) or _quiet(user_id, now):
         if not (next_at and now < next_at):
             _save(next_at=now + timedelta(seconds=RETRY_S))
@@ -960,7 +957,7 @@ def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] 
     """The minute runner's turn: each account with the switch on and an online robot that draws
     it. One account never stops the others; how many boards took a beat."""
     from app.brain import lang
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     if mongo_db is None:
         return 0
     now = now or datetime.now(timezone.utc)
@@ -981,8 +978,7 @@ def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] 
     sent = 0
     for uid, nodes in by_user.items():
         try:
-            with active_user_profile_context({"chat_id": uid, "user_id": uid,
-                                              "permissions": "all", "relation": "user"}), \
+            with active_user_profile_context(as_user(uid)), \
                     lang.using(lang.for_user(uid)):
                 sent += beat_for(uid, nodes, now, rng)
         except (PyMongoError, OSError, RuntimeError) as exc:  # her face never stops the tick

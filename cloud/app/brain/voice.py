@@ -92,8 +92,12 @@ def _tagged(result: Dict[str, Any]) -> Dict[str, Any]:
         return {"handled": False, "ok": False,
                 "reply": lang.say("voice_failed",
                                   text=text or result.get("error") or lang.say("voice_tool_broke"))}
-    return {"handled": True, "ok": False,
-            "reply": lang.say("voice_not_done", text=text or _brief(result))}
+    out = {"handled": True, "ok": False,
+           "reply": lang.say("voice_not_done", text=text or _brief(result))}
+    if result.get("unsure"):
+        # It may have been done, all or part (`session._one_tool`): not to be sent twice.
+        out["unsure"] = True
+    return out
 
 
 # What the live model is handed of a result with no sentence of its own: an opened skill whole
@@ -161,7 +165,7 @@ def _answer_held(heard: str, chat_id: str) -> Dict[str, Any]:
             return _ask_next(held, chat_id, {
                 "handled": True, "ok": False,
                 "reply": lang.say("voice_unclear_twice", summary=held["summary"])}, heard=heard)
-        P.save(VOICE_THREAD, chat_id, db, _asked(again, heard))
+        P.save(VOICE_THREAD, chat_id, db, _asked(again, heard), held)
         return {"handled": True,
                 "reply": lang.say("voice_ask_again", question=confirm.question(held["summary"]))}
     if said == "no":
@@ -173,6 +177,9 @@ def _answer_held(heard: str, chat_id: str) -> Dict[str, Any]:
     elif said == "drop":
         out = {"handled": True, "ok": False,
                "reply": lang.say("voice_not_done", text=confirm.dropped(held["summary"]))}
+    elif P.claim(VOICE_THREAD, chat_id, db, str(held.get("nonce") or "")) is None:
+        # Taken by another call or the hub since it was read: it runs once.
+        return {"handled": True, "reply": lang.say("already_answered")}
     else:
         result = confirm.run_held(held, TurnCtx(user_id=chat_id, source="voice"))
         out = _tagged({k: v for k, v in result.items() if k != "opened"})
@@ -197,7 +204,7 @@ def _ask_next(held: Dict[str, Any], chat_id: str, out: Dict[str, Any],
     what waited behind it, is saved and asked, from his words heard now; nothing left clears
     the hold."""
     nxt = _asked(confirm.then(waiting, confirm.following(held)), heard)
-    P.save(VOICE_THREAD, chat_id, get_db(), nxt)
+    P.save(VOICE_THREAD, chat_id, get_db(), nxt, held)
     if nxt is not None:
         out["reply"] += "\n" + lang.say("voice_still_waiting", question=confirm.ask(nxt))
     return out
@@ -215,16 +222,18 @@ def _answer_choice(answer: str, held: Dict[str, Any], chat_id: str, heard: str) 
             return _ask_next(held, chat_id, {
                 "handled": True, "ok": False,
                 "reply": lang.say("voice_unclear_pick_twice")}, heard=heard)
-        P.save(VOICE_THREAD, chat_id, get_db(), _asked(again, heard))
+        P.save(VOICE_THREAD, chat_id, get_db(), _asked(again, heard), held)
         return {"handled": True,
                 "reply": lang.say("voice_ask_pick_again",
                                   question=confirm.choice_question(held["candidates"]))}
+    if P.claim(VOICE_THREAD, chat_id, get_db(), str(held.get("nonce") or "")) is None:
+        return {"handled": True, "reply": lang.say("already_answered")}
     name, args = confirm.picked_call(held, ids)
     # The chosen rows are one call: more than five of them is a bulk change and asks.
     result = tools.execute(name, args, TurnCtx(user_id=chat_id, source="voice"))
     waiting = None
     if result.get("needs_confirmation"):
-        waiting = confirm.with_step(None, name, args, result["summary"], result.get("ids"))
+        waiting = confirm.add(None, name, args, result)
     results = [] if waiting else [_tagged(result)["reply"]]
     if rest:
         results.append(lang.say("voice_said_more_pick"))
@@ -258,9 +267,10 @@ def _dispatch(name: str, args: Dict[str, Any], chat_id: str, turn: str,
         db = get_db()
         # Two bulk changes in one breath wait as one: the question names both, one yes runs both.
         # A «which one?» waits behind what is already asked, as in chat.
-        held = _asked(confirm.add(confirm.live(P.load(VOICE_THREAD, chat_id, db)),
+        seen = P.load(VOICE_THREAD, chat_id, db)
+        held = _asked(confirm.add(confirm.live(seen),
                                   name, args or {}, result), heard)
-        P.save(VOICE_THREAD, chat_id, db, held)
+        P.save(VOICE_THREAD, chat_id, db, held, seen)
         logger.info("[voice_ws] brain %s is waiting for the user", name)
         # Not done yet and not refused: the pending is live (C10); `confirm` takes the answer.
         return {"handled": True, "reply": lang.say("voice_still_waiting", question=confirm.ask(held))}

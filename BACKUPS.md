@@ -31,6 +31,20 @@ In the repository: Settings > Secrets and variables > Actions > New repository s
 Keep the passphrase in a password manager as well. GitHub never shows a secret again, and an
 archive without its passphrase cannot be opened by anyone.
 
+The dump holds what the server sealed as it sealed it: memories, moods, future messages, task
+results, voiceprints and robot keys. The keys that open them live only in Heroku's config vars, so a
+dump restored without them has every row and none of those words. Keep these three in the password
+manager too, never in the repository and never beside the archive, and again after any change:
+
+| Heroku config var | What cannot be read without it |
+|---|---|
+| `SANDY_LTM_KEY` | memories and everything else sealed at rest, and the robots' own keys |
+| `SANDY_BIO_KEY` | voiceprints |
+| `JWT_SECRET` | nothing stored; without it everyone signs in again |
+
+Once a year, prove it: restore a night into a local `mongod` (below), start the server on it with the
+three keys from the password manager, and open the memory screen. Words there mean the copy is good.
+
 GitHub runners have no fixed address. If the cluster's Network Access list does not allow
 `0.0.0.0/0`, the dump fails with a connection error.
 
@@ -62,6 +76,7 @@ On the Mac, once: `brew install gnupg` and
 - Artifacts of a public repository can be downloaded by any signed-in GitHub user. That is why
   only the encrypted file is uploaded and why the passphrase has to be long and random.
 - GitHub turns scheduled workflows off in a public repository after 60 days without a commit.
-  Actions > Database backup > Enable workflow turns it back on.
+  Actions > Database backup > Enable workflow turns it back on. It sends no failure email then, so
+  after a quiet month look at the date of the last run.
 - A new passphrase applies from the next run. Archives made before it still need the old one,
   until they expire seven days later.

@@ -45,7 +45,7 @@ def steps(monkeypatch):
 
 def _turn(message, user="userA"):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id=user, chat_id=user, source="web")
+        return loop.run_turn(message, user_id=user, chat_id=user)
 
 
 def test_a_plain_answer_is_the_light_models_alone(brain_db, steps):  # noqa: F811

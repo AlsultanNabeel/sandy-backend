@@ -16,8 +16,10 @@ import json
 import logging
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from app.config import OPENAI_MODEL
 from app.features import trace_store
@@ -27,6 +29,8 @@ from app.integrations.openai_client import (DEFAULT_CHAT_TIMEOUT_S, chat_fn, fal
 logger = logging.getLogger(__name__)
 
 MAX_TOKENS = 1500
+# Of a bounded call's time, what the first provider may take (`answer`).
+PRIMARY_SHARE = 0.6
 TEMPERATURE = 0.5
 
 _stream_tls = threading.local()
@@ -72,6 +76,13 @@ class Reply:
     # The Responses API's own output (sealed reasoning, its tool calls), handed back to it on
     # the next step (`brain/responses.py`); empty on chat completions.
     items: List[Dict[str, Any]] = field(default_factory=list)
+    # The answer stopped at the output limit, in the middle of what she was saying.
+    cut: bool = False
+
+
+# In a call's arguments when they came broken (cut at the output limit): `tools.execute` runs
+# nothing and tells the model, where empty arguments would have run the tool on nothing said.
+CUT_ARGS = "_cut"
 
 
 def _parse_args(raw: Any) -> Dict[str, Any]:
@@ -80,8 +91,8 @@ def _parse_args(raw: Any) -> Dict[str, Any]:
     try:
         parsed = json.loads(raw or "{}")
     except (TypeError, ValueError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
+        return {CUT_ARGS: True}
+    return parsed if isinstance(parsed, dict) else {CUT_ARGS: True}
 
 
 def _from_message(msg: Any) -> Reply:
@@ -95,6 +106,13 @@ def _from_message(msg: Any) -> Reply:
     return Reply(text=(getattr(msg, "content", None) or "").strip(), tool_calls=calls)
 
 
+def _whole(choice: Any) -> Reply:
+    """An answer that was not streamed, and whether it stopped at the output limit."""
+    reply = _from_message(choice.message)
+    reply.cut = getattr(choice, "finish_reason", None) == "length"
+    return reply
+
+
 def _from_stream(stream: Any, on_text: Callable[[str], None], until_tool: bool = False) -> Reply:
     """Accumulate a streamed answer; text deltas go out as they arrive (cumulative).
 
@@ -103,9 +121,11 @@ def _from_stream(stream: Any, on_text: Callable[[str], None], until_tool: bool =
     it, whose tool calls are never run (`router`)."""
     text = ""
     parts: Dict[int, Dict[str, str]] = {}
+    ended = ""
     for chunk in stream:
         if not getattr(chunk, "choices", None):
             continue
+        ended = getattr(chunk.choices[0], "finish_reason", None) or ended
         delta = chunk.choices[0].delta
         piece = getattr(delta, "content", None) or ""
         if piece:
@@ -129,7 +149,7 @@ def _from_stream(stream: Any, on_text: Callable[[str], None], until_tool: bool =
                 slot["args"] += getattr(fn, "arguments", None) or ""
     calls = [ToolCall(p["id"] or f"call_{i}", p["name"], _parse_args(p["args"]))
              for i, p in sorted(parts.items()) if p["name"]]
-    return Reply(text=text.strip(), tool_calls=calls)
+    return Reply(text=text.strip(), tool_calls=calls, cut=ended == "length")
 
 
 def _primary(messages, tools, stream: bool, **opts):
@@ -168,7 +188,7 @@ def _openai_direct(messages, tools, *, max_tokens: int = MAX_TOKENS,
 def _parsed(resp: Any, on_text: Optional[Callable[[str], None]]) -> Optional[Reply]:
     if resp is None:
         return None
-    return _from_stream(resp, on_text) if on_text is not None else _from_message(resp.choices[0].message)
+    return _from_stream(resp, on_text) if on_text is not None else _whole(resp.choices[0])
 
 
 def _first(calls, where: str = "") -> Tuple[Any, Optional[BaseException]]:
@@ -187,17 +207,44 @@ def _first(calls, where: str = "") -> Tuple[Any, Optional[BaseException]]:
     return None, failure
 
 
-class _OutOfTime(Exception):
+class _OutOfTime(RuntimeError):
     """The deadline passed before this provider was asked."""
 
 
-def _within(deadline: Optional[float], opts: Dict[str, Any]) -> Dict[str, Any]:
-    """``opts`` with the time left before ``deadline`` as the call's timeout (none: as given)."""
-    if deadline is None:
-        return opts
+_turn_deadline: ContextVar[Optional[float]] = ContextVar("turn_deadline", default=None)
+
+
+@contextmanager
+def turn_budget(seconds: float) -> Iterator[None]:
+    """The model steps inside share ``seconds``: a provider that hangs took its whole wait again
+    at every step and every fallback. A tool is never cut; past the time no step is started."""
+    token = _turn_deadline.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _turn_deadline.reset(token)
+
+
+def step_time_left() -> Optional[float]:
+    """Seconds left in the turn's budget, None outside one; raises when they are over."""
+    deadline = _turn_deadline.get()
+    return None if deadline is None else _left(deadline)
+
+
+def _left(deadline: float) -> float:
     left = deadline - time.monotonic()
     if left < 1:
-        raise _OutOfTime()
+        raise _OutOfTime("no time left")
+    return left
+
+
+def _within(deadline: Optional[float], opts: Dict[str, Any]) -> Dict[str, Any]:
+    """``opts`` with the time left before ``deadline``, or before the turn's (`turn_budget`), as
+    the call's timeout (neither: as given)."""
+    deadline = min((d for d in (deadline, _turn_deadline.get()) if d is not None), default=None)
+    if deadline is None:
+        return opts
+    left = _left(deadline)
     return {**opts, "timeout": min(left, opts.get("timeout") or DEFAULT_CHAT_TIMEOUT_S)}
 
 
@@ -218,7 +265,7 @@ def primary(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
     if on_text is not None or until_tool:
         return _from_stream(_primary(messages, tools, stream=True, **opts),
                             on_text or (lambda _text: None), until_tool)
-    return _from_message(_primary(messages, tools, stream=False, **opts).choices[0].message)
+    return _whole(_primary(messages, tools, stream=False, **opts).choices[0])
 
 
 def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
@@ -251,20 +298,27 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
 def answer(messages: List[Dict[str, Any]], *, max_tokens: int, temperature: float,
            response_format: Optional[Dict[str, Any]] = None,
            tools: Optional[List[Dict[str, Any]]] = None,
-           model_hint: Optional[str] = None, timeout: Optional[float] = None) -> Any:
+           model_hint: Optional[str] = None, budget: Optional[float] = None) -> Any:
     """One whole answer as chat completions gives it, for a call outside a reply's loop
     (`background.call`): the primary (``model_hint`` a deployment of its own), then the same
-    providers `complete` falls back to, each cut at ``timeout`` when one is given. Raises the
-    primary's failure when none answered."""
+    providers `complete` falls back to. ``budget`` bounds them all together, the primary taking
+    `PRIMARY_SHARE` of it so a hung one leaves the next its time (none: each waits its own).
+    Raises the primary's failure when none answered."""
     from app.integrations import openai_client
 
-    opts = {"max_tokens": max_tokens, "temperature": temperature, "response_format": response_format,
-            **({"timeout": timeout} if timeout is not None else {})}
+    opts = {"max_tokens": max_tokens, "temperature": temperature, "response_format": response_format}
+    others = openai_client.azure_is_primary()
+    first = {} if budget is None else {"timeout": budget * PRIMARY_SHARE if others else budget}
+    deadline = None if budget is None else time.monotonic() + budget
+
+    def rest() -> Dict[str, Any]:
+        return opts if deadline is None else {**opts, "timeout": _left(deadline)}
+
     calls = [("primary model", lambda: openai_client.chat_fn()(
-        messages=messages, tools=tools, model_hint=model_hint, **opts))]
-    if openai_client.azure_is_primary():
-        calls += [("fallback deployment", lambda: _azure_fallback(messages, tools, False, **opts)),
-                  ("OpenAI direct", lambda: _openai_direct(messages, tools, **opts))]
+        messages=messages, tools=tools, model_hint=model_hint, **opts, **first))]
+    if others:
+        calls += [("fallback deployment", lambda: _azure_fallback(messages, tools, False, **rest())),
+                  ("OpenAI direct", lambda: _openai_direct(messages, tools, **rest()))]
     out, failure = _first(calls, " outside a turn")
     if out is None:
         raise failure

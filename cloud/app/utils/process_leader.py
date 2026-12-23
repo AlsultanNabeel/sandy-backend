@@ -1,4 +1,5 @@
-"""Pick one process per machine to run a periodic job (gunicorn runs 2 workers).
+"""Pick one process per machine to run a periodic job (for when gunicorn runs more than one
+worker; the Procfile runs one).
 
 A kernel flock is released however the holder dies, so a replacement worker
 takes over with no TTL. Scope is one host; guarded jobs are idempotent across hosts.
@@ -14,6 +15,11 @@ logger = logging.getLogger(__name__)
 
 # Held open for the process lifetime: closing (or GC) would release the lock.
 _held: dict[str, object] = {}
+
+
+def leads(job: str) -> bool:
+    """True if this process claimed ``job``."""
+    return job in _held
 
 
 def claim_leadership(job: str) -> bool:

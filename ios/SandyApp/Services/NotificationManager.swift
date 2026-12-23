@@ -237,7 +237,16 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         center.getPendingNotificationRequests { [weak self] reqs in
             guard let self else { return }
             let ids = reqs.map(\.identifier)
-            let stale = ids.filter { id in known.keys.contains { id.hasPrefix($0) } }
+            // An alarm that just rang is off the server's list, and still rings its two times
+            // more unless he answered it (`clearAgain`) or took it away here (`forget`).
+            let next = Set(candidates.map(\.id))
+            let ringing = NotificationPrefs.current.reminders ? Set(ids.filter { id in
+                let base = Self.baseId(id)
+                return base != id && !ids.contains(base) && !next.contains(base)
+            }) : []
+            let stale = ids.filter { id in
+                !ringing.contains(id) && known.keys.contains { id.hasPrefix($0) }
+            }
             let others = ids.filter { id in
                 !stale.contains(id) && Self.reminderPrefixes.contains { id.hasPrefix($0) }
             }.count
@@ -412,7 +421,7 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                                   userInfo: [Self.reminderIdKey: ring.id, Self.reminderRecurrenceKey: ""],
                                   alarm: alarm, breaksFocus: breaksFocus)
                     SchedulesStore.bannerSnoozed(ring, userId: api.currentUserId)
-                    try await api.snoozeSchedule(id: reminderId, minutes: Self.snoozeMinutes,
+                    try await api.snoozeSchedule(id: reminderId, minutes: Self.snoozeMinutes, at: ring.fireAt,
                                                  copyId: ring.id == reminderId ? nil : ring.id)
                 case .done:
                     // A repeating one keeps its repeating notification; a one-off is closed.
@@ -553,8 +562,9 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                 id: Self.morningID,
                 title: translate(lang, "blocks.notif.morning.title"),
                 body: busy ? String(format: translate(lang, "blocks.notif.morning.body"),
-                                    AppLocale.number(tasks), AppLocale.number(reminders),
-                                    AppLocale.number(habitCount))
+                                    counted(lang, "blocks.notif.morning.tasks", tasks),
+                                    counted(lang, "blocks.notif.morning.reminders", reminders),
+                                    counted(lang, "blocks.notif.morning.habits", habitCount))
                            : translate(lang, "blocks.notif.morning.free"),
                 trigger: Self.at(morning))
 
@@ -738,6 +748,15 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
 
     private static let focusPrefix = "focus."
 
+    /// Rings of a focus session are still to come.
+    func hasFocusPending() async -> Bool {
+        await withCheckedContinuation { done in
+            center.getPendingNotificationRequests { reqs in
+                done.resume(returning: reqs.contains { $0.identifier.hasPrefix(Self.focusPrefix) })
+            }
+        }
+    }
+
     /// A running session's changes of phase, each rung at its time, so a locked phone hears
     /// the break, the next round and the end; nil clears them (the session ended).
     func scheduleFocus(_ plan: FocusPlan?) {
@@ -809,8 +828,8 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         return f
     }()
 
-    static func parseISO(_ s: String) -> Date? {
-        if s.isEmpty { return nil }
+    static func parseISO(_ s: String?) -> Date? {
+        guard let s, !s.isEmpty else { return nil }
         return isoFrac.date(from: s)
             ?? isoPlain.date(from: s)
             ?? isoNoTZ.date(from: s)

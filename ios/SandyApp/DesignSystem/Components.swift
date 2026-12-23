@@ -155,13 +155,14 @@ struct SandyAvatar: View {
 
     var size: CGFloat = 40
     var mood: Mood = .happy
+    var animated = true
 
     var body: some View {
         // الروبوت أطول من عرضه (172/110): نقيس عرضه حتى طوله يدخل ضمن `size`.
         SandyRobot(size: size * (110.0 / 172.0),
                    blink: false,
                    happy: mood == .happy,
-                   animated: true)
+                   animated: animated)
             .frame(width: size, height: size)
             // Her face is decoration; the button or message around it says what it is.
             .accessibilityHidden(true)

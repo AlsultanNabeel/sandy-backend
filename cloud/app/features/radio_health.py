@@ -90,12 +90,13 @@ def check_all(**kw: Any) -> Dict[str, int]:
 
 
 def note_phone_dead(uuid: str) -> None:
-    """The phone found a station dead: a mark on its row, the next check decides."""
+    """The phone found a curated station dead: counted on its row (each has one from its first
+    check), for the owner's page. The check alone benches it."""
     db = get_db()
     if db is None or not uuid:
         return
     try:
-        db[R.HEALTH].update_one({"_id": str(uuid)[:64]}, {"$inc": {"phone_dead": 1}}, upsert=True)
+        db[R.HEALTH].update_one({"_id": str(uuid)[:64]}, {"$inc": {"phone_dead": 1}})
     except PyMongoError as exc:
         logger.warning("[radio] phone's dead mark not kept: %s", exc)
 

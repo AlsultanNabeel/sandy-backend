@@ -89,6 +89,7 @@ enum ListenText {
 private struct ListenSessionSheet: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
+    @State private var askingDiscard = false
     @Environment(\.dismiss) private var dismiss
     let session: ListenSession
     @ObservedObject var store: ListenStore
@@ -155,16 +156,20 @@ private struct ListenSessionSheet: View {
             }
             if !shown.saved {
                 actionButton("listen.save") { try await state.api.saveListen(id: session.id) }
-                Button(role: .destructive) {
-                    Task {
-                        if await store.act(api: state.api, { try await state.api.discardListen(id: session.id) }) {
-                            dismiss()
-                        }
-                    }
-                } label: {
+                Button(role: .destructive) { askingDiscard = true } label: {
                     Text(lang.s("listen.discard")).frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .disabled(store.working)
+                .confirmationDialog(lang.s("listen.discardAsk"), isPresented: $askingDiscard, titleVisibility: .visible) {
+                    Button(lang.s("listen.discard"), role: .destructive) {
+                        Task {
+                            if await store.act(api: state.api, { try await state.api.discardListen(id: session.id) }) {
+                                dismiss()
+                            }
+                        }
+                    }
+                    Button(lang.s("common.cancel"), role: .cancel) {}
+                }
             }
         }
     }

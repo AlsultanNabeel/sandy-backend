@@ -10,11 +10,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.utils.tenant_db import scoped
 from app.db import configure, get_db
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -52,6 +54,7 @@ ERASE_KEPT_DAYS = 30
 
 
 def init_node_store(mongo_db) -> None:
+    _provisioned.clear()
     configure(mongo_db)
     if mongo_db is None:
         return
@@ -101,7 +104,14 @@ def _hash_code(code: str) -> str:
 
 def code_to_node_id(code: str) -> str:
     """node_id from the printed pairing code (lowercase alphanumerics); the firmware applies the same transform."""
-    return re.sub(r"[^a-z0-9]", "", (code or "").strip().lower())
+    return re.sub(r"[^a-z0-9]", "", (code or "").translate(LATIN_DIGITS).strip().lower())
+
+
+def _already_ours(coll, code: str) -> Optional[Dict[str, Any]]:
+    """The caller's own row for this code, however it is typed this time (the row's hash is of
+    the spelling it was first paired with)."""
+    return coll.find_one({"$or": [{"code_hash": _hash_code(code)},
+                                  {"node_id": code_to_node_id(code)}]})
 
 
 def _heard_lately(seen: Any) -> bool:
@@ -248,7 +258,7 @@ def pair_precheck(code: str) -> Dict[str, Any]:
     coll = _coll()
     if coll is None:
         return {"state": "no_store"}
-    if coll.find_one({"code_hash": _hash_code(code)}) is not None:
+    if _already_ours(coll, code) is not None:
         return {"state": "ours", "node_id": node_id}
     if get_db() is not None:
         claimed = get_db()[_COLL].find_one({"node_id": node_id})
@@ -267,9 +277,7 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
     code = (code or "").strip()
     if len(code) < 4:
         return {"ok": False, "error": "bad_code"}
-    code_hash = _hash_code(code)
-
-    existing = coll.find_one({"code_hash": code_hash})
+    existing = _already_ours(coll, code)
     if existing is not None:
         # Already ours; still provision (it may have paired before any heartbeat).
         _provision(existing["node_id"], existing.get("outputs"),
@@ -304,7 +312,7 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
         coll.insert_one({
             "node_id": node_id,
             "label": (label or "Sandy node").strip(),
-            "code_hash": code_hash,
+            "code_hash": _hash_code(code),
             "capabilities": [],
             "outputs": [],
             "firmware_version": "",
@@ -318,6 +326,14 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
             return {"ok": False, "error": "one_robot"}
         logger.warning("[NodeStore] %s claimed concurrently — refusing", node_id)
         return {"ok": False, "error": "already_claimed"}
+    # A key left from whoever had it before is not this owner's.
+    from app.features.device_keys import revoke_key
+    try:
+        revoke_key(node_id)
+    except PyMongoError as exc:
+        coll.delete_one({"node_id": node_id})
+        logger.warning("[NodeStore] could not revoke the old key of %s: %s", node_id, exc)
+        return {"ok": False, "error": "pair_failed"}
     _open_key_enrolment(node_id)
     _renew_link(node_id)   # his now: its next link takes everything, and hands it its own key
     return {"ok": True, "node_id": node_id, "already": False}
@@ -445,8 +461,9 @@ def unpair_node(node_id: str) -> Dict[str, Any]:
     # the board said it took it.
     board_wiped = _wipe_board(node_id)
     # Taken is not yet done: keep it until the board shows it was wiped.
-    _keep_erase(node_id)
+    _keep_erase(node_id, taken=board_wiped)
 
+    from app.features.device_keys import revoke_key
     from app.features.device_store import delete_devices_for_node
 
     # Devices before the node row, so a racing heartbeat can't re-provision them.
@@ -455,13 +472,13 @@ def unpair_node(node_id: str) -> Dict[str, Any]:
     if devices_removed is None:
         # Its devices would outlive it, with nothing left to refuse them: stop here.
         return {"ok": False, "error": "release_failed", "board_wiped": board_wiped}
-    # A sold robot must enrol a fresh voice key.
+    # A sold robot must enrol a fresh voice key: with the old one still on record the next
+    # owner's could not. Not revoked, the release stops here and asking again finishes it.
     try:
-        from app.features.device_keys import revoke_key
         revoke_key(node_id)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[NodeStore] could not revoke the voice key of %s: %s",
-                       node_id, exc)
+    except PyMongoError as exc:
+        logger.warning("[NodeStore] could not revoke the voice key of %s: %s", node_id, exc)
+        return {"ok": False, "error": "release_failed", "board_wiped": board_wiped}
     r = coll.delete_one({"node_id": node_id})
     if r.deleted_count == 0:
         return {"ok": False, "error": "not_found",
@@ -478,10 +495,11 @@ def _renew_link(node_id: str) -> None:
     get_robot_link().renew(node_id)
 
 
-def _keep_erase(node_id: str) -> None:
+def _keep_erase(node_id: str, taken: bool) -> None:
     """The release's erase, kept for the board's next heartbeats (`_erase_if_pending`):
     its own key, sealed (it is revoked next and the board still checks with it), and the
-    restart count and network it had, which is how its wipe shows (both reset or change)."""
+    restart count and network it had, which is how its wipe shows (both reset or change).
+    ``taken``: the board said it took the erase."""
     from app.features.device_keys import KeyUnreadable, get_key
     from app.utils.ltm_crypto import encrypt_field
 
@@ -496,7 +514,7 @@ def _keep_erase(node_id: str) -> None:
             "key": encrypt_field(record["hex"]) if record else None,
             "boots": tel.get("boots") if isinstance(tel.get("boots"), int) else None,
             "ssid": str(tel.get("ssid") or "") or None,
-            "since": _now(), "sent_at": None,
+            "taken": taken, "since": _now(), "sent_at": None,
         }}, upsert=True)
     except (PyMongoError, KeyUnreadable) as exc:  # the release itself must still go through
         logger.warning("[NodeStore] erase of %s not kept for later: %s", node_id, exc)
@@ -504,8 +522,9 @@ def _keep_erase(node_id: str) -> None:
 
 def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
     """A released board's heartbeat: send its erase again, unless it shows it was wiped
-    (its restart count fell below the one at release, or it is on another network), or it
-    belongs to an account again, which it is never sent to."""
+    (its restart count fell below the one at release, or it took the erase and is on another
+    network), or it belongs to an account again, which it is never sent to. Another network
+    alone is no sign: a board that was off at the release may know several of his."""
     db = get_db()
     pending = db[_PENDING_ERASE].find_one({"_id": node_id})
     if pending is None:
@@ -514,7 +533,7 @@ def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
     boots, ssid = tel.get("boots"), str(tel.get("ssid") or "")
     wiped = (isinstance(boots, int) and isinstance(pending.get("boots"), int)
              and boots < pending["boots"])
-    moved = bool(ssid and pending.get("ssid") and ssid != pending["ssid"])
+    moved = bool(pending.get("taken") and ssid and pending.get("ssid") and ssid != pending["ssid"])
     if wiped or moved:
         db[_PENDING_ERASE].delete_one({"_id": node_id})
         logger.info("[NodeStore] %s shows it was wiped (%s); erase dropped", node_id,
@@ -546,8 +565,11 @@ def _resend_erase(node_id: str) -> bool:
         return False
     own = bytes.fromhex(decrypt_field(claimed["key"])) if claimed.get("key") else None
     commands = [_erase_command(node_id, key) for key in (own, _HMAC_KEY) if key]
-    return any(get_robot_link().send_service(f"{node_id}/factory_reset", c)
-               for c in commands if c)
+    taken = any(get_robot_link().send_service(f"{node_id}/factory_reset", c)
+                for c in commands if c)
+    if taken:
+        db[_PENDING_ERASE].update_one({"_id": node_id}, {"$set": {"taken": True}})
+    return taken
 
 
 # ── Heartbeat ingest (firmware-facing, runs outside a tenant) ────────────────
@@ -611,6 +633,26 @@ def get_node_any_tenant(node_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+# The parts of a board are gone over again this often while nothing about them changes: on every
+# beat it was three reads each fifteen seconds, all day, for nothing.
+PROVISION_EVERY_S = 300
+_provisioned: Dict[str, Tuple[str, float]] = {}   # node: (its owner, version and parts, when)
+
+
+def look_again(node_id: str) -> None:
+    """A device of the board is gone: its parts are gone over on the next beat."""
+    _provisioned.pop(node_id, None)
+
+
+def _provision_due(node_id: str, whose: str, parts: List[Dict[str, Any]], came_up: bool) -> bool:
+    what = f"{whose}:{parts!r}"
+    done = _provisioned.get(node_id)
+    if not came_up and done and done[0] == what and time.monotonic() - done[1] < PROVISION_EVERY_S:
+        return False
+    _provisioned[node_id] = (what, time.monotonic())
+    return True
+
+
 def ingest_status(node_id: str, online: bool = True,
                   capabilities: Optional[List[str]] = None,
                   outputs: Optional[List[Dict[str, Any]]] = None,
@@ -663,11 +705,13 @@ def ingest_status(node_id: str, online: bool = True,
         robot_events.from_heartbeat(node_id, current, bool(online), telemetry,
                                     update.get("capabilities"))
 
-        # Outputs become devices, so a firmware upgrade shows up without re-pairing. On every
-        # beat too, from the row: the board says its parts once per link, and one he deleted
-        # comes back.
+        # Outputs become devices, so a firmware upgrade shows up without re-pairing. From the
+        # row on the later beats too, every few minutes: the board says its parts once per link,
+        # and one he deleted comes back.
         parts = update.get("outputs") or current.get("outputs")
-        if online and parts and current.get("user_id"):
+        if online and parts and current.get("user_id") and _provision_due(
+                node_id, f"{current['user_id']}:{firmware_version or current.get('firmware_version')}",
+                parts, came_up):
             from app.features.node_provision import provision_for_owner
             provision_for_owner(node_id, str(current["user_id"]), parts,
                                 str(current.get("label", "")))

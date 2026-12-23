@@ -20,7 +20,6 @@ struct RobotLiveNode: Equatable {
     /// قوّة إشارة الدماغ بالديسيبل ملّي واط (سالب؛ أقرب للصفر أحسن).
     let rssi: Int?
     let ssid: String?
-    let uptimeSec: Int?
     let volume: Int?
     /// Brownouts in a row: her supply cannot carry her (the board's `power_weak`).
     var powerWeak = false
@@ -77,10 +76,10 @@ enum SandyMood {
 
 extension APIClient {
     /// GET /api/nodes مقروءة بعمق: التليمتري كاملة (المزاج والإشارة).
-    func getRobotLive() async throws -> (nodes: [RobotLiveNode], demo: Bool) {
+    func getRobotLive() async throws -> [RobotLiveNode] {
         let r = try await request("/api/nodes")
         let rows = r["items"] as? [[String: Any]] ?? []
-        let nodes: [RobotLiveNode] = rows.compactMap { row in
+        return rows.compactMap { row in
             guard let id = row["node_id"] as? String, !id.isEmpty else { return nil }
             let t = row["telemetry"] as? [String: Any] ?? [:]
             func int(_ k: String) -> Int? { (t[k] as? NSNumber)?.intValue }
@@ -95,11 +94,9 @@ extension APIClient {
                 mood: moodIdx.flatMap { SandyMood.name(at: $0) },
                 rssi: int("rssi"),
                 ssid: (ssid?.isEmpty ?? true) ? nil : ssid,
-                uptimeSec: int("uptime"),
                 volume: int("volume"),
                 powerWeak: t["power_weak"] as? Bool ?? false,
                 faults: RobotFault.read(t["faults"]))
         }
-        return (nodes, r["demo"] as? Bool ?? false)
     }
 }

@@ -139,7 +139,8 @@ def command_payload(device: Dict[str, Any], action: str,
     if ctype == "ir":
         buttons = {str(k).strip().lower(): v for k, v in (meta.get("buttons") or {}).items()}
         btn = raw if raw in buttons else (action if action in buttons else "")
-        if btn:
+        # A name saved with no code (from an app before Dec 2026) has nothing to send.
+        if btn and str(buttons[btn] or "").strip():
             return {"ok": True, "payload": str(buttons[btn]), "button": btn}
         return {"ok": False, "error": "not_learned", "allowed": sorted(buttons)}
 
@@ -301,9 +302,12 @@ def delete_device(name: str) -> Dict[str, Any]:
     if coll is None:
         return {"ok": False, "error": "no_store"}
     name = (name or "").strip().lower()
-    r = coll.delete_one({"name": name})
-    if r.deleted_count == 0:
+    gone = coll.find_one_and_delete({"name": name})
+    if gone is None:
         return {"ok": False, "error": "not_found"}
+    # A part of a board comes back on its next beat: the board has it.
+    from app.features.node_store import look_again
+    look_again(str((gone.get("transport") or {}).get("node_id") or ""))
     return {"ok": True, "name": name}
 
 
@@ -338,7 +342,7 @@ BOARD_STATE_GRACE_S = 15
 def set_board_states(node_id: str, states: Dict[str, str]) -> int:
     """What the board says its outputs are now (`{output: state}`), on this tenant's devices
     of that node; a state set by a command in the last `BOARD_STATE_GRACE_S` is left alone.
-    Writes only real changes (this runs on every heartbeat)."""
+    One read a heartbeat, and writes only for what changed."""
     coll = _coll()
     node_id = (node_id or "").strip()
     if coll is None or not node_id or not states:
@@ -346,7 +350,15 @@ def set_board_states(node_id: str, states: Dict[str, str]) -> int:
     cutoff = _now() - timedelta(seconds=BOARD_STATE_GRACE_S)
     changed = 0
     try:
+        # One read first: most beats change nothing. The write keeps its own guard, for a command
+        # that lands between the two.
+        now_on = {str(d["transport"].get("output")): d.get("state") for d in coll.find(
+            {"transport.kind": "node", "transport.node_id": node_id,
+             "transport.output": {"$in": list(states)}},
+            {"transport": 1, "state": 1}).limit(MAX_DEVICES)}
         for output, state in states.items():
+            if output not in now_on or now_on[output] == state:
+                continue
             r = coll.update_one(
                 {"transport.kind": "node", "transport.node_id": node_id,
                  "transport.output": output, "state": {"$ne": state},
@@ -385,15 +397,20 @@ def keep_before_scene(planned: Dict[str, str]) -> None:
                      {"$unset": {"before_scene": ""}})
 
 
-def take_before_scene() -> List[Dict[str, str]]:
-    """The kept states as scene actions ({device, value}), forgotten once taken."""
+def before_scene() -> List[Dict[str, str]]:
+    """The kept states as scene actions ({device, value})."""
     coll = _coll()
     if coll is None:
         return []
-    kept = [{"device": d["name"], "value": d["before_scene"]}
+    return [{"device": d["name"], "value": d["before_scene"]}
             for d in coll.find({"before_scene": {"$exists": True}}).limit(MAX_DEVICES)]
-    coll.update_many({"before_scene": {"$exists": True}}, {"$unset": {"before_scene": ""}})
-    return kept
+
+
+def forget_before_scene(names: List[str]) -> None:
+    """These devices are back as they were."""
+    coll = _coll()
+    if coll is not None and names:
+        coll.update_many({"name": {"$in": names}}, {"$unset": {"before_scene": ""}})
 
 
 def learn_ir_button(name: str, button: str, code: str) -> Dict[str, Any]:

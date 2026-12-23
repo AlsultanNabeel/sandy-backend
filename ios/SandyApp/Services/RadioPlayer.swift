@@ -43,6 +43,8 @@ final class RadioPlayer: ObservableObject {
     private var gain = 50
     private var ducks: Set<String> = []
     private var fading = false
+    /// A phone call or Siri has the sound now.
+    private var silenced = false
     private var lastTalk = Date.distantPast
     private var lastPoll = Date.distantPast
     private var rev = -1
@@ -69,7 +71,29 @@ final class RadioPlayer: ObservableObject {
             }
             .store(in: &bag)
         NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
-            .sink { [weak self] _ in Task { await self?.poll() } }
+            .sink { [weak self] _ in
+                // The end of an interruption is not always told; he is back, so it is over.
+                self?.interrupted(false)
+                Task { await self?.poll() }
+            }
+            .store(in: &bag)
+        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+                let options = AVAudioSession.InterruptionOptions(
+                    rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                self?.interrupted(type == .began, resume: options.contains(.shouldResume))
+            }
+            .store(in: &bag)
+        NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                // Headphones out: the system paused it, and it must not blare from the speaker.
+                let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
+                if AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable { self?.stop() }
+            }
             .store(in: &bag)
         let center = MPRemoteCommandCenter.shared()
         for command in [center.pauseCommand, center.stopCommand] {
@@ -112,6 +136,18 @@ final class RadioPlayer: ObservableObject {
     /// Sandy talks over it (`reason`: "call", "speech"): down to `duckLevel`, back after.
     func duck(_ reason: String, _ on: Bool) {
         if on { ducks.insert(reason) } else { ducks.remove(reason) }
+        setVolume()
+    }
+
+    /// A phone call or Siri took the sound: it plays again after, or, when the system says not
+    /// to, it is off and says so.
+    func interrupted(_ began: Bool, resume: Bool = true) {
+        guard began != silenced else { return }
+        silenced = began
+        guard !began, station != nil, links.indices.contains(linkAt) else { return }
+        guard resume else { stop(); return }
+        activateSession()
+        engine.play(links[linkAt])
         setVolume()
     }
 

@@ -64,6 +64,7 @@ it and must say so where they sit:
   one-shot speaker-model warm-up.
 - **Work the request waits on.** `/api/agent/stream` runs the turn on a
   thread and streams what it produces; the request ends when that thread ends.
+  It starts through `utils/stopping.in_a_turn`, so the worker's end waits for it.
   Putting it on the shared background pool would let ten concurrent streams hold
   every worker for the length of a turn and starve everything genuinely
   fire-and-forget. Its thread count is already bounded by gunicorn's.
@@ -77,7 +78,9 @@ reason: on the background pool a slow summary would hold up a turn's prompt.
 
 Everything else goes through `utils/thread_pool.submit_background`, which also
 carries the caller's tenant context. A raw thread does not, so background work
-started that way reads and writes nothing and says nothing about it.
+started that way reads and writes nothing and says nothing about it. What shows how
+things are now (her face) goes through `submit_latest`, so the last thing shown is
+never the older state.
 
 ## C4. External clients: build once, reuse
 - SDK clients (OpenAI, AzureOpenAI, Gemini, MongoDB) are created once at module

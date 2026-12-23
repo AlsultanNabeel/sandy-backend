@@ -70,7 +70,7 @@ def test_enrol_then_only_the_own_key_works(db):
     assert ok and "device_key" not in reply
 
     ok, reply = _auth(_hello("8421", SHARED))
-    assert not ok and reply["msg"] == "auth_fail", "shared key still impersonates"
+    assert not ok and reply["msg"] == "rekey_needed", "shared key still impersonates"
 
 
 def test_unpaired_board_gets_no_key(db):

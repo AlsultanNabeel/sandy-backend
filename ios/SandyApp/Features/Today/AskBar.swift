@@ -20,6 +20,8 @@ struct AskBar: View {
     @State private var text = ""
     @State private var reply = ""
     @State private var thinking = false
+    /// The same words again after a lost reply are the same message: never added twice.
+    @State private var sends = RequestIDs()
     @State private var activity = ""
     /// Each of her live lines stays long enough to be read.
     @State private var pacer = StepPacer()
@@ -171,6 +173,14 @@ struct AskBar: View {
         typed.isEmpty ? sent : typed
     }
 
+    /// What the server said when it refused (today's limit); else that it did not get through.
+    static func failure(_ error: Error) -> String {
+        guard let refused = error as? APIError, refused.kind == .server, refused.code != "internal_error" else {
+            return LanguageManager.shared.s("today.askFailed")
+        }
+        return refused.message
+    }
+
     private func send() {
         let message = trimmed
         guard !message.isEmpty, !thinking else { return }
@@ -179,18 +189,25 @@ struct AskBar: View {
         thinking = true
         focused = false
         Haptics.play(.send)
+        let id = sends.id(for: message)
         Task {
             do {
-                let out = try await state.api.sendMessageStreaming(message, onStep: { step, line in
-                    pacer.say(ChatStep.text(step, line: line)) { activity = $0 }
-                }) { partial in
-                    reply = partial
+                let out = try await ChatStore.withConnectionRetry(onRetry: { reply = "" }) {
+                    try await state.api.sendMessageStreaming(message, clientMsgId: id, onStep: { step, line in
+                        pacer.say(ChatStep.text(step, line: line)) { activity = $0 }
+                    }) { partial in
+                        reply = partial
+                    }
                 }
+                sends.answered(message)
                 reply = out.reply
+                RobotVoice.shared.heard(out.robotVoice)
+                if let radio = out.radio { RadioPlayer.shared.apply(radio) } else { RadioPlayer.shared.heard() }
                 if let made = out.undo { ChatStep.offerUndo(made, api: state.api) }
                 Announce.say(String(format: lang.s("a11y.replyArrived"), reply))
             } catch {
-                reply = lang.s("today.askFailed")
+                sends.failed(message, error)
+                reply = Self.failure(error)
                 Announce.say(reply)
                 text = Self.textAfterFailure(sent: message, typed: text)
             }

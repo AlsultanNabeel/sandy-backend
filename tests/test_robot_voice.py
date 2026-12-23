@@ -32,6 +32,9 @@ def home(monkeypatch, brain_db):  # noqa: F811
     opened = []
     monkeypatch.setattr(R, "open_on_robot", lambda node_id: opened.append(node_id) or True)
     brain_db.opened = opened
+    # Asked in the background (`_ask_to_open`): here, at once.
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, _label=None, **k: fn(*a, **k))
     yield brain_db
     V._reset_for_tests()
 
@@ -349,7 +352,7 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
 
     from app.api.voice_ws import memory
     from app.api.voice_ws import session as sess
-    from app.api.voice_ws.speaker import _RecentAudio
+    from test_voice_relay import alone
     pushed, cuts, holds = [], [], []
     monkeypatch.setattr(V, "route", lambda uid: route)
     monkeypatch.setattr(V, "push", lambda node, data: pushed.append((node, data)))
@@ -358,7 +361,7 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
     ws, state = _Ws(), {}
     channel = memory._channel_name.set(sess._APP_CHANNEL)
     try:
-        asyncio.run(sess._live_to_device(ws, _Gemini(script), _RecentAudio(), state))
+        asyncio.run(alone(ws, _Gemini(script), state))
     finally:
         memory._channel_name.reset(channel)
     return ws, state, pushed, cuts, holds

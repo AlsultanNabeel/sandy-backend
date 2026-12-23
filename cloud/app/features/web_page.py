@@ -29,14 +29,20 @@ import json
 import logging
 import re
 import socket
-from typing import Any, Dict, List, Optional, Tuple
+import time
+from itertools import islice
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import requests
+import soupsieve
 from soupsieve import SelectorSyntaxError
-from bs4 import BeautifulSoup
+from urllib3.exceptions import HTTPError
+from bs4 import BeautifulSoup, CData, NavigableString
 
 from app import config
+
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +56,9 @@ MAX_REDIRECTS = 5
 MAX_BYTES = 2_000_000
 MAX_SHOT_BYTES = 5_000_000
 TIMEOUT_S = (5, 10)
+# The whole of a plain read, its redirects too: `TIMEOUT_S` is for each piece, and a site that
+# sends one now and then held a thread for hours.
+FETCH_S = 20
 # Less text than this, and the next step is tried.
 THIN = 200
 MAX_TEXT = 20_000
@@ -70,12 +79,25 @@ _HEADERS = {"User-Agent": ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Appl
 _DROPPED = ("script", "style", "noscript", "template", "svg", "canvas", "iframe", "object", "head")
 # Around the content, not in it.
 _AROUND = ("nav", "header", "footer", "aside")
+_EDGE = "\n\n"
+# How much of a link is read for its words, and how deep a page's repeated content is looked for.
+LINK_NODES = 200
+ITEMS_DEPTH = 40
 _BLOCKS = ("p", "div", "section", "article", "main", "li", "ul", "ol", "tr", "table", "br",
            "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "dd", "dt", "figcaption")
 _HIDDEN_CLASSES = {"hidden", "sr-only", "visually-hidden", "d-none", "screen-reader-text"}
 # Marked by the live browser from how the page is drawn (`MARK_HIDDEN_JS`).
 RENDERED_HIDDEN = "data-sandy-hidden"
-_RULE = re.compile(r"([^{}@]+)\{([^{}]*)\}")
+# A rule inside another, and what a selector says in brackets.
+_NESTED = re.compile(r"[^;{}]*\{[^{}]*\}")
+_BRACKETED = re.compile(r"\[[^\]]*\]|\([^()]*\)")
+# The declarations that can hide (`_hides`, `_styled`): a rule with none of them is not tried.
+_HIDING = {"display", "visibility", "opacity", "font-size", "transform", "clip-path", "clip", "width",
+           "height", "overflow", "position", "left", "top", "right", "text-indent", "background",
+           "background-color", "color"}
+MAX_MATCHES = 150_000
+# The width of the screen a page's styles are read for.
+SCREEN_PX = 1280
 _COLORS = {"white": (255, 255, 255), "black": (0, 0, 0), "transparent": None}
 # Run in the live browser: every element whose own words are not drawn where an eye can see them
 # (not rendered, transparent, of no size, off the page, or the colour of what is behind them) is
@@ -231,7 +253,8 @@ def _status_code(status: int) -> str:
 
 def _fetch_html(url: str) -> Tuple[str, str, bytes]:
     """``(final url, content type, body)`` by a plain request, every hop checked; the body cut
-    at `MAX_BYTES`."""
+    at `MAX_BYTES`, all of it within `FETCH_S`."""
+    until = time.monotonic() + FETCH_S
     for _ in range(MAX_REDIRECTS + 1):
         url = check_url(url)
         _public(urlsplit(url).hostname or "")
@@ -249,15 +272,16 @@ def _fetch_html(url: str) -> Tuple[str, str, bytes]:
             kind = (resp.headers.get("content-type") or "text/html").split(";")[0].strip().lower()
             if kind not in _PAGE_TYPES:
                 raise PageError("not_page", site_of(url))
-            body = b""
+            body = bytearray()
             try:
-                for chunk in resp.iter_content(64_000):
+                # `read1` gives what has come; `iter_content` waits for a whole piece.
+                while len(body) < MAX_BYTES and (chunk := resp.raw.read1(64_000, decode_content=True)):
                     body += chunk
-                    if len(body) >= MAX_BYTES:
-                        break
-            except requests.RequestException:
+                    if time.monotonic() > until:
+                        raise PageError("unreachable", site_of(url))
+            except (HTTPError, OSError):
                 raise PageError("unreachable", site_of(url)) from None
-            return url, kind, body[:MAX_BYTES]
+            return url, kind, bytes(body[:MAX_BYTES])
     raise PageError("unreachable", site_of(url))
 
 
@@ -318,45 +342,108 @@ def _hides(d: Dict[str, str]) -> bool:
     return bool(background) and _near(_color(d.get("color", "")), _color(background))
 
 
-def _sheet(soup: Any) -> List[Tuple[str, Dict[str, str]]]:
-    """The page's own style rules, each selector with its declarations."""
-    rules = []
-    for style in soup.find_all("style"):
-        css = re.sub(r"/\*.*?\*/", "", style.get_text(" "), flags=re.S)
-        for selectors, body in _RULE.findall(css):
-            decls = _declarations(body)
-            for selector in selectors.split(","):
+def _top_blocks(css: str) -> Iterator[Tuple[str, str]]:
+    """Each outermost ``prelude { body }`` of a style sheet, read once from end to end."""
+    depth, start, opened = 0, 0, 0
+    for brace in re.finditer(r"[{}]", css):
+        at = brace.start()
+        if brace.group() == "{":
+            depth += 1
+            if depth == 1:
+                opened = at
+        elif depth:
+            depth -= 1
+            if not depth:
+                yield css[start:opened].rsplit(";", 1)[-1].strip(), css[opened + 1:at]
+                start = at + 1
+        else:
+            start = at + 1
+
+
+def _applies(condition: str) -> bool:
+    """Whether an `@media` condition holds on the screen a page is read for (a desktop's): what
+    is hidden only when printed, or on a phone, is not hidden."""
+    for query in condition.lower().split(","):
+        holds = not re.search(r"\b(not|print|speech)\b", query)
+        for name, value in re.findall(r"\(\s*([\w-]+)\s*(?::\s*([^)]*))?\)", query):
+            size = _px(value.strip())
+            if size is not None and value.strip().endswith("em"):
+                size *= 16
+            if name == "min-width" and size is not None:
+                holds = holds and size <= SCREEN_PX
+            elif name == "max-width" and size is not None:
+                holds = holds and size >= SCREEN_PX
+            else:
+                holds = False   # dark colours, a touch screen, a turned phone: not known, not applied
+        if holds:
+            return True
+    return False
+
+
+def _rules(css: str, depth: int = 0) -> Iterator[Tuple[str, Dict[str, str]]]:
+    for prelude, body in _top_blocks(css):
+        if prelude.startswith("@"):
+            name, _, condition = prelude[1:].partition(" ")
+            if depth < 4 and (name in ("layer", "supports") or name == "media" and _applies(condition)):
+                yield from _rules(body, depth + 1)
+            continue
+        decls = {k: v for k, v in _declarations(_NESTED.sub("", body)).items() if k in _HIDING}
+        if decls:
+            for selector in prelude.split(","):
                 if selector.strip():
-                    rules.append((selector.strip(), decls))
-    return rules
+                    yield selector.strip(), decls
+
+
+def _key(selector: str) -> Tuple[str, str]:
+    """What an element must have to be the one a selector names: («#», its id), («.», one class),
+    («», its tag), or ("*", "") when the selector does not say."""
+    last = re.split(r"[\s>+~]+", _BRACKETED.sub("", _BRACKETED.sub("", selector)).strip())[-1].split(":")[0]
+    for mark in "#.":
+        found = re.search(rf"\{mark}([\w-]+)", last)
+        if found:
+            return mark, found.group(1)
+    return ("", last.lower()) if re.fullmatch(r"[\w-]+", last) else ("*", "")
 
 
 def _styled(soup: Any) -> None:
     """Everything the page's own styles hide (its rules, its inline styles, its colours on its
-    backgrounds), marked as the live browser would mark it."""
+    backgrounds), marked as the live browser would mark it. Each rule is tried on the elements
+    that carry its id, class or tag alone, `MAX_MATCHES` tries in all: on every element, a page of
+    two thousand rules took half a minute of the only worker."""
+    elements = soup.find_all(True)
+    by: Dict[Tuple[str, str], List[Any]] = {("*", ""): elements}
+    for el in elements:
+        keys = {("", el.name.lower()), *((".", str(c)) for c in el.get("class") or [])}
+        if el.get("id"):
+            keys.add(("#", str(el["id"])))
+        for key in keys:
+            by.setdefault(key, []).append(el)
     styles: Dict[int, Dict[str, str]] = {}
-    for selector, decls in _sheet(soup):
-        try:
-            found = soup.select(selector)
-        except (SelectorSyntaxError, NotImplementedError, ValueError):  # one it cannot read hides nothing
-            continue
-        for el in found:
-            styles.setdefault(id(el), {}).update(decls)
-    for el in soup.find_all(True):
+    left = MAX_MATCHES
+    for style in soup.find_all("style"):
+        css = re.sub(r"/\*.*?\*/", "", style.get_text(" "), flags=re.S)
+        for selector, decls in _rules(css):
+            near = by.get(_key(selector))
+            if not near:
+                continue
+            left -= len(near)
+            if left < 0:
+                logger.info("[browser] a page's styles were read in part")
+                break
+            try:
+                rule = soupsieve.compile(selector)
+                found = [el for el in near if rule.match(el)]
+            except (SelectorSyntaxError, NotImplementedError, ValueError):  # one it cannot read hides nothing
+                continue
+            for el in found:
+                styles.setdefault(id(el), {}).update(decls)
+    # Top down: an element's own background, or its parent's (the page's white at the root).
+    behind: Dict[int, Tuple[int, int, int]] = {}
+    for el in elements:
         d = {**styles.get(id(el), {}), **_declarations(el.get("style", ""))}
-        styles[id(el)] = d
-        hidden = _hides(d)
-        if not hidden and _color(d.get("color", "")) is not None:
-            # The colour of what is behind it: its nearest background, or the page's white.
-            behind = (255, 255, 255)
-            for up in [el, *el.parents]:
-                ud = styles.get(id(up)) or {}
-                b = _color(ud.get("background-color") or ud.get("background", "").split(" ")[0])
-                if b is not None:
-                    behind = b
-                    break
-            hidden = _near(_color(d.get("color", "")), behind)
-        if hidden:
+        back = _color(d.get("background-color") or d.get("background", "").split(" ")[0])
+        behind[id(el)] = back or behind.get(id(el.parent), (255, 255, 255))
+        if _hides(d) or _near(_color(d.get("color", "")), behind[id(el)]):
             el[RENDERED_HIDDEN] = "1"
 
 
@@ -370,8 +457,22 @@ def _hidden(tag: Any) -> bool:
     return bool(_HIDDEN_CLASSES & {str(c).lower() for c in classes})
 
 
+def _first_nodes(a: Any) -> List[Any]:
+    """What a link holds, its first `LINK_NODES` nodes. Not `descendants`: that walks to the end
+    of the link before it gives the first, and in a page of links never closed each holds the rest."""
+    inside, found, node = {id(a)}, [], a.next_element
+    while node is not None and len(found) < LINK_NODES and id(node.parent) in inside:
+        found.append(node)
+        inside.add(id(node))
+        node = node.next_element
+    return found
+
+
 def _words_of(a: Any) -> str:
-    return re.sub(r"\s+", " ", a.get_text(" ", strip=True))
+    """A link's words, from its first `LINK_NODES` nodes: a link a page never closed holds the
+    rest of it."""
+    said = [str(n) for n in _first_nodes(a) if type(n) is NavigableString]
+    return " ".join(" ".join(said).split())
 
 
 def _meaningful(words: str) -> bool:
@@ -391,9 +492,11 @@ def _picked(blocks: List[Any], base_url: str) -> List[Dict[str, str]]:
     found = []
     for block in blocks:
         anchors = [block] if block.name == "a" and block.get("href") else block.find_all("a", href=True)
-        # A parsed page, not the database (بلا .limit()): whether this link sits in a heading.
+        # Whether this link sits in a heading, or has one in it.
         found.append([(_words_of(a), urljoin(base_url, str(a["href"]).strip()),
-                       a.find_parent(_HEADINGS) is not None or a.find(_HEADINGS) is not None) for a in anchors])
+                       any(up.name in _HEADINGS for up in islice(a.parents, 10))
+                       or any(getattr(n, "name", None) in _HEADINGS for n in _first_nodes(a)))
+                      for a in anchors])
     said: Dict[str, int] = {}
     for links in found:
         for words in {w.lower() for w, _, _ in links}:
@@ -419,13 +522,21 @@ def _picked(blocks: List[Any], base_url: str) -> List[Dict[str, str]]:
     return out
 
 
+def _down_to(root: Any, depth: int) -> Iterator[Any]:
+    """``root`` and the elements under it, no deeper than ``depth``."""
+    level = [root]
+    for _ in range(depth):
+        yield from level
+        level = [child for el in level for child in el.find_all(True, recursive=False)]
+
+
 def _items(root: Any, base_url: str) -> List[Dict[str, str]]:
     """The page's main repeated content, a title and its link per block, read the same way on
     any site: of the blocks of one shape (tag and class) side by side, `MIN_BLOCKS` or more, the
     run whose own links say the most."""
     best: List[Dict[str, str]] = []
     score = 0
-    for parent in [root, *root.find_all(True)]:
+    for parent in _down_to(root, ITEMS_DEPTH):
         groups: Dict[Tuple[str, Tuple[str, ...]], List[Any]] = {}
         for child in parent.find_all(True, recursive=False):
             groups.setdefault((child.name, tuple(sorted(child.get("class") or []))), []).append(child)
@@ -439,6 +550,24 @@ def _items(root: Any, base_url: str) -> List[Dict[str, str]]:
     return best[:MAX_LINKS]
 
 
+def _text(root: Any) -> str:
+    """Its words, a blank line at each edge of a block, in one walk: marking the edges in the page
+    itself took seconds on a page of many blocks."""
+    out: List[str] = []
+    walk = [root]
+    while walk:
+        node = walk.pop()
+        if isinstance(node, str):
+            if type(node) is NavigableString or type(node) is CData or node == _EDGE:
+                out.append(node)
+            continue
+        if node.name in _BLOCKS:
+            out.append(_EDGE)
+            walk.append(_EDGE)
+        walk.extend(reversed(node.contents))
+    return " ".join(out)
+
+
 def _paragraphs(text: str) -> List[str]:
     out = []
     for block in re.split(r"\n\s*\n", text):
@@ -450,7 +579,6 @@ def _paragraphs(text: str) -> List[str]:
 
 # What a page sells, as it says so for machines (schema.org, Open Graph): at most this many.
 MAX_OFFERS = 20
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _AMOUNT = re.compile(r"\d+(?:\.\d+)?")
 
 
@@ -460,7 +588,7 @@ def _amount(raw: Any) -> Optional[float]:
         return None
     if isinstance(raw, (int, float)):
         return float(raw) if raw == raw and raw not in (float("inf"), float("-inf")) else None
-    text = str(raw or "").strip().translate(_DIGITS).replace("٫", ".")
+    text = str(raw or "").strip().translate(LATIN_DIGITS).replace("٫", ".")
     text = re.sub(r"(?<=\d)[٬,\s](?=\d{3}(?!\d))", "", text)
     found = _AMOUNT.search(text)
     return float(found.group(0)) if found else None
@@ -588,17 +716,14 @@ def extract(markup: Any, base_url: str) -> Dict[str, Any]:
     seen = set()
     for a in root.find_all("a", href=True):
         href = urljoin(base_url, str(a["href"]).strip())
-        words = re.sub(r"\s+", " ", a.get_text(" ", strip=True))
+        words = _words_of(a)
         if not words or not href.startswith(("http://", "https://")) or href.split("#")[0] == base_url.split("#")[0]:
             continue
         if href not in seen:
             seen.add(href)
             links.append({"title": words[:200], "url": href})
     items = _items(root, base_url)
-    for tag in root.find_all(_BLOCKS):
-        tag.insert_before("\n\n")
-        tag.insert_after("\n\n")
-    text = "\n\n".join(_paragraphs(root.get_text(" ")))
+    text = "\n\n".join(_paragraphs(_text(root)))
     return {"url": base_url, "title": title, "text": text[:MAX_TEXT], "links": links[:MAX_LINKS],
             "items": items, "offers": offers, "hidden": "\n".join(hidden)[:MAX_TEXT]}
 

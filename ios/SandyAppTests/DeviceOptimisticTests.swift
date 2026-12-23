@@ -7,6 +7,25 @@ import XCTest
 final class DeviceOptimisticTests: XCTestCase {
     override func tearDown() { StubNetwork.uninstall() }
 
+    /// I3-01: with no network the light stayed shown as on though nothing was sent.
+    func testACommandThatDidNotGoIsPutBack() async throws {
+        StubNetwork.install { request in
+            request.url?.path == "/api/devices"
+                ? (200, Data(#"{"items":[{"name":"lamp","label":"ضو","control_type":"switch","state":"off","transport":{}}]}"#.utf8))
+                : (200, Data(#"{"items":[]}"#.utf8))
+        }
+        let api = TestClient.make()
+        let store = DevicesStore()
+        await store.load(api: api)
+        let lamp = try XCTUnwrap(store.devices.first)
+        StubNetwork.install(status: StubNetwork.offline, json: "{}")
+        store.control(api: api, device: lamp, action: "on")
+        XCTAssertEqual(store.devices.first?.state, "on")
+        for _ in 0..<100 where store.devices.first?.state == "on" { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(store.devices.first?.state, "off", "the screen says a light is on and nothing was sent")
+        XCTAssertFalse(store.notice.isEmpty)
+    }
+
     func testARefreshDuringACommandKeepsWhatWasAsked() async throws {
         StubNetwork.install { request in
             let path = request.url?.path ?? ""

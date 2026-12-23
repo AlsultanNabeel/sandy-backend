@@ -6,6 +6,7 @@ import os
 from typing import Optional
 from app.api.voice_ws._config import (
     logger,
+    _JUDGED_MAX_BYTES,
     _RECENT_AUDIO_MAX_BYTES,
 )
 from app.api.voice_ws.memory import _stm_chat_id
@@ -48,12 +49,22 @@ def _is_sensitive_call(name: str, args=None) -> bool:
 
 
 class _RecentAudio:
-    """مخزن دوّار لآخر صوت من الجهاز (بحلقة الـ event loop، بلا قفل)."""
+    """مخزن دوّار لآخر صوت من الجهاز (بحلقة الـ event loop، بلا قفل).
 
-    __slots__ = ("buf",)
+    ``turn`` is the last sentence that closed, without the quiet that ended it: what Gemini
+    answers, so what says who asked. The open turn may already be another person's."""
+
+    __slots__ = ("buf", "turn")
 
     def __init__(self) -> None:
         self.buf = bytearray()
+        self.turn = b""
+
+    def begin(self, chunks) -> None:
+        """A new turn: what was kept before it goes, and it starts with ``chunks``."""
+        self.buf.clear()
+        for chunk in chunks:
+            self.add(chunk)
 
     def add(self, chunk: bytes) -> None:
         self.buf.extend(chunk)
@@ -63,12 +74,20 @@ class _RecentAudio:
     def snapshot(self) -> bytes:
         return bytes(self.buf)
 
+    def close(self, pcm: bytes, quiet_ms: float) -> bytes:
+        """The turn ended: ``pcm`` without the quiet that ended it is ``turn`` from here on."""
+        said = pcm[: max(0, len(pcm) - int(quiet_ms * 16) * 2)]
+        self.turn = said[-_RECENT_AUDIO_MAX_BYTES:]
+        return self.turn
 
-def _verify_owner(pcm: bytes, user_id: str = "") -> Optional[bool]:
+
+def _verify_owner(pcm: bytes, user_id: str = "", every_part: bool = True) -> Optional[bool]:
     """يتأكد إنّ المتكلّم هو المالك؛ بلا بصمة محفوظة بنسمح.
 
-    None = can't check right now (the speaker model is not loaded): neither the owner
-    nor a stranger. `user_id` بيتمرّر لأنّ سياق الجلسة ما بيعبر لخيط المجمّع.
+    None = can't tell (the speaker model is not loaded, too short a word, or another voice in
+    the same turn): neither the owner nor a stranger. `every_part`: no second of the turn may be
+    someone else's, what a sensitive call needs; without it only the last second is looked at,
+    which is quick enough for every turn. `user_id` بيتمرّر لأنّ سياق الجلسة ما بيعبر لخيط المجمّع.
     """
     try:
         from app.api.voice_ws.memory import set_voice_identity
@@ -91,8 +110,13 @@ def _verify_owner(pcm: bytes, user_id: str = "") -> Optional[bool]:
         if not speaker_id.can_verify():
             logger.warning("[voice_ws] speaker model not ready — cannot check the voice")
             return None
-        match, score = speaker_id.verify_speaker(chat_id, pcm)
+        if len(pcm) < speaker_id.MIN_BYTES:
+            logger.info("[voice_ws] too little speech to tell whose voice it is")
+            return None
+        match, score = speaker_id.verify_speaker(chat_id, pcm[-_JUDGED_MAX_BYTES:])
         logger.info("[voice_ws] speaker verify: match=%s score=%.3f", match, score)
+        if match and speaker_id.another_voice(chat_id, pcm, last_only=not every_part):
+            return None
         return match
     except Exception as exc:  # noqa: BLE001
         logger.warning("[voice_ws] speaker verify error: %s", exc)
@@ -128,9 +152,9 @@ def _speaker_directive(is_owner: Optional[bool], relearn: bool = False) -> str:
         )
     if is_owner is None:
         return (
-            "[المتحدث الحالي: ما قدرتي تتأكدي من صوته هلّق (التحقق من الصوت مش "
-            "جاهز). ضلّي لطيفة ومحايدة وبدون أي خصوصيات تخصّ "
-            f"{owner_ref} لحد ما يرجع التحقق؛ ولو سأل، قوليله إنك مش قادرة تتأكدي "
+            "[المتحدث الحالي: ما قدرتي تتأكدي من صوته هلّق (التحقق مش جاهز، أو "
+            "الكلام قصير، أو في أكتر من صوت مع بعض). ضلّي لطيفة ومحايدة وبدون أي خصوصيات تخصّ "
+            f"{owner_ref} لحد ما تتأكدي؛ ولو سأل، قوليله إنك مش قادرة تتأكدي "
             "من صوته هلّق، مش إنه شخص غريب.]"
         )
     if is_owner:
@@ -187,7 +211,7 @@ async def _verify_and_inject(session, pcm: bytes) -> None:
     # Pass the identity explicitly: the pool thread doesn't inherit the session context.
     loop = asyncio.get_event_loop()
     is_owner = await loop.run_in_executor(
-        None, _verify_owner, pcm, get_voice_identity())
+        None, _verify_owner, pcm, get_voice_identity(), False)
     relearn = is_owner is None and await loop.run_in_executor(
         None, _print_unreadable, get_voice_identity())
     try:

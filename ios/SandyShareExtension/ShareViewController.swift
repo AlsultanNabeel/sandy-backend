@@ -35,7 +35,7 @@ final class ShareViewController: UIViewController {
 }
 
 
-enum ShareAction {
+enum ShareAction: CaseIterable {
     case summarize, save, task
 }
 
@@ -48,6 +48,13 @@ final class ShareModel: ObservableObject {
     @Published var busy: ShareAction?
     @Published var result: String?
     @Published var error: String?
+
+    /// What was done from this share: its button is off, so it is not done again.
+    @Published private(set) var done: Set<ShareAction> = []
+    /// The id each action goes under: tried again after a lost answer, it is the same request.
+    private let ids: [ShareAction: String] = Dictionary(uniqueKeysWithValues: ShareAction.allCases.map {
+        ($0, UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())
+    })
 
     private weak var context: NSExtensionContext?
 
@@ -168,7 +175,7 @@ final class ShareModel: ObservableObject {
     }
 
     func run(_ action: ShareAction) async {
-        guard busy == nil else { return }
+        guard busy == nil, !done.contains(action) else { return }
         guard let api = ShareAPI.load() else {
             error = ShareError.signedOut.errorDescription
             return
@@ -183,6 +190,7 @@ final class ShareModel: ObservableObject {
             case .save: result = try await save(api)
             case .task: result = try await makeTask(api)
             }
+            done.insert(action)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
             self.error = error.localizedDescription
@@ -199,7 +207,7 @@ final class ShareModel: ObservableObject {
             return (res["reply"] as? String) ?? ""
         }
         let prompt = ShareText.t("لخّصلي هاد: ", "Summarize this for me: ") + contentLine
-        let res = try await api.post("/api/agent", ["message": prompt], timeout: 90)
+        let res = try await api.post("/api/agent", ["message": prompt, "client_msg_id": ids[.summarize] ?? ""], timeout: 90)
         return (res["reply"] as? String) ?? ""
     }
 
@@ -208,12 +216,14 @@ final class ShareModel: ObservableObject {
             _ = try await api.post("/api/photos", [
                 "image": img.base64EncodedString(),
                 "name": text ?? "",
+                "id": ids[.save] ?? "",
             ], timeout: 90)
             return ShareText.t("انحفظت الصورة بألبوم ساندي.", "Saved the photo to Sandy's album.")
         }
         // A note in the log (My life): Sandy finds it when asked, the user sees it there.
         let memo = ShareText.t("حفظت هاد: ", "Saved this: ") + contentLine
-        _ = try await api.post("/api/entries", ["kind": "note", "text": String(memo.prefix(2000))])
+        _ = try await api.post("/api/entries", ["kind": "note", "text": String(memo.prefix(2000)),
+                                                "id": ids[.save] ?? ""])
         return ShareText.t("انحفظ بسجلّك عند ساندي.", "Saved to your log in Sandy.")
     }
 
@@ -242,7 +252,7 @@ final class ShareModel: ObservableObject {
             if t.count > title.count { note = note.isEmpty ? String(t.prefix(2000)) : note + "\n" + String(t.prefix(2000)) }
         }
         if title.isEmpty { title = ShareText.t("مهمة من المشاركة", "Task from share") }
-        var body: [String: Any] = ["list": "tasks", "text": title]
+        var body: [String: Any] = ["list": "tasks", "text": title, "id": ids[.task] ?? ""]
         if !note.isEmpty { body["data"] = ["notes": note] }
         _ = try await api.post("/api/items", body)
         return ShareText.t("ضفت المهمة: ", "Added task: ") + title
@@ -362,7 +372,7 @@ struct ShareSheetView: View {
                 if model.busy == action {
                     ProgressView().tint(primary ? SharePalette.onAccent : SharePalette.accent)
                 } else {
-                    Image(systemName: icon)
+                    Image(systemName: model.done.contains(action) ? "checkmark" : icon)
                 }
                 Text(title).fontWeight(.semibold)
                 Spacer()
@@ -376,6 +386,7 @@ struct ShareSheetView: View {
                 .stroke(SharePalette.accent.opacity(primary ? 0 : 0.35), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .disabled(model.busy != nil)
+        .disabled(model.busy != nil || model.done.contains(action))
+        .opacity(model.done.contains(action) ? 0.6 : 1)
     }
 }

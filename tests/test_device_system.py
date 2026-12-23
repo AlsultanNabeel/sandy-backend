@@ -89,6 +89,9 @@ def test_ir_requires_learned_button():
     assert ok["ok"] is True and ok["payload"] == "CODE_A"
     bad = device_store.command_payload(dev, "send", "turbo")
     assert bad["ok"] is False and bad["error"] == "not_learned"
+    # A button saved by its name alone, with no code, is not learned either.
+    dev = {"control_type": "ir", "meta": {"buttons": {"mute": "", "power": "CODE_A"}}}
+    assert device_store.command_payload(dev, "send", "mute")["error"] == "not_learned"
 
 
 # ── CRUD + tenant isolation ─────────────────────────────────────────────────
@@ -217,7 +220,8 @@ def test_scene_actuates_registry_device_via_validated_path(db, mock_actuation, m
     with as_tenant("t1"):
         _add_light()  # dimmer "living_light" -> n1/light
         r = _actuate([{"device": "living_light", "value": "on"}])
-    assert r == {"sent": 1, "missed": [], "offline": [], "skipped": []}
+    assert r == {"sent": 1, "took": ["living_light"], "missed": [], "offline": [], "skipped": [],
+                 "unsure": False}
     assert mock_actuation["address"] == "n1/light"
     assert mock_actuation["payload"] == "on"
 

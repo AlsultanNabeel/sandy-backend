@@ -236,8 +236,8 @@ final class ProfileCounts: ObservableObject {
         self.skills = Self.text(skills?.skills.count)
         self.suggestions = Self.text(suggestions?.suggestions.count)
         self.sites = Self.text(sites?.count)
-        self.devices = Self.text(devices?.items.filter { !DevicesStore.isRobotPart($0) }.count)
-        self.robotOnline = nodes?.nodes.isEmpty == false ? nodes?.nodes.contains { $0.online } : nil
+        self.devices = Self.text(devices?.filter { !DevicesStore.isRobotPart($0) }.count)
+        self.robotOnline = nodes?.isEmpty == false ? nodes?.contains { $0.online } : nil
     }
 }
 
@@ -456,6 +456,10 @@ private struct EditProfileSheet: View {
     }
 
     private func save() {
+        // One typed and not added with the plus is his too.
+        let typed = newInterest.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty, !interests.contains(typed) { interests.append(typed) }
+        newInterest = ""
         saving = true
         withAnimation { errorMessage = "" }
         let name = preferredName.trimmingCharacters(in: .whitespaces)

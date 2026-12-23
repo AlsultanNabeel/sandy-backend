@@ -44,32 +44,66 @@ final class LifeSearchStore: ObservableObject {
     private var people: [Person] = []
     private var tables: [SandyTable] = []
     private var loaded = false
+    private var loading: Task<Void, Never>?
+    /// Moved by `forget`: what was asked before a change does not count as loaded.
+    private var asked = 0
 
     /// The next search loads again: something changed.
-    func forget() { loaded = false }
+    func forget() {
+        loaded = false
+        loading = nil
+        asked += 1
+    }
 
     /// `lists`: his list kinds' names; the projects Sandy keeps are added here.
     func search(api: APIClient, _ query: String, lists: [String]) async {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { found = LifeFound(); return }
         if !loaded {
-            async let r = api.schedules()
-            async let p = api.people()
-            async let t = api.tables()
-            let all = lists + ((try? await api.projectLists()) ?? [])
-            var rows: [ListItem] = []
-            await withTaskGroup(of: [ListItem].self) { group in
-                for list in all { group.addTask { (try? await api.listItems(list, done: false)) ?? [] } }
-                for await part in group { rows += part }
-            }
-            items = rows
-            reminders = (try? await r) ?? []
-            people = (try? await p)?.people ?? []
-            tables = (try? await t) ?? []
-            loaded = true
+            // Its own task: the next letter cancels this search, and what is on its way still
+            // serves that letter's.
+            let task = loading ?? Task { await load(api: api, lists: lists) }
+            loading = task
+            await task.value
+            if loading == task { loading = nil }
         }
         guard !Task.isCancelled else { return }
         found = LifeFound.matching(q, items: items, reminders: reminders, people: people, tables: tables)
+    }
+
+    /// Only a whole answer is kept for the letters after: a part that did not come (no network)
+    /// keeps what was there, and the next letter asks again.
+    private func load(api: APIClient, lists: [String]) async {
+        let turn = asked
+        async let r = Self.answer { try await api.schedules() }
+        async let p = Self.answer { try await api.people().people }
+        async let t = Self.answer { try await api.tables() }
+        let projects = await Self.answer { try await api.projectLists() }
+        var rows: [ListItem] = []
+        var whole = projects != nil
+        await withTaskGroup(of: [ListItem]?.self) { group in
+            for list in lists + (projects ?? []) {
+                group.addTask { await Self.answer { try await api.listItems(list, done: false) } }
+            }
+            for await part in group {
+                rows += part ?? []
+                if part == nil { whole = false }
+            }
+        }
+        let (gotReminders, gotPeople, gotTables) = await (r, p, t)
+        guard turn == asked else { return }
+        if whole || items.isEmpty { items = rows }
+        reminders = gotReminders ?? reminders
+        people = gotPeople ?? people
+        tables = gotTables ?? tables
+        loaded = whole && gotReminders != nil && gotPeople != nil && gotTables != nil
+    }
+
+    /// nil when it did not come; a part his account does not have (404, 403) is an empty one.
+    private nonisolated static func answer<T: Sendable>(_ call: @Sendable () async throws -> [T]) async -> [T]? {
+        do { return try await call() } catch let error as APIError where [403, 404].contains(error.status) {
+            return []
+        } catch { return nil }
     }
 }
 
@@ -110,7 +144,7 @@ struct LifeSearchResults: View {
             if !found.tables.isEmpty {
                 group(lang.s("life.tablesPages")) {
                     ForEach(found.tables) { t in
-                        link(t.name, detail: String(format: lang.s("tables.rows"), AppLocale.number(t.rows)),
+                        link(t.name, detail: lang.n("tables.rows", t.rows),
                              symbol: "tablecells", color: Theme.Kinds.money) { TablesIndexView() }
                     }
                 }

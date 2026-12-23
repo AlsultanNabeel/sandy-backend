@@ -16,31 +16,18 @@ the page never makes one, so a session with none shows its words only.
 """
 from __future__ import annotations
 
-import functools
-from datetime import datetime
 from typing import Any, Dict
 
 from flask import jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import iso, switched
 from app.blocks import events
 from app.brain import tools_listen
 from app.brain.ctx import TurnCtx
-from app.brain.when import aware_utc
 from app.features import listen_store as LS
 
 
-def _switched(view):
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        if not LS.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
-
-
-def _iso(value: Any) -> str:
-    return aware_utc(value).isoformat() if isinstance(value, datetime) else ""
+_switched = switched(lambda user_id: LS.offered(user_id))
 
 
 def session_json(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -50,7 +37,7 @@ def session_json(row: Dict[str, Any]) -> Dict[str, Any]:
         "id": str(row["_id"]),
         "status": row.get("status", ""),
         "channel": row.get("channel", ""),
-        "started_at": _iso(row.get("started_at")),
+        "started_at": iso(row.get("started_at")),
         "minutes": max(1, round(float(row.get("listened_s") or 0) / 60)),
         "title": d.get("title", ""),
         "summary": d.get("summary", ""),

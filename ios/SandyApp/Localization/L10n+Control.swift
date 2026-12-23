@@ -5,7 +5,7 @@ import Foundation
 // dict/<ns>.js shape (kept flat). Strings live ONLY here (ar + en).
 //
 // Usage:  Text(lang.s("control.title"))
-//         Text(String(format: lang.s("control.ir.buttonsCount"), n))   // %@ format keys
+//         Text(String(format: lang.s("a.key"), n))   // %@ format keys
 //
 // NOTES on format keys (filled in code via String(format:)):
 //   "ir.buttonsCount"   → count of remote buttons     (one %@)
@@ -46,7 +46,7 @@ enum L10nControl {
             "state.playing":    .text("شغّال"),
             "state.paused":     .text("موقّف"),
             "ir.noButtonsShort": .text("لسا ما في أزرار"),
-            "ir.buttonsCount":  .text("%@ أزرار"),
+            "ir.buttonsCount":  .text("زر واحد|زرّين|%@ أزرار|%@ زر"),
 
             // ── Sections ──
             "section.nodes":    .text("وحدات ساندي"),
@@ -115,7 +115,7 @@ enum L10nControl {
             // IR learn
             "ir.buttons":        .text("أزرار الريموت"),
             "ir.learnPlaceholder":.text("اسم الزر (مثلاً: تشغيل)"),
-            "ir.learnHint":      .text("اكتب اسم الزر وأنا بحفظه. التقاط الكود بيجي مع تحديث الوحدة بعدين."),
+            "ir.learnFromCard":  .text("لزر جديد: احفظ، وبعدين افتح الجهاز وعلّمني الزر بكبسة من الريموت نفسه."),
             "ir.noButtons":      .text("لسا ما في أزرار محفوظة."),
             "ir.learnNew":       .text("علّم زر جديد"),
             "ir.learnStart":     .text("ابدأ"),
@@ -191,7 +191,7 @@ enum L10nControl {
             "state.playing":    .text("Playing"),
             "state.paused":     .text("Paused"),
             "ir.noButtonsShort": .text("No buttons yet"),
-            "ir.buttonsCount":  .text("%@ buttons"),
+            "ir.buttonsCount":  .text("%@ button|%@ buttons"),
 
             // ── Sections ──
             "section.nodes":    .text("Sandy nodes"),
@@ -260,7 +260,7 @@ enum L10nControl {
             // IR learn
             "ir.buttons":        .text("Remote buttons"),
             "ir.learnPlaceholder":.text("Button name (e.g. Power)"),
-            "ir.learnHint":      .text("Type the button name and I'll save it. Code capture comes with a node update later."),
+            "ir.learnFromCard":  .text("For a new button: save, then open the device and teach me the button by pressing it on the remote."),
             "ir.noButtons":      .text("No saved buttons."),
             "ir.learnNew":       .text("Learn a new button"),
             "ir.learnStart":     .text("Start"),

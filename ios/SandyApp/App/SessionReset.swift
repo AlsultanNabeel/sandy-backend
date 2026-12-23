@@ -30,5 +30,8 @@ enum SessionReset {
         LifeStatsStore.shared.reset()
         LayoutStore.shared.reset()
         LogStore.forgetMade()
+        for key in [WeatherStore.cityKey, TodayView.hasHomeKey, TodayView.hasRobotKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 }

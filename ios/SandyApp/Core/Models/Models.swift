@@ -8,11 +8,15 @@ struct ChatMessage: Identifiable {
     var text: String
     /// A line of the user's that did not go through; its bubble offers «أعد المحاولة».
     var failed = false
+    /// A reply whose connection dropped for good before its end: what arrived of it.
+    var cut = false
     /// Photos and documents sent with it, or the picture Sandy drew.
     var attachments: [ChatAttachment] = []
     /// A line of the user's: the id its send went under, so «أعد المحاولة» sends it again as
     /// the same message (the server answers a turn it already ran from its ledger).
     var clientMsgId: String?
+    /// The id of its send that failed, when it was answered again under another one.
+    var failedSend: String?
     /// The fill a reply of Sandy's named: «خليني أشوف» under it, from the reply's `live`, never
     /// a link in its words.
     var liveJob: String?
@@ -86,15 +90,7 @@ struct PersonaData {
 struct TaskItem: Identifiable {
     let id: String
     let text: String
-    var done: Bool
-    let dueAt: String       // ISO أو فاضي
-    var note: String = ""    // ملاحظة اختيارية
     var priority: String = "normal"   // "low" | "normal" | "high"
-}
-
-struct ListResult<T> {
-    let items: [T]
-    let demo: Bool
 }
 
 // ── الفوكس + المشاهد ──
@@ -110,7 +106,6 @@ struct FocusStatus {
     var breakMin: Int = 0
     var remainingSec: Int = 0
     var totalSec: Int = 0
-    var demo: Bool = false
     /// When the phase now ends, from the server's clock (`phase_ends_at_ms`).
     var phaseEndsAt: Date? = nil
     var isBreak: Bool { phase == "break" }
@@ -282,7 +277,7 @@ struct SubscriptionStatus {
     let isSubscriber: Bool
 }
 
-enum APIErrorKind { case connection, unauthorized, server, decoding, unknown }
+enum APIErrorKind { case connection, unauthorized, server, unknown }
 
 struct APIError: LocalizedError {
     let message: String

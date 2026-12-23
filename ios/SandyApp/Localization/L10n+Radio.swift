@@ -22,7 +22,7 @@ enum L10nRadio {
             "unchecked": .text("ما انفحصت"),
             "benched": .text("موقّفة"),
             "backup": .text("البديلة"),
-            "fails": .text("%@ مرات ورا بعض"),
+            "fails": .text("مرة|مرتين ورا بعض|%@ مرات ورا بعض|%@ مرة ورا بعض"),
             "phoneDead": .text("ماتت عالجوال %@"),
             "loadFailed": .text("ما قدرت أجيب صحة الراديو هلأ"),
         ],

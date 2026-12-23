@@ -128,7 +128,7 @@ class Hand:
     """His own signed-in session, from the app's route: the only way a level is changed."""
 
     def __init__(self, claims: Dict[str, Any]):
-        if claims.get("role") == "guest" or not claims.get("user_id"):
+        if not claims.get("user_id"):
             raise PermissionError("a level is changed only from his own signed-in session")
         self.user_id = str(claims["user_id"])
 

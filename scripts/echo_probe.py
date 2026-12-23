@@ -1,4 +1,8 @@
-"""Record and read the robot's echo cancelling (dev firmware only).
+"""Record and read the robot's echo cancelling. Needs a dev build with the probe in it:
+
+    idf.py -B build-dev -DSANDY_DEV=1 -DSANDY_ECHO_PROBE=1 build
+
+With it anyone on the LAN can record the room, so flash an ordinary dev build after.
 
 Arms the echo probe on the brain's dev web server, waits while she talks, downloads ten
 seconds of what the audio front end was fed (both mics and the speaker reference) and what

@@ -13,7 +13,11 @@ final class PageEditor: ObservableObject {
     @Published var settingsFor: LayoutComponent?
     @Published var picking = false
     @Published var managingPages = false
+    /// The layout changed (by talk, on another phone) while he was arranging: Done asks which
+    /// stays instead of dropping one.
+    @Published var changedMeanwhile = false
     private var history = LayoutHistory<LayoutDocument>()
+    private var base: LayoutDocument?
 
     init(pageID: String) { self.pageID = pageID }
 
@@ -27,18 +31,31 @@ final class PageEditor: ObservableObject {
         Haptics.play(.selection)
         history.clear()
         draft = LayoutStore.shared.doc
+        base = draft
         refreshButtons()
     }
 
     func cancel() {
         draft = nil
+        base = nil
         history.clear()
         settingsFor = nil
+        changedMeanwhile = false
     }
 
     func done(api: APIClient) {
         guard let draft else { return }
-        if draft != LayoutStore.shared.doc { LayoutStore.shared.commit(draft, api: api) }
+        if draft == base { cancel(); return }
+        if LayoutStore.shared.doc != base { changedMeanwhile = true; return }
+        LayoutStore.shared.commit(draft, api: api)
+        cancel()
+    }
+
+    /// His arrangement over what changed meanwhile.
+    func keepMine(api: APIClient) {
+        guard var mine = draft else { return }
+        mine.rev = LayoutStore.shared.doc.rev
+        LayoutStore.shared.commit(mine, api: api)
         cancel()
     }
 

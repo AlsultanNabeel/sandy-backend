@@ -68,7 +68,8 @@ struct UpNextCard: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onOpen() }
         }
-        .onChange(of: moment.id) { ticked = false }
+        // A repeating task keeps its id and moves to its next day.
+        .onChange(of: "\(moment.id)|\(moment.date)") { ticked = false }
     }
 
     private var clock: String {
@@ -103,10 +104,14 @@ struct UpNextCard: View {
 
     /// The tick shows and strikes first, then the row goes and the next one comes up.
     private func tick() {
+        guard !ticked else { return }
         withAnimation(Animation.spring(response: 0.3, dampingFraction: 0.7).reduced) { ticked = true }
         Task { @MainActor in
             if !UIAccessibility.isReduceMotionEnabled { try? await Task.sleep(for: .milliseconds(450)) }
             withAnimation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced) { onDone() }
+            // Still here a while later: the tick did not go through and it was put back.
+            try? await Task.sleep(for: .seconds(3))
+            ticked = false
         }
     }
 }

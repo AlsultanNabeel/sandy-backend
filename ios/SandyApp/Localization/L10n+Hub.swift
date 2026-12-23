@@ -11,7 +11,7 @@ enum L10nHub {
             "more": .text("كمان %@"),
             "inChat": .text("كمّل بالشات"),
             "openTask": .text("افتح المهمة"),
-            "timeLeft": .text("باقي %@ دقيقة"),
+            "timeLeft": .text("باقي دقيقة|باقي دقيقتين|باقي %@ دقايق|باقي %@ دقيقة"),
             "confirm": .text("متأكد؟"),
             "action.yes": .text("اه"),
             "action.no": .text("لا"),

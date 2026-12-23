@@ -19,7 +19,7 @@ PROFILES = {"userA": A, "userB": B}
 
 def _turn(uid, model, message):
     with active_user_profile_context(PROFILES[uid]):
-        return loop.run_turn(message, user_id=uid, chat_id=uid, source="web", complete=model)
+        return loop.run_turn(message, user_id=uid, chat_id=uid, complete=model)
 
 
 def _spend(uid, *rows):

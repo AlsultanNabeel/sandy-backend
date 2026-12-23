@@ -26,6 +26,7 @@ private struct ConversationDetailResponse: Decodable {
         let live: ChatLive?
         let boards: [ChatBoardLink]?
         let parts: KeptParts?
+        let client_msg_id: String?
     }
 }
 
@@ -69,7 +70,8 @@ private struct MessageAppend: Encodable {
     let role: String
     let text: String
     let attachments: [ChatAttachment]?
-    /// The send's id on a user line: a rewind takes back that line's turn and no other.
+    /// The send's id, on its user line and on the reply: the server keeps each once (it writes
+    /// both itself too), and a rewind takes back that line's turn and no other.
     let clientMsgId: String?
     /// The fill a reply of Sandy's named, kept for its «خليني أشوف».
     let live: ChatLive?
@@ -126,23 +128,14 @@ extension APIClient {
         onStep: (@MainActor (String, String?) -> Void)? = nil,
         onChunk: @MainActor @escaping (String) -> Void
     ) async throws -> ChatReply {
-        guard let url = URL(string: baseURL + "/api/agent/stream") else {
-            throw APIError(message: L10nErrors.s("badAddress"))
-        }
         let lang = await LanguageManager.shared.lang.rawValue
         var bodyDict: [String: Any] = ["message": text, "lang": lang]
         if let cid = conversationId, !cid.isEmpty { bodyDict["conversation_id"] = cid }
         if let key = clientMsgId, !key.isEmpty { bodyDict["client_msg_id"] = key }
         if !attachments.isEmpty { bodyDict["attachments"] = attachments.map(\.id) }
 
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 60
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let sentToken = token
-        if let t = sentToken { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
-        req.setValue(AppLocale.lang.rawValue, forHTTPHeaderField: "X-Lang")
-        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
+        var req = try prepared("/api/agent/stream", method: "POST", timeout: 60, token: sentToken)
         req.httpBody = try JSONSerialization.data(withJSONObject: bodyDict)
 
         let bytes: URLSession.AsyncBytes
@@ -152,25 +145,14 @@ extension APIClient {
             // `req.timeoutInterval` is the idle bound here.
             (bytes, resp) = try await APIClient.session.bytes(for: req)
         } catch let urlError as URLError {
-            // Cancellation keeps its identity (see `perform`).
-            if urlError.code == .cancelled { throw urlError }
-            throw APIError(message: L10nErrors.s("connection"), kind: .connection)
+            throw Self.notReached(urlError)
         }
-        keepRenewed(resp, sent: sentToken)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 401 {
-            // Same rule as `perform`: only the current session dying signs out.
-            if let s = sentToken, s == token { onUnauthorized?() }
-            throw APIError(message: L10nErrors.s("sessionEnded"), kind: .unauthorized)
-        }
-        if code >= 400 {
+        var refusal = Data()
+        if ((resp as? HTTPURLResponse)?.statusCode ?? 0) >= 400 {
             // ردود الخطأ ما بتنستريم — نقرأ الجسم الصغير عادي.
-            var data = Data()
-            for try await byte in bytes { data.append(byte) }
-            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            throw APIError(message: (json["message"] as? String) ?? (json["error"] as? String) ?? String(format: L10nErrors.s("code"), "\(code)"),
-                           code: json["error"] as? String, kind: .server)
+            for try await byte in bytes { refusal.append(byte) }
         }
+        try accepted(resp, body: refusal, sent: sentToken)
 
         var done: ChatReply?
         do {
@@ -180,9 +162,8 @@ extension APIClient {
                       let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 else { continue }
                 if let err = obj["error"] as? String {
-                    let message = (obj["message"] as? String)
-                        ?? (err == "internal_error" ? L10nErrors.s("sorry") : err)
-                    throw APIError(message: message, code: err, kind: .server)
+                    throw APIError(message: obj["message"] as? String ?? L10nErrors.s("failed"),
+                                   code: err, kind: .server)
                 }
                 if obj["done"] as? Bool == true {
                     done = Self.doneReply(obj)
@@ -196,8 +177,7 @@ extension APIClient {
                 }
             }
         } catch let urlError as URLError {
-            if urlError.code == .cancelled { throw urlError }
-            throw APIError(message: L10nErrors.s("replyCut"), kind: .connection)
+            throw Self.notReached(urlError, line: "replyCut")
         }
         // A stream cut before `done` is a connection failure: the caller retries with the same key.
         guard let done else {
@@ -248,34 +228,23 @@ extension APIClient {
 
     /// Uploads a photo or a document for the chat; `progress` gets 0…1 as it goes out.
     /// A refusal (too big, a type Sandy cannot read) comes back with the line to show.
-    func uploadAttachment(_ data: Data, name: String, mime: String,
+    /// Sent again under its `id` (the pick, not the picture) it is kept once.
+    func uploadAttachment(_ data: Data, id: String, name: String, mime: String,
                           progress: @escaping @Sendable (Double) -> Void) async throws -> ChatAttachment {
-        guard let url = URL(string: baseURL + "/api/attachments") else {
-            throw APIError(message: L10nErrors.s("badAddress"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 120
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let t = token { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
-        req.setValue(AppLocale.lang.rawValue, forHTTPHeaderField: "X-Lang")
-        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
+        let sentToken = token
+        let req = try prepared("/api/attachments", method: "POST", timeout: 120, token: sentToken)
         let body = try JSONSerialization.data(withJSONObject: [
-            "data": data.base64EncodedString(), "name": name, "mime": mime])
+            "id": id, "data": data.base64EncodedString(), "name": name, "mime": mime])
         let (out, resp): (Data, URLResponse)
         do {
             (out, resp) = try await APIClient.session.upload(for: req, from: body,
                                                              delegate: UploadProgress(progress))
         } catch let urlError as URLError {
-            if urlError.code == .cancelled { throw urlError }
-            throw APIError(message: L10nErrors.s("connection"), kind: .connection)
+            throw Self.notReached(urlError)
         }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        let json = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any] ?? [:]
-        guard code < 400, let saved = try? JSONDecoder().decode(AttachmentSaved.self, from: out),
-              let item = saved.item else {
-            throw APIError(message: json["message"] as? String ?? String(format: L10nErrors.s("code"), "\(code)"),
-                           code: json["error"] as? String, kind: .server)
+        try accepted(resp, body: out, sent: sentToken)
+        guard let item = (try? JSONDecoder().decode(AttachmentSaved.self, from: out))?.item else {
+            throw APIError(message: L10nErrors.s("unreadable"), kind: .server)
         }
         return item
     }
@@ -287,8 +256,10 @@ extension APIClient {
 
     // MARK: - سجل المحادثات
 
-    func listConversations() async throws -> [ConversationMeta] {
-        let r: ConversationListResponse = try await fetch("/api/conversations")
+    /// The newest first; `before` (a row's `updatedAt`) asks for the ones from there back.
+    func listConversations(before: String? = nil) async throws -> [ConversationMeta] {
+        let from = before.map { "?before=\(URLEscape.query($0))" } ?? ""
+        let r: ConversationListResponse = try await fetch("/api/conversations" + from)
         return (r.items ?? []).map {
             ConversationMeta(id: $0.id ?? "",
                              title: $0.title ?? "",
@@ -302,7 +273,8 @@ extension APIClient {
             guard let role = m.role else { return nil }
             let files = m.attachments ?? []
             guard !(m.text ?? "").isEmpty || !files.isEmpty else { return nil }
-            return ChatMessage(role: role, text: m.text ?? "", attachments: files, liveJob: m.live?.job,
+            return ChatMessage(role: role, text: m.text ?? "", attachments: files,
+                               clientMsgId: m.client_msg_id, liveJob: m.live?.job,
                                boards: m.boards ?? [], parts: m.parts?.parts ?? [])
         }
         return (r.title ?? "", msgs)
@@ -324,9 +296,10 @@ extension APIClient {
     /// Drops the last reply (and, unless `keepUser`, the line it answered) on the server and
     /// in Sandy's memory of the thread, before a regenerate or an edited resend. Returns the
     /// server's warning when the old reply's writes could not be taken back (they stay), else nil.
-    func rewindConversation(id: String, keepUser: Bool) async throws -> String? {
+    /// `line` is the user's line it is about: the server drops nothing when its last is another.
+    func rewindConversation(id: String, keepUser: Bool, line: String?) async throws -> String? {
         let r: RewindResult = try await fetch("/api/conversations/\(id)/rewind", method: "POST",
-                                              body: ["keep_user": keepUser])
+                                              body: Rewind(keep_user: keepUser, client_msg_id: line))
         return r.kept
     }
 
@@ -358,24 +331,15 @@ extension APIClient {
 
     // MARK: - صوت ساندي
 
-    /// صوت ساندي (WAV من جيميني) لنصّ معيّن؛ بايتات خام، فبيضل على URLSession مباشرة.
+    /// صوت ساندي (WAV من جيميني) لنصّ معيّن؛ بايتات خام. Past the timeout the phone's own voice
+    /// reads it (`SpeechManager`): her voice a minute after the reply is worse than none.
     func synthesizeVoice(text: String, mood: String = "neutral") async throws -> Data {
-        guard let url = URL(string: baseURL + "/api/voice/tts") else {
-            throw APIError(message: L10nErrors.s("badAddress"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let t = token { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
-        req.setValue(AppLocale.lang.rawValue, forHTTPHeaderField: "X-Lang")
-        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "mood": mood])
-        let (data, resp) = try await APIClient.sendWithRetry(
-            req, method: req.httpMethod ?? "GET")
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if code >= 400 { throw APIError(message: String(format: L10nErrors.s("voiceUnavailable"), "\(code)")) }
-        return data
+        try await rawPost("/api/voice/tts", body: ["text": text, "mood": mood], timeout: 20)
     }
 }
 
+private struct Rewind: Encodable {
+    let keep_user: Bool
+    let client_msg_id: String?
+}
 private struct RewindResult: Decodable { let kept: String? }

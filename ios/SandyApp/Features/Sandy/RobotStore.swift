@@ -16,10 +16,8 @@ final class RobotStore: LoadableStore {
     @Published var live: RobotLiveNode?
     /// أول جلب حي خلص (عشان نفرّق «ما في روبوت» عن «لسّا عم نجيب»).
     @Published var liveLoaded = false
-    /// أجهزة الجسم المزوّدة (وش/حركات/جرس/إضاءة) بالاسم.
-    @Published var parts: [String: DeviceItem] = [:]
-    /// الأمر الجاري (جهاز:قيمة) — لمؤشّر الزر.
-    @Published var sending = ""
+    /// Her face as the server lists it, with its moods; nil on a robot without one.
+    @Published var face: DeviceItem?
     /// مزاج اخترناه للتو: بيظهر فورًا لحد ما النبضة تأكّده (أو تمرق ثماني ثواني).
     @Published private var pendingMood: (mood: String, at: Date)?
 
@@ -31,17 +29,15 @@ final class RobotStore: LoadableStore {
             return p.mood
         }
         if let m = live?.mood { return m }
-        let saved = parts[SandyMood.Device.face]?.state ?? ""
+        let saved = face?.state ?? ""
         return SandyMood.all.contains(saved) ? saved : "idle"
     }
 
-    /// قيم جهاز من الخادم، وإلا الكتالوج الاحتياطي.
-    func values(_ device: String, fallback: [String]) -> [String] {
-        let v = parts[device]?.enumValues ?? []
-        return v.isEmpty ? fallback : v
+    /// المزاجات من الخادم، وإلا الكتالوج الاحتياطي.
+    var moods: [String] {
+        let known = face?.enumValues ?? []
+        return known.isEmpty ? SandyMood.all : known
     }
-
-    func has(_ device: String) -> Bool { parts[device] != nil }
 
     /// يبدأ نبضًا لطيفًا كل خمس ثواني وهي الشاشة ظاهرة. آمن للنداء أكتر من مرّة.
     func startLive(api: APIClient) {
@@ -65,15 +61,14 @@ final class RobotStore: LoadableStore {
 
     func refreshLive(api: APIClient) async {
         do {
-            let r = try await api.getRobotLive()
+            let nodes = try await api.getRobotLive()
             // الدماغ هو اللي إله وش؛ لو في أكتر من لوح منفضّل المتّصل.
-            let pick = r.nodes.first { $0.online && $0.mood != nil }
-                ?? r.nodes.first { $0.mood != nil }
-                ?? r.nodes.first { $0.online }
-                ?? r.nodes.first
+            let pick = nodes.first { $0.online && $0.mood != nil }
+                ?? nodes.first { $0.mood != nil }
+                ?? nodes.first { $0.online }
+                ?? nodes.first
             if live != pick { live = pick }
             if let p = pendingMood, pick?.mood == p.mood { pendingMood = nil }
-            if r.demo { demo = true }
         } catch {
             // صامت: النبضة الجاية بتجرّب تاني، وخطأ كل خمس ثواني إزعاج مش معلومة.
         }
@@ -81,30 +76,24 @@ final class RobotStore: LoadableStore {
     }
 
     private func loadBody(api: APIClient) async {
-        guard let r = try? await api.getDevices() else { return }
-        let wanted: Set<String> = [SandyMood.Device.face, SandyMood.Device.gesture,
-                                   SandyMood.Device.buzzer, SandyMood.Device.led]
-        var map: [String: DeviceItem] = [:]
-        for d in r.items where wanted.contains(d.name) { map[d.name] = d }
-        parts = map
+        guard let devices = try? await api.getDevices() else { return }
+        face = devices.first { $0.name == SandyMood.Device.face }
     }
 
-    /// يبعت أمرًا لجهاز من أجهزة الجسم (enum: set + قيمة).
-    func send(api: APIClient, device: String, value: String) async {
-        sending = device + ":" + value
+    /// يغيّر مزاج وجهها.
+    func show(mood: String, api: APIClient) async {
         clearNotice()
-        if device == SandyMood.Device.face { pendingMood = (value, Date()) }
+        pendingMood = (mood, Date())
         do {
-            try await api.controlDevice(name: device, action: "set", value: value)
-            parts[device]?.state = value
+            try await api.controlDevice(name: SandyMood.Device.face, action: "set", value: mood)
+            face?.state = mood
             Haptics.play(.selection)
             if live?.online == false { notify("robot.live.sentOffline") }
         } catch {
-            if device == SandyMood.Device.face { pendingMood = nil }
+            pendingMood = nil
             Haptics.play(.failure)
             notify("robot.live.sendError")
         }
-        sending = ""
     }
 
     // ── Re-keying her ────────────────────────────────────────────────────
@@ -142,10 +131,9 @@ final class RobotStore: LoadableStore {
         let task = Task { @MainActor in
             defer { endLoad(gen) }
             do {
-                let r = try await api.getScenes()
+                let found = try await api.getScenes()
                 guard isCurrentLoad(gen) else { return }
-                scenes = r.items
-                demo = r.demo
+                scenes = found
             } catch {
                 if !error.isCancellation, isCurrentLoad(gen) { notify("robot.loadError") }
             }

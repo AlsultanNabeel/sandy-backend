@@ -201,7 +201,7 @@ private struct ListCard: View {
         }
         .lifeCard()
         .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced, value: open.map(\.id))
-        .task { await store.load(api: state.api) }
+        .loadedWhenShown { await store.load(api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             Task { await store.load(api: state.api) }
         }
@@ -333,7 +333,7 @@ private struct PeopleCard: View {
             }
         }
         .lifeCard()
-        .task { await store.load(api: state.api) }
+        .loadedWhenShown { await store.load(api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             Task { await store.load(api: state.api) }
         }
@@ -418,7 +418,7 @@ private struct PagesCard: View {
             }
         }
         .lifeCard()
-        .task { await load() }
+        .loadedWhenShown { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in Task { await load() } }
         .onReceive(NotificationCenter.default.publisher(for: .sandyTablesChanged)) { _ in Task { await load() } }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBoardsChanged)) { _ in Task { await load() } }
@@ -474,9 +474,29 @@ private struct PhotosCard: View {
             }
         }
         .lifeCard()
-        .task {
+        .loadedWhenShown {
             albums = (try? await state.api.photosAlbums()) ?? albums
             loaded = true
         }
+    }
+}
+
+/// Loads as the card shows; one scrolled away and back within the half minute keeps what it has.
+private struct LoadedWhenShown: ViewModifier {
+    let load: () async -> Void
+    @State private var at = Date.distantPast
+
+    func body(content: Content) -> some View {
+        content.task {
+            guard Date().timeIntervalSince(at) > 30 else { return }
+            await load()
+            if !Task.isCancelled { at = Date() }
+        }
+    }
+}
+
+private extension View {
+    func loadedWhenShown(_ load: @escaping () async -> Void) -> some View {
+        modifier(LoadedWhenShown(load: load))
     }
 }

@@ -34,8 +34,8 @@ def _registry(monkeypatch):
     monkeypatch.setattr("app.features.device_store.list_devices", lambda: _DEVICES)
 
 
-def _route(message, image_state=None):
-    return fast_path.try_fast_route(message, image_state=image_state)
+def _route(message):
+    return fast_path.try_fast_route(message)
 
 
 # ── what must be fast ────────────────────────────────────────────────────────
@@ -148,10 +148,6 @@ def test_no_devices_means_no_fast_path():
     with pytest.MonkeyPatch.context() as m:
         m.setattr("app.features.device_store.list_devices", lambda: [])
         assert _route("شغل الضو") is None
-
-
-def test_an_image_turn_suspends_it():
-    assert _route("شغل الضو", image_state={"b64": "..."}) is None
 
 
 def test_the_kill_switch_works(monkeypatch):

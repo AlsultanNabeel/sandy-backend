@@ -83,6 +83,12 @@ def _items(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def _cut(response: Any) -> bool:
+    """It stopped at the output limit: what it said stands, and he is told it is not all."""
+    why = getattr(getattr(response, "incomplete_details", None), "reason", "")
+    return getattr(response, "status", "") == "incomplete" and why == "max_output_tokens"
+
+
 def _reply(response: Any) -> Reply:
     text, calls, items = "", [], []
     for item in getattr(response, "output", None) or []:
@@ -93,7 +99,9 @@ def _reply(response: Any) -> Reply:
         elif kind == "function_call":
             calls.append(ToolCall(item.call_id, item.name, _parse_args(item.arguments)))
         items.append(item.model_dump(exclude_none=True))
-    return Reply(text=text.strip(), tool_calls=calls, items=items)
+    if _cut(response) and not text.strip() and not calls:
+        raise RuntimeError("[responses] all of the output went on thinking")
+    return Reply(text=text.strip(), tool_calls=calls, items=items, cut=_cut(response))
 
 
 def _note_usage(response: Any, t0: float) -> None:
@@ -117,7 +125,7 @@ def _streamed(events: Any, on_text: Callable[[str], None]) -> Any:
         if kind == "response.output_text.delta":
             text += getattr(event, "delta", "") or ""
             on_text(text)
-        elif kind == "response.completed":
+        elif kind == "response.completed" or (kind == "response.incomplete" and _cut(event.response)):
             done = event.response
         elif kind in ("response.failed", "response.incomplete", "error"):
             raise RuntimeError(f"[responses] stream ended: {kind}")
@@ -136,6 +144,9 @@ def _call(messages, tools, on_text):
     }
     if tools:
         kwargs["tools"] = _tools(tools)
+    left = model.step_time_left()
+    if left is not None:
+        kwargs["timeout"] = min(left, openai_client.DEFAULT_CHAT_TIMEOUT_S * 2)
     t0 = time.perf_counter()
     if on_text is not None:
         response = _streamed(openai_client.create_response(stream=True, **kwargs), on_text)

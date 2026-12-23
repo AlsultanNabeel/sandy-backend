@@ -16,9 +16,9 @@ from app.utils.user_profiles import active_user_profile_context
 OLD = ("كحد أقصى", "ممنوع تطويل", "جمل قصيرة", "ردّك قصير", "ردودك قصيرة", "استثناء مهم", "بدون شرح")
 
 
-def _chat(user="userA", spoken=False):
+def _chat(user="userA"):
     with active_user_profile_context(A):
-        return context.build_system(user, "مين إنتِ؟", [], spoken=spoken)[0]
+        return context.build_system(user, "مين إنتِ؟", [])[0]
 
 
 def _call(user="userA", gate_on=False):
@@ -27,7 +27,7 @@ def _call(user="userA", gate_on=False):
         return _system_instruction_body(user, gate_on)
 
 
-PROMPTS = [lambda: _chat(), lambda: _chat(spoken=True), lambda: _call(), lambda: _call(gate_on=True)]
+PROMPTS = [lambda: _chat(), lambda: _call(), lambda: _call(gate_on=True)]
 
 
 @pytest.mark.parametrize("prompt", PROMPTS)

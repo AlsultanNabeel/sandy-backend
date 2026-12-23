@@ -330,7 +330,7 @@ def test_the_tick_runs_each_tenant_in_its_own_scope(brain_db, push):  # noqa: F8
 
 def _turn(model, message="شو الأخبار"):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              complete=model)
 
 

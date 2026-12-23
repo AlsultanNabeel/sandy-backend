@@ -32,12 +32,13 @@ def hold(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def with_step(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
-              summary: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
+              summary: str, ids: Optional[List[str]] = None, *, destructive: bool = True) -> Dict[str, Any]:
     """``held`` with one more action (the same call twice is held once, never run); what waits
     behind it still does. ``ids`` are the rows the question names, which a yes acts on."""
     steps = list((held or {}).get("steps") or [])
     if not any(s["tool"] == name and s["args"] == args for s in steps):
-        steps.append({"tool": name, "args": args, "summary": summary, **({"ids": ids} if ids else {})})
+        steps.append({"tool": name, "args": args, "summary": summary, **({"ids": ids} if ids else {}),
+                      **({} if destructive else {"destructive": False})})
     out = hold(steps)
     if (held or {}).get("then"):
         out["then"] = held["then"]
@@ -137,7 +138,11 @@ _SOFT_CANCEL = {"خلص", "خلاص"}
 _NEGATORS = {"لا", "ما", "مش", "dont", "t", "not", "never"}
 _FILLER = {"متاكد", "متاكده", "ساندي", "يا", "يلا", "طيب", "طب", "بس", "لو", "سمحت",
            "please", "هلا", "هلق", "الان", "حبيبتي", "والله", "sandy", "hey", "just", "it",
-           "them", "that", "this", "those", "these", "thanks", "thank", "you", "then"}
+           "them", "that", "this", "those", "these", "thanks", "thank", "you", "then",
+           # What people hang on a yes and mean nothing more by.
+           "شكرا", "كتير", "يسلمو", "مشكوره", "سمحتي", "فضلك", "من", "رجاء", "انا", "وبس", "كلهم", "كلها", "كلهن",
+           "بالزبط", "بالضبط", "i", "m", "am", "s", "100", "all", "of", "everything", "certain", "positive",
+           "exactly", "perfect", "great", "good"}
 # Whole phrases that are a yes («مش مشكلة احذفي»), read before the words.
 _YES_PHRASES = ("مش مشكله", "ما في مشكله", "مافي مشكله", "لا مشكله", "ولا يهمك", "عادي",
                 "go ahead", "go on", "do it", "please do", "of course", "sounds good",
@@ -147,8 +152,21 @@ _NO_PHRASES = ("never mind", "no thanks", "no thank you", "leave it", "forget it
                "hold on")
 # The held action's own verbs, by the verb its question opens with.
 _VERBS = {"تحذف": ("احذف", "امسح", "شيل"), "تلغي": ("الغ",),
-          "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel",)}
-_ANY_VERB = ("نفذ", "اعمل", "كمل", "امش", "proceed")
+          "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel",),
+          "remove": ("delete", "remove", "erase", "clear"), "ضيف": ("ضيف", "حط"), "add": ("add",),
+          # A form's own (`lang` «fill_summary»).
+          "ابعت": ("ابعت", "ارسل", "احجز", "اطلب"), "send": ("send", "submit", "book", "order")}
+# After a yes, only these carry it on to something new («اه وضيفي خبز», "yes and add bread"): a word
+# joined with «و» does too, unless it only begins with one.
+_JOINERS = {"و", "كمان", "بعدين", "بعدها", "ثم", "and", "then", "also", "plus"}
+_NOT_JOINED = {"وين", "وقت", "وقتيش", "واحد", "واحده", "وحده", "وسط", "ورا", "ورق", "والا"}
+# After a yes, these hold it back or change what it was for («تمام بس غيري الإيميل قبل»).
+_HOLD_BACK = {"قبل", "بس", "لكن", "الا", "والا", "عدا", "لسا", "لسه", "استني", "بدل", "but", "not", "before",
+              "first", "wait", "except", "only", "unless", "until", "yet", "instead"}
+_CHANGES = ("غير", "عدل", "بدل", "صلح", "change", "edit", "update", "replace", "correct", "fix")
+# What the action's verb may be said with beside the names in the question («احذفي القائمة كلها»).
+_THINGS = {"قائمه", "جدول", "كل", "نموذج", "طلب", "مهمه", "list", "table", "form", "the", "now", "items", "my"}
+_ANY_VERB = ("نفذ", "اعمل", "كمل", "امش", "proceed", "continue")
 
 
 def _norm_answer(text: str) -> str:
@@ -175,11 +193,35 @@ def _is_verb(word: str, roots: Tuple[str, ...]) -> bool:
     return any(w.startswith(r) or w.startswith("ت" + r[1:]) for r in roots)
 
 
+def _bare(word: str) -> str:
+    w = word[1:] if word.startswith("و") and len(word) > 3 and word not in _NOT_JOINED else word
+    return w[2:] if w.startswith("ال") and len(w) > 4 else w
+
+
+def _carries_on(text: str, words: List[str], end: int, verb: bool, held: Optional[Dict[str, Any]]) -> bool:
+    """Whether what follows a yes (``words`` from ``end``) leaves it a yes: a new request joined to
+    it, or the action's own object. A question, a «but», a «before», a change to what is held, or
+    words of any other kind do not: he is answered, and asked again."""
+    rest = words[end:]
+    if re.search(r"[?؟]", str(text or "")) or any(
+            _bare(w) in _HOLD_BACK or w in _HOLD_BACK or _bare(w).startswith(_CHANGES) for w in rest):
+        return False
+    if verb:
+        named = {_bare(w) for w in _norm_answer(str((held or {}).get("summary") or "")).split()} | _THINGS
+        while rest and rest[0] not in _JOINERS and _bare(rest[0]) in named:
+            rest = rest[1:]
+        if not rest:
+            return True
+    return (words[end - 1] in _JOINERS or rest[0] in _JOINERS
+            or (rest[0].startswith("و") and len(rest[0]) > 2 and rest[0] not in _NOT_JOINED))
+
+
 def read(text: str, held: Optional[Dict[str, Any]] = None) -> Tuple[str, bool]:
     """(yes | no | drop | other, whether a new request follows the answer). Cancellation
     wins a mixed answer («اه بس لا»): it is the safe side of a destructive hold. A verb is
     a yes only with nothing after it: «احذفيها» is, «اعملي تذكير بكرا» is a new request,
-    so the hold is dropped (`drop`) and the message goes to the model."""
+    so the hold is dropped (`drop`) and the message goes to the model. A yes with more after it
+    is one only when the rest leaves it so (`_carries_on`)."""
     v = _norm_answer(text)
     if v in _AFFIRM_ALONE:
         return "yes", False
@@ -188,12 +230,12 @@ def read(text: str, held: Optional[Dict[str, Any]] = None) -> Tuple[str, bool]:
     for phrase in _YES_PHRASES:
         v = re.sub(rf"(^| ){phrase}(?= |$)", r"\1اه", v)
     words, roots = v.split(), _verbs(held)
-    yes = no = soft = affirmed = False
+    yes = no = soft = affirmed = verb = False
     end = len(words)
     for i, w in enumerate(words):
         if _is_verb(w, roots):
             negated = i > 0 and words[i - 1] in _NEGATORS
-            no, yes = no or negated, yes or not negated
+            no, yes, verb = no or negated, yes or not negated, True
         elif w in _AFFIRM:
             yes = affirmed = True
         elif w in _CANCEL or w.startswith("الغ"):
@@ -207,9 +249,10 @@ def read(text: str, held: Optional[Dict[str, Any]] = None) -> Tuple[str, bool]:
     if no or (soft and not yes):
         return "no", rest
     if yes and rest and not affirmed:
-        return "drop", True
-    if yes and rest and words[end - 1] == "بس":
-        # «اه بس خليني أفكر»: a yes with a «but» after it is not a yes.
+        # «ابعتي رسالة لأمي» is no answer to a form's question, and does not close its page either.
+        return "other" if asked_once(held or {}) and not _is_verb(words[0], _ANY_VERB) else "drop", True
+    if yes and rest and (words[end - 1] == "بس" or not _carries_on(text, words, end, verb, held)):
+        # «اه بس خليني أفكر», "ok what will be deleted?": not a yes yet.
         return "other", rest
     return ("yes", rest) if yes else ("other", rest)
 
@@ -316,7 +359,8 @@ def add(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
     waits behind whatever is already asked."""
     if result.get("needs_confirmation"):
         if held is None or held.get("action") != CHOOSE:
-            return with_step(held, name, args, result["summary"], result.get("ids"))
+            return with_step(held, name, args, result["summary"], result.get("ids"),
+                             destructive=result.get("destructive", True))
     elif held is None:
         return hold_choice(name, args, result["candidates"])
     return {**held, "then": add(held.get("then"), name, args, result)}

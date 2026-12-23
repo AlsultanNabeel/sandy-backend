@@ -1,4 +1,4 @@
-"""Control-tab API: device registry, node pairing, direct control. Guests get nothing.
+"""Control-tab API: device registry, node pairing, direct control.
 
   GET/POST /api/devices · PATCH/DELETE /api/devices/<name>
   POST /api/devices/<name>/control {action,value?} · /image {image_base64} · /ir-learn {button,code}
@@ -25,10 +25,6 @@ from app.utils.user_profiles import (
 logger = logging.getLogger(__name__)
 
 
-def _is_guest(claims) -> bool:
-    return claims.get("role") == "guest"
-
-
 # A free robot is claimed only with the code shown on its own screen; turning
 # this off means a photo of the box is enough to take someone's robot.
 PAIR_NEEDS_PRESENCE = True
@@ -46,13 +42,11 @@ def _bad(error: str, extra: dict | None = None, code: int = 400):
     return jsonify(body), code
 
 
-def register_devices_api(app, mongo_db=None):
+def register_devices_api(app):
     # ── Devices ─────────────────────────────────────────────────────────────
     @app.route("/api/devices", methods=["GET"])
     @require_auth
     def api_devices_list(claims):
-        if _is_guest(claims):
-            return jsonify({"items": [], "demo": True}), 200
         from app.features.device_store import list_devices
 
         with active_user_profile_context(build_user_profile(claims)):
@@ -199,8 +193,6 @@ def register_devices_api(app, mongo_db=None):
     def api_robot_events(claims):
         """What happened on his robot (`features/robot_events`): `?days=` (1..30, 7), `?kind=`
         (one or more, comma separated), newest first."""
-        if _is_guest(claims):
-            return jsonify({"events": [], "keep_days": 0}), 200
         from app.features import robot_events
 
         try:
@@ -309,8 +301,6 @@ def register_devices_api(app, mongo_db=None):
     @app.route("/api/nodes", methods=["GET"])
     @require_auth
     def api_nodes_list(claims):
-        if _is_guest(claims):
-            return jsonify({"items": [], "demo": True}), 200
         from app.features.node_store import list_nodes
 
         with active_user_profile_context(build_user_profile(claims)):

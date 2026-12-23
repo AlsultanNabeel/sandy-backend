@@ -18,8 +18,6 @@ enum L10nTabs {
             // عناوين شاشات الميزات (تُفتح من جوّا هَب أو من أرشيف البروفايل).
             "focus":    .text("تركيز"),
             "robot":    .text("الروبوت"),
-            "search":   .text("البحث"),
-            "images":   .text("الصور"),
             "memory":   .text("الذاكرة"),
         ],
         en: [
@@ -28,8 +26,6 @@ enum L10nTabs {
             "life":     .text("Life"),
             "focus":    .text("Focus"),
             "robot":    .text("Robot"),
-            "search":   .text("Search"),
-            "images":   .text("Images"),
             "memory":   .text("Memory"),
         ]
     )

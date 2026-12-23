@@ -18,7 +18,7 @@ from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-PRICES_UPDATED = date(2026, 12, 21)
+PRICES_UPDATED = date(2026, 12, 23)
 
 PRICES: Dict[str, Dict[str, float]] = {
     "gpt-4.1": {"in": 2.00, "cached": 0.50, "out": 8.00},
@@ -38,6 +38,10 @@ PRICES: Dict[str, Dict[str, float]] = {
     # aistudio.google.com/docs/pricing (paid tier, standard), 8 Dec 2026.
     "gemini-2.5-flash-lite": {"in": 0.30, "cached": 0.03, "out": 0.40},
     "gemini-3.5-flash-lite": {"in": 0.30, "cached": 0.03, "out": 2.50},
+    # Her voice reading a text (`integrations/gemini_tts`): text in, audio out (see UNCONFIRMED).
+    "gemini-3.1-flash-tts": {"in": 1.00, "cached": 1.00, "out": 20.00},
+    # `integrations/embeddings`: only input is billed.
+    "text-embedding-3-small": {"in": 0.02, "cached": 0.02, "out": 0.0},
 }
 
 # Prices taken from an outside source, not the provider's own: each must be checked against
@@ -50,6 +54,13 @@ FEES: Dict[str, float] = {
     "steel_tool": 0.005,
     # A browser session, by the hour: $0.10 on Launch, steel.dev/pricing, 1 Nov 2026.
     "steel_hour": 0.10,
+    # One picture of about a megapixel (all of ours are 1024x1024): $0.03 for the first, and an
+    # edit sends one more in at $0.015; Microsoft's Foundry blog on FLUX.2, read 23 Dec 2026.
+    "flux_image": 0.03,
+    "flux_edit": 0.045,
+    # The fallback's picture: OpenAI's own page for a medium square one, 23 Dec 2026. We leave the
+    # quality to the model, so a bill can show more (high is 0.167).
+    "openai_image": 0.042,
     # The robot's radio stream, by the hour (`voice_ws/radio_relay`). Heroku bills neither the
     # CPU nor the bytes on their own: the real cost is capacity (a thread and memory for hours).
     # Zero until the owner sets it from what a stream is seen to use, 9 Dec 2026.
@@ -60,6 +71,7 @@ UNCONFIRMED: Dict[str, str] = {
     "gpt-6-luna": "azurespeed.com/AzureAiModelPricing/Models/openai-gpt-6-luna, 29 Oct 2026",
     "gpt-6.1-terra": "azurespeed.com/AzureAiModelPricing/Models/openai-gpt-6-1-terra "
                      "(Global Standard), 21 Dec 2026",
+    "gemini-3.1-flash-tts": "openrouter.ai/google/gemini-3.1-flash-tts-preview/pricing, 23 Dec 2026",
     "gemini-3.8-live": "productbuilder.net/models/gemini-3-8-live (audio rates), 29 Oct 2026",
 }
 

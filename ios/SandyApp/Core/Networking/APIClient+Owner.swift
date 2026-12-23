@@ -46,12 +46,11 @@ struct TraceModelCall: Decodable, Hashable {
     let model: String
     let tokensIn: Int
     let tokensOut: Int
-    let tokensCached: Int
     let ms: Int
 
     enum CodingKeys: String, CodingKey {
         case provider, model, ms
-        case tokensIn = "tokens_in", tokensOut = "tokens_out", tokensCached = "tokens_cached"
+        case tokensIn = "tokens_in", tokensOut = "tokens_out"
     }
 }
 
@@ -148,10 +147,7 @@ struct Trace: Decodable, Identifiable, Hashable {
     }
 
     /// The server's ISO time (microseconds and all) as a date.
-    var date: Date? {
-        let plain = at.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-        return ISO8601DateFormatter().date(from: plain)
-    }
+    var date: Date? { NotificationManager.parseISO(at) }
 }
 
 struct CostReport: Decodable {

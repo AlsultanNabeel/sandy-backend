@@ -159,6 +159,19 @@ func translate(_ lang: AppLang, _ key: String) -> String {
     return key                                                       // fall back to raw key
 }
 
+/// A count with its noun as the language counts it. The key's text holds the forms with «|»
+/// between: Arabic one | two | three to ten | the rest, English one | the rest; `%@` is the number.
+func counted(_ lang: AppLang, _ key: String, _ n: Int) -> String {
+    let forms = translate(lang, key).components(separatedBy: "|")
+    let form: Int
+    if lang == .ar, forms.count == 4 {
+        form = n == 1 ? 0 : n == 2 ? 1 : (n == 0 || (3...10).contains(n % 100)) ? 2 : 3
+    } else {
+        form = n == 1 ? 0 : forms.count - 1
+    }
+    return String(format: forms[form], AppLocale.number(n))
+}
+
 /// Array variant of `translate`. Same lookup + fallback chain, but for [String]
 /// values. Returns an empty array when nothing matches.
 func translateList(_ lang: AppLang, _ key: String) -> [String] {
@@ -226,6 +239,9 @@ final class LanguageManager: ObservableObject {
     }
 
     /// String lookup for the current language (web `t`).
+    /// A count with its noun (`counted`).
+    func n(_ key: String, _ count: Int) -> String { counted(lang, key, count) }
+
     func s(_ key: String) -> String {
         translate(lang, key)
     }

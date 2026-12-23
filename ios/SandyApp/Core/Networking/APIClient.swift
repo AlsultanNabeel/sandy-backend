@@ -1,7 +1,8 @@
 import Foundation
+import os
 
 /// Talks to the Sandy backend; endpoints live in the `APIClient+<Feature>` extensions.
-final class APIClient: APIClientProtocol {
+final class APIClient {
     /// `waitsForConnectivity` OFF on purpose: with it on, timeouts are ignored offline (endless
     /// spinner); `sendWithRetry` handles handover. Not private: the extensions send through it.
     /// A `var` only so the app tests can route it through a stub (`SandyAppTests/StubNetwork`).
@@ -16,8 +17,14 @@ final class APIClient: APIClientProtocol {
     }
     /// يُحفظ تلقائياً بالـKeychain المشترك (nil = خروج)، فالويدجت والمشاركة بيقروه.
     var token: String? {
-        didSet { tokenStore.save(token) }
+        get { tokenLock.withLock { kept } }
+        set { tokenLock.withLock { kept = newValue; tokenStore.save(newValue) } }
     }
+    /// Answers land on other threads: the token is read, compared and written under one lock.
+    private let tokenLock = NSLock()
+    private var kept: String?
+    /// The token `signOutOthers` is having replaced: a 401 on it meanwhile is not the session's end.
+    private var beingReplaced: String?
     /// Where the token is kept (the shared Keychain) and whether the address is mirrored for
     /// the widget and the share extension. A test passes its own, so it never signs the app out.
     private let tokenStore: TokenStore
@@ -44,7 +51,7 @@ final class APIClient: APIClientProtocol {
         self.tokenStore = tokenStore
         self.mirrorsShared = mirrorsShared
         // التعيين بالـinit ما يشغّل didSet.
-        self.token = tokenStore.load()
+        self.kept = tokenStore.load()
         // توكن قديم قبل مجموعة الوصول المشتركة: إعادة الحفظ بتنقله للإضافات.
         if token != nil { tokenStore.save(token) }
         if mirrorsShared { SharedAuth.mirror(baseURL: baseURL) }
@@ -95,6 +102,12 @@ final class APIClient: APIClientProtocol {
                           auth: true, timeout: timeout)
     }
 
+    /// A POST whose answer is bytes, not JSON.
+    func rawPost(_ path: String, body: any Encodable, timeout: TimeInterval) async throws -> Data {
+        try await perform(path, method: "POST", bodyData: try JSONEncoder().encode(body),
+                          auth: true, timeout: timeout)
+    }
+
     private func perform(_ path: String,
                          method: String,
                          bodyData: Data?,
@@ -124,22 +137,14 @@ final class APIClient: APIClientProtocol {
                           timeout: TimeInterval = 30,
                           bearer: String? = nil,
                           ifNoneMatch: String? = nil) async throws -> (data: Data, status: Int, etag: String?) {
-        guard let url = URL(string: baseURL + path) else { throw APIError(message: L10nErrors.s("badAddress")) }
-        var req = URLRequest(url: url)
-        req.httpMethod = method
-        req.timeoutInterval = timeout
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // `bearer` lets sign-out send a request after `token` is already cleared.
+        let sentToken = auth ? (bearer ?? token) : nil
+        var req = try prepared(path, method: method, timeout: timeout, token: sentToken)
         if let ifNoneMatch {
             // Asked of the server itself, so its 304 comes back here and not from the phone's cache.
             req.cachePolicy = .reloadIgnoringLocalCacheData
             req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
         }
-        // `bearer` lets sign-out send a request after `token` is already cleared.
-        let sentToken = auth ? (bearer ?? token) : nil
-        if let t = sentToken { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
-        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
-        // The app's language: what the server says outside a reply (pushes, limits) is in it.
-        req.setValue(AppLocale.lang.rawValue, forHTTPHeaderField: "X-Lang")
         req.httpBody = bodyData
 
         let data: Data
@@ -147,11 +152,41 @@ final class APIClient: APIClientProtocol {
         do {
             (data, resp) = try await Self.sendWithRetry(req, method: method)
         } catch let urlError as URLError {
-            // Keep cancellation identity so callers can suppress it instead of showing "couldn't load".
-            if urlError.code == .cancelled { throw urlError }
-            // Offline, timeout or dropped connection → one "check your internet" error.
-            throw APIError(message: L10nErrors.s("connection"), kind: .connection)
+            throw Self.notReached(urlError)
         }
+        let code = try accepted(resp, body: data, sent: sentToken, auth: auth)
+        return (data, code, (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag"))
+    }
+
+    // The rules every request shares, those built by hand too (an upload with its progress, the
+    // reply's stream, her voice): the headers, the error for no connection, and what the status
+    // means.
+
+    func prepared(_ path: String, method: String, timeout: TimeInterval, token: String?) throws -> URLRequest {
+        guard let url = URL(string: baseURL + path) else { throw APIError(message: L10nErrors.s("badAddress")) }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
+        // The app's language: what the server says outside a reply (pushes, limits) is in it.
+        req.setValue(AppLocale.lang.rawValue, forHTTPHeaderField: "X-Lang")
+        return req
+    }
+
+    /// Offline, timeout or dropped connection: one "check your internet" error. A cancellation
+    /// keeps its identity, so callers can suppress it instead of showing "couldn't load".
+    static func notReached(_ error: URLError, line: String = "connection") -> Error {
+        error.code == .cancelled ? error : APIError(message: L10nErrors.s(line),
+                                                    code: error.code == .timedOut ? "timed_out" : nil,
+                                                    kind: .connection)
+    }
+
+    /// The status of an answer that went through; throws what the server refused, in its own
+    /// sentence, else in ours (the code goes to the log, never to the screen).
+    @discardableResult
+    func accepted(_ resp: URLResponse, body data: Data, sent sentToken: String?, auth: Bool = true) throws -> Int {
         keepRenewed(resp, sent: sentToken)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -162,18 +197,40 @@ final class APIClient: APIClientProtocol {
         if code == 401 && auth {
             // Only the current session dying signs out; a request with an older token (across a
             // sign-out/sign-in) must not end the new session.
-            if let s = sentToken, s == token { onUnauthorized?() }
+            if let s = sentToken, tokenLock.withLock({ s == kept && s != beingReplaced }) { onUnauthorized?() }
             throw APIError(message: human ?? L10nErrors.s("sessionEnded"),
                            code: machine, kind: .unauthorized, status: code)
         }
         if code >= 400 {
             // `message` للعرض، `error` رمز آلي للتفريع.
+            if human == nil {
+                Self.log.error("\(resp.url?.path ?? "", privacy: .public): \(code) \(machine ?? "", privacy: .public)")
+            }
             let wait = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
                 .flatMap { TimeInterval($0.trimmingCharacters(in: .whitespaces)) }
-            throw APIError(message: human ?? machine ?? String(format: L10nErrors.s("code"), "\(code)"),
+            // 502 to 504: the server is not there for a moment (it restarts, or the turn is long).
+            throw APIError(message: human ?? L10nErrors.s((502...504).contains(code) ? "restarting" : "failed"),
                            code: machine, kind: .server, status: code, retryAfter: wait)
         }
-        return (data, code, (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag"))
+        return code
+    }
+
+    private static let log = Logger(subsystem: "com.sandy.app", category: "Network")
+
+    /// Every other device signed out: the server ends all the account's tokens and answers with a
+    /// new one for this phone. `pushToken` is this phone's, the one that keeps its notifications.
+    func signOutOthers(pushToken: String?) async throws {
+        struct Reply: Decodable { let token: String }
+        let old = token
+        tokenLock.withLock { beingReplaced = old }
+        defer { tokenLock.withLock { beingReplaced = nil } }
+        let reply: Reply = try await fetch("/api/account/sign-out-others", method: "POST",
+                                           body: ["push_token": pushToken ?? ""])
+        tokenLock.withLock {
+            guard kept == old else { return }   // he signed out meanwhile: that stays
+            kept = reply.token
+            tokenStore.save(reply.token)
+        }
     }
 
     /// The server renews a day-old token in this header of any signed-in response.
@@ -183,8 +240,13 @@ final class APIClient: APIClientProtocol {
     /// (a reply to a request sent before a sign-out or a switch must not bring it back).
     func keepRenewed(_ resp: URLResponse, sent: String?) {
         guard let renewed = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: Self.renewedHeader),
-              !renewed.isEmpty, let sent, sent == token else { return }
-        token = renewed
+              !renewed.isEmpty, let sent else { return }
+        // Compared and written in one step: a sign-out in between must stay one.
+        tokenLock.withLock {
+            guard sent == kept else { return }
+            kept = renewed
+            tokenStore.save(renewed)
+        }
     }
 
     /// nil لو فاضي، حتى `{"message": ""}` ما ينتصر على رمز فيه معلومة.

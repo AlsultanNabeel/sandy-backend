@@ -128,6 +128,26 @@ final class LearningTests: XCTestCase {
         XCTAssertFalse(store.weekly.on)
     }
 
+    /// A wheel changes at every step: one request, with where he stopped.
+    func testFiveQuickStepsAreOneRequestWithTheLast() async throws {
+        let store = SuggestionsStore()
+        let api = TestClient.make()
+        StubNetwork.install(json: #"{"weekly": {"on": true, "weekday": 6, "at": "18:05"}}"#)
+        await withTaskGroup(of: Void.self) { group in
+            for minute in 1...5 {
+                group.addTask { @MainActor in
+                    await store.setWeekly(WeeklySummary(on: true, weekday: 6, at: "18:0\(minute)"), api: api,
+                                          after: .milliseconds(150))
+                }
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                XCTAssertEqual(store.weekly.at, "18:0\(minute)", "the wheel jumped back")
+            }
+        }
+        XCTAssertEqual(StubNetwork.requests.count, 1)
+        let body = try JSONSerialization.jsonObject(with: StubNetwork.body(of: StubNetwork.requests[0])) as? [String: Any]
+        XCTAssertEqual(body?["at"] as? String, "18:05")
+    }
+
     /// A server without the weekly summary reads as off.
     func testAPageWithoutTheWeeklySummaryReadsAsOff() async {
         let store = SuggestionsStore()

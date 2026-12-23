@@ -44,7 +44,7 @@ def test_a_light_answer_that_only_promises_goes_to_the_big_model(brain_db, monke
     big = ScriptedModel(tools_reply(call("recall", list="tasks")), text_reply(answer))
     monkeypatch.setattr(responses, "complete", big)
     with active_user_profile_context(A):
-        out = loop.run_turn(message, user_id="userA", chat_id="userA", source="web")
+        out = loop.run_turn(message, user_id="userA", chat_id="userA")
     assert out["final_response"] == answer
     assert out["tools_used"] == ["recall"]
 
@@ -55,7 +55,7 @@ def test_the_big_models_own_promise_is_asked_to_be_kept_once(brain_db, message, 
     kept = ScriptedModel(text_reply(promise), tools_reply(call("recall", list="tasks")),
                          text_reply("ok 1"))
     with active_user_profile_context(A):
-        out = loop.run_turn(message, user_id="userA", chat_id="userA", source="web", complete=kept)
+        out = loop.run_turn(message, user_id="userA", chat_id="userA", complete=kept)
     assert out["tools_used"] == ["recall"] and promise not in out["final_response"]
     assert loop.PROMISE_NOTE in kept.seen[1][-1]["content"]
 
@@ -63,6 +63,6 @@ def test_the_big_models_own_promise_is_asked_to_be_kept_once(brain_db, message, 
 def test_a_second_promise_ends_the_turn(brain_db):  # noqa: F811
     stubborn = ScriptedModel(*[text_reply("Let me check.")] * 5)
     with active_user_profile_context(A):
-        loop.run_turn("what do I have today?", user_id="userA", chat_id="userA", source="web",
+        loop.run_turn("what do I have today?", user_id="userA", chat_id="userA",
                       complete=stubborn)
     assert len(stubborn.seen) == 2

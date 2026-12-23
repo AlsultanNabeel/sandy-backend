@@ -161,6 +161,30 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(Outbox.shared.isEmpty)
     }
 
+    /// A «done» whose answer was lost goes again with the same id, so a repeating task moves once;
+    /// the next tap has its own.
+    func testATickSentAgainIsTheSameTick() async throws {
+        func ticks() throws -> [String] {
+            try StubNetwork.requests.compactMap { r in
+                let body = try JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: Any]
+                return body?["tick"] as? String
+            }
+        }
+        answer(503)
+        try await api.updateItem(id: "abc", done: true)
+        Outbox.shared.now = { Date().addingTimeInterval(3600) }
+        await Outbox.shared.drain(api)
+        try await api.updateItem(id: "abc", done: true)
+        let sent = try ticks()
+        XCTAssertGreaterThanOrEqual(sent.count, 2)
+        XCTAssertEqual(sent.first?.count, 32)
+        XCTAssertEqual(Set(sent.prefix(2)).count, 1, "the same tap went with two ids")
+        answer(200)
+        Outbox.shared.now = { Date().addingTimeInterval(90_000) }
+        await Outbox.shared.drain(api)
+        XCTAssertEqual(Set(try ticks()).count, 2, "two taps are two ticks")
+    }
+
     /// L8: a change queued offline and refused later had no one waiting on it: the refusal
     /// was kept where nothing read it (growing for ever), with no notice and no reload.
     func testARefusalNobodyWaitsOnIsShownAndNotKept() async {
@@ -175,5 +199,26 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(Outbox.shared.refusedCount, 0, "a refusal nobody reads was kept")
         XCTAssertEqual(NoticeCenter.shared.notice?.text, LanguageManager.shared.s("blocks.outboxRefused"))
         await fulfillment(of: [reloaded], timeout: 1)
+    }
+
+    /// I3-23: «start over» threw the unsent changes away even when it then failed.
+    func testNothingIsSentDuringAResetAndAFailedOneKeepsTheChange() async {
+        answer(503)
+        _ = await send()
+        XCTAssertEqual(Outbox.shared.count, 1)
+        Outbox.shared.stopWaiting()
+        answer(200)
+        struct Refused: Error {}
+        do {
+            try await Outbox.shared.paused {
+                await Outbox.shared.drain(self.api)
+                XCTAssertEqual(self.writes(), 0, "sent while the reset ran")
+                throw Refused()
+            }
+            XCTFail("the reset's failure was swallowed")
+        } catch {}
+        XCTAssertEqual(Outbox.shared.count, 1)
+        await Outbox.shared.drain(api)
+        XCTAssertEqual(writes(), 1)
     }
 }

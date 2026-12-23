@@ -78,7 +78,7 @@ private struct FeaturesResponse: Decodable {
 
 /// What the server says about features for this account: those the owner hid app-wide,
 /// and the feature switches on for it (`utils/flags.py`).
-struct ServerFeatures: Equatable {
+struct ServerFeatures: Codable, Equatable {
     var hidden: Set<String> = []
     var on: Set<String> = []
 }

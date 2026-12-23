@@ -21,12 +21,13 @@ import functools
 import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Mapping, Optional
 
 from flask import jsonify, request
 from pymongo.errors import DuplicateKeyError
 
+from app.api._common import iso
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.api.auth_handlers import require_auth, require_tenant
 from app.api.metering import meter_claims
@@ -49,33 +50,6 @@ APP_STATUSES = ("pending", "cancelled")
 MAX_SNOOZE_MIN = 24 * 60
 MAX_ARMED = 500
 
-_MESSAGES = {
-    "invalid_body": "الطلب مش مفهوم.",
-    "text_required": "اكتب النص أول.",
-    "text_too_long": "النص طويل كثير.",
-    "data_too_big": "المعلومات الإضافية كبيرة كثير.",
-    "invalid_kind": "النوع أو الحقول مش معروفة.",
-    "invalid_date": "التاريخ مش مفهوم.",
-    "invalid_limit": "العدد مش صحيح.",
-    "invalid_cursor": "الصفحة المطلوبة مش مفهومة.",
-    "invalid_done": "قيمة «تم» لازم تكون صح أو غلط.",
-    "fire_at_required": "حدّد وقت التذكير.",
-    "fire_at_in_past": "الوقت لازم يكون بالمستقبل.",
-    "invalid_recurrence": "التكرار مش مفهوم.",
-    "invalid_status": "الحالة مش مسموحة.",
-    "invalid_minutes": "عدد الدقايق مش صحيح.",
-    "unknown_token": "هالجهاز مش مسجّل للإشعارات.",
-    "invalid_period": "الفترة مش معروفة.",
-    "not_found": "ما لقيته.",
-    "not_saved": "ما قدرت أحفظ، جرّب كمان شوي.",
-    "invalid_id": "رقم التعريف مش صحيح.",
-    "invalid_amount": "المبلغ مش صحيح.",
-    "invalid_turn": "ما في رد محدد للتراجع عنه.",
-    "nothing_to_undo": "ما ضل إشي من هالرد لأرجّعه.",
-    "id_taken": "رقم التعريف مستعمل.",
-    "summary_failed": "ما قدرت أعمل الملخّص هلّق، جرّب كمان شوي.",
-}
-
 _TYPE_NAMES = {str: "string", int: "int", float: "number", bool: "bool",
                list: "list", dict: "object", datetime: "datetime"}
 
@@ -87,7 +61,7 @@ class _Invalid(Exception):
 
 
 def _refuse(code: str, status: int = 400):
-    return jsonify({"error": code, "message": _MESSAGES.get(code, _MESSAGES["invalid_body"])}), status
+    return jsonify({"error": code, "message": say(f"blocks_{code}")}), status
 
 
 def _answers_invalid(view):
@@ -186,15 +160,6 @@ def _limit() -> int:
     return n
 
 
-def _iso_utc(value: Any) -> str:
-    """A row's time as UTC ISO (the store hands back naive UTC)."""
-    if not isinstance(value, datetime):
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat()
-
-
 def _cursor(raw: Optional[str]):
     """`next` from the page before → ``(created_at, id)``; a malformed one is a 400."""
     if not raw:
@@ -275,11 +240,7 @@ def _kind_row(k) -> Dict[str, Any]:
             "fields": {f: _TYPE_NAMES.get(t, "string") for f, t in k.fields.items()}}
 
 
-def register_blocks_api(app, mongo_db=None):
-    # The block stores read the app's own handle (app.db); mongo_db is kept for the
-    # same registration signature as the other modules.
-    del mongo_db
-
+def register_blocks_api(app):
     @app.route("/api/kinds", methods=["GET"])
     @require_auth
     def api_kinds(claims):
@@ -402,7 +363,7 @@ def register_blocks_api(app, mongo_db=None):
         out: Dict[str, Any] = {"items": [_shown(r, "data") for r in rows]}
         if len(rows) == min(limit, _base.MAX_LIMIT):
             last = rows[-1]
-            out["next"] = f"{_iso_utc(last.get('created_at'))}|{last['id']}"
+            out["next"] = f"{iso(last.get('created_at'))}|{last['id']}"
         return jsonify(out), 200
 
     @app.route("/api/items/hide-done", methods=["POST"])
@@ -452,7 +413,8 @@ def register_blocks_api(app, mongo_db=None):
         ok = items.update(item_id, text=_new_text(body),
                           done=_flag(body.get("done")),
                           priority=_text(body.get("priority"), required=False),
-                          data=_data(LIST, current["list"], body.get("data")), **extra)
+                          data=_data(LIST, current["list"], body.get("data")),
+                          tick=_client_id({"id": body.get("tick")}) or "", **extra)
         return _found(ok, item_id, items.get, "data")
 
     @app.route("/api/items/<item_id>", methods=["DELETE"])
@@ -570,8 +532,9 @@ def register_blocks_api(app, mongo_db=None):
     @_answers_invalid
     def api_schedules_snooze(claims, schedule_id):
         """{minutes} (1–1440), {id} for a repeat's copy when the phone names it (a resend
-        answers the copy already made): ring it again that long from now; answers the row
-        that will ring."""
+        answers the copy already made): ring it again that long from now, or at {fire_at},
+        the moment the phone itself rings it (a tap sent hours late). One already past rang
+        on the phone: nothing is set again. Answers the row that will ring."""
         body = _body()
         minutes = body.get("minutes")
         if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= MAX_SNOOZE_MIN:
@@ -582,7 +545,14 @@ def register_blocks_api(app, mongo_db=None):
         current = schedules.get(schedule_id)
         if current is None or current.get("kind") != "reminder" or current.get("status") == "cancelled":
             raise _Invalid("not_found", 404)
-        rings = schedules.snooze(current, minutes, datetime.now(timezone.utc), copy_id=cid)
+        now = datetime.now(timezone.utc)
+        at = _when(body.get("fire_at")) or now + timedelta(minutes=minutes)
+        if at <= now:
+            _off_her_face(schedule_id)
+            return _found(True, schedule_id, schedules.get, "payload")
+        if at > now + timedelta(minutes=MAX_SNOOZE_MIN):
+            raise _Invalid("invalid_date")
+        rings = schedules.snooze(current, at, copy_id=cid)
         if not rings:
             raise _Invalid("not_saved", 503)
         _off_her_face(schedule_id)

@@ -27,7 +27,7 @@ enum L10nFocus {
             "history.thisWeek":  .text("هالأسبوع"),
             "history.weekOf":    .text("أسبوع %@"),
             "history.thisMonth": .text("هالشهر"),
-            "history.count":     .text("%@ جلسة"),
+            "history.count":     .text("جلسة|جلستين|%@ جلسات|%@ جلسة"),
             "history.search":    .text("دوّر على جلسة"),
             "history.empty":     .text("لسا ما في جلسات خلصت."),
             "history.noMatch":   .text("ما في جلسة فيها هالكلمة."),
@@ -58,6 +58,7 @@ enum L10nFocus {
             "timer.alreadyActive": .text("في جلسة شغّالة هلأ."),
             "timer.startError":  .text("ما قدرت أبلّش الجلسة. جرّب كمان مرة."),
             "timer.stopError":   .text("ما قدرت أوقف الجلسة."),
+            "timer.unknown":     .text("ما وصلت للسيرفر، فمش عارفة إذا في جلسة شغّالة."),
 
             // إحصائيات
 
@@ -79,7 +80,7 @@ enum L10nFocus {
             "history.thisWeek":  .text("This week"),
             "history.weekOf":    .text("Week of %@"),
             "history.thisMonth": .text("This month"),
-            "history.count":     .text("%@ sessions"),
+            "history.count":     .text("%@ session|%@ sessions"),
             "history.search":    .text("Search sessions"),
             "history.empty":     .text("No finished sessions yet."),
             "history.noMatch":   .text("No session has that word."),
@@ -110,6 +111,7 @@ enum L10nFocus {
             "timer.alreadyActive": .text("A session is already running."),
             "timer.startError":  .text("Couldn't start the session. Try again."),
             "timer.stopError":   .text("Couldn't stop the session."),
+            "timer.unknown":     .text("I can't reach the server, so I don't know if a session is running."),
 
 
         ]

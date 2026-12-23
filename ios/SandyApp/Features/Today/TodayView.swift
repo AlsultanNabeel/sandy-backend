@@ -48,7 +48,8 @@ struct TodayView: View {
     var body: some View {
         whole
             .task { await reload() }
-            .modifier(HubFollow(store: hub))
+            .refreshOnReturn { await reload() }
+            .modifier(HubFollow(store: hub, on: shows("waiting")))
             .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
                 Task { await reload() }
             }
@@ -91,7 +92,8 @@ struct TodayView: View {
     @ViewBuilder
     private var whole: some View {
         if let only {
-            sectionView(only)
+            // The stack is there before the part has anything to show: the load hangs on it.
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) { sectionView(only) }
         } else {
             screen
         }
@@ -134,27 +136,32 @@ struct TodayView: View {
 
     // MARK: - Data
 
+    /// Whether what is on screen draws from this: the whole page does from everything, a part
+    /// put on another page only from its own.
+    private func shows(_ parts: String...) -> Bool { only.map(parts.contains) ?? true }
+
     private func reload() async {
-        async let a: Void = tasks.load(api: state.api)
-        async let b: Void = habits.load(api: state.api)
-        async let c: Void = reminders.load(api: state.api)
-        async let d: Void = expenses.load(api: state.api)
-        async let g: Void = devices.load(api: state.api)
+        let day = shows("sandy_line", "up_next", "rest_of_day", "anytime")
+        async let a: Void = day ? tasks.load(api: state.api) : ()
+        async let b: Void = shows("sandy_line", "habits") ? habits.load(api: state.api) : ()
+        async let c: Void = day ? reminders.load(api: state.api) : ()
+        async let d: Void = shows("spent") ? expenses.load(api: state.api) : ()
+        async let g: Void = only == nil ? devices.load(api: state.api) : ()
         // The budget alert on a new expense needs this month's numbers.
-        async let e: Void = LifeStatsStore.shared.load(api: state.api)
+        async let e: Void = only == nil ? LifeStatsStore.shared.load(api: state.api) : ()
         // Once a day; a fetch that failed is tried again on the next reload.
-        async let f: Void = nudge.loadIfNeeded(api: state.api)
+        async let f: Void = shows("sandy_line") ? nudge.loadIfNeeded(api: state.api) : ()
         async let h: Void = refreshHub()
         _ = await (a, b, c, d, e, f, g, h)
-        // Only a real answer moves the buttons: a failed or demo read keeps what was known.
-        if devices.notice.isEmpty, !devices.demo {
+        // Only a real answer moves the buttons: a failed read keeps what was known.
+        if only == nil, devices.notice.isEmpty {
             hasRobot = devices.nodes.contains { $0.capabilities.contains("audio") }
             hasHome = !devices.homeDevices.isEmpty
         }
     }
 
     private func refreshHub() async {
-        if state.showsHub { await hub.refresh(api: state.api) }
+        if state.showsHub, shows("waiting") { await hub.refresh(api: state.api) }
     }
 
     private func done(_ source: RibbonMoment.Source) {
@@ -226,8 +233,8 @@ struct TodayView: View {
         let open = tasks.items.count
         var parts: [String] = []
         if late > 0 { parts.append(String(format: lang.s("today.brief.late"), AppLocale.number(late))) }
-        if open > 0 { parts.append(String(format: lang.s("today.brief.tasks"), AppLocale.number(open))) }
-        if left > 0 { parts.append(String(format: lang.s("today.brief.habits"), AppLocale.number(left))) }
+        if open > 0 { parts.append(lang.n("today.brief.tasks", open)) }
+        if left > 0 { parts.append(lang.n("today.brief.habits", left)) }
         guard !parts.isEmpty else {
             // Habits were there and all of them are kept: say so. Something tomorrow: say that.
             if !habits.today.isEmpty { return lang.s("today.brief.allDone") }

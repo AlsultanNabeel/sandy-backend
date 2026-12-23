@@ -101,6 +101,7 @@ def init_runtime() -> None:
     from app.db import configure
     from app.api.voice_ws.inbox import init_inbox
     from app.features.browser_job import init_browser_jobs
+    from app.features.idle_life import init_idle_life
     from app.features.jobs import init_jobs
     from app.features.people_store import init_people_store
     from app.features.radio_store import init_radio_store
@@ -134,7 +135,7 @@ def init_runtime() -> None:
                  init_push_tokens_store, init_trace_store, init_browser_sites, init_browser_forms,
                  init_browser_jobs, init_skill_store, init_rules_store, init_suggestions_store,
                  init_listen_store, init_jobs, init_inbox, init_people_store, init_face_events,
-                 init_radio_store, init_robot_events):
+                 init_radio_store, init_robot_events, init_idle_life):
         init(mongo_db)
     _initialized = True
     logger.debug("[Bootstrap] runtime initialized")
@@ -148,6 +149,8 @@ def _attachments_expiry(mongo_db) -> None:
 
 def ensure_indexes() -> None:
     """Create every boot-time index independently (on the raw handle, before any tenant)."""
+    import pymongo
+
     from app.db import get_db
     from app.features.focus_store import ensure_one_active
 
@@ -198,6 +201,17 @@ def ensure_indexes() -> None:
         ("sandy_focus.user_id+state+started_at", lambda: mongo_db.sandy_focus.create_index(
             [("user_id", 1), ("state", 1), ("started_at", -1)], background=True
         )),
+        # A task's results: its own list, what he has not seen, what a channel still holds.
+        ("sandy_task_results.user_id+task_id+at", lambda: mongo_db.sandy_task_results.create_index(
+            [("user_id", 1), ("task_id", 1), ("at", -1)], background=True
+        )),
+        ("sandy_task_results.user_id+seen+at", lambda: mongo_db.sandy_task_results.create_index(
+            [("user_id", 1), ("seen", 1), ("at", -1)], background=True
+        )),
+        ("sandy_task_results.held", lambda: mongo_db.sandy_task_results.create_index(
+            [("email", 1), ("user_id", 1)], background=True,
+            partialFilterExpression={"email": "held"}
+        )),
         # one active session per user (a double tap made two)
         ("sandy_focus.one_active", lambda: ensure_one_active(mongo_db)),
         # focus stats by day
@@ -207,13 +221,15 @@ def ensure_indexes() -> None:
     ]
     for label, job in index_jobs:
         try:
-            job()
+            # Longer than a request's call: an index on a grown collection is built whole.
+            with pymongo.timeout(120):
+                job()
         except Exception as exc:  # noqa: BLE001 — external call edge (Mongo)
             logger.warning("[Bootstrap] create_index %s failed: %s", label, exc)
 
 
-def bootstrap(app_env: str = "prod", app=None) -> None:
-    """Run all one-time startup tasks (app_env: 'dev'|'prod'; app: Flask app for Sentry)."""
+def bootstrap(app_env: str = "prod") -> None:
+    """Run all one-time startup tasks (app_env: 'dev'|'prod')."""
     from app.config import LOG_LEVEL, validate_config
 
     configure_logging(LOG_LEVEL)
@@ -265,9 +281,10 @@ def bootstrap(app_env: str = "prod", app=None) -> None:
             from app.db import get_db
             from app.services.schedule_runner import start_schedule_runner
             init_blocks(get_db())
-            start_schedule_runner(get_db())
-        except Exception as exc:
-            logger.warning("[Bootstrap] schedule runner start failed: %s", exc)
+            if not start_schedule_runner(get_db()):
+                logger.error("[Bootstrap] the schedule runner did not start: no reminder will ring")
+        except Exception:
+            logger.exception("[Bootstrap] schedule runner start failed: no reminder will ring")
 
     # Every worker: the Steel sessions it holds are closed before it ends (a restart, a deploy),
     # and as it boots those no live process of ours holds are closed at once.

@@ -51,8 +51,7 @@ def _fill(profile=A, text="اجتماع الفريق"):
 
 def _turn(model, message, profile=A):
     with active_user_profile_context(profile):
-        return loop.run_turn(message, user_id=profile["chat_id"], chat_id=profile["chat_id"],
-                             source="web", complete=model)
+        return loop.run_turn(message, user_id=profile["chat_id"], chat_id=profile["chat_id"], complete=model)
 
 
 def test_compose_reads_today_late_and_results_with_no_model(on):
@@ -179,4 +178,9 @@ def test_the_calls_greeting_marks_seen_only_what_the_call_opened_with(on):
 
 def test_greets_in_both_languages():
     assert day_brief.greets("صباح الخير") and day_brief.greets("Good morning!")
+    for said in ("مرحبا", "هلا ساندي", "أهلين", "مسا الخير", "مساء النور", "السلام عليكم", "hi", "hey, sandy", "hello!"):
+        assert day_brief.greets(said), said
+    for said in ("مساعدة بالواجب", "مسافر بكرا الساعة ٥ ذكرني", "هلال رمضان متى", "مساحة الغرفة كم",
+                 "السلامة المرورية", "صباحية العيد", "high time", "heyday"):
+        assert not day_brief.greets(said), said
     assert not day_brief.greets("شو الطقس")

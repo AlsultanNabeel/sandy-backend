@@ -624,6 +624,7 @@ void screen_show_text(const char *text) {
     s_text[sizeof(s_text) - 1] = '\0';
     screen_text_western_digits(s_text);
     s_want_text  = true;
+    s_want_dismiss = s_want_qr = false;
     s_want_image = false;
     s_want_card  = false;
     s_card_on    = false;
@@ -641,6 +642,7 @@ void screen_show_qr(const char *payload, const char *caption) {
     snprintf(s_qr_payload, sizeof(s_qr_payload), "%s", payload);
     snprintf(s_text, sizeof(s_text), "%s", caption ? caption : "");
     s_want_qr    = true;
+    s_want_dismiss = false;
     s_want_text  = false;
     s_want_image = false;
     s_want_card  = false;
@@ -655,7 +657,7 @@ void screen_show_qr(const char *payload, const char *caption) {
 void screen_dismiss(void) {
     if (!lock()) return;
     s_want_dismiss = true;
-    s_want_text = s_want_image = s_want_card = s_want_note = false;
+    s_want_text = s_want_image = s_want_qr = s_want_card = s_want_note = false;
     s_card_on = false;
     s_note_on = false;
     s_dirty = true;

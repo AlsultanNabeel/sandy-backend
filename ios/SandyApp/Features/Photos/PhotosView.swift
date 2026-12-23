@@ -18,6 +18,8 @@ struct PhotosView: View {
     @State private var askAbout: AlbumPhoto?
     /// The group sheet, for a new group or one to change.
     @State private var groupSheet: GroupSheetOpen?
+    /// The photo a long press asked to delete: asked first, as in the viewer.
+    @State private var deleting: AlbumPhoto?
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: Theme.Spacing.sm)]
 
@@ -31,6 +33,8 @@ struct PhotosView: View {
                         .padding(.horizontal, Theme.Spacing.md)
                         .padding(.top, Theme.Spacing.sm)
                         .transition(.move(edge: .top).combined(with: .opacity))
+                } else if store.offline {
+                    OfflineBanner().padding(.horizontal, Theme.Spacing.md).padding(.top, Theme.Spacing.sm)
                 }
                 content
             }
@@ -53,12 +57,20 @@ struct PhotosView: View {
         .fullScreenCover(item: $opened, onDismiss: openChatIfAsked) { open in
             PhotoViewer(store: store, ids: open.ids, current: open.id) { askAbout = $0 }
         }
+        .confirmationDialog(lang.s("photos.deleteAsk"),
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { photo in
+            Button(lang.s("photos.delete"), role: .destructive) { store.delete(api: state.api, photo: photo) }
+            Button(lang.s("common.cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(lang.s("photos.deleteNote"))
+        }
         .sheet(item: $groupSheet) { open in
             PhotoGroupSheet(store: store, group: open.group)
         }
         .sheet(isPresented: $showAdd, onDismiss: openJustAdded) {
-            PhotoAddSheet { jpeg, name, album in
-                await store.add(api: state.api, jpeg: jpeg, name: name, album: album)
+            PhotoAddSheet { jpeg, name, album, id in
+                await store.add(api: state.api, jpeg: jpeg, name: name, album: album, id: id)
             }
         }
     }
@@ -97,9 +109,7 @@ struct PhotosView: View {
                     }
                     if store.hasMore {
                         // Reaching the end of the grid brings the next page.
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .task(id: store.photos.count) { await store.loadMore(api: state.api) }
+                        MorePhotos(store: store)
                     }
                 }
                 .padding(Theme.Spacing.md)
@@ -169,9 +179,7 @@ struct PhotosView: View {
         .buttonStyle(PressScale())
         .accessibilityLabel(photo.name)
         .contextMenu {
-            Button(role: .destructive) {
-                store.delete(api: state.api, photo: photo)
-            } label: { Label(lang.s("photos.delete"), systemImage: "trash") }
+            Button(role: .destructive) { deleting = photo } label: { Label(lang.s("photos.delete"), systemImage: "trash") }
         }
     }
 
@@ -225,10 +233,34 @@ struct PhotosView: View {
     }
 }
 
+/// The end of a photo grid: reaching it brings the next page; one that did not come is offered
+/// again.
+struct MorePhotos: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject var store: PhotosStore
+
+    var body: some View {
+        Group {
+            if store.moreFailed {
+                Button { Task { await store.loadMore(api: state.api) } } label: {
+                    Image(systemName: "arrow.clockwise").frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(lang.s("common.retry"))
+            } else {
+                ProgressView().task(id: store.photos.count) { await store.loadMore(api: state.api) }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
 // MARK: - خلية الصورة (تجلب بايتاتها بنفسها)
 
-/// خلية مصغّرة تجلب بايتات صورتها مرّة من `/api/photos/<id>/file` وتعرضها. تُبقي
-/// الجلب في مهمة تُلغى لو اختفت الخلية، وتعرض هيكلًا مؤقتًا ريثما تصل البايتات.
+/// One square of a grid: the photo's small copy, asked for at that size (a server from before
+/// sizes sends the whole photo, made small here), kept on disk for the next opening and gone with
+/// a sign-out. The fetch ends with the square off screen; one that did not come is tried again,
+/// a little later each time, while the square shows.
 struct PhotoThumb: View {
     let photo: AlbumPhoto
     let api: APIClient
@@ -256,14 +288,41 @@ struct PhotoThumb: View {
                 image = cached
                 return
             }
-            guard let data = try? await api.photosFile(id: photo.id),
-                  let full = UIImage(data: data) else { return }
-            // The grid shows ~104pt squares: decode a small copy off the main
-            // thread rather than drawing the full-size photo in every cell.
-            let thumb = await full.byPreparingThumbnail(ofSize: Self.thumbSize(for: full.size)) ?? full
-            Self.cache.setObject(thumb, forKey: key)
-            image = thumb
+            var wait = 2.0
+            while !Task.isCancelled {
+                if let thumb = await Self.fetch(photo.id, api: api) {
+                    Self.cache.setObject(thumb, forKey: key)
+                    image = thumb
+                    return
+                }
+                try? await Task.sleep(for: .seconds(wait))
+                wait = min(wait * 2, 30)
+            }
         }
+    }
+
+    private nonisolated static func diskKey(_ id: String) -> String { "photo.thumb.\(id)" }
+
+    /// Off the main thread: the disk, the small copy's making and its decoding.
+    private nonisolated static func fetch(_ id: String, api: APIClient) async -> UIImage? {
+        let userId = api.currentUserId
+        if let kept = DiskCache.load(Data.self, key: diskKey(id), userId: userId), let image = UIImage(data: kept) {
+            return await image.byPreparingForDisplay() ?? image
+        }
+        let session = await AccountSession.generation
+        guard let data = try? await api.photosThumb(id: id, side: Int(thumbPixels)),
+              let full = UIImage(data: data) else { return nil }
+        let thumb = await full.byPreparingThumbnail(ofSize: thumbSize(for: full.size)) ?? full
+        if let small = thumb.jpegData(compressionQuality: 0.8), session == (await AccountSession.generation) {
+            DiskCache.save(small, key: diskKey(id), userId: userId)
+        }
+        return thumb
+    }
+
+    /// A photo deleted: its small copy goes from the phone too.
+    static func forget(_ id: String, userId: String?) {
+        cache.removeObject(forKey: id as NSString)
+        DiskCache.remove(key: diskKey(id), userId: userId)
     }
 
     /// LazyVGrid drops cells scrolled off screen; without this every scroll
@@ -275,10 +334,10 @@ struct PhotoThumb: View {
     }()
 
     /// Shortest side of a decoded thumbnail, in pixels (3x of the grid cell).
-    private static let thumbPixels: CGFloat = 320
+    private nonisolated static let thumbPixels: CGFloat = 320
 
     /// Aspect-preserving size whose shortest side is `thumbPixels`; never upscales.
-    private static func thumbSize(for size: CGSize) -> CGSize {
+    private nonisolated static func thumbSize(for size: CGSize) -> CGSize {
         let shortest = min(size.width, size.height)
         guard shortest > thumbPixels else { return size }
         let scale = thumbPixels / shortest
@@ -292,7 +351,7 @@ struct PhotoThumb: View {
 /// غير متزامن يرجّع نجاح/فشل لتقرّر الورقة هل تتقفل.
 struct PhotoAddSheet: View {
     /// nil when it saved, else the line to show here.
-    let onSubmit: (_ jpeg: Data, _ name: String, _ album: String) async -> String?
+    let onSubmit: (_ jpeg: Data, _ name: String, _ album: String, _ id: String) async -> String?
 
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
@@ -300,6 +359,8 @@ struct PhotoAddSheet: View {
     @State private var pickedItem: PhotosPickerItem?
     /// What is sent: the picked photo made at most `PhotosStore.uploadMaxPixel` on its long side.
     @State private var jpeg: Data?
+    /// The picked photo's id: tried again after a lost answer it is saved once.
+    @State private var id = ClientID.make()
     @State private var image: UIImage?
     @State private var name = ""
     @State private var album = ""
@@ -352,11 +413,14 @@ struct PhotoAddSheet: View {
         Task {
             // An iCloud photo with no connection, or a file that is not an image, says so.
             if let data = try? await item.loadTransferable(type: Data.self),
-               let small = ImageDownscale.jpeg(from: data, maxPixel: PhotosStore.uploadMaxPixel),
+               let small = await ImageDownscale.smaller(data, maxPixel: PhotosStore.uploadMaxPixel),
                let img = UIImage(data: small) {
-                await MainActor.run { jpeg = small; image = img }
+                guard item == pickedItem else { return }   // he picked another meanwhile
+                jpeg = small
+                image = img
+                id = ClientID.make()
             } else {
-                await MainActor.run { problem = lang.s("photos.errorPick") }
+                problem = lang.s("photos.errorPick")
             }
         }
     }
@@ -368,7 +432,7 @@ struct PhotoAddSheet: View {
         Task {
             let error = await onSubmit(jpeg,
                                        name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                       album.trimmingCharacters(in: .whitespacesAndNewlines))
+                                       album.trimmingCharacters(in: .whitespacesAndNewlines), id)
             submitting = false
             if let error { problem = error } else { dismiss() }
         }

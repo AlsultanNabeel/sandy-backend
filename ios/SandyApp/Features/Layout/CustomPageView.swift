@@ -36,6 +36,10 @@ struct CustomPageView: View {
         .background(SandyBackground())
         .navigationTitle(model.page.title)
         .task { await devices.load(api: state.api) }
+        .refreshOnReturn { await devices.load(api: state.api) }
+        .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
+            Task { await devices.load(api: state.api) }
+        }
         // Deleted (here, by talk or on another phone): nothing left to show.
         .onChange(of: LayoutStore.shared.doc.page(pageID) == nil) { _, gone in if gone { dismiss() } }
         .sheet(item: $openDevice) { device in

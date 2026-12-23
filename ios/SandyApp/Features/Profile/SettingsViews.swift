@@ -203,6 +203,7 @@ struct SupportView: View {
 
     private func send() {
         sending = true
+        sent = false
         failed = ""
         Task {
             do {

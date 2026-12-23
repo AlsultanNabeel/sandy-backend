@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
 from app.features import radio_store as R
+from app.features import robot_voice
 
 logger = logging.getLogger(__name__)
 
@@ -189,6 +190,8 @@ def radio_play(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return _off()
     R.note_talk()
+    if R.names_nothing(args.get("name")):
+        args = {**args, "name": ""}
     where = _where(args.get("where"))
     node_id = ""
     if where == R.ROBOT:
@@ -204,7 +207,11 @@ def radio_play(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("what", reply=lang.say("radio_what")) if not (_asked(args) or args.get("mood")) \
             else _not_found(args)
     current = R.playing()
-    if current and current.get("where") == where and (current.get("station") or {}).get("uuid") == stations[0]["uuid"]:
+    # On the robot only while its stream runs, or it was just asked to: one that dropped is
+    # opened again.
+    runs = (where != R.ROBOT or _source() == "robot" or robot_voice.attached_to(node_id)
+            or R.just_started(current))
+    if current and runs and current.get("where") == where and (current.get("station") or {}).get("uuid") == stations[0]["uuid"]:
         # The same ask twice: one stream, nothing reopened.
         return _done(R.row(), "play", lang.say("radio_already", name=stations[0]["name"]), ctx)
     station = _tried(stations) if directory else stations[0]

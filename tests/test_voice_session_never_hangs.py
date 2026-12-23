@@ -296,7 +296,7 @@ def test_tools_do_not_run_on_the_shared_thread_pool():
 
     assert 'thread_name_prefix="voice-tool"' in src
     assert "run_in_executor(\n                    None, _dispatch_tool" not in src
-    assert "tools_pool.shutdown(wait=False)" in src
+    assert "self.tools.shutdown(wait=False)" in src
 
 
 if __name__ == "__main__":

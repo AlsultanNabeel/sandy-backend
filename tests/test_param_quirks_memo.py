@@ -73,5 +73,5 @@ def test_caller_kwargs_not_mutated():
 def test_chat_path_uses_the_adapter():
     from app.integrations import openai_client
     client, calls = _client({"temperature"})
-    openai_client.create_chat_completion([], client, openai_model="m4", prefer_azure=False)
+    openai_client.create_chat_completion([], client, openai_model="m4")
     assert "temperature" not in calls[-1]

@@ -21,38 +21,15 @@ language.
 
 from __future__ import annotations
 
-import functools
-from datetime import datetime, timezone
 from typing import Any, Dict
 
 from flask import jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import flagged, iso
 from app.brain import lang
 from app.features import rules_store as R, suggestions_store as S, weekly_summary as W
 
 _RULE_ERRORS = {"empty": 400, "too_long": 400, "full": 409, "not_saved": 503}
-
-
-def _iso(value: Any) -> str:
-    if not isinstance(value, datetime):
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat()
-
-
-def _switched(switch: str):
-    """Runs in the caller's tenant, only for an account with ``switch`` on."""
-    def wrap(view):
-        @functools.wraps(view)
-        def wrapped(*args, claims, **kwargs):
-            from app.utils import flags
-            if not flags.on(switch, claims.get("user_id") or ""):
-                return jsonify({"error": "not_found"}), 404
-            return view(*args, claims=claims, **kwargs)
-        return require_tenant(wrapped)
-    return wrap
 
 
 def _error(code: str, phrase: str, status: int):
@@ -65,8 +42,8 @@ def _refused(exc: R.Refused):
 
 def _rule(row: Dict[str, Any]) -> Dict[str, Any]:
     return {"id": row["id"], "text": row.get("text", ""), "lang": row.get("lang") or lang.AR,
-            "status": row.get("status") or R.ACTIVE, "created_at": _iso(row.get("created_at")),
-            "updated_at": _iso(row.get("updated_at"))}
+            "status": row.get("status") or R.ACTIVE, "created_at": iso(row.get("created_at")),
+            "updated_at": iso(row.get("updated_at"))}
 
 
 def _suggestion(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -77,12 +54,12 @@ def _suggestion(row: Dict[str, Any]) -> Dict[str, Any]:
 
 def register_learning_api(app):
     @app.route("/api/rules", methods=["GET"])
-    @_switched(R.SWITCH)
+    @flagged(R.SWITCH)
     def api_rules(claims):
         return jsonify({"rules": [_rule(r) for r in R.listed()], "max": R.MAX_RULES}), 200
 
     @app.route("/api/rules", methods=["POST"])
-    @_switched(R.SWITCH)
+    @flagged(R.SWITCH)
     def api_rule_add(claims):
         body = request.get_json(silent=True) or {}
         try:
@@ -92,7 +69,7 @@ def register_learning_api(app):
         return jsonify({"rule": _rule(saved["rule"])}), 200 if saved["exists"] else 201
 
     @app.route("/api/rules/<rule_id>", methods=["PATCH"])
-    @_switched(R.SWITCH)
+    @flagged(R.SWITCH)
     def api_rule_change(claims, rule_id):
         if not R.get(rule_id):
             return _error("not_found", "rule_missing", 404)
@@ -109,21 +86,21 @@ def register_learning_api(app):
         return jsonify({"rule": _rule(row)}), 200
 
     @app.route("/api/rules/<rule_id>", methods=["DELETE"])
-    @_switched(R.SWITCH)
+    @flagged(R.SWITCH)
     def api_rule_delete(claims, rule_id):
         if not R.remove(rule_id):
             return _error("not_found", "rule_missing", 404)
         return "", 204
 
     @app.route("/api/suggestions", methods=["GET"])
-    @_switched(S.SWITCH)
+    @flagged(S.SWITCH)
     def api_suggestions(claims):
         return jsonify({"suggestions": [_suggestion(r) for r in S.listed()],
                         "today": {"offered": S.offered_today(), "max": S.SUGGESTIONS_A_DAY},
                         "weekly": W.setting()}), 200
 
     @app.route("/api/suggestions/weekly", methods=["PUT"])
-    @_switched(S.SWITCH)
+    @flagged(S.SWITCH)
     def api_weekly_summary(claims):
         body = request.get_json(silent=True) or {}
         if body.get("on") is not True:
@@ -134,7 +111,7 @@ def register_learning_api(app):
             return _error(exc.code, f"weekly_{exc.code}", 400)
 
     @app.route("/api/suggestions/<suggestion_id>/accept", methods=["POST"])
-    @_switched(S.SWITCH)
+    @flagged(S.SWITCH)
     def api_suggestion_accept(claims, suggestion_id):
         if not S.get(suggestion_id):
             return _error("not_found", "suggestion_gone", 404)
@@ -144,7 +121,7 @@ def register_learning_api(app):
         return jsonify({"ok": True, "id": out.get("id"), "made": out.get("made"), "reply": out.get("reply")}), 200
 
     @app.route("/api/suggestions/<suggestion_id>/refuse", methods=["POST"])
-    @_switched(S.SWITCH)
+    @flagged(S.SWITCH)
     def api_suggestion_refuse(claims, suggestion_id):
         if not S.get(suggestion_id):
             return _error("not_found", "suggestion_gone", 404)

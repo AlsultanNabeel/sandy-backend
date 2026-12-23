@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Network
 import SwiftUI
 import os
 
@@ -47,12 +48,37 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     @Published var workingLine = ""
     @Published var permissionDenied = false
     @Published var errorText = ""
+    /// The server no longer knows this sign-in: the app goes to the sign-in screen, as for a 401.
+    var onSignedOut: (() -> Void)?
 
     private var ws: URLSessionWebSocketTask?
     /// Sends a control frame on the call's socket; set when it connects (tests set their own).
     var sendText: (String) -> Void = { _ in }
     private let audio: LiveAudio
     private var stopped = false
+
+    /// A dropped line is dialled again on the same screen, a little later each time; the server
+    /// lets this phone's new call take the old one's place and carries the talk on (`resume`).
+    static let redialWaits: [Duration] = [.seconds(1), .seconds(3), .seconds(6)]
+    static let answerLimit: Duration = .seconds(10)
+    static let pingEvery: Duration = .seconds(5)
+    /// How long a changed network has to answer before the line counts as dead.
+    static let pongLimit: Duration = .seconds(3)
+    /// A line up this many pings is a good one: the next drop has all its tries again.
+    static let goodPings = 6
+    /// Opens the line; tests set their own.
+    lazy var dial: (_ baseURL: String, _ token: String) -> Void = { [weak self] in
+        self?.connect(baseURL: $0, token: $1)
+    }
+    private var address: (baseURL: String, token: String)?
+    /// The server answered this call once: before that, a failure is just a call that did not start.
+    private var answered = false
+    private var redials = 0
+    private var redialing: Task<Void, Never>?
+    private var watching: Task<Void, Never>?
+    private var unanswered = 0
+    private var path: NWPathMonitor?
+    private var interface: NWInterface.InterfaceType?
 
     /// `audio` is the call's sound; tests pass their own.
     init(audio: LiveAudio = LiveAudioBridge()) {
@@ -68,11 +94,10 @@ final class GeminiLiveManager: NSObject, ObservableObject {
 
 
     func start(baseURL: String, token: String) {
-        stopped = false
-        inCall = true
         errorText = ""
         // One shared manager: an earlier «no mic» must not outlive the user allowing it.
         permissionDenied = false
+        begin(baseURL: baseURL, token: token)
         AVAudioApplication.requestRecordPermission { [weak self] granted in
             Task { @MainActor in
                 guard let self, !self.stopped else { return }
@@ -82,9 +107,18 @@ final class GeminiLiveManager: NSObject, ObservableObject {
                     self.inCall = false
                     return
                 }
-                self.connect(baseURL: baseURL, token: token)
+                self.dial(baseURL, token)
             }
         }
+    }
+
+    /// A new call's own state (internal for tests).
+    func begin(baseURL: String, token: String) {
+        stopped = false
+        inCall = true
+        address = (baseURL, token)
+        answered = false
+        redials = 0
     }
 
     func stop() {
@@ -94,11 +128,11 @@ final class GeminiLiveManager: NSObject, ObservableObject {
 
     /// The call cannot go on (its sound did not start, or did not come back after an
     /// interruption): everything is let go, as when it drops, and the screen says why.
-    private func fail(_ line: String) {
+    private func fail(_ line: String, alarm: Bool = true) {
         stopped = true
         teardown()
         errorText = line
-        Haptics.play(.failure)
+        if alarm { Haptics.play(.failure) }
     }
 
     /// Shared by user stop and a dropped connection, so a drop also releases mic and audio session.
@@ -106,9 +140,10 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         // A call that ran may have added or changed reminders and lists: the screens and the
         // phone's notifications reload.
         if inCall || phase != .idle { NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil) }
-        ws?.cancel(with: .goingAway, reason: nil)
-        ws = nil
-        audio.stop()
+        hangUp()
+        redialing?.cancel()
+        redialing = nil
+        address = nil
         phase = .idle
         inCall = false
         listeningMode = false
@@ -125,9 +160,90 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     }
 
 
+    /// The line and its sound let go, the call itself not yet over.
+    private func hangUp() {
+        watching?.cancel()
+        watching = nil
+        path?.cancel()
+        path = nil
+        interface = nil
+        ws?.cancel(with: .goingAway, reason: nil)
+        ws = nil
+        audio.stop()
+    }
+
+    /// The line died (internal for tests): dialled again while tries are left, else the call is over.
+    func dropped() {
+        guard !stopped, inCall else { return }
+        guard answered, let address, redials < Self.redialWaits.count else {
+            stopped = true
+            teardown()
+            errorText = L10nErrors.s("liveConnectionLost")
+            Haptics.play(.failure)
+            return
+        }
+        let wait = Self.redialWaits[redials]
+        redials += 1
+        hangUp()
+        working = false
+        mouthOpen = 0
+        listeningMode = false
+        phase = .connecting
+        redialing?.cancel()
+        redialing = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self, !self.stopped else { return }
+            self.dial(address.baseURL, address.token)
+        }
+    }
+
+    /// Nothing tells a phone its line is dead (it left the Wi-Fi): the server must answer the
+    /// call in time and then every ping, and at once when the network changes.
+    private func watch(_ task: URLSessionWebSocketTask) {
+        unanswered = 0
+        watching?.cancel()
+        watching = Task { [weak self, weak task] in
+            try? await Task.sleep(for: Self.answerLimit)
+            var pings = 0
+            while !Task.isCancelled, let self, let task, task === self.ws {
+                if self.phase == .connecting || self.unanswered >= 2 { self.dropped(); return }
+                self.ping(task)
+                pings += 1
+                if pings == Self.goodPings { self.redials = 0 }
+                try? await Task.sleep(for: Self.pingEvery)
+            }
+        }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self, weak task] now in
+            let kind = now.availableInterfaces.first?.type
+            Task { @MainActor in
+                guard let self, let task, task === self.ws, now.status == .satisfied else { return }
+                let before = self.interface
+                self.interface = kind
+                guard let before, before != kind, self.phase != .connecting else { return }
+                self.ping(task)
+                let asked = self.unanswered
+                try? await Task.sleep(for: Self.pongLimit)
+                if task === self.ws, self.unanswered >= asked { self.dropped() }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "sandy.call.path"))
+        path = monitor
+    }
+
+    private func ping(_ task: URLSessionWebSocketTask) {
+        unanswered += 1
+        task.sendPing { [weak self, weak task] error in
+            guard error == nil else { return }
+            Task { @MainActor in
+                if let self, let task, task === self.ws { self.unanswered = 0 }
+            }
+        }
+    }
+
     private func connect(baseURL: String, token: String) {
         guard let url = Self.wsURL(from: baseURL) else {
-            errorText = L10nErrors.s("badAddress"); return
+            fail(L10nErrors.s("badAddress")); return
         }
         phase = .connecting
         // The app's one session, so its settings reach the call too.
@@ -156,6 +272,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             }
         }
         receiveLoop()
+        watch(task)
     }
 
     private func receiveLoop() {
@@ -169,24 +286,30 @@ final class GeminiLiveManager: NSObject, ObservableObject {
                 Task { @MainActor in
                     // A late failure from a previous socket must not end the call that replaced it.
                     guard !self.stopped, let task, task === self.ws else { return }
-                    self.teardown()
-                    self.errorText = L10nErrors.s("liveConnectionLost")
-                    Haptics.play(.failure)
+                    self.dropped()
                 }
             case .success(let message):
                 switch message {
-                case .string(let text): Task { @MainActor in self.handleText(text) }
+                case .string(let text):
+                    Task { @MainActor in
+                        guard let task, task === self.ws else { return }
+                        self.handleText(text)
+                    }
                 case .data(let data):   audio.enqueuePlayback(data)
                 @unknown default: break
                 }
-                Task { @MainActor in self.receiveLoop() }
+                Task { @MainActor in
+                    guard let task, task === self.ws else { return }
+                    self.receiveLoop()
+                }
             }
         }
     }
 
     /// A text frame from the server (internal for tests).
     func handleText(_ text: String) {
-        guard let d = text.data(using: .utf8),
+        // He hung up with this one on its way: it must not open the mic again.
+        guard !stopped, let d = text.data(using: .utf8),
               let m = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let type = m["type"] as? String else { return }
         switch type {
@@ -195,6 +318,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             let duplex = (m["duplex"] as? Bool) ?? false
             do {
                 try audio.start(duplex: duplex)
+                answered = true
                 phase = .listening
             } catch {
                 // Not a call left open with no sound: the socket and the call bar go too.
@@ -223,7 +347,10 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             Haptics.play(.cue)
             AudioServicesPlaySystemSound(Self.cueSound)
         case "error":
-            errorText = Self.errorLine(m["msg"] as? String)
+            // The server closes after it: its own reason stays, not «the connection dropped».
+            let code = m["msg"] as? String
+            fail(Self.errorLine(code, why: m["why"] as? String), alarm: !Self.ordinaryEnds.contains(code ?? ""))
+            if code == "auth_fail" { onSignedOut?() }
         default:
             break
         }
@@ -238,9 +365,14 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         sendText(#"{"type":"listen_end","by":"button"}"#)
     }
 
+    /// Ends that are not a fault: no failure buzz.
+    private static let ordinaryEnds: Set<String> = ["call_idle", "call_time_limit", "call_replaced", "listen_idle"]
+
     /// What the call screen says for an error frame: the server's own endings of a call read
-    /// as a sentence; anything else is shown as sent.
-    static func errorLine(_ code: String?) -> String {
+    /// as a sentence; one this app does not know is a plain line, never its code.
+    static func errorLine(_ code: String?, why: String? = nil) -> String {
+        if why == "restart" { return LanguageManager.shared.s("sandy.callRestart") }
+        if code == "auth_fail" { return L10nErrors.s("sessionEnded") }
         let lines = ["call_idle": "sandy.callIdle", "call_time_limit": "sandy.callTimeLimit",
                      "call_minutes_exceeded": "sandy.callMinutesExceeded",
                      "live_quota": "sandy.callUnavailable", "live_timeout": "sandy.callUnavailable",
@@ -248,9 +380,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
                      "server_error": "sandy.callUnavailable", "call_busy": "sandy.callBusy",
                      "call_replaced": "sandy.callReplaced", "server_busy": "sandy.serverBusy",
                      "listen_idle": "sandy.listenIdleSaved"]
-        guard let code else { return L10nErrors.s("generic") }
-        guard let key = lines[code] else { return code }
-        return LanguageManager.shared.s(key)
+        return LanguageManager.shared.s(code.flatMap { lines[$0] } ?? "sandy.callUnavailable")
     }
 
     static func wsURL(from baseURL: String) -> URL? {

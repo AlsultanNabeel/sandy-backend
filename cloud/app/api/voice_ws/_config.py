@@ -121,10 +121,9 @@ def _reset_live_model_cache() -> None:
 
 _ANTI_REPLAY_MS: int = 30_000
 
-# آخر ~5 ثوانٍ من صوت الجهاز (16kHz·16bit·mono = 32KB/s) للتحقّق عند أمر حسّاس.
-_RECENT_AUDIO_MAX_BYTES = 160_000
-# أقل صوت لتحقّق موثوق ≈ 0.5s.
-_MIN_VERIFY_BYTES = 16_000
+# صوت الدور (16kHz·16bit·mono = 32KB/s) للتحقّق من صاحبه.
+_RECENT_AUDIO_MAX_BYTES = 560_000      # a whole turn (`_VAD_MAX_UTTER_MS` and what was held)
+_JUDGED_MAX_BYTES = 160_000            # its last five seconds make the voice's print
 
 # VAD عندنا بيحدّد نهاية الدور. العتبة نسبة فوق أرضية الغرفة المقاسة (بتنزل
 # فوراً للحظة أهدى وبتطلع ببطء)، مع حد أدنى مطلق.

@@ -146,3 +146,9 @@ def test_the_app_reads_his_own_and_only_his(c, db):
     assert body["keep_days"] == 30
     assert [(e["kind"], e["why"]) for e in body["events"]] == [("radio", "wake_closed")]
     assert c.get("/api/robot/events").status_code == 401
+
+
+def test_an_update_that_did_not_hold_is_kept(db):
+    """F2-01: a release that rolled back or was given up on was only a line in her own log."""
+    event(MINE, k="update", why="buried", d="0.13.24")
+    assert [(r["kind"], r["why"], r["detail"]) for r in mine()] == [("update", "buried", "0.13.24")]

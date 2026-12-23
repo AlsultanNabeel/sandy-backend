@@ -15,8 +15,7 @@ struct CostsView: View {
                 Section {
                     LabeledContent(lang.s("developer.total"), value: TraceFormat.usd(c.totalUsd))
                         .font(Theme.Typography.headline)
-                    Text(String(format: lang.s("developer.lastDays"),
-                                c.days.formatted(.number.locale(AppLocale.current))))
+                    Text(lang.n("developer.lastDays", c.days))
                         .font(Theme.Typography.caption)
                         .foregroundColor(Theme.Colors.secondaryText)
                 }
@@ -51,6 +50,6 @@ struct CostsView: View {
     }
 
     private func turns(_ n: Int) -> String {
-        String(format: lang.s("developer.turns"), n.formatted(.number.locale(AppLocale.current)))
+        lang.n("developer.turns", n)
     }
 }

@@ -22,6 +22,7 @@ call of its own (`calls`) is busy, and the reply stays on the phone.
 """
 from __future__ import annotations
 
+import contextvars
 import io
 import logging
 import re
@@ -89,6 +90,15 @@ def _line(node_id: str) -> _Line:
     return line
 
 
+def _drop_old(node_id: str, line: _Line) -> None:
+    """Under `_lock`: words no socket took within `OPEN_WAIT_S` are dropped, whoever looks first:
+    the next words, or a socket that opened for something else."""
+    if line.q and not line.sockets and time.monotonic() - line.since > OPEN_WAIT_S:
+        logger.info("[robot_voice] %s never opened its socket: %d chunks dropped", node_id, len(line.q))
+        line.q.clear()
+        line.busy_until = 0.0
+
+
 # ── His switch ───────────────────────────────────────────────────────────────
 
 def wanted(user_id: str) -> bool:
@@ -120,9 +130,8 @@ def robot(user_id: str) -> Tuple[Optional[str], str]:
     from app.api.voice_ws import calls
     from app.features import node_store
     from app.features import radio_store as R
-    from app.utils.user_profiles import active_user_profile_context
-    with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
-                                      "permissions": "all", "relation": "user"}):
+    from app.utils.user_profiles import active_user_profile_context, as_user
+    with active_user_profile_context(as_user(user_id)):
         node, why = R.robot_for(node_store.list_nodes())
     if node is None:
         return None, why
@@ -149,11 +158,7 @@ def push(node_id: str, pcm: bytes) -> None:
     now = time.monotonic()
     with _lock:
         line = _line(node_id)
-        if not line.sockets and line.q and now - line.since > OPEN_WAIT_S:
-            logger.info("[robot_voice] %s never opened its socket: %d chunks dropped",
-                        node_id, len(line.q))
-            line.q.clear()
-            line.busy_until = 0.0
+        _drop_old(node_id, line)
         if not line.q:
             line.since = now
         for i in range(0, len(pcm), CHUNK):
@@ -164,7 +169,7 @@ def push(node_id: str, pcm: bytes) -> None:
         if ask:
             line.asked_at = now
     if ask:
-        _open(node_id)
+        _ask_to_open(node_id)
 
 
 def coming(node_id: str, seconds: float) -> None:
@@ -179,7 +184,13 @@ def coming(node_id: str, seconds: float) -> None:
         if ask:
             line.asked_at = now
     if ask:
-        _open(node_id)
+        _ask_to_open(node_id)
+
+
+def _ask_to_open(node_id: str) -> None:
+    """In the background: the ask waits for the robot's answer, and a call's loop never does."""
+    from app.utils.thread_pool import submit_background
+    submit_background(_open, node_id, _label="robot_voice_open")
 
 
 def _open(node_id: str) -> None:
@@ -205,6 +216,22 @@ def hold(node_id: str, seconds: float) -> None:
         _line(node_id).held_until = time.monotonic() + max(0.0, seconds)
 
 
+def unopened(node_id: str) -> bool:
+    """Words wait for this robot and no socket of its is open to take them."""
+    line = _lines.get(node_id or "")
+    return line is not None and bool(line.q) and not line.sockets
+
+
+def take_back(node_id: str) -> List[bytes]:
+    """What waits for the robot, off its line: it goes to the phone instead."""
+    with _lock:
+        line = _line(node_id)
+        words = list(line.q)
+        line.q.clear()
+        line.busy_until = 0.0
+        return words
+
+
 def speaking(node_id: str) -> bool:
     """The robot is, by estimate, still saying what it was given."""
     line = _lines.get(node_id or "")
@@ -219,6 +246,7 @@ def attached(node_id: str) -> Iterator[None]:
     for it again shortly, once the robot has finished closing this one."""
     with _lock:
         line = _line(node_id)
+        _drop_old(node_id, line)
         line.sockets += 1
         waited = time.monotonic() - line.asked_at
     if waited < OPEN_WAIT_S:
@@ -231,7 +259,7 @@ def attached(node_id: str) -> Iterator[None]:
             line.sockets -= 1
             again = not line.sockets and bool(line.q)
             if again:
-                line.asked_at = time.monotonic()
+                line.asked_at = line.since = time.monotonic()
         if again:
             # A `radio open` that lands before the robot acted on this socket's end is undone
             # by that end, so it is sent once the robot is done with it.
@@ -242,8 +270,18 @@ def attached(node_id: str) -> Iterator[None]:
 
 def pending(node_id: str) -> bool:
     """Words wait for this robot, or are being made for it (`coming`)."""
+    with _lock:
+        line = _lines.get(node_id or "")
+        if line is None:
+            return False
+        _drop_old(node_id, line)
+        return bool(line.q) or time.monotonic() < line.coming_until
+
+
+def attached_to(node_id: str) -> bool:
+    """The robot's radio socket is open."""
     line = _lines.get(node_id or "")
-    return line is not None and (bool(line.q) or time.monotonic() < line.coming_until)
+    return line is not None and line.sockets > 0
 
 
 def take(node_id: str) -> Optional[bytes]:
@@ -340,13 +378,20 @@ def say(user_id: str, node_id: str, text: str) -> bool:
     """``text`` in her voice on the robot, piece by piece (`pieces`): each goes to the robot as
     soon as it and those before it are made. A piece that cannot be made ends her words there,
     so she never skips a part. It spends voice minutes as `/api/voice/tts` does."""
-    from app.features.usage_store import add_voice_seconds
+    from app.features import trace_store
     parts = pieces(speakable(text))
     if not parts:
         return False
+    with trace_store.background(user_id, "robot_voice"):
+        return _say(user_id, node_id, parts)
+
+
+def _say(user_id: str, node_id: str, parts: List[str]) -> bool:
+    from app.features.usage_store import add_voice_seconds
     t0 = time.monotonic()
     coming(node_id, OPEN_WAIT_S)
-    made = [_makers.submit(_speech, words) for words in parts]
+    # Each in a copy of this context, so what it costs is on this reply's row.
+    made = [_makers.submit(contextvars.copy_context().run, _speech, words) for words in parts]
     said, first_ms = 0, 0.0
     try:
         for job in made:

@@ -161,17 +161,19 @@ private struct OpenTable: View {
 struct TablesIndexView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
+    @StateObject private var boards = BoardsStore()
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Theme.Spacing.sm)],
                       spacing: Theme.Spacing.sm) {
                 if state.showsTables { TablesCards() }
-                if state.showsBoards { BoardsCards() }
+                if state.showsBoards { BoardsCards(store: boards) }
             }
             .padding(Theme.Spacing.lg)
         }
         .background(SandyBackground())
+        .modifier(BoardsFollow(store: boards))
         .navigationTitle(lang.s("life.tablesPages"))
     }
 }

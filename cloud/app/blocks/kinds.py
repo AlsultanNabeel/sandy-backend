@@ -14,7 +14,6 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 LOG = "log"
 LIST = "list"
 SCHEDULE = "schedule"
-BLOCKS = (LOG, LIST, SCHEDULE)
 
 # A row whose name ends with ":" matches any "<prefix><suffix>" name.
 _PREFIX_MARK = ":"

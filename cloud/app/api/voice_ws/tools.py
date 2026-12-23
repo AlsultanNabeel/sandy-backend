@@ -22,20 +22,6 @@ from app.api.voice_ws.speaker import (
 from app.api.voice_ws.speech_lang import RULE as LANGUAGE_RULE
 
 
-def _voice_profile(chat_id: str) -> Dict[str, Any]:
-    """The tenant profile a voice session works under (one definition for instruction and dispatch).
-
-    ``relation`` is ``user``: the caller authenticated, and chat_id scopes everything.
-    """
-    return {
-        "chat_id": chat_id,
-        "relation": "user",
-        "tone": "casual",
-        "permissions": "all",
-        "name": "",
-    }
-
-
 def _build_system_instruction(user_id: str = "", channel: Optional[str] = None) -> str:
     """Sandy's personality + durable memory + recent turns, built in the user's tenant context.
 
@@ -58,12 +44,12 @@ def _build_cached_instruction(user_id: str, channel: Optional[str] = None) -> st
     threads keep context between jobs.
     """
     from app.api.voice_ws.session import _ROBOT_CHANNEL
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     set_voice_identity(user_id)
     chat_id = _stm_chat_id()
     gate_on = speaker_gate(chat_id, channel or _ROBOT_CHANNEL)
-    with active_user_profile_context(_voice_profile(chat_id) if chat_id else None):
+    with active_user_profile_context(as_user(chat_id) if chat_id else None):
         return _cached_system_instruction(chat_id, gate_on)
 
 
@@ -264,10 +250,10 @@ def _shared_latest(key: str, gate_on: bool) -> Optional[str]:
 
 def _refresh_instruction(chat_id: str, version: int, gate_on: bool) -> None:
     """Build this version's instruction off the call path, for the next call."""
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     key = str(chat_id or "")
-    with active_user_profile_context(_voice_profile(chat_id)):
+    with active_user_profile_context(as_user(chat_id)):
         text = _system_instruction_body(chat_id, gate_on)
     if text:
         with _INSTRUCTION_LOCK:
@@ -416,14 +402,14 @@ def _dispatch_tool(name: str, args: Dict[str, Any], user_id: str = "",
     from app.brain import lang
     from app.brain.voice import dispatch
     from app.features import trace_store
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     # Always, even when empty: a pool thread keeps its context between jobs.
     set_voice_identity(user_id)
     chat_id = _stm_chat_id() or user_id
     with lang.using(language or lang.AR):
         try:
-            with active_user_profile_context(_voice_profile(chat_id)), trace_store.using(trace):
+            with active_user_profile_context(as_user(chat_id)), trace_store.using(trace):
                 return dispatch(name, args, chat_id, turn,
                                 source="robot" if channel == "robot" else "voice", browsed=browsed,
                                 heard=heard)

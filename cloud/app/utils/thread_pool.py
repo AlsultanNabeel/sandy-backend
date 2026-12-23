@@ -6,8 +6,9 @@ fire-and-forget work, and the fan-out pool for the reads a request waits on.
 
 import contextvars
 import logging
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any, Callable, List
+from typing import Any, Callable, Dict, Hashable, List
 
 from app.utils import request_cache
 
@@ -16,8 +17,8 @@ logger = logging.getLogger(__name__)
 _WORKER_PREFIX = "SandyWorker"
 sandy_executor = ThreadPoolExecutor(max_workers=10, thread_name_prefix=_WORKER_PREFIX)
 
-# The request path's own: a turn's independent reads at once. Sized past gunicorn's
-# sixteen threads a worker, so turns do not wait on each other for long.
+# The request path's own: a turn's independent reads at once. As many as gunicorn's threads
+# (Procfile), so turns do not wait on each other for long.
 _fanout = ThreadPoolExecutor(max_workers=32, thread_name_prefix="SandyFanout")
 # For one of those jobs that has its own independent reads (the call's day brief): a pool of
 # its own, so a job never waits on the pool it runs on. Its jobs never fan out again.
@@ -41,6 +42,37 @@ def submit_background(fn, *args, _label: str | None = None, **kwargs):
             logger.exception("[background] %s failed", label)
 
     return sandy_executor.submit(contextvars.copy_context().run, _runner)
+
+
+_latest: Dict[Hashable, bool] = {}     # what runs now, and whether it was asked for again
+_latest_lock = threading.Lock()
+
+
+def submit_latest(key: Hashable, fn: Callable[[], Any], _label: str) -> None:
+    """`submit_background` for work that shows how things are now (her face): one at a time for
+    ``key``, and asked again while it runs it runs once more after, so what is shown last is
+    never the older state."""
+    with _latest_lock:
+        running = key in _latest
+        _latest[key] = running
+    if running:
+        return
+
+    def _until_settled() -> None:
+        while True:
+            try:
+                fn()
+            except Exception:
+                logger.exception("[background] %s failed", _label)
+            with _latest_lock:
+                if not _latest[key]:
+                    del _latest[key]
+                    return
+                _latest[key] = False
+    try:
+        submit_background(_until_settled, _label=_label)
+    except RuntimeError:      # the process is ending and its pool takes nothing more
+        _until_settled()
 
 
 def at_once(*jobs: Callable[[], Any]) -> List[Future]:

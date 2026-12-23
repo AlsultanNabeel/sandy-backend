@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from contextlib import contextmanager
@@ -9,7 +10,11 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
+import pymongo
+from pymongo.errors import PyMongoError
+
 from app.db import get_db
+from app.utils import tenant_version
 from app.utils.tenant_db import scoped
 
 ENTRIES = "sandy_entries"
@@ -22,6 +27,8 @@ TABLE_ROWS = "sandy_table_rows"
 BOARDS = "sandy_boards"
 
 MAX_LIMIT = 500
+
+logger = logging.getLogger(__name__)
 
 # His rows kept outside the blocks that undo puts back as well (`noted` by their stores): his
 # rules (`features/rules_store`), his skills with their versions (`features/skill_store`), and the
@@ -69,6 +76,9 @@ def _mock(client: Any) -> bool:
     return type(client).__module__.startswith("mongomock")
 
 
+TRANSACTION_S = 25
+
+
 def _in_transaction(handle, fn: Callable[[Any], Any]) -> Any:
     """``fn(session)`` in one transaction (inside one already open, in that one). Production's
     database is a replica set and always has them; only the tests' stand-in runs it bare."""
@@ -86,7 +96,8 @@ def _in_transaction(handle, fn: Callable[[Any], Any]) -> Any:
         finally:
             _session.reset(token)
 
-    with client.start_session() as session:
+    # Its retries too: the driver goes on trying for two minutes, long past the request.
+    with tenant_version.after_commit(), pymongo.timeout(TRANSACTION_S), client.start_session() as session:
         return session.with_transaction(body)
 
 
@@ -97,10 +108,11 @@ def together(handle, fn: Callable[[Any], Any]) -> Any:
 
 def write(op: str, name: str, doc_id: str, handle, apply: Callable[[Any], Any], *,
           created: Optional[Dict[str, Any]] = None, text: str = "", journal: bool = True) -> Any:
-    """The one way a block row changes: ``apply(session)`` and its event in one transaction,
-    then the turn's journal and the undo log (`noted`; not for an undo's own writes,
-    ``journal=False``). ``created`` is the new row of an add. What ``apply`` returns comes back."""
-    from app.blocks import events
+    """The one way a block row changes: ``apply(session)``, its event and what puts it back
+    (`changes`) in one transaction, all kept or none, then the turn's journal (neither log for an
+    undo's own writes, ``journal=False``). ``created`` is the new row of an add. What ``apply``
+    returns comes back."""
+    from app.blocks import changes, events
 
     def run(session):
         before = None
@@ -118,32 +130,95 @@ def write(op: str, name: str, doc_id: str, handle, apply: Callable[[Any], Any], 
         after = created if op == "created" else (
             handle.find_one({"_id": doc_id}, {"embedding": 0, "user_id": 0}, session=session)
             if op == "updated" else None)
+        change = None
         if op == "created" or before is not None:
             events.add(name, op, doc_id, before, after, session=session)
-        return out, before
+            if journal:
+                change = _change(op, name, doc_id, before, after, text)
+                changes.keep(change, session=session)
+        return out, change
 
-    out, before = _in_transaction(handle, run)
-    if journal and (op == "created" or before is not None):
-        noted(op, name, doc_id, before=before, text=text)
+    out, change = _in_transaction(handle, run)
+    if change is not None and _journal.get() is not None:
+        _journal.get().append(change)
     return out
+
+
+def write_rows(op: str, row_ids: List[str], handle, apply: Callable[[Any], Any]) -> None:
+    """`write` for many table rows at once ("updated" or "deleted"): the same events, the same
+    undo and the same table's count and rev, in a handful of trips however many the rows are. One
+    by one, a few hundred took minutes inside one transaction and were thrown away at its limit."""
+    from app.blocks import changes, events, tables
+
+    seen = {"embedding": 0, "user_id": 0}
+
+    def read(session) -> Dict[str, Dict[str, Any]]:
+        # بلا سقف: exactly the rows named.
+        return {r["_id"]: r for r in handle.find({"_id": {"$in": row_ids}}, seen, session=session)}
+
+    def run(session):
+        before = read(session)
+        apply(session)
+        after = read(session) if op == "updated" else {}
+        told = [(i, before[i], after.get(i)) for i in row_ids if i in before]
+        tables.rows_written(op, [b for _i, b, _a in told], session)
+        events.add_many(TABLE_ROWS, op, told, session=session)
+        made = [_change(op, TABLE_ROWS, i, b, a, "") for i, b, a in told]
+        changes.keep_many(made, session=session)
+        return made
+
+    made = _in_transaction(handle, run)
+    if _journal.get() is not None:
+        _journal.get().extend(made)
+
+
+# Rows changed as one whole (a table's fields, a page and its versions): undo puts them back whole.
+_WHOLE = (TABLES, BOARDS)
+# The dicts of a row whose own fields are told apart: an item's or an entry's data, a table row's values.
+_INSIDE = ("data", "values", "payload")
+_GONE = "__gone__"
+
+
+def _flat(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    flat: Dict[str, Any] = {}
+    for k, v in (row or {}).items():
+        if k in _INSIDE and isinstance(v, dict):
+            flat.update({f"{k}.{i}": x for i, x in v.items()})
+        else:
+            flat[k] = v
+    return flat
+
+
+def _change(op: str, name: str, doc_id: str, before: Optional[Dict[str, Any]],
+            after: Optional[Dict[str, Any]], text: str) -> Dict[str, Any]:
+    """One write as undo reads it: ``before`` is the row as it was, and an edit's ``set`` is what
+    each field it changed became, [field, value] (`_put_fields`)."""
+    change = {"op": op, "coll": name, "id": doc_id, "before": before,
+              "text": text or str((before or {}).get("text") or "")}
+    if op == "updated" and name not in _WHOLE:
+        was, now_ = _flat(before), _flat(after)
+        change["set"] = [[k, now_.get(k, _GONE)] for k in {**was, **now_}
+                         if was.get(k, _GONE) != now_.get(k, _GONE)]
+    return change
 
 
 def noted(op: str, name: str, doc_id: str, before: Optional[Dict[str, Any]] = None,
           text: str = "") -> None:
-    """Note a write, with the row as it was (``before``, without its vector) to put back. A
-    created row's `text` names it in an undo. It goes to the turn's journal when one is
-    open, and to `changes` (a delete always, so every delete can be put back for seven days)."""
+    """Note a write to a row kept outside the blocks (`KEPT_ELSEWHERE`), already made, with the row
+    as it was (``before``) to put back. A created row's `text` names it in an undo. It goes to the
+    turn's journal when one is open, and to `changes` (a delete always, for seven days)."""
     from app.blocks import changes
 
-    entries = _journal.get()
-    keeping = op == "deleted" or changes.current_turn() is not None
-    if (entries is None and not keeping) or not doc_id:
+    if not doc_id:
         return
-    label = text or str((before or {}).get("text") or "")
-    if entries is not None:
-        entries.append({"op": op, "coll": name, "id": doc_id, "before": before, "text": label})
-    if keeping:
-        changes.keep(op, name, doc_id, before, label)
+    change = {"op": op, "coll": name, "id": doc_id, "before": before,
+              "text": text or str((before or {}).get("text") or "")}
+    if _journal.get() is not None:
+        _journal.get().append(change)
+    try:
+        changes.keep(change)
+    except PyMongoError as exc:  # the write itself stands
+        logger.warning("[changes] not kept: %s", exc)
 
 
 def fact_changed() -> None:
@@ -153,6 +228,29 @@ def fact_changed() -> None:
     from app.utils.user_profiles import current_user_id
 
     mark_corrected(current_user_id() or "")
+
+
+def _put_fields(handle, e: Dict[str, Any]) -> int:
+    """An edit taken back, field by field: each field it changed gets its old value, unless
+    something changed it again since (his own edit on the phone, a reminder that rang), which
+    stays. 0 when nothing of it is left to take back."""
+    now_row = handle.find_one({"_id": e["id"]})
+    if now_row is None:
+        return 0
+    there, was = _flat(now_row), _flat(e["before"])
+    back = [k for k, v in e["set"] if there.get(k, _GONE) == v]
+    if not back:
+        return 0
+    new, gone = {k: was[k] for k in back if k in was}, {k: "" for k in back if k not in was}
+    if e["coll"] == SCHEDULES:
+        # No phone holds a reminder put back until it says so (`schedules.arm`).
+        new.update(armed=[], armed_once=[])
+        gone = {k: v for k, v in gone.items() if k not in new}
+    elif e["coll"] == ENTRIES and "text" in new:
+        new["embedding"] = _with_vector({**now_row, "text": new["text"]}).get("embedding")
+    change = {**({"$set": new} if new else {}), **({"$unset": gone} if gone else {})}
+    return write("updated", e["coll"], e["id"], handle, journal=False,
+                 apply=lambda s: handle.update_one({"_id": e["id"]}, change, session=s).matched_count)
 
 
 def _with_vector(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -185,6 +283,10 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
         if handle is None or e.get("coll") not in (ENTRIES, ITEMS, SCHEDULES, TABLES, TABLE_ROWS, BOARDS):
             continue
         before = e.get("before")
+        if e.get("op") == "updated" and before and e.get("set") is not None:
+            facts = facts or (e["coll"] == ENTRIES and before.get("kind") == "fact")
+            done += _put_fields(handle, e)
+            continue
         if e.get("coll") == ENTRIES and not facts:
             row = before or handle.find_one({"_id": e["id"]}, {"kind": 1}) or {}
             facts = row.get("kind") == "fact"
@@ -210,6 +312,9 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
             write("created", name, row_id, handle, created=before, journal=False,
                   apply=lambda s, h=handle, b=before: h.insert_one(b, session=s))
             done += 1
+            if name == SCHEDULES and before.get("kind") == "task":
+                from app.blocks import tasks
+                tasks.back(row_id)
     if facts:
         fact_changed()
     if any(e.get("coll") == SCHEDULES for e in effects or []):
@@ -283,9 +388,9 @@ def clamp(limit: int) -> int:
 
 
 def out(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Public shape: ``id`` instead of ``_id``; tenant and vector left out."""
+    """Public shape: ``id`` instead of ``_id``; tenant, vector and a repeat's bookkeeping left out."""
     if doc is None:
         return None
-    shaped = {k: v for k, v in doc.items() if k not in ("_id", "user_id", "embedding")}
+    shaped = {k: v for k, v in doc.items() if k not in ("_id", "user_id", "embedding", "ticks", "month_day")}
     shaped["id"] = doc["_id"]
     return shaped

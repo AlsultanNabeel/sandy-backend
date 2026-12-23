@@ -146,6 +146,9 @@ static volatile int16_t         s_goto = -1;    // pending absolute move, or -1
 
 static void _gesture_task(void *arg) {
     (void)arg;
+    // Where the neck was before a run of gestures, or -1: one that takes over from another
+    // starts half way through it, and must not come home to there.
+    int home = -1;
     for (;;) {
         // No request for SERVO_RELAX_MS after the last move: stop the pulses.
         if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(SERVO_RELAX_MS))) {
@@ -157,6 +160,7 @@ static void _gesture_task(void *arg) {
         int16_t target = s_goto;
         if (target >= 0) {
             s_goto = -1;
+            home = -1;
             _move_blocking((uint8_t)target);
         }
 
@@ -166,21 +170,25 @@ static void _gesture_task(void *arg) {
         const gesture_def_t *def = &GESTURES[g];
 
         if (def->absolute_center) {
+            home = -1;
             _move_blocking(SERVO_DEFAULT_POS);
             vTaskDelay(pdMS_TO_TICKS(300));
         } else {
-            const uint8_t home = servo_get_angle();
+            if (home < 0) home = servo_get_angle();
             for (size_t i = 0; i < def->count; i++) {
                 // A newer request cancels this one mid-step.
                 if (s_pending != g || s_goto >= 0) break;
-                int target = (int)home + def->steps[i].offset;
+                int target = home + def->steps[i].offset;
                 if (target < SERVO_SAFE_MIN) target = SERVO_SAFE_MIN;
                 if (target > SERVO_SAFE_MAX) target = SERVO_SAFE_MAX;
                 _move_blocking((uint8_t)target);
                 vTaskDelay(pdMS_TO_TICKS(def->steps[i].hold_ms));
             }
             // Always return home, or repeated gestures drift the head.
-            if (s_pending == g && s_goto < 0) _move_blocking(home);
+            if (s_pending == g && s_goto < 0) {
+                _move_blocking((uint8_t)home);
+                home = -1;
+            }
         }
 
         if (s_pending == g) s_pending = GESTURE_NONE;

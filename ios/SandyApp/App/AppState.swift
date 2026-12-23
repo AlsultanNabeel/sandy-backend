@@ -36,6 +36,8 @@ final class AppState: ObservableObject {
                 self?.signOut(keepingUnsent: true)
             }
         }
+        // A call the server refuses for its sign-in is the same dead session.
+        GeminiLiveManager.shared.onSignedOut = { [weak self] in self?.api.onUnauthorized?() }
         // Pick the first screen before the first frame so a known user skips the launch screen.
         if api.token != nil && onboardingDoneCached {
             stage = .chat
@@ -145,7 +147,22 @@ final class AppState: ObservableObject {
         subscriptions.configure(userId: api.currentUserId)
         Task { await subscriptions.refresh(api: api) }
 
-        Task { serverFeatures = (try? await api.getFeatures()) ?? ServerFeatures() }
+        serverFeatures = DiskCache.load(ServerFeatures.self, key: Self.featuresKey, userId: api.currentUserId)
+            ?? ServerFeatures()
+        Task { await refreshFeatures() }
+    }
+
+    private static let featuresKey = "features"
+
+    /// What the server turned on for this account: opens on the last answer kept, read again
+    /// whenever the app comes back to the front. One that did not come changes nothing, so no
+    /// network never takes his tables or pages off the screen.
+    func refreshFeatures() async {
+        let session = AccountSession.generation
+        let userId = api.currentUserId
+        guard let got = try? await api.getFeatures(), session == AccountSession.generation else { return }
+        if got != serverFeatures { serverFeatures = got }
+        DiskCache.save(got, key: Self.featuresKey, userId: userId)
     }
 
     func refreshOnboarding() async {

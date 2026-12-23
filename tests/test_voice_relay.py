@@ -107,10 +107,19 @@ class _Ws:
         return [json.loads(d) for d in self.sent if isinstance(d, str)]
 
 
+async def alone(ws, gemini, state, reader=None):
+    """The relay with no call around it: what the call would carry is made and closed here."""
+    state["carried"] = sess._Carried()
+    try:
+        await sess._live_to_device(ws, gemini, _RecentAudio(), state, reader=reader)
+    finally:
+        state["carried"].close()
+
+
 def _relay(gemini, state=None, reader=None):
     ws = _Ws()
     state = {} if state is None else state
-    asyncio.run(sess._live_to_device(ws, gemini, _RecentAudio(), state, reader=reader))
+    asyncio.run(alone(ws, gemini, state, reader))
     return ws, state
 
 

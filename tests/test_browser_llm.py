@@ -77,19 +77,19 @@ def test_a_step_has_room_to_answer_and_its_call_ends_before_the_step_does(monkey
     monkeypatch.setattr(background, "call", lambda what, messages, **kw: seen.append(kw) or _answer("ok"))
     asyncio.run(browser_llm.SandyLLM(user_id="u").ainvoke([UserMessage(content="x")]))
     assert seen[0]["max_tokens"] == browser_llm.MAX_TOKENS >= 4000
-    assert seen[0]["timeout"] == browser_llm.CALL_S < browser_job.STEP_S
+    assert seen[0]["budget"] == browser_llm.CALL_S < browser_job.STEP_S
     assert browser_job.MAX_STEPS >= 25
 
 
-def test_a_calls_timeout_reaches_every_provider_it_tries(monkeypatch):
-    """`background.call`'s ``timeout`` cuts the primary and each fallback alike (`model.answer`)."""
+def test_a_calls_budget_reaches_every_provider_it_tries(monkeypatch):
+    """`background.call`'s ``budget`` bounds the primary and the fallbacks together (`model.answer`)."""
     from app.brain import model
     from app.integrations import openai_client
     tried = []
 
     def failing(name):
         def call(*args, **kw):
-            tried.append((name, kw.get("timeout")))
+            tried.append((name, round(kw.get("timeout"), 1)))
             raise RuntimeError("slow")
         return call
     monkeypatch.setattr(openai_client, "chat_fn", lambda: failing("primary"))
@@ -97,5 +97,5 @@ def test_a_calls_timeout_reaches_every_provider_it_tries(monkeypatch):
     monkeypatch.setattr(model, "_azure_fallback", lambda messages, tools, stream, **opts: failing("fallback")(**opts))
     monkeypatch.setattr(model, "_openai_direct", lambda messages, tools, **opts: failing("direct")(**opts))
     with pytest.raises(RuntimeError):
-        background.call("browser_step", [{"role": "user", "content": "x"}], priority=background.DIRECT, timeout=7)
-    assert tried == [("primary", 7), ("fallback", 7), ("direct", 7)]
+        background.call("browser_step", [{"role": "user", "content": "x"}], priority=background.DIRECT, budget=7)
+    assert tried == [("primary", 4.2), ("fallback", 7), ("direct", 7)]

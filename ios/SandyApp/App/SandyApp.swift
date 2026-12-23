@@ -113,6 +113,10 @@ struct SandyApp: App {
             .environment(\.locale, AppLocale.locale(for: lang.lang))
             // Text size, element size and light / dark from Profile › Display.
             .sandyDisplay()
+            // A link in her reply is told from the same one opened by another app or a page.
+            .environment(\.openURL, OpenURLAction { url in
+                DeepLinkRouter.shared.handle(url, outside: false) ? .handled : .systemAction
+            })
             .onOpenURL { url in
                 if DeepLinkRouter.shared.handle(url) { return }
                 #if canImport(GoogleSignIn)
@@ -164,6 +168,7 @@ struct RootView: View {
             if state.stage == .chat { Task { await Outbox.shared.retryParked(state.api) } }
             // A reminder made away from the phone while it was in the background rings here.
             if state.stage == .chat { Task { await SchedulesStore.reloadReminders(api: state.api) } }
+            if state.stage == .chat { Task { await state.refreshFeatures() } }
             // A focus session moved on while away: the lock screen follows.
             if state.stage == .chat { Task { await FocusLiveActivity.shared.refresh(api: state.api) } }
         }

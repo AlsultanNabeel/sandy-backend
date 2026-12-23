@@ -121,6 +121,25 @@ def test_a_press_its_question_and_his_answer(c):
     assert c.post(f"/api/boards/{held['id']}/press/{'3' * 32}/yes", json={}, headers=_h()).status_code == 404
 
 
+def test_a_yes_sent_twice_while_it_runs_is_never_asked_again(c, monkeypatch):
+    with active_user_profile_context(A):
+        build("01_stock")
+        held = boards.create({"title": "فضّي", "pieces": [{"type": "button", "label": "فضّي", "tool": "table_rows_delete",
+                                                           "args": [{"name": "table", "value": "المخزون"},
+                                                                    {"name": "everything", "value": "true"}]}]})
+    p, real, again = "6" * 32, boards._run, []
+    c.post(f"/api/boards/{held['id']}/press", json={"press": p, "piece": "p1", "version": 1}, headers=_h())
+
+    def slow(*a, **k):
+        again.append(boards.answer("userA", held["id"], p, True))     # the app's retry comes meanwhile
+        return real(*a, **k)
+    monkeypatch.setattr(boards, "_run", slow)
+    with active_user_profile_context(A):
+        assert boards.answer("userA", held["id"], p, True)["done"]
+        assert again[0].get("running") and not again[0].get("held") and len(again) == 1
+        assert boards.answer("userA", held["id"], p, True)["done"]
+
+
 def test_a_press_on_a_changed_button_answers_409_with_the_new_page(c):
     board = _stock("08_buttons")
     c.patch(f"/api/boards/{board['id']}", json={"drop": ["p2"]}, headers=_h())

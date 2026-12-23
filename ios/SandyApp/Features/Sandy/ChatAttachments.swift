@@ -59,19 +59,37 @@ final class AttachmentComposer: ObservableObject {
 
     func addFile(at url: URL, api: APIClient) {
         guard !isFull else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        start(Pending(name: url.lastPathComponent, isImage: false, preview: nil), data: data, mime: mime, api: api)
+        let item = Pending(name: url.lastPathComponent, isImage: false, preview: nil)
+        items.append(item)
+        // Off the main thread: a big file, or one iCloud has yet to bring down, takes its time.
+        uploads[item.id] = Task {
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: url)
+            }.value
+            guard !Task.isCancelled else { return }
+            if let data {
+                upload(item, data: data, mime: mime, api: api)
+            } else {
+                let line = LanguageManager.shared.s("chat.fileUnreadable")
+                update(item.id) { $0.error = line }
+                Announce.say(line)
+            }
+        }
     }
 
     private func start(_ item: Pending, data: Data, mime: String, api: APIClient) {
         items.append(item)
+        upload(item, data: data, mime: mime, api: api)
+    }
+
+    private func upload(_ item: Pending, data: Data, mime: String, api: APIClient) {
         let id = item.id
         uploads[id] = Task { @MainActor [weak self] in
             do {
-                let saved = try await api.uploadAttachment(data, name: item.name, mime: mime) { share in
+                let saved = try await api.uploadAttachment(data, id: id.uuidString, name: item.name, mime: mime) { share in
                     Task { @MainActor in self?.update(id) { $0.progress = share } }
                 }
                 self?.update(id) { $0.uploaded = saved; $0.progress = 1 }
@@ -425,6 +443,8 @@ struct ImageViewer: View {
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
     @State private var saved = false
+    @State private var notSaved = false
+    @State private var keepId = ClientID.make()
     @State private var kept = false
     @State private var keeping = false
     @State private var editing = false
@@ -463,6 +483,9 @@ struct ImageViewer: View {
                 }
                 .accessibilityLabel(lang.s("chat.photo"))
                 .safeAreaInset(edge: .bottom) { bar }
+                .safeAreaInset(edge: .top) {
+                    if notSaved { SandyNotice(lang.s("photos.saveFailed"), kind: .gentleWarning).padding() }
+                }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -470,10 +493,12 @@ struct ImageViewer: View {
                     }
                     ToolbarItemGroup(placement: .primaryAction) {
                         Button {
-                            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                            saved = true
-                            Haptics.play(.success)
-                            Announce.say(lang.s("chat.saved"))
+                            Task {
+                                saved = await PhotoSaver.save(image)
+                                notSaved = !saved
+                                if saved { Haptics.play(.success) }
+                                Announce.say(lang.s(saved ? "chat.saved" : "photos.saveFailed"))
+                            }
                         } label: {
                             Image(systemName: saved ? "checkmark" : "square.and.arrow.down")
                         }
@@ -556,7 +581,8 @@ struct ImageViewer: View {
         defer { keeping = false }
         failed = nil
         do {
-            try await state.api.photosAdd(image: data, name: "", album: "")
+            // Tapped again after a lost answer it is the same photo.
+            try await state.api.photosAdd(id: keepId, image: data, name: "", album: "")
             kept = true
             Haptics.play(.success)
             Announce.say(lang.s("chat.keptInAlbum"))

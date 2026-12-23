@@ -164,6 +164,8 @@ extension APIClient {
         var data: [String: JSONValue]?
         /// nil keeps the time, `.some(nil)` clears it.
         var due: Date??
+        /// This tap's own id: sent again (a lost answer, the queue), a repeating task moves once.
+        var tick: String?
 
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: Key.self)
@@ -171,13 +173,14 @@ extension APIClient {
             try c.encodeIfPresent(text, forKey: .text)
             try c.encodeIfPresent(priority, forKey: .priority)
             try c.encodeIfPresent(data, forKey: .data)
+            try c.encodeIfPresent(tick, forKey: .tick)
             if let due {
                 if let date = due { try c.encode(APIClient.iso.string(from: date), forKey: .due) }
                 else { try c.encodeNil(forKey: .due) }
             }
         }
 
-        private enum Key: String, CodingKey { case done, text, priority, data, due }
+        private enum Key: String, CodingKey { case done, text, priority, data, due, tick }
     }
 
     func updateItem(id: String, _ change: ItemChange) async throws {
@@ -185,7 +188,7 @@ extension APIClient {
     }
 
     func updateItem(id: String, done: Bool) async throws {
-        try await updateItem(id: id, ItemChange(done: done))
+        try await updateItem(id: id, ItemChange(done: done, tick: done ? ClientID.make() : nil))
     }
 
     func deleteItem(id: String) async throws {
@@ -239,14 +242,16 @@ extension APIClient {
 
     private struct Snooze: Encodable {
         let minutes: Int
+        let fire_at: String
         let id: String?
     }
 
-    /// «Later»: it rings again `minutes` from now; a repeat's one-time copy takes `copyId`
+    /// «Later»: it rings again `minutes` from now, at `at`: the moment itself goes too, so a
+    /// tap sent hours late from the outbox does not ring it again; a repeat's one-time copy takes `copyId`
     /// (the phone's own, so it is known offline and a resend makes no second).
-    func snoozeSchedule(id: String, minutes: Int, copyId: String? = nil) async throws {
+    func snoozeSchedule(id: String, minutes: Int, at: String, copyId: String? = nil) async throws {
         try await queued("/api/schedules/\(id)/snooze", method: "POST",
-                         body: Snooze(minutes: minutes, id: copyId))
+                         body: Snooze(minutes: minutes, fire_at: at, id: copyId))
     }
 
     /// Done on a repeat: the series stays, this ring is over, so it comes off her face.

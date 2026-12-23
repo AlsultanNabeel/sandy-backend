@@ -163,10 +163,12 @@ def test_work_in_her_pill_holds_beats_and_the_radio_alone_gets_a_hum(sent, brain
                                for b in beats(sent))
 
 
-def test_she_hums_as_soon_as_the_radio_starts_all_through_it_and_stops_with_it(sent, brain_db):  # noqa: F811
+def test_she_hums_as_soon_as_the_radio_starts_all_through_it_and_stops_with_it(sent, brain_db, monkeypatch):  # noqa: F811
     """16 Dec 2026: he put Fairuz on her and she never hummed. A hum came only when a beat was
     due, five seconds once every 4 to 11 minutes. Now she starts the moment the station does,
     hums on through it, and is still when it stops."""
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, _label=None, **k: fn(*a, **k))
     idle_life.tick(brain_db, now=NOON, rng=random.Random(1))   # her first beat: the radio is off
     sent.clear()
     with active_user_profile_context(A):
@@ -310,7 +312,7 @@ def test_hours_without_a_word_she_asks_a_small_question_now_and_then(sent, brain
     with active_user_profile_context(A):
         stm.save("userA", "userA", "صباح الخير", "صباح النور")
         last = idle_life._state()["last_talk"]
-    assert idle_life._aware(last) > datetime.now(timezone.utc) - timedelta(minutes=1)
+    assert idle_life.as_utc(last) > datetime.now(timezone.utc) - timedelta(minutes=1)
 
 
 def birthday(brain_db, **args):  # noqa: F811
@@ -391,3 +393,31 @@ def test_the_log_says_a_minute_of_radio_is_a_hum_not_an_empty_beat(sent, brain_d
     lines = [r.getMessage() for r in caplog.records if "[idle] user=" in r.getMessage()]
     assert lines and all("beat=None" not in ln for ln in lines)
     assert any("beat=- hum=1 sent=0" in ln for ln in lines)
+
+
+def test_talking_to_her_before_her_first_minute_does_not_make_her_old_moves_news(sent, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        idle_life.heard("userA", NOON)
+    run(brain_db, 40)
+    from app.brain import lang
+    news = {lang.PHRASES["idle_learned"][k] for k in ("ar", "en")}
+    assert beats(sent) and not [b for b in beats(sent) if b["line"] in news]
+
+
+def test_two_first_writes_at_once_leave_one_row(brain_db, monkeypatch):  # noqa: F811
+    idle_life.init_idle_life(brain_db)
+    with active_user_profile_context(A):
+        real, once = idle_life._coll(), []
+
+        class Racing:
+            def update_one(self, query, change, upsert=False):
+                if upsert and not once:
+                    once.append(1)
+                    real.update_one({}, {"$set": {"off": True}}, upsert=True)
+                    from pymongo.errors import DuplicateKeyError
+                    raise DuplicateKeyError("user_id")
+                return real.update_one(query, change, upsert=upsert)
+        monkeypatch.setattr(idle_life, "_coll", lambda: Racing())
+        idle_life._save(last_talk=NOON)
+    [row] = brain_db["sandy_idle_life"].find({"user_id": "userA"})
+    assert row["off"] is True and row["last_talk"]

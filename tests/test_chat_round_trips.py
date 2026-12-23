@@ -89,7 +89,7 @@ def test_the_turns_steps_wait_on_no_read_of_the_stop(brain_db, monkeypatch):  # 
             return model(messages, tools, on_text=on_text)
         monkeypatch.setattr("app.brain.tools.execute", lambda name, args, ctx: {"ok": True})
         with active_user_profile_context(A):
-            loop.run_turn("دوري", user_id="userA", chat_id="userA", source="web",
+            loop.run_turn("دوري", user_id="userA", chat_id="userA",
                           pending_state=None, complete=timed)
     # Two tools and a second model step: before, a read of the stop before each of the three.
     assert (seen[1] - seen[0]) / LATENCY < 0.5, [c for c in trips.calls if c[0] == "turn_stops"]
@@ -113,7 +113,7 @@ def test_a_stop_another_worker_took_is_seen_within_a_poll(brain_db, monkeypatch)
         time.sleep(0.3)  # the model writes for a while after it
         return scripted(messages, tools, on_text=on_text)
     with active_user_profile_context(A):
-        loop.run_turn("ضيفي حليب", user_id="userA", chat_id="userA", source="web",
+        loop.run_turn("ضيفي حليب", user_id="userA", chat_id="userA",
                       pending_state=None, complete=model)
         assert items.list_items("shopping") == []
 

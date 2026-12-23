@@ -176,9 +176,55 @@ def test_a_send_that_fails_keeps_the_result_for_the_next_email(post, monkeypatch
     with active_user_profile_context(A):
         assert [r["id"] for r in notify.unseen()] == [rid]
     monkeypatch.setattr(mail, "_post", real)
+    post.clock[0] += mail.RETRY_AFTER
     with active_user_profile_context(A):
         notify.flush()
     assert len(post.sent) == 1 and "kept" in post.sent[0].body
+
+
+def _minutes(post, n):
+    with active_user_profile_context(A):
+        for _ in range(n):
+            post.clock[0] += timedelta(minutes=1)
+            notify.flush()
+
+
+@pytest.mark.parametrize("language, words", [("ar", "ما قدرت أبعتلك"), ("en", "couldn't email you")])
+def test_a_send_that_keeps_failing_waits_longer_each_time_and_stops_after_a_day(post, monkeypatch, language, words):
+    _confirmed(post)
+    tries = []
+
+    def down(*a):
+        tries.append(post.clock[0])
+        raise OSError("smtp down")
+    monkeypatch.setattr(mail, "_post", down)
+    _deliver(body="found it", language=language)
+    _minutes(post, 60)
+    assert 5 <= len(tries) <= 7
+    _minutes(post, 26 * 60)
+    assert len(tries) < 40
+    before = len(tries)
+    _minutes(post, 3 * 60)
+    assert len(tries) == before
+    with active_user_profile_context(A):
+        [kept] = notify.unseen()
+    assert "found it" in kept["body"] and words in kept["body"] and kept["email"] == mail.FAILED
+
+
+def test_an_email_that_is_refused_does_not_stop_the_other_tasks(post, monkeypatch):
+    import smtplib
+    _confirmed(post)
+    real = mail._post
+
+    def picky(to, subject, body, html=""):
+        if "bad" in body:
+            raise smtplib.SMTPDataError(552, b"too big")
+        real(to, subject, body, html)
+    monkeypatch.setattr(mail, "_post", picky)
+    _deliver(task="t1", body="bad")
+    _deliver(task="t2", body="good")
+    _minutes(post, 3)
+    assert ["good" in m.body for m in post.sent] == [True]
 
 
 def test_forgetting_the_address_stops_the_emails(post):

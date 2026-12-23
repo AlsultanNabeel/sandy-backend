@@ -125,7 +125,7 @@ _verb(("on", "open"),
       "افتح", "افتحي", "فتح", "افتحلي",
       "turn on", "switch on", "put on", "on", "open")
 _verb(("off", "close"),
-      "طفي", "طفيي", "اطفي", "طفا", "طفئ", "اطفئ", "طفيها", "طفيه",
+      "طفي", "طفيي", "اطفي", "طفا", "طفيها", "طفيه",
       "سكر", "سكري", "اسكر", "وقف", "وقفي", "اوقف",
       "turn off", "switch off", "put off", "off", "close", "stop")
 
@@ -236,14 +236,14 @@ def _enabled() -> bool:
     return SANDY_FAST_PATH
 
 
-def try_fast_route(message: str, *, image_state: Any = None) -> Optional[Dict[str, Any]]:
+def try_fast_route(message: str) -> Optional[Dict[str, Any]]:
     """``{"name", "args"}`` this turn can have without a model, or None.
 
     None is the answer for everything that is not unmistakable, and it is the
     answer this function is biased towards — see the module docstring.
     """
     try:
-        if not _enabled() or image_state:
+        if not _enabled():
             return None
 
         raw = str(message or "")

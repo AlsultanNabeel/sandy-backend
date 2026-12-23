@@ -2,7 +2,6 @@ import Foundation
 
 private struct NodeListResponse: Decodable {
     let items: [Row]?
-    let demo: Bool?
 
     struct Row: Decodable {
         let nodeId: String?
@@ -99,7 +98,7 @@ private struct NodeIrLastResponse: Decodable {
 }
 
 extension APIClient {
-    func getDevices() async throws -> ListResult<DeviceItem> {
+    func getDevices() async throws -> [DeviceItem] {
         let r = try await request("/api/devices")
         let items = r["items"] as? [[String: Any]] ?? []
         let parsed: [DeviceItem] = items.compactMap { row in
@@ -128,7 +127,7 @@ extension APIClient {
                               online: row["online"] as? Bool ?? false,
                               lastSeen: row["last_seen"] as? String ?? "")
         }
-        return ListResult(items: parsed, demo: r["demo"] as? Bool ?? false)
+        return parsed
     }
 
     // `name` معرّف ثابت مولّد من التسمية.
@@ -223,13 +222,13 @@ extension APIClient {
     }
 
     // هلّق نحفظ اسم الزر (وكود إن توفّر).
-    func irLearn(name: String, button: String, code: String = "") async throws {
+    func irLearn(name: String, button: String, code: String) async throws {
         try await send("/api/devices/\(URLEscape.segment(name))/ir-learn", method: "POST",
                        body: ["button": button, "code": code])
     }
 
     // ── وحدات ساندي (الربط) ──
-    func getNodes() async throws -> ListResult<NodeItem> {
+    func getNodes() async throws -> [NodeItem] {
         let r: NodeListResponse = try await fetch("/api/nodes")
         let parsed: [NodeItem] = (r.items ?? []).compactMap { row in
             guard let id = row.nodeId, !id.isEmpty else { return nil }
@@ -243,7 +242,7 @@ extension APIClient {
                             pairedAt: row.pairedAt ?? "",
                             telemetry: NodeTelemetry(row.telemetry))
         }
-        return ListResult(items: parsed, demo: r.demo ?? false)
+        return parsed
     }
 
     // POST /api/nodes/pair → {ok,node_id,already} لوحدة إلك، أو {needs_presence,...} (202) لوحدة حرّة.

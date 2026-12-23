@@ -304,6 +304,7 @@ private struct TimerSection: View {
         do {
             let wasActive = status.active
             let next = try await state.api.getFocusStatus()
+            if notice == lang.s("focus.timer.unknown") { notice = "" }
             status = next
             now = Date()
             clock.endsAt = next.active
@@ -314,7 +315,11 @@ private struct TimerSection: View {
             // الجزيرة الديناميكية/شاشة القفل تتبع حالة الخادم.
             FocusLiveActivity.shared.sync(next)
         }
-        catch { clock.refreshed() }
+        catch {
+            clock.refreshed()
+            // «Start» over a session that may be running: say it is not known.
+            if !status.active, !error.isCancellation { notice = lang.s("focus.timer.unknown") }
+        }
     }
 
     private func start() async {

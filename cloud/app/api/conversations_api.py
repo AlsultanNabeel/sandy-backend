@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
 from flask import jsonify, request
-from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError
+from pymongo.errors import DocumentTooLarge, DuplicateKeyError, OperationFailure, PyMongoError
 
 from app.api.auth_handlers import require_auth
 from app.utils.tenant_db import ScopedCollection, scoped
@@ -45,6 +45,10 @@ logger = logging.getLogger(__name__)
 _MAX_MESSAGE_CHARS = 20_000
 
 _MAX_SEARCH_RESULTS = 50
+# How long after a turn was kept a line with no id may still be the app's copy of it.
+_SAME_TURN_S = 30
+# The history list's rows at a time.
+_PAGE = 200
 # Search runs as the user types: the query is cut, and the search by meaning (one
 # embedding call each) is skipped past this many a minute; the text match still answers.
 MAX_SEARCH_QUERY = 200
@@ -378,6 +382,21 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# How far back a rewind looks for the line it is about: background work may have written after it.
+_REWIND_LINES = 10
+
+# A title he gives a conversation is kept to this many characters.
+_TITLE_MAX = 200
+
+
+def _since(ts: Any) -> float:
+    """Seconds since a line's `ts`; endless when it cannot be read."""
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(str(ts))).total_seconds()
+    except (ValueError, TypeError):
+        return float("inf")
+
+
 def _title_from(text: str) -> str:
     """Fallback title from the first user message, until the LLM title lands."""
     t = " ".join((text or "").split())
@@ -432,6 +451,145 @@ def _semantic_hits(uid: str, query: str, limit: int = 30):
     return [(str((r.get("data") or {}).get("thread_id") or ""), r.get("text", "")) for r in rows]
 
 
+def keep_line(mongo_db, uid: str, cid: str, role: str, text: str, *, cmid: str = "",
+              files: Optional[list] = None, live: Any = None, boards: Any = None,
+              reply_parts: Any = None) -> bool:
+    """A line of a turn kept in its conversation, once: the server writes both lines of a turn
+    as it ends (a reply the app never got is there too) and the app sends the same ones. A user
+    line is known by its message's id, her reply by the id of the message it answers
+    (``reply_to``), which an older app does not send: the line it follows names it then. False
+    when the conversation is not his. PyMongoError passes through."""
+    if not ensure_conversation(mongo_db, uid, cid):
+        return False
+    coll = _conversations(mongo_db, uid)
+    d = coll.find_one({"_id": cid}, {"title": 1, "title_generated": 1, "messages": {"$slice": -2}}) or {}
+    *before, last = d.get("messages") or [{}]
+    text = text[:_MAX_MESSAGE_CHARS]        # every message is pushed onto one document (16 MB cap)
+    cmid = cmid if valid_client_id(cmid) else ""
+    if role == "user" and not cmid and before and last.get("role") == "sandy":
+        # An older app's own copy of the turn the server has just kept whole.
+        said = before[-1]
+        if (said.get("role"), said.get("text")) == ("user", text) and said.get("client_msg_id") \
+                and said["client_msg_id"] == last.get("reply_to") and _since(last.get("ts")) < _SAME_TURN_S:
+            return True
+    message = {"role": role, "text": text, "ts": _now()}
+    if files:
+        message["attachments"] = files
+    named = "client_msg_id"
+    if role == "sandy":
+        named = "reply_to"
+        if last.get("role") == "sandy" and last.get("reply_to") and last.get("text") == text:
+            return True
+        cmid = cmid or (str(last.get("client_msg_id") or "") if last.get("role") == "user" else "")
+        # The fill her reply named and the pages it made, for «خليني أشوف» and «افتح الصفحة»
+        # when the chat is opened again.
+        if live_of(live):
+            message["live"] = live_of(live)
+        if boards_of(boards):
+            message["boards"] = boards_of(boards)
+        # Its notes, charts and links. Never its buttons: a «yes» or an undo from days ago must
+        # not come back.
+        kept_parts = [p for p in parts.clean(reply_parts) if p["type"] != "action"]
+        if kept_parts:
+            message["parts"] = kept_parts
+    where = {"_id": cid}
+    if cmid:
+        # In one step with the write: the app's and the server's may land together.
+        message[named] = cmid
+        where[f"messages.{named}"] = {"$ne": cmid}
+    fields = {"updated_at": _now()}
+    # First user message is the fallback title.
+    if role == "user" and not (d.get("title") or "").strip():
+        fields["title"] = _title_from(text)
+    if not coll.update_one(where, {"$push": {"messages": message}, "$set": fields}).matched_count:
+        return True
+
+    # First Sandy reply: generate a smart title from the first exchange, once. The
+    # claim is atomic and kept on failure, so a model that is down is not asked again
+    # with every reply (the first message stays the title).
+    if role == "sandy" and not d.get("title_generated") and coll.update_one(
+            {"_id": cid, "title_requested": {"$ne": True}},
+            {"$set": {"title_requested": True}}).modified_count:
+        _generate_title_async(coll, cid, uid, last.get("text", "") if last.get("role") == "user" else "",
+                              text)
+    return True
+
+
+# Mongo's codes for an update that would take a document past its 16 MB.
+_TOO_LARGE = (10334, 17419, 17420)
+
+
+def _is_full(exc: PyMongoError) -> bool:
+    return isinstance(exc, DocumentTooLarge) or (
+        isinstance(exc, OperationFailure) and exc.code in _TOO_LARGE)
+
+
+def is_full(mongo_db, uid: str, cid: str) -> bool:
+    """Whether what is said in this conversation is no longer kept in it."""
+    coll = _conversations(mongo_db, uid) if cid and mongo_db is not None else None
+    try:
+        return coll is not None and coll.find_one({"_id": cid, "full": True}, {"_id": 1}) is not None
+    except PyMongoError:   # a sentence about the chat never costs him the answer
+        logger.warning("[conversations] whether %s is full was not read", cid, exc_info=True)
+        return False
+
+
+def mark_full(mongo_db, uid: str, cid: str) -> None:
+    """The conversation's document is at its end: nothing more is kept in it. Its turns say so
+    (`is_full`) and he opens a new chat; what is in it stays."""
+    try:
+        _conversations(mongo_db, uid).update_one({"_id": cid}, {"$set": {"full": True}})
+    except PyMongoError:
+        logger.warning("[conversations] %s is full and could not be marked", cid, exc_info=True)
+
+
+def keep_turn(mongo_db, uid: str, cid: str, cmid: str, said: str, said_files: list,
+              result: dict, shown: Optional[str]) -> None:
+    """A turn's two lines in its conversation, as it ends: what he said (unless it is there: the
+    app's, or a line answered again) and her reply, or what was ``shown`` of one he stopped."""
+    if mongo_db is None or not uid or not cid or not valid_client_id(cmid):
+        return
+    try:
+        coll = _conversations(mongo_db, uid)
+        d = coll.find_one({"_id": cid}, {"messages": {"$slice": -1}}) or {}
+        last = (d.get("messages") or [{}])[-1]
+        if (last.get("role"), last.get("text")) == ("user", said[:_MAX_MESSAGE_CHARS]):
+            named = last.get("client_msg_id")
+            if named and named != cmid:
+                # Answered again: memory has that turn under the new id, for a rewind of the line.
+                coll.update_one({"_id": cid, "messages.client_msg_id": named},
+                                {"$set": {"messages.$.answered_as": cmid}})
+        elif said or said_files:
+            keep_line(mongo_db, uid, cid, "user", said, cmid=cmid, files=_attachment_refs(said_files))
+        if shown is not None:
+            if shown.strip():
+                keep_line(mongo_db, uid, cid, "sandy", shown.strip(), cmid=cmid)
+            return
+        made = [{**result["image"], "kind": "image"}] if result.get("image") else []
+        made += [{**f, "kind": "file"} for f in result.get("files") or []]
+        text = str(result.get("reply") or "").strip()
+        if text or made:
+            keep_line(mongo_db, uid, cid, "sandy", text, cmid=cmid, files=_attachment_refs(made),
+                      live=result.get("live"), boards=result.get("boards"), reply_parts=result.get("parts"))
+    except PyMongoError as exc:
+        logger.warning("[conversations] a turn's lines were not kept", exc_info=True)
+        if _is_full(exc):
+            mark_full(mongo_db, uid, cid)
+
+
+def _cut_line(mongo_db, uid: str, cid: str, cmid: str, partial: str) -> None:
+    """A reply stopped after its turn had ended and kept it whole: only what was shown stays."""
+    coll = _conversations(mongo_db, uid)
+    if coll is None or not valid_client_id(cmid):
+        return
+    if partial.strip():
+        coll.update_one({"_id": cid, "messages.reply_to": cmid},
+                        {"$set": {"messages.$.text": partial.strip()},
+                         "$unset": {f"messages.$.{k}": "" for k in ("attachments", "live", "boards", "parts")}})
+    else:
+        coll.update_one({"_id": cid}, {"$pull": {"messages": {"reply_to": cmid}}})
+
+
 def register_conversations_api(app, mongo_db=None):
     def _coll():
         return None if mongo_db is None else mongo_db["conversations"]
@@ -439,15 +597,21 @@ def register_conversations_api(app, mongo_db=None):
     @app.route("/api/conversations", methods=["GET"])
     @require_auth
     def list_conversations(claims):
+        """The newest `_PAGE` first; `before` (a row's `updated_at`) gives the ones from there back,
+        that moment's own included, since two rows may share it."""
         uid = _uid(claims)
         coll = _coll()
         if not uid or coll is None:
             return jsonify({"items": []}), 200
         items = []
+        query: dict = {"user_id": uid}
+        before = str(request.args.get("before") or "")[:40]
+        if before:
+            query["updated_at"] = {"$lte": before}
         for d in coll.find(
-            {"user_id": uid},
+            query,
             {"title": 1, "created_at": 1, "updated_at": 1},
-        ).sort("updated_at", -1).limit(200):
+        ).sort([("updated_at", -1), ("_id", 1)]).limit(_PAGE):
             items.append({
                 "id": str(d["_id"]),
                 "title": d.get("title", "") or lang.say("chat_untitled"),
@@ -481,7 +645,8 @@ def register_conversations_api(app, mongo_db=None):
         coll = _coll()
         if not uid or coll is None:
             return jsonify({"error": "no_user"}), 403
-        title = (request.get_json(silent=True) or {}).get("title", "").strip()
+        body = request.get_json(silent=True) or {}
+        title = str(body.get("title") or "").strip()[:_TITLE_MAX]
         coll.update_one({"_id": cid, "user_id": uid},
                         {"$set": {"title": title, "updated_at": _now()}})
         return jsonify({"ok": True}), 200
@@ -504,64 +669,28 @@ def register_conversations_api(app, mongo_db=None):
         if not uid or coll is None:
             return jsonify({"error": "no_user"}), 403
         body = request.get_json(silent=True) or {}
-        role = (body.get("role") or "").strip()
-        text = (body.get("text") or "").strip()
+        role = str(body.get("role") or "").strip()
+        text = str(body.get("text") or "").strip()
         files = _attachment_refs(body.get("attachments"))
         if role not in ("user", "sandy") or not (text or files):
             return jsonify({"error": "bad_message"}), 400
-        # Bounded: every message is pushed onto one document (16 MB cap).
-        text = text[:_MAX_MESSAGE_CHARS]
-
-        d = coll.find_one(
-            {"_id": cid, "user_id": uid},
-            {"title": 1, "title_generated": 1, "messages": {"$slice": -1}},
-        )
-        if not d:
-            # A new chat whose id the app chose; 404 if the id is someone else's.
-            if not ensure_conversation(mongo_db, uid, cid):
-                return jsonify({"error": "not_found"}), 404
-            d = {}
-
-        message = {"role": role, "text": text, "ts": _now()}
         cmid = str(body.get("client_msg_id") or "")
-        if role == "user" and valid_client_id(cmid):
-            # A line sent again under its own id («أعد المحاولة») is in this conversation already.
-            if coll.find_one({"_id": cid, "user_id": uid, "messages.client_msg_id": cmid},
-                             {"_id": 1}) is not None:
-                return jsonify({"ok": True}), 200
-            # The line's id, so a rewind takes back the turn of this line and no other.
-            message["client_msg_id"] = cmid
-        if files:
-            message["attachments"] = files
-        if role == "sandy" and live_of(body.get("live")):
-            # The fill her reply named, for its «خليني أشوف» when the chat is opened again.
-            message["live"] = live_of(body.get("live"))
-        if role == "sandy" and boards_of(body.get("boards")):
-            # The pages her reply made or changed, for its «افتح الصفحة» when the chat is opened again.
-            message["boards"] = boards_of(body.get("boards"))
-        kept_parts = [p for p in parts.clean(body.get("parts")) if p["type"] != "action"]
-        if role == "sandy" and kept_parts:
-            # Its notes, charts and links, for when the chat is opened again. Never its buttons:
-            # a «yes» or an undo from days ago must not come back.
-            message["parts"] = kept_parts
-        update = {
-            "$push": {"messages": message},
-            "$set": {"updated_at": _now()},
-        }
-        # First user message is the fallback title.
-        if role == "user" and not (d.get("title") or "").strip():
-            update["$set"]["title"] = _title_from(text)
-        coll.update_one({"_id": cid, "user_id": uid}, update)
-
-        # First Sandy reply: generate a smart title from the first exchange, once. The
-        # claim is atomic and kept on failure, so a model that is down is not asked again
-        # with every reply (the first message stays the title).
-        if role == "sandy" and not d.get("title_generated") and coll.update_one(
-                {"_id": cid, "user_id": uid, "title_requested": {"$ne": True}},
-                {"$set": {"title_requested": True}}).modified_count:
-            last = (d.get("messages") or [])
-            last_user = last[-1].get("text", "") if last and last[-1].get("role") == "user" else ""
-            _generate_title_async(coll, cid, uid, last_user, text)
+        if not cmid:
+            # An older app names no message, so only the order tells its line from the server's
+            # own: the turn that just answered finishes writing first.
+            wait_for_saves(mongo_db, uid)
+        try:
+            kept = keep_line(mongo_db, uid, cid, role, text, cmid=cmid,
+                             files=files, live=body.get("live"), boards=body.get("boards"),
+                             reply_parts=body.get("parts"))
+        except PyMongoError as exc:
+            if not _is_full(exc):
+                raise
+            mark_full(mongo_db, uid, cid)
+            return jsonify({"error": "chat_full", "message": lang.say("chat_full")}), 409
+        if not kept:
+            # Its id is new and the app's, or it is someone else's.
+            return jsonify({"error": "not_found"}), 404
         return jsonify({"ok": True}), 200
 
     @app.route("/api/conversations/<cid>/rewind", methods=["POST"])
@@ -571,11 +700,14 @@ def register_conversations_api(app, mongo_db=None):
         coll = _coll()
         if not uid or coll is None:
             return jsonify({"error": "no_user"}), 403
-        keep_user = bool((request.get_json(silent=True) or {}).get("keep_user"))
+        body = request.get_json(silent=True) or {}
+        keep_user = bool(body.get("keep_user"))
+        # The line he edits or has answered again. An older app does not name it.
+        about = str(body.get("client_msg_id") or "")
         if turn_running(mongo_db, uid):
             return jsonify({"error": "turn_running",
                             "message": lang.say("still_stopping")}), 409
-        d = coll.find_one({"_id": cid, "user_id": uid}, {"messages": {"$slice": -2}})
+        d = coll.find_one({"_id": cid, "user_id": uid}, {"messages": {"$slice": -_REWIND_LINES if about else -2}})
         if not d:
             return jsonify({"error": "not_found"}), 404
         msgs = d.get("messages") or []
@@ -587,6 +719,12 @@ def register_conversations_api(app, mongo_db=None):
             drop += 1
         # The user line whose turn goes: the one before the reply, or the last one.
         line = next((m for m in reversed(msgs) if m.get("role") == "user"), None)
+        if about:
+            if (line or {}).get("client_msg_id") != about:
+                # It never got here, or this very rewind did already: another line's turn stays.
+                return jsonify({"ok": True, "dropped": 0, "undone": 0}), 200
+            after = len(msgs) - 1 - max(i for i, role in enumerate(tail) if role == "user")
+            drop = after + (0 if keep_user else 1)
         for _ in range(drop):
             coll.update_one({"_id": cid, "user_id": uid}, {"$pop": {"messages": 1}})
         undone, kept = 0, ""
@@ -595,7 +733,7 @@ def register_conversations_api(app, mongo_db=None):
             from app.brain import stm
             # What the dropped reply did (added, changed, deleted) goes back; devices stay
             # as they are. Memory forgets the turn only when it is this line's.
-            effects = stm.rewind(cid, uid, msg_id=str(line.get("client_msg_id") or ""),
+            effects = stm.rewind(cid, uid, msg_id=str(line.get("answered_as") or line.get("client_msg_id") or ""),
                                  text=str(line.get("text") or ""))
             from app.blocks.tables import TableError
             with active_user_profile_context({"chat_id": uid}):
@@ -620,11 +758,13 @@ def register_conversations_api(app, mongo_db=None):
         body = request.get_json(silent=True) or {}
         partial = str(body.get("partial") or "")[:_MAX_MESSAGE_CHARS]
         from app.brain import stm, stops
-        status, _ = turn_status(mongo_db, uid, str(body.get("client_msg_id") or ""), cid)
+        cmid = str(body.get("client_msg_id") or "")
+        status, _ = turn_status(mongo_db, uid, cmid, cid)
         if status == "processing":
             stops.request(uid, cid, partial)
         else:
             stm.cut_last(cid, uid, stops.cut(partial))
+            _cut_line(mongo_db, uid, cid, cmid, partial)
         return jsonify({"ok": True}), 200
 
     @app.route("/api/conversations/search", methods=["GET"])

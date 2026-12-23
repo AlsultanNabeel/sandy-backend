@@ -12,7 +12,6 @@
 #define ENABLE_OTA      1   // needs WIFI: signed releases from the server
 #define ENABLE_LINK     1   // needs WIFI: the control link, commands and heartbeat
 #define ENABLE_VOICE    1   // needs WIFI
-#define ENABLE_WAKEWORD 1   // local WakeNet gate for voice (needs VOICE)
 #define ENABLE_SPK_TEST 0   // triple-beep amp + speaker check
 // Dev only (`idf.py -B build-dev -DSANDY_DEV=1 build`): signed image upload + log stream on
 // the LAN. Every other build defines SANDY_RETAIL (main/CMakeLists.txt) and closes them.
@@ -21,6 +20,13 @@
 #define ENABLE_REMOTE   0
 #else
 #define ENABLE_REMOTE   1   // OTA upload + serial log over WiFi (needs WIFI)
+#endif
+// The echo probe records the room and opens a call for anyone on the LAN who asks, so a dev
+// build leaves it out unless it is asked for too (`-DSANDY_ECHO_PROBE=1`).
+#if ENABLE_REMOTE && defined(SANDY_ECHO_PROBE) && SANDY_ECHO_PROBE
+#define ENABLE_ECHO_PROBE 1
+#else
+#define ENABLE_ECHO_PROBE 0
 #endif
 #define ENABLE_PROVISION 1  // needs WIFI: SoftAP setup page when no network answers
 // No network this long (at boot, password refused, or a network that worked is gone) raises
@@ -34,7 +40,7 @@
 #define PROVISION_NO_SERVER_MS (10 * 60 * 1000)
 #define ENABLE_IR       1   // needs LINK: IR learn + replay over RMT
 #define ENABLE_LED      1   // on-board WS2812 status LED
-#define ENABLE_RADIO    1   // needs VOICE + WAKEWORD: a station from the server on her speaker
+#define ENABLE_RADIO    1   // needs VOICE: a station from the server on her speaker
 
 // The speaker test opens the very I2S port the voice holds (the amp): beside it, it
 // failed at boot. It is a bench tool for a board without voice.
@@ -43,7 +49,7 @@
 #endif
 // The radio lives in the voice's session manager (its wake word closes it for the call):
 // without the voice and the wake word it is simply off.
-#define SANDY_RADIO (ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD)
+#define SANDY_RADIO (ENABLE_RADIO && ENABLE_VOICE)
 
 // ─── GPIO Pins (ESP32-S3-DevKitC-1 N16R8) ───
 // Do not use: 33-37 octal PSRAM, 0/3/45/46 strapping, 43/44 UART0, 19/20 USB, 48 RGB LED.
@@ -129,6 +135,9 @@
 #define LINK_EVENTS_EACH        4
 // Its task's stack, internal: the TLS handshake and every command run on it.
 #define LINK_STACK              7168
+// The call's uplink. A write that fails tears the socket down on this task: the TLS error path,
+// the drop's event and her face, for which the socket's own task needed 6 KB too.
+#define VOICE_TX_STACK          6144
 
 // ─── Health (sandy_health.c) ───
 // This many crash restarts (panic or watchdog) without a run of HEALTH_STABLE_MS between
@@ -150,7 +159,7 @@
 #define HEALTH_STACK_EDGE          512
 
 // Said as the control link opens. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.23"
+#define SANDY_FW_VERSION "0.13.24"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.

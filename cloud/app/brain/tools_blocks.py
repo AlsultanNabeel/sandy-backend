@@ -23,6 +23,8 @@ from app.utils.thread_pool import at_once
 logger = logging.getLogger(__name__)
 
 MAX_ROWS = 30
+# «احذفي كل المصاريف»: at most this many in one yes, each its own write that undo puts back.
+DELETE_AT_ONCE = 500
 SUMMARY_ROWS = 200
 # The moods strong enough to keep as an emotional moment.
 SIGNIFICANT_MOODS = ("stressed", "frustrated", "sad", "angry", "happy", "excited")
@@ -211,8 +213,8 @@ def _with_purchase(picked: List[Dict[str, Any]], recent: List[Dict[str, Any]]) -
     if not linked:
         return picked
     have = {c["_id"] for c in picked}
-    return [c for c in recent if c["_id"] in have
-            or (c.get("turn") in turns and c["row"] in linked)]
+    return picked + [c for c in recent if c["_id"] not in have
+                     and c.get("turn") in turns and c["row"] in linked]
 
 
 def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -235,7 +237,7 @@ def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     elif count and count > 0:
         picked = recent[:count]
     else:
-        picked = [c for c in recent if c.get("turn") == recent[0].get("turn")]
+        picked = changes.of_turn(recent[0]["turn"])
     picked = _with_purchase(picked, recent)
     # An expense taken away takes its tick with it: the item it bought, by id.
     taken = [entries.get(c["row"]) for c in picked
@@ -535,7 +537,7 @@ def list_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                        f"call remember with kind={name}")
     due = None
     if args.get("due"):
-        due = W.parse_when(args["due"])
+        due = W.parse_when(args["due"], due=True)
         if due is None:
             return refused("could not read the due time", due=args["due"])
     qty = _number(args.get("qty"))
@@ -716,7 +718,7 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rows = picked["rows"]
     due: Any = None if args.get("no_due") else items._UNSET
     if args.get("due") and not args.get("no_due"):
-        due = W.parse_when(args["due"])
+        due = W.parse_when(args["due"], due=True)
         if due is None:
             return refused("could not read the due time", due=args["due"])
     move = _list_name({"list": args.get("move_to"), "project": args.get("move_to_project")}) or None
@@ -735,7 +737,7 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                     **({"qty": qty} if qty is not None else {})}
         try:
             items.update(r["id"], text=args.get("text"), done=args.get("done"), due=due, data=data,
-                         priority=args.get("priority"), list_name=move)
+                         priority=args.get("priority"), list_name=move, tick=ctx.turn_id)
         except KindError as exc:
             return refused(str(exc))
     if replies and len(replies) == len(rows):
@@ -872,6 +874,11 @@ def _schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rule = W.recurrence_rule(args.get("recurrence"))
     if rule is None:
         return refused("recurrence must be daily|weekly|monthly|yearly or an RRULE")
+    # The same reminder twice in one turn is the model repeating itself, never two of them.
+    same = (kind, text, fire_at.replace(second=0, microsecond=0), rule)
+    before = ctx.scheduled.get(same)
+    if before and (schedules.get(before["id"]) or {}).get("status") == "pending":
+        return before
     try:
         sid = schedules.add(kind, text, fire_at, payload, recurrence=rule)
     except KindError as exc:
@@ -881,8 +888,9 @@ def _schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("device"):
         takeback.set_for_later(ctx, payload["device"], payload["value"])
     said = "scheduled_scene" if kind == "scene" else "scheduled_alarm" if payload else "scheduled"
-    return {"ok": True, "id": sid, "when": W.local_text(fire_at),
-            "reply": lang.say(said, text=text, time=W.local_text(fire_at))}
+    ctx.scheduled[same] = {"ok": True, "id": sid, "when": W.local_text(fire_at),
+                           "reply": lang.say(said, text=text, time=W.local_text(fire_at))}
+    return ctx.scheduled[same]
 
 
 def _device_timers() -> List[Dict[str, Any]]:
@@ -951,7 +959,7 @@ def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             if _rang_lately(r):
                 # Just rang: snooze this ring (a repeat's series stays as it is), as the
                 # notification's «later» does.
-                schedules.snooze(r, shift, W.now_utc())
+                schedules.snooze(r, W.now_utc() + timedelta(minutes=shift))
                 moved = W.now_utc() + timedelta(minutes=shift)
                 continue
             # From its own time, not from now: «أجّليه كمان نص ساعة» adds to what is set.
@@ -1016,13 +1024,21 @@ def list_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def log_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """«احذفي آخر مصروف»، «احذفي هالمصروف»، «انسي إني بحب القهوة»."""
     kind, pool, getter = _log_pool(args)
-    everything = bool(args.get("everything"))
+    everything, left = bool(args.get("everything")), 0
     if everything and not kind:
         return refused("everything needs a kind", reply=lang.say("what_to_delete"))
+    if everything:
+        # All of them, not the newest few a name is looked for in; a very long log in several goes.
+        whole = [_entry_row(e) for e in entries.each_in_range(kind)]
+        pool, left = whole[:DELETE_AT_ONCE], len(whole[DELETE_AT_ONCE:])
     picked = _held_rows(ctx, getter) or (
         {"rows": pool} if everything else _log_targets(args, ctx, kind, pool, getter))
     picked = takeback.not_corrected("log_delete", picked, ctx)
     out = _remove(picked, ctx, "held_delete", "deleted", entries.delete, everything)
+    if left and out.get("needs_confirmation"):
+        out["summary"] += lang.say("held_delete_left", n=lang.number(left))
+    elif left and out.get("ok"):
+        out["reply"] += "\n" + lang.say("deleted_left", n=lang.number(left))
     if out.get("ok"):
         # A purchase deleted reopens the very item it ticked («خبز» of two).
         reopened = _reopen_bought(picked.get("rows") or [], ctx)

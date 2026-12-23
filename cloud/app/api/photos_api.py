@@ -2,7 +2,7 @@
 
 A tag is an album. A group is photos that belong together (a trip, a place, an event, a
 person, a day...) with what he told about them; a photo may be in several. Scoped to the
-caller; guests get nothing.
+caller.
 
   GET /api/photos (?album= ?group= ?q=) · GET /api/photos/albums · GET /api/photos/<id>/file
   POST /api/photos (base64 image + optional name/album/group) · DELETE /api/photos/<id>
@@ -19,6 +19,8 @@ import logging
 from flask import Response, jsonify, request
 
 from app.api.auth_handlers import require_auth, require_tenant
+from app.brain import lang
+from app.features import storage_cap
 from app.utils.user_profiles import (
     active_user_profile_context,
     build_user_profile,
@@ -28,37 +30,11 @@ from app.utils.user_profiles import (
 logger = logging.getLogger(__name__)
 
 # Same GridFS bucket as photo_album; by-id routes read it directly.
-_FILES_COLLECTION = "sandy_photo_files"
 
 # سقف الرفع (8 ميغا): حد الطلب العام 16 ميغا كبير لهالمسار مع 16 طلب متوازي.
 _MAX_PHOTO_BYTES = 8 * 1024 * 1024
 # نفس السقف بحروف base64، بنقيسه قبل الفكّ عشان ما نخصّص الذاكرة.
 _MAX_PHOTO_B64_CHARS = (_MAX_PHOTO_BYTES // 3 + 1) * 4
-
-
-def _is_guest(claims) -> bool:
-    return claims.get("role") == "guest"
-
-
-def _gridfs(mongo_db):
-    from gridfs import GridFS
-
-    return GridFS(mongo_db, collection=_FILES_COLLECTION)
-
-
-def _read_bytes(mongo_db, grid_id):
-    try:
-        return _gridfs(mongo_db).get(grid_id).read()
-    except Exception as e:  # noqa: BLE001
-        logger.warning("[photos_api] gridfs read failed: %s", e)
-        return None
-
-
-def _delete_bytes(mongo_db, grid_id) -> None:
-    try:
-        _gridfs(mongo_db).delete(grid_id)
-    except Exception as e:  # noqa: BLE001
-        logger.debug("[photos_api] gridfs delete: %s", e)
 
 
 def _serialize(doc) -> dict:
@@ -127,8 +103,6 @@ def register_photos_api(app, mongo_db=None):
     @app.route("/api/photos", methods=["GET"])
     @require_auth
     def get_photos(claims):
-        if _is_guest(claims):
-            return jsonify({"items": []}), 200
         album = (request.args.get("album") or "").strip() or None
         query = (request.args.get("q") or "").strip() or None
         group = (request.args.get("group") or "").strip() or None
@@ -151,8 +125,6 @@ def register_photos_api(app, mongo_db=None):
     @require_auth
     def get_albums(claims):
         """Distinct tags for this user with photo counts."""
-        if _is_guest(claims):
-            return jsonify({"items": []}), 200
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:
@@ -167,26 +139,18 @@ def register_photos_api(app, mongo_db=None):
     @app.route("/api/photos/<photo_id>/file", methods=["GET"])
     @require_auth
     def get_photo_file(claims, photo_id):
-        """Stream one photo's bytes; the lookup only matches this user's photos."""
-        if _is_guest(claims) or mongo_db is None:
-            return jsonify({"error": "not_found"}), 404
-        from bson import ObjectId
-        from bson.errors import InvalidId
-
-        try:
-            oid = ObjectId(photo_id)
-        except (InvalidId, TypeError):
-            return jsonify({"error": "not_found"}), 404
+        """Stream one photo's bytes; the lookup only matches this user's photos. ``?size=`` is
+        the short side wanted in pixels (the grid's squares): the photo made that small."""
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:
                 return jsonify({"error": "not_found"}), 404
-            doc = mongo_db["sandy_photos"].find_one({"_id": oid, "chat_id": uid})
-            if not doc or doc.get("grid_id") is None:
-                return jsonify({"error": "not_found"}), 404
-            data = _read_bytes(mongo_db, doc["grid_id"])
+            data = photo_album.photo_bytes(photo_album.get_photo(uid, photo_id))
         if not data:
             return jsonify({"error": "not_found"}), 404
+        side = request.args.get("size", type=int)
+        if side:
+            data = photo_album.smaller(data, min(max(side, 64), 1024))
         return Response(data, mimetype="image/jpeg")
 
     @app.route("/api/photos", methods=["POST"])
@@ -194,7 +158,7 @@ def register_photos_api(app, mongo_db=None):
     def add_photo(claims):
         """Add a base64 photo (or data URI); caption/tags are generated in the background."""
         body = request.get_json(silent=True) or {}
-        image_b64 = (body.get("image") or "").strip()
+        image_b64 = str(body.get("image") or "").strip()
         if not image_b64:
             return jsonify({"error": "image_required"}), 400
         if "," in image_b64 and image_b64.lstrip().startswith("data:"):
@@ -213,21 +177,30 @@ def register_photos_api(app, mongo_db=None):
             # Whitespace can slip past the character check.
             return jsonify({"error": "image_too_large"}), 413
 
-        name = (body.get("name") or "").strip() or None
-        album = (body.get("album") or "").strip()
-        group = (body.get("group") or "").strip()
+        name = str(body.get("name") or "").strip() or None
+        album = str(body.get("album") or "").strip()
+        group = str(body.get("group") or "").strip()
 
         uid = current_user_id()
         if not uid:
             return jsonify({"error": "forbidden"}), 403
+        from app.api.conversations_api import valid_client_id
         from app.api.metering import meter_claims
+        # The app's id for this photo: sent again (its answer was lost), it is the one saved.
+        sent_as = body.get("id") if valid_client_id(body.get("id")) else None
+        known = photo_album.by_file_id(uid, sent_as)
+        if known:
+            return jsonify({"ok": True, "id": str(known["_id"]), "item": _serialize(known)}), 200
         refusal = meter_claims(claims)
         if refusal:
             return jsonify(refusal[0]), refusal[1]
-        saved = photo_album.save_photo(
-            uid, image_bytes, name=name, user_caption=name or "",
-            albums=[album] if album else None, groups=[group] if group else None,
-        )
+        try:
+            saved = photo_album.save_photo(
+                uid, image_bytes, file_unique_id=sent_as, name=name, user_caption=name or "",
+                albums=[album] if album else None, groups=[group] if group else None,
+            )
+        except storage_cap.StorageFull:
+            return jsonify({"error": "storage_full", "message": lang.say("storage_full")}), 413
         if not saved:
             return jsonify({"error": "save_failed"}), 500
 
@@ -240,8 +213,6 @@ def register_photos_api(app, mongo_db=None):
     @require_auth
     def get_groups(claims):
         """His groups, newest changed first, each with its photo count and a cover photo."""
-        if _is_guest(claims):
-            return jsonify({"items": []}), 200
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:
@@ -305,23 +276,14 @@ def register_photos_api(app, mongo_db=None):
     @app.route("/api/photos/<photo_id>", methods=["DELETE"])
     @require_auth
     def delete_photo(claims, photo_id):
-        if _is_guest(claims) or mongo_db is None:
-            return jsonify({"ok": False}), (403 if _is_guest(claims) else 200)
-        from bson import ObjectId
-        from bson.errors import InvalidId
-
-        try:
-            oid = ObjectId(photo_id)
-        except (InvalidId, TypeError):
+        if mongo_db is None:
             return jsonify({"ok": False}), 200
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:
                 return jsonify({"ok": False}), 403
-            doc = mongo_db["sandy_photos"].find_one({"_id": oid, "chat_id": uid})
-            if not doc:
+            if photo_album.get_photo(uid, photo_id) is None:
                 return jsonify({"ok": False}), 404
-            if doc.get("grid_id") is not None:
-                _delete_bytes(mongo_db, doc["grid_id"])
-            res = mongo_db["sandy_photos"].delete_one({"_id": oid, "chat_id": uid})
-        return jsonify({"ok": res.deleted_count > 0}), 200
+            if not photo_album.delete_photo(uid, photo_id):
+                return jsonify({"ok": False, "error": "not_deleted"}), 503
+        return jsonify({"ok": True}), 200

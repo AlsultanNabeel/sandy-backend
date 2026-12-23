@@ -79,6 +79,7 @@ struct ShareAPI {
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue(ShareText.isArabic ? "ar" : "en", forHTTPHeaderField: "X-Lang")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let data: Data
@@ -93,7 +94,8 @@ struct ShareAPI {
         switch code {
         case 200..<300: return json
         case 401: throw ShareError.signedOut
-        case 429: throw ShareError.limit
+        // The server says which limit it is (today's, or a short pause between requests).
+        case 429: throw (json["message"] as? String).map { ShareError.server($0) } ?? ShareError.limit
         default: throw ShareError.server(json["message"] as? String)
         }
     }

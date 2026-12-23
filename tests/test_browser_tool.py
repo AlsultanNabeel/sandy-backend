@@ -55,7 +55,7 @@ def _run(args, language="ar", user="userA", message=""):
 
 def _turn(model, message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web", complete=model)
+        return loop.run_turn(message, user_id="userA", chat_id="userA", complete=model)
 
 
 def test_the_tool_is_offered_only_with_the_switch(on):

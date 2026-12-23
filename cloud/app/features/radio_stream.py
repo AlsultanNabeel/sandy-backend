@@ -80,6 +80,17 @@ def _playlist_link(url: str, body: bytes) -> str:
     raise StreamError("not_audio")
 
 
+def _small_body(resp) -> bytes:
+    """A playlist's text, what came of it within `READ_S`."""
+    until, body = time.monotonic() + READ_S, b""
+    while len(body) < MAX_PLAYLIST and time.monotonic() < until:
+        got = resp.raw.read1(MAX_PLAYLIST - len(body), decode_content=True)
+        if not got:
+            break
+        body += got
+    return body
+
+
 def open_stream(url: str, _depth: int = 0):
     """``(response, final url)``: the audio, its body not read yet. StreamError otherwise."""
     for _ in range(MAX_REDIRECTS + 1):
@@ -102,7 +113,7 @@ def open_stream(url: str, _depth: int = 0):
         path = urlsplit(url).path.lower()
         if kind in _PLAYLIST_TYPES or path.endswith((".pls", ".m3u")):
             try:
-                body = resp.raw.read(MAX_PLAYLIST, decode_content=True) or b""
+                body = _small_body(resp)
             except READ_ERRORS:  # a playlist that would not come is a dead link
                 raise StreamError("unreachable") from None
             finally:
@@ -120,26 +131,29 @@ def open_stream(url: str, _depth: int = 0):
 class _Body:
     """The response body as the file PyAV reads (no seek: a live stream)."""
 
-    def __init__(self, resp, stop: Optional[threading.Event] = None):
+    def __init__(self, resp, stop: Optional[threading.Event] = None, until: float = float("inf")):
         self._raw = resp.raw
         self._stop = stop
+        self._until = until        # on the monotonic clock: nothing more is read past it
         self.read_bytes = 0
 
     def read(self, n: int = 65536) -> bytes:
-        if self._stop is not None and self._stop.is_set():
+        """What has come, up to ``n``: never waits for all of it, or a slow station's first
+        32 KB (four seconds at 64 kbit) would look like silence."""
+        if (self._stop is not None and self._stop.is_set()) or time.monotonic() >= self._until:
             return b""
-        data = self._raw.read(min(int(n), 65536)) or b""
+        data = self._raw.read1(min(int(n), 65536)) or b""
         self.read_bytes += len(data)
         return data
 
 
 def pcm_chunks(source: Any, stop: Optional[threading.Event] = None,
-               info: Optional[Dict[str, Any]] = None) -> Iterator[bytes]:
+               info: Optional[Dict[str, Any]] = None, until: float = float("inf")) -> Iterator[bytes]:
     """24 kHz 16-bit mono in `CHUNK_BYTES` pieces, from a response or any file with ``read``.
     ``info`` is filled with the codec and bitrate once known, and ``bytes_in``. StreamError
     ``decode`` when PyAV cannot read it; network errors come through as they are."""
     import av
-    body = _Body(source, stop) if hasattr(source, "raw") else source
+    body = _Body(source, stop, until) if hasattr(source, "raw") else source
     try:
         container = av.open(body, mode="r", options={"probesize": "32768", "analyzeduration": "500000"})
     except av.error.FFmpegError:
@@ -187,7 +201,7 @@ def probe(url: str, seconds: float = 1.0, within_s: float = 6.0) -> Dict[str, An
     got, first = 0, None
     try:
         with resp:
-            for chunk in pcm_chunks(resp, info=info):
+            for chunk in pcm_chunks(resp, info=info, until=t0 + within_s):
                 first = first if first is not None else time.monotonic()
                 got += len(chunk)
                 if got >= need or time.monotonic() - t0 > within_s:

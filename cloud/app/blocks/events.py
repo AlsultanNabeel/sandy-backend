@@ -22,7 +22,7 @@ import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import timedelta
-from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
@@ -38,6 +38,7 @@ SOURCES = ("chat", "voice", "robot", "app", "system")
 # What a row carries that is no part of what he sees.
 _INNER = frozenset({"_id", "user_id", "embedding", "armed", "armed_once", "claimed_until",
                     "fire_tries", "fired_at", "last_error", "series_start", "migrated_from",
+                    "ticks", "month_day",
                     # a table's own bookkeeping (`tables`): its counters, keys and versions
                     "rev", "rows", "name_key", "text_key", "next_field", "history", "restored",
                     "updated_at",
@@ -86,16 +87,19 @@ def _what(op: str, before: Dict[str, Any], after: Dict[str, Any]) -> str:
         return "removed"
     if after.get("hidden_at") and not before.get("hidden_at"):
         return "hidden"
+    if after.get("done_at") and not after.get("done") and after["done_at"] != before.get("done_at"):
+        return "done"                       # a repeating task, done for its day and still open
     if "done" in after and bool(before.get("done")) != bool(after.get("done")):
         return "done" if after.get("done") else "reopened"
     return "edited"
 
 
-def _next_seq(session) -> int:
+def _next_seq(session, n: int = 1) -> int:
+    """The next number, the last of ``n`` taken together."""
     from app.utils.user_profiles import current_user_id
 
     counters = _base.coll(COUNTERS)
-    row = counters.find_one_and_update({"_id": str(current_user_id() or "")}, {"$inc": {"n": 1}},
+    row = counters.find_one_and_update({"_id": str(current_user_id() or "")}, {"$inc": {"n": n}},
                                        upsert=True, return_document=ReturnDocument.AFTER,
                                        session=session)
     return int(row["n"])
@@ -119,8 +123,34 @@ def add(name: str, op: str, row_id: str, before: Optional[Mapping[str, Any]],
     """Write the event of one change, inside its transaction (``session``); its seq. Raises
     as the database does: the change goes with it."""
     coll = _base.coll(EVENTS)
-    if coll is None:
+    told = _event(name, op, row_id, before, after) if coll is not None else None
+    if told is None:
         return None
+    event, whole = told
+    event["seq"] = _next_seq(session)
+    coll.insert_one(event, session=session)
+    _tell_listeners(name, event["op"], whole)
+    return event["seq"]
+
+
+def add_many(name: str, op: str, rows: List[Tuple[str, Mapping[str, Any], Optional[Mapping[str, Any]]]],
+             *, session=None) -> None:
+    """`add` for many rows changed at once: (id, before, after) each."""
+    coll = _base.coll(EVENTS)
+    told = [t for t in (_event(name, op, *row) for row in rows) if t is not None] if coll is not None else []
+    if not told:
+        return
+    first = _next_seq(session, len(told)) - len(told) + 1
+    for n, (event, _whole) in enumerate(told):
+        event["seq"] = first + n
+    coll.insert_many([event for event, _whole in told], session=session)
+    for event, whole in told:
+        _tell_listeners(name, event["op"], whole)
+
+
+def _event(name: str, op: str, row_id: str, before: Optional[Mapping[str, Any]],
+           after: Optional[Mapping[str, Any]]) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """(the event of one change without its seq, the row as it is now); None when nothing changed."""
     old, new = _seen(before), _seen(after)
     if op == "updated":
         keys = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
@@ -134,16 +164,13 @@ def add(name: str, op: str, row_id: str, before: Optional[Mapping[str, Any]],
     moved_from = (before or {}).get("list") if after and before and \
         before.get("list") != after.get("list") else None
     at = _base.now()
-    seq = _next_seq(session)
-    coll.insert_one({"_id": _base.new_id(), "seq": seq, "at": at, "coll": name, "op": what,
-                     "row": str(row_id), "kind": whole.get("kind"), "list": whole.get("list"),
-                     **({"from_list": moved_from} if moved_from else {}),
-                     **({"table": whole["table"]} if whole.get("table") else {}),
-                     "label": whole.get("text"),
-                     "before": old or None, "after": new or None, "source": current_source(),
-                     "expire_at": at + timedelta(days=KEEP_DAYS)}, session=session)
-    _tell_listeners(name, what, whole)
-    return seq
+    return {"_id": _base.new_id(), "at": at, "coll": name, "op": what,
+            "row": str(row_id), "kind": whole.get("kind"), "list": whole.get("list"),
+            **({"from_list": moved_from} if moved_from else {}),
+            **({"table": whole["table"]} if whole.get("table") else {}),
+            "label": whole.get("text"),
+            "before": old or None, "after": new or None, "source": current_source(),
+            "expire_at": at + timedelta(days=KEEP_DAYS)}, whole
 
 
 PAGE = 500

@@ -59,10 +59,6 @@ def offline_line(label: str) -> str:
     return lang.say("device_offline", label=label)
 
 
-# «شوي» on a dimmer: a fifth of its range.
-STEP = 20
-
-
 def _targets(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
     """(devices, names not found) for one `device`, a list of `devices`, or a `room`."""
     from app.features.device_store import get_device, list_devices
@@ -81,7 +77,7 @@ def _targets(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
 
 
 def _relative(device: Dict[str, Any], by: Any) -> Optional[str]:
-    """A dimmer's level moved by ``by`` from where it is («خفّفي شوي» = -STEP)."""
+    """A dimmer's level moved by ``by`` from where it is («خفّفي شوي» = -20)."""
     try:
         step = int(by)
     except (TypeError, ValueError):
@@ -93,8 +89,9 @@ def _relative(device: Dict[str, Any], by: Any) -> Optional[str]:
     return str(max(lo, min(hi, now + step)))
 
 
-def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[bool, str]:
-    """(it happened, what to say). Not sent means not done, and the reply says so."""
+def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[Optional[bool], str]:
+    """(it happened, what to say). Not sent means not done, and the reply says so; None: sent,
+    and whether it happened is not known."""
     from app.features.device_store import command_payload, device_address, set_state
     from app.integrations.robot_link import get_robot_link
 
@@ -114,7 +111,7 @@ def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[bool,
     if sent.why == "offline":
         return False, offline_line(label)
     if sent.why == "no_answer":
-        return False, lang.say("device_no_answer", label=label)
+        return None, lang.say("device_no_answer", label=label)
     if not sent:
         return False, lang.say("device_not_sent", label=label)
     set_state(device["name"], payload)
@@ -141,7 +138,7 @@ def device_control(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             return takeback.timer_refused(refused_timer)
         if not devices and not missing:
             return takeback.left_for_later()
-    done, lines = 0, []
+    done, unsure, lines = 0, False, []
     for d in devices:
         value: Any = args.get("value", "")
         act = action
@@ -152,10 +149,13 @@ def device_control(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                 lines.append(lang.say("device_how_much", label=d.get("label", "")))
                 continue
         ok, line = _actuate_one(d, act, value)
-        done += ok
+        done += bool(ok)
+        unsure = unsure or ok is None
         lines.append(line)
     lines += [lang.say("not_found_named", said=m) + "." for m in missing]
     out = {"ok": done == len(devices) and not missing, "done": done, "reply": "\n".join(lines)}
+    if not out["ok"] and (done or unsure):
+        out["unsure"] = True       # some of it happened, or may have: the same call is not sent again
     if later:
         # For the model alone (`takeback`): what it set for later and did not send now.
         out["left_for_later"] = later
@@ -202,8 +202,9 @@ def scene_apply(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return _no(lang.say("scene_unknown"))
     tail = _passed_over(r)
     if not r.get("sent"):
-        return _no(lang.say("scene_not_sent", label=r["label"], tail=tail))
-    return {"ok": not tail, "reply": lang.say("scene_applied", label=r["label"],
+        return {**_no(lang.say("scene_not_sent", label=r["label"], tail=tail)),
+                **({"unsure": True} if r.get("unsure") else {})}
+    return {"ok": not tail, **({"unsure": True} if tail else {}), "reply": lang.say("scene_applied", label=r["label"],
                                               tail="." + tail if tail else " 🏠")}
 
 
@@ -283,7 +284,8 @@ def web_search(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features.research import web_answer
 
     query = str(args.get("query") or ctx.message or "").strip()
-    return {"ok": True, "reply": web_answer(query, ctx.message)}
+    ran, reply = web_answer(query, ctx.message)
+    return {"ok": ran, "reply": reply}
 
 
 def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:

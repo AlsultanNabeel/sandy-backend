@@ -222,7 +222,7 @@ def test_a_task_by_talk_is_made_in_the_turn_with_nothing_waiting(brain_db, monke
     model = ScriptedModel(tools_reply(call("task_create", **args)), text_reply("ok"))
     with active_user_profile_context(A):
         state = loop.run_turn("check gold every hour" if language == "en" else "كل ساعة شوفيلي سعر الدهب",
-                              user_id="userA", chat_id="userA", source="web", complete=model)
+                              user_id="userA", chat_id="userA", complete=model)
         assert len(tasks.running()) == 1
     assert not state["pending_state"]
     # What the tool said, how often in people's words, is what the model was told.

@@ -62,7 +62,8 @@ def test_a_page_that_cannot_start_is_retried_slowly_not_every_half_second():
 def test_safe_mode_starts_the_face_when_the_setup_network_comes_up():
     start = _block(_src("sandy_provision.c"), "static bool start_ap(")
     wake = start.index("setup_face_on();")
-    assert wake < start.index("screen_show_qr(")
+    assert wake < start.index("show_setup_code();")
+    assert "screen_show_qr(" in _block(_src("sandy_provision.c"), "static void show_setup_code(")
     on = _block(_src("sandy_provision.c"), "static void setup_face_on(")
     assert "health_safe_mode()" in on and "face_init()" in on
     # Only then: safe mode still boots without the face.
@@ -78,8 +79,10 @@ def test_a_switch_is_kept_only_once_sandys_server_answers_through_it():
     probe = switch.index("reach_probe()")
     save = switch.index("nets_save(h)")
     assert got_ip < probe < save
-    # A fresh connection only: the old network's link can look alive a while.
-    assert "reach_last_ms()" not in switch
+    # A fresh connection only: the old network's link can look alive a while. A word heard since
+    # counts only while a call or an update keeps the probe from asking.
+    assert switch.count("reach_last_ms()") == 1
+    assert "r == REACH_BUSY && reach_last_ms() > got_ip + WIFI_OLD_WORDS_MS" in switch
     assert "WIFI_SWITCH_NO_SERVER" in switch
     reach = _src("sandy_reach.c")
     probe_fn = _block(reach, "reach_t reach_probe(")
@@ -100,7 +103,7 @@ def test_the_setup_network_comes_up_after_ten_minutes_with_no_server_and_goes_wi
     config = (MAIN / "include" / "config.h").read_text(encoding="utf-8")
     assert "#define PROVISION_NO_SERVER_MS (10 * 60 * 1000)" in config
     task = _block(_src("sandy_provision.c"), "static void provision_task(")
-    up = task[task.index("if (wifi_sandy_is_connected())"):task.index("continue;")]
+    up = _block(task, "if (wifi_sandy_is_connected())")
     assert "PROVISION_NO_SERVER_MS" in up and "reach_probe()" in up
     assert "start_ap(true)" in up and "stop_ap()" in up
 

@@ -9,6 +9,8 @@ from types import SimpleNamespace as NS
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
+from pymongo.errors import PyMongoError
+
 from app import notify
 from app.blocks import schedules, tasks
 from app.brain import background, task_runner
@@ -101,6 +103,45 @@ def test_three_failures_in_a_row_stop_it_and_say_so(world, monkeypatch, language
     with active_user_profile_context(A):
         assert schedules.get(doc["id"])["status"] == "paused"
     assert len(world.sent) == 1 and word in world.sent[0] and world.asked == []
+
+
+def test_a_site_down_for_a_few_minutes_does_not_stop_the_task(world, monkeypatch):
+    """A one minute task met three runs of a ten minute outage and was paused until he resumed it."""
+    from app.brain import task_runner
+    real, clock = task_runner._now, [timedelta(0)]
+    monkeypatch.setattr(task_runner, "_now", lambda: real() + clock[0])
+    doc = _task(_spec())
+    monkeypatch.setattr("app.features.research.web_results",
+                        lambda q: (_ for _ in ()).throw(ConnectionError("down")))
+    for _ in range(10):
+        _run(doc)
+        clock[0] += timedelta(minutes=1)
+    with active_user_profile_context(A):
+        assert schedules.get(doc["id"])["status"] == "pending" and world.sent == []
+    clock[0] = timedelta(minutes=70)
+    _run(doc)                                  # down for more than an hour: it stops and says so
+    with active_user_profile_context(A):
+        assert schedules.get(doc["id"])["status"] == "paused"
+    assert len(world.sent) == 1
+
+
+def test_a_result_that_could_not_be_kept_is_told_by_the_next_run(world, monkeypatch):
+    from app import notify
+    doc = _task(_spec())
+    world.answers.append("NOTHING")
+    _run(doc)
+    world.pages[0] = [{"title": "P1", "url": "u1", "text": ""}, {"title": "P2", "url": "u2", "text": ""}]
+    world.answers += ["P2", "P2", "P2", "P2"]
+    real = notify.deliver
+
+    def down(*a, **k):
+        raise PyMongoError("blip")
+    monkeypatch.setattr(notify, "deliver", down)
+    with pytest.raises(PyMongoError):
+        _run(doc)
+    monkeypatch.setattr(notify, "deliver", real)
+    _run(doc)
+    assert world.sent == ["P2"]
 
 
 def test_an_account_without_the_switch_runs_nothing(world, monkeypatch):

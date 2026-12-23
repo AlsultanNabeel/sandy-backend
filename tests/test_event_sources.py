@@ -22,7 +22,7 @@ def _sources():
 def test_the_chat(brain_db, message):  # noqa: F811
     model = ScriptedModel(tools_reply(call("list_add", list="shopping", text="رمان")), text_reply("ok"))
     with active_user_profile_context(A):
-        loop.run_turn(message, user_id="userA", chat_id="userA", source="web", complete=model)
+        loop.run_turn(message, user_id="userA", chat_id="userA", complete=model)
     assert _sources() == ["chat"]
 
 

@@ -29,6 +29,7 @@ enum L10nWiFi {
             "err.badPassword": .text("كلمة السر لازم تكون من ثمانية لثلاثة وستين حرف، أو فاضية لو الشبكة مفتوحة."),
             "err.badChars": .text("في سطر جديد جوّا الاسم أو كلمة السر، شيله."),
             "rolledBack":  .text("ما قدرت توصل للشبكة الجديدة أو للإنترنت منها، ورجعت للقديمة. تأكّد من الاسم وكلمة السر وإنه في إنترنت."),
+            "unsure":      .text("مش متأكد إذا انتقلت. شوف بعد دقيقة إذا الروبوت متصل وعلى أي شبكة."),
         ],
         en: [
             "title":       .text("Wi-Fi network"),
@@ -50,6 +51,7 @@ enum L10nWiFi {
             "err.badPassword": .text("The password must be 8 to 63 characters, or empty for an open network."),
             "err.badChars": .text("There's a new line in the name or password. Take it out."),
             "rolledBack":  .text("It couldn't reach the new network or the internet through it, and went back to the old one. Check the name, the password and the internet."),
+            "unsure":      .text("I'm not sure it moved. Check in a minute whether the robot is online, and on which network."),
         ]
     )
 }

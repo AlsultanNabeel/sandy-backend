@@ -8,7 +8,9 @@ said (`tasks.how`): right away, a summary once a day at his hour, or at most onc
 (once an hour when he said nothing). What is not due yet is held and goes in its next email,
 with the next result or when the minute runner hands the channels what they hold (`flush`).
 An account gets at most ACCOUNT_CAP emails an hour; the last of them gathers every result that
-was due, and the rest wait for the hour. A send that fails keeps it held for the next. The
+was due, and the rest wait for the hour. A send that fails keeps it held and is tried again,
+each wait twice the one before (`_put_off`), for a day; then it stops, and the result says so in
+the app. The
 words around a result are in his saved language.
 
 How it leaves is the settings, never the code: any SMTP server. Gmail with an app password
@@ -40,6 +42,7 @@ from typing import Any, Dict, List, Optional
 from app.blocks import _base, tasks
 from app.brain import lang, task_diff
 from app.features import users_store
+from app.utils.time import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -53,18 +56,16 @@ RESEND_AFTER = timedelta(minutes=5)
 LINKS_A_DAY = 5
 LINKS_WINDOW = timedelta(hours=24)
 TIMEOUT_S = 15
-HELD, SENT = "held", "sent"
+HELD, SENT, FAILED = "held", "sent", "failed"
+# After a failed send: the first wait (doubled each time, to the longest), and how long it is tried.
+RETRY_AFTER, RETRY_AT_MOST, RETRY_FOR = timedelta(minutes=1), timedelta(hours=1), timedelta(hours=24)
+# The email itself was refused; any other fault is the way out, the same for every email.
+_REFUSED = (smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError, ValueError)
 _ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _aware(at: Optional[datetime]) -> Optional[datetime]:
-    if at is None:
-        return None
-    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
 
 
 def _setting(name: str, default: str = "") -> str:
@@ -132,20 +133,24 @@ def ask_to_confirm(user_id: str, address: str) -> str:
     same = saved.get("address") == address
     if same and saved.get("confirmed"):
         return "confirmed"
-    asked = _aware(saved.get("asked_at"))
+    asked = as_utc(saved.get("asked_at"))
     if asked and not saved.get("confirmed") and _now() - asked < RESEND_AFTER:
         if same:
             return "pending"
         raise ValueError("too_soon")
-    if users_store.notify_links_since(user_id, _now() - LINKS_WINDOW) >= LINKS_A_DAY:
+    at = _now().replace(microsecond=0)
+    if not users_store.take_notify_link(user_id, at, at - LINKS_WINDOW, LINKS_A_DAY):
         raise ValueError("too_many")
     token = secrets.token_urlsafe(32)
     link = f"{_setting('SANDY_PUBLIC_URL').rstrip('/')}/api/notify/email/confirm?t={token}"
-    with lang.using(lang.for_user(user_id)):
-        _post(address, lang.say("mail_confirm_subject"), lang.say("mail_confirm_body", link=link))
+    try:
+        with lang.using(lang.for_user(user_id)):
+            _post(address, lang.say("mail_confirm_subject"), lang.say("mail_confirm_body", link=link))
+    except OSError:
+        users_store.give_back_notify_link(user_id, at)
+        raise
     users_store.set_notify_email(user_id, {"address": address, "confirmed": False,
                                            "token": _hash(token), "asked_at": _now()})
-    users_store.note_notify_link(user_id, _now(), _now() - LINKS_WINDOW)
     return "sent"
 
 
@@ -154,7 +159,7 @@ def link_owner(token: str) -> Optional[str]:
     uid = users_store.user_by_notify_token(_hash(str(token or "")))
     if not uid:
         return None
-    asked = _aware(users_store.get_notify_email(uid).get("asked_at"))
+    asked = as_utc(users_store.get_notify_email(uid).get("asked_at"))
     return uid if asked and _now() - asked <= LINK_LIVES else None
 
 
@@ -447,10 +452,10 @@ def _due(coll, task_id: str, now: datetime) -> bool:
     if way["mode"] == tasks.DAILY:
         # Its summary goes at his hour with what was held before it; what came after waits.
         first = list(coll.find({"task_id": task_id, "email": HELD}).sort("held_at", 1).limit(1))
-        return bool(first) and _aware(first[0].get("held_at") or first[0]["at"]) <= _last_slot(
+        return bool(first) and as_utc(first[0].get("held_at") or first[0]["at"]) <= _last_slot(
             way["at"], now)
     last = list(coll.find({"task_id": task_id, "email": SENT}).sort("emailed_at", -1).limit(1))
-    return not last or now - _aware(last[0]["emailed_at"]) >= way["hours"] * HOUR
+    return not last or now - as_utc(last[0]["emailed_at"]) >= way["hours"] * HOUR
 
 
 def _sent_this_hour(coll, now: datetime) -> int:
@@ -467,6 +472,33 @@ def _email(coll, address: str, uid: str, rows: List[Dict[str, Any]]) -> None:
     _post(address, subject, body, page)
     coll.update_many({"_id": {"$in": [r["_id"] for r in rows]}},
                      {"$set": {"email": SENT, "emailed_at": _now(), "email_id": _base.new_id()}})
+
+
+def _waits(rows: List[Dict[str, Any]], now: datetime) -> bool:
+    """Whether a send of these failed and its next try is still ahead."""
+    return any(r.get("email_next_at") and as_utc(r["email_next_at"]) > now for r in rows)
+
+
+def _put_off(coll, rows: List[Dict[str, Any]], now: datetime) -> None:
+    """A send of these failed: tried again later, each wait twice the last. What has failed for
+    RETRY_FOR is given up, and the newest of it says so where he reads it, in the app."""
+    from app.utils.ltm_crypto import encrypt_field
+    over = [r for r in rows if r.get("email_failed_at") and now - as_utc(r["email_failed_at"]) >= RETRY_FOR]
+    for r in rows:
+        if r in over:
+            continue
+        tries = int(r.get("email_tries") or 0)
+        coll.update_one({"_id": r["_id"]}, {"$set": {
+            "email_tries": tries + 1, "email_failed_at": r.get("email_failed_at") or now,
+            "email_next_at": now + min(RETRY_AFTER * 2 ** min(tries, 10), RETRY_AT_MOST)}})
+    if not over:
+        return
+    logger.error("[mail] gave up on %d result(s) after a day of failed sends", len(over))
+    coll.update_many({"_id": {"$in": [r["_id"] for r in over]}}, {"$set": {"email": FAILED}})
+    last = over[-1]
+    with lang.using(last.get("lang") or lang.AR):
+        body = f"{last.get('body') or ''}\n\n{lang.say('mail_gave_up')}".strip()
+    coll.update_one({"_id": last["_id"]}, {"$set": {"body": encrypt_field(body)}})
 
 
 def send(row: Dict[str, Any]) -> None:
@@ -496,15 +528,25 @@ def flush() -> None:
     held: Dict[str, List[Dict[str, Any]]] = {}
     for r in coll.find({"email": HELD}).sort("at", 1):
         held.setdefault(str(r.get("task_id") or ""), []).append(notify.opened(r))
-    due = [t for t in held if _due(coll, t, now)]
+    due = [t for t in held if not _waits(held[t], now) and _due(coll, t, now)]
     for n, task_id in enumerate(due):
         sent = _sent_this_hour(coll, now)
         if sent >= ACCOUNT_CAP:
             return
-        if sent == ACCOUNT_CAP - 1 and n < len(due) - 1:
-            _email(coll, address, uid, [r for t in due[n:] for r in held[t]])
+        gathers = sent == ACCOUNT_CAP - 1 and n < len(due) - 1
+        rows = [r for t in due[n:] for r in held[t]] if gathers else held[task_id]
+        try:
+            _email(coll, address, uid, rows)
+        except _REFUSED as exc:
+            # This one alone: the next task's email still goes.
+            logger.warning("[mail] an email was refused: %s", type(exc).__name__)
+            _put_off(coll, rows, now)
+        except (OSError, RuntimeError) as exc:
+            logger.warning("[mail] no email leaves now: %s", type(exc).__name__)
+            _put_off(coll, [r for t in due[n:] for r in held[t]], now)
             return
-        _email(coll, address, uid, held[task_id])
+        if gathers:
+            return
 
 
 def weekly(user_id: str, text: str, offers: List[str]) -> bool:

@@ -130,8 +130,10 @@ def test_every_request_builder_goes_through_the_retry():
             f"{rel} builds requests outside the shared client"
 
     chat = (IOS / "Core/Networking/APIClient+Chat.swift").read_text(encoding="utf-8")
-    # The TTS download lives here too now, and it goes through the retry.
-    assert "APIClient.session.data(for:" not in chat and "sendWithRetry" in chat
+    # Her voice (TTS) lives here too, and goes through the shared client, which retries.
+    client = (IOS / "Core/Networking/APIClient.swift").read_text(encoding="utf-8")
+    assert "APIClient.session.data(for:" not in chat and 'rawPost("/api/voice/tts"' in chat
+    assert "await Self.sendWithRetry(req" in client
     assert "APIClient.session.bytes(for: req)" in chat
     # The comment right above the stream call must still say why it skips the retry.
     lines = chat.splitlines()
@@ -146,7 +148,10 @@ def test_a_cancelled_chat_send_is_not_reported_as_a_network_failure():
     stream had the same bug one file away."""
     src = (IOS / "Core/Networking/APIClient+Chat.swift").read_text(encoding="utf-8")
     assert "catch is URLError" not in src
-    assert "if urlError.code == .cancelled { throw urlError }" in src
+    # One rule for every request, the stream and the upload included: a cancel stays a cancel.
+    assert src.count("catch let urlError as URLError") == src.count("throw Self.notReached(urlError") == 3
+    client = (IOS / "Core/Networking/APIClient.swift").read_text(encoding="utf-8")
+    assert "error.code == .cancelled ? error : APIError(" in client
 
 
 @pytest.mark.parametrize("job", ["test:", "firmware:", "ios:"])

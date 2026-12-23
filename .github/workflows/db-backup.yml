@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: MongoDB tools from the mongo image
         # The image carries mongodump and mongorestore, so there is no package to pin and
@@ -54,7 +54,7 @@ jobs:
         # archive; the failed run is what says something is wrong. Artifacts of a public
         # repository can be downloaded by any signed-in user, which is why only the
         # encrypted file goes up.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ${{ env.ARCHIVE }}
           path: ${{ env.ARCHIVE }}

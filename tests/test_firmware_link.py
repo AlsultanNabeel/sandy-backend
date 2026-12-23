@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
 import shutil
 import socket
@@ -35,6 +36,8 @@ CJSON = ROOT / "firmware/brain-core/managed_components/espressif__cjson/cJSON"
 def program(tmp_path_factory):
     cc = shutil.which("cc")
     if not cc or not (CJSON / "cJSON.c").exists():
+        # In CI both are there (tests.yml fetches cJSON): without them this contract goes unchecked.
+        assert not os.getenv("CI"), "CI has no C compiler or no cJSON for the link test"
         pytest.skip("needs a C compiler and the firmware's components (one firmware build)")
     out = tmp_path_factory.mktemp("link")
     # Every ESP-IDF header sandy_link.c and her own headers name is host.h here.
@@ -47,7 +50,7 @@ def program(tmp_path_factory):
         (out / name).write_text('#include "host.h"\n')
     subprocess.run([cc, "-std=gnu17", "-Wall", "-o", out / "link", f"-I{out}", f"-I{HOST}",
                     f"-I{MAIN / 'include'}", f"-I{CJSON}", MAIN / "sandy_link.c", HOST / "host.c",
-                    CJSON / "cJSON.c"], check=True)
+                    CJSON / "cJSON.c", "-lm", "-lpthread"], check=True)
     return out / "link"
 
 

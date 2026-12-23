@@ -71,6 +71,7 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/auth/email/register": a(_SIGN_IN),
     "GET /api/account": a("his sign-in details on the profile screen"),
     "POST /api/account/reset": a(_NO_UNDO),
+    "POST /api/account/sign-out-others": a("signing his other devices out hands this phone a new key"),
     "DELETE /api/account": a(_NO_UNDO),
     # ── the chat and the call themselves ─────────────────────────────────────────
     "POST /api/agent": s(_CHAT),

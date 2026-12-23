@@ -15,6 +15,7 @@ from typing import Optional
 import requests
 
 from app.config import AZURE_OPENAI_API_VERSION
+from app.features import trace_store
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,7 @@ def generate_image_with_azure_dalle(prompt: str, *, size: str = "1024x1024",
     except Exception as e:
         logger.warning("[azure_image] DALL-E generate failed: %s", e)
         return None
+    trace_store.note_fee("openai_image")
     return _decode_image_response(resp, timeout)
 
 
@@ -120,4 +122,5 @@ def edit_image_with_azure_gptimg(image_bytes: bytes, prompt: str, *, size: str =
     except Exception as e:
         logger.warning("[azure_image] gpt-image-1 edit failed: %s", e)
         return None
+    trace_store.note_fee("openai_image")
     return _decode_image_response(resp, timeout)

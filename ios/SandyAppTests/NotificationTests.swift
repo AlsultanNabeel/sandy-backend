@@ -5,7 +5,13 @@ import XCTest
 /// A notification center that only records: what is pending, by id, answered at once.
 final class FakeScheduler: NotificationScheduler {
     weak var delegate: UNUserNotificationCenterDelegate?
-    var pending: [String: UNNotificationRequest] = [:]
+    /// Written from the test and from the system center's own queue: one at a time.
+    private let lock = NSRecursiveLock()
+    private var held: [String: UNNotificationRequest] = [:]
+    var pending: [String: UNNotificationRequest] {
+        get { lock.withLock { held } }
+        _modify { lock.lock(); defer { lock.unlock() }; yield &held }
+    }
     var allowed = true
 
     func add(_ request: UNNotificationRequest, withCompletionHandler completionHandler: ((Error?) -> Void)?) {
@@ -226,6 +232,44 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(StubNetwork.requests.allSatisfy { $0.httpMethod != "PATCH" })
     }
 
+    /// I2-14: fixing a word on «every Monday and Wednesday» sent the card's plain «weekly».
+    func testAChangedWordLeavesTheRepeatAsItWas() async throws {
+        let row = Self.row("s1", recurrence: "FREQ=WEEKLY;BYDAY=MO,WE")
+        let store = try await loaded([row])
+        let at = try XCTUnwrap(NotificationManager.parseISO(row.fireAt))
+        func save(_ text: String, _ rule: String?) async {
+            _ = await store.update(api: api, row, text: text,
+                                   at: at, recurrence: rule,
+                                   alarm: ReminderAlarm(row))
+        }
+        await save("الدوا الجديد", EditTimes.repeatName(row.recurrence))
+        await waitFor { sent("/api/schedules/s1").count == 1 }
+        XCTAssertEqual(sent("/api/schedules/s1").first?["text"] as? String, "الدوا الجديد")
+        XCTAssertNil(sent("/api/schedules/s1").first?["recurrence"])
+        XCTAssertEqual(store.items[0].recurrence, "FREQ=WEEKLY;BYDAY=MO,WE")
+        await save("الدوا الجديد", "daily")
+        await waitFor { sent("/api/schedules/s1").count == 2 }
+        XCTAssertEqual(sent("/api/schedules/s1").last?["recurrence"] as? String, "daily")
+        await save("الدوا الجديد", nil)
+        await waitFor { sent("/api/schedules/s1").count == 3 }
+        XCTAssertEqual(sent("/api/schedules/s1").last?["recurrence"] as? String, "")
+    }
+
+    /// I1-12: a reload within minutes of an alarm took its two rings more with it.
+    func testAReloadKeepsTheRingsOfAnAlarmNobodyAnswered() async throws {
+        let alarm = reminder("a1", in: 60, alarm: true)
+        notes.sync(prefix: "reminder.", items: [alarm])
+        XCTAssertEqual(fake.ids("reminder.a1").count, 3)
+        fake.pending["reminder.a1"] = nil   // it rang, and the server has it as sent
+        notes.sync(prefix: "reminder.", items: [])
+        XCTAssertEqual(fake.ids("reminder.a1").count, 2, "the rings more were dropped")
+        notes.forget(prefix: "reminder.", id: "a1")
+        XCTAssertEqual(fake.ids("reminder.a1"), [])
+        notes.sync(prefix: "reminder.", items: [alarm])
+        notes.sync(prefix: "reminder.", items: [])
+        XCTAssertEqual(fake.ids("reminder.a1"), [], "one taken away before it rang still rings")
+    }
+
     /// F23: a one-off that rang goes back to pending at the new time, with no copy.
     func testLaterOnAOneOffMovesIt() async throws {
         let once = Self.row("o1", recurrence: "")
@@ -236,6 +280,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.id), ["o1"])
         let at = try XCTUnwrap(NotificationManager.parseISO(store.items[0].fireAt))
         XCTAssertEqual(at.timeIntervalSinceNow, 3600, accuracy: 5)
+        XCTAssertEqual(sent("/api/schedules/o1/snooze").first?["fire_at"] as? String, store.items[0].fireAt)
     }
 
     /// F23: «later» on a repeat's banner dropped its repeating notification until the next

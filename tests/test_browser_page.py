@@ -16,12 +16,11 @@ from app.integrations import steel_client
 
 class Resp:
     def __init__(self, status=200, body=b"", ctype="text/html; charset=utf-8", location=None):
-        self.status_code, self._body, self.content = status, body, body
+        self.status_code, self.content = status, body
         self.headers = {"content-type": ctype, **({"location": location} if location else {})}
         self.is_redirect = location is not None
-
-    def iter_content(self, n):
-        yield self._body
+        left = [body]
+        self.raw = NS(read1=lambda n, decode_content: left.pop() if left else b"")
 
     def __enter__(self):
         return self

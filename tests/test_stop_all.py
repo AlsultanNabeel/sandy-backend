@@ -124,7 +124,7 @@ def test_the_stop_in_a_chat_message_stops_everything_whatever_the_model_does(on,
     from app.brain import loop
     model = ScriptedModel(text_reply("حاضر"))
     with active_user_profile_context(A):
-        out = loop.run_turn(said, user_id="userA", chat_id="userA", source="web", complete=model)
+        out = loop.run_turn(said, user_id="userA", chat_id="userA", complete=model)
     assert stop_all.stopped("userA") and not stop_all.stopped("userB") and model.seen == []
     assert ("وقّفت" if lang.of(said) == "ar" else "stopped") in out["final_response"].lower()
 
@@ -135,5 +135,5 @@ def test_a_message_that_only_mentions_stopping_goes_to_the_model(on, said):
 
     from app.brain import loop
     with active_user_profile_context(A):
-        loop.run_turn(said, user_id="userA", chat_id="userA", source="web", complete=ScriptedModel(text_reply("ok")))
+        loop.run_turn(said, user_id="userA", chat_id="userA", complete=ScriptedModel(text_reply("ok")))
     assert not stop_all.stopped("userA")

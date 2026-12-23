@@ -181,7 +181,10 @@ struct TaskEditSheet: View {
     private func review() {
         busy = true
         Task {
-            preview = await store.preview(change, id: task.id, api: state.api)
+            let asked = change
+            let about = await store.preview(asked, id: task.id, api: state.api)
+            // He changed it meanwhile: the question is about the words before.
+            if asked == change { preview = about }
             busy = false
         }
     }

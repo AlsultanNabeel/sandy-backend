@@ -293,6 +293,10 @@ class Gate:
         self.on_breach: Optional[Callable[[str], None]] = None
         self.blocked: List[Tuple[str, str]] = []
         self.sent: List[Tuple[str, str]] = []
+        # A script's first read of the site since his yes, while the send itself is waited for.
+        self.read: Optional[Tuple[str, str]] = None
+        # Whether the action his yes was for has begun on this page: from then on a send may have gone.
+        self.approved = False
         # The send his yes let through, by its network id, and the status the site answered it
         # with (None until it answers): what «sent ✅» stands on.
         self.sent_id = ""
@@ -329,9 +333,10 @@ class Gate:
         (``session``) and frame goes, and none after it (`shut`). When he was asked about a request
         (``request``: its method and address), only that very one goes."""
         self.end_step()
+        self.approved = True
         self.armed = (str(session or ""), str(frame or ""))
         self.armed_for = (str(request[0]).upper(), _no_fragment(request[1])) if request else None
-        self.last = None
+        self.last = self.read = None
 
     def can_step(self) -> bool:
         """Whether a page's Next may go without asking: a site he lets her send on, steps left."""
@@ -371,10 +376,18 @@ class Gate:
         self.sent = []
         self.sent_id = ""
         self.sent_status = None
+        self.asked = None
+
+    def go_on(self) -> None:
+        """He gave the page back: what was held before is behind, the next send asks him again."""
+        self.asked = None
 
     def shut(self) -> None:
-        """The moment of his yes is over, whether its send went or not."""
-        self.armed = self.armed_for = None
+        """The moment of his yes is over, whether its send went or not. A script's read that went
+        with nothing after it may have been the send: kept as one, never told as nothing sent."""
+        if self.armed is not None and self.read is not None:
+            self.sent.append(self.read)
+        self.armed = self.armed_for = self.read = None
 
     def stop(self, why: str, host: str = "") -> None:
         if self.breach is None:
@@ -403,10 +416,15 @@ class Gate:
         return [h for h in self._backends if h not in self._leaked]
 
     def _his_send(self, method: str, url: str, resource_type: str, session: str, frame: str) -> bool:
-        """Whether this is the one send his yes lets through (and it is taken)."""
+        """Whether this is the one send his yes lets through (and it is taken). A script's read
+        with nothing of his in it, a check the click made first, goes without taking it."""
         if (self.armed is not None and self.armed == (str(session or ""), str(frame or ""))
                 and resource_type in SENDS and self.armed_for in (None, (method, _no_fragment(url)))):
-            self.armed = self.armed_for = None
+            if (self.armed_for is None and method in READS and resource_type in CALLS
+                    and not self._carries(url, "")):
+                self.read = self.read or (method, url)
+                return False
+            self.armed = self.armed_for = self.read = None
             self.sent.append((method, url))
             return True
         return False

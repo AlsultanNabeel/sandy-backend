@@ -168,18 +168,27 @@ private struct BoardTablePiece: View {
 /// «كمان N»: the whole table on the Tables screen, found by its name.
 private struct BoardTableOpen: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
     @StateObject private var store = TablesStore()
+    @State private var asked = false
     let name: String
 
     var body: some View {
         Group {
             if let t = store.tables.first(where: { $0.name == name }) {
                 TableView(store: store, tableID: t.id)
-            } else {
+            } else if store.loading || !asked {
                 ProgressView()
+            } else {
+                // The table was renamed or dropped, or the list did not come.
+                SandyNotice(store.notice.isEmpty ? lang.s("boards.tableGone") : store.notice,
+                            kind: .gentleWarning).padding()
             }
         }
-        .task { await store.load(api: state.api) }
+        .task {
+            await store.load(api: state.api)
+            asked = true
+        }
     }
 }
 
@@ -274,7 +283,7 @@ private struct RatingPiece: View {
         .accessibilityHidden(true)
         Text(verbatim: String(format: lang.s("boards.ratingOf"), BoardsStore.number(data?.value, unit: nil),
                               AppLocale.number(most))
-             + (data?.count.map { " · " + String(format: lang.s("boards.ratings"), AppLocale.number($0)) } ?? ""))
+             + (data?.count.map { " · " + lang.n("boards.ratings", $0) } ?? ""))
             .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
     }
 }

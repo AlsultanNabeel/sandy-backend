@@ -20,4 +20,4 @@ from app.db import get_db  # noqa: E402
 configure_logging(LOG_LEVEL)
 init_runtime()
 app = create_app(mongo_db=get_db())
-bootstrap(app_env=APP_ENV, app=app)
+bootstrap(app_env=APP_ENV)
