@@ -27,10 +27,14 @@ import asyncio
 import logging
 import os
 import re
+import threading
 import time
 from typing import Any, Dict, List, Optional, Set
 
+from pymongo.errors import PyMongoError
+
 from app.api.voice_ws import noise
+from app.brain import lang
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +48,8 @@ PARALLEL = 2
 TRIES = 2
 # How long, at most, leaving waits for the last batches.
 DRAIN_S = 20.0
+# Writes tried at the end for lines the database refused before.
+KEEP_TRIES = 4
 # Her one word after `listen_start`: if no reply ever finishes, listening starts anyway.
 ARM_MAX_S = 10.0
 # The window, and the quiet that ends it with the note kept.
@@ -149,6 +155,10 @@ class Listening:
         self.listened_s = 0.0
         self._sem: Optional[asyncio.Semaphore] = None
         self._tasks: Set[asyncio.Task] = set()
+        # The batches whose turn to be transcribed has not come, and the lines not kept yet.
+        self._queued: Set[int] = set()
+        self._unkept: Dict[int, List[str]] = {}
+        self._keeping = threading.Lock()
         self.trace = trace_store.Trace(user_id, "voice", thread_id="listen", turn_id=listen_id)
 
     @property
@@ -200,7 +210,11 @@ class Listening:
     async def _write(self, n: int, parts: List[bytes]) -> None:
         if self._sem is None:
             self._sem = asyncio.Semaphore(PARALLEL)
+        self._queued.add(n)
         async with self._sem:
+            if n not in self._queued:       # the end did not wait for it (`drain`)
+                return
+            self._queued.discard(n)
             lines = await asyncio.get_running_loop().run_in_executor(
                 None, self._transcribe_and_keep, n, parts)
         if self.phase == LISTENING and is_exit(last_said(lines)):
@@ -211,10 +225,8 @@ class Listening:
         import httpx
         from google.genai.errors import APIError
 
-        from app.brain import lang
-        from app.features import listen_store, trace_store
+        from app.features import trace_store
         from app.integrations import gemini_stt
-        from app.utils.user_profiles import active_user_profile_context
 
         lines: List[str] = []
         with trace_store.using(self.trace):
@@ -232,9 +244,29 @@ class Listening:
                     lines = [lang.say("listen_segment_lost")]
         if any(x.strip() for x in lines):
             self.heard_any = True
-        with active_user_profile_context(listen_store.owner_profile(self.user_id)):
-            listen_store.append(self.listen_id, n, lines)
+        self._unkept[n] = lines
+        self.keep_lines()
         return lines
+
+    def keep_lines(self, tries: int = 1) -> bool:
+        """In a pool thread: every batch's lines the database has not taken yet, under their
+        owner; one it refuses stays here for the next batch, or the end, to write. False when
+        some are still not kept."""
+        from app.features import listen_store
+        from app.utils.user_profiles import active_user_profile_context
+        with self._keeping, active_user_profile_context(listen_store.owner_profile(self.user_id)):
+            for attempt in range(tries):
+                if attempt:
+                    time.sleep(0.5 * attempt)
+                try:
+                    for n in sorted(self._unkept):
+                        listen_store.append(self.listen_id, n, self._unkept[n])
+                        del self._unkept[n]
+                    return True
+                except PyMongoError as exc:
+                    logger.warning("[listen] %d batches of %s not kept yet: %s",
+                                   len(self._unkept), self.listen_id, exc)
+        return False
 
     async def drain(self, timeout: float = DRAIN_S) -> None:
         """The batch still open sent, and every transcription waited for, `timeout` at most."""
@@ -244,13 +276,31 @@ class Listening:
             if pending:
                 logger.warning("[listen] %d batches of %s still out after %.0fs",
                                len(pending), self.listen_id, timeout)
+        # One whose turn never came is told as a part that was not written, never left out.
+        left, self._queued = self._queued, set()
+        for n in left:
+            self.failed += 1
+            with lang.using(self.language):
+                self._unkept[n] = [lang.say("listen_segment_lost")]
 
     def end_in_store(self, seconds: float) -> None:
-        """In a pool thread: the session ended in the store, this window's seconds added."""
+        """In a pool thread: what is written kept, and the session ended in the store, this
+        window's seconds added. A database that takes neither never holds the call: a session
+        left open is saved later (`listen_store.finish_stale`)."""
         from app.features import listen_store
         from app.utils.user_profiles import active_user_profile_context
+        self.keep_lines(KEEP_TRIES)
         with active_user_profile_context(listen_store.owner_profile(self.user_id)):
-            listen_store.end(self.listen_id, seconds)
+            try:
+                listen_store.end(self.listen_id, seconds)
+            except PyMongoError as exc:
+                logger.warning("[listen] session %s not ended in the store: %s", self.listen_id, exc)
+
+    def finish(self, seconds: float) -> None:
+        """In the background, the call having left it: what is written kept, then the note."""
+        from app.features import listen_store
+        self.keep_lines(KEEP_TRIES)
+        listen_store.finish(self.user_id, self.listen_id, seconds)
 
     def reopen_in_store(self) -> bool:
         from app.features import listen_store
@@ -272,10 +322,9 @@ def listened_now(state: Dict[str, Any], now: float) -> float:
     return float(state.get("listened_s") or 0.0) + open_s
 
 
-async def wrap_up(state: Dict[str, Any], user_id: str) -> None:
+async def wrap_up(state: Dict[str, Any]) -> None:
     """The call is over: a session still listening has its last batches written and is kept as
     a note in the background, as is one that ended and was neither saved nor dropped."""
-    from app.features import listen_store
     from app.utils.thread_pool import submit_background
 
     lis: Optional[Listening] = state.get("listen")
@@ -283,8 +332,7 @@ async def wrap_up(state: Dict[str, Any], user_id: str) -> None:
         took = lis.close_window(time.monotonic())
         await lis.drain()
         lis.finish_trace("call_over")
-        submit_background(listen_store.finish, user_id, lis.listen_id, took, _label="listen-finish")
+        submit_background(lis.finish, took, _label="listen-finish")
     for old in state.get("listen_ended") or []:
         if old is not lis:
-            submit_background(listen_store.finish, user_id, old.listen_id, 0.0,
-                              _label="listen-finish")
+            submit_background(old.finish, 0.0, _label="listen-finish")

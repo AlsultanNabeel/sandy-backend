@@ -457,3 +457,62 @@ def test_khalast_said_over_her_one_word_reaches_the_transcriber(monkeypatch):
                                 live_state=state))
     assert session.sent.count("activity_start") == 1
     assert got and got[0] > 0, "the words said over her word reached no one"
+
+
+# December audit B4-13: one database error lost the batch with no word of it, and one at the end
+# left the robot on its listening screen.
+
+def test_a_database_error_loses_no_words_and_never_holds_the_call(call, monkeypatch):
+    from pymongo.errors import AutoReconnect
+
+    from app.features import listen_store
+    real_append, real_end, broke = listen_store.append, listen_store.end, []
+
+    def append(listen_id, n, lines):
+        if n == 0 and len(broke) < 1:
+            broke.append("append")
+            raise AutoReconnect("blip")
+        return real_append(listen_id, n, lines)
+
+    def end(listen_id, seconds):
+        if "end" not in broke:
+            broke.append("end")
+            raise AutoReconnect("blip")
+        return real_end(listen_id, seconds)
+    monkeypatch.setattr(listen_store, "append", append)
+    monkeypatch.setattr(listen_store, "end", end)
+    call.heard[:] = ["أول كلام", "خلصت"]
+    room = _Room([(1.0, 2.0, "voice"), (4.0, 4.6, "voice")], hangup=8.0)
+    gemini = _Gemini()
+    call.run(room, gemini)
+    assert broke == ["append", "end"]
+    assert room.at(type="mode", mode="talk") and gemini.texts      # she is back, and asks him
+    [row] = _rows(call.db)
+    assert listen_store.lines(row) == ["أول كلام", "خلصت"] and row["status"] == "saved"
+
+
+def test_a_part_never_transcribed_is_said_to_be_missing(call, monkeypatch):
+    import asyncio as aio
+
+    from app.brain import lang
+    from app.features import listen_store
+    from app.utils.user_profiles import active_user_profile_context
+    release = threading.Event()
+    monkeypatch.setattr("app.integrations.gemini_stt.transcribe",
+                        lambda parts, hint="": release.wait(5) and (["كلام"], {}))
+    with active_user_profile_context(listen_store.owner_profile("u1")):
+        sid = listen_store.open_session("robot", "ar")
+
+    async def main():
+        lis = call.listen.Listening("u1", sid, "ar", now=0.0)
+        for i in range(3):                  # two run at once; the third's turn never comes
+            lis.utterance(b"\x01\x00", 1000, 1.0)
+            lis.flush()
+        await aio.sleep(0.1)
+        await lis.drain(timeout=0.2)
+        release.set()
+        await lis.drain(timeout=3)
+        await aio.get_running_loop().run_in_executor(None, lis.end_in_store, 1.0)
+    aio.run(main())
+    with active_user_profile_context(listen_store.owner_profile("u1")), lang.using("ar"):
+        assert listen_store.lines(listen_store.get(sid)) == ["كلام", "كلام", lang.say("listen_segment_lost")]

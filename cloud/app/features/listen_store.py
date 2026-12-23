@@ -88,7 +88,8 @@ def reopen(listen_id: str) -> bool:
 
 
 def append(listen_id: str, n: int, lines: List[str]) -> bool:
-    """Batch ``n``'s lines, once (a batch written twice is kept once)."""
+    """Batch ``n``'s lines, once (a batch written twice is kept once); also one that came as the
+    session ended."""
     coll = _coll()
     if coll is None or not listen_id:
         return False
@@ -98,7 +99,8 @@ def append(listen_id: str, n: int, lines: List[str]) -> bool:
     if text:
         update["$push"] = {"segments": {"n": int(n), "at": now, "text": encrypt_field(text)}}
         update["$set"]["heard_at"] = now
-    res = coll.update_one({"_id": listen_id, "status": OPEN, "segments.n": {"$ne": int(n)}}, update)
+    res = coll.update_one({"_id": listen_id, "status": {"$in": [OPEN, ENDED]},
+                           "segments.n": {"$ne": int(n)}}, update)
     return res.matched_count > 0
 
 
