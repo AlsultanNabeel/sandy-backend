@@ -175,6 +175,8 @@ PHRASES = {
                 "en": "I couldn't finish that. Try saying it another way."},
     # A turn that broke after it wrote: it happened, so it is answered (and kept in the
     # send ledger as done), never run again by a resend.
+    "reply_cut": {"ar": "(وقفت هون لأنه الجواب طويل. احكيلي «كمّلي» وبكمّل.)",
+                  "en": "(I stopped here because the answer is long. Say \"go on\" and I'll continue.)"},
     "after_writes": {"ar": "صار خطأ بنص الطلب بعد ما نفّذت جزء منه. شوف القوائم قبل ما تعيده.",
                      "en": "Something went wrong partway, after part of it was done. "
                            "Check your lists before asking again."},

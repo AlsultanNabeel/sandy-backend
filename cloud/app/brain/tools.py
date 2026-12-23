@@ -10,6 +10,7 @@ import time
 from typing import Any, Callable, Dict, List
 
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, names
+from app.brain.model import CUT_ARGS
 from app.brain import tools_blocks as B
 from app.brain import tools_boards as BD
 from app.brain import tools_brief as BR
@@ -357,6 +358,10 @@ def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     handler = HANDLERS.get(name)
     if handler is None:
         return refused(f"unknown tool {name}")
+    if (args or {}).get(CUT_ARGS):
+        logger.warning("[brain] tool %s: its arguments came cut, nothing was run", name)
+        return refused("your call was cut at the output limit and nothing ran: call it again with "
+                       "less in it, or in several calls")
     logger.info("[brain] tool %s args=%s", name, sorted(args or {}))
     t0 = time.perf_counter()
     running = IN_TOOL.set(True)

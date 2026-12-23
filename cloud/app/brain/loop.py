@@ -115,6 +115,11 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             if reply is None:
                 if held is not None:
                     return _settled(replies, held, used)
+                if replies or any(name not in LOOKUP_TOOLS for name in ctx.worked):
+                    # Part of it is done: he hears what, never a bare error he would answer by
+                    # asking for all of it again. Not an error either, or a resend would run it twice.
+                    return {"text": "\n".join([*replies, lang.say("after_writes")]), "pending": None,
+                            "tools": used}
                 return {"text": lang.say("error"), "pending": None, "tools": used, "error": True}
             if not reply.tool_calls:
                 if held is None and not nudged and honesty.promises(reply.text):
@@ -132,6 +137,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 # On a yes that carries his request on (`_carry_note`), nothing left is no reply.
                 quiet = ctx.artifacts.get("carried")
                 text = reply.text or ("" if quiet else lang.say("gave_up"))
+                if reply.cut and reply.text:
+                    text = f"{text}\n\n{lang.say('reply_cut')}"
                 return {"text": _joined_line(said, text), "pending": None, "tools": used}
             if not step and on_text is not None and reply.text and \
                     all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
@@ -536,7 +543,11 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
                     future.mark_delivered(due[1])
         except Exception:  # noqa: BLE001 — the turn is done: what rides on it never undoes it
             logger.exception("[brain] after the turn: the stop or the future-self check failed")
-        undo = undo_read.result()
+        try:
+            undo = undo_read.result()
+        except Exception:  # noqa: BLE001 — no undo button is no reason to run his request again
+            logger.exception("[brain] after the turn: what it can undo was not read")
+            undo = None
     text = outcome["text"]
     remembered = stops.cut(shown) if shown is not None else text
     logger.info("[turn] %.0fms total — brain%s tools=%s",

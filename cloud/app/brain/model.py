@@ -72,6 +72,13 @@ class Reply:
     # The Responses API's own output (sealed reasoning, its tool calls), handed back to it on
     # the next step (`brain/responses.py`); empty on chat completions.
     items: List[Dict[str, Any]] = field(default_factory=list)
+    # The answer stopped at the output limit, in the middle of what she was saying.
+    cut: bool = False
+
+
+# In a call's arguments when they came broken (cut at the output limit): `tools.execute` runs
+# nothing and tells the model, where empty arguments would have run the tool on nothing said.
+CUT_ARGS = "_cut"
 
 
 def _parse_args(raw: Any) -> Dict[str, Any]:
@@ -80,8 +87,8 @@ def _parse_args(raw: Any) -> Dict[str, Any]:
     try:
         parsed = json.loads(raw or "{}")
     except (TypeError, ValueError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
+        return {CUT_ARGS: True}
+    return parsed if isinstance(parsed, dict) else {CUT_ARGS: True}
 
 
 def _from_message(msg: Any) -> Reply:
@@ -95,6 +102,13 @@ def _from_message(msg: Any) -> Reply:
     return Reply(text=(getattr(msg, "content", None) or "").strip(), tool_calls=calls)
 
 
+def _whole(choice: Any) -> Reply:
+    """An answer that was not streamed, and whether it stopped at the output limit."""
+    reply = _from_message(choice.message)
+    reply.cut = getattr(choice, "finish_reason", None) == "length"
+    return reply
+
+
 def _from_stream(stream: Any, on_text: Callable[[str], None], until_tool: bool = False) -> Reply:
     """Accumulate a streamed answer; text deltas go out as they arrive (cumulative).
 
@@ -103,9 +117,11 @@ def _from_stream(stream: Any, on_text: Callable[[str], None], until_tool: bool =
     it, whose tool calls are never run (`router`)."""
     text = ""
     parts: Dict[int, Dict[str, str]] = {}
+    ended = ""
     for chunk in stream:
         if not getattr(chunk, "choices", None):
             continue
+        ended = getattr(chunk.choices[0], "finish_reason", None) or ended
         delta = chunk.choices[0].delta
         piece = getattr(delta, "content", None) or ""
         if piece:
@@ -129,7 +145,7 @@ def _from_stream(stream: Any, on_text: Callable[[str], None], until_tool: bool =
                 slot["args"] += getattr(fn, "arguments", None) or ""
     calls = [ToolCall(p["id"] or f"call_{i}", p["name"], _parse_args(p["args"]))
              for i, p in sorted(parts.items()) if p["name"]]
-    return Reply(text=text.strip(), tool_calls=calls)
+    return Reply(text=text.strip(), tool_calls=calls, cut=ended == "length")
 
 
 def _primary(messages, tools, stream: bool, **opts):
@@ -168,7 +184,7 @@ def _openai_direct(messages, tools, *, max_tokens: int = MAX_TOKENS,
 def _parsed(resp: Any, on_text: Optional[Callable[[str], None]]) -> Optional[Reply]:
     if resp is None:
         return None
-    return _from_stream(resp, on_text) if on_text is not None else _from_message(resp.choices[0].message)
+    return _from_stream(resp, on_text) if on_text is not None else _whole(resp.choices[0])
 
 
 def _first(calls, where: str = "") -> Tuple[Any, Optional[BaseException]]:
@@ -218,7 +234,7 @@ def primary(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
     if on_text is not None or until_tool:
         return _from_stream(_primary(messages, tools, stream=True, **opts),
                             on_text or (lambda _text: None), until_tool)
-    return _from_message(_primary(messages, tools, stream=False, **opts).choices[0].message)
+    return _whole(_primary(messages, tools, stream=False, **opts).choices[0])
 
 
 def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
