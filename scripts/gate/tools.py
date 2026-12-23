@@ -100,5 +100,8 @@ def idf_command() -> list[str] | None:
     if shutil.which("idf.py"):
         return ["sh", "-c", 'idf.py "$@"', "idf.py"]
     if IDF_ACTIVATE.is_file():
-        return ["bash", "-c", f'. "{IDF_ACTIVATE}" >/dev/null 2>&1 && idf.py "$@"', "idf.py"]
+        # The script reads the arguments it is sourced with, so it is sourced with none, and it
+        # tells sourced from run by the shell's name, so the name is bash's own.
+        return ["bash", "-c", f'a=("$@"); set --; . "{IDF_ACTIVATE}" >/dev/null 2>&1 && idf.py "${{a[@]}}"',
+                "bash"]
     return None

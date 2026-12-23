@@ -26,6 +26,7 @@ __pycache__/
 .venv/
 venv/
 .coverage*
+coverage.xml
 *.sqlite*
 .pytest_cache/
 .ruff_cache/

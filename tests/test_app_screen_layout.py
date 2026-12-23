@@ -112,8 +112,12 @@ def test_the_devices_part_leaves_out_the_devices_he_placed_on_its_page():
 
 
 def test_the_engine_tests_run_in_ci():
+    # CI's ios job runs the gate for the app, and the gate runs the engine's package tests.
     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
-    assert "cd ios && swift test" in workflow
+    assert "scripts/gate full --area app" in workflow
+    gate = (ROOT / "scripts" / "gate" / "checks.py").read_text(encoding="utf-8")
+    assert '["swift", "test"], cwd=ctx.root / "ios"' in gate
+    assert '"app: layout engine tests", {"app"}, FULL, layout_engine_tests' in gate
     package = (ROOT / "ios" / "Package.swift").read_text(encoding="utf-8")
     assert 'path: "SandyApp/Features/Layout/Engine"' in package
     # Foundation only: the package compiles with no UI framework.
