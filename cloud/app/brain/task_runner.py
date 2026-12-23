@@ -18,7 +18,7 @@ and the result goes out through `notify.deliver`. Never a word aloud.
 A task that is not urgent sends its model step as an Azure batch when batches are set up
 (`brain/batch.py`, off by default), through `background` like every other model call: the run
 submits it, and a later run collects the answer and goes on to the review. A batch that failed,
-or could not be submitted, goes the ordinary way at once and is no failure of the task. A run that fails counts; `FAILURES_TO_STOP` in a row pause the task and say so. Both model
+or could not be submitted, goes the ordinary way at once and is no failure of the task. A run that fails counts; `FAILURES_TO_STOP` in a row pause the task and say so (a service down for now, only past `PASSES_IN`). Both model
 steps go through `background.call` ("task", "task_review": the deployment per step from the
 settings), in one background trace row per run that names its task (`task_id`), each call
 marked with its step (`what`: "task", "task_review"). Only an account with the `tasks` switch on
@@ -33,7 +33,8 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from openai import OpenAIError
+import requests
+from openai import APIConnectionError, InternalServerError, OpenAIError, RateLimitError
 from pymongo.errors import PyMongoError
 
 from app import notify
@@ -42,6 +43,7 @@ from app.brain import background, lang, task_diff, tools
 from app.brain.ctx import TurnCtx
 from app.brain.model import _from_message
 from app.features import face_events, trace_store
+from app.utils.circuit_breaker import CircuitOpenError
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +51,7 @@ SWITCH, READ_TOOLS = tasks.SWITCH, tasks.READ_TOOLS
 NOTHING = "NOTHING"
 MAX_STEPS = 4
 FAILURES_TO_STOP = 3
+PASSES_IN = timedelta(hours=1)
 # What a batch's submit or answer raises (Azure's client, a failed or expired job, its file read).
 _BATCH_ERRORS = (OpenAIError, RuntimeError, OSError, ValueError, KeyError)
 
@@ -238,7 +241,8 @@ def _probe(spec: Dict[str, Any], ctx: TurnCtx) -> Any:
         try:
             page = web_page.read(str(args.get("url") or ""), user_id=ctx.user_id)
         except web_page.PageError as exc:
-            raise RuntimeError(f"the page could not be read: {exc.code}") from None
+            why = f"the page could not be read: {exc.code}"
+            raise (Passing if exc.code in _PASSING_CODES else RuntimeError)(why) from None
         # Its model reads on from this page only as a turn does after one (`tools_browser`).
         tools_browser.task_read(ctx, page, str(spec.get("instructions") or ""))
         return web_page.for_compare(page)
@@ -333,11 +337,26 @@ def _submitted(doc: Dict[str, Any], spec: Dict[str, Any], diff: Dict[str, Any],
         return None
 
 
-def _failed(doc: Dict[str, Any], before: Dict[str, Any], error: str) -> None:
+class Passing(RuntimeError):
+    """A check that failed for now: the site did not answer."""
+
+
+# A page's reasons that pass on their own (`web_page.PageError`).
+_PASSING_CODES = ("unreachable", "daily_cap")
+_PASSING = (Passing, APIConnectionError, RateLimitError, InternalServerError, CircuitOpenError,
+            requests.RequestException, ConnectionError, TimeoutError)
+
+
+def _failed(doc: Dict[str, Any], before: Dict[str, Any], exc: Exception) -> None:
+    """A run that failed: three in a row pause the task and say so; a service or a site that is
+    down for now only once it has been down for `PASSES_IN`."""
     failures = int(before.get("failures") or 0) + 1
-    tasks.save_state(_id(doc), {"failures": failures, "last_error": error[:300]})
+    since = before.get("failing_since") if failures > 1 else None
+    since = (since if since.tzinfo else since.replace(tzinfo=timezone.utc)) if isinstance(since, datetime) else _now()
+    error = f"{type(exc).__name__}: {exc}"
+    tasks.save_state(_id(doc), {"failures": failures, "failing_since": since, "last_error": error[:300]})
     logger.warning("[tasks] task %s failed (%d in a row): %s", _id(doc), failures, error)
-    if failures >= FAILURES_TO_STOP:
+    if failures >= FAILURES_TO_STOP and (not isinstance(exc, _PASSING) or _now() - since >= PASSES_IN):
         tasks.pause(_id(doc))
         notify.deliver(_id(doc), str(doc.get("text") or ""),
                        lang.say("task_stopped", title=str(doc.get("text") or "")), lang.current())
@@ -474,7 +493,7 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
                 message = _review(spec, diff, message, uid)
             message = message or NOTHING
         except Exception as exc:  # noqa: BLE001 — a task's run is a background edge: it counts
-            _failed(doc, before, f"{type(exc).__name__}: {exc}")
+            _failed(doc, before, exc)
             return None
         if message.strip() != NOTHING and not task_diff.faithful(message, diff, before.get("last_seen"), found):
             # It names what did not change: never sent.
@@ -487,7 +506,6 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
         if message.strip() == NOTHING:
             tasks.save_state(_id(doc), state)
             return None
-        tasks.save_state(_id(doc), {**state, "last_result": message})
         notes: List[str] = []
         site = _site(found) if tool == "page_read" else ""
         if site:
@@ -499,6 +517,9 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
         delivered = notify.deliver(_id(doc), str(doc.get("text") or ""), "\n\n".join([message, *notes]),
                                    lang.current(), state=task_diff.describe(found), items=listed,
                                    notes=notes, site=site)
+        # Kept and told first, then where the next run starts: a result that could not be kept is
+        # the next run's to tell (told twice at worst, never lost).
+        tasks.save_state(_id(doc), {**state, "last_result": message})
         # His face, with no sound: worried for an urgent task, curious for the rest (`face_events`).
         face_events.on(uid, "urgent" if spec.get("urgent") else "result")
         return delivered

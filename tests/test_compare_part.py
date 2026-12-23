@@ -155,7 +155,7 @@ def job_on(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setattr("app.api.conversations_api.say_in",
                         lambda db, uid, cid, text, live=None, reply_parts=None:
                         said.append((uid, cid, reply_parts)) or True)
-    monkeypatch.setattr(jobs, "_push", lambda uid, body: True)
+    monkeypatch.setattr(jobs, "push", lambda uid, body: True)
     monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: False)
     return said
 

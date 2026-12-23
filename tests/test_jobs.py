@@ -47,7 +47,7 @@ def on(monkeypatch, brain_db):  # noqa: F811
     for uid in ("userA", "userB"):
         brain_db.sandy_users.insert_one({"_id": uid})
     told = {"push": [], "chat": []}
-    monkeypatch.setattr(jobs, "_push", lambda uid, body: told["push"].append((uid, body)) or True)
+    monkeypatch.setattr(jobs, "push", lambda uid, body: told["push"].append((uid, body)) or True)
     monkeypatch.setattr("app.api.conversations_api.say_in",
                         lambda db, uid, cid, text, live=None, reply_parts=None: told["chat"].append((uid, cid, text)) or True)
     monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: False)
@@ -141,6 +141,29 @@ def test_unsaid_on_the_call_it_goes_to_his_phone(on, monkeypatch):
     _wait(_start()["job"])
     time.sleep(0.3)
     assert on["push"] and inbox.take("userA") is None
+
+
+def test_a_result_the_call_dropped_in_the_middle_of_goes_to_his_phone(on, monkeypatch):
+    from app.api.voice_ws import inbox
+    monkeypatch.setattr(inbox, "SAY_S", 60.0)
+    assert inbox.put("userA", "j1", "خلصت المقارنة")
+    row = inbox.take("userA")
+    inbox.unsaid(row["id"])
+    inbox.unsaid(row["id"])
+    assert on["push"] == [("userA", "خلصت المقارنة")] and inbox.take("userA") is None
+
+
+def test_what_waited_on_a_call_a_restart_cut_goes_to_his_phone(on, monkeypatch, brain_db):  # noqa: F811
+    from app.api.voice_ws import inbox
+    from app.services import schedule_runner
+    monkeypatch.setattr(inbox, "SAY_S", 60.0)
+    inbox.put("userA", "j1", "خلصت")
+    schedule_runner._sweep_jobs()
+    assert on["push"] == []                    # still its call's to say
+    brain_db.sandy_call_inbox.update_many({}, {"$set": {"at": datetime.now(timezone.utc) - timedelta(minutes=5)}})
+    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs()
+    assert on["push"] == [("userA", "خلصت")]
 
 
 def test_the_sweep_tells_a_job_a_restart_cut_off(on, brain_db):  # noqa: F811

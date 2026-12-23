@@ -331,7 +331,7 @@ def tell(row: Dict[str, Any]) -> None:
     with lang.using(row.get("lang") or lang.AR):
         body = told_text(row)
         where = [_in_chat(uid, row, body, parts_of(uid, row))]
-        where.append("call" if _on_call(uid, job_id, body) else "push" if _push(uid, body) else "")
+        where.append("call" if _on_call(uid, job_id, body) else "push" if push(uid, body) else "")
     _save(job_id, told=[w for w in where if w])
     schedule_sync.changed("hub")
     logger.info("[jobs] job %s ended %s, told by %s", job_id, row.get("status"), [w for w in where if w])
@@ -372,10 +372,10 @@ def _on_call(uid: str, job_id: str, body: str) -> bool:
     from app.api.voice_ws import calls, inbox
     if not calls.live(uid):
         return False
-    return inbox.put(uid, job_id, body, then=lambda: _push(uid, body))
+    return inbox.put(uid, job_id, body)
 
 
-def _push(uid: str, body: str) -> bool:
+def push(uid: str, body: str) -> bool:
     """On his phone, quiet in his quiet hours; False with no push keys or no phone."""
     from app.brain import lang
     from app.features import notify_prefs, push_tokens_store

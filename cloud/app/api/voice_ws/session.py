@@ -2059,6 +2059,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     turn_complete=True)
             except (asyncio.TimeoutError, WebSocketException, OSError, RuntimeError) as exc:
                 logger.warning("[voice_ws] background work not said on the call: %s", exc)
+                await loop.run_in_executor(None, inbox.unsaid, row["id"])
 
     def _open_session(who: str, channel: str, language: str) -> str:
         from app.features import listen_store
