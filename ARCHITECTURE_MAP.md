@@ -2133,7 +2133,8 @@ Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each sen
 8 Dec 2026): the 2.5 native-audio line gets `thinking_budget=0`, the 3.x line (`gemini-3.8-live`
 refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a model that
 refuses its thinking setting is dialled again without one (remembered per process); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
-model listing runs off the audio loop. Tools run beside the relay, together when a turn
+model listing runs off the audio loop, never offering a model made for transcription, translation or
+robotics (`_NOT_A_CALL_RE`, since 23 Dec 2026). Tools run beside the relay, together when a turn
 asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout answers
 the model «unknown, don't claim it»), and calls Gemini cancels are never answered; one that
 ran all the same is told to her as a note with no reply of its own (`voice_ran_unheard`: do not
@@ -2147,7 +2148,9 @@ board's `barge_in` sends `interrupted` and drops the rest of her reply at once. 
 audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
 A GoAway finishes the turn first, and never while a tool round is out (up to its
 tool timeout), so the resumed session gets its answer. A drop with a resume handle reconnects (3 tries,
-backoff, a reconnect dial that fails counting as one), and what the call carries over (`session._Carried`)
+backoff, a reconnect dial that fails counting as one; a resume its model refuses for the handle, a 1007
+or 1008 close or words about the session or handle, opens a fresh session at once, since 23 Dec 2026,
+as a board's stale kept handle does; a quota, key or timeout refusal ends the call as before), and what the call carries over (`session._Carried`)
 goes on: his words not yet answered, what was done and switched for them, and the tool rounds still
 running, whose answers are told to the session taken up (`voice_ran_before_drop`), which is from before
 them. The device hears of it: `interrupted` when it cut her, `working` until she is back (a quiet
@@ -2155,12 +2158,17 @@ reconnect under 2 s says nothing), then `end_turn`. A switch whose outcome is no
 the robot, a timeout, some of several: `unsure` in the tool's result) is not sent again for the same
 request; one offline or refused is. A board back within 60 s takes up its session
 on either worker (`voice_ws/resume.py`, since 13 Dec 2026: `sandy_voice_resume`, one row per account and
-device holding only the handle and `until`, a TTL index, taken once and only by its own account, a handle
-over 2048 characters not kept; kept as the call goes on, beside its claim's heartbeat, since a device whose
+device holding only the handle, the model that made it and `until`, a TTL index, taken once and only by its
+own account, a handle over 2048 characters or with no model not kept; since 23 Dec 2026 a resume, the
+board's or a drop's, dials only that model (`_open_live_session(only=)`), never the model walk or the
+listing, since a handle opens on no other model; kept as the call goes on, beside its claim's heartbeat, since a device whose
 Wi-Fi went is back before its old socket is seen closed, and dropped when the call ends as calls do; read and written off the call's loop within `_RESUME_STORE_S` 2 s, a slow or
 failing database a fresh session, never a held call). One call per account across both
 workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
-again replaces its call (`call_replaced`), another device gets `call_busy`; a call whose
+again replaces its call (`call_replaced`; the old call reads the claim every second,
+`calls.REPLACED_S`, on either worker, since 23 Dec 2026: Gemini refuses the new call's resume with
+1008 «already connected» while the old one holds the session, and the new call dials it again
+each second for up to `_TAKEOVER_S` 8 s), another device gets `call_busy`; a call whose
 claim never landed or lapsed takes it back on its next heartbeat unless another call holds
 it by then. Each worker
 takes `SANDY_VOICE_MAX_CALLS` (6) calls (a slot is taken after the handshake, so a socket

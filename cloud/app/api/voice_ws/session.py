@@ -100,6 +100,14 @@ _SEND_TIMEOUT_S = 10.0
 # Gemini dropping a resumable call: resumed this many times, waiting 0.5, 1, 2 s.
 _RESUME_RETRIES = 3
 _RESUME_BACKOFF_S = 0.5
+# A resume refused because the device's old call still holds the session («already connected»):
+# dialled again every second for this long, while the old call sees it was replaced and ends.
+_TAKEOVER_S = 8.0
+_TAKEOVER_EVERY_S = 1.0
+_ALREADY_RE = re.compile(r"already connected", re.IGNORECASE)
+# A resume its own model refused for the handle (a policy or argument close, or words about the
+# session or its handle), not the account's quota or key: a fresh session instead.
+_HANDLE_RE = re.compile(r"\b100[78]\b|handle|session", re.IGNORECASE)
 # Reading or keeping a dropped call's handle (`resume`) may take at most this long.
 _RESUME_STORE_S = 2.0
 # Her audio out: 24 kHz, 16-bit mono.
@@ -727,8 +735,14 @@ def _live_refusal(exc: Optional[BaseException]) -> str:
     return ""
 
 
+# Listed as live but made for something else: they cannot hold a call, and dialling one only
+# costs a refusal (on 23 Dec 2026 the last of them answered «quota» and ended the call).
+_NOT_A_CALL_RE = re.compile(r"transcri|translat|robotics", re.IGNORECASE)
+
+
 def _discover_live_models(client) -> tuple[str, ...]:
-    """Ask the API which models do bidirectional audio right now (fallback when the static list is stale)."""
+    """Ask the API which models do bidirectional audio right now (fallback when the static list
+    is stale), leaving out those made for transcription, translation or robotics."""
     try:
         models = list(client.models.list())
     except Exception as exc:  # noqa: BLE001 — discovery is a bonus, never a gate
@@ -742,7 +756,7 @@ def _discover_live_models(client) -> tuple[str, ...]:
         if "bidiGenerateContent" not in set(actions):
             continue
         name = str(getattr(m, "name", "") or "").removeprefix("models/")
-        if name:
+        if name and not _NOT_A_CALL_RE.search(name):
             found.append(name)
 
     if found:
@@ -753,8 +767,9 @@ def _discover_live_models(client) -> tuple[str, ...]:
     return tuple(found)
 
 
-async def _open_live_session(client, config):
-    """Open the first Live model that actually accepts audio.
+async def _open_live_session(client, config, only: str = ""):
+    """Open the first Live model that actually accepts audio, or with ``only`` that model alone
+    (a resumed session: its handle opens on the model that made it and no other).
 
     connect() succeeding proves nothing (1007 arrives at the first audio frame), so
     each candidate is probed with real silence. Returns ``(cm, session,
@@ -769,8 +784,8 @@ async def _open_live_session(client, config):
 
     # Known names first; discovery (a ~700 ms models.list()) runs only once they all refused.
     tried: set[str] = set()
-    queue = list(live_model_candidates())
-    asked = False
+    queue = [only] if only else list(live_model_candidates())
+    asked = bool(only)
     while True:
         if not queue:
             if asked:
@@ -1051,10 +1066,15 @@ async def _live_session(ws, remote: str) -> None:
             )
         # The session outlives the connection: on GoAway or a drop we reconnect with the
         # resumption handle; a board back within its grace takes up the one it left.
-        resume_handle: Optional[str] = await _kept_handle(resume.take, _who, call_device)
+        kept = await _kept_handle(resume.take, _who, call_device)
+        resume_handle: Optional[str] = kept[0] if kept else None
         live_state["resume"] = resume_handle
+        if kept:
+            # The model the handle was made on: the only one it opens on.
+            live_state["model"] = kept[1]
         from_cache = resume_handle is not None
         retries = 0
+        takeover_by = time.monotonic() + _TAKEOVER_S
         bridge_started = time.monotonic()
         # One clock for the whole call, reconnects included (`_call_watchdog`).
         live_state["call_started"] = time.monotonic()
@@ -1069,13 +1089,25 @@ async def _live_session(ws, remote: str) -> None:
             config = types.LiveConnectConfig(**config_kwargs)
 
             _t_dial = time.monotonic()
-            cm, session, model_name, last_error = await _open_live_session(client, config)
+            cm, session, model_name, last_error = await _open_live_session(
+                client, config, only=live_state.get("model", "") if resume_handle else "")
             _ms_dial = (time.monotonic() - _t_dial) * 1000
 
             refusal = _live_refusal(last_error)
-            if not model_name and from_cache and not refusal:
-                # The handle the board left is stale: a fresh session instead.
-                logger.info("[voice_ws] the kept session could not be resumed — opening a new one")
+            if (not model_name and from_cache and _ALREADY_RE.search(str(last_error or ""))
+                    and time.monotonic() < takeover_by and not reader.finished):
+                # The device's old call still holds the session; it ends within
+                # `calls.REPLACED_S` of seeing this one's claim, on either worker.
+                logger.info("[voice_ws] the session is still held by this device's old call — "
+                            "trying it again")
+                await asyncio.sleep(_TAKEOVER_EVERY_S)
+                continue
+            if (not model_name and resume_handle and not refusal
+                    and (from_cache or _HANDLE_RE.search(str(last_error or ""))
+                         or getattr(last_error, "code", None) in (1007, 1008))):
+                # The handle is stale (the board's, or a drop's): a fresh session instead.
+                logger.info("[voice_ws] the session could not be resumed (%r) — opening a new one",
+                            last_error)
                 resume_handle = live_state["resume"] = None
                 from_cache = False
                 continue
@@ -1172,7 +1204,7 @@ async def _live_session(ws, remote: str) -> None:
                 dropped = not device_here and not live_state.get("ended")
                 if (dropped or live_state.get("ended") == RESTART) and resume_handle:
                     # The board dropped: kept a moment, it reconnects within its grace.
-                    await _kept_handle(resume.keep, _who, call_device, resume_handle)
+                    await _kept_handle(resume.keep, _who, call_device, resume_handle, model_name)
                 elif live_state.get("ended") != "call_replaced":
                     # Over for good: the next call is a new one. (A newer call of this device
                     # has taken the handle, or keeps its own there.)
@@ -1250,26 +1282,34 @@ def _listen_allowed(user_id: str, channel: str) -> bool:
 async def _keep_call_claim(account: str, token: str, device: str,
                            state: Dict[str, Any], kept_as: str) -> None:
     """Renew the call's claim while it lasts; once the same device opened a newer call,
-    this one ends (`call_replaced`). The session's handle is kept beside it (as ``kept_as``,
+    this one ends (`call_replaced`), seen within `calls.REPLACED_S`. The session's handle is kept beside it (as ``kept_as``,
     `resume`): a device whose Wi-Fi went is back before its old socket is seen closed, and its
     new call finds the session there."""
     loop = asyncio.get_running_loop()
     kept, kept_at = None, 0.0
     while True:
         beat = time.monotonic() + calls.HEARTBEAT_S
+        look = time.monotonic() + calls.REPLACED_S
         while (left := beat - time.monotonic()) > 0:
             await asyncio.sleep(min(left, 0.5))
             if calls.told_to_end(token):
                 logger.info("[voice_ws] the account is being erased — ending its call")
                 state.setdefault("ended", "user_ended")
                 return
+            if time.monotonic() >= look:
+                look = time.monotonic() + calls.REPLACED_S
+                if await loop.run_in_executor(None, calls.replaced, account, token):
+                    logger.info("[voice_ws] a newer call of the same device took over — "
+                                "ending this one")
+                    state.setdefault("ended", "call_replaced")
+                    return
         if not await loop.run_in_executor(None, calls.still_ours, account, token, device):
             logger.info("[voice_ws] a newer call of the same device took over — ending this one")
             state.setdefault("ended", "call_replaced")
             return
         handle, now = state.get("resume"), time.monotonic()
-        if handle and (handle != kept or now - kept_at >= resume.KEPT_S / 2):
-            await _kept_handle(resume.keep, account, kept_as, handle)
+        if handle and state.get("model") and (handle != kept or now - kept_at >= resume.KEPT_S / 2):
+            await _kept_handle(resume.keep, account, kept_as, handle, state["model"])
             kept, kept_at = handle, now
 
 

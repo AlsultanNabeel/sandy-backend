@@ -44,7 +44,7 @@ def test_a_call_ends_with_a_word_and_its_session_is_kept(live, stop_soon, monkey
     from app.api.voice_ws import session as sess
     kept = []
     monkeypatch.setattr(sess.resume, "keep", lambda *a: kept.append(a) or True)
-    monkeypatch.setattr(sess.resume, "take", lambda *a: "handle-1")
+    monkeypatch.setattr(sess.resume, "take", lambda *a: ("handle-1", "fake-live"))
     monkeypatch.setattr(sess, "get_voice_channel", lambda: channel)
     ws = _Socket(_silence())
     took = live(ws, idle_s=30, max_s=60, within_s=8)

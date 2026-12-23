@@ -166,7 +166,7 @@ def test_a_device_that_hung_up_mid_reply_ends_the_bridge_at_once(monkeypatch):
         async def __aexit__(self, *a):
             return None
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         return _Manager(), _Talks(), "fake-live", None
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)

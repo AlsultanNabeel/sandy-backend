@@ -104,7 +104,7 @@ def call(monkeypatch):
     sess.set_voice_channel(sess._ROBOT_CHANNEL)
     gemini = _Gemini()
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         gemini.config = config
         return _Manager(), gemini, "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)

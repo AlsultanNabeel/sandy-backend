@@ -436,3 +436,20 @@ def test_speech_is_measured_against_the_room_not_a_constant():
     assert cfg._VAD_RMS_FLOOR > 0, \
         "with no absolute minimum, a silent room turns a hiss into a sentence"
     assert not hasattr(cfg, "_VAD_RMS_THRESHOLD"), "the constant is back"
+
+
+def test_discovery_never_dials_a_model_made_for_something_else(monkeypatch, loop):
+    import app.api.voice_ws.session as session_mod
+    from app.api.voice_ws.session import _open_live_session
+
+    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 0.01)
+    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "")
+    _patch_candidates(monkeypatch, ["dead-one"])
+    live = _FakeLive(accepts=set())
+    client = _FakeClient(live)
+    client.models = type("_M", (), {"list": staticmethod(lambda: [
+        _Model(f"models/{n}", ["bidiGenerateContent"]) for n in (
+            "gemini-live-transcribe", "gemini-2.5-flash-live-translate",
+            "gemini-robotics-er-live", "a-real-live-one")])})()
+    loop.run_until_complete(_open_live_session(client, None))
+    assert live.opened == ["dead-one", "a-real-live-one"], live.opened

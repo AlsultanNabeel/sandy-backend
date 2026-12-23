@@ -185,7 +185,7 @@ def call(monkeypatch, brain_db):  # noqa: F811
     sess._caps_var.set(("listen",))
 
     def run(room, gemini, limit=20.0):
-        async def _open(client, config):
+        async def _open(client, config, only=""):
             gemini.config = config
             return _Manager(), gemini, "fake-live", None
         monkeypatch.setattr(sess, "_open_live_session", _open)

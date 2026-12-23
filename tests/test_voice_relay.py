@@ -6,6 +6,7 @@ Real `_live_to_device` / `_live_session`, fake socket and fake Gemini. No networ
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from types import SimpleNamespace as NS
@@ -392,7 +393,7 @@ def bridge(monkeypatch):
     def run(sessions, ws=None, device=""):
         handles = []
 
-        async def _open(client, config):
+        async def _open(client, config, only=""):
             handles.append(config.session_resumption.handle)
             nxt = sessions.pop(0)
             if isinstance(nxt, BaseException):     # this dial fails
@@ -472,10 +473,10 @@ def test_a_board_back_within_its_grace_takes_up_the_session_it_left(bridge):
 
 def test_a_stale_kept_handle_falls_back_to_a_fresh_session(bridge, monkeypatch):
     from app.api.voice_ws import resume
-    assert resume.keep("u1", "8421", "old")
+    assert resume.keep("u1", "8421", "old", "fake-live")
     handles = []
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         handles.append(config.session_resumption.handle)
         if config.session_resumption.handle:
             return None, None, "", RuntimeError("1008 session not found")
@@ -521,7 +522,7 @@ def test_cancelling_the_call_is_not_swallowed_by_its_bridge(bridge, monkeypatch)
                 await asyncio.sleep(0.6)        # winding down when the call is cancelled
             yield None
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         return _Manager(), _SlowToLeave([]), "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 30.0)
@@ -533,3 +534,139 @@ def test_cancelling_the_call_is_not_swallowed_by_its_bridge(bridge, monkeypatch)
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(task, 3)
     asyncio.run(main())
+
+
+def test_a_resume_dials_the_model_its_handle_was_made_on(bridge, monkeypatch):
+    """The board's resume and a drop's resume both go to the handle's own model, never a walk."""
+    from app.api.voice_ws import resume
+    assert resume.keep("u1", "8421", "kept", "m-made-it")
+    dials = []
+    sessions = [_Gemini([_handle("h2"), _ApiError(1011, "Internal error")]), _blocks()]
+
+    async def _open(client, config, only=""):
+        dials.append((config.session_resumption.handle, only))
+        return _Manager(), sessions.pop(0), only or "fake-live", None
+
+    monkeypatch.setattr(sess, "_open_live_session", _open)
+
+    async def main():
+        sess._device_var.set("8421")
+        await asyncio.wait_for(sess._live_session(_Socket(), "test"), 10)
+    asyncio.run(main())
+    assert dials == [("kept", "m-made-it"), ("h2", "m-made-it")]
+
+
+class _Listed:
+    def __init__(self, name):
+        self.name, self.supported_actions = f"models/{name}", ["bidiGenerateContent"]
+
+
+class _HeldLive:
+    """Gemini as on 23 Dec 2026: the handle's model refuses it while the board's old call still
+    holds the session, no other model takes the handle, and the listing's last model answers
+    with a quota."""
+
+    def __init__(self, held_for):
+        self.held, self.opened = held_for, []
+
+    def connect(self, *, model, config=None):
+        handle = config.session_resumption.handle if config is not None else None
+        live = self
+
+        @contextlib.asynccontextmanager
+        async def _cm():
+            live.opened.append((model, handle))
+            if model == "gemini-robotics-live":
+                raise _ApiError(1011, "You exceeded your current quota")
+            if model != "gemini-3.8-live":
+                raise _ApiError(1008, "invalid session handle")
+            if handle and live.held > 0:
+                live.held -= 1
+                raise _ApiError(1008, "session is already connected to an existing client")
+            yield _blocks()
+        return _cm()
+
+
+def _held_call(monkeypatch, live, device="8421"):
+    client = NS(aio=NS(live=live), models=NS(list=lambda: [
+        _Listed(n) for n in ("gemini-live-transcribe", "gemini-live-translate",
+                             "gemini-robotics-live")]))
+    monkeypatch.setattr(sess, "_live_client", lambda key: client)
+    monkeypatch.setattr(sess, "live_model_candidates", lambda: ("gemini-3.8-live", "gemini-2.5-x"))
+    monkeypatch.setattr(sess, "pinned_live_model", lambda: "gemini-3.8-live")
+    monkeypatch.setattr(sess, "_PROBE_SETTLE_S", 0)
+    monkeypatch.setattr(sess, "_TAKEOVER_EVERY_S", 0.05)
+    ws = _Socket()
+
+    async def main():
+        sess._device_var.set(device)
+        await asyncio.wait_for(sess._live_session(ws, "test"), 10)
+    asyncio.run(main())
+    return ws
+
+
+def test_a_board_calling_back_while_its_old_call_holds_the_session_takes_it_up(bridge, monkeypatch):
+    """The board's second call took the kept handle while its first call still held the session:
+    it was told «server busy» (`live_quota`, from a model that cannot even hold a call)."""
+    from app.api.voice_ws import resume
+    assert resume.keep("u1", "8421", "kept", "gemini-3.8-live")
+    live = _HeldLive(held_for=2)
+    ws = _held_call(monkeypatch, live)
+    assert ws.errors() == ["call_idle"], ws.errors()
+    assert {m for m, _ in live.opened} == {"gemini-3.8-live"}, live.opened
+    assert live.opened[-1] == ("gemini-3.8-live", "kept"), "the session was not taken up"
+
+
+def test_a_drop_whose_handle_is_refused_opens_a_fresh_session(bridge):
+    """It was dialled with the same handle three times and the call ended."""
+    ws, handles, _ = bridge([_Gemini([_handle("h1"), _ApiError(1011, "Internal error")]),
+                             _ApiError(1008, "invalid session handle"), _blocks()])
+    assert handles == [None, "h1", None]
+    assert ws.errors() == ["call_idle"]
+
+
+def test_a_board_whose_kept_handle_is_stale_opens_a_fresh_session(bridge, monkeypatch):
+    from app.api.voice_ws import resume
+    assert resume.keep("u1", "8421", "stale", "gemini-3.8-live")
+
+    class _Stale(_HeldLive):
+        def connect(self, *, model, config=None):
+            if config is not None and config.session_resumption.handle:
+                self.opened.append((model, "stale"))
+
+                @contextlib.asynccontextmanager
+                async def _cm():
+                    raise _ApiError(1008, "invalid session handle")
+                    yield
+                return _cm()
+            return super().connect(model=model, config=config)
+    live = _Stale(held_for=0)
+    ws = _held_call(monkeypatch, live)
+    assert ws.errors() == ["call_idle"], ws.errors()
+    assert live.opened == [("gemini-3.8-live", "stale"), ("gemini-3.8-live", None)]
+
+
+def test_a_real_quota_from_the_handle_s_model_still_says_so(bridge, monkeypatch):
+    from app.api.voice_ws import resume
+    assert resume.keep("u1", "8421", "kept", "gemini-3.8-live")
+
+    class _Spent(_HeldLive):
+        def connect(self, *, model, config=None):
+            self.opened.append((model, config.session_resumption.handle))
+
+            @contextlib.asynccontextmanager
+            async def _cm():
+                raise _ApiError(1011, "RESOURCE_EXHAUSTED: You exceeded your current quota")
+                yield
+            return _cm()
+    live = _Spent(held_for=0)
+    ws = _held_call(monkeypatch, live)
+    assert ws.errors() == ["live_quota"]
+    assert live.opened == [("gemini-3.8-live", "kept")], "a spent quota was dialled again"
+
+
+def test_a_first_call_is_unchanged(bridge, monkeypatch):
+    live = _HeldLive(held_for=0)
+    ws = _held_call(monkeypatch, live)
+    assert ws.errors() == ["call_idle"]
+    assert live.opened == [("gemini-3.8-live", None)]
