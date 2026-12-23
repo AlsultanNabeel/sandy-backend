@@ -4,6 +4,7 @@
 #if ENABLE_REMOTE
 
 #include "sandy_events.h"
+#include "sandy_psram.h"
 #include "sandy_remote.h"
 #include <string.h>
 #include <stdarg.h>
@@ -297,8 +298,9 @@ static void http_task(void *arg) {
 }
 
 esp_err_t remote_init(void) {
-    // PSRAM, to spare internal RAM. Safe: esp_log never writes with the cache disabled.
-    s_logbuf = xStreamBufferCreateWithCaps(LOG_BUF_BYTES, 1, MALLOC_CAP_SPIRAM);
+    // The bytes in PSRAM, to spare internal RAM; the control block here (sandy_psram.h).
+    static StaticStreamBuffer_t log_ctl;
+    s_logbuf = psram_stream_new(LOG_BUF_BYTES, &log_ctl);
     s_log_lock = xSemaphoreCreateMutex();
     s_http_lock = xSemaphoreCreateMutex();
     s_old_vprintf = esp_log_set_vprintf(log_vprintf);

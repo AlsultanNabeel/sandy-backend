@@ -11,6 +11,7 @@
 // the two mics separated into one voice, voice detection, the wake word); only speech goes up.
 
 #include "sandy_events.h"
+#include "sandy_psram.h"
 #include "sandy_clock.h"
 #include "sandy_reach.h"
 #include "sandy_voice.h"
@@ -1766,6 +1767,14 @@ static void session_heap_report(void) {
 
 static _Atomic int64_t s_tx_open_until;   // proc_task reads, the session manager clears
 
+// proc_task, its only reader and writer: the held audio dropped, read empty rather than reset
+// (sandy_psram.h).
+static void preroll_drop(void) {
+    if (!s_preroll) return;
+    uint8_t tmp[512];
+    while (xStreamBufferReceive(s_preroll, tmp, sizeof(tmp), 0) > 0) {}
+}
+
 // Send audio captured while connecting before the live frame.
 static void preroll_flush(void) {
     if (!s_preroll) return;
@@ -2099,7 +2108,7 @@ static void proc_task(void *arg) {
 #else
                 const bool over_radio = false;
 #endif
-                if (s_preroll) xStreamBufferReset(s_preroll);  // fresh capture
+                preroll_drop();  // fresh capture
                 // Local "heard you" cue, independent of the network.
 #if ENABLE_BUZZER
                 s_wake_tone_until = now_ms() + VOICE_WAKE_TONE_MS;
@@ -2153,7 +2162,7 @@ static void proc_task(void *arg) {
                     ESP_LOGI(TAG, "no words after the wake word: the radio plays on");
                     events_add("wake", "radio_song", NULL);
                     s_radio_confirm_at = 0;
-                    if (s_preroll) xStreamBufferReset(s_preroll);
+                    preroll_drop();
                     VOICE_FACE(MOOD_IDLE);
                 }
             }
@@ -2184,7 +2193,7 @@ static void proc_task(void *arg) {
             // She stopped with speech held that never became a barge-in: it was said over
             // her, so it must not go up as the start of the next thing said.
             if (s_authed && was_talking && !sandy_talking && !barged && s_preroll) {
-                xStreamBufferReset(s_preroll);
+                preroll_drop();
             }
             was_talking = sandy_talking;
             if (!s_authed) {
@@ -2198,7 +2207,7 @@ static void proc_task(void *arg) {
                 // Held until it is clearly a person (VOICE_BARGE_MS), then she stops here and
                 // what was held goes up first, so the start of the interruption isn't lost.
                 if (!speech) {
-                    if (s_preroll) xStreamBufferReset(s_preroll);
+                    preroll_drop();
                 } else {
                     if (s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
                     if (speech_ms >= VOICE_BARGE_MS) {
@@ -2559,19 +2568,22 @@ static void voice_task(void *arg) {
     }
 
     // 1 MB PSRAM ≈ 21 s at 24 kHz: Gemini streams faster than realtime (192 KB overflowed).
-    s_spk_stream = xStreamBufferCreateWithCaps(1024 * 1024, 1, MALLOC_CAP_SPIRAM);
-    s_tx_stream  = xStreamBufferCreateWithCaps(TX_STREAM_BYTES, 1, MALLOC_CAP_SPIRAM);
-    s_preroll = xStreamBufferCreateWithCaps(PREROLL_BYTES, 1, MALLOC_CAP_SPIRAM);
+    // Their bytes in PSRAM, their control blocks here (sandy_psram.h).
+    static StaticStreamBuffer_t spk_ctl, tx_ctl, preroll_ctl;
+    s_spk_stream = psram_stream_new(1024 * 1024, &spk_ctl);
+    s_tx_stream  = psram_stream_new(TX_STREAM_BYTES, &tx_ctl);
+    s_preroll = psram_stream_new(PREROLL_BYTES, &preroll_ctl);
     s_ws_mutex = xSemaphoreCreateMutex();
     s_spk_wr_lock = xSemaphoreCreateMutex();
     s_rx_text = heap_caps_malloc(RX_TEXT_MAX, MALLOC_CAP_SPIRAM);
 #if SANDY_RADIO
     // Without them there is no radio, and the voice goes on (radio_tick, spk_quiet check).
-    s_radio_stream = xStreamBufferCreateWithCaps(RADIO_STREAM_BYTES, 1, MALLOC_CAP_SPIRAM);
+    static StaticStreamBuffer_t radio_ctl;
+    s_radio_stream = psram_stream_new(RADIO_STREAM_BYTES, &radio_ctl);
     s_radio_mix = heap_caps_malloc(SPK_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
     if (!s_radio_stream || !s_radio_mix) {
         ESP_LOGE(TAG, "radio buffers could not be allocated — no radio");
-        if (s_radio_stream) vStreamBufferDeleteWithCaps(s_radio_stream);
+        psram_stream_free(s_radio_stream);
         heap_caps_free(s_radio_mix);
         s_radio_stream = NULL;
         s_radio_mix = NULL;
@@ -2595,7 +2607,8 @@ static void voice_task(void *arg) {
 
     // The reference the front end cancels against (spk_task writes, mic_task reads).
     s_ref_ring = heap_caps_calloc(REF_RING_SAMPLES, sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    s_mic_q = xStreamBufferCreateWithCaps(MIC_Q_BYTES, 1, MALLOC_CAP_SPIRAM);
+    static StaticStreamBuffer_t mic_ctl;
+    s_mic_q = psram_stream_new(MIC_Q_BYTES, &mic_ctl);
     // BEFORE the audio tasks: they read the front end's handle and chunk size.
     if (!s_ref_ring || !s_mic_q || !afe_init()) {
         ESP_LOGE(TAG, "audio front end unavailable — voice disabled");

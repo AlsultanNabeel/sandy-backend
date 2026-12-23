@@ -2396,6 +2396,18 @@ a live call's link leaves a `call`/`link_dropped` event (`link_drop_event`, once
 the last call that failed (`turn_wait`, `write_timeout`, `write_err`, `read_err`, `read_fin`)
 with its time and code, then RSSI, ms since her audio last came, and free internal KB.
 
+**Nothing in PSRAM or flash with interrupts off (23 Dec 2026, 0.13.25).** 0.13.24 restarted
+with `interrupt_watchdog` 16 s into a call, and the October note above `s_ref_ring` says a PSRAM
+read inside a spinlock, while the other core wrote flash, did this once before. Not proven for
+this restart (no dump was read, §4 `sandy_events.c`); the pattern was taken out everywhere: the
+event ring's rows, `status_set`'s flash table, and every PSRAM stream buffer, whose control
+block (with the spinlock FreeRTOS takes on each send and receive) was in PSRAM as well. They
+are made by `psram_stream_new` (`sandy_psram.h`): the bytes in PSRAM, the control block a
+static in internal RAM. `xStreamBufferReset` is not used (it fills the buffer with interrupts
+off); the preroll is read empty (`preroll_drop`). `tests/test_firmware_no_psram_with_interrupts_off.py`
+refuses a PSRAM pointer, a flash table, a string or any call but a copy inside a critical
+section, any FreeRTOS object made `WithCaps`, and any reset.
+
 ### 4.2 Failure reporting — `sandy_status.c`
 
 Added 14 Aug 2026 because **she had no way to report anything**. No Wi-Fi, an

@@ -115,3 +115,35 @@ def test_the_events_ring_moves_rows_outside_its_lock():
     flush = _body(code, "events_flush")
     assert "const event_t e = s_ring[slot];" in flush
     assert "s_written[slot]" in flush
+
+
+def test_no_freertos_object_keeps_its_lock_in_psram():
+    """WithCaps(MALLOC_CAP_SPIRAM) puts the control block, and its spinlock, in PSRAM."""
+    bad = []
+    for f in sorted(MAIN.rglob("*.[ch]")):
+        code = _code(f.read_text(encoding="utf-8"))
+        for m in re.finditer(r"\bx(?:StreamBuffer|MessageBuffer|Queue|Semaphore\w*|EventGroup)"
+                             r"Create\w*WithCaps\s*\(", code):
+            bad.append(f"{f.name}: {m.group(0)}")
+    assert not bad, bad
+    helper = _code((MAIN / "include" / "sandy_psram.h").read_text(encoding="utf-8"))
+    new = _body(helper, "psram_stream_new")
+    assert "heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM)" in new
+    assert "xStreamBufferCreateStatic(bytes, 1, store, ctl)" in new
+
+
+def test_every_psram_stream_has_a_static_control_block():
+    for f in SOURCES:
+        code = _code(f.read_text(encoding="utf-8"))
+        for ctl in re.findall(r"psram_stream_new\s*\([^,]+,\s*&(\w+)\)", code):
+            assert re.search(rf"\bstatic\s+StaticStreamBuffer_t\b[^;]*\b{ctl}\b", code), \
+                (f.name, ctl)
+
+
+def test_no_stream_buffer_is_reset():
+    """xStreamBufferReset fills the whole buffer with interrupts off: read it empty."""
+    for f in SOURCES:
+        code = _code(f.read_text(encoding="utf-8"))
+        assert not re.search(r"\bx(?:Stream|Message)BufferReset\s*\(", code), f.name
+    voice = _code((MAIN / "sandy_voice.c").read_text(encoding="utf-8"))
+    assert "xStreamBufferReceive(s_preroll, tmp, sizeof(tmp), 0)" in _body(voice, "preroll_drop")
