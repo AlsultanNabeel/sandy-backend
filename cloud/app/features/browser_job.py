@@ -284,6 +284,32 @@ _COMMITS_JS = r"""function () {
   if (/احجز|حجز|ادفع|دفع|اشتر|شراء|اطلب|سج[ّ]?ل|تسجيل|دخول|اشترك|اشتراك|موافق|وافق|تأكيد|أك[ّ]?د|ارسال|إرسال|ابعت|أرسل/.test(ar)) return true;
   return /(sign-?in|log-?in|sign-?up|register|checkout|payment|\/pay\b|\/book\b)/.test(href);
 }"""
+# The same for Enter or Space on what is focused: a button is judged as its click is; in a field,
+# Enter presses its form's own button (his words in the field are no button's name).
+_KEY_COMMITS_JS = """function () {
+  const commits = %s;
+  const field = "textarea, select, input:not([type=submit]):not([type=button]):not([type=image]):not([type=reset])";
+  if (!this.matches || !this.matches(field)) return commits.call(this);
+  const send = this.form && this.form.querySelector("button:not([type=button]):not([type=reset]), input[type=submit], input[type=image]");
+  return !!send && commits.call(send);
+}""" % _COMMITS_JS
+# Keys the agent may press: the named ones and shortcuts. Any other word browser-use would type a
+# letter at a time, past every check on what is typed.
+_KEYS = {"enter", "return", "tab", "delete", "backspace", "escape", "esc", "space", "up", "down", "left", "right",
+         "arrowup", "arrowdown", "arrowleft", "arrowright", "pageup", "pagedown", "home", "end",
+         *(f"f{n}" for n in range(1, 13))}
+_HELD_KEYS = {"ctrl", "control", "alt", "option", "meta", "cmd", "command", "shift"}
+KEYS_ERROR = ("Not done: keys are for named keys (Enter, Tab, Escape, arrows) and shortcuts. Write in a field with "
+              "the input action.")
+
+
+def _a_key(keys: str) -> bool:
+    *held, last = [k.strip().lower() for k in keys.split("+")]
+    if any(k not in _HELD_KEYS for k in held):
+        return False
+    return last in _KEYS or (len(last) == 1 and bool(set(held) - {"shift"}))
+
+
 # What the agent is told when a search would commit him: not done, and it goes on without that click
 # (a banner or pop-up left as it is), finishing with what it has only when there is no other way.
 COMMIT_ERROR = ("Not done: this would book, pay, sign in or send something for the user, and a search "
@@ -334,19 +360,35 @@ def get(job_id: str) -> Optional[Dict[str, Any]]:
     return {**row, "id": row["_id"], **opened}
 
 
-def _save(job_id: str, **fields: Any) -> None:
+def _state(job_id: str) -> Dict[str, Any]:
+    """Where a job stands (its status, whose the page is, a change he asked for), read alone: the
+    loops ask twice a second, and the whole row holds its last picture and everything sealed."""
+    coll = _coll()
+    try:
+        return (coll.find_one({"_id": str(job_id)}, {"status": 1, "his": 1, "closed_at": 1, "changes": 1})
+                if coll is not None and job_id else None) or {}
+    except PyMongoError:
+        logger.warning("[browser] could not read job %s", job_id, exc_info=True)
+        return {}
+
+
+def _save(job_id: str, was: str = "", **fields: Any) -> bool:
+    """``fields`` written on the job; with ``was``, only while that is still its status: a stop or
+    a page he took over in the same moment stands. Whether it was written."""
     from app.utils.ltm_crypto import encrypt_field
     coll = _coll()
     if coll is None:
-        return
+        return False
     sealed = {k: encrypt_field(v) if k in _SEALED and v else v for k, v in fields.items()}
     try:
-        coll.update_one({"_id": str(job_id)}, {"$set": {**sealed, "updated_at": _now()}})
+        found = coll.update_one({"_id": str(job_id), **({"status": was} if was else {})},
+                                {"$set": {**sealed, "updated_at": _now()}}).matched_count
     except PyMongoError:
         logger.warning("[browser] could not save job %s", job_id, exc_info=True)
-        return
-    if "status" in fields:
+        return False
+    if found and "status" in fields:
         _on_her_face()
+    return bool(found)
 
 
 def _on_her_face(user_id: str = "") -> None:
@@ -457,6 +499,8 @@ def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
         raise RuntimeError("no tenant")
     if not _SLOTS.acquire(blocking=False):
         raise Busy("busy_server")
+    said = [str(m) for m in said if m] if mode != BROWSE else []
+    name = name if mode != BROWSE else ""
     # Written down first, then counted with those before it: the limits hold for two at once.
     job_id, now = _base.new_id(), _now()
     try:
@@ -469,6 +513,12 @@ def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
                          "updated_at": now, "expire_at": now + KEEP})
         _admitted(job_id, user_id, now)
         session = steel_client.create_session()
+        if not _save(job_id, steel_id=session["id"], live=session["debug_url"],
+                     values=json.dumps(fill_values.his_values(said, name), ensure_ascii=False),
+                     said=json.dumps([*said, *([f"name: {name}"] if name else [])], ensure_ascii=False)):
+            # Not written down, no one could close it: closed now, not a quarter of an hour later.
+            steel_client.release(session["id"])
+            raise steel_client.SteelError("its session could not be kept")
     except BaseException:
         _SLOTS.release()
         try:
@@ -476,11 +526,6 @@ def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
         except PyMongoError:
             logger.warning("[browser] could not drop a fill that never began", exc_info=True)
         raise
-    said = [str(m) for m in said if m] if mode != BROWSE else []
-    name = name if mode != BROWSE else ""
-    _save(job_id, steel_id=session["id"], live=session["debug_url"],
-          values=json.dumps(fill_values.his_values(said, name), ensure_ascii=False),
-          said=json.dumps([*said, *([f"name: {name}"] if name else [])], ensure_ascii=False))
     _on_pool(job_id, user_id)
     _on_her_face()
     return job_id
@@ -490,9 +535,8 @@ def wait(job_id: str, seconds: float, waiting=(RUNNING,)) -> Optional[Dict[str, 
     """The job once it is no longer ``waiting``, or as it is after ``seconds``."""
     deadline = time.monotonic() + seconds
     while True:
-        row = get(job_id)
-        if row is None or row.get("status") not in waiting or time.monotonic() >= deadline:
-            return row
+        if _state(job_id).get("status") not in waiting or time.monotonic() >= deadline:
+            return get(job_id)
         time.sleep(0.5)
 
 
@@ -947,7 +991,7 @@ async def _watching(job_id: str, user_id: str, stopped: asyncio.Event) -> None:
     from app.features import stop_all
     while not stopped.is_set():
         await asyncio.sleep(0.5)
-        if (get(job_id) or {}).get("status") in (STOPPED, HANDED) or stop_all.stopped(user_id):
+        if _state(job_id).get("status") in (STOPPED, HANDED) or stop_all.stopped(user_id):
             stopped.set()
 
 
@@ -1091,7 +1135,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                     return {"status": FAILED, "reason": "more"}
                 gate.next_page()
                 # Its next question is told again, though the first was (`_tell` tells a state once).
-                _save(row["_id"], status=RUNNING, action="", told=None)
+                _save(row["_id"], was=APPROVED, status=RUNNING, action="", told=None)
                 _note("browser_next_page", {"site": row["site"], "page": more})
                 left = min(left, _session_left(row))
                 asked.clear()
@@ -1105,6 +1149,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             if left <= 0:
                 return _trusting(row, gate, {"status": FAILED, "reason": "slow", "limit_s": AGENT_RUN_S})
             _note("browser_given_back", {"site": row["site"]})
+            gate.go_on()
             asked.clear()
             stopped.clear()
     finally:
@@ -1203,7 +1248,7 @@ async def _handing(row: Dict[str, Any], gate, stopped: asyncio.Event, user_id: s
     stopped.clear()
     deadline = time.monotonic() + max(0.0, min(float(HANDED_S), _session_left(row)))
     while time.monotonic() < deadline and not stopped.is_set():
-        now = get(row["_id"]) or {}
+        now = _state(row["_id"])
         if now.get("status") in (RUNNING, HELD, APPROVED) and not now.get("closed_at") and not stop_all.stopped(user_id):
             gate.his = False                  # given back: hers again, under the gate as before
             return {"status": now["status"]}
@@ -1243,7 +1288,9 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
     if browser_sites.level(row["site"]) != browser_sites.SUBMIT:
         # Her yes could not send here: no question, the page is his (a held request went nowhere,
         # answered with nothing, and the page stays as it was, filled).
-        _save(row["_id"], status=HANDED, summary=_summary(_every_page(gate, filled), gate.refused))
+        if not _save(row["_id"], was=RUNNING, status=HANDED,
+                     summary=_summary(_every_page(gate, filled), gate.refused)):
+            return {"status": _state(row["_id"]).get("status") or STOPPED}
         now = get(row["_id"]) or {}
         if now.get("detached"):
             _tell(now)
@@ -1254,9 +1301,10 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
         # All at once, before any question to send: his answer starts it again with them.
         return {"status": FAILED, "reason": "needs", "asked": lang.say(
             "fill_needs", site=row["site"], fields=lang.say("sep").join(f"«{m}»" for m in missing))}
-    _save(row["_id"], status=HELD, summary=_summary(_every_page(gate, filled), gate.refused),
-          action=asked.get("label", ""),
-          beat_at=_now())
+    if not _save(row["_id"], was=RUNNING, status=HELD, summary=_summary(_every_page(gate, filled), gate.refused),
+                 action=asked.get("label", ""), beat_at=_now()):
+        # Stopped, or taken over, as she came to her question: that stands.
+        return {"status": _state(row["_id"]).get("status") or STOPPED}
     now = get(row["_id"]) or {}
     if now.get("detached"):
         # No one waits for it: its question goes to his chat now.
@@ -1297,7 +1345,7 @@ async def _answered(job_id: str, user_id: str, seconds: float = HOLD_S) -> Optio
     from app.features import stop_all
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        now = get(job_id) or {}
+        now = _state(job_id)
         status = now.get("status")
         if status != HELD:
             return status
@@ -1443,7 +1491,7 @@ async def _act(row, gate, client, session: str, asked: Dict[str, Any], user_id: 
     if spot is None:
         # Something else lies over it now: acting there is not what he said yes to.
         return {"status": FAILED, "reason": "moved"}
-    if stop_all.stopped(user_id) or (get(row["_id"]) or {}).get("status") != APPROVED:
+    if stop_all.stopped(user_id) or _state(row["_id"]).get("status") != APPROVED:
         # Asked last, just before the action: nothing between his yes and it may undo a stop.
         return {"status": STOPPED}
     gate.approved = False
@@ -1702,9 +1750,9 @@ async def _sending(name: str, params: Dict[str, Any], browser_session, gate, cli
             return None
         return {"kind": "click", "target": picked["target"], "node": picked["node"], "label": picked["label"],
                 **({"step": session} if sends == "step" else {})}
-    if name == "send_keys" and "enter" in str(params.get("keys") or "").lower():
+    if name == "send_keys" and re.search("enter|return", str(params.get("keys") or ""), re.I):
         focused = await _focus(browser_session, gate, client)
-        return {"kind": "enter", **focused} if focused else None
+        return {"kind": "enter", **{k: focused[k] for k in ("target", "node", "label")}} if focused else None
     return None
 
 
@@ -1749,16 +1797,15 @@ async def _vetted(name: str, params: Dict[str, Any], browser_session, gate, clie
     return {"field": str(field.get("label") or field.get("name") or "؟"), "why": why} if why else None
 
 
-async def _commits(picked: Optional[Dict[str, Any]], client) -> bool:
-    """Whether a search's click would commit him (`_COMMITS_JS`): read on the element it is on."""
+async def _commits(picked: Dict[str, Any], client, asks: str) -> bool:
+    """Whether a search's click (``asks`` `_COMMITS_JS`) or key (`_KEY_COMMITS_JS`) would commit
+    him: read on the element it is on."""
     from app.integrations.browser_cdp import within
-    if not picked:
-        return False
     found = await within(client.send.DOM.resolveNode(params={"backendNodeId": picked["node"]},
                                                      session_id=picked["session"]))
     element = (found.get("object") or {}).get("objectId")
     return bool(element and ((await within(client.send.Runtime.callFunctionOn(params={
-        "functionDeclaration": _COMMITS_JS, "objectId": element, "returnByValue": True},
+        "functionDeclaration": asks, "objectId": element, "returnByValue": True},
         session_id=picked["session"]))).get("result") or {}).get("value"))
 
 
@@ -1777,7 +1824,7 @@ def _found(history) -> str:
 
 
 async def _focus(browser_session, gate, client) -> Optional[Dict[str, Any]]:
-    """The field a key would go to (``{target, node, label}``), unless a key there only starts a
+    """The field a key would go to (``{target, session, node, label}``), unless a key there only starts a
     new line."""
     from app.integrations.browser_cdp import within
     target = browser_session.agent_focus_target_id
@@ -1792,7 +1839,7 @@ async def _focus(browser_session, gate, client) -> Optional[Dict[str, Any]]:
                                                       session_id=session))).get("node") or {}
     attrs = node.get("attributes") or []
     named = dict(zip(attrs[::2], attrs[1::2]))
-    return {"target": target, "node": node.get("backendNodeId"),
+    return {"target": target, "session": session, "node": node.get("backendNodeId"),
             "label": named.get("name") or named.get("id") or str(node.get("nodeName") or "").lower()}
 
 
@@ -1860,7 +1907,7 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
     the fields read again for what a choice showed, then the send button asked of him as the
     agent's click is (``asked``: `_hold` asks the required empty fields first, then the question).
     None when the form is not one it takes, or its reading fails: the agent does it."""
-    from app.brain import form_map
+    from app.brain import browser_guard, form_map
     from app.integrations import browser_cdp
     from app.integrations.browser_cdp import within
     site = row["site"]
@@ -1891,6 +1938,11 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
         for op in plan["ops"]:
             await _put(client, tab, gate, the_form, op, labels[op["key"]])
             _save(row["_id"], progress={"steps": 0, "field": labels[op["key"]]})
+        # A choice may have shown a card field or a payment: it stops here as the agent does.
+        why = browser_guard.forbidden(json.loads(await browser_cdp.evaluate(client, tab, browser_guard.SNAPSHOT_JS) or "{}"))
+        if why:
+            _note("browser_forbidden", {"site": site, "why": why}, ok=False)
+            return {"status": FAILED, "reason": why}
         # What a choice showed is read and filled too, before anything is asked: the page read
         # again only when its structure changed.
         now = form_map.fingerprint(str(await browser_cdp.evaluate(client, tab, form_map.PRINT_JS) or ""))
@@ -2019,6 +2071,9 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
                     continue
                 if name == "input" and re.search(r"[\r\n]", str(params.get("text") or "")):
                     return ActionResult(error="Type it without a line break: a line break can send the form.")
+                if name == "send_keys" and not _a_key(str(params.get("keys") or "")):
+                    _note("browser_refused", {"site": site, "field": "", "why": "keys"}, ok=False)
+                    return ActionResult(error=KEYS_ERROR)
                 if browsing and name == "input" and _his_looking(str(params.get("text") or "")):
                     _note("browser_refused", {"site": site, "field": "", "why": "his"}, ok=False)
                     return ActionResult(error=TYPE_ERROR)
@@ -2059,9 +2114,11 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
                         return ActionResult(**REPEAT_RESULT)
                 if browsing:
                     # A search: what it clicks or presses goes, but never what would commit him.
-                    if name == "click" and await _commits(picked, client):
-                        _note("browser_commit_refused", {"site": site, "element": (picked or {}).get("label", "")},
-                              ok=False)
+                    on, asks = picked, _COMMITS_JS
+                    if name == "send_keys" and re.search("enter|return|space", str(params.get("keys")), re.I):
+                        on, asks = await _focus(browser_session, gate, client), _KEY_COMMITS_JS
+                    if on and name in ("click", "send_keys") and await _commits(on, client, asks):
+                        _note("browser_commit_refused", {"site": site, "element": on.get("label", "")}, ok=False)
                         return ActionResult(error=COMMIT_ERROR)
                     continue
                 if name == "send_keys":
@@ -2109,7 +2166,7 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
         _note("browser_select", {"field": _label(event.node)})
 
     def on_keys(event):
-        gate.acted("enter" if "enter" in str(event.keys).lower() else "keys", target=focus.get("target", ""),
+        gate.acted("enter" if re.search("enter|return", str(event.keys), re.I) else "keys", target=focus.get("target", ""),
                    node=focus.get("node"))
         _note("browser_keys", {"keys": str(event.keys)[:20]})
 
@@ -2396,14 +2453,16 @@ def last_job() -> Optional[Dict[str, Any]]:
 
 def take_over(job_id: str) -> bool:
     """«خليني أكمّل أنا»: the agent stops before its next step and the page is his."""
-    row = get(job_id)
-    if not row or row.get("status") not in OPEN or row.get("closed_at"):
-        return False
-    # His from now: what he sends to the site goes (`_handing`). Where it was is kept, for
-    # `give_back` (a second take-over of a page already his leaves that as it is).
-    back = {} if row.get("his") or row.get("status") == APPROVED else {"back_to": row.get("status")}
-    _save(job_id, status=HANDED, his=True, **back)
-    return True
+    for _ in range(3):                        # her question, or its end, may come between the two
+        row = _state(job_id)
+        if row.get("status") not in OPEN or row.get("closed_at"):
+            return False
+        # His from now: what he sends to the site goes (`_handing`). Where it was is kept, for
+        # `give_back` (a second take-over of a page already his leaves that as it is).
+        back = {} if row.get("his") or row.get("status") == APPROVED else {"back_to": row.get("status")}
+        if _save(job_id, was=row["status"], status=HANDED, his=True, **back):
+            return True
+    return False
 
 
 def give_back(job_id: str) -> bool:

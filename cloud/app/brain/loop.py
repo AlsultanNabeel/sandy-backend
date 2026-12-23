@@ -488,6 +488,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source,
     ctx = TurnCtx(user_id=str(user_id), message=message, thread_id=thread_id,
                   source="voice" if source == "voice" else "chat",
                   with_image=any(a.get("kind") == "image" for a in attachments), turn_id=turn_id, claim=claim)
+    if attachments:
+        ctx.artifacts["outside"] = True   # words that are not his (`tools_browser.read_outside`)
     with turn_timing.step("before_turn"):
         held = confirm.live(pending_state)
         if history is None:

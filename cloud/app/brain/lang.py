@@ -413,6 +413,10 @@ PHRASES = {
                                      "وجرّب الحذف كمان مرّة، وبكمّل من وين وقفت.",
                                "en": "Not everything was deleted, some is left and your account still exists. "
                                      "Sign in again and delete once more, and I'll carry on from where I stopped."},
+    "signup_closed": {"ar": "التسجيل بدعوة هلق. إذا عندك حساب سجّل دخولك فيه.",
+                      "en": "New accounts are by invitation for now. If you have one, sign in to it."},
+    "sign_in_busy": {"ar": "في ضغط على الدخول هاللحظة. جرّب بعد شوي.",
+                     "en": "Sign-in is busy right now. Try again in a moment."},
     "account_unavailable": {"ar": "ما قدرت أحذف الحساب هلق، وما انمسح ولا شي. جرّب كمان شوي.",
                             "en": "I couldn't delete the account right now, and nothing was erased. Try again in a bit."},
     "summary_empty": {"ar": "ما في إشي مسجّل بهالفترة.", "en": "There's nothing logged in that period."},
@@ -1107,6 +1111,14 @@ PHRASES = {
                                 "رسالتك، أو رابط موجود بالصفحة زي ما هو.",
                           "en": "I didn't open that link: after reading a page I only open the same site, a "
                                 "link from your message, or a link on the page as it is."},
+    "page_link_acts": {"ar": "ما فتحت هالرابط على {site}: إنت مسجّل دخول هناك، والرابط شكله بيعمل إشي مش بس بينقرا. "
+                             "إذا بدك ياه ابعتلي الرابط.",
+                       "en": "I didn't open that link on {site}: you're signed in there and it looks like it does "
+                             "something, not just shows a page. Send me the link if you want it opened."},
+    "skill_from_outside": {"ar": "قريت كلام من برّا بهالطلب، فبسألك قبل ما أحفظ. المهارة «{name}»: {description}\n"
+                                 "الخطوات:\n{steps}\nبحفظها؟",
+                           "en": "I read outside text for this, so I'm asking before I keep it. The skill "
+                                 "\"{name}\": {description}\nIts steps:\n{steps}\nSave it?"},
     "page_carries_his": {"ar": "⚠️ انتبه: ما فتحت رابط على {site} لأنه كان فيه شي من معلوماتك. ممكن صفحة "
                                "حاولت تطلّعها.",
                          "en": "⚠️ Heads up: I didn't open a link on {site} because it carried something of "
