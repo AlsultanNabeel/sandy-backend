@@ -8,6 +8,7 @@ struct VoiceLearnView: View {
     @EnvironmentObject var lang: LanguageManager
     @State private var status: VoiceEnrollStatus?
     @State private var failed = false
+    @State private var unread = false
 
     var body: some View {
         ScrollView {
@@ -24,6 +25,8 @@ struct VoiceLearnView: View {
                                     .font(Theme.Typography.headline)
                                     .foregroundColor(Theme.Colors.accent)
                             }
+                        } else if unread {
+                            SandyNotice(lang.s("robot.voice.unread"), kind: .gentleWarning)
                         } else {
                             SkeletonList(rows: 1)
                         }
@@ -57,7 +60,12 @@ struct VoiceLearnView: View {
     }
 
     private func load() async {
-        if let s = try? await state.api.voiceEnrollStatus() { status = s }
+        do {
+            status = try await state.api.voiceEnrollStatus()
+            unread = false
+        } catch {
+            if !error.isCancellation { unread = true }
+        }
     }
 
     private func start() async {

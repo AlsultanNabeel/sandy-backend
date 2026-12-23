@@ -21,6 +21,9 @@ final class DevicesStore: LoadableStore {
     private var commandChain: Task<Void, Never>?
     /// What each device was last set to while its command is on the way, and which command.
     private var pending: [String: (state: String, generation: Int)] = [:]
+    /// The state before the commands on their way, moved on by each one that went: what a
+    /// device shows again when its latest did not.
+    private var known: [String: String] = [:]
     /// جيل آخر ضغطة تحكّم — نصالح (نعيد الجلب) مرة وحدة بعد آخر ضغطة بالدفعة
     /// فقط، بدل إعادة جلب لكل ضغطة (كانت تسبّب عاصفة إعادات ورسائل خطأ عابرة).
     private var controlGeneration = 0
@@ -103,7 +106,9 @@ final class DevicesStore: LoadableStore {
         // تحديث متفائل للحالة المعروضة.
         controlGeneration &+= 1
         let myGeneration = controlGeneration
+        var asked: String?
         if let idx = devices.firstIndex(where: { $0.id == device.id }) {
+            if pending[device.name] == nil { known[device.name] = devices[idx].state }
             switch action {
             case "on", "off":     devices[idx].state = action
             case "set":           devices[idx].state = value ?? devices[idx].state
@@ -111,6 +116,7 @@ final class DevicesStore: LoadableStore {
             case "close":         devices[idx].state = "close"
             default:              break
             }
+            asked = devices[idx].state
             pending[device.name] = (devices[idx].state, myGeneration)
         }
         // اربط الأمر بذيل الطابور: ينتظر السابق ثم ينفّذ. فشل أمر ما يوقف الطابور.
@@ -125,11 +131,15 @@ final class DevicesStore: LoadableStore {
             }
             do {
                 try await api.controlDevice(name: device.name, action: action, value: value)
+                if let asked { known[device.name] = asked }
             } catch let error as APIError where APIClient.isNotConnected(error) {
+                putBack(device.name, myGeneration)
                 notify("control.notConnected")
             } catch let error as APIError where error.code == "not_sent" {
+                putBack(device.name, myGeneration)
                 notify("control.notReached")
             } catch {
+                putBack(device.name, myGeneration)
                 if !error.isCancellation {
                     notify("control.controlFailed")
                 }
@@ -142,6 +152,13 @@ final class DevicesStore: LoadableStore {
             guard myGeneration == controlGeneration else { return }
             await load(api: api)
         }
+    }
+
+    /// The command did not go: the tile shows what it was, unless he pressed again since.
+    private func putBack(_ name: String, _ generation: Int) {
+        guard pending[name]?.generation == generation, let was = known[name],
+              let i = devices.firstIndex(where: { $0.name == name }) else { return }
+        devices[i].state = was
     }
 
     // ── إضافة/تعديل/حذف جهاز ──

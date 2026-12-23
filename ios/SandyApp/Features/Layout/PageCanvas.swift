@@ -306,6 +306,11 @@ struct CustomizeBar: View {
         }
         .padding(.horizontal, Theme.Spacing.md)
         .background(Capsule().fill(Theme.Colors.card))
+        .confirmationDialog(lang.s("layout.changedMeanwhile"), isPresented: $editor.changedMeanwhile,
+                            titleVisibility: .visible) {
+            Button(lang.s("layout.keepMine")) { withAnimation(.snappy) { editor.keepMine(api: state.api) } }
+            Button(lang.s("layout.takeLatest"), role: .destructive) { withAnimation(.snappy) { editor.cancel() } }
+        }
     }
 
     private func icon(_ name: String, _ key: String, enabled: Bool, action: @escaping () -> Void) -> some View {

@@ -48,6 +48,7 @@ struct TodayView: View {
     var body: some View {
         whole
             .task { await reload() }
+            .refreshOnReturn { await reload() }
             .modifier(HubFollow(store: hub))
             .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
                 Task { await reload() }

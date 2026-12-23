@@ -4,6 +4,23 @@ import XCTest
 /// Audit batch three: the session, sign-out and switching accounts.
 @MainActor
 final class SessionTests: XCTestCase {
+    /// I1-02: one failed read of the switches took his tables and pages off the screen until
+    /// the app was closed and opened.
+    func testTheSwitchesStayWhenTheirReadFails() async {
+        defer { StubNetwork.uninstall() }
+        let state = AppState()
+        state.api.token = SessionTests.token("features-\(UUID().uuidString.prefix(8))")
+        StubNetwork.install(json: #"{"on":["tables","boards"],"hidden":[]}"#)
+        await state.refreshFeatures()
+        XCTAssertTrue(state.showsTables)
+        StubNetwork.install(status: StubNetwork.offline, json: "{}")
+        await state.refreshFeatures()
+        XCTAssertTrue(state.showsTables)
+        await DiskCache.written()
+        XCTAssertEqual(DiskCache.load(ServerFeatures.self, key: "features", userId: state.api.currentUserId)?.on,
+                       ["tables", "boards"])
+    }
+
     override func tearDown() {
         StubNetwork.uninstall()
         super.tearDown()

@@ -4,6 +4,24 @@ import XCTest
 /// The chat store's sends (audit batch 11).
 @MainActor
 final class ChatStoreTests: XCTestCase {
+    /// I2-10: a rename or a delete with no network was undone later with no word.
+    func testARenameThatDidNotGoIsPutBackAndSaid() async {
+        let store = ChatStore()
+        store.conversations = [ConversationMeta(id: "c1", title: "قديم", updatedAt: "")]
+        StubNetwork.install(status: 500, json: "{}")
+        await store.rename(api: TestClient.make(), id: "c1", title: "جديد")
+        XCTAssertEqual(store.conversations.first?.title, "قديم")
+        XCTAssertNotNil(NoticeCenter.shared.notice)
+        NoticeCenter.shared.drop()
+        await store.delete(api: TestClient.make(), id: "c1")
+        XCTAssertTrue(store.conversations.isEmpty)
+        await UndoCenter.shared.commitBeforeSignOut()
+        for _ in 0..<60 where store.conversations.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.conversations.map(\.id), ["c1"])
+        XCTAssertNotNil(NoticeCenter.shared.notice)
+        NoticeCenter.shared.drop()
+    }
+
     override func tearDown() {
         StubNetwork.uninstall()
         // The store keeps the open conversation per account; the tests have none.

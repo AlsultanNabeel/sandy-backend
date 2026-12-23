@@ -261,7 +261,14 @@ final class ChatStore: ObservableObject {
                 self.conversations.insert(removed, at: min(idx, self.conversations.count))
             },
             commit: { [weak self] in
-                try? await api.deleteConversation(id: id)
+                do {
+                    try await api.deleteConversation(id: id)
+                } catch where (error as? APIError)?.status != 404 {
+                    self?.notChanged(error)
+                    if let self, !self.conversations.contains(where: { $0.id == id }) {
+                        self.conversations.insert(removed, at: min(idx, self.conversations.count))
+                    }
+                } catch {}   // gone already
                 await self?.loadList(api: api)
             })
     }
@@ -270,11 +277,23 @@ final class ChatStore: ObservableObject {
     func rename(api: APIClient, id: String, title: String) async {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if let i = conversations.firstIndex(where: { $0.id == id }) {
-            conversations[i].title = trimmed
+        let was = conversations.first { $0.id == id }?.title
+        func show(_ title: String) {
+            if let i = conversations.firstIndex(where: { $0.id == id }) { conversations[i].title = title }
         }
-        try? await api.renameConversation(id: id, title: trimmed)
+        show(trimmed)
+        do {
+            try await api.renameConversation(id: id, title: trimmed)
+        } catch {
+            if let was { show(was) }
+            notChanged(error)
+        }
         await loadList(api: api)
+    }
+
+    private func notChanged(_ error: Error) {
+        guard !error.isCancellation else { return }
+        NoticeCenter.shared.post((error as? APIError)?.message ?? LanguageManager.shared.s("blocks.errorSave"))
     }
 
     /// What the error line calls the user (their preferred name), set by the chat screen.

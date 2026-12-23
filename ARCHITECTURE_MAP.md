@@ -3041,6 +3041,10 @@ so folders are organisation only.
   main thread with `L10nErrors.s`. The widgets, the share extension and Siri carry their
   own pairs inline (they cannot read the app's tables) and follow `app_lang` in the shared
   group, the phone's before the app has written it (`WidgetLanguage`).
+- **Back in front.** Today, Home, his pages and the layout read again (`View.refreshOnReturn`: a
+  real return from the background, thirty seconds apart at least), Home after a chat turn or a
+  call too. The server's switches (`AppState.serverFeatures`) open on the last answer kept for
+  the account and are read again on every return; a read that failed changes nothing.
 - **Two servers** (`Backend.Server`: production, staging at `Backend.stagingURL`, which
   takes the staging app's Heroku address once it is made). Each keeps its own sign-in: the
   token in use is always in the shared Keychain slot the widget and share extension read
@@ -3414,7 +3418,9 @@ so folders are organisation only.
   test`). `LayoutStore` (not observed by views) opens on the disk copy (`LayoutRepository`, an
   actor), then `GET /api/layout`, and publishes only the pages a change touched
   (`changedPages`); an edit goes out debounced as one `PUT` against its revision, a 409 taking
-  the server's copy. «رتّب الصفحة» at the end of every page starts customize mode (`PageEditor`, a
+  the server's copy and saying so. One the server did not get is marked on disk
+  (`layout.unsent`) and goes before the next read; Done on a page that changed elsewhere
+  meanwhile asks which arrangement stays (`PageEditor.changedMeanwhile`). «رتّب الصفحة» at the end of every page starts customize mode (`PageEditor`, a
   draft of the whole document with its own undo and redo): each component outlined, untouchable,
   with remove and settings buttons, dragged by id onto another (`draggable`/`dropDestination`,
   the document changes only on the drop) or onto the end zone; `CustomizeBar` (cancel, undo,

@@ -84,6 +84,7 @@ struct MainTabView: View {
         // His pages (`LayoutStore`): read once here for every tab, and again when Sandy or
         // another phone changed them (`{"sync": "layout"}`).
         .task { await LayoutStore.shared.load(api: state.api) }
+        .refreshOnReturn { await LayoutStore.shared.load(api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyLayoutChanged)) { _ in
             Task { await LayoutStore.shared.load(api: state.api) }
         }

@@ -28,6 +28,33 @@ final class DailyNudgeTests: XCTestCase {
         XCTAssertEqual(store.nudge?.text, "يومك خفيف", "a failed first fetch kept the card away all day")
     }
 
+    /// I3-27: an app kept alive showed yesterday's line until it was killed.
+    func testANewDayAsksForItsLine() async {
+        let api = client()
+        let store = DailyNudgeStore()
+        StubNetwork.install(json: #"{"kind":"agenda","text":"مبارح"}"#)
+        await store.loadIfNeeded(api: api)
+        StubNetwork.install(json: #"{"kind":"agenda","text":"اليوم"}"#)
+        await store.loadIfNeeded(api: api)
+        XCTAssertEqual(store.nudge?.text, "مبارح", "once a day")
+        store.now = { Date().addingTimeInterval(86_400) }
+        await store.loadIfNeeded(api: api)
+        XCTAssertEqual(store.nudge?.text, "اليوم")
+    }
+
+    /// I2-15, I3-02: only a real return, and not twice within a moment.
+    func testAReturnReadsAgain() {
+        let start = Date()
+        var gate = ReturnGate(now: start)
+        XCTAssertFalse(gate.back(now: start.addingTimeInterval(600)), "it never left")
+        gate.left()
+        XCTAssertFalse(gate.back(now: start.addingTimeInterval(5)))
+        gate.left()
+        XCTAssertTrue(gate.back(now: start.addingTimeInterval(3600)))
+        gate.left()
+        XCTAssertFalse(gate.back(now: start.addingTimeInterval(3605)))
+    }
+
     /// L11: an answer that did not go stopped the spinner and said nothing.
     func testAFailedAnswerIsShownAndKept() async {
         let store = DailyNudgeStore()

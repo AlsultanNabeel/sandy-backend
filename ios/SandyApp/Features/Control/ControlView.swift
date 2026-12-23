@@ -49,9 +49,11 @@ struct ControlView: View {
                     .environmentObject(state)
                     .environmentObject(lang)
             }
-            .task {
-                await store.load(api: state.api)
-                await loadTimers()
+            .task { await reload() }
+            .refreshOnReturn { await reload() }
+            // After a chat turn or a call: «طفي الضو» shows on the tile too.
+            .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
+                Task { await reload() }
             }
             .sheet(item: $adding) { type in
                 DeviceSheet(nodes: store.nodes, startType: type) { draft in
@@ -353,6 +355,11 @@ struct ControlView: View {
         }
         .frame(minHeight: 52)
         .accessibilityElement(children: .contain)
+    }
+
+    private func reload() async {
+        await store.load(api: state.api)
+        await loadTimers()
     }
 
     private func loadTimers() async {
