@@ -1,13 +1,15 @@
 name: Sandy Tests
 on:
+  # Every branch: a fault is seen before the merge, not on main while Heroku is already deploying it.
   push:
-    branches:
-      - "main"
-      - "sandy-task-*"   # ساندي تنشئ هاد الـ branches وتنتظر CI قبل ما تفتح PR
   pull_request:
     branches: ["main"]
 
-# السر هون: ضيف هاد المتغير على مستوى الـ workflow كامل
+# Nothing here writes to the repository. The actions are pinned by commit, not by a tag their owner
+# can move; the comment beside each is the version that commit is.
+permissions:
+  contents: read
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -16,15 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Setup Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.11"
 
       - name: Install dependencies
-        # Both files, both pinned. The tool versions used to be resolved fresh on
+        # Both files, both pinned, and constraints.txt pins what they bring. The tool versions used to be resolved fresh on
         # every run (`pip install pytest ruff ...` with no versions), so the same
         # commit could pass in the morning and fail after lunch because `ruff`
         # shipped a new rule — a red build with no change behind it, which is the
@@ -56,17 +58,33 @@ jobs:
           done
           [ -n "$primary" ] || { echo "The replica set has no primary"; docker logs mongo; exit 1; }
 
+      - name: The JSON library the robot's link is built with
+        # tests/test_firmware_link.py compiles the robot's side of the control link and runs it
+        # against the server's. It needs the cJSON the component manager would fetch: the commit
+        # espressif/cjson 1.7.19~2 carries (firmware/brain-core/dependencies.lock). With CI set the
+        # test fails without it, it no longer skips.
+        run: |
+          dir=firmware/brain-core/managed_components/espressif__cjson/cJSON
+          at=https://raw.githubusercontent.com/DaveGamble/cJSON/b2890c8d76bbb64e710585ebc0a917196b9c67e7
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/cJSON.c" "$at/cJSON.c"
+          curl -sSfL --retry 3 -o "$dir/cJSON.h" "$at/cJSON.h"
+          sha256sum -c - <<EOF
+          607e756460fa0de37d20a7a9181f2de29c97bfb7ce5a0e6c2f548243836cd852  $dir/cJSON.c
+          25b0145150d500498e4d209cec69c18c42cf818bffcc54690be3b895a2a16dee  $dir/cJSON.h
+          EOF
+
       - name: Run tests with coverage
         env:
           SANDY_TEST_MONGO_URI: mongodb://localhost:27017/?replicaSet=rs0&directConnection=true
         # `--cov-fail-under` is the point of measuring it. Without a floor the
         # coverage number was decoration: it could fall for twenty commits and
-        # nothing would say so. 55 is set just under the current 57 — close
+        # nothing would say so. 86 sits under the 88.6 of 22 Dec 2026: close
         # enough that deleting a tested module is caught, loose enough that an
         # ordinary refactor is not. Raise it when it earns raising; never lower
         # it to make a build pass.
         run: |
-          pytest tests/ -q --cov=cloud/app --cov-report=xml --cov-fail-under=55
+          pytest tests/ -q --cov=cloud/app --cov-report=xml --cov-fail-under=86
 
       - name: Upload coverage to Codecov
         # Not on a fork. `secrets` are not given to a workflow triggered from a
@@ -75,7 +93,7 @@ jobs:
         # arrive from outside. `fail_ci_if_error: false` covers the rest: Codecov
         # being down is not this repository being broken.
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork }}
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac  # v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
@@ -117,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Provide placeholder secrets.h
         # secrets.h is gitignored (it holds the Wi-Fi password and the
@@ -143,7 +161,7 @@ jobs:
         run: scripts/ci_pull_image.sh espressif/idf:v6.0.1
 
       - name: Build the robot brain (ESP-IDF)
-        uses: espressif/esp-idf-ci-action@v1
+        uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d  # v1
         with:
           # The exact version the owner builds and flashes with, from
           # dependencies.lock. A gate on a different toolchain is worse than no
@@ -155,17 +173,14 @@ jobs:
 
   # ── iPhone app ──────────────────────────────────────────────────────────────
   #
-  # Twenty-one thousand lines of Swift with no build gate at all. This does not
-  # run the app or take screenshots — it answers the one question that matters
-  # before a merge: does it still compile?
-  #
-  # macOS runners are billed at ten times the Linux rate, so this stays a build
-  # and a lint rather than a full test matrix.
+  # The type check first, because it is quick; then the whole scheme (the app, the widgets, the
+  # share extension) built for a simulator and its unit tests run there. macOS runners cost nothing
+  # for a public repository.
   ios:
     runs-on: macos-15
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Type-check the app sources
         # Drives the Swift compiler over the app sources directly (no signing,
@@ -188,6 +203,22 @@ jobs:
         run: |
           cd ios && swift test
 
+      - name: Build the app and its extensions, and run its tests
+        # The type check above reads the app's own sources only: a symbol gone from the widget, the
+        # share extension or a test shows up here.
+        env:
+          SANDY_SIM: iPhone 16 Pro
+        run: scripts/run_ios_tests.sh
+
+      - name: Keep the app's test results when they fail
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ios-test-results
+          path: ios/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
       # Style comes after correctness on purpose. Ordered the other way, one
       # long line hid the answer to "does it still compile?" — which is the only
       # question that can actually block a merge.
@@ -198,5 +229,9 @@ jobs:
       # rest are advice and print as advice.
       - name: Lint (SwiftLint)
         run: |
-          brew install swiftlint
-          swiftlint --config .swiftlint.yml
+          # One version, checked: a new one can bring a rule that fails a file nobody touched.
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/swiftlint.zip" \
+            https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip
+          echo "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0  $RUNNER_TEMP/swiftlint.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
+          "$RUNNER_TEMP/swiftlint/swiftlint" --config .swiftlint.yml
