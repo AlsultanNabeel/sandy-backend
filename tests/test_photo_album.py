@@ -167,10 +167,9 @@ def test_the_grid_gets_a_small_copy_and_the_viewer_the_whole_photo(album, monkey
 
     from PIL import Image
 
-    from app.api import photos_api
     from app.features import photo_album
     c, h, _db, _later = album
-    monkeypatch.setattr(photos_api, "_read_bytes", lambda _db, oid: photo_album._gridfs.files[oid])
+    monkeypatch.setattr(photo_album, "photo_bytes", lambda doc: photo_album._gridfs.files[doc["grid_id"]])
     whole = _picture(1600, 1200)
     sent = {"image": base64.b64encode(whole).decode()}
     photo = c.post("/api/photos", json=sent, headers=h).get_json()["id"]

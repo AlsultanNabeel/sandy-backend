@@ -27,7 +27,7 @@ from typing import Any, Dict, Mapping, Optional
 
 from flask import Response, jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import flagged
 from app.api.tables_api import _json
 from app.blocks import _base, boards, changes
 from app.blocks.boards import BoardError
@@ -41,9 +41,6 @@ def _switched(view):
     """Runs in the caller's tenant, only for an account with the switch on."""
     @functools.wraps(view)
     def wrapped(*args, claims, **kwargs):
-        from app.utils import flags
-        if not flags.on(boards.SWITCH, claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
         try:
             return view(*args, claims=claims, **kwargs)
         except BoardError as exc:
@@ -53,7 +50,7 @@ def _switched(view):
                 if board is not None:
                     out["board"] = shown(board, claims["user_id"])
             return jsonify(out), _STATUS.get(exc.kind, 400)
-    return require_tenant(wrapped)
+    return flagged(boards.SWITCH)(wrapped)
 
 
 def _app_piece(p: Mapping[str, Any]) -> Dict[str, Any]:

@@ -102,10 +102,8 @@ def limit_response(code: str) -> dict:
 
 
 def meter_claims(claims: dict) -> Optional[Tuple[dict, int]]:
-    """Meter a signed-in caller: a ready ``(body, 429)`` refusal, or None. Guests aren't metered here."""
-    if (claims or {}).get("role", "guest") == "guest":
-        return None
-    over = meter_or_error(claims.get("role", "user"), str(claims.get("user_id") or ""))
+    """Meter a signed-in caller: a ready ``(body, 429)`` refusal, or None."""
+    over = meter_or_error(claims["role"], str(claims["user_id"]))
     if over:
         return limit_response(over), 429
     return None

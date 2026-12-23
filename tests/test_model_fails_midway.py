@@ -16,7 +16,7 @@ from app.utils.user_profiles import active_user_profile_context
 
 def _turn(complete, message="ضيفي حليب", language="ar"):
     with active_user_profile_context(A), lang.using(language):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web", complete=complete)
+        return loop.run_turn(message, user_id="userA", chat_id="userA", complete=complete)
 
 
 def _script(*replies):

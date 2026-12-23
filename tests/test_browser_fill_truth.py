@@ -38,7 +38,6 @@ def _yes(language):
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_sent_is_said_of_a_send_the_site_answered_well(world, language):  # noqa: F811
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] and "✅" in done["reply"]
 
 
@@ -46,7 +45,6 @@ def test_sent_is_said_of_a_send_the_site_answered_well(world, language):  # noqa
 def test_a_site_that_refuses_the_send_is_not_told_as_sent(world, language, words):  # noqa: F811
     world.answered = 500
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and words in done["reply"] and "✅" not in done["reply"]
     assert _job(_last_job())["status"] == browser_job.FAILED
 
@@ -55,7 +53,6 @@ def test_a_site_that_refuses_the_send_is_not_told_as_sent(world, language, words
 def test_a_send_with_no_answer_is_not_told_as_sent(world, language, words):  # noqa: F811
     world.answered = None
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and words in done["reply"] and "✅" not in done["reply"]
 
 
@@ -208,7 +205,7 @@ def test_an_unrelated_message_never_asks_the_fills_question_again_nor_lets_it_go
     state = held
     for _ in range(2):
         with active_user_profile_context(A):
-            out = loop.run_turn(message, user_id="userA", chat_id="userA", source="web", pending_state=state,
+            out = loop.run_turn(message, user_id="userA", chat_id="userA", pending_state=state,
                                 complete=ScriptedModel(text_reply("ok")))
         state = out["pending_state"]
         assert question not in out["final_response"] and state and state["steps"][0]["ids"] == ["j1"]
@@ -269,7 +266,6 @@ def test_a_technical_page_is_said_in_a_sentence_never_pasted(world, monkeypatch,
     world.result = ECHO
     seen = _judge(monkeypatch, '{"accepted": true, "reason": ""}')
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] and "✅" in done["reply"] and words in done["reply"]
     assert '"headers"' not in done["reply"] and "httpbin.org" not in done["reply"].replace("forms.example.com", "")
     assert seen[0][0] == "fill_result" and not _job(_last_job()).get("result")
@@ -279,7 +275,6 @@ def test_a_technical_page_is_said_in_a_sentence_never_pasted(world, monkeypatch,
 def test_a_page_that_refuses_is_said_with_its_reason_and_not_as_sent(world, monkeypatch, language):  # noqa: F811
     _judge(monkeypatch, '{"accepted": false, "reason": "رقم الهاتف غير صحيح"}')
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and "رقم الهاتف غير صحيح" in done["reply"] and "✅" not in done["reply"]
     assert _job(_last_job())["status"] == browser_job.FAILED
 

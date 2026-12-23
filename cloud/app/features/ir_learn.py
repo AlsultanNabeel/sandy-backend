@@ -91,7 +91,7 @@ def captured(node_id: str, code: str) -> Optional[Dict[str, Any]]:
     when a window is open, else None. Saved in the robot owner's scope only."""
     from app.features import robot_busy
     from app.features.device_store import learn_ir_button
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     db = get_db()
     node_id = (node_id or "").strip()
     if db is None or not node_id or not str(code or "").strip():
@@ -105,8 +105,7 @@ def captured(node_id: str, code: str) -> Optional[Dict[str, Any]]:
     user_id = str((row or {}).get("user_id") or "")
     if not user_id or not armed or float(armed.get("until") or 0) < _clock():
         return None
-    with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
-                                      "permissions": "all", "relation": "user"}):
+    with active_user_profile_context(as_user(user_id)):
         r = learn_ir_button(str(armed.get("device") or ""), str(armed.get("button") or ""), code)
     saved = {"device": armed.get("device"), "button": armed.get("button"), "at": _clock(),
              "ok": bool(r.get("ok"))}

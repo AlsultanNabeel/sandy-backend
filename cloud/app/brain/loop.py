@@ -375,7 +375,7 @@ def _fast(message: str, ctx: TurnCtx) -> Optional[Dict[str, Any]]:
 
 
 def run_turn(message: str, user_id: str, chat_id: str, *,
-             pending_state: Optional[Dict[str, Any]] = None, source: str = "user",
+             pending_state: Optional[Dict[str, Any]] = None,
              conversation_id: Optional[str] = None,
              attachments: Optional[List[Dict[str, Any]]] = None,
              complete: Optional[Callable] = None, client_msg_id: str = "",
@@ -390,15 +390,15 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
 
     With ``deferred`` the turn's last writes are not made here but handed back as
     ``state["writes"]`` (`Writes`), for a caller that answers between them."""
-    trace = trace_store.Trace(user_id, "voice" if source == "voice" else "chat",
+    trace = trace_store.Trace(user_id, "chat",
                               thread_id=str(conversation_id or chat_id))
     state = None
     turn_timing.label(trace.id)
     with turn_scope(), trace_store.using(trace), lang.using(lang.of(message)), \
-            lang.naming(), events.using_source("voice" if source == "voice" else "chat"):
+            lang.naming(), events.using_source("chat"):
         try:
             state = _run_turn(message, user_id, chat_id, pending_state=pending_state,
-                              source=source, conversation_id=conversation_id, attachments=attachments or [],
+                              conversation_id=conversation_id, attachments=attachments or [],
                               complete=complete or router.for_user(user_id),
                               client_msg_id=client_msg_id, history=history,
                               turn_id=trace.id, answer=answer, claim=claim)
@@ -479,14 +479,14 @@ def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
     return (message + " " + marks).strip()
 
 
-def _run_turn(message, user_id, chat_id, *, pending_state, source,
+def _run_turn(message, user_id, chat_id, *, pending_state,
               conversation_id, attachments, complete, client_msg_id, history,
               turn_id, answer="", claim=None) -> Dict[str, Any]:
     t0 = time.perf_counter()
     began = datetime.now(timezone.utc)
     thread_id = str(conversation_id or chat_id)
     ctx = TurnCtx(user_id=str(user_id), message=message, thread_id=thread_id,
-                  source="voice" if source == "voice" else "chat",
+                  source="chat",
                   with_image=any(a.get("kind") == "image" for a in attachments), turn_id=turn_id, claim=claim)
     if attachments:
         ctx.artifacts["outside"] = True   # words that are not his (`tools_browser.read_outside`)
@@ -575,7 +575,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source,
         made_parts = _parts(ctx, outcome, text, undo, shown is not None)
     memory = _in_this_context(lambda: stm.save(
         thread_id, user_id, _remembered_line(message, attachments), remembered,
-        via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
+        via="شات التطبيق", source=ctx.source,
         effects=effects, msg_id=client_msg_id))
     return {
         "writes": Writes(memory, after=_in_this_context(lambda: _each(ctx.artifacts.get("after") or []))),
@@ -609,8 +609,7 @@ def _parts(ctx: TurnCtx, outcome: Dict[str, Any], text: str, undo: Optional[Dict
            cut: bool) -> List[Dict[str, Any]]:
     """The reply's parts (`parts.py`), for a chat account with the switch on; none for a
     failed, stopped or cut reply, whose words were not all his to see."""
-    if ctx.source == "voice" or outcome.get("error") or outcome.get("stopped") or cut \
-            or not parts.on(ctx.user_id):
+    if outcome.get("error") or outcome.get("stopped") or cut or not parts.on(ctx.user_id):
         return []
     held = outcome.get("pending") if not outcome.get("quiet") else None
     try:
@@ -805,7 +804,7 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
             memory: List[str] = []
             with turn_timing.step("prompt"):
                 steady, changing = context.build_system(user_id, message, history,
-                                                        spoken=ctx.source == "voice", thread_id=thread_id,
+                                                        thread_id=thread_id,
                                                         told=told, memory=memory,
                                                         brief=day_brief.brief_block(brief))
                 tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])

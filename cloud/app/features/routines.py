@@ -31,8 +31,8 @@ from app.brain import lang
 from app.brain.matching import match_key
 from app.features import suggestions_store, trace_store
 from app.utils.ltm_crypto import decrypt_field
-from app.utils.time import USER_TZ
-from app.utils.user_profiles import active_user_profile_context
+from app.utils.time import USER_TZ, as_utc
+from app.utils.user_profiles import active_user_profile_context, as_user
 
 logger = logging.getLogger(__name__)
 
@@ -76,17 +76,13 @@ def label_key(label: str) -> str:
     return " ".join(re.sub(r"\d+", " ", match_key(label)).split())
 
 
-def _aware(at: datetime) -> datetime:
-    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
-
-
 def from_events(since: datetime) -> List[Dict[str, Any]]:
     """His additions to a list or his log since ``since``, as occurrences."""
     found = events.since(events.seq_at(since))
     taken_back: Dict[str, List[datetime]] = {}
     for e in found:
         if e.get("op") == "removed":
-            taken_back.setdefault(str(e.get("row")), []).append(_aware(e["at"]))
+            taken_back.setdefault(str(e.get("row")), []).append(as_utc(e["at"]))
     out = []
     for e in found:
         if e.get("op") != "added" or e.get("source") not in _BY_HIM:
@@ -98,7 +94,7 @@ def from_events(since: datetime) -> List[Dict[str, Any]]:
         after = e.get("after") or {}
         if (after.get("data") or {}).get("repeat") or after.get("recurrence"):
             continue
-        at = _aware(e["at"])
+        at = as_utc(e["at"])
         if any(timedelta(0) <= gone - at <= timedelta(minutes=TAKEN_BACK_MIN)
                for gone in taken_back.get(str(e.get("row")), [])):
             continue
@@ -121,7 +117,7 @@ def from_traces(user_id: str, since: datetime) -> List[Dict[str, Any]]:
             continue
         args = {k: v for k, v in t["args"].items() if k not in _TIME_ARGS and v not in (None, "")}
         shape = sorted((k, match_key(v) if isinstance(v, str) else v) for k, v in args.items())
-        out.append({"key": _key("tool", t["name"], shape), "source": "tool", "at": _aware(t["at"]),
+        out.append({"key": _key("tool", t["name"], shape), "source": "tool", "at": as_utc(t["at"]),
                     "what": {"name": t["name"], "args": args}, "said": t.get("request") or None})
     return out
 
@@ -295,7 +291,7 @@ def scan_due(mongo_db, now: Optional[datetime] = None) -> int:
     for uid in accounts_to_scan(mongo_db, now):
         if done >= ACCOUNTS_A_MINUTE:
             break
-        profile = {"chat_id": uid, "user_id": uid, "relation": "user", "permissions": "all"}
+        profile = as_user(uid)
         with active_user_profile_context(profile):
             local = now.astimezone(USER_TZ)
             if local.hour != SCAN_HOUR or not _claim(mongo_db, uid, local.date().isoformat()):

@@ -2243,8 +2243,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
 
     def _open_session(who: str, channel: str, language: str) -> str:
         from app.features import listen_store
-        from app.utils.user_profiles import active_user_profile_context
-        with active_user_profile_context(listen_store.owner_profile(who)):
+        from app.utils.user_profiles import active_user_profile_context, as_user
+        with active_user_profile_context(as_user(who)):
             return listen_store.open_session(channel, language)
 
     def _consent_told(who: str) -> bool:

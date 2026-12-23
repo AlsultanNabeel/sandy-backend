@@ -59,10 +59,6 @@ def offline_line(label: str) -> str:
     return lang.say("device_offline", label=label)
 
 
-# «شوي» on a dimmer: a fifth of its range.
-STEP = 20
-
-
 def _targets(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
     """(devices, names not found) for one `device`, a list of `devices`, or a `room`."""
     from app.features.device_store import get_device, list_devices
@@ -81,7 +77,7 @@ def _targets(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
 
 
 def _relative(device: Dict[str, Any], by: Any) -> Optional[str]:
-    """A dimmer's level moved by ``by`` from where it is («خفّفي شوي» = -STEP)."""
+    """A dimmer's level moved by ``by`` from where it is («خفّفي شوي» = -20)."""
     try:
         step = int(by)
     except (TypeError, ValueError):

@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.utils.tenant_db import scoped
-from app.utils.time import USER_TZ
+from app.utils.time import USER_TZ, as_utc
 from app.db import configure, get_db
 
 logger = logging.getLogger(__name__)
@@ -52,7 +52,7 @@ def _focus_payload(s: Optional[Dict[str, Any]]) -> str:
     as it is), or ``{"phase":"off"}`` with no session."""
     if not s or s.get("state") != "active":
         return json.dumps({"phase": "off"}, separators=(",", ":"))
-    pe = _aware(s.get("phase_ends_at"))
+    pe = as_utc(s.get("phase_ends_at"))
     remaining = max(0, int((pe - datetime.now(timezone.utc)).total_seconds())) if pe else 0
     phase = s.get("phase", "focus")
     # A break follows its round's focus, so that round is done; in a focus it is not yet.
@@ -211,12 +211,6 @@ def start_focus(focus_min: int = 25, label: str = "", break_min: int = 0,
     }
 
 
-def _aware(dt):
-    if dt is None:
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
-
-
 def stop_focus(completed: bool = True, end_scene: bool = True,
                chime: bool = True) -> Dict[str, Any]:
     """ينهي الجلسة: completed=True إنجاز (وبيطبّق end_scene إلا لو end_scene=False)، False إلغاء.
@@ -236,7 +230,7 @@ def stop_focus(completed: bool = True, end_scene: bool = True,
 def _finish(s: Dict[str, Any], *, completed: bool, end_scene: bool, chime: bool) -> Dict[str, Any]:
     """``stop_focus`` of the session as it was read, once."""
     now = datetime.now(timezone.utc)
-    started = _aware(s["started_at"])
+    started = as_utc(s["started_at"])
     elapsed_min = max(0, int((now - started).total_seconds() / 60))
 
     # Earned focus minutes: breaks don't count; a cancel counts finished cycles plus the partial one.
@@ -247,7 +241,7 @@ def _finish(s: Dict[str, Any], *, completed: bool, end_scene: bool, chime: bool)
     else:
         focused_min = focus_min * (cycle_idx - 1)
         if s.get("phase", "focus") == "focus":
-            pe = _aware(s.get("phase_ends_at"))
+            pe = as_utc(s.get("phase_ends_at"))
             rem = max(0, (pe - now).total_seconds()) if pe else 0
             focused_min += max(0, int((focus_min * 60 - rem) // 60))
     focused_min = max(0, focused_min)
@@ -277,7 +271,7 @@ def _advance(s: Optional[Dict[str, Any]]) -> bool:
     coll = _coll()
     if coll is None or not s or s.get("state") != "active":
         return False
-    pe = _aware(s.get("phase_ends_at"))
+    pe = as_utc(s.get("phase_ends_at"))
     now = datetime.now(timezone.utc)
     if pe is None or now < pe:
         return False
@@ -358,7 +352,7 @@ def focus_status() -> Dict[str, Any]:
     s = _catch_up()
     if not s:
         return {"active": False}
-    pe = _aware(s.get("phase_ends_at"))
+    pe = as_utc(s.get("phase_ends_at"))
     now = datetime.now(timezone.utc)
     remaining_sec = max(0, int((pe - now).total_seconds())) if pe else 0
     return {
@@ -381,8 +375,8 @@ def focus_status() -> Dict[str, Any]:
 
 
 def _history_row(d: Dict[str, Any]) -> Dict[str, Any]:
-    started = _aware(d.get("started_at"))
-    ended = _aware(d.get("ended_at"))
+    started = as_utc(d.get("started_at"))
+    ended = as_utc(d.get("ended_at"))
     minutes = d.get("focused_min")
     if minutes is None and started and ended:
         minutes = int((ended - started).total_seconds() / 60)
@@ -424,7 +418,7 @@ def _read_iso(value: str) -> Optional[datetime]:
         at = datetime.fromisoformat(str(value or "").strip())
     except ValueError:
         return None
-    return _aware(at).astimezone(timezone.utc)
+    return as_utc(at).astimezone(timezone.utc)
 
 
 # How many of a period's sessions she is handed to name; the total counts them all.

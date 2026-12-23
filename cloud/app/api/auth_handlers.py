@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 _JWT_ALGO = "HS256"
 AUTH_TOKEN_HOURS = 24 * 7    # any signed-in user
-GUEST_TOKEN_HOURS = 48
+ROLES = ("owner", "user")  # a token of any other is refused
 # A signed-in token this old comes back renewed (`RENEWED_HEADER`), so a session in use
 # never reaches its end; one left unused for AUTH_TOKEN_HOURS does.
 RENEW_AFTER_HOURS = 24
@@ -87,10 +87,9 @@ def auth_refused(code: str, status: int, phrase: str):
 
 def make_token(role: str, user_id: Optional[str] = None, gen: int = 0) -> str:
     """``gen`` is the account's token generation (`users_store.token_generation`)."""
-    hours = GUEST_TOKEN_HOURS if role == "guest" else AUTH_TOKEN_HOURS
     payload = {
         "role": role,
-        "exp": datetime.now(timezone.utc) + timedelta(hours=hours),
+        "exp": datetime.now(timezone.utc) + timedelta(hours=AUTH_TOKEN_HOURS),
         "iat": datetime.now(timezone.utc),
         "jti": str(uuid.uuid4()),
     }
@@ -136,10 +135,11 @@ def forget_generation(user_id: str) -> None:
 
 
 def account_allows(claims: dict) -> bool:
-    """False when a signed-in token's account is gone or moved to another generation."""
+    """False when a token is not a signed-in account's, or the account is gone or moved to
+    another generation."""
     user_id = claims.get("user_id")
-    if claims.get("role") == "guest" or not user_id:
-        return True
+    if claims.get("role") not in ROLES or not user_id:
+        return False
     from app.features.users_store import GenerationUnreadable
     try:
         gen = account_generation(str(user_id))
@@ -165,15 +165,12 @@ def _role_now(claims: dict) -> str:
 
 def renewed_token(claims: dict) -> Optional[str]:
     """A new token for a signed-in account whose token is RENEW_AFTER_HOURS old, on the
-    same generation. None for a guest or a fresh token; a revoked, orphaned or expired one
+    same generation. None for a fresh token; a revoked, orphaned or expired one
     never gets here (`require_auth` refused it)."""
-    user_id = claims.get("user_id")
-    if claims.get("role") == "guest" or not user_id:
-        return None
     if time.time() - float(claims.get("iat") or 0) < RENEW_AFTER_HOURS * 3600:
         return None
     try:
-        return make_token(_role_now(claims), user_id=str(user_id),
+        return make_token(_role_now(claims), user_id=str(claims["user_id"]),
                           gen=int(claims.get("gen") or 0))
     except RuntimeError:
         return None
@@ -210,19 +207,17 @@ def require_auth(view):
             claims = _claims_from_request()
             if not claims or not account_allows(claims):
                 return jsonify({"error": "unauthorized"}), 401
-            if claims.get("role") != "guest" and request.headers.get("X-Timezone"):
+            if request.headers.get("X-Timezone"):
                 # The phone says where it is on every call; kept only when it changed.
                 from app.utils.time import note_zone
                 note_zone(claims.get("user_id"), request.headers["X-Timezone"])
             from app.brain import lang
-            uid = str(claims.get("user_id") or "")
-            if claims.get("role") != "guest" and request.headers.get("X-Lang"):
+            uid = str(claims["user_id"])
+            if request.headers.get("X-Lang"):
                 # The app's language setting (the phone's at first); kept only when it changed.
                 lang.note(uid, request.headers["X-Lang"])
             # A route's own message is in the user's language; a chat reply sets its message's.
-            # A guest keeps no language: the one the app sends is used as it is.
-            guest = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
-            with lang.using(lang.for_user(uid) if claims.get("role") != "guest" else guest):
+            with lang.using(lang.for_user(uid)):
                 response = view(*args, claims=claims, **kwargs)
             renewed = renewed_token(claims)
             if renewed is None:
@@ -235,12 +230,10 @@ def require_auth(view):
 
 
 def require_tenant(view):
-    """Auth for a mutating endpoint: 401 without a token, 403 for guests, then runs in the caller's tenant context."""
+    """Auth for a mutating endpoint: 401 without a token, then runs in the caller's tenant context."""
 
     @functools.wraps(view)
     def _inner(*args, claims, **kwargs):
-        if claims.get("role") == "guest":
-            return jsonify({"error": "forbidden"}), 403
         from app.utils.user_profiles import (
             active_user_profile_context,
             build_user_profile,

@@ -33,7 +33,6 @@ def _do_search(
                 "title": str(item.get("title") or "").strip(),
                 "url": str(item.get("url") or "").strip(),
                 "text": str(item.get("text") or "").strip(),
-                "published_date": str(item.get("publishedDate") or "").strip(),
             }
         )
     return results

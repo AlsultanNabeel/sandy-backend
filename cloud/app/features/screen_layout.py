@@ -534,11 +534,6 @@ def get(user_id: str) -> Dict[str, Any]:
     return _served(clean(migrate(row), _device_names()), _history(row))
 
 
-def guest() -> Dict[str, Any]:
-    """What a guest sees: every built-in page as it starts, nothing kept."""
-    return _served(default_doc(), {"past": [], "future": []})
-
-
 def _commit(user_id: str, new: Dict[str, Any], base_rev: int,
             history: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """Writes `new` if the stored revision is still `base_rev`, else raises Stale. The replaced

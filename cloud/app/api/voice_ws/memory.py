@@ -199,13 +199,12 @@ def session_context_for(user_id: str, channel: str, label: str,
 
     Identity, channel and name come in as arguments: the session's context is not here.
     """
-    from app.api.voice_ws.tools import _voice_profile
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     set_voice_identity(user_id)
     set_voice_channel(channel)
     set_voice_speaker_label(label)
-    with active_user_profile_context(_voice_profile(user_id) if user_id else None):
+    with active_user_profile_context(as_user(user_id) if user_id else None):
         return session_context(history, live)
 
 
@@ -213,13 +212,12 @@ def brief_told(user_id: str, brief: Optional[Dict[str, Any]]) -> None:
     """He greeted her on the call, which carries his day's brief: it is told, and what it held
     seen (`day_brief`), in his own profile (a pool thread). ``brief`` is the one composed when the
     call opened, so a result that came after it stays unseen; None, the call had none."""
-    from app.api.voice_ws.tools import _voice_profile
     from app.features import day_brief
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     if not user_id or brief is None:
         return
-    with active_user_profile_context(_voice_profile(user_id)):
+    with active_user_profile_context(as_user(user_id)):
         try:
             day_brief.seen(brief)
             day_brief.told(user_id)
@@ -254,8 +252,7 @@ def _save_voice_turn(user_text: str, sandy_text: str,
 
     Identity and channel come in as arguments (this runs on a pool thread).
     """
-    from app.api.voice_ws.tools import _voice_profile
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     # Always set, even empty: pool threads keep context between jobs.
     set_voice_identity(user_id)
@@ -263,7 +260,7 @@ def _save_voice_turn(user_text: str, sandy_text: str,
     chat_id = _stm_chat_id()
     if not chat_id or not user_text or not sandy_text:
         return
-    with active_user_profile_context(_voice_profile(chat_id)):
+    with active_user_profile_context(as_user(chat_id)):
         stm.save(chat_id, chat_id, user_text, sandy_text, via=get_voice_channel(),
                  source="voice")
 

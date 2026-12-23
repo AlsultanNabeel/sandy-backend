@@ -37,7 +37,7 @@ def test_a_page_handed_to_him_is_told_with_no_link(language):
 
 def _turn(model, message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web", complete=model)
+        return loop.run_turn(message, user_id="userA", chat_id="userA", complete=model)
 
 
 @pytest.mark.parametrize("written", [

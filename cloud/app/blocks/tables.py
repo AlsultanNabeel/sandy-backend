@@ -38,6 +38,7 @@ from pymongo.errors import PyMongoError
 from app import config
 from app.blocks import _base
 from app.brain.matching import match_key, match_rows
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,6 @@ def _now() -> datetime:
 
 # ── values ───────────────────────────────────────────────────────────────────
 
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _NUMBER = re.compile(r"^([+-]?\d+(?:\.\d+)?)\s*(.*)$")
 _STARS = re.compile(r"^[⭐★✩☆✭\s️]+$")
 
@@ -129,7 +129,7 @@ def _number(raw: Any, field: Mapping[str, Any]) -> float:
         if not math.isfinite(raw):
             raise TableError("bad_number", field=field["name"], got=str(raw))
         return float(raw)
-    text = str(raw or "").strip().translate(_DIGITS).replace("٫", ".")
+    text = str(raw or "").strip().translate(LATIN_DIGITS).replace("٫", ".")
     # «١٢٬٠٠٠», «12,000»: a thousands' mark, not a decimal one.
     text = re.sub(r"(?<=\d)[٬,](?=\d{3}\b)", "", text)
     found = _NUMBER.match(text)

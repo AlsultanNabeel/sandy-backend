@@ -127,9 +127,9 @@ def test_a_voice_caller_is_a_user_not_the_owner():
     """`permissions: "all"` is right — the caller authenticated and `chat_id`
     scopes everything they touch. `relation: "owner"` was not: it said "this is
     tenant #1" and was handed to every customer who spoke to a robot."""
-    import app.api.voice_ws.tools as vt
 
-    profile = vt._voice_profile("anyone")
+    from app.utils.user_profiles import as_user
+    profile = as_user("anyone")
     assert profile["relation"] == "user"
     assert profile["permissions"] == "all"
 

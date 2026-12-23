@@ -18,6 +18,7 @@ from app.utils import calendar_date
 from app.utils.nlp_normalizer import normalize_user_message
 from app.utils.time import USER_TZ
 from app.utils.time_awareness import plausible_future_iso
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,6 @@ def local_text(dt: Optional[datetime]) -> str:
     return aware_utc(dt).astimezone(USER_TZ).strftime("%Y-%m-%d %H:%M")
 
 
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _RELATIVE = re.compile(r"بعد|دقيق|دقايق|ساعات|ساعتين|يومين|أيام|ايام|اسبوع|أسبوع|شهر"
                        r"|\bin\s+(?:an?|\d+)\b|\bminutes?\b|\bhours?\b|\bdays?\b|\bweeks?\b")
 # The number after «الساعة»/«عال»/«at» is the hour; a bare number is only when there is none.
@@ -118,7 +118,7 @@ _TOMORROW = {"بكرا", "بكرة", "بكره", "غدا", "غداً", "tomorrow
 def _spaced(text: str) -> str:
     """His words as the readers here take them: Western digits, lower case, and the hour of
     «5pm», «5:30am» apart from its half of the day."""
-    t = " " + str(text or "").translate(_DIGITS).strip().lower() + " "
+    t = " " + str(text or "").translate(LATIN_DIGITS).strip().lower() + " "
     return re.sub(r"(\d)\s*([ap])\.?m\b\.?", r"\1 \2m", t)
 
 

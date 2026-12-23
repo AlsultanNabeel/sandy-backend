@@ -2527,10 +2527,10 @@ def _forget_question(row: Optional[Dict[str, Any]]) -> None:
 def _tell_as(user_id: str, job_id: str) -> None:
     """A fill that ended away from his request (a restart, a holder gone) told in his chat, as
     he is: from a thread or a signal handler that has no tenant of its own."""
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     if not user_id:
         return
-    with active_user_profile_context({"chat_id": user_id, "permissions": "all", "relation": "user"}):
+    with active_user_profile_context(as_user(user_id)):
         row = get(job_id)
         if row and row.get("thread_id"):
             try:

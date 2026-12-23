@@ -253,8 +253,8 @@ class Listening:
         owner; one it refuses stays here for the next batch, or the end, to write. False when
         some are still not kept."""
         from app.features import listen_store
-        from app.utils.user_profiles import active_user_profile_context
-        with self._keeping, active_user_profile_context(listen_store.owner_profile(self.user_id)):
+        from app.utils.user_profiles import active_user_profile_context, as_user
+        with self._keeping, active_user_profile_context(as_user(self.user_id)):
             for attempt in range(tries):
                 if attempt:
                     time.sleep(0.5 * attempt)
@@ -288,9 +288,9 @@ class Listening:
         window's seconds added. A database that takes neither never holds the call: a session
         left open is saved later (`listen_store.finish_stale`)."""
         from app.features import listen_store
-        from app.utils.user_profiles import active_user_profile_context
+        from app.utils.user_profiles import active_user_profile_context, as_user
         self.keep_lines(KEEP_TRIES)
-        with active_user_profile_context(listen_store.owner_profile(self.user_id)):
+        with active_user_profile_context(as_user(self.user_id)):
             try:
                 listen_store.end(self.listen_id, seconds)
             except PyMongoError as exc:
@@ -304,8 +304,8 @@ class Listening:
 
     def reopen_in_store(self) -> bool:
         from app.features import listen_store
-        from app.utils.user_profiles import active_user_profile_context
-        with active_user_profile_context(listen_store.owner_profile(self.user_id)):
+        from app.utils.user_profiles import active_user_profile_context, as_user
+        with active_user_profile_context(as_user(self.user_id)):
             return listen_store.reopen(self.listen_id)
 
     def finish_trace(self, reason: str) -> None:

@@ -27,27 +27,23 @@ Every route is the caller's own tenant.
 
 from __future__ import annotations
 
-import functools
 import logging
 
 from flask import Response, jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import switched
 from app.brain import lang
 from app.features import browser_job, browser_sites, stop_all
 
 logger = logging.getLogger(__name__)
 
 
-def _switched(view):
-    """Runs in the caller's tenant, only for an account with the switch on."""
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        from app.brain import tools_browser
-        if not tools_browser.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
+def _offered(user_id: str) -> bool:
+    from app.brain import tools_browser
+    return tools_browser.offered(user_id)
+
+
+_switched = switched(_offered)
 
 
 def register_browser_api(app) -> None:

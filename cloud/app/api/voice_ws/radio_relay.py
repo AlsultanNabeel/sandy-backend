@@ -507,8 +507,7 @@ class Speaking:
 
 def serve(ws, remote: str, user_id: str, device_id: str) -> None:
     """A robot's radio socket, after its signed hello said ``mode: radio``."""
-    from app.api.voice_ws.tools import _voice_profile
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     def send(payload: Any) -> None:
         ws.send(payload)
@@ -526,7 +525,7 @@ def serve(ws, remote: str, user_id: str, device_id: str) -> None:
     def is_open() -> bool:
         return bool(getattr(ws, "connected", True)) and _sockets.get(device_id) is ws
     try:
-        with active_user_profile_context(_voice_profile(user_id)), robot_voice.attached(device_id):
+        with active_user_profile_context(as_user(user_id)), robot_voice.attached(device_id):
             if words and not (R.offered(user_id) and _station_for(R.row(), device_id)):
                 speaking = Speaking(send, user_id, device_id, is_open=is_open)
                 why = speaking.run()

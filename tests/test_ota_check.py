@@ -39,7 +39,8 @@ def robots(monkeypatch):
 
     class _Publisher:
         def send_service(self, address, payload):
-            sent.append((address, payload))
+            if address.split("/")[0] in ("8421", "9999"):   # not another test's late thread
+                sent.append((address, payload))
             return Sent(True)
 
     monkeypatch.setattr("app.integrations.robot_link.get_robot_link",

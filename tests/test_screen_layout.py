@@ -339,12 +339,6 @@ def test_the_editor_refuses_a_bad_body(c):
         assert c.put("/api/layout", json=body, headers=_h()).status_code == 400
 
 
-def test_a_guest_sees_the_pages_as_they_start_and_keeps_nothing(c):
-    assert c.get("/api/layout", headers=_h("g1", "guest")).get_json()["rev"] == 0
-    assert c.put("/api/layout", json={"doc": {"pages": []}, "base_rev": 0},
-                 headers=_h("g1", "guest")).status_code == 403
-
-
 def test_another_accounts_device_never_lands_on_his_pages(c):
     doc = c.get("/api/layout", headers=_h("userB")).get_json()
     doc["pages"][0]["components"].insert(0, {"kind": "device", "ref": "fan"})

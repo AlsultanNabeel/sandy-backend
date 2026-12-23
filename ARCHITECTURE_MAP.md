@@ -235,7 +235,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    to translate: asked to «rewrite» it, the model answered in Arabic), and the rewrite goes
    through the honesty check again (3b); if the rewrite fails the reply goes out as it was. The stream is held to it as it grows (`language_guard.streamed`, wrapped around the route's `on_chunk`): a cumulative piece in the wrong language, his message's own other-script words aside, is not sent, so he never sees it; the `done` event carries the rewrite. Outside a reply (pushes, the daily nudge, limits, a route's own message)
    the user's own language is used: `sandy_users.language`, which the app sends as `X-Lang`
-   (`lang.note` in `require_auth`; a guest's `X-Lang` as it is). Every route's message and
+   (`lang.note` in `require_auth`). Every route's message and
    error, a row's own words (a sealed message, a new chat's title) and the call's own lines
    are phrases; `tests/test_brain_language.py` reads all of `cloud/app` for a literal one
    (a field's value, a module constant, and since 29 Oct what a function gives back or sets:
@@ -1543,7 +1543,7 @@ Who calls what:
   /<id>/save`, `/<id>/discard`, `/<id>/tasks` `{which?}` (`{ok, reply}`, a refusal 200 with `ok` false and her words) through
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
   what happened on his robot (`api/devices_api.py`, since 16 Dec 2026, §4.5): `GET /api/robot/events?days=&kind=`
-  (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only, empty for a guest; the app's
+  (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only; the app's
   «شو صار عالروبوت؟» page in the robot's hub, `RobotEventsView.swift`, reads it),
   her moves between tasks (`api/idle_api.py`, `idle_life`, 404 without it, since 16 Dec 2026, §4.5):
   `GET /api/idle` (`idle_life.settings`: `{on, pace, paces, muted_until, birthday, coming, days,
@@ -1632,7 +1632,7 @@ capped at 2000 characters and `data`/`payload` at 8000 of JSON:
 | `GET /api/kinds` | `kinds.KINDS` as `{name, block, labels:{ar,en}, icon, prefix, fields:{name: type}}` — the app builds its screens from it |
 | `GET /api/stats` | My Life's numbers in the user's zone: this month's spending (in all and `by_category`), the monthly `budget` and `habit_progress` (since 14 Dec 2026 nothing else: the days, habit and entry counts no one read went), and the app adds the expenses it made since |
 | `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`tables.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
-| `GET/PUT /api/layout` | (`api/layout_api.py`, `require_auth`, since 20 Dec 2026) his pages and every component on them, `features/screen_layout` (`UI_CUSTOMIZATION.md`): `GET` is the document as drawn (`complete`: a built-in part neither placed nor taken off is added) with `rev`, `can_undo`, `can_redo`. `PUT {doc, base_rev}` is the editor's whole document, cleaned against his devices (unknown kinds and refs dropped, sizes clamped to `CAPS`, ids made unique, caps kept); 409 `{error: "stale", doc}` when `base_rev` is no longer the stored revision. The editor undoes, redoes and resets on its draft, so there is no other route; talk's undo and redo step through the server's last 20 documents (`screen_layout.step`). A guest gets the pages as they start and may not write (403). Until 20 Dec 2026 it was `/api/layout/<screen>` with one ordered list per screen; that route is gone and its stored lists migrate |
+| `GET/PUT /api/layout` | (`api/layout_api.py`, `require_auth`, since 20 Dec 2026) his pages and every component on them, `features/screen_layout` (`UI_CUSTOMIZATION.md`): `GET` is the document as drawn (`complete`: a built-in part neither placed nor taken off is added) with `rev`, `can_undo`, `can_redo`. `PUT {doc, base_rev}` is the editor's whole document, cleaned against his devices (unknown kinds and refs dropped, sizes clamped to `CAPS`, ids made unique, caps kept); 409 `{error: "stale", doc}` when `base_rev` is no longer the stored revision. The editor undoes, redoes and resets on its draft, so there is no other route; talk's undo and redo step through the server's last 20 documents (`screen_layout.step`). Until 20 Dec 2026 it was `/api/layout/<screen>` with one ordered list per screen; that route is gone and its stored lists migrate |
 | `POST /api/budget` | `{amount}`: the monthly spending limit on `sandy_users.budget` (0 removes it); the app rings at 80% and 100%, and `remember` of an expense tells the model past 80% |
 | (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model) |
 | `POST /api/summary` | `{period, focus?}` → `{text, count}`: the brain's `summarize` rows, one model call (`brain/summary.py`); metered; nothing recorded → a fixed sentence, no call |
@@ -1658,13 +1658,12 @@ minute refuses is taken off the day's count again. Image generation, editing and
 requests cannot all pass the limit) and give it back on a failure (`metering.refund`); a FLUX
 image still drawing when the route gives up keeps it. A failed analysis answers 502 `vision_failed`. A new paid route calls `meter_claims`.
 
-**No route issues a guest token.** `make_token` still honours a `guest` role;
-chat and images refuse one with 403, `require_tenant` routes refuse it, and the
-rest resolve it to an empty tenant.
+**There is no guest.** A token whose role is not `owner` or `user`, or that names no account, is
+refused with 401 before any route runs (`auth_handlers.account_allows`).
 
 ### 2.10 Auth
 
-`api/auth_handlers.py`. JWT, HS256. Owner tokens 7 days, guest 48 hours. A signed-in
+`api/auth_handlers.py`. JWT, HS256. A token lasts 7 days. A signed-in
 token carries its account's generation (`gen`, `sandy_users.token_gen`, 0 until it moves;
 moving it is how tokens are revoked). A signed-in token is honoured — by `require_auth` and the
 `/voice` JWT hello alike (`auth_handlers.account_allows`) — only while its account exists on that
@@ -2114,7 +2113,7 @@ A board whose network blocks the time servers takes the time from the Date heade
 the server's own HTTPS answers instead (`clock_http_event`, since 6 Dec 2026).
 
 Two ways in: a browser/app JWT (`{"type":"hello","token":…}`, any signed-in account;
-guests are refused), then the device HMAC. With no `SANDY_WS_HMAC_KEY` a board's hello
+another role is refused), then the device HMAC. With no `SANDY_WS_HMAC_KEY` a board's hello
 gets `auth_not_configured`; there is no open mode and no plain-text secret any more.
 Each signed hello is let in once (`sandy_voice_hellos`, a TTL index, so both workers see
 it): the same hello again is `replay`. A paired board still on the shared factory key is
@@ -2323,7 +2322,7 @@ The paid cloud link is open **only** between a wake word and the silence after i
    `s_session_open_ms` on by the time listened, so the 20 min cap counts talk only.
    `session_end` always puts the mode back to talk.
 
-**The radio** (phase six, `SANDY_RADIO` = `ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD`,
+**The radio** (phase six, `SANDY_RADIO` = `ENABLE_RADIO && ENABLE_VOICE`,
 needs a signed flash to reach the robot; §2.4f). Wanted by `voice_radio_open` (the `radio` channel's
 `open`) or a call's `{"type":"radio","want":true|false}`; the session manager's `radio_tick`,
 first in each tick, opens its own socket (`s_radio_active`, `"mode":"radio"` in the hello, no

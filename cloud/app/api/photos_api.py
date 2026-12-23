@@ -2,7 +2,7 @@
 
 A tag is an album. A group is photos that belong together (a trip, a place, an event, a
 person, a day...) with what he told about them; a photo may be in several. Scoped to the
-caller; guests get nothing.
+caller.
 
   GET /api/photos (?album= ?group= ?q=) · GET /api/photos/albums · GET /api/photos/<id>/file
   POST /api/photos (base64 image + optional name/album/group) · DELETE /api/photos/<id>
@@ -30,30 +30,11 @@ from app.utils.user_profiles import (
 logger = logging.getLogger(__name__)
 
 # Same GridFS bucket as photo_album; by-id routes read it directly.
-_FILES_COLLECTION = "sandy_photo_files"
 
 # سقف الرفع (8 ميغا): حد الطلب العام 16 ميغا كبير لهالمسار مع 16 طلب متوازي.
 _MAX_PHOTO_BYTES = 8 * 1024 * 1024
 # نفس السقف بحروف base64، بنقيسه قبل الفكّ عشان ما نخصّص الذاكرة.
 _MAX_PHOTO_B64_CHARS = (_MAX_PHOTO_BYTES // 3 + 1) * 4
-
-
-def _is_guest(claims) -> bool:
-    return claims.get("role") == "guest"
-
-
-def _gridfs(mongo_db):
-    from gridfs import GridFS
-
-    return GridFS(mongo_db, collection=_FILES_COLLECTION)
-
-
-def _read_bytes(mongo_db, grid_id):
-    try:
-        return _gridfs(mongo_db).get(grid_id).read()
-    except Exception as e:  # noqa: BLE001
-        logger.warning("[photos_api] gridfs read failed: %s", e)
-        return None
 
 
 def _serialize(doc) -> dict:
@@ -122,8 +103,6 @@ def register_photos_api(app, mongo_db=None):
     @app.route("/api/photos", methods=["GET"])
     @require_auth
     def get_photos(claims):
-        if _is_guest(claims):
-            return jsonify({"items": []}), 200
         album = (request.args.get("album") or "").strip() or None
         query = (request.args.get("q") or "").strip() or None
         group = (request.args.get("group") or "").strip() or None
@@ -146,8 +125,6 @@ def register_photos_api(app, mongo_db=None):
     @require_auth
     def get_albums(claims):
         """Distinct tags for this user with photo counts."""
-        if _is_guest(claims):
-            return jsonify({"items": []}), 200
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:
@@ -164,23 +141,11 @@ def register_photos_api(app, mongo_db=None):
     def get_photo_file(claims, photo_id):
         """Stream one photo's bytes; the lookup only matches this user's photos. ``?size=`` is
         the short side wanted in pixels (the grid's squares): the photo made that small."""
-        if _is_guest(claims) or mongo_db is None:
-            return jsonify({"error": "not_found"}), 404
-        from bson import ObjectId
-        from bson.errors import InvalidId
-
-        try:
-            oid = ObjectId(photo_id)
-        except (InvalidId, TypeError):
-            return jsonify({"error": "not_found"}), 404
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:
                 return jsonify({"error": "not_found"}), 404
-            doc = mongo_db["sandy_photos"].find_one({"_id": oid, "chat_id": uid})
-            if not doc or doc.get("grid_id") is None:
-                return jsonify({"error": "not_found"}), 404
-            data = _read_bytes(mongo_db, doc["grid_id"])
+            data = photo_album.photo_bytes(photo_album.get_photo(uid, photo_id))
         if not data:
             return jsonify({"error": "not_found"}), 404
         side = request.args.get("size", type=int)
@@ -248,8 +213,6 @@ def register_photos_api(app, mongo_db=None):
     @require_auth
     def get_groups(claims):
         """His groups, newest changed first, each with its photo count and a cover photo."""
-        if _is_guest(claims):
-            return jsonify({"items": []}), 200
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:
@@ -313,8 +276,8 @@ def register_photos_api(app, mongo_db=None):
     @app.route("/api/photos/<photo_id>", methods=["DELETE"])
     @require_auth
     def delete_photo(claims, photo_id):
-        if _is_guest(claims) or mongo_db is None:
-            return jsonify({"ok": False}), (403 if _is_guest(claims) else 200)
+        if mongo_db is None:
+            return jsonify({"ok": False}), 200
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:

@@ -232,14 +232,12 @@ def states_for_owner(node_id: str, owner_id: str, telemetry: Dict[str, Any]) -> 
     """`board_states` written on the node owner's devices, from the tenant-less heartbeat
     thread (the owner comes from the node document, as for provisioning)."""
     from app.features.device_store import set_board_states
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     states = board_states(telemetry)
     if not owner_id or not states:
         return 0
-    with active_user_profile_context(
-        {"chat_id": owner_id, "permissions": "all", "relation": "user"}
-    ):
+    with active_user_profile_context(as_user(owner_id)):
         return set_board_states(node_id, states)
 
 
@@ -250,12 +248,10 @@ def provision_for_owner(node_id: str, owner_id: str,
 
     The owner comes from the node document, so a heartbeat can't nominate its own owner.
     """
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     if not owner_id:
         return {"ok": False, "error": "no_owner"}
     # Its parts are named in the owner's language (only when first made; a rename stays).
-    with active_user_profile_context(
-        {"chat_id": owner_id, "permissions": "all", "relation": "user"}
-    ), lang.using(lang.for_user(owner_id)):
+    with active_user_profile_context(as_user(owner_id)), lang.using(lang.for_user(owner_id)):
         return provision_from_outputs(node_id, outputs, label)

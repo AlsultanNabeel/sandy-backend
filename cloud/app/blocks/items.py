@@ -29,10 +29,10 @@ def init_items_store(mongo_db) -> None:
 def add(list_name: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         done: bool = False, due: Optional[datetime] = None, priority: str = "",
         created_at: Optional[datetime] = None, done_at: Optional[datetime] = None,
-        doc_id: Optional[str] = None, mongo_db=None) -> str:
+        doc_id: Optional[str] = None) -> str:
     """New item id, or "" with no tenant. Bad list/data raises KindError."""
     clean = validate(LIST, list_name, data)
-    coll = _base.coll(_base.ITEMS, mongo_db)
+    coll = _base.coll(_base.ITEMS)
     if coll is None:
         return ""
     done = bool(done)
@@ -54,8 +54,8 @@ def add(list_name: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
     return doc["_id"]
 
 
-def get(item_id: str, mongo_db=None) -> Optional[Dict[str, Any]]:
-    coll = _base.coll(_base.ITEMS, mongo_db)
+def get(item_id: str) -> Optional[Dict[str, Any]]:
+    coll = _base.coll(_base.ITEMS)
     if coll is None or not item_id:
         return None
     return _base.out(coll.find_one({"_id": item_id}))
@@ -102,11 +102,11 @@ def next_due(due: Optional[datetime], rule: str, now: Optional[datetime] = None,
 def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = None,
            due: Any = _UNSET, priority: Optional[str] = None,
            data: Optional[Mapping[str, Any]] = None, list_name: Optional[str] = None,
-           tick: str = "", mongo_db=None) -> bool:
+           tick: str = "") -> bool:
     """Change fields; ``due=None`` clears it; ``list_name`` moves it to another list.
     ``tick`` names one «done» (a tap, a turn): sent again it never moves a repeating task a
     second time on. True when the item exists."""
-    coll = _base.coll(_base.ITEMS, mongo_db)
+    coll = _base.coll(_base.ITEMS)
     if coll is None or not item_id:
         return False
     current = coll.find_one({"_id": item_id}, {"list": 1, "due": 1, "data": 1, "ticks": 1, "month_day": 1})
@@ -150,10 +150,10 @@ def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = N
     return True
 
 
-def hide_done(list_name: str, mongo_db=None) -> int:
+def hide_done(list_name: str) -> int:
     """«فضّي اللي تمّ»: the list's done items hidden now, kept with when they were done (what
     he bought this month still reads them). How many were hidden."""
-    coll = _base.coll(_base.ITEMS, mongo_db)
+    coll = _base.coll(_base.ITEMS)
     if coll is None or not list_name:
         return 0
     at = _base.now()
@@ -170,19 +170,18 @@ def hide_done(list_name: str, mongo_db=None) -> int:
     return _base.together(coll, hide)
 
 
-def delete(item_id: str, mongo_db=None) -> bool:
-    coll = _base.coll(_base.ITEMS, mongo_db)
+def delete(item_id: str) -> bool:
+    coll = _base.coll(_base.ITEMS)
     if coll is None or not item_id:
         return False
     return _base.write("deleted", _base.ITEMS, item_id, coll,
                        lambda s: coll.delete_one({"_id": item_id}, session=s).deleted_count > 0)
 
 
-def touched_between(start: datetime, end: datetime, *, limit: int = 200,
-                    mongo_db=None) -> List[Dict[str, Any]]:
+def touched_between(start: datetime, end: datetime, *, limit: int = 200) -> List[Dict[str, Any]]:
     """Items added or done in [start, end), newest first: what a summary of a period reads.
     Matched in the database, so a long list's old rows do not crowd out the period's."""
-    coll = _base.coll(_base.ITEMS, mongo_db)
+    coll = _base.coll(_base.ITEMS)
     if coll is None:
         return []
     rng = _base.range_filter(start, end)
@@ -208,13 +207,13 @@ def list_items(list_name: Optional[str] = None, *, done: Optional[bool] = None,
                text: str = "", order: str = "created", limit: int = 200,
                after: Optional[Tuple[datetime, str]] = None, paged: bool = False,
                visible: bool = False, done_after: Optional[datetime] = None,
-               done_before: Optional[datetime] = None, mongo_db=None) -> List[Dict[str, Any]]:
+               done_before: Optional[datetime] = None) -> List[Dict[str, Any]]:
     """Oldest first, the order a list is read in; ``order="newest"`` or ``"due"`` (soonest
     first) instead; every filter optional. ``after`` is the last row of the page before,
     as ``(created_at, id)``, for the created orders: the next page starts past it. A paged
     read (``paged``, or any with ``after``) breaks ties on the id, so rows added in one
     millisecond are neither repeated nor skipped across pages."""
-    coll = _base.coll(_base.ITEMS, mongo_db)
+    coll = _base.coll(_base.ITEMS)
     if coll is None:
         return []
     query: Dict[str, Any] = {}
@@ -248,11 +247,10 @@ def list_items(list_name: Optional[str] = None, *, done: Optional[bool] = None,
 MATCH_POOL = 5000
 
 
-def match_pool(list_name: Optional[str] = None, *, done: Optional[bool] = None,
-               mongo_db=None) -> List[Dict[str, Any]]:
+def match_pool(list_name: Optional[str] = None, *, done: Optional[bool] = None) -> List[Dict[str, Any]]:
     """The rows a name is matched against: the whole list (not one capped page, which
     left the newest of a long list unfindable), oldest first, up to MATCH_POOL."""
-    coll = _base.coll(_base.ITEMS, mongo_db)
+    coll = _base.coll(_base.ITEMS)
     if coll is None:
         return []
     query: Dict[str, Any] = {}
@@ -265,9 +263,9 @@ def match_pool(list_name: Optional[str] = None, *, done: Optional[bool] = None,
     return [_base.out(d) for d in cursor]
 
 
-def list_names(mongo_db=None) -> List[str]:
+def list_names() -> List[str]:
     """Every list this user has rows in, by name."""
-    coll = _base.coll(_base.ITEMS, mongo_db)
+    coll = _base.coll(_base.ITEMS)
     if coll is None:
         return []
     return sorted(str(n) for n in coll.distinct("list") if n)

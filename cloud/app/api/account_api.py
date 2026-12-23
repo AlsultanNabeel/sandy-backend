@@ -15,7 +15,7 @@ from app.brain import lang
 
 logger = logging.getLogger(__name__)
 
-# Shown by the app as they are. An erase is safe to ask again: it carries on from what is left.
+# An erase is safe to ask again: it carries on from what is left.
 
 
 def register_account_api(app):

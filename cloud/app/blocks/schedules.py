@@ -61,13 +61,13 @@ def _check_status(status: str) -> str:
 def add(kind: str, text: str, fire_at: datetime, payload: Optional[Mapping[str, Any]] = None, *,
         recurrence: str = "", status: str = "pending",
         created_at: Optional[datetime] = None,
-        doc_id: Optional[str] = None, mongo_db=None) -> str:
+        doc_id: Optional[str] = None) -> str:
     """New schedule id, or "" with no tenant. Bad kind/payload raises KindError."""
     clean = validate(SCHEDULE, kind, payload)
     _check_status(status)
     if not isinstance(fire_at, datetime):
         raise ValueError("fire_at must be a datetime")
-    coll = _base.coll(_base.SCHEDULES, mongo_db)
+    coll = _base.coll(_base.SCHEDULES)
     if coll is None:
         return ""
     doc = {
@@ -90,8 +90,8 @@ def add(kind: str, text: str, fire_at: datetime, payload: Optional[Mapping[str, 
     return doc["_id"]
 
 
-def get(schedule_id: str, mongo_db=None) -> Optional[Dict[str, Any]]:
-    coll = _base.coll(_base.SCHEDULES, mongo_db)
+def get(schedule_id: str) -> Optional[Dict[str, Any]]:
+    coll = _base.coll(_base.SCHEDULES)
     if coll is None or not schedule_id:
         return None
     return _base.out(coll.find_one({"_id": schedule_id}))
@@ -100,10 +100,10 @@ def get(schedule_id: str, mongo_db=None) -> Optional[Dict[str, Any]]:
 def update(schedule_id: str, *, text: Optional[str] = None,
            fire_at: Optional[datetime] = None, recurrence: Optional[str] = None,
            payload: Optional[Mapping[str, Any]] = None, status: Optional[str] = None,
-           keep_series: bool = False, mongo_db=None) -> bool:
+           keep_series: bool = False) -> bool:
     """Change fields; True when the schedule exists. A new time or repeat starts the
     series again from the row's time, unless ``keep_series`` (a skipped occurrence)."""
-    coll = _base.coll(_base.SCHEDULES, mongo_db)
+    coll = _base.coll(_base.SCHEDULES)
     if coll is None or not schedule_id:
         return False
     current = coll.find_one({"_id": schedule_id}, {"kind": 1, "fire_at": 1, "recurrence": 1})
@@ -150,13 +150,13 @@ def snooze(row: Mapping[str, Any], at: datetime, copy_id: Optional[str] = None) 
     return row["id"] if update(row["id"], fire_at=at, status="pending") else None
 
 
-def arm(token: str, ids: List[str], once: Optional[List[str]] = None, mongo_db=None) -> int:
+def arm(token: str, ids: List[str], once: Optional[List[str]] = None) -> int:
     """The phone with push ``token`` has these reminders scheduled itself, and no others of
     this user: it is kept on each (`armed`) and the runner pushes it none of them. A repeat
     in ``once`` is held there for its next ring only (its first time is past what the phone's
     own repeat can start at): it is kept in `armed_once` too, and once that ring is settled
     the runner pushes the ones after it. Rows matched."""
-    coll = _base.coll(_base.SCHEDULES, mongo_db)
+    coll = _base.coll(_base.SCHEDULES)
     if coll is None or not token:
         return 0
     once = [i for i in (once or []) if i in ids]
@@ -170,8 +170,8 @@ def arm(token: str, ids: List[str], once: Optional[List[str]] = None, mongo_db=N
     return held
 
 
-def delete(schedule_id: str, mongo_db=None) -> bool:
-    coll = _base.coll(_base.SCHEDULES, mongo_db)
+def delete(schedule_id: str) -> bool:
+    coll = _base.coll(_base.SCHEDULES)
     if coll is None or not schedule_id:
         return False
     row = coll.find_one({"_id": schedule_id}, {"kind": 1})
@@ -194,10 +194,10 @@ def _phone_told(kind: str) -> None:
 def list_schedules(kind: Optional[str] = None, *, status: Optional[str] = None,
                    since: Optional[datetime] = None, until: Optional[datetime] = None,
                    text: str = "", fired_since: Optional[datetime] = None,
-                   limit: int = 200, mongo_db=None) -> List[Dict[str, Any]]:
+                   limit: int = 200) -> List[Dict[str, Any]]:
     """Soonest first; ``since``/``until`` bound ``fire_at``, ``fired_since`` the last ring;
     every filter optional."""
-    coll = _base.coll(_base.SCHEDULES, mongo_db)
+    coll = _base.coll(_base.SCHEDULES)
     if coll is None:
         return []
     query: Dict[str, Any] = {}

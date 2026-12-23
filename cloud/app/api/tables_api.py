@@ -36,7 +36,7 @@ from urllib.parse import quote
 
 from flask import Response, jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import flagged
 from app.blocks import tables
 from app.blocks.tables import TableError
 from app.brain import lang
@@ -50,14 +50,11 @@ def _switched(view):
     """Runs in the caller's tenant, only for an account with the switch on."""
     @functools.wraps(view)
     def wrapped(*args, claims, **kwargs):
-        from app.utils import flags
-        if not flags.on(tables.SWITCH, claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
         try:
             return view(*args, claims=claims, **kwargs)
         except TableError as exc:
             return jsonify({"error": exc.code, "message": exc.message()}), _STATUS.get(exc.kind, 400)
-    return require_tenant(wrapped)
+    return flagged(tables.SWITCH)(wrapped)
 
 
 def _json(value: Any) -> Any:

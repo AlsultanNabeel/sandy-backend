@@ -42,6 +42,7 @@ from typing import Any, Dict, List, Optional
 from app.blocks import _base, tasks
 from app.brain import lang, task_diff
 from app.features import users_store
+from app.utils.time import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +66,6 @@ _ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _aware(at: Optional[datetime]) -> Optional[datetime]:
-    if at is None:
-        return None
-    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
 
 
 def _setting(name: str, default: str = "") -> str:
@@ -138,7 +133,7 @@ def ask_to_confirm(user_id: str, address: str) -> str:
     same = saved.get("address") == address
     if same and saved.get("confirmed"):
         return "confirmed"
-    asked = _aware(saved.get("asked_at"))
+    asked = as_utc(saved.get("asked_at"))
     if asked and not saved.get("confirmed") and _now() - asked < RESEND_AFTER:
         if same:
             return "pending"
@@ -164,7 +159,7 @@ def link_owner(token: str) -> Optional[str]:
     uid = users_store.user_by_notify_token(_hash(str(token or "")))
     if not uid:
         return None
-    asked = _aware(users_store.get_notify_email(uid).get("asked_at"))
+    asked = as_utc(users_store.get_notify_email(uid).get("asked_at"))
     return uid if asked and _now() - asked <= LINK_LIVES else None
 
 
@@ -457,10 +452,10 @@ def _due(coll, task_id: str, now: datetime) -> bool:
     if way["mode"] == tasks.DAILY:
         # Its summary goes at his hour with what was held before it; what came after waits.
         first = list(coll.find({"task_id": task_id, "email": HELD}).sort("held_at", 1).limit(1))
-        return bool(first) and _aware(first[0].get("held_at") or first[0]["at"]) <= _last_slot(
+        return bool(first) and as_utc(first[0].get("held_at") or first[0]["at"]) <= _last_slot(
             way["at"], now)
     last = list(coll.find({"task_id": task_id, "email": SENT}).sort("emailed_at", -1).limit(1))
-    return not last or now - _aware(last[0]["emailed_at"]) >= way["hours"] * HOUR
+    return not last or now - as_utc(last[0]["emailed_at"]) >= way["hours"] * HOUR
 
 
 def _sent_this_hour(coll, now: datetime) -> int:
@@ -481,14 +476,14 @@ def _email(coll, address: str, uid: str, rows: List[Dict[str, Any]]) -> None:
 
 def _waits(rows: List[Dict[str, Any]], now: datetime) -> bool:
     """Whether a send of these failed and its next try is still ahead."""
-    return any(r.get("email_next_at") and _aware(r["email_next_at"]) > now for r in rows)
+    return any(r.get("email_next_at") and as_utc(r["email_next_at"]) > now for r in rows)
 
 
 def _put_off(coll, rows: List[Dict[str, Any]], now: datetime) -> None:
     """A send of these failed: tried again later, each wait twice the last. What has failed for
     RETRY_FOR is given up, and the newest of it says so where he reads it, in the app."""
     from app.utils.ltm_crypto import encrypt_field
-    over = [r for r in rows if r.get("email_failed_at") and now - _aware(r["email_failed_at"]) >= RETRY_FOR]
+    over = [r for r in rows if r.get("email_failed_at") and now - as_utc(r["email_failed_at"]) >= RETRY_FOR]
     for r in rows:
         if r in over:
             continue

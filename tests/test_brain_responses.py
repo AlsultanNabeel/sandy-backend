@@ -54,7 +54,7 @@ def azure(monkeypatch):
 
 def _turn(message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              complete=responses.complete)
 
 
@@ -138,7 +138,7 @@ def test_the_switch_picks_the_path_by_account(brain_db, monkeypatch, user, path)
     monkeypatch.setattr(model, "complete",
                         lambda m, t, on_text=None: asked.append("chat") or model.Reply(text="ok"))
     with active_user_profile_context(A):
-        loop.run_turn("hello there", user_id=user, chat_id=user, source="web")
+        loop.run_turn("hello there", user_id=user, chat_id=user)
     assert asked and set(asked) == {path}
 
 

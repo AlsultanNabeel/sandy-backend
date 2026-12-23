@@ -11,6 +11,8 @@ import re
 from difflib import SequenceMatcher
 from typing import Any, Dict, List
 
+from app.utils.nlp_normalizer import LATIN_DIGITS
+
 FUZZY = 0.72
 
 # Words that name the row's type rather than the row ("delete the task gym").
@@ -19,7 +21,7 @@ _FILLER = {"مهمه", "المهمه", "تاسك", "task"}
 
 def match_key(value: str) -> str:
     text = str(value or "").strip().lower()
-    text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789"))
+    text = text.translate(LATIN_DIGITS)
     text = re.sub(r"[ًٌٍَُِّْـ]", "", text)
     for a, b in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ٱ", "ا"),
                  ("ؤ", "و"), ("ئ", "ي"), ("ى", "ي"), ("ة", "ه")):

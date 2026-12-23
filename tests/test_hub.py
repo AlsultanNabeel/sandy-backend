@@ -120,7 +120,7 @@ def test_the_api_says_question_gone_in_his_language(on, monkeypatch):
 
     from app.api import hub_api
     app = Flask(__name__)
-    monkeypatch.setattr("app.api.hub_api.require_tenant", lambda f: f)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
     hub_api.register_hub_api(app)
     with app.test_request_context(json={"thread": "c1", "nonce": "x", "said": "yes"}), \
             active_user_profile_context(A), lang.using("en"):
@@ -135,7 +135,7 @@ def test_off_without_the_switch(on, monkeypatch):
     from app.api import hub_api
     monkeypatch.setenv("SANDY_FLAGS", "{}")
     app = Flask(__name__)
-    monkeypatch.setattr("app.api.hub_api.require_tenant", lambda f: f)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
     hub_api.register_hub_api(app)
     with app.test_request_context():
         assert app.view_functions["api_hub"](claims={"user_id": "userA"})[1] == 404

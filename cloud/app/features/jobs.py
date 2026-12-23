@@ -38,7 +38,6 @@ SWITCH = "jobs"
 COLLECTION = "sandy_jobs"
 KEEP = timedelta(days=7)
 RUNNING, DONE, FAILED, STOPPED = "running", "done", "failed", "stopped"
-ENDED = (DONE, FAILED, STOPPED)
 # One job's own limits: model steps, seconds, tokens.
 JOB_STEPS = 8
 JOB_RUN_S = 4 * 60
@@ -395,10 +394,10 @@ def push(uid: str, body: str) -> bool:
 
 def _tell_as(user_id: str, job_id: str) -> None:
     """A job that ended away from its runner (a restart) told as he is."""
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     if not user_id:
         return
-    with active_user_profile_context({"chat_id": user_id, "permissions": "all", "relation": "user"}):
+    with active_user_profile_context(as_user(user_id)):
         row = get(job_id)
         if row:
             try:

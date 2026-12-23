@@ -180,3 +180,16 @@ def test_confirmation_mails_asked_at_once_stay_within_the_day_and_a_failed_one_i
     with ThreadPoolExecutor(12) as pool:
         said = list(pool.map(ask, range(12)))
     assert len(sent) == mail.LINKS_A_DAY and said.count("too_many") + said.count("too_soon") == 12 - len(sent)
+
+
+def test_a_token_of_no_signed_in_account_is_refused_on_every_route(client):
+    """The guest role is gone: a token with another role, or with no account, opens nothing."""
+    import jwt
+    for claims in ({"role": "guest", "user_id": "u1"}, {"role": "admin", "user_id": "u1"}, {"role": "user"}):
+        head = {"Authorization": "Bearer " + jwt.encode({**claims, "exp": time.time() + 600}, "x" * 32, "HS256")}
+        for method, path in (("get", "/api/kinds"), ("get", "/api/layout"), ("get", "/api/devices"),
+                             ("get", "/api/nodes"), ("get", "/api/photos"), ("get", "/api/photos/albums"),
+                             ("get", "/api/weather"), ("get", "/api/daily-nudge"), ("post", "/api/push/register"),
+                             ("post", "/api/agent"), ("post", "/api/agent/stream")):
+            got = getattr(client, method)(path, headers=head, **({"json": {}} if method == "post" else {}))
+            assert got.status_code == 401, (claims, path)

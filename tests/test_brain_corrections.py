@@ -65,10 +65,9 @@ def test_undo_brings_back_a_cancelled_reminder(tenant):
     from datetime import datetime, timedelta, timezone
     sid = schedules.add("reminder", "الدوا", datetime.now(timezone.utc) + timedelta(hours=1))
     model = ScriptedModel(tools_reply(call("schedule_cancel", id=sid)))
-    loop.run_turn("الغي تذكير الدوا", user_id="userA", chat_id="userA",
-                  source="web", complete=model)
+    loop.run_turn("الغي تذكير الدوا", user_id="userA", chat_id="userA", complete=model)
     assert schedules.get(sid)["status"] == "cancelled"
-    loop.run_turn("لا رجّعيه", user_id="userA", chat_id="userA", source="web",
+    loop.run_turn("لا رجّعيه", user_id="userA", chat_id="userA",
                   complete=ScriptedModel(tools_reply(call("undo"))))
     assert schedules.get(sid)["status"] == "pending"
 

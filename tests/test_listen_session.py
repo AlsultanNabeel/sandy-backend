@@ -496,11 +496,11 @@ def test_a_part_never_transcribed_is_said_to_be_missing(call, monkeypatch):
 
     from app.brain import lang
     from app.features import listen_store
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     release = threading.Event()
     monkeypatch.setattr("app.integrations.gemini_stt.transcribe",
                         lambda parts, hint="": release.wait(5) and (["كلام"], {}))
-    with active_user_profile_context(listen_store.owner_profile("u1")):
+    with active_user_profile_context(as_user("u1")):
         sid = listen_store.open_session("robot", "ar")
 
     async def main():
@@ -514,5 +514,5 @@ def test_a_part_never_transcribed_is_said_to_be_missing(call, monkeypatch):
         await lis.drain(timeout=3)
         await aio.get_running_loop().run_in_executor(None, lis.end_in_store, 1.0)
     aio.run(main())
-    with active_user_profile_context(listen_store.owner_profile("u1")), lang.using("ar"):
+    with active_user_profile_context(as_user("u1")), lang.using("ar"):
         assert listen_store.lines(listen_store.get(sid)) == ["كلام", "كلام", lang.say("listen_segment_lost")]

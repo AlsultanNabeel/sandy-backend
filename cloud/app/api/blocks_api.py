@@ -27,6 +27,7 @@ from typing import Any, Dict, Mapping, Optional
 from flask import jsonify, request
 from pymongo.errors import DuplicateKeyError
 
+from app.api._common import iso
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.api.auth_handlers import require_auth, require_tenant
 from app.api.metering import meter_claims
@@ -159,15 +160,6 @@ def _limit() -> int:
     return n
 
 
-def _iso_utc(value: Any) -> str:
-    """A row's time as UTC ISO (the store hands back naive UTC)."""
-    if not isinstance(value, datetime):
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat()
-
-
 def _cursor(raw: Optional[str]):
     """`next` from the page before → ``(created_at, id)``; a malformed one is a 400."""
     if not raw:
@@ -248,11 +240,7 @@ def _kind_row(k) -> Dict[str, Any]:
             "fields": {f: _TYPE_NAMES.get(t, "string") for f, t in k.fields.items()}}
 
 
-def register_blocks_api(app, mongo_db=None):
-    # The block stores read the app's own handle (app.db); mongo_db is kept for the
-    # same registration signature as the other modules.
-    del mongo_db
-
+def register_blocks_api(app):
     @app.route("/api/kinds", methods=["GET"])
     @require_auth
     def api_kinds(claims):
@@ -375,7 +363,7 @@ def register_blocks_api(app, mongo_db=None):
         out: Dict[str, Any] = {"items": [_shown(r, "data") for r in rows]}
         if len(rows) == min(limit, _base.MAX_LIMIT):
             last = rows[-1]
-            out["next"] = f"{_iso_utc(last.get('created_at'))}|{last['id']}"
+            out["next"] = f"{iso(last.get('created_at'))}|{last['id']}"
         return jsonify(out), 200
 
     @app.route("/api/items/hide-done", methods=["POST"])

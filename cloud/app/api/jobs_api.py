@@ -11,21 +11,14 @@ created_at, ended_at}. Every route is the caller's own tenant; another account's
 """
 from __future__ import annotations
 
-import functools
 
 from flask import jsonify
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import switched
 from app.features import jobs
 
 
-def _switched(view):
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        if not jobs.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
+_switched = switched(lambda user_id: jobs.offered(user_id))
 
 
 def _missing():

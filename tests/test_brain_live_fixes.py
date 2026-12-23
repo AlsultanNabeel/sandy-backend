@@ -17,7 +17,7 @@ def _run(name, **args):
 
 def _turn(model, message, pending=None):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              pending_state=pending, complete=model)
 
 

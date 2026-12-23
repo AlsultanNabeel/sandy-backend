@@ -42,6 +42,8 @@ from bs4 import BeautifulSoup, CData, NavigableString
 
 from app import config
 
+from app.utils.nlp_normalizer import LATIN_DIGITS
+
 logger = logging.getLogger(__name__)
 
 # Never opened: they take payment. `SANDY_BROWSER_BLOCKED` adds more. A site covers its subdomains.
@@ -566,7 +568,6 @@ def _paragraphs(text: str) -> List[str]:
 
 # What a page sells, as it says so for machines (schema.org, Open Graph): at most this many.
 MAX_OFFERS = 20
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _AMOUNT = re.compile(r"\d+(?:\.\d+)?")
 
 
@@ -576,7 +577,7 @@ def _amount(raw: Any) -> Optional[float]:
         return None
     if isinstance(raw, (int, float)):
         return float(raw) if raw == raw and raw not in (float("inf"), float("-inf")) else None
-    text = str(raw or "").strip().translate(_DIGITS).replace("٫", ".")
+    text = str(raw or "").strip().translate(LATIN_DIGITS).replace("٫", ".")
     text = re.sub(r"(?<=\d)[٬,\s](?=\d{3}(?!\d))", "", text)
     found = _AMOUNT.search(text)
     return float(found.group(0)) if found else None

@@ -52,7 +52,7 @@ def _run(name, language="ar", confirmed=False, profile=A, **args):
 
 def _turn(model, message, pending=None):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              complete=model, pending_state=pending)
 
 
@@ -179,7 +179,6 @@ def test_in_the_chat_she_says_listening_is_for_a_call(brain_db, monkeypatch):  #
     monkeypatch.setenv("SANDY_FLAGS", '{"listen": ["userA"]}')
     with active_user_profile_context(A):
         assert context.LISTEN_RULE.strip() in "\n\n".join(context.build_system("userA", "اسمعي وانتي ساكتة"))
-        assert context.LISTEN_RULE.strip() not in "\n\n".join(context.build_system("userA", "hi", spoken=True))
     with active_user_profile_context(B):
         assert context.LISTEN_RULE.strip() not in "\n\n".join(context.build_system("userB", "listen without replying"))
 

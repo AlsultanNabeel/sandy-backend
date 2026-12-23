@@ -4,6 +4,7 @@
 `openai_direct_client()` is the fallback when Azure fails.
 """
 
+import functools
 import logging
 import os
 import threading
@@ -29,10 +30,9 @@ def _chat_client_and_model(
     azure_openai_client: Optional[Any] = None,
     openai_model: Optional[str] = None,
     azure_chat_deployment: Optional[str] = None,
-    prefer_azure: bool = True,
     model_hint: Optional[str] = None,
 ) -> tuple:
-    if prefer_azure and azure_openai_client is not None:
+    if azure_openai_client is not None:
         model_name = model_hint or azure_chat_deployment or openai_model
         return azure_openai_client, model_name
 
@@ -49,7 +49,6 @@ def create_chat_completion(
     temperature: float = 0.7,
     max_tokens: int = 500,
     response_format: Optional[Dict[str, Any]] = None,
-    prefer_azure: bool = True,
     model_hint: Optional[str] = None,
     timeout: Optional[float] = None,
     stream: bool = False,
@@ -62,7 +61,6 @@ def create_chat_completion(
         azure_openai_client=azure_openai_client,
         openai_model=openai_model,
         azure_chat_deployment=azure_chat_deployment,
-        prefer_azure=prefer_azure,
         model_hint=model_hint,
     )
 
@@ -217,36 +215,10 @@ def make_chat_completion_fn(
     azure_chat_deployment: Optional[str] = None,
     breaker: Optional[CircuitBreaker] = None,
 ) -> Callable[..., Any]:
-
-    def _bound(
-        messages: List[Dict[str, Any]],
-        temperature: float = 0.7,
-        max_tokens: int = 500,
-        response_format: Optional[Dict[str, Any]] = None,
-        prefer_azure: bool = True,
-        model_hint: Optional[str] = None,
-        timeout: Optional[float] = None,
-        stream: bool = False,
-        tools: Optional[List[Dict[str, Any]]] = None,
-    ) -> Any:
-        return create_chat_completion(
-            messages=messages,
-            openai_client=openai_client,
-            azure_openai_client=azure_openai_client,
-            openai_model=openai_model,
-            azure_chat_deployment=azure_chat_deployment,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            response_format=response_format,
-            prefer_azure=prefer_azure,
-            model_hint=model_hint,
-            timeout=timeout,
-            stream=stream,
-            tools=tools,
-            breaker=breaker,
-        )
-
-    return _bound
+    """`create_chat_completion` with whom it asks already settled."""
+    return functools.partial(create_chat_completion, openai_client=openai_client,
+                             azure_openai_client=azure_openai_client, openai_model=openai_model,
+                             azure_chat_deployment=azure_chat_deployment, breaker=breaker)
 
 
 _chat_fn: Optional[Callable[..., Any]] = None

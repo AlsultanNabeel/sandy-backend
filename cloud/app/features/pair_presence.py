@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 from app.db import get_db
+from app.utils.time import as_utc
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 logger = logging.getLogger(__name__)
 
@@ -30,13 +32,6 @@ def _now() -> datetime:
 
 def _hash(node_id: str, tenant: str, code: str) -> str:
     return hashlib.sha256(f"{node_id}|{tenant}|{code}".encode()).hexdigest()
-
-
-def _aware(dt: Any) -> datetime:
-    # Mongo hands datetimes back naive (UTC); mongomock keeps them as given.
-    if isinstance(dt, datetime) and dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt
 
 
 def _show_code(node_id: str, code: str) -> bool:
@@ -70,20 +65,17 @@ def start(node_id: str, tenant: str) -> Dict[str, Any]:
     return {"ok": True, "sent": sent, "expires_in": TTL_SECONDS}
 
 
-_LATIN_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
-
-
 def confirm(node_id: str, tenant: str, code: str) -> Dict[str, Any]:
     """True only for the live code this account was sent for this robot."""
     db = get_db()
     if db is None:
         return {"ok": False, "error": "no_store"}
     # Arabic-Indic and Persian digits are the same digits (an Arabic keyboard types them).
-    code = "".join(ch for ch in str(code or "").translate(_LATIN_DIGITS) if ch in "0123456789")
+    code = "".join(ch for ch in str(code or "").translate(LATIN_DIGITS) if ch in "0123456789")
     doc = db[_COLL].find_one({"node_id": node_id, "tenant": tenant})
     if doc is None:
         return {"ok": False, "error": "presence_missing"}
-    if _aware(doc.get("expires_at")) < _now():
+    if as_utc(doc.get("expires_at")) < _now():
         db[_COLL].delete_one({"_id": doc["_id"]})
         return {"ok": False, "error": "presence_expired"}
     if int(doc.get("tries", 0)) >= MAX_TRIES:

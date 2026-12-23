@@ -11,7 +11,7 @@ from app.utils.user_profiles import active_user_profile_context
 
 def _turn(model, message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web", complete=model)
+        return loop.run_turn(message, user_id="userA", chat_id="userA", complete=model)
 
 
 def _shopping(*names, **data):

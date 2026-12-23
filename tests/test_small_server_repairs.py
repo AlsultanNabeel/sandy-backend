@@ -33,11 +33,10 @@ def test_a_photo_in_the_message_brings_the_photo_tools_from_the_first_step(brain
     with active_user_profile_context(A):
         photo = attachments.save(b"\xff\xd8jpeg", "cat.jpg", "image/jpeg")
         model = ScriptedModel(text_reply("حلوة"))
-        loop.run_turn("شو رأيك؟", user_id="userA", chat_id="userA", source="web",
+        loop.run_turn("شو رأيك؟", user_id="userA", chat_id="userA",
                       attachments=attachments.for_message([photo["id"]]), complete=model)
         bare = ScriptedModel(text_reply("بشو؟"))
-        loop.run_turn("شو رأيك؟", user_id="userA", chat_id="userA", conversation_id="other",
-                      source="web", complete=bare)
+        loop.run_turn("شو رأيك؟", user_id="userA", chat_id="userA", conversation_id="other", complete=bare)
     assert "photo_keep" in model.tool_names[0] and "photo_keep" not in bare.tool_names[0]
 
 

@@ -143,7 +143,7 @@ def answer(user_id: str, thread: str, nonce: str, said: str) -> Dict[str, Any]:
     if held is None:
         raise Gone(thread)
     line = lang.say("hub_said_yes" if said == "yes" else "hub_said_no")
-    state = loop.run_turn(line, user_id=user_id, chat_id=user_id, source="web",
+    state = loop.run_turn(line, user_id=user_id, chat_id=user_id,
                           conversation_id=None if thread == user_id else thread,
                           pending_state=held, answer=said)
     pending.save(thread, user_id, db, state.get("pending_state"), held)

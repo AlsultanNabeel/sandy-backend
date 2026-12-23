@@ -168,13 +168,12 @@ def test_the_yes_carries_on_with_the_rest_of_his_request(on, language):
     first = ScriptedModel(tools_reply(call("table_change", table="المصاريف", drop_table=True)),
                           text_reply("."))
     with active_user_profile_context(A):
-        state = loop.run_turn(asked, user_id="userA", chat_id="userA", source="web", complete=first)
+        state = loop.run_turn(asked, user_id="userA", chat_id="userA", complete=first)
     assert state["pending_state"]["request"] == asked
     then = ScriptedModel(tools_reply(ToolCall(id="c1", name="table_create", args={"name": "مصاريف ٢٠٢٧", "fields": [{"name": "البند", "type": "text"}]})),
                          text_reply(""))
     with active_user_profile_context(A):
-        done = loop.run_turn("اه" if language == "ar" else "yes", user_id="userA", chat_id="userA",
-                             source="web", pending_state=state["pending_state"], complete=then)
+        done = loop.run_turn("اه" if language == "ar" else "yes", user_id="userA", chat_id="userA", pending_state=state["pending_state"], complete=then)
         names = [x["name"] for x in tables.all_tables()]
     assert names == ["مصاريف ٢٠٢٧"]
     assert asked in system_of(then.seen[0])
@@ -202,8 +201,7 @@ def test_the_models_own_words_about_the_waiting_step_are_not_said_next_to_the_qu
                                       call("list_add", cid="c2", list="shopping", text="خبز")),
                           text_reply(f"ضفت الخبز. {preface}"))
     with active_user_profile_context(A):
-        state = loop.run_turn("احذفي جدول المصاريف وضيفي خبز", user_id="userA", chat_id="userA",
-                              source="web", complete=model)
+        state = loop.run_turn("احذفي جدول المصاريف وضيفي خبز", user_id="userA", chat_id="userA", complete=model)
     reply = state["final_response"]
     assert preface not in reply and "ضفت الخبز" in reply
     assert reply.count("؟") == 1 and reply.rstrip().endswith("(اه/لأ)")

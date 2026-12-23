@@ -164,8 +164,6 @@ def register_daily_nudge_api(app, mongo_db=None):
     @app.route("/api/daily-nudge", methods=["GET"])
     @require_auth
     def api_daily_nudge(claims):
-        if claims.get("role") == "guest":
-            return jsonify({"kind": "none"}), 200
         with active_user_profile_context(build_user_profile(claims)):
             uid = current_user_id()
             if not uid:

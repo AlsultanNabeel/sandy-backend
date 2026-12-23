@@ -243,7 +243,7 @@ def test_the_api_is_his_own(on, monkeypatch):
     monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
     job = _start()["job"]
     app = Flask(__name__)
-    monkeypatch.setattr("app.api.jobs_api.require_tenant", lambda f: f)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
     jobs_api.register_jobs_api(app)
     with app.test_request_context():
         view = app.view_functions["api_job"]
@@ -267,8 +267,7 @@ def test_the_turn_names_its_job_for_the_line_under_the_reply(on, monkeypatch):
     model = ScriptedModel(tools_reply(call("work_later", request="قارنيلي أسعار آيفون", title="المقارنة")),
                           text_reply("بشتغل عليها وبخبّرك"))
     with active_user_profile_context(A):
-        state = loop.run_turn("قارنيلي أسعار آيفون بتلات مواقع", user_id="userA", chat_id="userA",
-                              source="web", complete=model)
+        state = loop.run_turn("قارنيلي أسعار آيفون بتلات مواقع", user_id="userA", chat_id="userA", complete=model)
     assert state["job"] and _wait(state["job"])["status"] == jobs.DONE
 
 
@@ -283,7 +282,7 @@ def _ended(job_id, *, thread="t1", told=True, result="السعر 40 بموقع �
 def _turn(message, thread):
     from app.brain import loop
     model = ScriptedModel(text_reply("ok"))
-    loop.run_turn(message, user_id="userA", chat_id="userA", source="web", conversation_id=thread,
+    loop.run_turn(message, user_id="userA", chat_id="userA", conversation_id=thread,
                   complete=model)
     return system_of(model.seen[0])
 

@@ -83,13 +83,13 @@ def _to_phone(query: Dict[str, Any], was: str = WAITING) -> bool:
     from app.brain import lang
     from app.features import jobs
     from app.utils.ltm_crypto import decrypt_field
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     row = _claim(query, PUSHED, was)
     if row is None:
         return False
     uid = row["user_id"]
     try:
-        with active_user_profile_context({"chat_id": uid, "permissions": "all", "relation": "user"}), \
+        with active_user_profile_context(as_user(uid)), \
                 lang.using(row.get("lang") or lang.AR):
             jobs.push(uid, decrypt_field(row.get("text") or ""))
     except (PyMongoError, OSError, RuntimeError, ValueError):  # a timer thread: logged, never raised

@@ -17,6 +17,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db import configure, get_db
 from app.utils import request_cache
+from app.utils.time import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -97,13 +98,6 @@ def _coll():
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _as_aware_utc(dt: Optional[datetime]) -> Optional[datetime]:
-    """Mongo returns naive datetimes that are actually UTC."""
-    if dt is None:
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
 # ── reads ────────────────────────────────────────────────────────────────
@@ -383,7 +377,7 @@ def get_notify_email(user_id: str) -> Dict[str, Any]:
     doc = coll.find_one({"_id": user_id}, {NOTIFY_EMAIL_FIELD: 1}) or {}
     saved = dict(doc.get(NOTIFY_EMAIL_FIELD) or {})
     if saved.get("asked_at") is not None:
-        saved["asked_at"] = _as_aware_utc(saved["asked_at"])
+        saved["asked_at"] = as_utc(saved["asked_at"])
     return saved
 
 
@@ -581,5 +575,5 @@ def has_live_subscription(user: Optional[Dict[str, Any]]) -> bool:
     sub = user.get("subscription") or {}
     if sub.get("status") not in ("active", "trialing"):
         return False
-    end = _as_aware_utc(sub.get("current_period_end") or sub.get("trial_ends_at"))
+    end = as_utc(sub.get("current_period_end") or sub.get("trial_ends_at"))
     return end is None or end > _now()

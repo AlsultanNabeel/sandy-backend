@@ -120,11 +120,10 @@ def show_soon(user_id: str = "") -> None:
 def show_for(user_id: str, node_id: str = "") -> int:
     """`show_on_robots` for ``user_id``, from where his scope is not open (a sweep, a stop by
     his id, a board that came up)."""
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     if not user_id:
         return 0
-    with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
-                                      "permissions": "all", "relation": "user"}):
+    with active_user_profile_context(as_user(user_id)):
         return show_on_robots(node_id=node_id)
 
 

@@ -54,7 +54,7 @@ def test_a_held_fill_or_none_is_read_as_it_is(on, language, status, words):
 
 def _turn(model, message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web", complete=model)
+        return loop.run_turn(message, user_id="userA", chat_id="userA", complete=model)
 
 
 @pytest.mark.parametrize("language, invented, real", [

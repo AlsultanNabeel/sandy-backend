@@ -151,7 +151,8 @@ def _app(monkeypatch):
 
     from app.api import radio_api
     app = Flask(__name__)
-    monkeypatch.setattr(radio_api, "require_tenant", lambda f: f)
+    for module in ("_common", "radio_api"):
+        monkeypatch.setattr(f"app.api.{module}.require_tenant", lambda f: f)
     radio_api.register_radio_api(app)
     return app
 

@@ -98,6 +98,6 @@ def test_a_turn_outside_the_chat_routes_logs_no_line(brain_db, caplog):  # noqa:
     from app.brain import loop
     from app.utils.user_profiles import active_user_profile_context
     with caplog.at_level(logging.INFO), active_user_profile_context(A):
-        loop.run_turn("مرحبا", user_id="userA", chat_id="userA", source="voice",
+        loop.run_turn("مرحبا", user_id="userA", chat_id="userA",
                       pending_state=None, complete=ScriptedModel(text_reply("أهلين")))
     assert not [r for r in caplog.records if r.getMessage().startswith("[timing]")]

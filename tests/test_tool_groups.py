@@ -138,7 +138,7 @@ def test_a_chat_turn_loads_a_group_and_uses_it_the_next_step(brain_db, monkeypat
                           tools_reply(call("radio_control", "c2", action="stop")),
                           text_reply("وقفته"))
     with active_user_profile_context(A):
-        loop.run_turn("سكّريه", user_id="userA", chat_id="userA", source="web", complete=model)
+        loop.run_turn("سكّريه", user_id="userA", chat_id="userA", complete=model)
     assert "radio_control" not in model.tool_names[0] and tool_groups.MORE in model.tool_names[0]
     assert "radio_control" in model.tool_names[1]
     answer = json.loads(model.seen[1][-1]["content"])

@@ -312,7 +312,7 @@ def test_hours_without_a_word_she_asks_a_small_question_now_and_then(sent, brain
     with active_user_profile_context(A):
         stm.save("userA", "userA", "صباح الخير", "صباح النور")
         last = idle_life._state()["last_talk"]
-    assert idle_life._aware(last) > datetime.now(timezone.utc) - timedelta(minutes=1)
+    assert idle_life.as_utc(last) > datetime.now(timezone.utc) - timedelta(minutes=1)
 
 
 def birthday(brain_db, **args):  # noqa: F811

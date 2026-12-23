@@ -130,9 +130,8 @@ def robot(user_id: str) -> Tuple[Optional[str], str]:
     from app.api.voice_ws import calls
     from app.features import node_store
     from app.features import radio_store as R
-    from app.utils.user_profiles import active_user_profile_context
-    with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
-                                      "permissions": "all", "relation": "user"}):
+    from app.utils.user_profiles import active_user_profile_context, as_user
+    with active_user_profile_context(as_user(user_id)):
         node, why = R.robot_for(node_store.list_nodes())
     if node is None:
         return None, why

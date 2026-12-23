@@ -172,7 +172,7 @@ def create_app(*, mongo_db=None):
     register_life_api(app)
 
     from app.api.devices_api import register_devices_api
-    register_devices_api(app, mongo_db=mongo_db)
+    register_devices_api(app)
 
     from app.api.onboarding_api import register_onboarding_api
     register_onboarding_api(app)
@@ -208,13 +208,13 @@ def create_app(*, mongo_db=None):
     register_photos_api(app, mongo_db=mongo_db)
 
     from app.api.weather_api import register_weather_api
-    register_weather_api(app, mongo_db=mongo_db)
+    register_weather_api(app)
 
     from app.api.firmware_api import register_firmware_api
     register_firmware_api(app)
 
     from app.api.blocks_api import register_blocks_api
-    register_blocks_api(app, mongo_db=mongo_db)
+    register_blocks_api(app)
     from app.api.attachments_api import register_attachments_api
     register_attachments_api(app)
     from app.api.settings_api import register_settings_api
@@ -305,7 +305,7 @@ def create_app(*, mongo_db=None):
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
 
         user_id = claims.get("user_id") or ""
-        role = claims.get("role", "guest")
+        role = claims["role"]
         message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
 
         with turn_timing.step("profile"):
@@ -333,7 +333,6 @@ def create_app(*, mongo_db=None):
                 message,
                 user_id=user_id,
                 chat_id=user_id,
-                source="web",
                 conversation_id=conversation_id or None,
                 pending_state=loaded_pending,
                 claim=lambda nonce: pending.claim(thread_id, user_id, mongo_db, nonce) is not None,
@@ -447,11 +446,8 @@ def create_app(*, mongo_db=None):
         if not message and not body.get("attachments"):
             return jsonify({"error": "no message"}), 400
 
-        role = claims.get("role", "guest")
+        role = claims["role"]
         user_id = claims.get("user_id") or ""
-        # No route issues a guest token any more; one that verifies is still refused.
-        if role not in ("owner", "user"):
-            return jsonify({"error": "forbidden"}), 403
 
         refused = _conversation_refusal(user_id, body)
         if refused is not None:
@@ -524,11 +520,8 @@ def create_app(*, mongo_db=None):
         if not message and not body.get("attachments"):
             return jsonify({"error": "no message"}), 400
 
-        role = claims.get("role", "guest")
+        role = claims["role"]
         user_id = claims.get("user_id") or ""
-
-        if role not in ("owner", "user"):
-            return jsonify({"error": "streaming_requires_account"}), 403
 
         refused = _conversation_refusal(user_id, body)
         if refused is not None:

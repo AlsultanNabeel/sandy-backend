@@ -51,8 +51,7 @@ def _fill(profile=A, text="اجتماع الفريق"):
 
 def _turn(model, message, profile=A):
     with active_user_profile_context(profile):
-        return loop.run_turn(message, user_id=profile["chat_id"], chat_id=profile["chat_id"],
-                             source="web", complete=model)
+        return loop.run_turn(message, user_id=profile["chat_id"], chat_id=profile["chat_id"], complete=model)
 
 
 def test_compose_reads_today_late_and_results_with_no_model(on):

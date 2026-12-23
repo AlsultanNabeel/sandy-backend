@@ -48,8 +48,8 @@ from app.blocks import _base, schedules
 from app.features import notify_prefs, push_tokens_store
 from app.brain import lang
 from app.services import apns
-from app.utils.time import USER_TZ, zone_for
-from app.utils.user_profiles import active_user_profile_context
+from app.utils.time import USER_TZ, as_utc, zone_for
+from app.utils.user_profiles import active_user_profile_context, as_user
 
 logger = logging.getLogger(__name__)
 
@@ -92,15 +92,6 @@ def _due_query(now: datetime, kinds: Tuple[str, ...] = RUNNABLE) -> Dict[str, An
             "$or": [{"claimed_until": None}, {"claimed_until": {"$lte": now}}]}
 
 
-def _aware(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
-
-
-def _profile_for(uid: str) -> dict:
-    return {"chat_id": uid, "user_id": uid, "name": "", "relation": "user",
-            "tone": "casual", "permissions": "all"}
-
-
 def users_with_due(mongo_db, now: Optional[datetime] = None,
                    kinds: Tuple[str, ...] = RUNNABLE) -> List[str]:
     """Owners with a due row (raw cross-tenant read; only ids leave)."""
@@ -138,7 +129,7 @@ def _next_time(doc: Dict[str, Any], now: datetime) -> Optional[datetime]:
     try:
         if any(f in rule for f in _ELAPSED):
             # Counted on from its own time, not a wall time that a clock change makes ambiguous.
-            return next_occurrence(rule, _aware(doc["fire_at"]), now, zone=timezone.utc)
+            return next_occurrence(rule, as_utc(doc["fire_at"]), now, zone=timezone.utc)
         return next_occurrence(rule, schedules.series_anchor(doc), now)
     except (ValueError, TypeError) as exc:
         logger.warning("[schedules] bad recurrence on %s: %s", doc.get("_id"), exc)
@@ -192,13 +183,13 @@ def follow_zone(uid: str, old_zone: tzinfo, now: Optional[datetime] = None) -> i
     now = now or datetime.now(timezone.utc)
     moved = 0
     try:
-        with active_user_profile_context(_profile_for(uid)):
+        with active_user_profile_context(as_user(uid)):
             coll = _base.coll(_base.SCHEDULES)
             if coll is None:
                 return 0
             for doc in list(coll.find({"status": "pending", "recurrence": {"$nin": ["", None]},
                                        "fire_at": {"$gt": now}})):
-                start = doc.get("series_start") or _aware(doc["fire_at"]).astimezone(
+                start = doc.get("series_start") or as_utc(doc["fire_at"]).astimezone(
                     old_zone).replace(tzinfo=None).isoformat(timespec="seconds")
                 nxt = _next_time({**doc, "series_start": start}, now)
                 if nxt is None:
@@ -243,7 +234,7 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
     """(ok, error). Raises only on a bug; the caller marks that "failed"."""
     kind, text = doc["kind"], str(doc.get("text") or "")
     data = {"kind": kind, "schedule_id": doc["_id"]}
-    late = _aware(doc["fire_at"]) < now - timedelta(minutes=LOOKBACK_MIN)
+    late = as_utc(doc["fire_at"]) < now - timedelta(minutes=LOOKBACK_MIN)
     if kind == "task":
         # Its own work, and its own failures (`brain/task_runner.py`): the row moves on.
         from app.brain import task_runner
@@ -350,7 +341,7 @@ def _screen_payload(d: Dict[str, Any], text: str, note: str) -> str:
 def _face_note(doc: Dict[str, Any], uid: str, text: str) -> str:
     """The note's JSON: the reminder, the time it was set for on his clock in his words, how
     long it stays, and its row's id, so done on the phone takes it down (`take_off_face`)."""
-    at = _aware(doc["fire_at"]).astimezone(zone_for(uid))
+    at = as_utc(doc["fire_at"]).astimezone(zone_for(uid))
     return json.dumps({"text": _face_text(text), "time": lang.clock(at.hour, at.minute),
                        "hold": FACE_HOLD_S, "id": str(doc["_id"])},
                       ensure_ascii=False, separators=(",", ":"))
@@ -392,7 +383,7 @@ def _later(when: datetime, fn, *args: Any) -> None:
 def _face_done(uid: str, name: str, payload: str) -> None:
     """The reminder comes off her face, if it is still what that screen shows."""
     try:
-        with active_user_profile_context(_profile_for(uid)):
+        with active_user_profile_context(as_user(uid)):
             from app.features import device_store
             from app.integrations import robot_link
             d = device_store.get_device(name)
@@ -495,7 +486,7 @@ def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> 
     total = 0
     for uid in users_with_due(mongo_db, now, kinds):
         try:
-            with active_user_profile_context(_profile_for(uid)):
+            with active_user_profile_context(as_user(uid)):
                 total += run_due(uid, now, kinds)["fired"]
         except Exception as exc:  # noqa: BLE001 — one tenant never stops the tick
             logger.warning("[schedules] user %s failed: %s", uid, exc)
@@ -580,7 +571,7 @@ def _flush_held(mongo_db) -> None:
         if not flags.on(tasks.SWITCH, uid):
             continue
         try:
-            with active_user_profile_context(_profile_for(uid)):
+            with active_user_profile_context(as_user(uid)):
                 notify.flush()
         except PyMongoError as exc:  # one account never stops the tick
             logger.warning("[schedules] held results for %s failed: %s", uid, exc)

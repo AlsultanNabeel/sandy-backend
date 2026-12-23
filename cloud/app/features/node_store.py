@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.utils.tenant_db import scoped
 from app.db import configure, get_db
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -98,7 +99,6 @@ def _iso(dt: Any) -> str:
 
 
 # Digits as an Arabic keyboard types them, to the ones printed on the robot.
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
 def _hash_code(code: str) -> str:
@@ -107,7 +107,7 @@ def _hash_code(code: str) -> str:
 
 def code_to_node_id(code: str) -> str:
     """node_id from the printed pairing code (lowercase alphanumerics); the firmware applies the same transform."""
-    return re.sub(r"[^a-z0-9]", "", (code or "").translate(_DIGITS).strip().lower())
+    return re.sub(r"[^a-z0-9]", "", (code or "").translate(LATIN_DIGITS).strip().lower())
 
 
 def _already_ours(coll, code: str) -> Optional[Dict[str, Any]]:

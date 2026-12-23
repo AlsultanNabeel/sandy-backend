@@ -33,7 +33,7 @@ def ran(monkeypatch):
 
 def _turn(db, message, loaded, model=None):
     with active_user_profile_context(A):
-        state = loop.run_turn(message, user_id="userA", chat_id="userA", source="web", conversation_id=T,
+        state = loop.run_turn(message, user_id="userA", chat_id="userA", conversation_id=T,
                               pending_state=loaded, complete=model or ScriptedModel(),
                               claim=lambda n: pending.claim(T, "userA", db, n) is not None)
         pending.save(T, "userA", db, state["pending_state"], loaded)

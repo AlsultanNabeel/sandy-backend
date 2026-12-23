@@ -55,11 +55,6 @@ def test_every_route_needs_a_token(c, method, path):
     assert c.open(path, method=method, json={}).status_code == 401
 
 
-@pytest.mark.parametrize("method, path", [r for r in ROUTES if r[1] != "/api/kinds"])
-def test_a_guest_is_refused_the_tenant_routes(c, method, path):
-    assert c.open(path, method=method, json={}, headers=_h(None, "guest")).status_code == 403
-
-
 # ── kinds ────────────────────────────────────────────────────────────────────
 
 def test_kinds_is_the_kinds_table(c):

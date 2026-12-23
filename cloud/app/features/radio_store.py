@@ -44,6 +44,7 @@ from pymongo.errors import PyMongoError
 from app.db import get_db
 from app.utils import flags
 from app.utils.tenant_db import scoped
+from app.utils.time import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -97,13 +98,6 @@ def init_radio_store(mongo_db) -> None:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _aware(at: Any) -> Optional[datetime]:
-    """A stored time (Mongo hands them back without their zone), or None."""
-    if not isinstance(at, datetime):
-        return None
-    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 def allowed_url(url: str) -> bool:
@@ -379,7 +373,7 @@ def playing(r: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
 
 def just_started(now: Optional[Dict[str, Any]]) -> bool:
     """Asked for so lately that its robot may still be opening its socket."""
-    at = _aware((now or {}).get("started_at"))
+    at = as_utc((now or {}).get("started_at"))
     return at is not None and _now() - at < timedelta(seconds=OPENING_S)
 
 
@@ -400,7 +394,7 @@ def start(station: Dict[str, Any], where: str, *, node_id: str = "", gain: Optio
     stays, and so does a sleep timer still running over what played."""
     old = row()
     keep_gain = (old.get("now") or {}).get("gain")
-    timer = _aware((playing(old) or {}).get("stop_at"))
+    timer = as_utc((playing(old) or {}).get("stop_at"))
     now = {"station": station, "where": where, "node_id": node_id, "started_at": _now(),
            "stop_at": timer if timer and timer > _now() else None,
            "gain": int(gain if gain is not None else keep_gain or GAIN_DEFAULT),
@@ -448,7 +442,7 @@ def sweep() -> int:
     stopped on the row too, or she would say it plays, hum along and refuse to start it again.
     A robot on a call has its radio's socket closed and opens it after: not dropped."""
     from app.api.voice_ws import calls
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     db = get_db()
     if db is None:
         return 0
@@ -458,8 +452,7 @@ def sweep() -> int:
                                        "now.started_at": {"$lt": old},
                                        "now.relay_at": {"$not": {"$gte": old}}})):
         user_id, now = str(r.get("user_id") or ""), r["now"]
-        with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
-                                          "permissions": "all", "relation": "user"}):
+        with active_user_profile_context(as_user(user_id)):
             on_call = calls.device_on_call(user_id)
             if on_call and on_call == now.get("node_id"):
                 beat()

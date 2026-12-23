@@ -228,8 +228,8 @@ def ensure_indexes() -> None:
             logger.warning("[Bootstrap] create_index %s failed: %s", label, exc)
 
 
-def bootstrap(app_env: str = "prod", app=None) -> None:
-    """Run all one-time startup tasks (app_env: 'dev'|'prod'; app: Flask app for Sentry)."""
+def bootstrap(app_env: str = "prod") -> None:
+    """Run all one-time startup tasks (app_env: 'dev'|'prod')."""
     from app.config import LOG_LEVEL, validate_config
 
     configure_logging(LOG_LEVEL)
