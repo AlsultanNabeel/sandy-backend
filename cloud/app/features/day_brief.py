@@ -49,7 +49,9 @@ Say this only when he greets you or asks about his day; never start with it."""
 
 
 # A greeting, in either language: it opens a conversation, and his day's brief with it.
-GREETING = re.compile(r"^\W*(مرحبا|مرحبتين|هلا|اهلا|أهلا|صباح|مسا|السلام|hi\b|hello|hey\b|good (morning|afternoon|evening))",
+# The word whole: «مسافر», «مساعدة», «هلال» and «السلامة» open with the letters of one and are not.
+GREETING = re.compile(r"^\W*(مرحبا|مرحبتين|هلا|اهلا|أهلا|اهلين|أهلين|صباح|صباحو|مسا|مساء|السلام|سلام|hi|hello|hey|"
+                      r"good (morning|afternoon|evening))(?!\w)",
                       re.IGNORECASE)
 
 
