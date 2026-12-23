@@ -302,9 +302,12 @@ def delete_device(name: str) -> Dict[str, Any]:
     if coll is None:
         return {"ok": False, "error": "no_store"}
     name = (name or "").strip().lower()
-    r = coll.delete_one({"name": name})
-    if r.deleted_count == 0:
+    gone = coll.find_one_and_delete({"name": name})
+    if gone is None:
         return {"ok": False, "error": "not_found"}
+    # A part of a board comes back on its next beat: the board has it.
+    from app.features.node_store import look_again
+    look_again(str((gone.get("transport") or {}).get("node_id") or ""))
     return {"ok": True, "name": name}
 
 

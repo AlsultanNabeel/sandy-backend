@@ -39,7 +39,7 @@ from app.features import users_store
 
 VERSION = 2
 FIELD = "ui_layout"
-HISTORY_FIELD = users_store.LAYOUT_HISTORY
+HISTORY_FIELD = "ui_layout_history"   # left out of `users_store.get_user`
 OLD_FIELD = "layouts"   # the home-layout lists of 20 Dec 2026, read once by `migrate`
 
 BUILTIN = ("today", "home", "life")

@@ -619,6 +619,11 @@ PROVISION_EVERY_S = 300
 _provisioned: Dict[str, Tuple[str, float]] = {}   # node: (its owner, version and parts, when)
 
 
+def look_again(node_id: str) -> None:
+    """A device of the board is gone: its parts are gone over on the next beat."""
+    _provisioned.pop(node_id, None)
+
+
 def _provision_due(node_id: str, whose: str, parts: List[Dict[str, Any]], came_up: bool) -> bool:
     what = f"{whose}:{parts!r}"
     done = _provisioned.get(node_id)

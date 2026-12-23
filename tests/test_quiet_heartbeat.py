@@ -45,10 +45,8 @@ def test_a_change_on_the_board_still_shows(board):
     assert _states() == {"volume": "65", "mic_l": "off", "mic_r": "on"}
 
 
-def test_a_deleted_part_comes_back_when_the_board_comes_up_or_later(board, monkeypatch):
-    with active_user_profile_context(A):
-        name = next(d["name"] for d in device_store.list_devices() if d["transport"]["output"] == "volume")
-        device_store.delete_device(name)
+def test_a_part_gone_some_other_way_comes_back_in_a_few_minutes(board, monkeypatch):
+    board.sandy_devices.delete_one({"transport.output": "volume"})
     node_store.ingest_status("brainquiet1", True, telemetry=BEAT)
     assert "volume" not in _states()
     monkeypatch.setattr(node_store, "PROVISION_EVERY_S", 0)
