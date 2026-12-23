@@ -25,10 +25,11 @@ extension APIClient {
         }
     }
 
-    /// The photo as saved (nil from a server that does not send it back).
+    /// The photo as saved (nil from a server that does not send it back); sent again under its
+    /// `id` it is saved once.
     @discardableResult
-    func photosAdd(image: Data, name: String, album: String) async throws -> AlbumPhoto? {
-        var body: [String: Any] = ["image": image.base64EncodedString()]
+    func photosAdd(id: String, image: Data, name: String, album: String) async throws -> AlbumPhoto? {
+        var body: [String: Any] = ["id": id, "image": image.base64EncodedString()]
         if !name.isEmpty { body["name"] = name }
         if !album.isEmpty { body["album"] = album }
         // Default budget: `timeoutInterval` bounds idle time, not transfer length.
@@ -85,5 +86,10 @@ extension APIClient {
     /// Raw image bytes. 30 s (not 15) because the album is often opened on a weak signal.
     func photosFile(id: String) async throws -> Data {
         try await rawGet("/api/photos/\(URLEscape.segment(id))/file", timeout: 30)
+    }
+
+    /// The photo with its short side at most `side` pixels, for the grid's squares.
+    func photosThumb(id: String, side: Int) async throws -> Data {
+        try await rawGet("/api/photos/\(URLEscape.segment(id))/file?size=\(side)", timeout: 30)
     }
 }

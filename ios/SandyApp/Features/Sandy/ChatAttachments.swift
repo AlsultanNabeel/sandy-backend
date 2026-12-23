@@ -425,6 +425,8 @@ struct ImageViewer: View {
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
     @State private var saved = false
+    @State private var notSaved = false
+    @State private var keepId = ClientID.make()
     @State private var kept = false
     @State private var keeping = false
     @State private var editing = false
@@ -463,6 +465,9 @@ struct ImageViewer: View {
                 }
                 .accessibilityLabel(lang.s("chat.photo"))
                 .safeAreaInset(edge: .bottom) { bar }
+                .safeAreaInset(edge: .top) {
+                    if notSaved { SandyNotice(lang.s("photos.saveFailed"), kind: .gentleWarning).padding() }
+                }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -470,10 +475,12 @@ struct ImageViewer: View {
                     }
                     ToolbarItemGroup(placement: .primaryAction) {
                         Button {
-                            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                            saved = true
-                            Haptics.play(.success)
-                            Announce.say(lang.s("chat.saved"))
+                            Task {
+                                saved = await PhotoSaver.save(image)
+                                notSaved = !saved
+                                if saved { Haptics.play(.success) }
+                                Announce.say(lang.s(saved ? "chat.saved" : "photos.saveFailed"))
+                            }
                         } label: {
                             Image(systemName: saved ? "checkmark" : "square.and.arrow.down")
                         }
@@ -556,7 +563,8 @@ struct ImageViewer: View {
         defer { keeping = false }
         failed = nil
         do {
-            try await state.api.photosAdd(image: data, name: "", album: "")
+            // Tapped again after a lost answer it is the same photo.
+            try await state.api.photosAdd(id: keepId, image: data, name: "", album: "")
             kept = true
             Haptics.play(.success)
             Announce.say(lang.s("chat.keptInAlbum"))

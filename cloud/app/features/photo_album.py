@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 from datetime import datetime, timezone
@@ -296,6 +297,26 @@ def delete_photo(chat_id: Any, photo_id: Any) -> bool:
             logger.debug("[photo_album] gridfs delete: %s", e)
     res = get_db()[_META].delete_one({"_id": doc["_id"], "chat_id": str(chat_id)})
     return res.deleted_count > 0
+
+
+def smaller(image: bytes, side: int) -> bytes:
+    """The photo with its short side at most ``side`` pixels, as a JPEG; the photo as it is when
+    it is that small already or cannot be read."""
+    from PIL import Image, ImageOps  # noqa: PLC0415 (heavy, only needed here)
+    try:
+        with Image.open(io.BytesIO(image)) as opened:
+            if min(opened.size) <= side:
+                return image
+            opened.draft("RGB", (side, side))   # a JPEG is decoded near the size asked, not whole
+            photo = ImageOps.exif_transpose(opened).convert("RGB")
+            scale = side / min(photo.size)
+            photo = photo.resize((round(photo.width * scale), round(photo.height * scale)))
+        out = io.BytesIO()
+        photo.save(out, "JPEG", quality=80)
+        return out.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        logger.warning("[photo_album] no small copy: %s", type(exc).__name__)
+        return image
 
 
 def photo_bytes(doc: Dict[str, Any]) -> Optional[bytes]:

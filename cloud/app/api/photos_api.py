@@ -167,7 +167,8 @@ def register_photos_api(app, mongo_db=None):
     @app.route("/api/photos/<photo_id>/file", methods=["GET"])
     @require_auth
     def get_photo_file(claims, photo_id):
-        """Stream one photo's bytes; the lookup only matches this user's photos."""
+        """Stream one photo's bytes; the lookup only matches this user's photos. ``?size=`` is
+        the short side wanted in pixels (the grid's squares): the photo made that small."""
         if _is_guest(claims) or mongo_db is None:
             return jsonify({"error": "not_found"}), 404
         from bson import ObjectId
@@ -187,6 +188,9 @@ def register_photos_api(app, mongo_db=None):
             data = _read_bytes(mongo_db, doc["grid_id"])
         if not data:
             return jsonify({"error": "not_found"}), 404
+        side = request.args.get("size", type=int)
+        if side:
+            data = photo_album.smaller(data, min(max(side, 64), 1024))
         return Response(data, mimetype="image/jpeg")
 
     @app.route("/api/photos", methods=["POST"])

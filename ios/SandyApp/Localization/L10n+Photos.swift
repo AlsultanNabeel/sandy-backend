@@ -47,6 +47,7 @@ enum L10nPhotos {
             "share":        .text("شارك"),
             "saveToPhone":  .text("احفظها ع التلفون"),
             "savedToPhone": .text("انحفظت ع التلفون"),
+            "saveFailed":   .text("ما قدرت أحفظها ع التلفون. شوف إذا سامحلي أضيف صور من الإعدادات."),
 
             // المجموعات: صور مع بعض، إلها قصة
             "groups":       .text("مجموعات"),
@@ -112,6 +113,7 @@ enum L10nPhotos {
             "share":        .text("Share"),
             "saveToPhone":  .text("Save to phone"),
             "savedToPhone": .text("Saved to phone"),
+            "saveFailed":   .text("Couldn't save it to your phone. Check in Settings that I may add photos."),
 
             // groups: photos that belong together, with a story
             "groups":       .text("Groups"),

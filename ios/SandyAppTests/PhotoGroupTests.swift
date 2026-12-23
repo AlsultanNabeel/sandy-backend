@@ -60,7 +60,8 @@ final class PhotoGroupTests: XCTestCase {
         store.selectedAlbum = "سفر"
         store.select(group: "g1", api: api)
         XCTAssertNil(store.selectedAlbum)
-        await store.load(api: api)
+        // Picking loads by itself; a second load asked for here would race it.
+        for _ in 0..<60 where store.shownGroup == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
         let asked = StubNetwork.requests.compactMap { $0.url?.absoluteString }
         XCTAssertTrue(asked.contains { $0.contains("group=g1") }, asked.joined(separator: "\n"))
         XCTAssertEqual(store.shownGroup?.title, "مؤتمر عمّان")

@@ -456,6 +456,10 @@ private struct EditProfileSheet: View {
     }
 
     private func save() {
+        // One typed and not added with the plus is his too.
+        let typed = newInterest.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty, !interests.contains(typed) { interests.append(typed) }
+        newInterest = ""
         saving = true
         withAnimation { errorMessage = "" }
         let name = preferredName.trimmingCharacters(in: .whitespaces)

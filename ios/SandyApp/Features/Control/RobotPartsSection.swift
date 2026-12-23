@@ -114,7 +114,7 @@ struct RobotScreenControls: View {
             // A small JPEG made here: an iPhone photo is HEIC (the server cannot open it) and
             // full size is past its 8 MB; the screen is 240 px, so 480 is plenty.
             guard let data = try await item.loadTransferable(type: Data.self),
-                  let jpeg = ImageDownscale.jpeg(from: data, maxPixel: 480) else {
+                  let jpeg = await ImageDownscale.smaller(data, maxPixel: 480) else {
                 imageNotice = lang.s("robot.control.image.unreadable")
                 return
             }

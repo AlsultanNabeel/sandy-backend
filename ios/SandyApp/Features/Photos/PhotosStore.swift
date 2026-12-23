@@ -19,6 +19,7 @@ final class PhotosStore: LoadableStore {
     @Published var selectedGroup: String?
     /// The cursor for the album's next page; nil once the last one is here.
     @Published private(set) var nextPage: String?
+    @Published private(set) var moreFailed = false
     private var loadingMore = false
 
     var hasMore: Bool { nextPage != nil }
@@ -70,6 +71,7 @@ final class PhotosStore: LoadableStore {
     func loadMore(api: APIClient) async {
         guard let cursor = nextPage, !loadingMore else { return }
         loadingMore = true
+        moreFailed = false
         defer { loadingMore = false }
         let album = selectedAlbum
         let group = selectedGroup
@@ -80,6 +82,8 @@ final class PhotosStore: LoadableStore {
             photos += more.filter { !seen.contains($0.id) }
             nextPage = next
         } catch {
+            guard !error.isCancellation else { return }
+            moreFailed = true
             notify("photos.errorLoad")
         }
     }
@@ -90,6 +94,7 @@ final class PhotosStore: LoadableStore {
         guard next != selectedAlbum || selectedGroup != nil else { return }
         selectedAlbum = next
         selectedGroup = nil
+        clearGrid()
         Task { await load(api: api) }
     }
 
@@ -97,7 +102,16 @@ final class PhotosStore: LoadableStore {
     func select(group: String?, api: APIClient) {
         selectedGroup = (selectedGroup == group) ? nil : group
         selectedAlbum = nil
+        clearGrid()
         Task { await load(api: api) }
+    }
+
+    /// Another filter: the photos of the one before never stand under it.
+    private func clearGrid() {
+        photos = []
+        nextPage = nil
+        hasSnapshot = false
+        offline = false
     }
 
     /// The group the grid shows, if one is picked.
@@ -165,9 +179,10 @@ final class PhotosStore: LoadableStore {
     /// إضافة صورة (JPEG مصغّرة) ثم إعادة جلب. nil when it saved; else the line the add sheet
     /// shows (the album's own notice is under the sheet, out of sight). The new photo is first
     /// in the grid, in a filter that shows it, and waits in `justAdded` to be opened.
-    func add(api: APIClient, jpeg: Data, name: String, album: String) async -> String? {
+    func add(api: APIClient, jpeg: Data, name: String, album: String,
+             id: String = ClientID.make()) async -> String? {
         do {
-            let added = try await api.photosAdd(image: jpeg, name: name, album: album)
+            let added = try await api.photosAdd(id: id, image: jpeg, name: name, album: album)
             clearNotice()
             if let shown = selectedAlbum, shown != album { selectedAlbum = nil }
             await load(api: api)
@@ -206,7 +221,10 @@ final class PhotosStore: LoadableStore {
             "photos.errorDelete",
             apply: { self.photos.remove(at: idx) },
             rollback: { self.photos.insert(photo, at: min(idx, self.photos.count)) },
-            call: { try await api.photosDelete(id: photo.id) }
+            call: {
+                try await api.photosDelete(id: photo.id)
+                PhotoThumb.forget(photo.id, userId: api.currentUserId)
+            }
         )
     }
 }
