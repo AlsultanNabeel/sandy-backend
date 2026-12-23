@@ -30,7 +30,9 @@ static const char *TAG = "events";
 
 #define EVENTS_RING 32
 #define EVENT_WORD 25
-#define EVENT_DETAIL 96
+// The server keeps 160 (robot_events._DETAIL_MAX): a call's end carries its playback and the
+// socket's last error.
+#define EVENT_DETAIL 160
 
 typedef struct {
     int64_t up_ms;
@@ -190,7 +192,7 @@ void events_flush(bool (*send)(const char *json), int max) {
         const event_t e = s_ring[slot];   // only this reader frees it
         char d[2 * EVENT_DETAIL + 1];
         put_escaped(d, sizeof(d), e.detail);
-        char json[384];
+        char json[512];
         int n = e.t ? snprintf(json, sizeof(json),
                                "{\"k\":\"%s\",\"why\":\"%s\",\"d\":\"%s\",\"t\":%lld,\"up\":%lld}",
                                e.kind, e.why, d, (long long)e.t, (long long)e.up_ms)
