@@ -51,8 +51,12 @@ def embed(text: str) -> Optional[List[float]]:
     client = _get_client()
     if client is None or not text:
         return None
+    from app.features import trace_store
     try:
         resp = client.embeddings.create(model=_model, input=[text], timeout=EMBED_TIMEOUT_S)
+        # The model's own name when it says it: a deployment's can be anything.
+        trace_store.note_usage("embeddings", str(getattr(resp, "model", None) or _model),
+                               getattr(resp, "usage", None))
         return resp.data[0].embedding if resp.data else None
     except Exception as exc:  # noqa: BLE001 — provider boundary; text search is the floor
         logger.warning("[embeddings] embedding failed: %s", exc)

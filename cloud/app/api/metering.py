@@ -60,13 +60,32 @@ def is_owner_account(user_id: str) -> bool:
 
 
 def voice_seconds_left(user_id: str) -> float:
-    """Seconds of voice this account has left today: the subscriber's cap for a subscriber or
-    the owner's account, by the account and never by how it signed in."""
-    from app.features import usage_store, users_store
+    """Seconds of voice this account has left today."""
+    return max(0.0, _voice_cap_s(user_id) - _voice_used_s(user_id))
 
+
+def _voice_used_s(user_id: str) -> float:
+    from app.features import usage_store
+    return usage_store.voice_seconds_today(user_id)
+
+
+def _voice_cap_s(user_id: str) -> float:
+    """The subscriber's cap for a subscriber or the owner's account, by the account and never by
+    how it signed in."""
+    from app.features import users_store
     top = is_owner_account(user_id) or users_store.is_subscriber(user_id)
-    cap = CALL_MINUTES_SUBSCRIBER if top else CALL_MINUTES_FREE
-    return max(0.0, cap * 60 - usage_store.voice_seconds_today(user_id))
+    return (CALL_MINUTES_SUBSCRIBER if top else CALL_MINUTES_FREE) * 60
+
+
+def take_voice_seconds(user_id: str, seconds: float) -> bool:
+    """``seconds`` taken before they are spent, so that many at once cannot all pass the day's last
+    minute; False, and nothing taken, when the day was over without them."""
+    from app.features.usage_store import add_voice_seconds
+    add_voice_seconds(user_id, seconds)
+    if _voice_used_s(user_id) - seconds < _voice_cap_s(user_id):
+        return True
+    add_voice_seconds(user_id, -seconds)
+    return False
 
 
 def listen_seconds_left(user_id: str) -> float:

@@ -144,6 +144,9 @@ def _call(messages, tools, on_text):
     }
     if tools:
         kwargs["tools"] = _tools(tools)
+    left = model.step_time_left()
+    if left is not None:
+        kwargs["timeout"] = min(left, openai_client.DEFAULT_CHAT_TIMEOUT_S * 2)
     t0 = time.perf_counter()
     if on_text is not None:
         response = _streamed(openai_client.create_response(stream=True, **kwargs), on_text)

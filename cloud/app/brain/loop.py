@@ -78,6 +78,11 @@ PROMISE_NOTE = ("[حكيتي إنك رح تشوفي أو تعملي وما نا�
                 "in full. Reply in his language.]")
 
 
+# A turn's model steps share this long. With a slow tool after the last of them it stays under the
+# send ledger's own limit (`conversations_api._TURN_STALE_S`), past which a resend runs it again.
+TURN_S = 90
+
+
 def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
               complete: Callable, stopped: Callable[[], bool] = lambda: False) -> Dict[str, Any]:
     """{"text", "pending", "tools"} after at most MAX_STEPS model calls. Once the app
@@ -812,7 +817,8 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
                             {"role": "user", "content": _user_content(message, list(attachments))}]
             watch = stops.Watch(user_id, thread_id, began)
             try:
-                outcome = _run_loop(messages, ctx, complete, stopped=lambda: _stop_asked(watch))
+                with model.turn_budget(TURN_S):
+                    outcome = _run_loop(messages, ctx, complete, stopped=lambda: _stop_asked(watch))
             finally:
                 watch.close()
             if outcome.get("pending") and outcome["pending"].get("action") != confirm.CHOOSE:

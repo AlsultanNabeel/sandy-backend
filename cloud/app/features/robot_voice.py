@@ -22,6 +22,7 @@ call of its own (`calls`) is busy, and the reply stays on the phone.
 """
 from __future__ import annotations
 
+import contextvars
 import io
 import logging
 import re
@@ -378,13 +379,20 @@ def say(user_id: str, node_id: str, text: str) -> bool:
     """``text`` in her voice on the robot, piece by piece (`pieces`): each goes to the robot as
     soon as it and those before it are made. A piece that cannot be made ends her words there,
     so she never skips a part. It spends voice minutes as `/api/voice/tts` does."""
-    from app.features.usage_store import add_voice_seconds
+    from app.features import trace_store
     parts = pieces(speakable(text))
     if not parts:
         return False
+    with trace_store.background(user_id, "robot_voice"):
+        return _say(user_id, node_id, parts)
+
+
+def _say(user_id: str, node_id: str, parts: List[str]) -> bool:
+    from app.features.usage_store import add_voice_seconds
     t0 = time.monotonic()
     coming(node_id, OPEN_WAIT_S)
-    made = [_makers.submit(_speech, words) for words in parts]
+    # Each in a copy of this context, so what it costs is on this reply's row.
+    made = [_makers.submit(contextvars.copy_context().run, _speech, words) for words in parts]
     said, first_ms = 0, 0.0
     try:
         for job in made:

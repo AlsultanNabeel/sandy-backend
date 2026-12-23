@@ -16,8 +16,10 @@ import json
 import logging
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from app.config import OPENAI_MODEL
 from app.features import trace_store
@@ -27,6 +29,8 @@ from app.integrations.openai_client import (DEFAULT_CHAT_TIMEOUT_S, chat_fn, fal
 logger = logging.getLogger(__name__)
 
 MAX_TOKENS = 1500
+# Of a bounded call's time, what the first provider may take (`answer`).
+PRIMARY_SHARE = 0.6
 TEMPERATURE = 0.5
 
 _stream_tls = threading.local()
@@ -203,17 +207,44 @@ def _first(calls, where: str = "") -> Tuple[Any, Optional[BaseException]]:
     return None, failure
 
 
-class _OutOfTime(Exception):
+class _OutOfTime(RuntimeError):
     """The deadline passed before this provider was asked."""
 
 
-def _within(deadline: Optional[float], opts: Dict[str, Any]) -> Dict[str, Any]:
-    """``opts`` with the time left before ``deadline`` as the call's timeout (none: as given)."""
-    if deadline is None:
-        return opts
+_turn_deadline: ContextVar[Optional[float]] = ContextVar("turn_deadline", default=None)
+
+
+@contextmanager
+def turn_budget(seconds: float) -> Iterator[None]:
+    """The model steps inside share ``seconds``: a provider that hangs took its whole wait again
+    at every step and every fallback. A tool is never cut; past the time no step is started."""
+    token = _turn_deadline.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _turn_deadline.reset(token)
+
+
+def step_time_left() -> Optional[float]:
+    """Seconds left in the turn's budget, None outside one; raises when they are over."""
+    deadline = _turn_deadline.get()
+    return None if deadline is None else _left(deadline)
+
+
+def _left(deadline: float) -> float:
     left = deadline - time.monotonic()
     if left < 1:
-        raise _OutOfTime()
+        raise _OutOfTime("no time left")
+    return left
+
+
+def _within(deadline: Optional[float], opts: Dict[str, Any]) -> Dict[str, Any]:
+    """``opts`` with the time left before ``deadline``, or before the turn's (`turn_budget`), as
+    the call's timeout (neither: as given)."""
+    deadline = min((d for d in (deadline, _turn_deadline.get()) if d is not None), default=None)
+    if deadline is None:
+        return opts
+    left = _left(deadline)
     return {**opts, "timeout": min(left, opts.get("timeout") or DEFAULT_CHAT_TIMEOUT_S)}
 
 
@@ -267,20 +298,27 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
 def answer(messages: List[Dict[str, Any]], *, max_tokens: int, temperature: float,
            response_format: Optional[Dict[str, Any]] = None,
            tools: Optional[List[Dict[str, Any]]] = None,
-           model_hint: Optional[str] = None, timeout: Optional[float] = None) -> Any:
+           model_hint: Optional[str] = None, budget: Optional[float] = None) -> Any:
     """One whole answer as chat completions gives it, for a call outside a reply's loop
     (`background.call`): the primary (``model_hint`` a deployment of its own), then the same
-    providers `complete` falls back to, each cut at ``timeout`` when one is given. Raises the
-    primary's failure when none answered."""
+    providers `complete` falls back to. ``budget`` bounds them all together, the primary taking
+    `PRIMARY_SHARE` of it so a hung one leaves the next its time (none: each waits its own).
+    Raises the primary's failure when none answered."""
     from app.integrations import openai_client
 
-    opts = {"max_tokens": max_tokens, "temperature": temperature, "response_format": response_format,
-            **({"timeout": timeout} if timeout is not None else {})}
+    opts = {"max_tokens": max_tokens, "temperature": temperature, "response_format": response_format}
+    others = openai_client.azure_is_primary()
+    first = {} if budget is None else {"timeout": budget * PRIMARY_SHARE if others else budget}
+    deadline = None if budget is None else time.monotonic() + budget
+
+    def rest() -> Dict[str, Any]:
+        return opts if deadline is None else {**opts, "timeout": _left(deadline)}
+
     calls = [("primary model", lambda: openai_client.chat_fn()(
-        messages=messages, tools=tools, model_hint=model_hint, **opts))]
-    if openai_client.azure_is_primary():
-        calls += [("fallback deployment", lambda: _azure_fallback(messages, tools, False, **opts)),
-                  ("OpenAI direct", lambda: _openai_direct(messages, tools, **opts))]
+        messages=messages, tools=tools, model_hint=model_hint, **opts, **first))]
+    if others:
+        calls += [("fallback deployment", lambda: _azure_fallback(messages, tools, False, **rest())),
+                  ("OpenAI direct", lambda: _openai_direct(messages, tools, **rest()))]
     out, failure = _first(calls, " outside a turn")
     if out is None:
         raise failure

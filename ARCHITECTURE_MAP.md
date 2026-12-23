@@ -355,8 +355,9 @@ only the numbers. Rows expire after thirty days (TTL on `expire_at`), are writte
 their user (`ScopedCollection`) and erased with the account. `finish` never raises: a
 trace that cannot be written is a warning, never a broken turn. A paid call that is not a model
 (Steel's, `pricing.FEES`) is kept on the row as `fees` (`trace_store.note_fee`) and counted in its
-cost. Image generation and
-embeddings are not counted yet.
+cost. A picture is a fee too (`flux_image`, `flux_edit`, `openai_image`; one that timed out still
+drawing is billed), her voice and the vectors are model calls. A picture or a read-aloud asked for
+by its route, and her voice on the robot, write a background row.
 
 ### 2.4 Tools
 
@@ -599,7 +600,7 @@ once never both get past a limit; "before" is `began_us`, whole microseconds, th
 begun in one were ordered by a random id; a handed page counts too), and
 each fill counts on the day's browser calls (`SANDY_BROWSER_DAILY`). *The fast path first* (since 13 Nov 2026, `brain/form_map.py`, `browser_job._fast`, `FAST`): the form read once by the code from the page as the browser drew it (`FIELDS_JS` marks every field it does not show; key, label, kind, options, required; a field's label is the one for its id nearest to it, `_label`, as the page's read-back names it, `_NAME_JS` in `_FILLED_JS` and `_FIELD_JS`: a page may give two fields one id, and on 7 Dec 2026 a date field was called «Contact number» and asked for by its key «pickupdate»; `tests/fixtures/forms/expandtesting_validation.html`), the model given those fields and his own words alone (`_mapped`, `background.call("form_map")`, `form_map.SCHEMA`), never the page, its table checked by the code (`form_map.checked`: a value typed is his, `fill_values.vet_type`; a choice one of that field's own options and his, `vet_choose`; a field the form has not dropped), every field then filled at once (`_put`: the page's own setter, `input` and `change` told; the gate told each value first, `gate.acted`), the fields read again for what a choice showed (`FAST_ROUNDS`, 3), and its send button asked of him as the agent's click is (`asked`, so `_hold` asks the required empty fields together first, then the question, and his yes is the real click). A form it does not take goes to the agent (`form_map.read`'s `hard`: none, several, `steps` (a Next), `own_controls`, a file, no send; a table that cannot be read; a form that changed), within `AGENT_RUN_S` (six minutes since 9 Dec 2026, the fast part counted in; the fast path itself is cut at `RUN_S`, three minutes); `browser_fast` and `browser_fast_skip` on the trace. *Each site's form map* (since 9 Dec 2026, the owner's decision: keep it, re-read the page when it changed; `features/browser_forms.py`, `sandy_browser_forms`, scoped, a row per site and page path, kept 30 days): what `form_map.read` made of a page (form, fields, why it is hard) and its send button's words, under the page's structure mark (`form_map.PRINT_JS`, a few lines however big the page: each form's fields, options, labels, buttons and controls, and which are shown, never a value; `fingerprint`, sha256); `browser_job._form_of` reads the mark first and uses the kept map while it is the same (`browser_form_kept`: no markup read, a hard page straight to the agent), else reads the page and keeps it anew. After filling, the mark is read again and the page re-read only when it changed (a choice showed a field). Labels and keys of the page's own markup only, never his values; erased with the account. Saved forms in `tests/fixtures/forms/` (httpbin's, Arabic, English, required missing, in steps, a choice that shows a field). *The question is on the
 action*: browser-use's agent (our model, `brain/browser_llm.SandyLLM`, every step through
-`background.call("browser_step")`, `MAX_TOKENS` 4000 a step's answer and its call cut at `CALL_S` 25 seconds on every provider it tries, `background.call`'s `timeout`, since 15 Dec 2026; the site's domains only, no frame of another site
+`background.call("browser_step")`, `MAX_TOKENS` 4000 a step's answer and its call cut at `CALL_S` 25 seconds over all the providers it tries, `background.call`'s `budget`, since 15 Dec 2026; the site's domains only, no frame of another site
 (`cross_origin_iframes` off), `EXCLUDED` actions off, a screenshot of the page with every step, its elements' indexes drawn on it, scaled to `SCREEN` (1280x720; `use_vision=True`, since 15 Dec 2026: browser-use's "auto" sent one only when the model asked, and it never did), `MAX_STEPS` 25 (15 until 15 Dec 2026: a shop's order or a form in pages took all of them), up to five actions a step (`AGENT_LIMITS`; a value refused as not his is told to it as a result, `NOT_HIS_RESULT`, never an error, since browser-use drops the rest of a step after an error: on 12 Nov that made every step one action), its telemetry off; since 4 Nov 2026 a time of its own work in all (`RUN_S` three minutes for the fast path, `AGENT_RUN_S` six once the agent works, since 9 Dec 2026; a slow fill keeps `limit_s` and is told the limit it passed) and `STEP_S` thirty
 seconds a step (twenty until 15 Dec 2026), `_agent`'s own watch: past either it stops (`slow`, `step_slow`), its session closes, and he is told it did not finish and why, nothing sent; the fill's loop is closed once it ends whatever the agent left on it, what will not stop given `STOP_S` and never waited on for good (`_ran`, since 6 Dec 2026: browser-use's event bus, cut mid-step, swallows its cancel, and `asyncio.run` waited on it, so a fill on Steel stayed «running» past its time, never told); a browser call past its own `browser_cdp.CALL_S` is a fault (`broke`, «صار خلل بالتعبئة»), never told as the fill's time (since 6 Dec 2026, when a busy page's read timed out 40 s in and he was told it took more than three minutes)) has each
 action looked at before it is done (`_Asking`): a value typed, a box ticked or an option picked must be his (`brain/fill_values.py`,
@@ -1404,7 +1405,7 @@ A buyer should pair the robot and find her face, neck and mics already in the
 Control tab. Seeding a fixed list from code would break the principle above and
 would lie about any unit shipped without a servo. So **the hardware declares
 itself**: the firmware says its outputs once as its link opens (`info`), they stay on the
-node's row, and on that and every beat
+node's row, and on that, and on a beat every five minutes after (`node_store.PROVISION_EVERY_S`),
 `provision_from_outputs()` maps each declared output onto a device row.
 
 `PART_CATALOGUE` is therefore *not* a list of what exists — it is how to present
@@ -1459,7 +1460,9 @@ Who calls what:
   `GET /api/photos?group=` reads one, `POST /api/photos` takes a `group` and answers with the photo as listed (`item`), which the
   app puts first and opens; `PATCH /api/photos/<id>`
   renames a photo (`name`) or moves it to another album (`album`, empty for none), the old album
-  swapped out of its tags), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
+  swapped out of its tags; his photos and files together stop at `features/storage_cap.MAX_BYTES`
+  (`SANDY_STORE_MAX_MB`, 200): 413 `storage_full` with a sentence; a DELETE whose bytes would not go
+  keeps the row and answers 503 `not_deleted`), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
   `/api/weather`, `/api/persona`, `/api/onboarding`,
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
@@ -1712,8 +1715,14 @@ filter, a prompt too long) and counts as the service being up.
 
 **The breaker has no `timeout=` option (removed 6 Dec 2026).** Deadlines belong on
 the SDK call, where they cost no threads: `OPENAI_CHAT_TIMEOUT_S`,
-`embeddings.EMBED_TIMEOUT_S`, and `model.complete(deadline=)` for a route's budget.
-Half-open lets one probe out at a time; every other caller is refused until it answers.
+`embeddings.EMBED_TIMEOUT_S`, `model.complete(deadline=)` for a route's budget, `budget=` on
+`background.call` for all its providers together (the primary gets `model.PRIMARY_SHARE` of it), and
+`model.turn_budget(loop.TURN_S)` around a chat turn: its model steps share ninety seconds, tools
+are never cut, and past it no step starts.
+Half-open lets one probe out at a time; every other caller is refused until it answers, or for
+`PROBE_LOST_S` when nobody ever reads it. A streamed answer is settled when it ends
+(`CircuitBreaker.open` + `watched`): a stream that stalls half way counts against the circuit, his
+«stop» does not.
 Every model call (chat and `background.call`: titles, the STM summary, categories,
 vision, the time parser) goes through the same fallback chain (`model.answer`).
 
@@ -1728,7 +1737,9 @@ running per worker (an older app's Siri and share sheet retry without a `client_
 refused 429 `busy` before it is metered. `/api/agent/stream` sends `done` before the writes the
 next turn reads, and both chat routes start a turn by waiting for those writes of the turn
 before it (§2.3, item 6). Mongo gives up on an unreachable
-cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times.
+cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times. One call to it,
+its wait for a free connection and its retries included, ends in 20 s (`mongodb_store.CALL_MS`,
+the driver's `timeoutMS`), a transaction in 25 s (`_base.TRANSACTION_S`), a boot index in 120 s.
 
 A missing key disables only its own feature — the app still boots.
 
@@ -1838,6 +1849,9 @@ reminder made away from the phone is scheduled there (the app's `remote-notifica
 silent push and never wakes an app the user swiped away; the visible fallback for that is below.
 
 A recurring row that fails stays armed for its next time with `last_error`.
+
+His tasks run in a job of their own (`schedule_runner.run_due_tasks`, `TASK_ONLY`), one tick at a
+time: a task may take minutes, and the reminders, focus rings and scenes do not wait for it.
 
 The daily nudge push itself still runs on its own scheduler
 (`services/nudge_scheduler.py`: every quarter hour, to each user whose own clock is in the

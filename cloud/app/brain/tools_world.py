@@ -288,7 +288,8 @@ def web_search(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features.research import web_answer
 
     query = str(args.get("query") or ctx.message or "").strip()
-    return {"ok": True, "reply": web_answer(query, ctx.message)}
+    ran, reply = web_answer(query, ctx.message)
+    return {"ok": ran, "reply": reply}
 
 
 def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:

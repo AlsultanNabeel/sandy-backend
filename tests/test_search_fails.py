@@ -31,7 +31,7 @@ def test_a_tasks_check_fails_and_so_does_it_with_the_circuit_open(down):
 def test_he_is_told_the_service_failed_not_that_nothing_was_found(down, language):
     with lang.using(language):
         for _ in range(3):
-            assert research.web_answer("x", "x") == lang.say("research_error", query="x")
+            assert research.web_answer("x", "x") == (False, lang.say("research_error", query="x"))
 
 
 def test_nothing_found_is_still_nothing_found(monkeypatch):
@@ -39,4 +39,4 @@ def test_nothing_found_is_still_nothing_found(monkeypatch):
     monkeypatch.setattr(research, "EXA_API_KEY", "test")
     assert research.web_results("x") == []
     with lang.using("en"):
-        assert research.web_answer("x", "x") == lang.say("research_none", query="x")
+        assert research.web_answer("x", "x") == (True, lang.say("research_none", query="x"))

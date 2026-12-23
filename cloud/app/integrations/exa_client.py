@@ -39,15 +39,11 @@ def _do_search(
     return results
 
 
-# For the /api/research route; a chat turn's web search keeps the 60s default.
-INTERACTIVE_TIMEOUT_S = 15
-
-
 def search_exa(
     query: str,
     exa_api_key: str,
     num_results: int = 10,
-    timeout: int = 60,
+    timeout: int = 15,
 ) -> List[Dict[str, Any]]:
     """What the search found. Raises when it could not run (the provider failed, the circuit is
     open): never an empty list then, which would read as «nothing found»."""

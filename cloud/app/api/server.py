@@ -15,6 +15,7 @@ from flask_cors import CORS
 
 from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
+from app.features import trace_store
 from app.utils import turn_timing
 from app.utils.stopping import in_a_turn
 
@@ -677,7 +678,8 @@ def create_app(*, mongo_db=None):
         failed = {"error": "image_failed", "message": lang.say("image_failed")}
         try:
             from app.features.vision import generate_image_with_azure
-            img_bytes = generate_image_with_azure(prompt, budget_s=_ROUTE_BUDGET_S)
+            with trace_store.background(str(claims.get("user_id") or ""), "image"):
+                img_bytes = generate_image_with_azure(prompt, budget_s=_ROUTE_BUDGET_S)
         except FluxTimedOut:
             return jsonify(failed), 500   # still drawing there, and billed: the unit stays
         except Exception:
@@ -716,7 +718,8 @@ def create_app(*, mongo_db=None):
         failed = {"error": "image_edit_failed", "message": lang.say("image_edit_failed")}
         try:
             from app.features.vision import edit_image_with_azure
-            img_bytes = edit_image_with_azure(source, prompt, budget_s=_ROUTE_BUDGET_S)
+            with trace_store.background(str(claims.get("user_id") or ""), "image"):
+                img_bytes = edit_image_with_azure(source, prompt, budget_s=_ROUTE_BUDGET_S)
         except FluxTimedOut:
             return jsonify(failed), 500   # still drawing there, and billed: the unit stays
         except Exception:
@@ -757,7 +760,8 @@ def create_app(*, mongo_db=None):
         try:
             from app.features.vision import analyze_image_with_azure
             reply = analyze_image_with_azure(img_bytes, question,
-                                             user_id=claims.get("user_id") or None)
+                                             user_id=claims.get("user_id") or None,
+                                             budget_s=_ROUTE_BUDGET_S)
             if not reply:
                 _refund_media(claims)
                 return jsonify({"error": "vision_failed",
