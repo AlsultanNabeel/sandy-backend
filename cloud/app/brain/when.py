@@ -14,6 +14,7 @@ from app.utils.arabic_days import (
     find_day_in_text, has_explicit_time, next_weekday_date, parse_date_from_text,
     resolve_day_name_to_iso,
 )
+from app.utils import calendar_date
 from app.utils.nlp_normalizer import normalize_user_message
 from app.utils.time import USER_TZ
 from app.utils.time_awareness import plausible_future_iso
@@ -102,6 +103,13 @@ _NIGHT = {"بالليل", "الليل", "night"}
 _TOMORROW = {"بكرا", "بكرة", "بكره", "غدا", "غداً", "tomorrow"}
 
 
+def _spaced(text: str) -> str:
+    """His words as the readers here take them: Western digits, lower case, and the hour of
+    «5pm», «5:30am» apart from its half of the day."""
+    t = " " + str(text or "").translate(_DIGITS).strip().lower() + " "
+    return re.sub(r"(\d)\s*([ap])\.?m\b\.?", r"\1 \2m", t)
+
+
 def _month_day(day: int, minutes: int, now: datetime) -> Optional[date]:
     """That day of this month when its time is still ahead, else of the next month that has it."""
     year, month = now.year, now.month
@@ -121,10 +129,11 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     → the next such moment. With no morning/evening word, the nearest one still ahead
     (5 → 17:00 after 5am); on another day 1–6 is the afternoon and 7–11 the morning, and a
     day named keeps the time on that day."""
-    t = " " + (text or "").translate(_DIGITS).strip().lower() + " "
-    # «5pm», «5:30am»: the hour and its half of the day apart.
-    t = re.sub(r"(\d)\s*([ap])\.?m\b\.?", r"\1 \2m", t)
-    month_day = _MONTH_DAY.search(t)
+    t = _spaced(text)
+    said = calendar_date.find(t)
+    if said is not None:
+        t = " " + said.rest + " "
+    month_day = None if said else _MONTH_DAY.search(t)
     if month_day:
         t = t[:month_day.start()] + " " + t[month_day.end():]
     if _RELATIVE.search(t):
@@ -152,6 +161,13 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     weekday = find_day_in_text(" ".join(words))
     if month_day:
         first = _month_day(int(month_day.group(1) or month_day.group(2)), min(hours) * 60 + minute, now)
+        if first is None:
+            return None
+        days = [first]
+    elif said is not None:
+        at = timedelta(hours=min(hours), minutes=minute)
+        midnight = datetime(now.year, now.month, now.day, tzinfo=USER_TZ)
+        first = calendar_date.coming(said, now.date(), passed=midnight + at <= now)
         if first is None:
             return None
         days = [first]
@@ -213,7 +229,18 @@ def parse_when(text: str) -> Optional[datetime]:
         return None
     clock = _clock(text)
     if clock is not None:
-        return clock
+        return clock if clock <= now_utc() + FAR else None
+    said = calendar_date.find(_spaced(text))
+    if said is not None and not said.unsure:
+        # A date the code read, with no hour it could: nine on that day, and nothing for one
+        # that is over, too far, or no day at all.
+        if re.search(r"\d", said.rest) or has_explicit_time(said.rest):
+            return None
+        now = datetime.now(USER_TZ)
+        day = calendar_date.coming(said, now.date(), passed=now.hour >= 9)
+        if day is None or day > (now + FAR).date():
+            return None
+        return datetime(day.year, day.month, day.day, 9, tzinfo=USER_TZ).astimezone(timezone.utc)
     iso = _parse_with_model(text)
     if not iso and not has_explicit_time(text):
         # Day-only phrases still resolve without a model; a clock time never falls to 9am.
@@ -237,7 +264,8 @@ def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
     raw = str(text or "").strip()
     if not raw:
         return None
-    today = (now or datetime.now(USER_TZ)).astimezone(USER_TZ).date()
+    now = (now or datetime.now(USER_TZ)).astimezone(USER_TZ)
+    today = now.date()
     if _is_iso(raw):
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         return dt.astimezone(USER_TZ).date() if dt.tzinfo else dt.date()
@@ -249,7 +277,10 @@ def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
     if found:
         n = 2 if found[1] in ("يومين", "two") else int(found[1])
         return today + timedelta(days=n)
-    clock = _clock(raw)
+    said = calendar_date.find(_spaced(raw))
+    if said is not None:
+        return calendar_date.nearest(said, today)
+    clock = _clock(raw, now)
     if clock is not None:
         return clock.astimezone(USER_TZ).date()
     iso = parse_date_from_text(normalize_user_message(raw))
