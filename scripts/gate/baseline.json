@@ -36,37 +36,7 @@
   "tests/test_browser_fill.py": 1913,
   "tests/test_browser_gate.py": 936
  },
- "swiftlint": {
-  "ios/SandyApp/App/DeepLinkRouter.swift": {
-   "cyclomatic_complexity": 1
-  },
-  "ios/SandyApp/App/MainTabView.swift": {
-   "cyclomatic_complexity": 1
-  },
-  "ios/SandyApp/Core/Models/ChatPart.swift": {
-   "cyclomatic_complexity": 1
-  },
-  "ios/SandyApp/Core/Networking/APIClient+Chat.swift": {
-   "cyclomatic_complexity": 1
-  },
-  "ios/SandyApp/Features/Control/DevicesStore.swift": {
-   "cyclomatic_complexity": 1
-  },
-  "ios/SandyApp/Features/Layout/ComponentViews.swift": {
-   "cyclomatic_complexity": 2
-  },
-  "ios/SandyApp/Features/Sandy/ChatMarkdown.swift": {
-   "cyclomatic_complexity": 1,
-   "function_body_length": 1
-  },
-  "ios/SandyApp/Features/Sandy/SandyRobot.swift": {
-   "cyclomatic_complexity": 1,
-   "function_body_length": 1
-  },
-  "ios/SandyApp/Services/GeminiLiveManager.swift": {
-   "cyclomatic_complexity": 1
-  }
- },
+ "swiftlint": {},
  "unused": [
   "cloud/app/blocks/changes.py::current_turn"
  ]
