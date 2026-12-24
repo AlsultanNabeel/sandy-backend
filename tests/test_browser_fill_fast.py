@@ -14,7 +14,7 @@ from test_browser_fill import _job, _level, world  # noqa: F401
 
 from app.brain import form_map, lang, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_sessions, browser_store
+from app.features import browser_fast, browser_job, browser_sessions, browser_store
 from app.integrations import browser_cdp
 from app.utils.user_profiles import active_user_profile_context
 
@@ -62,7 +62,7 @@ def fast(world, monkeypatch):  # noqa: F811
             "node": {"backendNodeId": 7 if params["objectId"] == "send" else 3}}
         return client
     monkeypatch.setattr(browser_cdp, "connect", connected)
-    monkeypatch.setattr(browser_job, "_mapped", lambda fields, goal, words, uid: list(world.table) if
+    monkeypatch.setattr(browser_fast, "_mapped", lambda fields, goal, words, uid: list(world.table) if
                         world.table is not None else None)
     agent = browser_job.AGENT
 
@@ -147,7 +147,7 @@ def test_what_a_choice_shows_is_read_and_filled_before_he_is_asked(fast, monkeyp
     fast.pages = [page, page.replace(' data-sandy-hidden="1"', "")]
     tables = [[{"field": "name", "value": "Nabeel"}, {"field": "topic", "value": "Other"}],
               [{"field": "other_topic", "value": "refund"}]]
-    monkeypatch.setattr(browser_job, "_mapped", lambda fields, goal, words, uid: tables.pop(0))
+    monkeypatch.setattr(browser_fast, "_mapped", lambda fields, goal, words, uid: tables.pop(0))
     asked = _fill("en", "contact them: name Nabeel, topic other, other topic refund")
     assert [s["key"] for s in fast.sets] == ["name", "topic", "other_topic"]
     assert asked.get("needs_confirmation") and fast.agent_ran == []
