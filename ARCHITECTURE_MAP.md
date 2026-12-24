@@ -1727,7 +1727,10 @@ it moves `ROBOT_CURRENT` to it and `ROBOT_PREVIOUS` to the one it replaced.
   off the ingest worker since each command waits for its ack), the server puts
   `screen` `text:` «نسختي صارت قديمة، رح أتحدّث هلّق…» on its face in its owner's language and
   sends `ota` (check now), only when an update waits for it (`firmware_store.manifest_for`), so
-  the line never promises one that does not come. Nothing else is refused: its calls go on, and the manifest and the
+  the line never promises one that does not come: not one it already went back on (its event
+  `update` `rolled_back` or `buried` names the version tried), and once per update in
+  `compat.TELL_EVERY_S` (six hours, its own check's period), since each reconnect is an `info` and
+  an `ota` on each would skip its own wait after a failed download. Nothing else is refused: its calls go on, and the manifest and the
   image never ask a version, so it can always fetch its update. A robot nobody paired takes
   neither command, and checks for its update on its own every six hours.
 

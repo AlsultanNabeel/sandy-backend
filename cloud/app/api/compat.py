@@ -12,6 +12,9 @@ The OTA manifest and image never ask: an old robot must always be able to fetch 
 """
 from __future__ import annotations
 
+import threading
+import time
+
 from app.features.firmware_store import version_key
 
 APP_CURRENT = 2            # `AppInfo.wire` in the app, its widget and its share extension
@@ -80,6 +83,38 @@ def install(app) -> None:
         return None
 
 
+# A robot is told once per update offered in this long (its own check runs every six hours):
+# each reconnect is an `info`, and an `ota` on each would skip its own wait after a failed
+# download and fetch the whole image again.
+TELL_EVERY_S = 6 * 3600
+_told: dict[tuple[str, str], float] = {}
+_told_lock = threading.Lock()
+
+
+def _turned_down(owner: str, node_id: str, offered: str) -> bool:
+    """The robot already tried this update and went back on it (`sandy_ota.c`: its event
+    `update` `rolled_back` or `buried`, the version tried as its detail): telling it again
+    would promise an update that never installs."""
+    from app.db import get_db
+    from app.features import robot_events
+    db = get_db()
+    if db is None:
+        return False
+    # By its owner first: the collection's `user_id+at` index serves it.
+    return db[robot_events.COLL].find_one({"user_id": owner, "node_id": node_id, "kind": "update",
+                                           "detail": offered,
+                                           "why": {"$in": ["rolled_back", "buried"]}}) is not None
+
+
+def _first_in_a_while(node_id: str, offered: str) -> bool:
+    now = time.monotonic()
+    with _told_lock:
+        if now - _told.get((node_id, offered), -TELL_EVERY_S) < TELL_EVERY_S:
+            return False
+        _told[(node_id, offered)] = now
+        return True
+
+
 def told_robot_to_update(link, version: str) -> bool:
     """A robot older than the server serves is told with what its code already has: the
     line on its face (`screen` `text:`, in its owner's language) and a check for its update
@@ -91,10 +126,12 @@ def told_robot_to_update(link, version: str) -> bool:
     from app.features.firmware_store import manifest_for
     from app.features.node_store import get_node_any_tenant
 
-    if manifest_for(link.node_id, version) is None:
-        return False
-
     owner = str((get_node_any_tenant(link.node_id) or {}).get("user_id") or "")
+    offered = str((manifest_for(link.node_id, version) or {}).get("version") or "")
+    if not offered or _turned_down(owner, link.node_id, offered):
+        return False
+    if not _first_in_a_while(link.node_id, offered):
+        return False
     with lang.using(lang.for_user(owner)):
         line = lang.say("update_robot")
     link.command("screen", "text:" + line)

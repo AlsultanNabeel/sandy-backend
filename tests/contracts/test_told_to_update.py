@@ -20,6 +20,7 @@ from contracts import surface
 @pytest.fixture
 def db(monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "x" * 40)
+    monkeypatch.setattr(compat, "_told", {})
     d = mongomock.MongoClient().db
     appdb.configure(d)
     yield d
@@ -197,3 +198,24 @@ def test_the_apps_call_says_its_version_and_hears_update_app():
     live = (IOS / "SandyApp/Services/GeminiLiveManager.swift").read_text()
     assert f'"{compat.APP_HELLO_FIELD}": AppInfo.wire' in live
     assert "APIClient.updateCode" in live or '"update_app"' in live
+
+
+def test_an_old_robot_is_told_once_per_update_not_on_every_reconnect(db):
+    db["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "u1"})
+    _an_update_waits()
+    first, again = _Link(), _Link()
+    assert compat.told_robot_to_update(first, "0.13.23") and len(first.sent) == 2
+    assert not compat.told_robot_to_update(again, "0.13.23") and again.sent == []
+
+
+@pytest.mark.parametrize("why,told", [("rolled_back", False), ("buried", False), ("power_cut", True)])
+def test_an_update_the_robot_went_back_on_is_not_promised_again(db, why, told):
+    """`sandy_ota.c` keeps an update whose trial failed out for good (`rolled_back`,
+    `buried`); after a power cut it tries again."""
+    from app.features import robot_events
+    db["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "u1"})
+    _an_update_waits()
+    db[robot_events.COLL].insert_one({"node_id": "8421", "user_id": "u1", "kind": "update",
+                                      "why": why, "detail": "9999.0"})
+    link = _Link()
+    assert compat.told_robot_to_update(link, "0.13.23") is told
