@@ -5,12 +5,18 @@ thread for hours, and a trickle of an answer is what a weak line looks like. Her
 the wait for the answer and every piece of its body, ends by ``within`` seconds, or raises
 `requests.Timeout`; a line cut half way raises `requests.ConnectionError`. Both are
 `requests.RequestException`, which the callers already handle.
+
+The model's SDK client is httpx, with the same timeout for each piece: `sdk_http` gives it one
+whose answer, when it is not streamed, ends within the call's own timeout, one more piece at most.
+A streamed answer is a trickle by its nature and keeps the timeout for each piece.
 """
 
 from __future__ import annotations
 
+import json
 import time
 
+import httpx
 import requests
 import urllib3
 
@@ -67,3 +73,44 @@ def _socket(resp: requests.Response):
         return resp.raw._fp.fp.raw._sock
     except AttributeError:
         return None
+
+
+def sdk_http() -> httpx.Client:
+    """The http client for an OpenAI client: the SDK's own settings, and an answer that is not
+    streamed ends within the request's timeout (`httpx.ReadTimeout`, the SDK's
+    `APITimeoutError`)."""
+    from openai import DefaultHttpxClient
+    from openai._constants import DEFAULT_CONNECTION_LIMITS
+    # A transport given takes the pool's limits with it: the SDK's own, kept.
+    return DefaultHttpxClient(transport=_WholeTime(limits=DEFAULT_CONNECTION_LIMITS))
+
+
+class _WholeTime(httpx.HTTPTransport):
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        within = (request.extensions.get("timeout") or {}).get("read")
+        until = None if within is None else time.monotonic() + within
+        resp = super().handle_request(request)
+        if until is not None and not _streamed(request):
+            resp.stream = _Until(resp.stream, until, request)
+        return resp
+
+
+def _streamed(request: httpx.Request) -> bool:
+    try:
+        return bool(json.loads(request.content or b"{}").get("stream"))
+    except (ValueError, AttributeError, httpx.RequestNotRead):
+        return False
+
+
+class _Until(httpx.SyncByteStream):
+    def __init__(self, inner, until: float, request: httpx.Request):
+        self._inner, self._until, self._request = inner, until, request
+
+    def __iter__(self):
+        for chunk in self._inner:
+            if time.monotonic() > self._until:
+                raise httpx.ReadTimeout("the answer did not come in time", request=self._request)
+            yield chunk
+
+    def close(self) -> None:
+        self._inner.close()

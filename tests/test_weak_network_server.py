@@ -97,3 +97,39 @@ def test_a_paid_picture_is_asked_for_once_on_a_line_that_fails_once(monkeypatch)
         monkeypatch.setattr(requests, "request", counting)
         out, _ = timed(_flux, fresh, "/flaky", monkeypatch)
     assert out is None and len(sent) == 1
+
+
+# ── the model's own client ──
+
+def _model(base, path, monkeypatch, stream=False):
+    import openai
+
+    from app.utils import http_read
+    client = openai.OpenAI(api_key="k", base_url=base + path, max_retries=0, timeout=LIMIT,
+                           http_client=http_read.sdk_http())
+    out = client.chat.completions.create(model="m", messages=[{"role": "user", "content": "hi"}],
+                                         stream=stream)
+    return list(out) if stream else out
+
+
+@pytest.mark.parametrize("path", ["/trickle", "/stall", "/cut"])
+def test_a_model_answer_on_a_weak_line_ends_in_time(base, monkeypatch, path):
+    import openai
+    out, took = timed(_model, base, path, monkeypatch)
+    assert took < LIMIT + SLACK, f"the model on {path} took {took:.1f} s"
+    assert isinstance(out, (openai.APITimeoutError, openai.APIConnectionError)), out
+
+
+def test_every_model_client_ends_its_answer_in_time():
+    """Each OpenAI client the server builds goes through `http_read.sdk_http`: one built without
+    it waits for a trickle for ever."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "cloud/app"
+    bare = []
+    for path in root.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"\b(?:Azure)?OpenAI\((?:[^()]|\([^()]*\))*\)", text):
+            if "http_client=http_read.sdk_http()" not in m.group(0):
+                bare.append(f"{path.relative_to(root)}:{text[:m.start()].count(chr(10)) + 1}")
+    assert not bare, bare

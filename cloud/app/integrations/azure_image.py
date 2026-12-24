@@ -40,8 +40,7 @@ def _cached_client(endpoint: str, api_key: str, api_version: str):
             api_version=api_version,
             azure_endpoint=endpoint,
             max_retries=0,  # image calls are already slow
-            timeout=_IMAGE_TIMEOUT_S,
-        )
+            timeout=_IMAGE_TIMEOUT_S, http_client=http_read.sdk_http())
     except Exception as e:
         logger.warning("[azure_image] AzureOpenAI client init failed: %s", e)
         return None

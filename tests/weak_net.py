@@ -30,7 +30,7 @@ def weak_server():
         protocol_version = "HTTP/1.1"
 
         def _answer(self):
-            path = self.path.split("?")[0]
+            path = "/" + self.path.split("?")[0].strip("/").split("/")[0]
             asked[path] = asked.get(path, 0) + 1
             length = int(self.headers.get("Content-Length") or 0)
             if length:

@@ -11,6 +11,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
+from app.utils import http_read
 from app.utils.circuit_breaker import CircuitBreaker, CircuitOpenError
 
 logger = logging.getLogger(__name__)
@@ -252,8 +253,10 @@ def chat_fn() -> Callable[..., Any]:
         if AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY and AZURE_OPENAI_CHAT_DEPLOYMENT:
             # max_retries=0: the SDK's retry-on-timeout would multiply every deadline.
             azure = AzureOpenAI(azure_endpoint=AZURE_OPENAI_ENDPOINT, api_key=AZURE_OPENAI_API_KEY,
-                                api_version=AZURE_OPENAI_API_VERSION, max_retries=0)
-        direct = OpenAI(api_key=OPENAI_API_KEY, max_retries=0) if OPENAI_API_KEY else None
+                                api_version=AZURE_OPENAI_API_VERSION, max_retries=0,
+                                http_client=http_read.sdk_http())
+        direct = (OpenAI(api_key=OPENAI_API_KEY, max_retries=0, http_client=http_read.sdk_http())
+                  if OPENAI_API_KEY else None)
         if azure is None and direct is None:
             raise ConfigError("[openai] no OpenAI/Azure credentials configured")
         _chat_fn = make_chat_completion_fn(
@@ -282,7 +285,8 @@ def fallback_fn() -> Optional[Callable[..., Any]]:
         if _fallback_fn is None:
             azure = AzureOpenAI(azure_endpoint=config.AZURE_OPENAI_ENDPOINT,
                                 api_key=config.AZURE_OPENAI_API_KEY,
-                                api_version=config.AZURE_OPENAI_API_VERSION, max_retries=0)
+                                api_version=config.AZURE_OPENAI_API_VERSION, max_retries=0,
+                                http_client=http_read.sdk_http())
             _fallback_fn = make_chat_completion_fn(
                 openai_client=azure, azure_openai_client=azure,
                 azure_chat_deployment=config.AZURE_OPENAI_CHAT_FALLBACK_DEPLOYMENT,
@@ -307,7 +311,7 @@ def responses_client() -> Any:
                 _responses_client = OpenAI(
                     base_url=config.AZURE_OPENAI_ENDPOINT.rstrip("/") + "/openai/v1/",
                     api_key=config.AZURE_OPENAI_API_KEY, max_retries=0,
-                    timeout=DEFAULT_CHAT_TIMEOUT_S * 2)
+                    timeout=DEFAULT_CHAT_TIMEOUT_S * 2, http_client=http_read.sdk_http())
     return _responses_client
 
 
@@ -337,5 +341,5 @@ def openai_direct_client() -> Any:
             return None
         from openai import OpenAI
         _direct_client = OpenAI(api_key=OPENAI_API_KEY, max_retries=0,
-                                timeout=DEFAULT_CHAT_TIMEOUT_S)
+                                timeout=DEFAULT_CHAT_TIMEOUT_S, http_client=http_read.sdk_http())
     return _direct_client

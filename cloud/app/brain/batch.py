@@ -42,9 +42,11 @@ def _azure() -> Any:
         from openai import AzureOpenAI
 
         from app import config
+        from app.utils import http_read
         _client = AzureOpenAI(azure_endpoint=config.AZURE_OPENAI_ENDPOINT,
                               api_key=config.AZURE_OPENAI_API_KEY,
-                              api_version=config.AZURE_OPENAI_API_VERSION, max_retries=0)
+                              api_version=config.AZURE_OPENAI_API_VERSION, max_retries=0,
+                              http_client=http_read.sdk_http())
     return _client
 
 
