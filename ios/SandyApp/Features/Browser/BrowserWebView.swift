@@ -184,6 +184,7 @@ struct LiveBrowserView: View {
             if !gone, let live, let url = URL(string: live.url) {
                 BrowserWebView(url: url, store: store, playsAtOnce: true)
                     .allowsHitTesting(live.control)
+                    .zoomable()
                 if let ask = job?.ask { asking(ask) }
                 Button {
                     Task { await (live.control ? giveBack() : takeOver()) }
@@ -222,6 +223,7 @@ struct LiveBrowserView: View {
         }
         .navigationTitle(lang.s("browser.live"))
         .navigationBarTitleDisplayMode(.inline)
+        .turnsWithThePhone()
         .task {
             await look()
             job = try? await state.api.browserJob(job: jobId)
