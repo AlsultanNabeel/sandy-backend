@@ -19,6 +19,7 @@ idf_component_register(
         "sandy_clock.c"
         "sandy_face.c"
         "sandy_face_lcd.c"
+        "sandy_face_look.c"
         "sandy_voice.c"
         "sandy_voice_key.c"
         "sandy_voice_ref.c"
