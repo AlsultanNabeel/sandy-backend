@@ -2010,6 +2010,23 @@ The gate is read once per session, on a pool thread beside the instruction build
 (`speaker_gate(user, channel)` in `_live_session`'s gather), and handed to the audio loop
 (`verify`) and the reply loop (`gate_on`); nothing on either loop reads the voiceprint again.
 
+### 2.14 Monitoring: what already reports (24 Dec 2026)
+
+What tells anyone the server is unwell, read from the source before anything was added. There is
+no second system: the monitor below is built on these.
+
+| Source | What it says | Where |
+|---|---|---|
+| Sentry | every `logger.warning` and above becomes an event (`LoggingIntegration`, `event_level=WARNING`); nothing calls `capture_*` itself. Off without `SENTRY_DSN`. `before_send` strips frame variables, request bodies, cookies, query strings, secret-looking headers, breadcrumb text past its `[tag]`, and `logentry.params` and `formatted` | `integrations/error_tracking.py` |
+| `/health` | public, no auth: a Mongo ping and, on the worker that leads the schedulers, the age of each tick against `schedule_runner.STALE_AFTER_S` (reminders 120 s, schedules 15 min, tasks 60 min). 503 when either fails. Models, voice, the browser and push are not in it | `api/server.py` `health` |
+| The logs | one format (`bootstrap.configure_logging`), and a record factory that masks `key=`, `token=`, `secret=`, `sig=` query values (`install_redaction`). Heroku keeps them; nothing reads them for the owner | `bootstrap.py` |
+| Circuit breakers | the chat model and its fallback, Responses, Gemini TTS, Exa, weather: CLOSED, OPEN, HALF_OPEN in memory, a warning on the way to OPEN | `utils/circuit_breaker.py` |
+| The robot's events | per account, thirty days: `boot`, `crash`, `status` (a part going wrong and back), `wifi`, `call`, `radio`, `update`, and the server's own `offline` and `online` as the control link closes and opens. A board that dies with no close is only `last_seen` going old (`node_store._is_online`, 45 s) | `features/robot_events.py`, `features/node_store.py` |
+| `/api/diagnose` | one account's robots, their links and `last_seen` | `api/devices_api.py` |
+| The nightly backup | a GitHub Actions run; a failed one emails the repository owner (GitHub's default). Nothing reaches the server | `.github/workflows/db-backup.yml` |
+| Background jobs | `sandy_jobs` rows end `failed`; the schedule runner's ticks are only their times | `features/jobs.py`, `services/schedule_runner.py` |
+| Push | APNs, idle until its four settings are there (§2.11); no alert kind, nothing sent once | `services/apns.py` |
+
 ---
 
 ## 3. The voice path
