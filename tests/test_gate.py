@@ -472,6 +472,25 @@ def test_a_slow_answer_is_over_its_budget(monkeypatch, tmp_path):
     assert slow.status == core.FAILED and "over its budget 30" in slow.findings[0].message
 
 
+def test_a_time_measured_as_nothing_gets_a_small_floor(monkeypatch, tmp_path):
+    monkeypatch.setattr(speed, "SPEED_FILE", tmp_path / "speed.json")
+    monkeypatch.setattr(speed, "busy", lambda: [])
+    nothing = {"GET /api/kinds queries_ms": 0.0}
+    assert checks._against_budget(_speed_ctx(record=True), "server", nothing).status == core.PASSED
+    assert speed.load()["budgets"]["server"] == {"GET /api/kinds queries_ms": speed.TIME_FLOOR}
+    tiny = {"GET /api/kinds queries_ms": 0.3}
+    assert checks._against_budget(_speed_ctx(), "server", tiny).status == core.PASSED
+    # A budget of 0.0 kept before the floor is read with it.
+    (tmp_path / "speed.json").write_text(json.dumps(
+        {"measured_on": None, "numbers": {}, "budgets": {"server": {"GET /api/kinds queries_ms": 0.0}}}))
+    assert checks._against_budget(_speed_ctx(), "server", tiny).status == core.PASSED
+    assert checks._against_budget(_speed_ctx(), "server", {"GET /api/kinds queries_ms": 2.0}).status == core.FAILED
+    # A size has no floor: a byte more is a byte more.
+    (tmp_path / "speed.json").write_text(json.dumps(
+        {"measured_on": None, "numbers": {}, "budgets": {"robot": {"rtc_bytes": 0.0}}}))
+    assert speed.over("robot", {"rtc_bytes": 0.5}, size=True) == [("rtc_bytes", 0.5, 0.0)]
+
+
 def test_a_busy_mac_is_not_measured(monkeypatch):
     monkeypatch.setattr(speed, "busy", lambda: ["4242 python -m pytest tests/"])
     for check in (checks.server_speed, checks.firmware_size):

@@ -19,6 +19,9 @@ from pathlib import Path
 SPEED_FILE = Path(__file__).resolve().parent / "speed.json"
 TIME_MARGIN = 1.5
 SIZE_MARGIN = 1.02
+# A time budget is never under this many ms: one measured as 0.0 (a route that asks the database
+# nothing) would fail on the 0.1 of the next run's noise.
+TIME_FLOOR = 1.0
 
 # What makes a measurement say nothing: another gate, test run or build on this Mac.
 _BUSY = re.compile(r"(^|/|\s)(pytest|xcodebuild|idf\.py|ninja|swift-build|swift-test|"
@@ -68,17 +71,20 @@ def record(section: str, numbers: dict[str, float], *, size: bool = False) -> No
     data = load()
     margin = SIZE_MARGIN if size else TIME_MARGIN
     data["numbers"][section] = numbers
-    data["budgets"][section] = {k: round(v * margin, 1) for k, v in numbers.items()}
+    data["budgets"][section] = {k: round(v * margin, 1) if size else max(TIME_FLOOR, round(v * margin, 1))
+                                for k, v in numbers.items()}
     data["measured_on"] = date.today().isoformat()
     SPEED_FILE.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def over(section: str, numbers: dict[str, float]) -> list[tuple[str, float, float]] | None:
-    """Each number over its budget as (name, measured, budget); None when no budget is set."""
+def over(section: str, numbers: dict[str, float], *, size: bool = False) -> list[tuple[str, float, float]] | None:
+    """Each number over its budget as (name, measured, budget); None when no budget is set. A time's
+    budget kept before `TIME_FLOOR` is read with it too."""
     budgets = load()["budgets"].get(section)
     if not budgets:
         return None
-    return [(k, v, budgets[k]) for k, v in numbers.items() if k in budgets and v > budgets[k]]
+    caps = {k: b if size else max(TIME_FLOOR, b) for k, b in budgets.items()}
+    return [(k, v, caps[k]) for k, v in numbers.items() if k in caps and v > caps[k]]
 
 
 def server_numbers(out: str) -> dict[str, float]:

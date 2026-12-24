@@ -68,7 +68,8 @@ otherwise the check says blocked and keeps nothing. A size is the same on a busy
 python3 scripts/gate speed --all --record   # measure and keep the numbers and budgets
 ```
 
-A budget is the number measured with half again on top for a time, 2% for a size. With no budget
+A budget is the number measured with half again on top for a time, never under 1 ms
+(`speed.TIME_FLOOR`, so a route measured at 0.0 does not fail on noise), 2% for a size. With no budget
 yet a check says blocked, never passed. The queries no index serves today are the `queries` list
 of `baseline.json`; it only comes down, and `--record` takes off the ones gone. Mongomock is not
 Atlas: its times hold the server's own code to its pace, and the index check is what speaks for

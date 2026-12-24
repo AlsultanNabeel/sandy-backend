@@ -576,7 +576,7 @@ def _against_budget(ctx: Context, section: str, numbers: dict, *, size: bool = F
     if ctx.record:
         speed.record(section, numbers, size=size)
         return Result(PASSED, f"measured and kept: {_said(numbers)}")
-    over = speed.over(section, numbers)
+    over = speed.over(section, numbers, size=size)
     if over is None:
         return Result(BLOCKED, f"no budget yet (measured {_said(numbers)})",
                       [Finding("scripts/gate/speed.json", None, f"no {section} budget measured",
