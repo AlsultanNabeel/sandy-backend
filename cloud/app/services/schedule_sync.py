@@ -12,9 +12,8 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 
-from app.utils.thread_pool import submit_background
+from app.utils.thread_pool import submit_later
 
 logger = logging.getLogger(__name__)
 
@@ -40,15 +39,13 @@ def changed(kind: str = "reminder") -> None:
         if (uid, what) in _waiting:
             return
         _waiting.add((uid, what))
-    submit_background(_send, uid, what, _label="schedule_sync")
+    submit_later(DEBOUNCE_S, _send, uid, what, _label="schedule_sync")
 
 
 def _send(uid: str, what: str) -> None:
     from app.features import push_tokens_store
     from app.services import apns
 
-    if DEBOUNCE_S:
-        time.sleep(DEBOUNCE_S)
     with _lock:
         _waiting.discard((uid, what))
     for token in push_tokens_store.tokens_for_user(uid):

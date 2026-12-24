@@ -3863,7 +3863,9 @@ From `CONVENTIONS.md` and the owner's standing instructions:
   at true boundaries (background thread, request handler, external call).
 - One `logger = logging.getLogger(__name__)` per module, area-prefixed messages
   (`[router]`, `[auth]`, `[voice]`), lazy `%s` formatting, never `print`.
-- All fire-and-forget work goes through `utils/thread_pool.submit_background`.
+- All fire-and-forget work goes through `utils/thread_pool.submit_background`. Work asked for later
+  (a burst of writes to settle first) goes through `submit_later`, one waiting thread for all of
+  it: no worker of the pool (ten) ever sleeps on a wait (`tests/test_background_never_sleeps.py`).
   Raw `threading.Thread` is not allowed for it (exempt: long-lived singletons such as the
   speaker-model warm-up, and work the request waits on).
 - Docs and commit messages in English. Conversation with the owner in Arabic.

@@ -5,8 +5,11 @@ fire-and-forget work, and the fan-out pool for the reads a request waits on.
 """
 
 import contextvars
+import heapq
+import itertools
 import logging
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, Hashable, List
 
@@ -42,6 +45,41 @@ def submit_background(fn, *args, _label: str | None = None, **kwargs):
             logger.exception("[background] %s failed", label)
 
     return sandy_executor.submit(contextvars.copy_context().run, _runner)
+
+
+# Work asked for later (a burst of writes to settle first): one waiting thread holds it all, so no
+# worker of the pool ever sleeps on a wait (24 Dec 2026: two debounces slept two seconds each on
+# one, and ten accounts' changes at once left none for anything else).
+_later: list = []
+_later_order = itertools.count()
+_later_wake = threading.Condition()
+_later_thread: threading.Thread | None = None
+
+
+def submit_later(delay: float, fn, *args, _label: str | None = None, **kwargs) -> None:
+    """`submit_background` in ``delay`` seconds, in the caller's context as it is now."""
+    global _later_thread
+    ctx = contextvars.copy_context()
+    due = time.monotonic() + max(0.0, delay)
+    with _later_wake:
+        heapq.heappush(_later, (due, next(_later_order), ctx, fn, args, kwargs, _label))
+        if _later_thread is None:
+            # A long-lived singleton: it only waits, and hands each job to the pool when due.
+            _later_thread = threading.Thread(target=_hand_over, name="SandyLater", daemon=True)
+            _later_thread.start()
+        _later_wake.notify()
+
+
+def _hand_over() -> None:
+    while True:
+        with _later_wake:
+            while not _later or _later[0][0] > time.monotonic():
+                _later_wake.wait(None if not _later else _later[0][0] - time.monotonic())
+            _, _, ctx, fn, args, kwargs, label = heapq.heappop(_later)
+        try:
+            ctx.run(submit_background, fn, *args, _label=label, **kwargs)
+        except RuntimeError:      # the process is ending and its pool takes nothing more
+            return
 
 
 _latest: Dict[Hashable, bool] = {}     # what runs now, and whether it was asked for again
