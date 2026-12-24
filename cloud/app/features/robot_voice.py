@@ -397,7 +397,7 @@ def _say(user_id: str, node_id: str, parts: List[str]) -> bool:
         for job in made:
             pcm = job.result()
             if not pcm:
-                logger.warning("[robot_voice] no speech made for piece %d of %d", said + 1,
+                logger.warning("[robot_voice] no speech made for piece %d of %d", said + 1,  # gate: not private, a count
                                len(parts))
                 break
             push(node_id, pcm)
