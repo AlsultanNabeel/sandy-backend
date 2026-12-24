@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import voice_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 
@@ -48,10 +50,10 @@ def _define(src: str, name: str) -> int:
 
 
 def _network_timeout_ms() -> int:
-    m = re.search(r"\.network_timeout_ms = (\w+),", _src("sandy_voice.c"))
+    m = re.search(r"\.network_timeout_ms = (\w+),", voice_source())
     assert m
     value = m.group(1)
-    return int(value) if value.isdigit() else _define(_src("sandy_voice.c"), value)
+    return int(value) if value.isdigit() else _define(voice_source(), value)
 
 
 def test_a_write_waits_for_its_turn_as_long_as_a_read_can_hold_it():
@@ -68,7 +70,7 @@ def test_a_write_waits_for_its_turn_as_long_as_a_read_can_hold_it():
 
 
 def test_the_uplink_gives_up_on_a_write_no_sooner_than_the_link_does():
-    voice = _src("sandy_voice.c")
+    voice = voice_source()
     send = _define(voice, "TX_SEND_TIMEOUT_MS")
     assert send >= _network_timeout_ms()
     # A send can wait for its turn and then write; the hang-up comes after both.
@@ -97,7 +99,7 @@ def test_the_tls_turn_keeps_what_it_saw_for_the_drop():
 
 
 def test_every_drop_of_a_live_link_leaves_an_event_with_its_cause():
-    voice = _src("sandy_voice.c")
+    voice = voice_source()
     handler = _body(voice, "static void on_ws_event(")
     case = handler[handler.index("case WEBSOCKET_EVENT_DISCONNECTED:"):]
     case = case[:case.index("break;")]
@@ -106,7 +108,7 @@ def test_every_drop_of_a_live_link_leaves_an_event_with_its_cause():
     on_auth = voice[voice.index('if (!strcmp(type, "auth_ok"))'):]
     assert "s_drop_due = true;" in on_auth[:on_auth.index("auth ok, streaming")]
     # Her own hang-up is not a drop.
-    assert "s_drop_due = false;" in _body(voice, "static void ws_close(")
+    assert "s_drop_due = false;" in _body(voice, "void ws_close(")
     drop = _body(voice, "static void link_drop_event(")
     assert "ws_tls_report(" in drop
     assert "wifi_sandy_rssi()" in drop

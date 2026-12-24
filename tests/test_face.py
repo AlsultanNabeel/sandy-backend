@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from firmware_source import face_source
 from brain_fakes import A, B, brain_db  # noqa: F401
 
 from app.blocks import events, items
@@ -175,7 +176,7 @@ def test_the_board_reports_what_the_server_asks_for():
 
 def test_each_event_face_is_one_the_board_knows_and_holds_long_enough():
     import re
-    known = set(re.findall(r'\{"(\w+)",\s*MOOD_\w+\}', _firmware("sandy_face.c")))
+    known = set(re.findall(r'\{"(\w+)",\s*MOOD_\w+\}', face_source()))
     cap = re.search(r"#define MOOD_HOLD_MAX_MS \((\d+) \* 60 \* 1000\)", _firmware("sandy_commands.c"))
     assert cap, "the board's longest hold moved"
     for mood, ms in face_events.EVENTS.values():

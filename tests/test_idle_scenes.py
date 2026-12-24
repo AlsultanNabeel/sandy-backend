@@ -13,15 +13,14 @@ from __future__ import annotations
 import random
 import re
 from datetime import timedelta
-from pathlib import Path
 
 from brain_fakes import brain_db  # noqa: F401 (fixture)
+from firmware_source import face_source
 from test_idle_life import MINE, NOON, beat, beats, run, sent  # noqa: F401 (fixture)
 
 from app.features import idle_life, weather
 
-FACE = (Path(__file__).resolve().parent.parent / "firmware" / "brain-core" / "main"
-        / "sandy_face.c").read_text(encoding="utf-8")
+FACE = face_source()
 BOARD_MOVES = set(re.findall(r'\{"(\w+)",\s*LIFE_\w+,\s*\d+,', FACE))
 
 

@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import voice_source
+
 MAIN = Path(__file__).resolve().parent.parent / "firmware" / "brain-core" / "main"
 
 
@@ -50,7 +52,7 @@ def test_ota_check_claims_before_and_releases_after_the_check():
 
 
 def test_voice_claims_before_opening_and_releases_on_every_exit():
-    v = _src("sandy_voice.c")
+    v = voice_source()
     body = _fn(v, "static void voice_task(")
 
     wake = body.index("s_wake_req = false;")
