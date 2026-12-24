@@ -19,11 +19,13 @@ logger = logging.getLogger(__name__)
 _PROD_HOST = "https://api.push.apple.com"
 _SANDBOX_HOST = "https://api.sandbox.push.apple.com"
 _TOKEN_TTL_S = 50 * 60  # Apple rejects provider tokens older than 60 min.
+# One push, its answer read and the try again on a broken line, ends in this.
+TOTAL_S = 10.0
 
 _lock = threading.Lock()
 _cached_token: Optional[str] = None
 _cached_at: float = 0.0
-_client = None  # lazily-built httpx.Client(http2=True)
+_client = None  # lazily built, http2, its answer read within the request's time
 
 
 def _key_p8() -> str:
@@ -92,8 +94,8 @@ def may_pass(status: str) -> bool:
 def _http():
     global _client
     if _client is None:
-        import httpx  # http2 needs the 'h2' extra installed
-        _client = httpx.Client(http2=True, timeout=10.0)
+        from app.utils import http_read  # http2 needs the 'h2' extra installed
+        _client = http_read.whole_time_http(http2=True)
     return _client
 
 
@@ -139,7 +141,11 @@ def _post(token: str, payload: Dict[str, Any], push_type: str, priority: str) ->
     collapse = str(payload.get("schedule_id") or uuid.uuid4().hex)[:64]
     host = _SANDBOX_HOST if os.getenv("APNS_USE_SANDBOX", "").strip() in ("1", "true", "True") else _PROD_HOST
     resp = None
+    until = time.monotonic() + TOTAL_S
     for _ in range(2):   # the kept connection may have died since the last push
+        left = until - time.monotonic()
+        if left <= 0:
+            break
         try:
             resp = _http().post(
                 f"{host}/3/device/{token}",
@@ -151,6 +157,7 @@ def _post(token: str, payload: Dict[str, Any], push_type: str, priority: str) ->
                     "apns-collapse-id": collapse,
                 },
                 content=json.dumps(payload).encode("utf-8"),
+                timeout=left,
             )
             break
         except Exception as exc:  # noqa: BLE001

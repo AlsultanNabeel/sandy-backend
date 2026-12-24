@@ -9,7 +9,7 @@ the wait for the answer and every piece of its body, ends by ``within`` seconds,
 The model's SDK client is httpx, with the same timeout for each piece: `sdk_http` gives it one
 whose answer, when it is not streamed, ends within the call's own timeout, one more piece at most.
 A streamed answer is a trickle by its nature and keeps the timeout for each piece. Gemini's SDK
-client (google-genai) is httpx too: `genai_http` gives it the same.
+client (google-genai) and APNs' are httpx too: `whole_time_http` gives them the same.
 """
 
 from __future__ import annotations
@@ -86,10 +86,10 @@ def sdk_http() -> httpx.Client:
     return DefaultHttpxClient(transport=_WholeTime(limits=DEFAULT_CONNECTION_LIMITS))
 
 
-def genai_http() -> httpx.Client:
-    """The http client for a Gemini client (`genai.Client`'s `httpx_client`): an answer that is
-    not streamed ends within the request's timeout (`httpx.ReadTimeout`)."""
-    return httpx.Client(transport=_WholeTime())
+def whole_time_http(*, http2: bool = False, **kwargs) -> httpx.Client:
+    """An httpx client (a Gemini client's `httpx_client`, APNs' own) whose answer, when it is not
+    streamed, ends within the request's timeout (`httpx.ReadTimeout`). ``kwargs`` go to the client."""
+    return httpx.Client(transport=_WholeTime(http2=http2), **kwargs)
 
 
 class _WholeTime(httpx.HTTPTransport):

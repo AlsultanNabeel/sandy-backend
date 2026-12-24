@@ -1777,8 +1777,11 @@ images, the batch) is built with `http_client=http_read.sdk_http()`: an answer t
 ends within the call's own timeout, one more piece at most; a streamed one keeps the timeout for each
 piece, since a stream is a trickle by its nature (a stall still ends it). The same test fails on a
 client built without it. The Gemini client (her voice, listening mode's transcriber) is built with
-`http_read.genai_http()`, the same for google-genai (`tests/test_tts_retry.py`). APNs and mail keep
-their own clients' timeouts, which are for each piece (§12).
+`http_read.whole_time_http()`, the same for google-genai (`tests/test_tts_retry.py`); so is APNs'
+(`apns.TOTAL_S` for a push and its one more try). An email ends in `mail.TOTAL_S` from the line
+opened to the server's last answer (`mail._within`: each wait gets the time left, an answer read a
+line at a time). Opening the voice model, the walk through its names and the listing of models
+together, ends in `session._CONNECT_S` (`tests/test_outside_calls_total_time.py`).
 
 A missing key disables only its own feature — the app still boots.
 

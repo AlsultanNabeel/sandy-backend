@@ -1,7 +1,7 @@
 """Gemini TTS (voice Aoede, style from mood) → mono WAV at the rate Gemini made it (24 kHz).
 
 A piece Google refused for its rate limit (429) is asked once more after `RETRY_WAIT_S`; both
-tries share `TOTAL_S`, the whole call's time, its answer read in it too (`http_read.genai_http`).
+tries share `TOTAL_S`, the whole call's time, its answer read in it too (`http_read.whole_time_http`).
 Nobody's text waits for it: the chat's reply is out before her voice is made.
 """
 
@@ -45,7 +45,7 @@ def _get_genai_client(api_key: str):
         from google.genai import types
 
         _genai_client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
-            httpx_client=http_read.genai_http()))
+            httpx_client=http_read.whole_time_http()))
         _genai_client_key = api_key
         logger.info("[Gemini TTS] client initialised")
     return _genai_client

@@ -29,7 +29,7 @@ def apple(monkeypatch):
     class Http:
         plan, posts = [], []
 
-        def post(self, url, headers, content):
+        def post(self, url, headers, content, timeout=None):
             self.posts.append(headers)
             step = self.plan.pop(0) if len(self.plan) > 1 else self.plan[0]
             if isinstance(step, Exception):

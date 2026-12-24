@@ -94,7 +94,7 @@ def test_a_gemini_answer_on_a_weak_line_ends_in_time(path):
     from google.genai import types as gt
     with weak_server() as base:
         client = genai.Client(api_key="k", http_options=gt.HttpOptions(
-            base_url=base + path, httpx_client=http_read.genai_http()))
+            base_url=base + path, httpx_client=http_read.whole_time_http()))
         out, took = timed(lambda: client.models.generate_content(
             model="m", contents="hi",
             config=gt.GenerateContentConfig(http_options=gt.HttpOptions(timeout=int(LIMIT * 1000)))))
