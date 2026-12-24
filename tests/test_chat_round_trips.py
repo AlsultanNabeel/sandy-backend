@@ -61,6 +61,27 @@ def test_metering_a_message_waits_on_one_trip(brain_db, monkeypatch):  # noqa: F
     assert brain_db["sandy_usage_daily"].find_one()["count"] == 1
 
 
+def test_trips_in_a_row_are_counted_from_the_trips_not_the_clock(brain_db, monkeypatch):  # noqa: F811
+    # The block's own work between its trips is no trip: a loaded machine (four test processes,
+    # with coverage) made a recall that waits on one trip read as three and a half.
+    import threading
+    import time
+
+    from round_trips import LATENCY
+    one = brain_db["sandy_entries"]
+
+    def side_by_side():
+        both = [threading.Thread(target=one.find_one, args=({},)) for _ in range(2)]
+        for t in both:
+            t.start()
+        for t in both:
+            t.join()
+    with slow_db(monkeypatch) as trips:
+        assert in_a_row(trips, lambda: (time.sleep(3 * LATENCY), one.find_one({}))) == 1
+        assert in_a_row(trips, lambda: (one.find_one({}), one.find_one({}))) == 2
+        assert in_a_row(trips, side_by_side) == 1, "two reads side by side are one trip"
+
+
 def test_a_message_over_the_minute_is_not_counted_for_the_day(brain_db):  # noqa: F811
     # The minute's window and the day's count go together now; a message the minute refuses
     # is still not one of the day's, as when the day was counted only after the minute passed.
@@ -75,7 +96,6 @@ def test_the_turns_steps_wait_on_no_read_of_the_stop(brain_db, monkeypatch):  # 
     import time
 
     from brain_fakes import ScriptedModel, call, text_reply, tools_reply
-    from round_trips import LATENCY
 
     from app.brain import loop
     with slow_db(monkeypatch) as trips:
@@ -92,7 +112,7 @@ def test_the_turns_steps_wait_on_no_read_of_the_stop(brain_db, monkeypatch):  # 
             loop.run_turn("دوري", user_id="userA", chat_id="userA",
                           pending_state=None, complete=timed)
     # Two tools and a second model step: before, a read of the stop before each of the three.
-    assert (seen[1] - seen[0]) / LATENCY < 0.5, [c for c in trips.calls if c[0] == "turn_stops"]
+    assert trips.in_a_row(seen[0], seen[1]) == 0, [c for c in trips.calls if c[0] == "turn_stops"]
 
 
 def test_a_stop_another_worker_took_is_seen_within_a_poll(brain_db, monkeypatch):  # noqa: F811
