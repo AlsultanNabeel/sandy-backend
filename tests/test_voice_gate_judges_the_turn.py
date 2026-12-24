@@ -11,8 +11,7 @@ import numpy as np
 import pytest
 from test_listen_session import QUIET, _Reader, _Session
 
-from app.api.voice_ws import calls, speaker
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import calls, session as sess, speaker, turn_detector
 
 
 def _voice(hz, amp=9000):
@@ -29,10 +28,10 @@ def test_the_second_speaker_is_judged_on_his_own_words(monkeypatch):
 
     async def verify(session, pcm):
         judged.append(pcm)
-    monkeypatch.setattr(sess, "_verify_and_inject", verify)
+    monkeypatch.setattr(turn_detector, "_verify_and_inject", verify)
     recent = speaker._RecentAudio()
     talk = [QUIET] * 6 + [OWNER] * 40 + [QUIET] * 40 + [STRANGER] * 25 + [QUIET] * 40
-    asyncio.run(sess._device_to_live(_Reader(talk), _Session(), recent, verify=True, live_state={}))
+    asyncio.run(turn_detector._device_to_live(_Reader(talk), _Session(), recent, verify=True, live_state={}))
     assert len(judged) == 2, len(judged)
     assert OWNER in judged[0] and STRANGER not in judged[0]
     assert STRANGER in judged[1] and OWNER not in judged[1]

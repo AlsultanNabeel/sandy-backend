@@ -400,7 +400,7 @@ class _Reader:
 
 def test_ten_questions_to_her_while_listening_reach_nothing(monkeypatch):
     from app.api.voice_ws import listen
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     got = []
@@ -419,7 +419,7 @@ def test_ten_questions_to_her_while_listening_reach_nothing(monkeypatch):
 
 
 def test_outside_listening_the_same_room_opens_turns_as_before():
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     session = _Session()
@@ -434,7 +434,7 @@ def test_khalast_said_over_her_one_word_reaches_the_transcriber(monkeypatch):
     her answer to it was never played. Its words go to the transcriber, so «خلصت» said then
     still ends listening."""
     from app.api.voice_ws import listen
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     got = []

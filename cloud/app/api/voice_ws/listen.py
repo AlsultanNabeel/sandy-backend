@@ -338,3 +338,9 @@ async def wrap_up(state: Dict[str, Any]) -> None:
     for old in state.get("listen_ended") or []:
         if old is not lis:
             submit_background(old.finish, 0.0, _label="listen-finish")
+
+
+def _is_listening(state: Dict[str, Any]) -> bool:
+    """The call is in listening mode now: nothing of his reaches the live model."""
+    lis = state.get("listen")
+    return lis is not None and lis.listening

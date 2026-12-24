@@ -244,7 +244,7 @@ def test_barge_in_cuts_her_reply_at_once_and_it_never_resumes():
 
 def test_barge_in_opens_his_turn_on_the_next_frame():
     """No voiced bar of ours: the robot is sure, and Gemini must stop at once."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
 
     class _Session:
         def __init__(self):

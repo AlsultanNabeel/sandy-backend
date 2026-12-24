@@ -88,7 +88,7 @@ class _Reader:
 
 
 def test_the_tv_under_his_level_opens_no_turn():
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     room = [_tone(200, 5)] * 4

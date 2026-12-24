@@ -17,8 +17,7 @@ import pytest
 from brain_fakes import brain_db  # noqa: F401
 from test_listen_session import QUIET, _content, _Gemini, _Reader, _Room, _Session, _speech, call  # noqa: F401
 
-from app.api.voice_ws import session as sess
-from app.api.voice_ws import speaker
+from app.api.voice_ws import speaker, turn_detector
 from app.features import speaker_id
 
 HZ = {"owner": 125, "guest": 200}
@@ -128,8 +127,8 @@ def test_each_of_many_turns_is_its_own_speakers(monkeypatch, owner_known):
 
     async def verify(session, pcm):
         verdicts.append(real(pcm, "u1"))
-    monkeypatch.setattr(sess, "_verify_and_inject", verify)
-    asyncio.run(sess._device_to_live(_Reader(talk), _Session(), speaker._RecentAudio(),
+    monkeypatch.setattr(turn_detector, "_verify_and_inject", verify)
+    asyncio.run(turn_detector._device_to_live(_Reader(talk), _Session(), speaker._RecentAudio(),
                                      verify=True, live_state={}))
     assert verdicts == [who == "owner" for who in order]
 
@@ -141,10 +140,10 @@ def test_the_quiet_after_a_short_yes_is_not_his_voice(monkeypatch, owner_known):
 
     async def verify(session, pcm):
         judged.append(pcm)
-    monkeypatch.setattr(sess, "_verify_and_inject", verify)
+    monkeypatch.setattr(turn_detector, "_verify_and_inject", verify)
     recent = speaker._RecentAudio()
     talk = [QUIET] * 6 + VOICES["owner"][:9] + [QUIET] * 30
-    asyncio.run(sess._device_to_live(_Reader(talk), _Session(), recent, verify=True, live_state={}))
+    asyncio.run(turn_detector._device_to_live(_Reader(talk), _Session(), recent, verify=True, live_state={}))
     assert len(judged[0]) == 9 * len(QUIET) and QUIET not in judged[0]
     assert recent.turn == judged[0]
     assert speaker._verify_owner(recent.turn, "u1") is None      # neither him nor a stranger
@@ -159,7 +158,7 @@ def test_what_was_said_while_she_listened_is_the_last_voice_too(owner_known):
     recent = speaker._RecentAudio()
     recent.turn = b"".join(VOICES["owner"])
     talk = [QUIET] * 6 + VOICES["guest"] + [QUIET] * 30
-    asyncio.run(sess._device_to_live(_Reader(talk), _Session(), recent, verify=True,
+    asyncio.run(turn_detector._device_to_live(_Reader(talk), _Session(), recent, verify=True,
                                      live_state={"listen": lis}))
     assert speaker._verify_owner(recent.turn, "u1") is False
 

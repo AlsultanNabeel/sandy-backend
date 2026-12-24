@@ -9,7 +9,7 @@ import time
 from test_voice_app_mic import _app_frame
 from test_voice_relay import _audio, _content, _Gemini, _Reader, _relay, _Ws, alone
 
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import session as sess, turn_detector
 from app.api.voice_ws.speaker import _RecentAudio
 
 SECOND = b"\x01\x00" * 24000
@@ -80,7 +80,7 @@ class _Session:
 def _hears(voiced, state):
     quiet = b"\x05\x00" * 640
     mic = _Mic([quiet] * 10 + [_app_frame(2000)] * voiced + [quiet] * 40)
-    asyncio.run(sess._device_to_live(mic, _Session(), _RecentAudio(), verify=False, live_state=state))
+    asyncio.run(turn_detector._device_to_live(mic, _Session(), _RecentAudio(), verify=False, live_state=state))
     return mic.cuts
 
 

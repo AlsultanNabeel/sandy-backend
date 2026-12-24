@@ -136,7 +136,6 @@ def test_a_voice_she_never_understands_ends_after_the_quiet_stretch(live):
 def test_a_device_side_that_misses_its_stop_still_lets_the_call_end(live, monkeypatch):
     """On Python 3.11 the stop sent to the device side was now and then missed, and the call
     never ended (GitHub's check timed out). The bridge stops it again until it is done."""
-    from app.api.voice_ws import session as sess
 
     async def _misses_one_stop(reader, session, recent, verify=False, live_state=None):
         missed = False
@@ -147,6 +146,8 @@ def test_a_device_side_that_misses_its_stop_still_lets_the_call_end(live, monkey
                 if missed:
                     raise
                 missed = True
+    from app.api.voice_ws import session as sess
+
     monkeypatch.setattr(sess, "_device_to_live", _misses_one_stop)
     ws = _Socket(_silence())
     took = live(ws, idle_s=0.6, max_s=60, within_s=8)
