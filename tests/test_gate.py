@@ -192,12 +192,24 @@ def test_a_fix_with_no_test(copy: Path):
     ({"README.md": "# a copy, spelled right\n"}, "Fix a typo in the readme"),
     ({"cloud/app/thing.py": "def used():\n    return 1 or 0\n"},
      "The wait is a fixed second again"),
+    # The gate's own records are numbers, not code: raising one after a fix elsewhere needs no test.
+    ({"scripts/gate/baseline.json": '{"size": {}}\n', "scripts/gate/speed.json": "{}\n",
+      "scripts/gate/vuln_exceptions.json": "{}\n"}, "The limit rises to what the voice-call fix made it"),
 ])
 def test_a_fix_that_carries_its_test_or_its_reason(copy: Path, files, message):
     _commit(copy, files, message)
     ctx = core.Context(root=copy, level="fast", changed=[], touched=frozenset(core.AREAS),
                        ci=False, base="main")
     assert checks.fixes_carry_a_test(ctx).status == core.PASSED
+
+
+def test_a_fix_to_the_gate_itself_still_carries_its_test(copy: Path):
+    """Only the record files are let off: any other file under scripts/ is code."""
+    _commit(copy, {"scripts/gate/baseline.json": '{"size": {}}\n',
+                   "scripts/gate/helper.py": "LIMIT = 2\n"}, "Fix the size limit's reading")
+    ctx = core.Context(root=copy, level="fast", changed=[], touched=frozenset(core.AREAS),
+                       ci=False, base="main")
+    assert checks.fixes_carry_a_test(ctx).status == core.FAILED
 
 
 def test_a_reason_line_must_say_something(copy: Path):

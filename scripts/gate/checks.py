@@ -170,6 +170,8 @@ _SAYS_FIX = re.compile(r"\b(fix(es|ing)?|bug(s|fix)?|hotfix|regression)\b|^fixed
 NO_TEST = re.compile(r"^No-test: \S.{3,}$", re.M)
 _CODE = ("cloud/", "firmware/", "ios/", "scripts/")
 _TEST_PATHS = ("tests/", "ios/SandyAppTests/", "ios/SandyLayoutEngineTests/")
+# The gate's own records: numbers it keeps, not code. A commit that touches only them needs no test.
+_RECORDS = ("scripts/gate/baseline.json", "scripts/gate/speed.json", "scripts/gate/vuln_exceptions.json")
 
 
 def fixes_carry_a_test(ctx: Context) -> Result:
@@ -186,8 +188,8 @@ def fixes_carry_a_test(ctx: Context) -> Result:
         if not _SAYS_FIX.search(message) or NO_TEST.search(message):
             continue
         paths = (git(ctx.root, "show", "--name-only", "--format=", sha) or "").split()
-        if not any(p.startswith(_CODE) for p in paths):
-            continue                         # a doc or a setting: no code to test
+        if not any(p.startswith(_CODE) and p not in _RECORDS for p in paths):
+            continue                         # a doc, a setting or a record: no code to test
         seen += 1
         if not any(p.startswith(_TEST_PATHS) for p in paths):
             findings.append(Finding(sha[:8], None, f"says it fixes a bug and changes no test: "

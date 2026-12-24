@@ -106,7 +106,8 @@ own:
 No-test: only the robot shows it; it is on the board check list
 ```
 
-A commit that changes only docs needs nothing.
+A commit that changes only docs, or only the gate's records (`baseline.json`, `speed.json`,
+`vuln_exceptions.json`: numbers, not code), needs nothing. Any other file under `scripts/` is code.
 
 ## Skips
 
