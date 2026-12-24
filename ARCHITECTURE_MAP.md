@@ -2058,6 +2058,15 @@ the `monitor_alerts` switch, off by default; `notify_prefs.push_rule` makes it s
 hours. Without APNs the row still opens and closes and the report says it; the app opens an
 alert push on Today, like any kind it does not know.
 
+**From outside** (`.github/workflows/uptime.yml`, `scripts/uptime_check.py`, stdlib only): every
+15 minutes GitHub asks `/health` up to three times, 20 s apart; healthy is 200 with `"ok": true`.
+One email to `SANDY_ALERT_EMAIL` when it goes down, nothing while it stays down, one when it is
+back with how long. What was told is a state file kept in the newest Actions cache
+(`uptime-state-<run id>`). The mail settings are the server's own names (`SANDY_SMTP_*`,
+`SANDY_EMAIL_FROM`), as repository secrets. A down email that could not go fails the run, so
+GitHub's own failed-run email is the fallback. Nothing sent or printed carries the address, the
+answer or a password. `tests/test_uptime_check.py`.
+
 ---
 
 ## 3. The voice path
