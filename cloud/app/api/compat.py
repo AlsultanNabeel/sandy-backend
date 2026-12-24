@@ -45,10 +45,12 @@ def robot_supported(said) -> bool:
 
 
 # Routes no app calls, so they never ask its version: the robot's update, the firmware
-# publish script, RevenueCat, the links in his emails (a browser), the health probe.
+# publish script, RevenueCat, the links in his emails (a browser), the health probe, the
+# monitor's report the owner reads by hand.
 NOT_THE_APP = (
     "/api/firmware/", "/webhook/", "/api/notify/task/open", "/api/notify/task/stop",
     "/api/notify/email/confirm", "/api/notify/suggestions/open", "/health", "/static/",
+    "/api/owner/monitor",
 )
 
 

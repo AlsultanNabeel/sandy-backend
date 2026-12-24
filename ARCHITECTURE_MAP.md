@@ -1716,7 +1716,7 @@ it moves `ROBOT_CURRENT` to it and `ROBOT_PREVIOUS` to the one it replaced.
 **An older one is told to update**, each with what its code already has:
 
 - **The app**: any `/api/*` call but the ones no app makes (`compat.NOT_THE_APP`: the OTA, the
-  publish script, RevenueCat, the links in his emails, health) is answered 426
+  publish script, RevenueCat, the links in his emails, health, the monitor's report) is answered 426
   `{"error": "update_app", "message"}` in the app's language (`compat.install`, a
   `before_request`). The app turns to its update screen (`UpdateRequiredView`, stage
   `updateRequired`, «حدّثت، جرّب كمان مرة» asks again); an app from before shows the
@@ -2114,7 +2114,8 @@ owner; the tick pings first, and while the ping fails it keeps only the time it 
 memory (`_database_answers`, `_db_down_since`), and reads nothing else. When the ping answers
 again the owners get one push, «the database was down», with how long. The rest (every breaker, the
 robots' crashes in a day, whether push and Sentry are on) is in the one report,
-`GET /api/owner/monitor` (owner only, 404 for anyone else): states and counts, never an account,
+`GET /api/owner/monitor` (owner only, 404 for anyone else; read by hand, so it never asks an app's
+version, `compat.NOT_THE_APP`): states and counts, never an account,
 a robot's id or anyone's words.
 
 **Alerts** (`monitor.tick`, every `TICK_MIN` (2) minutes on the schedule runner's scheduler): one

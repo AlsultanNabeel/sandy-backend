@@ -11,7 +11,8 @@ Who calls a route:
   PUBLISHER  `scripts/publish_firmware.py`, run by the owner
   WEBHOOK    RevenueCat
   MAIL       a link in an email Sandy sent, opened in a browser
-  OPS        a health probe or a person, never a client that has a version
+  OPS        a health probe (the uptime workflow asks /health) or the owner by hand, never a
+             client that has a version
 """
 from __future__ import annotations
 
@@ -157,6 +158,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/onboarding": ({"GET", "POST"}, APP),
     # owner
     "/api/owner/costs": ({"GET"}, APP),
+    "/api/owner/monitor": ({"GET"}, OPS),   # the owner reads it by hand, with his token
     "/api/owner/radio/check": ({"POST"}, APP),
     "/api/owner/radio/health": ({"GET"}, APP),
     "/api/owner/radio/kill": ({"POST"}, APP),
