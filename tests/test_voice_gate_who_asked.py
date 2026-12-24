@@ -17,6 +17,8 @@ import pytest
 from brain_fakes import brain_db  # noqa: F401
 from test_listen_session import QUIET, _content, _Gemini, _Reader, _Room, _Session, _speech, call  # noqa: F401
 
+from call_source import fake_in_call
+
 from app.api.voice_ws import speaker, turn_detector
 from app.features import speaker_id
 
@@ -86,10 +88,10 @@ class _AsksAt(_Gemini):
 
 
 def _answer(call, monkeypatch, script, at, hangup):  # noqa: F811
-    monkeypatch.setattr(call.sess, "speaker_gate", lambda who, channel: True)
+    fake_in_call(monkeypatch, "speaker_gate", lambda who, channel: True)
     ran = []
-    monkeypatch.setattr(call.sess, "_dispatch_tool",
-                        lambda name, *a: ran.append(name) or {"ok": True, "reply": "رجّعت"})
+    fake_in_call(monkeypatch, "_dispatch_tool",
+                       lambda name, *a: ran.append(name) or {"ok": True, "reply": "رجّعت"})
     gemini = _AsksAt(at)
     call.run(_TwoPeople(script, hangup), gemini)
     refused = "مين معي" in gemini.tool_answers[0].response["output"]
@@ -180,10 +182,10 @@ def test_a_mix_of_two_people_is_nobodys_yes(owner_known, parts, request_, note):
 
 
 def test_a_guest_who_goes_on_from_the_owners_words_runs_nothing(call, monkeypatch, owner_known):  # noqa: F811
-    monkeypatch.setattr(call.sess, "speaker_gate", lambda who, channel: True)
+    fake_in_call(monkeypatch, "speaker_gate", lambda who, channel: True)
     ran = []
-    monkeypatch.setattr(call.sess, "_dispatch_tool",
-                        lambda name, *a: ran.append(name) or {"ok": True, "reply": "رجّعت"})
+    fake_in_call(monkeypatch, "_dispatch_tool",
+                       lambda name, *a: ran.append(name) or {"ok": True, "reply": "رجّعت"})
     gemini = _AsksAt(6.3)
     call.run(_TwoPeople([(0.5, 3.3, "owner"), (3.3, 4.6, "guest")], 7.5), gemini)
     (note,) = [t for _, t in gemini.texts if "المتحدث الحالي" in t]

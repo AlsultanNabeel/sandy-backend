@@ -104,10 +104,11 @@ def test_the_app_call_is_not_handed_the_robot_s_guarded_instruction(voiceprint_o
 def test_the_gate_is_read_once_per_session_off_the_audio_loop():
     """No voiceprint lookup on the loop that relays audio, per sentence or per reply."""
     import inspect
-    from app.api.voice_ws import session, speaker
+    from app.api.voice_ws import listen_mode, playback, session, speaker, spoken_turn, tool_rounds
 
     assert "has_profile" not in inspect.getsource(speaker._verify_and_inject)
-    assert "speaker_gate(" not in inspect.getsource(session._live_to_device)
+    for relay in (session._live_to_device, listen_mode, playback, spoken_turn, tool_rounds):
+        assert "speaker_gate(" not in inspect.getsource(relay)
     assert not hasattr(speaker, "_speaker_gate_enabled")
 
 

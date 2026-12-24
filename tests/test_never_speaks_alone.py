@@ -77,5 +77,5 @@ def test_every_voice_and_sound_is_named_and_his():
 def test_the_one_turn_the_server_begins_is_marked_as_the_jobs():
     source = (APP / "api/voice_ws/session.py").read_text(encoding="utf-8")
     start = source.index("async def _inbox_loop")
-    body = source[start:source.index("\n    def ", start)]
+    body = source[start:source.index("\n    async def ", start)]
     assert '"job"' in body and "spoken_by" in body and "job_id" in body

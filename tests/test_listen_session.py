@@ -17,6 +17,8 @@ import numpy as np
 import pytest
 from brain_fakes import brain_db  # noqa: F401
 
+from call_source import fake_in_call
+
 
 _FRAME_S = 0.04
 
@@ -276,8 +278,8 @@ def test_his_words_asking_for_it_open_it(words):
 
 
 def test_the_calls_own_limits_wait_while_listening_and_move_on_after(call, monkeypatch):
-    monkeypatch.setattr(call.sess, "_CALL_IDLE_S", 1.0)
-    monkeypatch.setattr(call.sess, "_CALL_MAX_S", 3.0)
+    fake_in_call(monkeypatch, "_CALL_IDLE_S", 1.0)
+    fake_in_call(monkeypatch, "_CALL_MAX_S", 3.0)
     call.heard[:] = ["حكي", "خلصنا"]
     room = _Room([(1.0, 1.5, "voice"), (4.5, 5.0, "voice")], hangup=7.0)
     gemini = _Gemini()
@@ -363,8 +365,8 @@ def test_no_switch_no_caps_no_tool(call, monkeypatch):
 
 
 def test_a_stranger_cannot_start_it_when_the_voice_gate_is_on(call, monkeypatch):
-    monkeypatch.setattr(call.sess, "speaker_gate", lambda who, channel: True)
-    monkeypatch.setattr(call.sess, "_verify_owner", lambda pcm, uid: False)
+    fake_in_call(monkeypatch, "speaker_gate", lambda who, channel: True)
+    fake_in_call(monkeypatch, "_verify_owner", lambda pcm, uid: False)
     room = _Room([], hangup=2.0)
     gemini = _Gemini()
     call.run(room, gemini)

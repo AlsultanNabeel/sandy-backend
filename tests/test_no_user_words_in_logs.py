@@ -15,6 +15,7 @@ WORDS = {
     "api/voice_ws/listen_mode.py": {"said", "text"},
     "api/voice_ws/playback.py": {"heard", "words", "turn"},
     "api/voice_ws/spoken_turn.py": {"text", "heard", "said", "user_buf", "sandy_buf"},
+    "api/voice_ws/tool_rounds.py": {"said", "user_buf", "heard"},
     "brain/fast_path.py": {"raw", "target", "text", "message"},
     # The model's reason for not reading a time repeats the user's words.
     "brain/when.py": {"text", "normalized", "payload"},

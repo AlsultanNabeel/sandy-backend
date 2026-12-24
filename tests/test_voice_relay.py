@@ -20,7 +20,7 @@ import mongomock  # noqa: E402
 from call_source import fake_in_call
 
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import carried, handshake, live_dial, memory, playback, session as sess  # noqa: E402
+from app.api.voice_ws import carried, handshake, live_dial, memory, playback, session as sess, tool_rounds  # noqa: E402
 from app.api.voice_ws.speaker import _RecentAudio  # noqa: E402
 
 PCM = "audio/pcm;rate=24000"
@@ -132,8 +132,8 @@ def tools(monkeypatch):
     def dispatch(name, *a):
         time.sleep(2 if name == "hang" else 0.3)
         return {"ok": True, "reply": f"{name} done"}
-    monkeypatch.setattr(sess, "_dispatch_tool", dispatch)
-    monkeypatch.setattr(sess, "TOOL_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", dispatch)
+    fake_in_call(monkeypatch, "TOOL_TIMEOUT_S", 0.5)
 
 
 # ── Tools ──
@@ -149,7 +149,7 @@ def test_a_hanging_tool_is_answered_as_timed_out_and_the_relay_keeps_reading(too
     took = time.monotonic() - started
     assert gemini.log[0] == "read on", "the relay waited on the tools before reading on"
     answers = {a.id: a.response["output"] for a in gemini.answers}
-    assert answers["1"] == sess._TOOL_TIMED_OUT
+    assert answers["1"] == tool_rounds._TOOL_TIMED_OUT
     assert answers["2"] == answers["3"] == "quick done"
     assert took < 1.5, f"the calls ran one after another ({took:.1f}s)"
 
@@ -160,7 +160,7 @@ def test_a_tool_is_handed_his_words_heard_so_far(monkeypatch):
     def dispatch(name, args, user_id, turn, trace, language, channel, browsed, words):
         heard.append(words)
         return {"ok": True, "reply": "done"}
-    monkeypatch.setattr(sess, "_dispatch_tool", dispatch)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", dispatch)
     gemini = _Gemini([_content(input_transcription=NS(text="احذفي مهارة")),
                       _content(input_transcription=NS(text=" الملخص")),
                       _calls(("1", "skill_delete")), lambda g: g.answered.wait(),
@@ -532,7 +532,7 @@ def test_barge_in_before_any_reply_cuts_nothing():
 def test_a_tool_that_raises_is_answered_as_failed(monkeypatch):
     def boom(*a):
         raise RuntimeError("db down")
-    monkeypatch.setattr(sess, "_dispatch_tool", boom)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", boom)
     gemini = _Gemini([_calls(("1", "list_add")), lambda g: g.answered.wait(),
                       _content(turn_complete=True)])
     _relay(gemini)

@@ -25,9 +25,10 @@ from test_voice_relay import (  # noqa: E402,F401
     bridge,
 )
 
+from call_source import fake_in_call
+
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import resume  # noqa: E402
-from app.api.voice_ws import session as sess  # noqa: E402
+from app.api.voice_ws import resume, session as sess, tool_rounds  # noqa: E402
 from app.integrations.robot_link import Sent  # noqa: E402
 
 DROP = _ApiError(1011, "Internal error")
@@ -60,7 +61,7 @@ def test_a_tool_that_ran_as_the_line_dropped_is_told_and_not_lost(bridge, monkey
         time.sleep(0.2 + slow)
         ran.append(tool)
         return {"handled": True, "ok": True, "reply": "ضفت الليمون"}
-    monkeypatch.setattr(sess, "_dispatch_tool", dispatch)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", dispatch)
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 2.0)
     first = _Live([_handle("h1"), _content(input_transcription=NS(text="ضيفي ليمون")),
                    _call_of("1", name), lambda g: asyncio.sleep(0.05), DROP])
@@ -78,7 +79,7 @@ def test_the_same_switch_is_not_sent_again_after_the_drop(bridge, monkeypatch): 
     def dispatch(tool, args, *a):
         ran.append(tool)
         return {"handled": True, "ok": True, "reply": "شغّلت المروحة"}
-    monkeypatch.setattr(sess, "_dispatch_tool", dispatch)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", dispatch)
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 2.0)
     call = _call_of("1", "device_control", device="fan", action="on")
     first = _Live([_handle("h1"), _content(input_transcription=NS(text="شغّلي المروحة")), call,
@@ -166,7 +167,7 @@ def test_a_switch_that_may_have_happened_is_not_sent_again(monkeypatch, fan, why
 
 def test_a_switch_that_timed_out_is_not_sent_again(monkeypatch, brain_db):  # noqa: F811
     ran = []
-    monkeypatch.setattr(sess, "TOOL_TIMEOUT_S", 0.2)
-    monkeypatch.setattr(sess, "_dispatch_tool", lambda *a: ran.append(a[0]) or time.sleep(0.6))
+    fake_in_call(monkeypatch, "TOOL_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", lambda *a: ran.append(a[0]) or time.sleep(0.6))
     _call(monkeypatch, _Again([[FAN], [FAN]]))
     assert ran == ["device_control"]
