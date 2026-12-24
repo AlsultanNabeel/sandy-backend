@@ -60,7 +60,7 @@ def test_a_tool_hands_the_step_and_the_rest_of_the_turn_to_the_big_model(brain_d
     light.append(model.Reply(tool_calls=[model.ToolCall("x1", "list_add",
                                                         {"list": "shopping", "text": "خبز"})]))
     big += [model.Reply(tool_calls=[model.ToolCall("c1", "list_add",
-                                                   {"list": "shopping", "text": "حليب"})]),
+                                                   {"list": "shopping", "text": "حليب", "qty": 2})]),
             model.Reply(text="ضفت الحليب ✅")]
     assert _turn("وكمان حليب")["final_response"] == "ضفت الحليب ✅"
     # The light model's tool call is never run: which tool, and with what, is the big model's.
@@ -82,7 +82,7 @@ def test_a_write_the_light_model_claims_with_no_tool_goes_to_the_big_model(brain
     asked, light, big = steps
     light.append(model.Reply(text=said))
     big += [model.Reply(tool_calls=[model.ToolCall("c1", "list_add",
-                                                   {"list": "shopping", "text": "حليب"})]),
+                                                   {"list": "shopping", "text": "حليب", "qty": 2})]),
             model.Reply(text=said)]
     assert _turn(message)["final_response"] == said
     assert asked == [("light", None), ("big", None), ("big", None)]
@@ -125,7 +125,7 @@ def test_words_that_ask_for_a_tool_go_to_the_big_model_at_once(brain_db, steps, 
     # The light step's answer would be dropped: 1.9 s of a 9.2 s turn on 24 Dec 2026.
     asked, _light, big = steps
     big += [model.Reply(tool_calls=[model.ToolCall("c1", "list_add",
-                                                   {"list": "shopping", "text": "حليب"})]),
+                                                   {"list": "shopping", "text": "حليب", "qty": 2})]),
             model.Reply(text="ضفت الحليب ✅" if message != "add milk" else "Added the milk ✅")]
     _turn(message)
     assert asked == [("big", None), ("big", None)]

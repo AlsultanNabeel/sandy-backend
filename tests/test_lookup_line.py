@@ -41,7 +41,7 @@ def test_the_line_before_a_lookup_stays_above_the_answer(brain_db):  # noqa: F81
 
 
 def test_no_line_is_kept_before_a_change(brain_db):  # noqa: F811
-    model = ScriptedModel(Reply(text="هلأ بضيفه", tool_calls=[call("list_add", list="shopping", text="حليب")]),
+    model = ScriptedModel(Reply(text="هلأ بضيفه", tool_calls=[call("list_add", list="shopping", text="حليب", qty=2)]),
                           text_reply("ضفت الحليب"))
     state, chunks = _streamed(model, "ضيفي حليب")
     assert state["final_response"] == "ضفت الحليب" and chunks[-1] == "ضفت الحليب"

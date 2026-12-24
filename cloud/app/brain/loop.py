@@ -23,7 +23,7 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, router,
+from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, quick_answer, router,
                        step_lines, stm, stops, tool_groups, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
@@ -36,9 +36,6 @@ from app.utils.thread_pool import at_once
 logger = logging.getLogger(__name__)
 
 MAX_STEPS = 6
-# Tools whose `reply` is already the answer: when every call of the turn is one of these
-# and worked, that reply goes out with no second model call to restate it.
-ANSWER_TOOLS = frozenset({"device_control", "scene_apply", "room_restore", "image", "work_later", "job_stop"})
 # What runs first in a step whatever order the model wrote it in: a table made, then a table's
 # fields changed, then the rest (a page that shows them).
 _FIRST = {"table_create": 0, "table_change": 1}
@@ -84,7 +81,8 @@ TURN_S = 90
 
 
 def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
-              complete: Callable, stopped: Callable[[], bool] = lambda: False) -> Dict[str, Any]:
+              complete: Callable, stopped: Callable[[], bool] = lambda: False,
+              single: bool = False) -> Dict[str, Any]:
     """{"text", "pending", "tools"} after at most MAX_STEPS model calls. Once the app
     stops the reply (`stopped`), no further tool or model call runs.
 
@@ -155,10 +153,10 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
             with turn_timing.step("tools"):
                 early = _run_side_by_side(reply.tool_calls, ctx)
-            all_answered = True
             # A table made in this step comes before what checks it (its alert) or shows it (a page),
             # and a table's new field before the page that shows it, whatever the order the model
             # wrote them in.
+            answered = True
             for call in sorted(reply.tool_calls, key=lambda c: _FIRST.get(c.name, len(_FIRST))):
                 if stopped():
                     return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
@@ -173,7 +171,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 elif not result:
                     with turn_timing.step("tools"):
                         result = tools.execute(call.name, call.args, ctx)
-                all_answered &= call.name in ANSWER_TOOLS and bool(result.get("ok")) and bool(result.get("reply"))
+                answered &= quick_answer.stands(call.name, call.args, result, single)
                 held, waiting = _hold(held, call.name, call.args, result)
                 if waiting:
                     result = {"ok": False, "held": True, "note": HELD_NOTE}
@@ -181,8 +179,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                     replies.append(result["reply"])
                 messages.append({"role": "tool", "tool_call_id": call.id,
                                  "content": _for_model(result)})
-            if held is None and all_answered and set(used) <= ANSWER_TOOLS:
-                return {"text": "\n".join(replies), "pending": None, "tools": used}
+            if held is None and answered and set(used) <= quick_answer.NAMES:
+                return {"text": "\n".join(replies), "pending": None, "tools": used, "quick": True}
             if on_step and lines:
                 on_step(step_lines.THINK, step_lines.line(step_lines.THINK))
         logger.warning("[brain] step cap (%d) reached; tools=%s", MAX_STEPS, used)
@@ -327,7 +325,7 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
             outcome["rest"] = _opened_note(opened) + ("\n\n" + _rest_note(settled) if rest else "")
             return outcome
         request = str(pending.get("request") or "")
-        if _more_asked(request) and not rest and not any(t in _ENDS_ON_YES for t in used):
+        if quick_answer.more_asked(request) and not rest and not any(t in _ENDS_ON_YES for t in used):
             # The request it was asked in goes on: what waited on this step is done now.
             ctx.artifacts["carried"] = True
             outcome["rest"] = _carry_note(settled, request)
@@ -339,16 +337,6 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
 
 # Held steps whose yes ends what was asked: a form sent (its own job goes on) and an offer.
 _ENDS_ON_YES = ("page_fill", "suggestion_accept")
-
-
-# A part joined on after the first: «…واعمليلي…», «… and make…», «…، بعدين…». A request
-# without one is the held step alone, so its yes needs no model call to go on.
-_JOINED = re.compile(r"[,،;؛]\s*\S|\.\s+\S|(?:^|\s)(?:و\w{2,}|and|then|also|after|ثم|بعدين|كمان)\b", re.I)
-
-
-def _more_asked(request: str) -> bool:
-    words = request.strip().split(maxsplit=1)
-    return len(words) > 1 and bool(_JOINED.search(words[1]))
 
 
 def _carry_note(settled: str, request: str) -> str:
@@ -764,10 +752,10 @@ def _after_answer(ctx: TurnCtx, outcome: Dict[str, Any], told: List[Dict[str, An
     tools_skills.after_turn(ctx, outcome)
     if outcome.get("error") or outcome.get("stopped"):
         return
-    if told:
+    if told and not outcome.get("quick"):  # a tool's own sentence told him none of them
         notify.mark_seen([r["id"] for r in told if r.get("kind") != "job"])
         jobs.seen([r["id"] for r in told if r.get("kind") == "job"])
-    if brief:
+    if brief and not outcome.get("quick"):
         day_brief.seen(brief)
         day_brief.told(ctx.user_id)
 
@@ -819,7 +807,8 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
             watch = stops.Watch(user_id, thread_id, began)
             try:
                 with model.turn_budget(TURN_S):
-                    outcome = _run_loop(messages, ctx, complete, stopped=lambda: _stop_asked(watch))
+                    outcome = _run_loop(messages, ctx, complete, lambda: _stop_asked(watch), single=not (
+                        attachments or note or told or brief) and quick_answer.one_request(message))
             finally:
                 watch.close()
             if outcome.get("pending") and outcome["pending"].get("action") != confirm.CHOOSE:

@@ -147,7 +147,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    lets the hold go, so an old yes never fires later. A yes carries the request it was asked in
    on (the pending keeps it as `request`; `loop._carry_note`): the model gets that request and does
    what of it waited on the held step, never the step again; nothing left is no reply (`ctx.artifacts["carried"]`).
-   Only when the request joins more than one part (`loop._more_asked`: «…واعمليلي…», «, then…»), so a
+   Only when the request joins more than one part (`quick_answer.more_asked`: «…واعمليلي…», «, then…»), so a
    yes to a one-part request costs no model call. Not for a fill or an offer, whose yes ends what
    was asked (`loop._ENDS_ON_YES`). On the call the
    yes's answer tells the live model the same (`voice_go_on`). One question is asked at a
@@ -171,9 +171,14 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    something is held, and it is told not to say the held action happened).
    An answer that only promises («لحظة، بشوفلك», `honesty.promises`) with no tool called is asked
    once to be kept (`loop.PROMISE_NOTE`), whichever model wrote it.
-   When every call of the turn is an answer tool (`loop.ANSWER_TOOLS`: device_control,
+   When every call of the turn is an answer tool (`quick_answer.ANSWER_TOOLS`: device_control,
    scene_apply, room_restore, image) and each worked with a `reply`, that reply is the
-   answer and no second model call restates it. Two or more slow independent calls of one
+   answer and no second model call restates it. A plain `list_add` or a one-time `schedule` reminder
+   ends the same way (owner's decision of 24 Dec 2026, `quick_answer.py`): only when his message is
+   one short request (nothing joined on, no question, no attachment, no held answer's rest), no
+   result or brief waits to be told, and the call set only what the tool's sentence says; a due
+   day, a quantity or a repeat goes to the model for its words. A turn ended this way leaves his
+   untold results unseen, for the next one to tell. Two or more slow independent calls of one
    step (`loop.SIDE_BY_SIDE`: web_search, weather, recall, summarize, device_state)
    run side by side, each in a copy of the turn's context; the rest run in order.
    **Her line before a lookup** (since 15 Dec 2026): the chat's prompt asks her to write one short
@@ -2077,6 +2082,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `fast_path.py` | the model-free device command (C8b) |
 | `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
 | `lang.py`, `reply_length.py` | every sentence the server says itself, in both languages; how long her replies are |
+| `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
 | `stops.py` | a reply stopped midway from the app |
