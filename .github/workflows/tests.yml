@@ -164,13 +164,6 @@ jobs:
         id: touched
         run: echo "app=$(python3 scripts/gate touched app $GATE_ALL)" >> "$GITHUB_OUTPUT"
 
-      - name: Start the simulator, while the app builds
-        # In the background: it is slow to start cold, and the build does not need it.
-        if: steps.touched.outputs.app == 'true'
-        env:
-          SANDY_SIM: iPhone 16 Pro
-        run: nohup zsh scripts/run_ios_tests.sh --boot > "$RUNNER_TEMP/boot.txt" 2>&1 &
-
       - name: The gate (the app on a simulator)
         if: steps.touched.outputs.app == 'true'
         env:
@@ -182,9 +175,8 @@ jobs:
         run: |
           log=ios/test-results/latest/log.txt
           [ -f "$log" ] || exit 0
-          cat "$RUNNER_TEMP/boot.txt"
           xcodebuild -version
-          xcrun simctl list devices | grep -E "^-- iOS|Booted" || true
+          xcrun simctl list devices | grep Booted || true
           grep -E "^Test Suite '(All tests|Selected tests|SandyAppTests.xctest)'" "$log" || true
           echo "the slowest tests, in seconds:"
           sed -nE "s/^Test Case '-\[([^]]+)\]' (passed|failed) \(([0-9.]+) seconds\).*/\3 \1/p" "$log" | sort -rn | sed -n 1,25p

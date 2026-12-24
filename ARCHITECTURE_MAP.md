@@ -4022,10 +4022,9 @@ runs the gate for its area after giving it its tools:
 - `ios`: green when two Macs side by side are, `ios-code` and `ios-app`. The first: the pinned
   SwiftLint, then the gate: SwiftLint (errors and any warning over the baseline fail), `swiftc
   -typecheck` over the app's sources, the layout engine's `swift test`, and any other check of the
-  app that needs no simulator. The second starts the simulator first, since a cold one takes
-  minutes, and meanwhile runs `scripts/run_ios_tests.sh`, which builds the whole scheme (the widgets
-  and the share extension too) and runs the app's XCTests on a simulator, its results kept as an
-  artifact when it fails.
+  app that needs no simulator. The second: `scripts/run_ios_tests.sh`, which builds the whole scheme
+  (the widgets and the share extension too) and runs the app's XCTests on a simulator, its results
+  kept as an artifact when it fails.
 
 Android has no gate because there is no Android (§7).
 
