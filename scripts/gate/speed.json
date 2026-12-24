@@ -1,5 +1,8 @@
 {
  "budgets": {
+  "app": {
+   "start_ms": 3684.0
+  },
   "robot": {
    "diram_used_bytes": 178839.7,
    "flash_code_used_bytes": 1447386.1,
@@ -8,10 +11,29 @@
    "iram_used_bytes": 16711.7,
    "rtc_fast_used_bytes": 24.5,
    "rtc_slow_used_bytes": 146.9
+  },
+  "server": {
+   "GET /api/conversations p95_ms": 6.0,
+   "GET /api/conversations queries_ms": 4.1,
+   "GET /api/entries p95_ms": 12.9,
+   "GET /api/entries queries_ms": 7.9,
+   "GET /api/features p95_ms": 0.9,
+   "GET /api/features queries_ms": 0.0,
+   "GET /api/items p95_ms": 24.0,
+   "GET /api/items queries_ms": 17.4,
+   "GET /api/kinds p95_ms": 1.0,
+   "GET /api/kinds queries_ms": 0.0,
+   "GET /api/schedules p95_ms": 11.4,
+   "GET /api/schedules queries_ms": 5.1,
+   "POST /api/agent p95_ms": 55.9,
+   "POST /api/agent queries_ms": 45.3
   }
  },
  "measured_on": "2026-12-24",
  "numbers": {
+  "app": {
+   "start_ms": 2456.0
+  },
   "robot": {
    "diram_used_bytes": 175333.0,
    "flash_code_used_bytes": 1419006.0,
@@ -20,6 +42,22 @@
    "iram_used_bytes": 16384.0,
    "rtc_fast_used_bytes": 24.0,
    "rtc_slow_used_bytes": 144.0
+  },
+  "server": {
+   "GET /api/conversations p95_ms": 4.0,
+   "GET /api/conversations queries_ms": 2.7,
+   "GET /api/entries p95_ms": 8.6,
+   "GET /api/entries queries_ms": 5.3,
+   "GET /api/features p95_ms": 0.6,
+   "GET /api/features queries_ms": 0.0,
+   "GET /api/items p95_ms": 16.0,
+   "GET /api/items queries_ms": 11.6,
+   "GET /api/kinds p95_ms": 0.7,
+   "GET /api/kinds queries_ms": 0.0,
+   "GET /api/schedules p95_ms": 7.6,
+   "GET /api/schedules queries_ms": 3.4,
+   "POST /api/agent p95_ms": 37.3,
+   "POST /api/agent queries_ms": 30.2
   }
  }
 }
