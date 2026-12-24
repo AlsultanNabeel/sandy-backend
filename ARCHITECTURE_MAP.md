@@ -2049,7 +2049,8 @@ was heard as Spanish or Chinese and answered in it. Three layers, no model call 
 Google documents that the native-audio models (every candidate in `_config.py`) choose their
 own language and do not take it, so it only binds a model that honours it, and a model that
 refuses it (a 1007 naming "language") is dialled again without it and remembered
-(`session._LANGUAGE_REFUSED`, as for thinking). `speech_lang.RULE`, in both languages, heads
+(`_config.remember_refusal`, as for thinking, on the pinned model's `sandy_runtime` row, so a restart
+does not dial the refused setting again). `speech_lang.RULE`, in both languages, heads
 the call's instruction (`tools._system_instruction_body`, cache rev 5): only Arabic or English,
 his language, Arabic by default, and when unclear Arabic and a request to repeat. While she
 speaks, `speech_lang.cut_now` reads her streaming transcript: once its first `CUT_MIN_WORDS` (4)
@@ -2069,6 +2070,16 @@ Spanish/French/German words, over 30% of the words): a reply in a third language
 the next turn gets `speech_lang.steer` as a context note (`send_client_content`,
 `turn_complete=False`, so no reply of its own). His words are kept as heard; a turn heard as a
 third language does not move the call's language (`_spoken_in` keeps the last one).
+
+**A long call keeps its talk** (`session._compression`, 24 Dec 2026). Context compression is on
+(an audio session dies at fifteen minutes without it), and Gemini's sliding window never drops the
+instruction or the tools' declarations. So both limits start from that fixed part, counted from
+the call's own instruction and tools (`_CHARS_PER_TOKEN`, 2.5, on the low side): a cut comes at
+fixed + `_TALK_MAX_TOKENS` (16,000) and keeps fixed + `_TALK_KEPT_TOKENS` (8,000, about five
+minutes of both voices). With fixed numbers (25,000 and 8,000) under a fixed part of 25,600 every
+turn dropped all the ones before, and she asked again what he had just answered. Each session open
+logs `context: about N tokens fixed, cut at T, K kept`; `scripts/voice_probe.py` with several
+`--say` prints the context each turn reports.
 
 **A call ends by itself on the server too** (`session._call_watchdog`), for the robot and the
 app alike: `call_idle` after `SANDY_CALL_IDLE_S` (90 s) with neither a turn she understood (`understood_at`:
@@ -2142,7 +2153,7 @@ Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each sen
 10 s; she does not think before speaking, said per model at each dial (`session._thinking_for`,
 8 Dec 2026): the 2.5 native-audio line gets `thinking_budget=0`, the 3.x line (`gemini-3.8-live`
 refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a model that
-refuses its thinking setting is dialled again without one (remembered per process); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
+refuses its thinking setting is dialled again without one (remembered on the pinned model's row, `_config.remember_refusal`); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
 model listing runs off the audio loop, never offering a model made for transcription, translation or
 robotics (`_NOT_A_CALL_RE`, since 23 Dec 2026). Tools run beside the relay, together when a turn
 asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout answers
@@ -2150,7 +2161,13 @@ the model «unknown, don't claim it»), and calls Gemini cancels are never answe
 ran all the same is told to her as a note with no reply of its own (`voice_ran_unheard`: do not
 run it again). While a round is out (`tools_out`) she counts as answering and only the full
 barge bar (`_BARGE_MIN_MS`, 1.2 s of voice) opens his turn, since opening it makes Gemini take
-the call back; and her audio from before his turn closed no longer cancels the warm-up after it
+the call back. While she is audibly speaking on the app's call (`live_state["app"]`) and his level
+is known (`noise.near_level`), a short word is enough: `_APP_BARGE_MS` (250 ms of voice), and a
+gap of up to `_HELD_GAP_MS` (250 ms) between his words keeps what was held instead of starting
+the count again, which also stopped dropping the first syllable of a short answer (24 Dec 2026:
+twenty seconds of talking over her story cut nothing). Her own voice through the phone's echo
+canceller stays under `noise.NEAR_FACTOR` of his level and noise is not pitched, so neither cuts
+her; the robot's call keeps the 1.2 s bar and its own `barge_in`; and her audio from before his turn closed no longer cancels the warm-up after it
 (`_she_is_really_answering`; since 13 Dec 2026: on 10 Dec a scrap right after a task request
 opened a turn on the bare 200 ms onset bar, the tool was taken back and she said «أنا معاك وعم
 بسمعك» and nothing happened). A

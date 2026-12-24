@@ -26,6 +26,9 @@ _live_model_working: str = ""
 _live_model_loaded: bool = False
 _LIVE_MODEL_COLL = "sandy_runtime"
 _LIVE_MODEL_ID = "live_model"
+# Settings a model refused at its dial (`session._refused_setting`): "thinking", "language".
+# Kept on the same row, so a new process does not pay the refused dial again.
+_refused: dict[str, set[str]] = {}
 
 
 def _load_pinned_live_model() -> None:
@@ -40,7 +43,9 @@ def _load_pinned_live_model() -> None:
         db = get_db()
         if db is None:
             return
-        doc = db[_LIVE_MODEL_COLL].find_one({"_id": _LIVE_MODEL_ID}, {"name": 1})
+        doc = db[_LIVE_MODEL_COLL].find_one({"_id": _LIVE_MODEL_ID}, {"name": 1, "refused": 1})
+        for setting, models in ((doc or {}).get("refused") or {}).items():
+            _refused.setdefault(str(setting), set()).update(str(m) for m in models or [])
         name = str((doc or {}).get("name") or "").strip()
         if name and not _live_model_working:
             _live_model_working = name
@@ -112,11 +117,44 @@ def forget_live_model(name: str) -> None:
             logger.debug("[voice_ws] unpin not saved", exc_info=True)
 
 
+def refused(setting: str, model: str) -> bool:
+    """This model refused this setting at a dial, in this process or an earlier one."""
+    _load_pinned_live_model()
+    return model in _refused.get(setting, ())
+
+
+def remember_refusal(setting: str, model: str) -> None:
+    if model in _refused.setdefault(setting, set()):
+        return
+    _refused[setting].add(model)
+    try:
+        from app.utils.thread_pool import submit_background
+
+        submit_background(_persist_refusal, setting, model, _label="live-model-refused")
+    except Exception:  # noqa: BLE001
+        logger.debug("[voice_ws] refusal not saved", exc_info=True)
+
+
+def _persist_refusal(setting: str, model: str) -> None:
+    try:
+        from app.db import get_db
+
+        db = get_db()
+        if db is None:
+            return
+        db[_LIVE_MODEL_COLL].update_one({"_id": _LIVE_MODEL_ID},
+                                        {"$addToSet": {f"refused.{setting}": model}},
+                                        upsert=True)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("[voice_ws] refusal write skipped: %s", exc)
+
+
 def _reset_live_model_cache() -> None:
     """للاختبارات."""
     global _live_model_working, _live_model_loaded
     _live_model_working = ""
     _live_model_loaded = False
+    _refused.clear()
 
 
 _ANTI_REPLAY_MS: int = 30_000
@@ -145,9 +183,17 @@ _VAD_MAX_UTTER_MS = 15000.0
 _CHUNK_BYTES = 1280
 
 
-# ضغط سياق الجلسة (وإلا بتموت عند ربع ساعة).
-_COMPRESS_TRIGGER_TOKENS = 25_000
-_COMPRESS_WINDOW_TOKENS = 8_000
+# Context compression (without it an audio session dies at fifteen minutes). The sliding window
+# never drops the instruction or the tools (they «always stay at the beginning»), so both limits
+# are the call's own fixed part plus room for the talk (`session._compression`): fixed at 25,000
+# and 8,000 under a fixed part of 25,600 (24 Dec 2026), every turn dropped all the ones before.
+# The talk kept after a cut: about five minutes of both voices at 25 tokens a second.
+_TALK_KEPT_TOKENS = 8_000
+# The talk that sets off a cut, back down to what is kept.
+_TALK_MAX_TOKENS = 16_000
+# Characters a token, on the low side (measured 2.6 on the instruction, 3.1 on the tools'
+# declarations): too few tokens counted would cut the talk, too many only keep a little more.
+_CHARS_PER_TOKEN = 2.5
 # صمت ينهي الدور (مع `_still_the_same_sentence` اللي بيرجّع الدور لو كمّل جملته).
 _VAD_SILENCE_MS = int(os.getenv("SANDY_VAD_SILENCE_MS", "900"))
 _VAD_MIN_UTTER_MS = int(os.getenv("SANDY_VAD_MIN_MS", "300"))      # أقصر = نتجاهله
@@ -158,6 +204,13 @@ _SILENCE_GAP_S = _VAD_SILENCE_MS / 1000.0
 _BARGE_MIN_MS = 1200
 # How strongly a frame must repeat at a speaking pitch to count as a voice (0–1).
 _VOICED_MIN = 0.45
+# On the app's call, while she is audibly speaking and his own level is known: a short word
+# («وقف», «استنى», «stop») is enough. Her voice through the phone's echo canceller is far under
+# his level (`noise.far`), and a fan, a car or a cough is not pitched for this long (`_voiced`).
+_APP_BARGE_MS = 250
+# On the app's call a gap this short between his words keeps what was held: a stop consonant or
+# a breath started the count again, and dropped the first syllable of a short answer.
+_HELD_GAP_MS = 250
 # نفس الحدّ لمّا ما قالت ولا كلمة بعد إقفال الدور (غالبًا بيكمّل جملته). شوف `_barge_bar_ms`.
 _CONTINUE_MIN_MS = 800
 # Voiced speech that opens a turn when she is not answering: a word, not a bang.
