@@ -466,7 +466,7 @@ def fill_status(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def page_browse(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """A search on a site for him (`browser_job.BROWSE`): what it read, or that it goes on in the
     background and tells him in this chat. It types only his request, never a value of his."""
-    from app.features import browser_job, web_page
+    from app.features import browser_job, browser_told, web_page
     from app.integrations.steel_client import SteelError
 
     if not offered(ctx.user_id):
@@ -505,7 +505,7 @@ def page_browse(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if row.get("status") == browser_job.DONE and row.get("result"):
         _sourced(ctx, url)
         return {"ok": True, "note": _NOTE, "source": url, "site": site, "found": row["result"]}
-    return _no(browser_job.told(row) if row else lang.say("browse_failed", site=site))
+    return _no(browser_told.told(row) if row else lang.say("browse_failed", site=site))
 
 
 def page_fill(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -614,7 +614,7 @@ def _with_source(ctx: TurnCtx, result: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
-    from app.features import browser_job
+    from app.features import browser_job, browser_told
     from app.brain.ctx import needs_confirmation
 
     if "refused" in row:
@@ -632,26 +632,26 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": True, "reply": lang.say("fill_background", site=site), "job": job, "verbatim": True}
     if status == browser_job.HANDED and row.get("summary"):
         _watched(ctx, job)
-        return {"ok": True, "reply": browser_job.told(row), "job": job}
+        return {"ok": True, "reply": browser_told.told(row), "job": job}
     if status == browser_job.HELD:
         # Filled and waiting: said in the code's words before the question, never the model's
         # preface (6 Dec: «ما قدرت أعبّي… مستنّي تأكيدك» of a form it had filled).
         return {**needs_confirmation(lang.say("fill_summary", site=site, fields=row.get("summary") or ""), ids=[job]),
                 "reply": lang.say("fill_held", site=site), "verbatim": True}
     if status == browser_job.DONE:
-        return {"ok": True, "reply": browser_job.told(row), "source": row.get("url", "")}
+        return {"ok": True, "reply": browser_told.told(row), "source": row.get("url", "")}
     if row.get("reason") == browser_job.TRUST and row.get("hosts"):
         # It ended on other hosts the site talks to: one yes keeps them for this site.
         return needs_confirmation(browser_job.trust_question(row), ids=[browser_job.TRUST_ID + job],
                                   destructive=False)
     if row.get("reason") == browser_job.UNTRUSTED:
         # Hosts he said no to: why, and where to change his mind, whatever the model writes.
-        said = browser_job.told(row)
+        said = browser_told.told(row)
         notices = ctx.artifacts.setdefault("notices", [])
         if said not in notices:
             notices.append(said)
         return _no(said)
-    return _no(browser_job.told(row))
+    return _no(browser_told.told(row))
 
 
 def _trusted_again(ctx: TurnCtx, job: str) -> Dict[str, Any]:
@@ -676,7 +676,7 @@ def _trusted_again(ctx: TurnCtx, job: str) -> Dict[str, Any]:
 
 def _send(ctx: TurnCtx, job: str) -> Dict[str, Any]:
     """His yes: the held send goes, if the site lets her send."""
-    from app.features import browser_job, browser_sites
+    from app.features import browser_job, browser_sites, browser_told
 
     if job.startswith(browser_job.TRUST_ID):
         return _trusted_again(ctx, job.removeprefix(browser_job.TRUST_ID))
@@ -709,8 +709,8 @@ def _send(ctx: TurnCtx, job: str) -> Dict[str, Any]:
         _watched(ctx, job)
         return {"ok": True, "reply": lang.say("fill_next_page", site=row["site"]), "job": job, "verbatim": True}
     if row.get("status") == browser_job.DONE:
-        return {"ok": True, "reply": browser_job.told(row), "source": row.get("url", "")}
-    return _no(browser_job.told(row))
+        return {"ok": True, "reply": browser_told.told(row), "source": row.get("url", "")}
+    return _no(browser_told.told(row))
 
 
 def page_fill_let_go(step: Dict[str, Any]) -> None:

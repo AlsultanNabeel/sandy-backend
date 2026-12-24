@@ -15,6 +15,7 @@ from app.api import conversations_api
 from app.api.conversations_api import drop_progress, say_in
 from app.brain import lang
 from app.features import browser_job
+from app.features import browser_told
 from app.utils.user_profiles import active_user_profile_context
 
 C7 = "c7" * 16
@@ -83,12 +84,12 @@ def test_a_long_fill_writes_one_line_and_only_when_it_changed(brain_db, monkeypa
     ("ar", browser_job.DONE, "httpbin.org"), ("en", browser_job.DONE, "httpbin.org"),
     ("ar", browser_job.HELD, "(اه/لأ)"), ("en", browser_job.HELD, "(yes/no)")])
 def test_its_end_told_takes_the_progress_line_out(brain_db, monkeypatch, language, status, words):  # noqa: F811
-    monkeypatch.setattr(browser_job, "_push", lambda uid, body: None)
+    monkeypatch.setattr(browser_told, "_push", lambda uid, body: None)
     _running(brain_db, language)
     with lang.using(language):
         say_in(brain_db, "userA", C7, lang.say("fill_progress", site="httpbin.org", where=""), progress=JOB)
     brain_db[browser_job.COLLECTION].update_one({"_id": JOB}, {"$set": {"status": status, "summary": "Name: x"}})
-    browser_job._tell_as("userA", JOB)
+    browser_told._tell_as("userA", JOB)
     said = _said(brain_db)
     assert len(said) == 1 and words in said[0]
     assert "progress" not in brain_db["conversations"].find_one({"_id": C7})["messages"][0]
