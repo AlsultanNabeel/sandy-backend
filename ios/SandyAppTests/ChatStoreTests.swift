@@ -423,7 +423,7 @@ final class ChatStoreTests: XCTestCase {
         let composer = AttachmentComposer()
         composer.addFile(at: URL(fileURLWithPath: "/no/such/file.pdf"), api: TestClient.make())
         XCTAssertEqual(composer.items.map(\.name), ["file.pdf"])
-        for _ in 0..<40 where composer.busy { try await Task.sleep(nanoseconds: 25_000_000) }
+        for _ in 0..<40 where composer.items.first?.error == nil { try await Task.sleep(nanoseconds: 25_000_000) }
         XCTAssertEqual(composer.items.first?.error, LanguageManager.shared.s("chat.fileUnreadable"))
     }
 }

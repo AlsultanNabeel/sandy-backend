@@ -25,8 +25,9 @@ final class AttachmentComposer: ObservableObject {
 
     /// Uploaded and ready to go with the message.
     var ready: [ChatAttachment] { items.compactMap(\.uploaded) }
-    /// Still going up: the send waits.
-    var busy: Bool { items.contains { $0.uploaded == nil && $0.error == nil } }
+    /// Still going up, or it did not (no line, too big): the send waits until it is up or taken
+    /// away, so a message never goes without what he picked for it, in silence.
+    var holdsSend: Bool { items.contains { $0.uploaded == nil } }
     var isFull: Bool { items.count >= Self.maxItems }
 
     static let maxItems = 4
@@ -96,7 +97,9 @@ final class AttachmentComposer: ObservableObject {
                 self?.update(id) { $0.uploaded = saved; $0.progress = 1 }
             } catch {
                 guard !error.isCancellation else { return }
-                let line = (error as? APIError)?.message ?? LanguageManager.shared.s("chat.uploadFailed")
+                // The server's reason when it refused; with no line, the way forward.
+                let refusal = (error as? APIError).flatMap { $0.kind == .connection ? nil : $0.message }
+                let line = refusal ?? LanguageManager.shared.s("chat.uploadFailed")
                 self?.update(id) { $0.error = line }
                 Announce.say(line)
             }

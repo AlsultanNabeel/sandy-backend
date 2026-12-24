@@ -289,7 +289,7 @@ extension ChatView {
         let dictating = finishComposing()
         let text = trimmedInput
         let attachments = composer.ready
-        guard !text.isEmpty || !attachments.isEmpty, !store.sending, !composer.busy else {
+        guard !text.isEmpty || !attachments.isEmpty, !store.sending, !composer.holdsSend else {
             input = ""
             return
         }
