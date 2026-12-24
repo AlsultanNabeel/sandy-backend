@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from test_listen_session import QUIET, _Reader, _Session
 
-from app.api.voice_ws import calls, session as sess, speaker, turn_detector
+from app.api.voice_ws import calls, carried, session as sess, speaker, turn_detector
 
 
 def _voice(hz, amp=9000):
@@ -60,7 +60,8 @@ class _Socket(NS):
 def test_robots_nobody_paired_hold_one_call_between_them(monkeypatch, who, runs):
     monkeypatch.setattr(calls, "slots", threading.BoundedSemaphore(6))
     monkeypatch.setattr(sess, "_authenticate", lambda ws, remote: True)
-    monkeypatch.setattr(sess, "get_voice_identity", lambda: who)
+    for reader in (carried, sess):
+        monkeypatch.setattr(reader, "get_voice_identity", lambda: who)
     go, ran = threading.Event(), []
 
     async def live(ws, remote):
