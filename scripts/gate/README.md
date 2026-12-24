@@ -41,6 +41,7 @@ test helper; when no test names it, or a conftest or a pin changed, all of them 
 | SwiftLint 0.65.1 | yes | yes | |
 | Swift type check, layout engine tests, app build and tests on a simulator | | yes | |
 | no secrets in the history, on every branch | | | yes |
+| no known holes in the server's, the app's and the robot's libraries | | | yes |
 
 A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
 level (security, contracts, speed) is one more name in `core.LEVELS`.
@@ -54,6 +55,15 @@ the kind, never the value. `security` reads every commit on every branch once mo
 pushed is published, and the fix is to rotate it. A line the history scan found and a person read
 is kept in `leaks.REVIEWED` with why it is no secret; a test's fake value carries
 `# gate: not a secret` on its line.
+
+## Libraries with known holes
+
+`security` asks the public OSV list (api.osv.dev) about every pin in `constraints.txt`, every
+package in the app's `Package.resolved` and the robot's framework and components in
+`dependencies.lock`. Critical or high with a fixed version fails. High with no fix fails until
+`vuln_exceptions.json` holds it, `{"<id>": {"until": "YYYY-MM-DD", "why": "..."}}`, and is then a
+warning until that date. Medium and low are said, never failed. A list that cannot be reached, or
+answers something else, is blocked, never passed. A hole the list says nothing of counts as high.
 
 ## A fix carries its test
 

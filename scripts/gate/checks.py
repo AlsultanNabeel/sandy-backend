@@ -17,6 +17,7 @@ import c_order
 import debt
 import leaks
 import tools
+import vulns
 from core import (BLOCKED, FAILED, NEEDS_ROBOT, PASSED, SKIPPED, Check, Context, Finding,
                   Result, git, run_tool, tracked_files)
 
@@ -55,6 +56,34 @@ def secret_history(ctx: Context) -> Result:
                      "rotate it: taking it out of the history does not take it back")
              for sha, path, line, kind in leaks.in_history(ctx.root)]
     return Result(FAILED if found else PASSED, findings=found)
+
+
+_LISTS = {"server": "constraints.txt", "robot": "firmware/brain-core/dependencies.lock",
+          "app": "ios/SandyApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"}
+
+
+def vulnerable_libraries(ctx: Context) -> Result:
+    """Known holes in the server's, the app's and the robot's libraries (`vulns`)."""
+    pkgs = vulns.packages(ctx.root)
+    if not pkgs:
+        return Result(BLOCKED, "no library list found", [Finding("constraints.txt", None,
+                      "the pins are not where the check reads them", "look at vulns.packages")])
+    try:
+        found = vulns.ask(pkgs)
+    except LookupError as exc:
+        return Result(BLOCKED, str(exc), [Finding("api.osv.dev", None, str(exc),
+                                                  "run it again where the list can be reached")])
+    blocking, warnings, reported = vulns.judged(found, vulns.exceptions(ctx.root))
+
+    def said(hole: dict, why: str) -> str:
+        return f"{hole['id']} in {hole['name']} {hole['version']}: {why}"
+    findings = [Finding(_LISTS[h["part"]], None, said(h, why), "raise it to a fixed version, or "
+                        "for one with no fix add it to scripts/gate/vuln_exceptions.json")
+                for h, why in blocking]
+    findings += [Finding(_LISTS[h["part"]], None, said(h, why)) for h, why in warnings + reported]
+    detail = (f"{len(pkgs)} libraries: {len(blocking)} blocking, {len(warnings)} allowed until "
+              f"their date, {len(reported)} medium or low")
+    return Result(FAILED if blocking else PASSED, detail, findings)
 
 
 def _baseline_at_base(ctx: Context) -> dict | None:
@@ -511,6 +540,8 @@ def _check(name: str, areas: set[str], levels: frozenset[str], run) -> Check:
 CHECKS: list[Check] = [
     _check("repo: no secrets in the tree", {"repo"}, FAST_FULL, secret_scan),
     _check("repo: no secrets in the history", {"repo"}, SECURITY, secret_history),
+    _check("repo: no known holes in the libraries", {"server", "app", "robot"}, SECURITY,
+           vulnerable_libraries),
     _check("repo: the baseline only shrinks", {"repo"}, FAST_FULL, baseline_only_shrinks),
     _check("repo: no file grows too big", {"repo"}, FAST_FULL, file_size),
     _check("repo: no new repeated code", {"repo"}, FAST_FULL, duplicate_code),

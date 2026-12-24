@@ -310,3 +310,74 @@ def test_a_skip_is_named_and_fails_in_ci(copy: Path):
     ci = checks.server_tests(ctx)
     assert ci.status == core.FAILED, ci
     assert any(f.path == "tests/test_thing.py" and f.line == 11 for f in ci.findings), ci.findings
+
+
+# ── known holes in the libraries, with the public list faked ───────────────────
+
+import vulns  # noqa: E402
+
+_FIXED = {"events": [{"introduced": "0"}, {"fixed": "9.9"}]}
+_HOLES = {
+    "CRIT-FIXED": {"id": "CRIT-FIXED", "database_specific": {"severity": "CRITICAL"},
+                   "affected": [{"ranges": [_FIXED]}]},
+    "HIGH-NOFIX": {"id": "HIGH-NOFIX", "severity": [
+        {"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}],
+        "affected": [{"ranges": [{"events": [{"introduced": "0"}]}]}]},
+    "LOW-ONE": {"id": "LOW-ONE", "database_specific": {"severity": "LOW"}, "affected": []},
+}
+
+
+def _list(*ids):
+    """A fake of the public list: every library has the holes named."""
+    def post(url, body):
+        return {"results": [{"vulns": [{"id": i} for i in ids]} for _ in body["queries"]]}
+    return post, lambda url: _HOLES[url.rsplit("/", 1)[1]]
+
+
+def _judge(*ids, allowed=None, today=None):
+    post, get = _list(*ids)
+    found = vulns.ask([{"part": "server", "name": "lib", "ecosystem": "PyPI", "version": "1"}],
+                      post=post, get=get)
+    return vulns.judged(found, allowed or {}, today)
+
+
+def test_a_critical_hole_with_a_fix_blocks_and_a_low_one_is_only_said():
+    blocking, warnings, reported = _judge("CRIT-FIXED", "LOW-ONE")
+    assert [(h["id"], why) for h, why in blocking] == [("CRIT-FIXED", "critical with a fix: raise lib")]
+    assert [h["id"] for h, _ in reported] == ["LOW-ONE"] and warnings == []
+
+
+def test_a_high_hole_with_no_fix_needs_an_exception_with_an_end_date():
+    from datetime import date
+    assert [h["id"] for h, _ in _judge("HIGH-NOFIX")[0]] == ["HIGH-NOFIX"]
+    given = {"HIGH-NOFIX": {"until": "2027-01-31", "why": "the robot never calls that part"}}
+    blocking, warnings, _ = _judge("HIGH-NOFIX", allowed=given, today=date(2027, 1, 1))
+    assert blocking == [] and [h["id"] for h, _ in warnings] == ["HIGH-NOFIX"]
+    blocking, _, _ = _judge("HIGH-NOFIX", allowed=given, today=date(2027, 2, 1))
+    assert [why for _, why in blocking] == ["its exception ended on 2027-01-31, or gives no reason"]
+    no_reason = {"HIGH-NOFIX": {"until": "2027-01-31", "why": " "}}
+    assert _judge("HIGH-NOFIX", allowed=no_reason, today=date(2027, 1, 1))[0]
+
+
+def test_a_list_that_cannot_be_reached_is_blocked_never_passed(monkeypatch):
+    import urllib.error
+
+    def down(url, body):
+        raise urllib.error.URLError("no network")
+    monkeypatch.setattr(vulns, "_post", down)
+    result = checks.vulnerable_libraries(_ctx("security"))
+    assert result.status == core.BLOCKED and "could not be read" in result.detail
+
+
+def test_an_answer_that_is_not_the_lists_is_blocked():
+    def short(url, body):
+        return {"results": []}
+    with pytest.raises(LookupError):
+        vulns.ask([{"part": "server", "name": "lib", "ecosystem": "PyPI", "version": "1"}],
+                  post=short, get=lambda url: {})
+
+
+def test_the_score_of_a_vector_is_its_own():
+    assert vulns.cvss3("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H") == 9.8
+    assert vulns.cvss3("CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H") == 6.5
+    assert vulns.level({"severity": [], "database_specific": {}}) == "high"   # said nothing
