@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from pymongo.errors import PyMongoError
 
 from app import config
-from app.blocks import tables
+from app.blocks import table_query, tables
 from app.blocks.board_spec import _field_name, _query_of
 from app.blocks.boards import BUTTON_TOOLS, _coll, _say
 from app.blocks.tables import TableError
@@ -52,7 +52,7 @@ class _Reads:
 
     def rows_of(self, t: Mapping[str, Any]) -> List[Dict[str, Any]]:
         if t["id"] not in self.rows:
-            self.rows[t["id"]] = tables._read_all(t)
+            self.rows[t["id"]] = table_query._read_all(t)
         return self.rows[t["id"]]
 
 
@@ -79,8 +79,8 @@ def _table_data(p: Mapping[str, Any], reads: _Reads) -> Dict[str, Any]:
         return {"error": _gone("piece_gone", field=gone, table=t["name"])}
     try:
         # Its columns are what it shows, not what it reads: the naming field always comes.
-        q = tables.clean_query(t, {k: v for k, v in _query_of(src).items() if k != "columns"})
-        found = tables.select(t, q, clean=True, rows=reads.rows_of(t))
+        q = table_query.clean_query(t, {k: v for k, v in _query_of(src).items() if k != "columns"})
+        found = table_query.select(t, q, clean=True, rows=reads.rows_of(t))
     except TableError as exc:
         return {"error": {"code": exc.code, "message": exc.message()}}
     fields = {f["id"]: f for f in t["fields"]}

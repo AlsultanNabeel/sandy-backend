@@ -8,7 +8,7 @@ import pytest
 from board_fixtures import FLAGS, build
 from brain_fakes import A, B, brain_db  # noqa: F401
 
-from app.blocks import board_press, board_view, boards, tables
+from app.blocks import board_press, board_view, boards, table_query, tables
 from app.blocks.boards import BoardError
 from app.brain import context, tools
 from app.brain.ctx import TurnCtx
@@ -42,7 +42,7 @@ def test_another_user_cannot_reach_a_board_by_tool_route_press_or_yes(c, brain_d
                                                            "args": [{"name": "table", "value": "المخزون"},
                                                                     {"name": "everything", "value": "true"}]}]})
         stock = tables.find("المخزون")
-        rows = {r["id"]: r["values"] for r in tables.select(stock, {})["rows"]}
+        rows = {r["id"]: r["values"] for r in table_query.select(stock, {})["rows"]}
     p = "6" * 32
     assert c.post(f"/api/boards/{held['id']}/press", json={"press": p, "piece": "p1", "version": 1},
                   headers=_h("userA")).get_json()["held"]
@@ -83,7 +83,7 @@ def test_another_user_cannot_reach_a_board_by_tool_route_press_or_yes(c, brain_d
         data = board_view.resolve(boards.get(forged["id"]), "userB")
     assert data[0]["error"]["code"] == "table_gone"
     with active_user_profile_context(A):
-        assert {r["id"]: r["values"] for r in tables.select(stock, {})["rows"]} == rows
+        assert {r["id"]: r["values"] for r in table_query.select(stock, {})["rows"]} == rows
         assert len(boards.all_boards()) == 2
 
 

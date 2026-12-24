@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from app.blocks import _base, tables
+from app.blocks import _base, table_query, tables
 from app.blocks.board_spec import buttons
 from app.blocks.board_view import _button_state, _Reads
 from app.blocks.boards import HOLD_S, PRESS_DAYS, PRESSES, ROW, BoardError, _coll, _say, get, version
@@ -125,7 +125,7 @@ def _row_on(piece: Mapping[str, Any], row_id: str, reads: _Reads) -> bool:
     if t is None:
         return False
     try:
-        found = tables.select(t, tables.clean_query(t, {"where": src.get("where") or []}), clean=True,
+        found = table_query.select(t, table_query.clean_query(t, {"where": src.get("where") or []}), clean=True,
                               rows=reads.rows_of(t))
     except TableError:
         return False

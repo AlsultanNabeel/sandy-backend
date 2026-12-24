@@ -11,7 +11,7 @@ import pytest
 from board_fixtures import FLAGS, build, load
 from brain_fakes import A, brain_db  # noqa: F401
 
-from app.blocks import _base, board_press, board_view, boards, items, tables
+from app.blocks import _base, board_press, board_view, boards, items, table_query, tables
 from app.blocks.boards import BoardError
 from app.brain import lang, tools
 from app.utils.user_profiles import active_user_profile_context
@@ -34,13 +34,13 @@ def on(monkeypatch, brain_db):  # noqa: F811
 def _rows():
     with active_user_profile_context(A):
         t = tables.find("المخزون")
-        return {r["text"]: r["values"].get("f2") for r in tables.select(t, {})["rows"]}
+        return {r["text"]: r["values"].get("f2") for r in table_query.select(t, {})["rows"]}
 
 
 def _row_id(name):
     with active_user_profile_context(A):
         t = tables.find("المخزون")
-        return next(r["id"] for r in tables.select(t, {})["rows"] if r["text"] == name)
+        return next(r["id"] for r in table_query.select(t, {})["rows"] if r["text"] == name)
 
 
 def _do(fn, *args, language="ar"):
@@ -159,7 +159,7 @@ def test_row_placeholder_takes_only_a_row_of_its_piece(on):
     with active_user_profile_context(A):
         other = tables.create("غيره", [{"name": "x", "type": "text"}])
         tables.add_rows(other, [[{"field": "x", "value": "y"}]])
-        foreign = tables.select(tables.get(other["id"]), {})["rows"][0]["id"]
+        foreign = table_query.select(tables.get(other["id"]), {})["rows"][0]["id"]
     for row in (foreign, "f" * 32, None):
         with pytest.raises(BoardError) as got:
             _do(board_press.press, on["id"], _press(3), "p1", row, 1)

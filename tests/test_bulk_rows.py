@@ -5,7 +5,7 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 from round_trips import slow_db
 
-from app.blocks import _base, changes, events, tables
+from app.blocks import _base, changes, events, table_query, tables
 from app.utils.user_profiles import active_user_profile_context
 
 FIELDS = [{"name": "Item", "type": "text"}, {"name": "Amount", "type": "number"}]
@@ -22,7 +22,7 @@ def table(brain_db):  # noqa: F811
 
 
 def _ids(t):
-    return [r["id"] for r in tables.select(t, {})["rows"]]
+    return [r["id"] for r in table_query.select(t, {})["rows"]]
 
 
 def _calls(monkeypatch, run):

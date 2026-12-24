@@ -18,7 +18,7 @@ import pytest
 from board_fixtures import FLAGS, load, set_up
 from brain_fakes import A, B, brain_db  # noqa: F401
 
-from app.blocks import board_view, boards, tables
+from app.blocks import board_view, boards, table_query, tables
 from app.brain import lang, task_diff, tools
 from app.brain.ctx import TurnCtx
 from app.features import web_page
@@ -129,7 +129,7 @@ def test_a_total_skips_a_row_missing_one_of_its_numbers(on):
     with active_user_profile_context(A):
         t = tables.find("المخزون")
         tables.add_rows(t, [[{"field": "الصنف", "value": "يمني"}, {"field": "الكمية", "value": 4}]])
-        found = tables.select(t, {"aggregate": {"op": "sum", "field": "الكمية", "times": "السعر"}})
+        found = table_query.select(t, {"aggregate": {"op": "sum", "field": "الكمية", "times": "السعر"}})
     assert found["value"] == STOCK_VALUE
 
 

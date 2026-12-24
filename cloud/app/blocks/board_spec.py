@@ -8,7 +8,7 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from app import config
-from app.blocks import tables
+from app.blocks import table_query, tables
 from app.blocks.boards import BOARD_ICONS, BUTTON_TOOLS, PIECES, ROW, SCHEMA, BoardError, _say, piece_said
 from app.blocks.tables import TableError
 from app.brain.matching import match_key, match_rows
@@ -121,7 +121,7 @@ def _field_id(t: Mapping[str, Any], ref: Any, key: str, piece: str) -> str:
 def _bound(t: Mapping[str, Any], spec: Dict[str, Any], piece: str) -> None:
     """The table's own check of a query (`clean_query`): what it refuses, the page refuses."""
     try:
-        tables.clean_query(t, spec)
+        table_query.clean_query(t, spec)
     except TableError as exc:
         if isinstance(exc, BoardError):
             raise

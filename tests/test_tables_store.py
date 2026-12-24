@@ -7,7 +7,7 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app import config
-from app.blocks import events, tables
+from app.blocks import events, table_query, table_versions, tables
 from app.blocks.tables import TableError, clean_value
 from app.brain import lang
 from app.utils.user_profiles import active_user_profile_context
@@ -108,12 +108,12 @@ def test_a_dropped_field_comes_back_with_its_values(mine):
                                                {"field": "الحد الأدنى", "value": "5"}]])
     t = tables.change(t["id"], drop_fields=["الحد الأدنى"])
     assert "f3" not in {f["id"] for f in t["fields"]}
-    assert tables.select(t, {})["rows"][0]["values"] == {"f1": "برازيلي"}
+    assert table_query.select(t, {})["rows"][0]["values"] == {"f1": "برازيلي"}
     assert len(t["history"]) == 1 and t["version"] == 2
-    tables.restore(t["id"])
+    table_versions.restore(t["id"])
     back = tables.get(t["id"])
     assert "f3" in {f["id"] for f in back["fields"]}
-    assert tables.select(back, {})["rows"][0]["values"]["f3"] == 5
+    assert table_query.select(back, {})["rows"][0]["values"]["f3"] == 5
     # A new field never takes a dropped one's id.
     again = tables.change(back["id"], add_fields=[{"name": "السعر", "type": "number"}])
     assert again["fields"][-1]["id"] == "f5"
@@ -331,7 +331,7 @@ def test_a_step_back_never_brings_back_more_tables_than_his_limit(small):
     tables.drop(t["id"])
     tables.create("ب", ONE)
     tables.create("ج", ONE)
-    _refused("limit_tables", tables.restore, t["id"], 1)
+    _refused("limit_tables", table_versions.restore, t["id"], 1)
     assert tables.get(t["id"]) is None and len(tables.all_tables()) == 2
 
 
@@ -341,15 +341,15 @@ def test_a_step_back_never_brings_back_more_rows_than_his_limit(small):
     tables.drop(t["id"])
     other = tables.create("ب", ONE)
     _rows(other, "4", "5")
-    _refused("limit_total", tables.restore, t["id"], 1)
+    _refused("limit_total", table_versions.restore, t["id"], 1)
     assert tables.get(t["id"]) is None
     # A row taken away, and others added elsewhere since: it does not come back past the total.
     _rows(other, "6")
-    gone = tables.select(tables.get(other["id"]), {})["rows"][0]["id"]
+    gone = table_query.select(tables.get(other["id"]), {})["rows"][0]["id"]
     tables.delete_rows(tables.get(other["id"]), [gone])
     third = tables.create("ج", ONE)
     _rows(third, "7", "8")
-    _refused("limit_total", tables.restore, other["id"], 1)
+    _refused("limit_total", table_versions.restore, other["id"], 1)
     assert tables.get(other["id"])["rows"] == 2
     assert small[tables.ROWS].count_documents({"expire_at": None}) == 4
 
@@ -372,7 +372,7 @@ def test_an_undo_never_brings_back_more_rows_than_his_limit(small):
     t = tables.create("أ", ONE)
     _rows(t, "1", "2", "3")
     with _base.journal() as taken:
-        tables.delete_rows(t, [tables.select(t, {})["rows"][0]["id"]])
+        tables.delete_rows(t, [table_query.select(t, {})["rows"][0]["id"]])
     _rows(t, "4")
     _refused("limit_rows", _base.undo, taken)
     assert tables.get(t["id"])["rows"] == 3
@@ -386,7 +386,7 @@ def test_a_table_back_under_a_name_a_newer_one_took_is_refused_as_taken(mine, la
     with changes.recording("turn-1"):
         tables.drop(old["id"])
     newer = tables.create("أ", ONE)
-    for back in (lambda: tables.restore(old["id"], 1), lambda: changes.undo(changes.of_turn("turn-1"))):
+    for back in (lambda: table_versions.restore(old["id"], 1), lambda: changes.undo(changes.of_turn("turn-1"))):
         with pytest.raises(TableError) as e:
             back()
         assert e.value.code == "exists" and e.value.kind == "exists"
@@ -398,7 +398,7 @@ def test_a_table_back_under_a_name_a_newer_one_took_is_refused_as_taken(mine, la
     tables.change(other["id"], rename="ج")
     tables.create("ب", ONE)
     with pytest.raises(TableError) as e:
-        tables.restore(other["id"], 1)
+        table_versions.restore(other["id"], 1)
     assert e.value.code == "exists" and tables.get(other["id"])["name"] == "ج"
 
 

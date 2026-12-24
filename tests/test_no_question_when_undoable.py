@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from brain_fakes import A, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
-from app.blocks import changes, items, tables, tasks
+from app.blocks import changes, items, table_query, tables, tasks
 from app.brain import lang, loop, tools
 from app.brain.ctx import TurnCtx
 from app.brain.model import ToolCall
@@ -122,7 +122,7 @@ def test_a_few_rows_are_deleted_at_once_and_a_big_delete_still_asks(on):
     _done(_run("table_rows_delete", table="المخزون", match_text="صنف 0"), "ar")
     assert _undo()["ok"]
     many = _run("table_rows_delete", turn="t2", table="المخزون", ids=[
-        r["id"] for r in _in(lambda: tables.select(tables.all_tables()[0], {})["rows"])])
+        r["id"] for r in _in(lambda: table_query.select(tables.all_tables()[0], {})["rows"])])
     assert many.get("needs_confirmation")
     emptied = _run("table_rows_delete", turn="t3", table="المخزون", everything=True)
     assert emptied.get("needs_confirmation")

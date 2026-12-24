@@ -13,7 +13,7 @@ from pieces it already has. No code ever reaches the app: a page is data.
 
 A page keeps no numbers: every piece names its source (one of his tables, a task's results, or
 his spending) and `resolve` works each one out when the page is opened, with the same functions
-the chat asks (`tables.select`), so a number on a page is the chat's number. The description is
+the chat asks (`table_query.select`), so a number on a page is the chat's number. The description is
 kept by ids (a table's, a field's) and shown by names, so a rename breaks no page.
 
 Every description goes through `clean_spec`: the tools, the routes and a step back alike. A key it

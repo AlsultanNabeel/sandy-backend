@@ -1637,7 +1637,7 @@ capped at 2000 characters and `data`/`payload` at 8000 of JSON:
 | `POST /api/schedules/<id>/seen` | No body. Done on a repeat's banner: the series is left as it is and only this ring is over, so its note comes off his robot's face (`blocks_api._off_her_face`); answers `{ok}`; not a reminder, or another user's, is 404 |
 | `GET /api/kinds` | `kinds.KINDS` as `{name, block, labels:{ar,en}, icon, prefix, fields:{name: type}}` — the app builds its screens from it |
 | `GET /api/stats` | My Life's numbers in the user's zone: this month's spending (in all and `by_category`), the monthly `budget` and `habit_progress` (since 14 Dec 2026 nothing else: the days, habit and entry counts no one read went), and the app adds the expenses it made since |
-| `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`tables.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
+| `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`table_versions.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
 | `GET/PUT /api/layout` | (`api/layout_api.py`, `require_auth`, since 20 Dec 2026) his pages and every component on them, `features/screen_layout` (`UI_CUSTOMIZATION.md`): `GET` is the document as drawn (`complete`: a built-in part neither placed nor taken off is added) with `rev`, `can_undo`, `can_redo`. `PUT {doc, base_rev}` is the editor's whole document, cleaned against his devices (unknown kinds and refs dropped, sizes clamped to `CAPS`, ids made unique, caps kept); 409 `{error: "stale", doc}` when `base_rev` is no longer the stored revision. The editor undoes, redoes and resets on its draft, so there is no other route; talk's undo and redo step through the server's last 20 documents (`screen_layout.step`). Until 20 Dec 2026 it was `/api/layout/<screen>` with one ordered list per screen; that route is gone and its stored lists migrate |
 | `POST /api/budget` | `{amount}`: the monthly spending limit on `sandy_users.budget` (0 removes it); the app rings at 80% and 100%, and `remember` of an expense tells the model past 80% |
 | (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model) |
@@ -1877,7 +1877,8 @@ their context so on their clock);
 pending reminders) and the last STM turn ("was up late").
 
 **His tables, the fourth block** (`blocks/tables.py`, phase three, 6 Dec 2026, behind the
-`tables` switch): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
+`tables` switch; the table, its fields and rows there, reading in `table_query.py`, versions and a
+step back in `table_versions.py`): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
 tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`, `pinned`
 (the field fixed at the app grid's side, or "" for the row's number; set by his word, «ثبّتي عمود
 التاريخ», through `table_create` / `table_change` `pinned`, `ROW_NUMBER` «#» back to the number; with
@@ -1922,7 +1923,7 @@ when opened in `board_view.py`, its buttons pressed in `board_press.py`): a page
 `pieces` `[{id p1…, type heading|text|stat|table|list|chart|rating|button, …}]`) checked whole by
 `clean_spec` (an unknown key or type at any level refused, a blank one known elsewhere dropped,
 every text cut to its limit, a table and its fields found by name and kept by id, conditions
-through `tables.clean_query`, a button's tool only from `BUTTON_TOOLS` and its args checked against
+through `table_query.clean_query`, a button's tool only from `BUTTON_TOOLS` and its args checked against
 that tool's own schema, `{row}` only on a row button; `BoardError` codes said as `board_<code>`).
 Where-values stay as he said them, so «week» is read again each time. Sources are a table, a
 task's results (`notify.of_task`) or his spending (`period`, `by` category | day). Three
@@ -1934,7 +1935,7 @@ phone's id, its state running | held | yes | no | let_go | done | refused, the h
 outcome; TTL). Writes are `_base.write` (`boards.written` keeps the versions' expiry with a
 soft-deleted page, the push `{"sync": "boards"}`), and an undo never gives a version number
 twice (`undo_before` keeps `next_version`/`next_piece`, bumps `rev`). `resolve` reads each table
-once (`_Reads`, `tables.select(rows=)`), a piece that cannot be filled gets its sentence in his
+once (`_Reads`, `table_query.select(rows=)`), a piece that cannot be filled gets its sentence in his
 language (`table_gone`, `piece_gone`, `task_gone`, `tables_off`…), never the whole page failing;
 `stamp` hashes the page's `rev`, the language, the tables switch, each table's `rev`, each task's
 last result and the spending's last event (with the day). `press` runs the button's call through
