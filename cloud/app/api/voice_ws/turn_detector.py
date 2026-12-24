@@ -113,6 +113,17 @@ def _without_her_echo(state: Dict[str, Any], chunk: bytes) -> bytes:
     return chunk
 
 
+def _measured(state: Dict[str, Any], chunk: bytes) -> tuple:
+    """A frame of his as it goes on (`_without_her_echo`): its bytes, its samples, its level and
+    its length in ms."""
+    import numpy as np
+
+    chunk = _without_her_echo(state, chunk)
+    samples = np.frombuffer(chunk, dtype="<i2")
+    return (chunk, samples, float(np.sqrt(np.mean(samples.astype(np.float32) ** 2))),
+            samples.size / 16000 * 1000)
+
+
 async def _device_to_live_auto(reader: "_DeviceReader", session,
                                recent: "_RecentAudio", *,
                                live_state: Optional[Dict[str, Any]] = None) -> None:
@@ -121,7 +132,6 @@ async def _device_to_live_auto(reader: "_DeviceReader", session,
     الشدّة بتنقاس هون للقياس بس («أول صوت بعد ما سكت»).
     """
     from google.genai import types
-    import numpy as np
 
     state: Dict[str, Any] = live_state if live_state is not None else {}
     frames = 0
@@ -132,13 +142,9 @@ async def _device_to_live_auto(reader: "_DeviceReader", session,
     window_ms = 0.0
 
     async for chunk in reader.frames():
-        samples = np.frombuffer(chunk, dtype="<i2")
-        if samples.size == 0:
+        if not chunk:
             continue
-        chunk = _without_her_echo(state, chunk)
-        samples = np.frombuffer(chunk, dtype="<i2")
-        rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
-        ms = samples.size / 16000 * 1000
+        chunk, samples, rms, ms = _measured(state, chunk)
         heard_ms += ms
         loudest = max(loudest, rms)
         if frames == 0:
@@ -180,7 +186,6 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
     close hands the sentence to `Listening.utterance`, with nothing sent to Gemini.
     """
     from google.genai import types
-    import numpy as np
 
     speaking = False
     silence_ms = 0.0
@@ -328,13 +333,9 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                 break
 
             consumed += 1
-            samples = np.frombuffer(chunk, dtype="<i2")
-            if samples.size == 0:
+            if not chunk:
                 continue
-            chunk = _without_her_echo(state, chunk)
-            samples = np.frombuffer(chunk, dtype="<i2")
-            rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
-            ms = samples.size / 16000 * 1000
+            chunk, samples, rms, ms = _measured(state, chunk)
             heard_ms += ms
             if consumed == 1:
                 # مدة الإطار بتقول من وين إجا الصوت (لوح أو تطبيق).
