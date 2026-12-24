@@ -359,6 +359,37 @@ def test_a_high_hole_with_no_fix_needs_an_exception_with_an_end_date():
     assert _judge("HIGH-NOFIX", allowed=no_reason, today=date(2027, 1, 1))[0]
 
 
+def test_a_held_back_hole_with_a_fix_is_allowed_by_its_own_id_until_its_date():
+    """A fix held back by another library (raised on a branch of its own) waits under a dated
+    exception naming that hole; a new hole in the same library still blocks, and after the
+    date the held one blocks again."""
+    from datetime import date
+    given = {"CRIT-FIXED": {"until": "2027-01-24", "why": "held by browser-use, raised on its own branch"}}
+    blocking, warnings, _ = _judge("CRIT-FIXED", allowed=given, today=date(2027, 1, 24))
+    assert blocking == [] and [(h["id"], why) for h, why in warnings] == [
+        ("CRIT-FIXED", "critical with its fix held back, allowed until 2027-01-24")]
+    blocking, _, _ = _judge("CRIT-FIXED", "HIGH-NOFIX", allowed=given, today=date(2027, 1, 1))
+    assert [h["id"] for h, _ in blocking] == ["HIGH-NOFIX"], "a new hole of the same library"
+    blocking, _, _ = _judge("CRIT-FIXED", allowed=given, today=date(2027, 1, 25))
+    assert [why for _, why in blocking] == ["its exception ended on 2027-01-24, or gives no reason"]
+
+
+def test_the_exceptions_kept_today_end_and_the_gate_fails_again():
+    """Every exception in the repo's own file names one hole, gives why, and ends; the day after
+    the last one, none of them lets its hole through."""
+    from datetime import date, timedelta
+    allowed = vulns.exceptions(REPO)
+    assert allowed, "the owner's exceptions of 24 Dec 2026"
+    assert all(i.startswith(("GHSA-", "PYSEC-", "CVE-")) for i in allowed), "an id, never a library"
+    last = max(date.fromisoformat(e["until"]) for e in allowed.values())
+    assert last == date(2027, 1, 24)
+    holes = [{"id": i, "name": "lib", "level": "high", "fix": True} for i in allowed]
+    blocking, warnings, _ = vulns.judged(holes, allowed, last)
+    assert blocking == [] and len(warnings) == len(allowed)
+    blocking, warnings, _ = vulns.judged(holes, allowed, last + timedelta(days=1))
+    assert len(blocking) == len(allowed) and warnings == []
+
+
 def test_a_list_that_cannot_be_reached_is_blocked_never_passed(monkeypatch):
     import urllib.error
 

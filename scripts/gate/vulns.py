@@ -2,7 +2,8 @@
 framework and components, asked of the public OSV list (api.osv.dev) in one batch.
 
 Critical or high with a fixed version: failed. High with no fix: failed until vuln_exceptions.json
-holds it with an end date and a reason, then a warning until that date. Medium and low: said,
+holds it with an end date and a reason, then a warning until that date. A fix held back by another
+library waits the same way: its own id, an end date, a reason; a new hole still blocks. Medium and low: said,
 never failed. When the list cannot be reached, or answers what is not its answer: blocked, never
 passed.
 """
@@ -178,17 +179,18 @@ def judged(found: list[dict], allowed: dict[str, dict], today: date | None = Non
         if hole["level"] in ("medium", "low"):
             reported.append((hole, f"{hole['level']}, reported only"))
             continue
-        if hole["fix"]:
+        given = allowed.get(hole["id"]) or {}
+        if hole["fix"] and not given:
             blocking.append((hole, f"{hole['level']} with a fix: raise {hole['name']}"))
             continue
-        given = allowed.get(hole["id"]) or {}
         until = given.get("until")
         try:
             ends = date.fromisoformat(until) if until else None
         except ValueError:
             ends = None
         if ends and ends >= today and str(given.get("why") or "").strip():
-            warnings.append((hole, f"{hole['level']} with no fix, allowed until {until}"))
+            held = "with its fix held back" if hole["fix"] else "with no fix"
+            warnings.append((hole, f"{hole['level']} {held}, allowed until {until}"))
         elif ends:
             blocking.append((hole, f"its exception ended on {until}, or gives no reason"))
         else:

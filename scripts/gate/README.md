@@ -90,7 +90,9 @@ is kept in `leaks.REVIEWED` with why it is no secret; a test's fake value carrie
 package in the app's `Package.resolved` and the robot's framework and components in
 `dependencies.lock`. Critical or high with a fixed version fails. High with no fix fails until
 `vuln_exceptions.json` holds it, `{"<id>": {"until": "YYYY-MM-DD", "why": "..."}}`, and is then a
-warning until that date. Medium and low are said, never failed. A list that cannot be reached, or
+warning until that date. A fix held back by another library waits the same way, under its own
+id with an end date and a reason; a new hole in that library still blocks. Medium and low are
+said, never failed. A list that cannot be reached, or
 answers something else, is blocked, never passed. A hole the list says nothing of counts as high.
 
 ## A fix carries its test
