@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
+
+from firmware_source import face_source
 
 from app.api.voice_ws import face
 
-_FIRMWARE = Path(__file__).resolve().parents[1] / "firmware/brain-core/main/sandy_face.c"
 
 
 def test_what_she_says_picks_the_face():
@@ -27,5 +27,5 @@ def test_the_sharper_mood_wins_a_mixed_reply():
 
 
 def test_every_mood_is_one_the_robot_knows():
-    known = set(re.findall(r'\{"(\w+)",\s*MOOD_', _FIRMWARE.read_text()))
+    known = set(re.findall(r'\{"(\w+)",\s*MOOD_', face_source()))
     assert {name for name, _ in face._MOODS} | {face.AFTER_DEFAULT} <= known

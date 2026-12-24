@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import face_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 
@@ -102,7 +104,7 @@ def test_every_screen_keeps_her():
 
 
 def test_the_small_face_is_the_big_one_in_her_colours():
-    face, mini, screen = _src("sandy_face.c"), _src("sandy_mini_face.c"), _src("sandy_screen.c")
+    face, mini, screen = face_source(), _src("sandy_mini_face.c"), _src("sandy_screen.c")
     assert _hex(mini, "MF_CYAN") == _hex(face, "C_CYAN") == _hex(screen, "C_CYAN")
     assert _hex(mini, "MF_SOCKET") == _hex(face, "C_SOCKET")
     assert _hex(mini, "MF_PUPIL") == _hex(face, "C_PUPIL")

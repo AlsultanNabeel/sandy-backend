@@ -20,6 +20,8 @@ from pathlib import Path
 import mongomock
 import pytest
 
+from firmware_source import voice_source
+
 os.environ.setdefault("JWT_SECRET", "test-secret-for-rssi")
 
 from app.features import node_store  # noqa: E402
@@ -55,7 +57,7 @@ def test_the_slow_link_warning_carries_the_numbers_that_explain_it():
     """A warning that names the symptom and not the measurement sends the reader
     to the wrong layer. The queue depth and the signal strength are the two that
     decide which layer it is."""
-    voice = _read("firmware/brain-core/main/sandy_voice.c")
+    voice = voice_source()
     assert "audio backing up:" in voice
     assert "wifi_sandy_rssi()" in voice
     assert "queued" in voice
@@ -87,7 +89,7 @@ def test_the_warning_distinguishes_a_weak_radio_from_a_stalled_link():
     assert "قرّبني ع الراوتر" in weak
     assert "قرّبني ع الراوتر" not in stall.split("},")[0]
 
-    voice = _read("firmware/brain-core/main/sandy_voice.c")
+    voice = voice_source()
     assert "TX_WEAK_RSSI_DBM" in voice
     assert "weak ? SANDY_ST_NET_SLOW : SANDY_ST_LINK_STALL" in voice
 
@@ -102,8 +104,8 @@ def test_nothing_leaves_the_buffer_that_cannot_be_sent():
     queue absorbs and the backlog warning reports, instead of costing words that
     nothing could report because they were gone.
     """
-    voice = _read("firmware/brain-core/main/sandy_voice.c")
-    body = voice[voice.index("static void ws_tx_task"):]
+    voice = voice_source()
+    body = voice[voice.index("void ws_tx_task("):]
     body = body[:body.index("\n}\n")]
 
     i_lock = body.index("xSemaphoreTake(s_ws_mutex")
@@ -136,13 +138,13 @@ def test_the_board_asks_the_client_whether_it_is_connected():
     reaching anyone is what "she stopped mid-sentence and never came back" looks
     like from the inside.
     """
-    voice = _read("firmware/brain-core/main/sandy_voice.c")
+    voice = voice_source()
     assert "esp_websocket_client_is_connected(s_client)" in voice
 
     # Disagreement must start the existing grace timer rather than be papered
     # over — that is what waits for the auto-reconnect and hangs up only if it
     # never comes.
-    tx = voice[voice.index("static void ws_tx_task"):]
+    tx = voice[voice.index("void ws_tx_task("):]
     tx = tx[:tx.index("\n}\n")]
     assert "s_authed = false;" in tx
     assert "s_link_lost_ms = now_ms();" in tx
@@ -161,7 +163,7 @@ def test_the_uplink_bounds_how_old_its_audio_can_be():
     This is a written policy with a threshold and a counter, which is the whole
     difference.
     """
-    voice = _read("firmware/brain-core/main/sandy_voice.c")
+    voice = voice_source()
     assert "TX_MAX_LATENCY_BYTES" in voice
     assert "s_tx_stale_bytes" in voice
 
@@ -174,7 +176,7 @@ def test_the_uplink_bounds_how_old_its_audio_can_be():
 
     # And it must drop the OLDEST — dropping what just arrived keeps the stale
     # audio and throws away the current word, which is backwards.
-    tx = voice[voice.index("static void ws_tx_task"):]
+    tx = voice[voice.index("void ws_tx_task("):]
     i_drop = tx.index("TX_MAX_LATENCY_BYTES")
     i_send = tx.index("esp_websocket_client_send_bin")
     assert i_drop < i_send, "the catch-up runs after the send instead of before"
@@ -209,7 +211,7 @@ def test_the_websocket_client_has_a_lock_per_direction():
             "the generated config still disables the separate TX lock")
 
     # The voice socket is built on our own transport, with the turn lock in it.
-    voice = _read("firmware/brain-core/main/sandy_voice.c")
+    voice = voice_source()
     assert "cfg.ext_transport = ws_tls_transport_new(" in voice
     i_destroy = voice.index("esp_websocket_client_destroy(s_client);\n        s_client = NULL;\n    }\n"
                             "    ws_transports_free();")

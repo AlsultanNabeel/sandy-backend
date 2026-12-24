@@ -72,7 +72,7 @@ VOICE_APP = {"type": (str, "GeminiLiveManager.handleText, ios/SandyApp/Services"
 
 # The robot: its signed hello's answer, what a command looks like, and its update.
 LINK = "sandy_link.c on_ws_text, firmware/brain-core/main"
-VOICE_ROBOT = {"type": (str, "sandy_voice.c on_ws_text, firmware/brain-core/main")}
+VOICE_ROBOT = {"type": (str, "sandy_voice_frames.c on_ws_text, firmware/brain-core/main")}
 COMMAND = {"type": (str, LINK), "id": (int, LINK), "ch": (str, LINK), "v": (str, LINK)}
 BEAT_BACK = {"type": (str, LINK)}
 OTA = "sandy_ota.c, firmware/brain-core/main"

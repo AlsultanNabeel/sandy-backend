@@ -44,7 +44,7 @@ typedef struct {
 
 // The rows in PSRAM: internal RAM is the scarce one. Taken once at boot, before any task adds.
 // Never touched under s_lock: with interrupts off on one core while the other writes flash,
-// a PSRAM access stalls and the interrupt watchdog restarts her (sandy_voice.c, s_ref_ring).
+// a PSRAM access stalls and the interrupt watchdog restarts her (sandy_voice_ref.c, s_ref_ring).
 // Only the counters and each slot's "written" mark are, all in internal RAM: a writer takes a
 // slot under the lock, fills it outside, then marks it; the reader copies the oldest marked
 // one outside the lock and frees it under the lock.

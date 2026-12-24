@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from firmware_source import face_source
 from test_firmware_ota_trial import _block
 
 MAIN = Path(__file__).resolve().parent.parent / "firmware/brain-core/main"
@@ -44,7 +45,7 @@ def test_a_busy_network_that_brought_a_word_counts_as_reached():
 
 
 def test_the_focus_ring_is_coloured_only_when_the_phase_changes():
-    cb = _block(_src("sandy_face.c"), "static void focus_timer_cb(")
+    cb = _block(face_source(), "void focus_timer_cb(")
     changed = _block(cb, "if (phase != shown_phase)")
     assert "arc_color" in changed and "text_color" in changed
     assert "arc_color" not in cb.replace(changed, "")

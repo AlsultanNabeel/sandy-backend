@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from firmware_source import voice_source
+
 MAIN = Path(__file__).resolve().parent.parent / "firmware/brain-core/main"
 CC = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
 
@@ -117,7 +119,7 @@ def test_what_is_kept_while_the_link_is_down(rx):
 # Where the voice file uses them: read, since the file itself needs the hardware.
 
 def _part(start: str, end: str) -> str:
-    src = (MAIN / "sandy_voice.c").read_text(encoding="utf-8")
+    src = voice_source()
     i = src.index(start)
     return src[i:src.index(end, i)]
 

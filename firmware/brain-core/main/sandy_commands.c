@@ -601,7 +601,7 @@ static bool _handle_factory_reset(const char *val, command_ack_t ack) {
 #else
 #define FACE_CAPS ""
 #endif
-// The radio's own socket (sandy_voice.c): the server opens it on a board that says so.
+// The radio's own socket (sandy_voice_radio.c): the server opens it on a board that says so.
 #if SANDY_RADIO
 #define RADIO_CAPS ",\"radio\""
 #else
