@@ -67,9 +67,23 @@ def private_in_logs(ctx: Context) -> Result:
 def secret_history(ctx: Context) -> Result:
     """Secrets any commit ever added, on every branch: a key once pushed is a key published,
     whatever came after it."""
+    return _committed(leaks.in_history(ctx.root))
+
+
+def secret_in_new_commits(ctx: Context) -> Result:
+    """The same, on this branch's own commits only (`base..HEAD`), before they are pushed: a
+    secret taken out again by a later commit leaves the tree clean and stays in the history,
+    which only security read before (685f63bbd669)."""
+    if not ctx.base:
+        return Result(SKIPPED, "no base to compare with")
+    return _committed(leaks.in_history(ctx.root, (f"{ctx.base}..HEAD",)))
+
+
+def _committed(found_in) -> Result:
     found = [Finding(f"{path} ({sha})", line, f"{kind} was committed",
-                     "rotate it: taking it out of the history does not take it back")
-             for sha, path, line, kind in leaks.in_history(ctx.root)]
+                     "rotate it: taking it out of the history does not take it back; if a person "
+                     "read it and it is no secret, its line goes in leaks.REVIEWED with why")
+             for sha, path, line, kind in found_in]
     return Result(FAILED if found else PASSED, findings=found)
 
 
@@ -759,6 +773,7 @@ def _check(name: str, areas: set[str], levels: frozenset[str], run) -> Check:
 CHECKS: list[Check] = [
     _check("repo: no secrets in the tree", {"repo"}, FAST_FULL, secret_scan),
     _check("repo: no secrets in the history", {"repo"}, SECURITY, secret_history),
+    _check("repo: no secrets in this branch's commits", {"repo"}, FAST_FULL, secret_in_new_commits),
     _check("repo: no known holes in the libraries", {"server", "app", "robot"}, SECURITY,
            vulnerable_libraries),
     _check("repo: the baseline only shrinks", {"repo"}, FAST_FULL, baseline_only_shrinks),

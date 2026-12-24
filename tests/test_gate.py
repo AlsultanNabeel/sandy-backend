@@ -109,6 +109,7 @@ def test_a_committed_secret(copy: Path):
 
 # Shaped like a cloud key, made here so this file holds none.
 _KEY = "AKIA" + "Q7RW2M4KZ8XN3VJD"
+_NAMED_VALUE = "Qm7" + "vR2xK9pL4wZt8"   # built, so no literal here looks like a secret
 
 
 def test_a_secret_in_a_files_words_is_named_and_never_printed(copy: Path):
@@ -740,3 +741,37 @@ def test_the_contracts_run_for_a_change_to_the_app_and_skip_a_doc(copy: Path):
     _write(copy, {"README.md": "# a copy, said again\n"})
     _, got, out = _fast(copy)
     assert got.get("repo: the contracts between the parts hold") == core.SKIPPED, out
+
+
+def test_a_line_a_person_read_passes_the_history_and_nothing_else_does(copy: Path):
+    """`leaks.REVIEWED` takes one line of one file, by its fingerprint: the same words in another
+    file, or another value on that line, still fail."""
+    import leaks
+    line = f'PASSWORD = "{_NAMED_VALUE}"'
+    assert leaks.in_text(line), "the planted value must look like a secret"
+    _commit(copy, {"tests/test_read.py": line + "\n", "tests/test_other.py": line + "\n"}, "two")
+    reviewed = {("tests/test_read.py", leaks.fingerprint(line)): "read by a person"}
+    real = leaks.REVIEWED
+    try:
+        leaks.REVIEWED = {**real, **reviewed}
+        found = {(path, n) for _sha, path, n, _kind in leaks.in_history(copy)}
+    finally:
+        leaks.REVIEWED = real
+    assert ("tests/test_read.py", 1) not in found
+    assert ("tests/test_other.py", 1) in found
+
+
+def test_the_uptime_tests_old_made_up_password_is_the_one_line_reviewed():
+    import leaks
+    said = [why for (path, _), why in leaks.REVIEWED.items() if path == "tests/test_uptime_check.py"]
+    assert len(said) == 1 and "685f63bbd669 line 26" in said[0]
+
+
+def test_a_secret_taken_out_again_on_the_branch_fails_fast(copy: Path):
+    """The tree is clean again, but the branch's own commits still carry it (685f63bbd669)."""
+    _commit(copy, {"cloud/app/settings.py": f'AWS = "{_KEY}"\n'}, "settings")
+    _commit(copy, {"cloud/app/settings.py": 'AWS = ""\n'}, "settings without it")
+    code, got, out = _fast(copy)
+    assert got.get("repo: no secrets in this branch's commits") == core.FAILED, out
+    assert got.get("repo: no secrets in the tree") == core.PASSED, out
+    assert code == 1 and "cloud/app/settings.py" in out and _KEY not in out

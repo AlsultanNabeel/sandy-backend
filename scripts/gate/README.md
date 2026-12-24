@@ -39,6 +39,7 @@ Off because these failed in it on a loaded Mac: `test_background_never_sleeps`, 
 | check | fast | full | contracts | security |
 |---|---|---|---|---|
 | no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | | |
+| no secrets in this branch's own commits (`base..HEAD`), a secret taken out again included | yes | yes | | |
 | a commit that says it fixes a bug changes a test | yes | yes | | |
 | no file grows too big, no new repeated code, no new unused code | yes | yes | | |
 | no server log line given a person's words, a token or an address | yes | yes | | |
@@ -99,7 +100,8 @@ a real account's data.
 A secret is found by the file's name (`.env`, a key file) and by its words (a private key, a
 cloud, GitHub, model, Slack or Stripe key, a bot token, a database address with its password, a
 signed token, a long value given to a name that says secret). A finding is the file, the line and
-the kind, never the value. `security` reads every commit on every branch once more: a key once
+the kind, never the value. fast and full read this branch's own commits (`base..HEAD`) the same way, since a value taken
+out again by a later commit leaves the tree clean; `security` reads every commit on every branch once more: a key once
 pushed is published, and the fix is to rotate it. A line the history scan found and a person read
 is kept in `leaks.REVIEWED` with why it is no secret; a test's fake value carries
 `# gate: not a secret` on its line.
