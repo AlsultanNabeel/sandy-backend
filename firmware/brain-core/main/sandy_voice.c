@@ -5,61 +5,39 @@
 //   2. Wait for {"type":"auth_ok"}.
 //   3. Up: PCM 16-bit LE 16 kHz mono. Down: PCM 16-bit LE 24 kHz mono.
 //      Control frames, read by "type": auth_ok, mood, end_turn, interrupted, working, ping,
-//      and {"type":"error","msg":"<code>"} (on_server_error lists the codes).
+//      and {"type":"error","msg":"<code>"} (on_server_error, sandy_voice_frames.c).
 //      Up control: {"type":"barge_in"} the moment someone talks over her (she is already silent here).
 // Both mics and the speaker reference go through the esp-sr audio front end (echo cancelling,
 // the two mics separated into one voice, voice detection, the wake word); only speech goes up.
+//
+// This file: the I2S pins, the session manager (voice_task) and the calls the rest of the robot
+// makes. The parts, with what they share in sandy_voice_priv.h:
+//   _key     this board's own key, and what it signs
+//   _ws      the socket            _frames  the server's control frames
+//   _mic     the mics, esp-sr      _hear    the wake word, his speech, the barge-in
+//   _spk     the speaker           _ref     what the amp played, for the echo cancelling
+//   _tx      the uplink            _radio   the radio's socket and buffer
 
-#include "sandy_events.h"
-#include "sandy_psram.h"
-#include "sandy_clock.h"
-#include "sandy_reach.h"
 #include "sandy_voice.h"
 #include "sandy_voice_priv.h"
-#include "config.h"
+#include "sandy_clips.h"
+#include "sandy_clock.h"
+#include "sandy_events.h"
+#include "sandy_health.h"
 #include "sandy_identity.h"
-#include "sandy_types.h"
+#include "sandy_net_busy.h"
+#include "sandy_psram.h"
+#include "sandy_reach.h"
+#include "sandy_wifi.h"
 
-#include <ctype.h>
-#include <stdatomic.h>
-#include <stdlib.h>
 #include <string.h>
-#include <sys/time.h>
-#include <time.h>
 
-#include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/stream_buffer.h"
-#include "freertos/semphr.h"
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "esp_websocket_client.h"
-#include "sandy_ws_tls.h"
-#include "esp_crt_bundle.h"
-#include "esp_netif.h"
-#include "driver/i2s_std.h"
-#include "mbedtls/md.h"
-#include "mbedtls/platform_util.h"   // zeroize key bytes
-#include "nvs.h"
-#include "esp_heap_caps.h"
 
-#include "esp_afe_sr_iface.h"
-#include "esp_afe_sr_models.h"
-#include "esp_afe_config.h"
-#include "esp_wn_iface.h"
-#include "model_path.h"
-
-#include "sandy_wifi.h"
-#include "sandy_status.h"
-#include "sandy_audio_ctl.h"
-#include "sandy_net_busy.h"
-#include "sandy_health.h"
-#include "sandy_echo_probe.h"
-#include "sandy_clips.h"
-#include "sandy_say_rules.h"
-#include "sandy_rx_rules.h"
-#include <math.h>   // sqrt for the per-mic level meters
 #if ENABLE_BUZZER
 #include "sandy_buzzer.h"
 #endif

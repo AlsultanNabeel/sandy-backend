@@ -4,7 +4,7 @@
 // send and receive, and reads the block's fields with interrupts off.
 // xStreamBufferCreateWithCaps(MALLOC_CAP_SPIRAM) put that block in PSRAM too: a PSRAM access
 // with interrupts off on one core while the other writes flash stalls, and the interrupt
-// watchdog restarts her (sandy_voice.c, s_ref_ring). The bytes themselves are copied with
+// watchdog restarts her (sandy_voice_ref.c, s_ref_ring). The bytes themselves are copied with
 // interrupts on. xStreamBufferReset is not used on these: it fills the whole buffer with
 // interrupts off (FreeRTOS's assert fill); read it empty instead.
 #pragma once

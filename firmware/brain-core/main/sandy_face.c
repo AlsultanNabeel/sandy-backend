@@ -1,32 +1,24 @@
-// Sandy's face: native LVGL objects, so blinks and eye moves repaint only the
-// changed region. Solid shapes only, never thin hairlines.
+// Sandy's face: native LVGL objects, so blinks and eye moves repaint only the changed region.
+//
+// This file: her mood and the calls the rest of the robot makes. The parts, with what they share
+// in sandy_face_priv.h:
+//   _lcd    the display and LVGL's task     _build  the objects, made once
+//   _look   eyes, brows and mouth           _focus  the focus ring
+//   _lines  the banner and the busy pill    _moves  how each small move looks
+//   _life   which small move plays, and when
 
 #include "sandy_face.h"
 #include "sandy_face_priv.h"
-#include "sandy_health.h"
-#include "config.h"
-#include "esp_log.h"
-#include "esp_check.h"
-#include "esp_lcd_panel_io.h"
-#include "esp_lcd_panel_vendor.h"
-#include "esp_lcd_panel_ops.h"
-#include "esp_timer.h"
-#include "esp_random.h"
-#include <stdio.h>
-#include <stdlib.h>   // atoi for a scene step's ms
-#include <string.h>   // strncpy for the status banner
 #include "sandy_screen.h"
-#include "sandy_screen_text.h"
-#include "driver/spi_master.h"
-#include "driver/gpio.h"
-#include "driver/ledc.h"
-#include "freertos/FreeRTOS.h"
+
+#include <string.h>
+
 #include "freertos/task.h"
-#include "lvgl.h"
-#include <math.h>
-#if ENABLE_VOICE
-#include "sandy_voice.h"
-#endif
+
+#include "driver/ledc.h"
+#include "esp_check.h"
+#include "esp_log.h"
+#include "esp_timer.h"
 
 static const char *TAG = "face";
 
