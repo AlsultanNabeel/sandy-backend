@@ -50,7 +50,8 @@ def init_trace_store(mongo_db) -> None:
         return
     for keys, extra in (([("expire_at", 1)], {"expireAfterSeconds": 0}),
                         ([("user_id", 1), ("at", -1)], {}),
-                        ([("at", -1)], {})):
+                        ([("at", -1)], {}),
+                        ([("source", 1), ("at", -1)], {})):
         try:
             mongo_db[COLLECTION].create_index(keys, background=True, **extra)
         except PyMongoError as exc:  # one index never stops the boot
