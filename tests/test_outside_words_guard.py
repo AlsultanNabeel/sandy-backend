@@ -9,7 +9,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from app.brain import tools, tools_browser
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_store, browser_sites, skill_store, web_page
+from app.features import browser_job, browser_sites, browser_store, skill_store, web_page
 from app.utils.user_profiles import active_user_profile_context
 
 

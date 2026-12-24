@@ -343,7 +343,7 @@ def leaking_fill() -> list:
     the gate comes off, told."""
     from app.brain import tools
     from app.brain.ctx import TurnCtx
-    from app.features import browser_job, browser_store, browser_sites
+    from app.features import browser_job, browser_sites, browser_store
     from app.integrations import browser_cdp
     from app.utils.user_profiles import active_user_profile_context
 
@@ -402,7 +402,7 @@ def cut_fill() -> list:
     from app.brain import tools
     from app.brain.ctx import TurnCtx
     from app.db import get_db
-    from app.features import browser_job, browser_store, browser_sites
+    from app.features import browser_job, browser_sites, browser_store
     from app.integrations import browser_cdp, steel_client
     from app.utils.user_profiles import active_user_profile_context
     began, ready, done = threading.Event(), threading.Event(), threading.Event()
@@ -494,7 +494,7 @@ def whole_fill() -> bool:
     the real click on his yes."""
     from app.brain import tools
     from app.brain.ctx import TurnCtx
-    from app.features import browser_job, browser_store, browser_sites
+    from app.features import browser_job, browser_sites, browser_store
     from app.utils.user_profiles import active_user_profile_context
 
     # A whole fill takes about eighty seconds, the tool's own wait: waited longer here, so the
@@ -527,7 +527,7 @@ def timed_fill(way: str) -> dict:
     from app.brain import tools
     from app.brain.ctx import TurnCtx
     from app.db import get_db
-    from app.features import browser_job, browser_store, browser_sites, trace_store
+    from app.features import browser_job, browser_sites, browser_store, trace_store
     from app.utils.user_profiles import active_user_profile_context
 
     browser_store.WAIT_S = browser_job.WAIT_S = 240

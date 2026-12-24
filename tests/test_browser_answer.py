@@ -4,7 +4,7 @@ closing line in her own dialect."""
 from types import SimpleNamespace as NS
 
 from app.brain import lang
-from app.features import browser_job, browser_page, browser_store, browser_told
+from app.features import browser_job, browser_page, browser_store, browser_told, browser_view
 
 
 def _row(result, goal="", lang_="ar"):
@@ -54,7 +54,7 @@ def test_the_closing_line_is_in_her_dialect_not_formal_arabic():
 
 def test_a_step_is_never_called_by_its_tag():
     with lang.using(lang.AR):
-        assert browser_job._did({"act": "click", "what": "button"}) == lang.say("log_click_bare")
-        assert browser_job._did({"act": "click", "what": "احجز"}) == lang.say("log_click", what="احجز")
+        assert browser_view._did({"act": "click", "what": "button"}) == lang.say("log_click_bare")
+        assert browser_view._did({"act": "click", "what": "احجز"}) == lang.say("log_click", what="احجز")
     assert browser_page._label(NS(attributes={}, tag_name="button")) == ""
     assert browser_page._label(NS(attributes={"aria-label": "Search"}, tag_name="button")) == "Search"

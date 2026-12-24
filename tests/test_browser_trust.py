@@ -18,7 +18,7 @@ from test_browser_fill import ARGS, URL, _fill, _job, _level, world  # noqa: F40
 
 from app.brain import lang, loop, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_store, browser_sites
+from app.features import browser_job, browser_sites, browser_store
 from app.utils.user_profiles import active_user_profile_context
 
 STORE = "https://firestore.googleapis.com/google.firestore.v1.Firestore"

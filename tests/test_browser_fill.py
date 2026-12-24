@@ -22,7 +22,7 @@ from cdp_fake import FakeCDP
 from app import notify
 from app.brain import browser_guard, lang, loop, pending, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_page, browser_sessions, browser_store, browser_sites, browser_told, stop_all, usage_store
+from app.features import browser_job, browser_page, browser_sessions, browser_sites, browser_store, browser_told, browser_view, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -1092,7 +1092,7 @@ def test_a_handed_page_stays_under_the_gate_and_once_his_his_sends_go(world, mon
     assert gate.decide("POST", URL, "XHR") == G.BLOCK                       # the site's own: not his yet
     assert gate.decide("POST", "https://cdn.other.net/collect", "XHR") == G.BLOCK
     with active_user_profile_context(A):
-        assert browser_job.take_over(job["id"])
+        assert browser_view.take_over(job["id"])
     _wait_for(lambda: gate.his)
     assert gate.decide("POST", URL, "Document") == G.GO                     # his now: it goes
     assert gate.decide("POST", "https://cdn.other.net/collect", "XHR") == G.BLOCK
@@ -1781,7 +1781,7 @@ def test_a_fill_he_took_over_leaves_its_trace_and_tells_him_when_its_page_closes
     monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill("ar", thread=C9)
     with active_user_profile_context(A):
-        assert browser_job.take_over(out["job"])
+        assert browser_view.take_over(out["job"])
     _wait_for(lambda: _job(out["job"])["status"] == browser_store.HANDED)
     with active_user_profile_context(A):
         browser_sessions.stop_for("userA")                          # its page closes while it is his
@@ -1810,12 +1810,12 @@ def test_a_page_he_took_over_is_given_back_and_sandy_goes_on_from_it(world, monk
     monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill("en", thread=C9)
     with active_user_profile_context(A):
-        assert browser_job.take_over(out["job"])
+        assert browser_view.take_over(out["job"])
     _wait_for(lambda: ended == [browser_store.HANDED])      # Sandy let go of it
     world.mode = "fast"
     with active_user_profile_context(A):
-        assert browser_job.give_back(out["job"])
-        assert not browser_job.give_back(out["job"])          # once: it is hers again
+        assert browser_view.give_back(out["job"])
+        assert not browser_view.give_back(out["job"])          # once: it is hers again
     _wait_for(lambda: _job(out["job"])["status"] == browser_store.HELD)
     job = _job(out["job"])
     assert len(runs) == 2 and job["his"] is False and world.released == []
@@ -1825,7 +1825,7 @@ def test_only_a_page_he_holds_can_be_given_back(world):
     _level("submit")
     asked = _fill("en")
     with active_user_profile_context(A):
-        assert not browser_job.give_back(asked["ids"][0])     # held for his yes, never taken over
+        assert not browser_view.give_back(asked["ids"][0])     # held for his yes, never taken over
 
 
 def test_the_app_gives_a_page_back_by_its_route(world, monkeypatch, brain_db):  # noqa: F811
@@ -1834,7 +1834,7 @@ def test_the_app_gives_a_page_back_by_its_route(world, monkeypatch, brain_db):  
     from app.api.server import create_app
     client = create_app(mongo_db=brain_db).test_client()
     h = {"Authorization": f"Bearer {make_token('user', user_id='userA')}"}
-    monkeypatch.setattr(browser_job, "give_back", lambda job: job == "j-his")
+    monkeypatch.setattr(browser_view, "give_back", lambda job: job == "j-his")
     assert client.post("/api/browser/jobs/j-his/giveback", headers=h).status_code == 200
     assert client.post("/api/browser/jobs/j-other/giveback", headers=h).status_code == 404
 

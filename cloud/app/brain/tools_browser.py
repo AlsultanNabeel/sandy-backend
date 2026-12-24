@@ -569,7 +569,7 @@ def fill_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
     """A fill of ``args`` begun, as it is after `WAIT_S`; a refusal's own answer (``refused``)."""
-    from app.features import browser_job, browser_store, browser_sites, web_page
+    from app.features import browser_job, browser_sites, browser_store, web_page
     from app.integrations.steel_client import SteelError
     if not str(args.get("url") or "").strip():
         # «عبّيلي نموذج الحجز» with no page (his report, 10 Dec 2026): which one is asked, never
@@ -657,7 +657,7 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
 def _trusted_again(ctx: TurnCtx, job: str) -> Dict[str, Any]:
     """His yes to a fill that ended on other hosts: they are kept for that site, and the same
     fill begins again, in the background (what it asks next is left on his chat)."""
-    from app.features import browser_job, browser_store, browser_sites
+    from app.features import browser_job, browser_sites, browser_store
 
     row = browser_store.get(job)
     if not row or row.get("reason") != browser_job.TRUST or not row.get("hosts"):
@@ -676,7 +676,7 @@ def _trusted_again(ctx: TurnCtx, job: str) -> Dict[str, Any]:
 
 def _send(ctx: TurnCtx, job: str) -> Dict[str, Any]:
     """His yes: the held send goes, if the site lets her send."""
-    from app.features import browser_job, browser_store, browser_sites, browser_told
+    from app.features import browser_job, browser_sites, browser_store, browser_told, browser_view
 
     if job.startswith(browser_job.TRUST_ID):
         return _trusted_again(ctx, job.removeprefix(browser_job.TRUST_ID))
@@ -685,7 +685,7 @@ def _send(ctx: TurnCtx, job: str) -> Dict[str, Any]:
         return _no(lang.say("fill_taken", site=row["site"]))
     if row and row.get("status") == browser_store.HANDED and row.get("back_to") == browser_store.HELD:
         # His yes to the question still open, with the page in his hands: it goes back and is sent.
-        browser_job.give_back(job)
+        browser_view.give_back(job)
         row = browser_store.get(job)
     if not row or row.get("status") != browser_store.HELD:
         return _no(lang.say("fill_gone"))
@@ -723,7 +723,7 @@ def page_fill_let_go(step: Dict[str, Any]) -> None:
 def page_fill_refused(step: Dict[str, Any], message: str) -> None:
     """His «no» to the question about the other hosts a site talks to (`confirm.refused`): kept for
     that site, so she does not ask about them there again (the app forgets it, `browser_sites.forget`)."""
-    from app.features import browser_job, browser_store, browser_sites
+    from app.features import browser_job, browser_sites, browser_store
     for held in step.get("ids") or []:
         if not str(held).startswith(browser_job.TRUST_ID):
             continue

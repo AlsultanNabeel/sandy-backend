@@ -9,7 +9,7 @@ from test_browser_fill import _fill, _job, _last_job, _level, world  # noqa: F40
 from brain_fakes import brain_db  # noqa: F401
 
 from app.brain import lang
-from app.features import browser_job, browser_store
+from app.features import browser_job, browser_store, browser_view
 from app.features import browser_told
 
 MODEL = "The form could not be completed because the user did not provide all required information."
@@ -108,10 +108,10 @@ def _take_and_give(job, times=2):
     from app.utils.user_profiles import active_user_profile_context
     for _ in range(times):
         with active_user_profile_context(A):
-            assert browser_job.take_over(job)
+            assert browser_view.take_over(job)
         _t.sleep(0.8)                                         # the fill sees it is his
         with active_user_profile_context(A):
-            assert browser_job.give_back(job)
+            assert browser_view.give_back(job)
         _t.sleep(0.8)
 
 
@@ -145,7 +145,7 @@ def test_a_yes_while_the_page_is_his_answers_the_question_still_open(world):  # 
     asked = _fill("en")
     job = asked["ids"][0]
     with active_user_profile_context(A):
-        browser_job.take_over(job)
+        browser_view.take_over(job)
     done = _fill("en", confirmed_job=job)
     assert done["ok"] and "✅" in done["reply"] and len(_releases(world)) == 1
 
