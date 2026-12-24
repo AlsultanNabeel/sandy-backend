@@ -109,7 +109,7 @@ final class SessionTests: XCTestCase {
         // and can take over a second: left running, the next tests' writes queued behind it
         // and testTheOutboxIsDroppedNotSentBeforeAReset found no file within its second.
         await DiskCache.written()
-        XCTAssertEqual(DiskCache.load([Outbox.Op].self, key: Outbox.fileKey, userId: owner)?.count, 1,
+        XCTAssertEqual(DiskCache.load([Outbox.QueuedWrite].self, key: Outbox.fileKey, userId: owner)?.count, 1,
                        "signing out wiped the change made offline")
 
         StubNetwork.install(status: 200, json: "{}")
@@ -134,7 +134,7 @@ final class SessionTests: XCTestCase {
         try await Outbox.shared.send(api, "/api/items", method: "POST", body: ["text": "حليب"])
         Outbox.shared.discard()
         await DiskCache.written()
-        XCTAssertEqual(DiskCache.load([Outbox.Op].self, key: Outbox.fileKey, userId: owner)?.count, 0)
+        XCTAssertEqual(DiskCache.load([Outbox.QueuedWrite].self, key: Outbox.fileKey, userId: owner)?.count, 0)
         StubNetwork.install(status: 200, json: "{}")
         await Outbox.shared.drain(api)
         XCTAssertEqual(sentWrites(), 0, "a change from before the reset was sent after it")
