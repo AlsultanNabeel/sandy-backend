@@ -23,7 +23,7 @@ SCRIPT = ROOT / "scripts" / "uptime_check.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "uptime.yml"
 
 URL = "https://secret-host-x9q.example/health"
-PASSWORD = "PW-zz-planted-417"
+PASSWORD = "PW-zz-planted-417"  # gate: not a secret
 BODY_MARK = "BODY-LEAK-88213"
 T0 = datetime(2026, 12, 24, 10, 0, 30, tzinfo=timezone.utc)
 
@@ -226,9 +226,9 @@ def test_step_is_pure():
     assert uc.step(new, False, "timeout", T0 + timedelta(minutes=5)) == (new, None)
 
 
-def test_missing_url_is_exit_2(tmp_path, capsys):
+def test_missing_url_is_said_and_never_a_failed_run(tmp_path, capsys):
     code = uc.main(["--state", str(tmp_path / "s.json")], env={}, now=T0, opener=opener_for())
-    assert code == 2
+    assert code == 0
     assert "SANDY_HEALTH_URL is not set" in capsys.readouterr().err
 
 

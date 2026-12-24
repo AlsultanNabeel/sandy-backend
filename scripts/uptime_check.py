@@ -21,7 +21,8 @@ The state file remembers when it went down and whether he was told. A missing or
 file reads as up, nothing told. A down email that fails is tried again on the next run.
 
 Exit 0 normally; 1 when it is down and the email could not go (missing settings or a failed
-send), so the failed run is GitHub's own email to him; 2 when SANDY_HEALTH_URL is not set.
+send), so the failed run is GitHub's own email to him. With no SANDY_HEALTH_URL it is not set
+up yet: it says so and exits 0, so a repository without the secrets gets no failed runs.
 Nothing printed or sent carries the address, the answer's body, the password or an email
 address: only "up" or "down (reason)" with a short reason word.
 """
@@ -220,8 +221,8 @@ def main(argv=None, env=None, now=None, opener=urllib.request.urlopen):
 
     url = (env.get("SANDY_HEALTH_URL") or "").strip()
     if not url:
-        print("uptime_check: SANDY_HEALTH_URL is not set", file=sys.stderr)
-        return 2
+        print("uptime_check: SANDY_HEALTH_URL is not set, nothing to check", file=sys.stderr)
+        return 0
 
     ok, why = check(url, args.tries, args.wait, opener=opener)
     print("up" if ok else f"down ({why})")
