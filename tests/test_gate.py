@@ -28,6 +28,9 @@ _BASE = {
     "cloud/app/__init__.py": "",
     "cloud/app/thing.py": "def used():\n    return 1\n",
     "tests/test_thing.py": "from app.thing import used\n\n\ndef test_used():\n    assert used() == 1\n",
+    "tests/contracts/__init__.py": "",
+    "tests/contracts/test_thing_shape.py": "from app.thing import used\n\n\ndef test_its_shape():\n"
+                                          "    assert isinstance(used(), int)\n",
     "pytest.ini": "[pytest]\ntestpaths = tests\npythonpath = . cloud\n",
     "firmware/brain-core/main/a.c": "static int helper(void) { return 1; }\n\n"
                                     "void app_main(void) { helper(); }\n",
@@ -672,3 +675,33 @@ def test_what_each_tool_says_is_read():
     assert speed.server_numbers(logged) == speed.server_numbers(line), "the server's log comes after"
     assert queries.shape({"where": "cloud/app/a.py:9", "collection": "c", "method": "find",
                           "filter": []}) == "cloud/app/a.py c.find(-)"
+
+
+def test_a_broken_contract_is_caught_and_names_the_field_and_who_reads_it(copy: Path):
+    """A planted break: the server's answer loses a field the app reads."""
+    _write(copy, {
+        "cloud/app/reply.py": 'def answer():\n    return {"tok": "t"}   # was "token"\n',
+        "tests/contracts/test_reply.py":
+            "from app.reply import answer\n\n\ndef test_the_app_reads_its_token():\n"
+            "    assert 'token' in answer(), "
+            "'POST /api/auth: `token` is missing; app 2 reads it in AuthResponse'\n",
+    })
+    _caught(copy, "repo: the contracts between the parts hold", "`token` is missing; app 2 reads it")
+    _, got, out = _fast(copy)
+    assert got.get("server: tests") != core.FAILED, out   # run once, by its own check
+
+
+def test_the_contracts_are_a_level_of_the_one_gate_and_inside_fast_and_full():
+    assert "contracts" in core.LEVELS
+    check = next(c for c in checks.CHECKS if c.run is checks.contracts)
+    assert check.levels == {"fast", "full", "contracts"} and check.areas == {"repo"}
+
+
+def test_the_contracts_run_for_a_change_to_the_app_and_skip_a_doc(copy: Path):
+    _write(copy, {"ios/SandyApp/A.swift": "struct Thing {}\n\nlet thing = Thing() // shape\n"})
+    _, got, out = _fast(copy)
+    assert got.get("repo: the contracts between the parts hold") == core.PASSED, out
+    _git(copy, "checkout", "-q", "--", ".")
+    _write(copy, {"README.md": "# a copy, said again\n"})
+    _, got, out = _fast(copy)
+    assert got.get("repo: the contracts between the parts hold") == core.SKIPPED, out

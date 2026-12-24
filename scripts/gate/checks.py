@@ -27,6 +27,7 @@ FAST_FULL = frozenset({"fast", "full"})
 FULL = frozenset({"full"})
 SECURITY = frozenset({"security"})
 SPEED = frozenset({"speed"})
+CONTRACTS = frozenset({"fast", "full", "contracts"})
 
 # Coverage of cloud/app may not fall under this. 86 sits under the 88.6 of 22 Dec 2026: close
 # enough that deleting a tested module is caught, loose enough that an ordinary refactor is not.
@@ -355,11 +356,13 @@ def server_tests(ctx: Context) -> Result:
         return Result(BLOCKED, problem, [Finding("requirements-dev.txt", None, problem,
                                                  "pip install -r requirements-dev.txt")])
     selected = tests_for(ctx)
+    if selected is not None:
+        selected = [p for p in selected if not p.startswith(CONTRACT_TESTS)]
     if selected == []:
         return Result(SKIPPED, "no server test reads what changed")
     cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs", *PARALLEL]
     if selected is None:
-        cmd += ["tests/"]
+        cmd += ["tests/", f"--ignore={CONTRACT_TESTS}"]
         if ctx.level == "full":
             cmd += ["--cov=cloud/app", "--cov-report=xml", f"--cov-fail-under={COVERAGE_FLOOR}"]
     else:
@@ -382,6 +385,43 @@ def server_tests(ctx: Context) -> Result:
         findings.append(Finding("tests/", None, out.strip()[-400:], "run pytest by hand"))
     if code == 5 and not counts:
         return Result(FAILED, "pytest collected no tests", findings)
+    return Result(FAILED if code or skip_findings else PASSED, detail, findings)
+
+
+# ── The contracts between the parts ──────────────────────────────────────────
+
+# The shapes the current and the previous app and robot send and read, held against the server's
+# real code (`tests/contracts/`). Their own check, not the server tests': a change to the app or the
+# robot runs them too, and they always run whole, since any change on one side can break the other.
+# Tagged "repo" so CI runs them in the one job with the server's Python (the `test` job); a change
+# to none of the three parts (a doc) skips them.
+CONTRACT_TESTS = "tests/contracts/"
+PARTS = frozenset({"server", "app", "robot"})
+
+
+def contracts(ctx: Context) -> Result:
+    if not ctx.touched & PARTS:
+        return Result(SKIPPED, "this change touches none of the server, the app or the robot")
+    problem = tools.python_tool_problem(ctx.python, "pytest")
+    if problem:
+        return Result(BLOCKED, problem, [Finding("requirements-dev.txt", None, problem,
+                                                 "pip install -r requirements-dev.txt")])
+    if not (ctx.root / CONTRACT_TESTS).is_dir():
+        return Result(FAILED, "no contract tests", [Finding(CONTRACT_TESTS, None, "the folder is gone",
+                                                            "bring tests/contracts back")])
+    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs",
+           CONTRACT_TESTS]
+    code, out = run_tool(ctx, cmd, timeout=600)
+    counts = _pytest_counts(out)
+    detail = ", ".join(f"{n} {k}" for k, n in counts.items()) if counts else ""
+    findings = _test_findings(ctx, out)
+    skipped, skip_findings = _skips(ctx, out)
+    findings += skip_findings
+    detail += f" ({skipped})" if skipped else ""
+    if code and not findings:
+        findings.append(Finding(CONTRACT_TESTS, None, out.strip()[-400:], "run pytest by hand"))
+    if code == 5 and not counts:
+        return Result(FAILED, "pytest collected no contract tests", findings)
     return Result(FAILED if code or skip_findings else PASSED, detail, findings)
 
 
@@ -716,6 +756,7 @@ CHECKS: list[Check] = [
     _check("server: ruff", {"server"}, FAST_FULL, ruff),
     _check("server: bandit", {"server"}, FAST_FULL, bandit),
     _check("server: tests", {"server"}, FAST_FULL, server_tests),
+    _check("repo: the contracts between the parts hold", {"repo"}, CONTRACTS, contracts),
     _check("robot: declaration order (C)", {"robot"}, FAST_FULL, c_declaration_order),
     _check("robot: build (ESP-IDF)", {"robot"}, FULL, robot_build),
     _check("robot: on the board", {"robot"}, FULL, robot_on_board),

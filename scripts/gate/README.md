@@ -6,6 +6,7 @@ One command says whether Sandy is healthy. The laptop, the pre-push hook and CI 
 python3 scripts/gate fast     # what your change touches, for every push
 python3 scripts/gate full     # every check on what your change touches
 python3 scripts/gate full --all   # everything, whatever changed (CI on main)
+python3 scripts/gate contracts   # only the contracts between the server, the app and the robot
 python3 scripts/gate security   # the slow and the online security checks
 python3 scripts/gate speed --all  # the speed level, on a free Mac (below)
 ```
@@ -44,22 +45,34 @@ database name. A test waits for the thing it needs to see, not for a stretch of 
 
 ## Levels and checks
 
-| check | fast | full | security |
-|---|---|---|---|
-| no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | |
-| a commit that says it fixes a bug changes a test | yes | yes | |
-| no file grows too big, no new repeated code, no new unused code | yes | yes | |
-| ruff, bandit, server tests (in parallel) | yes | yes, all tests with the coverage floor | |
-| C declaration order | yes | yes | |
-| firmware build (ESP-IDF v6.0.1) | | yes | |
-| on the board | | needs the robot | |
-| SwiftLint 0.65.1 | yes | yes | |
-| Swift type check, layout engine tests, app build and tests on a simulator | | yes | |
-| no secrets in the history, on every branch | | | yes |
-| no known holes in the server's, the app's and the robot's libraries | | | yes |
+| check | fast | full | contracts | security |
+|---|---|---|---|---|
+| no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | | |
+| a commit that says it fixes a bug changes a test | yes | yes | | |
+| no file grows too big, no new repeated code, no new unused code | yes | yes | | |
+| the contracts between the parts hold (`tests/contracts/`) | yes | yes | yes | |
+| ruff, bandit, server tests (in parallel) | yes | yes, all tests with the coverage floor | | |
+| C declaration order | yes | yes | | |
+| firmware build (ESP-IDF v6.0.1) | | yes | | |
+| on the board | | needs the robot | | |
+| SwiftLint 0.65.1 | yes | yes | | |
+| Swift type check, layout engine tests, app build and tests on a simulator | | yes | | |
+| no secrets in the history, on every branch | | | | yes |
+| no known holes in the server's, the app's and the robot's libraries | | | | yes |
 
 A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
-level (contracts) is one more name in `core.LEVELS`.
+level is one more name in `core.LEVELS`.
+
+## The contracts
+
+`contracts` runs `tests/contracts/` whole, for any change to the server, the app or the robot, in
+fast and full too: the map of every route and socket and who calls it, the one rule of which app
+and robot versions are served (`cloud/app/api/compat.py`), how an older one is told to update, and
+the shapes the current and the previous app and robot send and read, held against the server's
+real code (ARCHITECTURE_MAP §2.9b). A break says the field and who reads it, for example
+«`GET /api/items`: `items[].done` is missing, bool expected; app 2, app 1 read it in ListItem».
+The server tests leave that folder to it, so each test runs once. In CI it runs in the `test` job,
+the one with the server's Python, which installs it for a change to any of the three.
 
 ## The speed level
 

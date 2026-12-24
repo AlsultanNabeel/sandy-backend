@@ -33,7 +33,14 @@ jobs:
 
       - name: What the change touches
         id: touched
-        run: echo "server=$(python3 scripts/gate touched server $GATE_ALL)" >> "$GITHUB_OUTPUT"
+        # The server's Python is needed for the server and for the contracts, which a change to
+        # the app or the robot runs too (scripts/gate/README.md, The contracts).
+        run: |
+          needs=false
+          for area in server app robot; do
+            if [ "$(python3 scripts/gate touched $area $GATE_ALL)" = true ]; then needs=true; fi
+          done
+          echo "server=$needs" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python 3.11
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
