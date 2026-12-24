@@ -31,6 +31,7 @@ from app.api.voice_ws.memory import (
 from app.api.voice_ws.speaker import (
     _RecentAudio, _is_sensitive_call, _print_unreadable, _verify_owner, speaker_gate,
 )
+from app.api.voice_ws.spoken_turn import _Turn
 from app.api.voice_ws.tools import (
     _build_cached_instruction, _build_live_tools, _dispatch_tool, with_recent_turns,
 )
@@ -735,8 +736,6 @@ async def _call_watchdog(state: Dict[str, Any]) -> None:
 
 # How often listening mode's clocks are read (`_live_to_device._listen_loop`).
 _LISTEN_TICK_S = 0.25
-# How long a session tool waits for his words' transcript, which may come after the tool call.
-_WORDS_WAIT_S = 1.5
 # How often a call looks for background work that ended (`inbox`), and what she is told of it:
 # the one turn the server begins on a call, for work he asked for (`ARCHITECTURE_MAP.md` §2.4e).
 _INBOX_TICK_S = 2.0
@@ -813,12 +812,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     """
     from google.genai import types
 
-
     loop = asyncio.get_event_loop()
 
     # What outlives this connection (a drop, a GoAway).
     carried: _Carried = live_state["carried"]
     tx = carried.tx
+    turn = _Turn(session, live_state, carried.heard)
 
     # ── Keeping the socket alive ─────────────────────────────────────────────
     # Heroku's router closes a connection with <~50 bytes in 55 s (H15); healthy
@@ -846,9 +845,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 except Exception:  # noqa: BLE001 — a dead socket ends the session anyway
                     return
 
-    _user_buf: List[str] = []
-    _sandy_buf: List[str] = []
-    _turn_worked, _switched, _heard = carried.worked, carried.switched, carried.heard
+    _turn_worked, _switched = carried.worked, carried.switched
     # A tool's own turn may not be her answer: the live model may speak in it («هلا بشغّلها»),
     # end it, and answer the tool's result in the next. `on` while this turn holds a tool call;
     # `said`, what she said in a turn that ended before its tools answered, waiting for them.
@@ -870,36 +867,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             said = f"{before} {said}".strip()
         return said, in_tool_turn
 
-    def _spoken_in(heard: str) -> str:
-        """The turn's language: what was heard of it, else the last turn's, else the user's.
-        What was heard as a third language is no language he speaks (`speech_lang`)."""
-        fallback = (live_state or {}).get("lang")
-        if speech_lang.is_foreign(heard):
-            return fallback or lang.AR
-        return lang.of(heard, fallback=fallback)
-
     def _tool_answer(fc: Any, output: str) -> Any:
         """A tool call's answer, naming the language he just spoke: without it the live model
         answered «add lemon to the list» in the Arabic of its instructions (29 Oct 2026)."""
-        spoken = _spoken_in("".join(_user_buf))
+        spoken = turn.spoken_in("".join(turn.user_buf))
         return types.FunctionResponse(id=fc.id, name=fc.name, response={
             "output": output, "answer_in": "English" if spoken == lang.EN else "Arabic"})
-
-    async def _tell(text: str, reply: bool, what: str) -> bool:
-        """A note to the live model: answered at once when `reply`, else kept for her next
-        turn (no reply of its own, no model call). Whether it was sent."""
-        try:
-            await session.send_client_content(
-                turns=[types.Content(role="user", parts=[types.Part(text=text)])],
-                turn_complete=reply)
-        except Exception as exc:  # noqa: BLE001 — external call edge (Gemini)
-            logger.warning("[voice_ws] %s not sent: %s", what, exc)
-            return False
-        return True
-
-    def _in_turn_language(key: str) -> str:
-        with lang.using(_spoken_in("".join(_user_buf))):
-            return lang.say(key)
 
     # `_first`: first message of any kind from Gemini; `_audio_out`: what reached the speaker.
     _seen = {"any": False, "user_text": False, "audio_out": 0}
@@ -1065,7 +1038,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         _held_out.clear()
 
     async def _maybe_let_go() -> None:
-        heard = "".join(_user_buf)
+        heard = "".join(turn.user_buf)
         if heard.strip() and not noise.could_be_invention(heard):
             await _let_go()
         elif not heard.strip() and _hold["since"] is not None \
@@ -1162,7 +1135,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         while True:
             await asyncio.sleep(_INBOX_TICK_S)
             if live_state.get("ended") or live_state.get("replying") or live_state.get("listen") is not None \
-                    or _user_buf or _heard or _tool_rounds:
+                    or turn.user_buf or turn.heard or _tool_rounds:
                 continue
             row = await loop.run_in_executor(None, inbox.take, who)
             if row is None:
@@ -1192,22 +1165,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         users_store.mark_listen_consent(who)
         return False
 
-    async def _his_words() -> str:
-        """His words of the turn she is answering. Their transcript may come a moment after the
-        live model's call: waited for, `_WORDS_WAIT_S` at most."""
-        deadline = time.monotonic() + _WORDS_WAIT_S
-        while True:
-            said = " ".join([*_heard, "".join(_user_buf)]).strip()
-            if said or time.monotonic() >= deadline:
-                return said
-            await asyncio.sleep(0.1)
-
     async def _listen_start(args: Dict[str, Any]) -> str:
         """`listen_start`: a session opens (or the last one goes on), and listening begins after
         the word her answer asks for."""
         who = get_voice_identity()
-        said = await _his_words()
-        spoken = _spoken_in(said)
+        said = await turn.his_words()
+        spoken = turn.spoken_in(said)
         with lang.using(spoken):
             if not live_state.get("listen_ok"):
                 return lang.say("voice_tool_failed", name=LISTEN_START)
@@ -1251,7 +1214,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     def _listen_stop() -> str:
         """`listen_stop`: «no» to going on after two hours."""
         lis = live_state.get("listen")
-        with lang.using(_spoken_in("".join(_user_buf))):
+        with lang.using(turn.spoken_in("".join(turn.user_buf))):
             if lis is None or lis.phase != listen.ASKING_MORE:
                 return lang.say("voice_listen_not_now")
             lis.phase = listen.ASKED
@@ -1309,11 +1272,11 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     _seen["user_text"] = True
                     logger.info("[voice_ws] Gemini heard the user (first "
                                 "transcript fragment)")
-                if not _user_buf:
+                if not turn.user_buf:
                     # He speaks again: a new request, so the same switch is sent again («on»,
                     # «off», then «on» once more, each answered in a tool's own turn).
                     _switched.clear()
-                _user_buf.append(t)
+                turn.user_buf.append(t)
                 if _holding():
                     await _maybe_let_go()
 
@@ -1321,15 +1284,15 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         if response.server_content and response.server_content.output_transcription:
             t = response.server_content.output_transcription.text
             if t:
-                _sandy_buf.append(t)
+                turn.sandy_buf.append(t)
                 if (not _lang_cut["on"] and not _lang_cut["again"] and not _is_listening(live_state)
-                        and speech_lang.cut_now("".join(_sandy_buf))):
+                        and speech_lang.cut_now("".join(turn.sandy_buf))):
                     # A third language from her first words: the rest is not played.
                     _lang_cut["on"] = True
                     _cut_reply()
                 if (get_voice_channel() == _ROBOT_CHANNEL and not _holding()
                         and not _lang_cut["on"]):
-                    mood = face.mood_of("".join(_sandy_buf))
+                    mood = face.mood_of("".join(turn.sandy_buf))
                     if mood and mood != _face["mood"]:
                         _face["mood"] = mood
                         await send_msg({"type": "mood", "mood": mood})
@@ -1397,7 +1360,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     _audio["send"] += _audio["at"] - _now
                     _audio["worst"] = max(_audio["worst"], _wait)
                 if part.text:
-                    _sandy_buf.append(part.text)
+                    turn.sandy_buf.append(part.text)
 
         # Turn complete: persist the turn for cross-platform memory only.
         if response.server_content and response.server_content.turn_complete:
@@ -1406,9 +1369,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             _pace["t0"] = None
             # Concatenated, not space-joined: fragments aren't words and carry
             # their own spaces (this text is stored as memory).
-            user_text = "".join(_user_buf).strip()
-            sandy_text = "".join(_sandy_buf).strip()
-            spoken = _spoken_in(user_text)
+            user_text = "".join(turn.user_buf).strip()
+            sandy_text = "".join(turn.sandy_buf).strip()
+            spoken = turn.spoken_in(user_text)
             invented = _holding() and noise.is_invention(user_text)
             if live_state is not None and user_text and not invented:
                 # Noise the recogniser wrote as a phrase is no language the call is in.
@@ -1464,7 +1427,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             # tool call and says «ضفتها» in the next one. His words wait for her answer, and
             # the trace and memory keep the two together.
             if user_text:
-                _heard.append(user_text)
+                turn.heard.append(user_text)
             carried.trace.end_live_turn()
             sandy_text, in_tool_turn = _her_answer(sandy_text)
             fix = honesty.voice_correction(sandy_text, _turn_worked, spoken)
@@ -1475,7 +1438,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 logger.warning("[voice_ws] her reply started in a third language and was cut "
                                "(%d chars); asking her again in %s", len(sandy_text), spoken)
                 fix = None
-                await _tell(speech_lang.redo(spoken), True, "language redo")
+                await turn.tell(speech_lang.redo(spoken), True, "language redo")
             elif speech_lang.is_foreign(sandy_text) and not _is_listening(live_state):
                 # She answered in neither Arabic nor English: her next turn is told his.
                 # A yes or no about his words, never the words, goes in the log.
@@ -1483,12 +1446,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 logger.warning("[voice_ws] her reply was in a third language (%d chars; what "
                                "was heard %s) — steering the next turn to %s", len(sandy_text),
                                heard_too, spoken)
-                await _tell(speech_lang.steer(spoken), False, "language note")
-            _user_buf.clear()
-            _sandy_buf.clear()
+                await turn.tell(speech_lang.steer(spoken), False, "language note")
+            turn.user_buf.clear()
+            turn.sandy_buf.clear()
             if sandy_text and not redone:
-                heard = " ".join(_heard)
-                _heard.clear()
+                heard = " ".join(turn.heard)
+                turn.heard.clear()
                 if heard:
                     # مش `await`: كتابة القاعدة ما لازم توقف بثّ الصوت.
                     loop.run_in_executor(None, _save_voice_turn, heard, sandy_text,
@@ -1505,7 +1468,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 _tool_turn["said"].clear()
             if fix and not _is_listening(live_state):
                 # She has said it already; she is told at once to put it right.
-                await _tell(fix, True, "honesty correction")
+                await turn.tell(fix, True, "honesty correction")
 
             if live_state.get("end_after_reply"):
                 # Hang up once the goodbye has played: a clean close ends the board's call.
@@ -1540,7 +1503,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             logger.warning("[voice_ws] tool answer not delivered: %r", task.exception())
 
     def _failed(fc: Any) -> Any:
-        with lang.using(_spoken_in("".join(_user_buf))):
+        with lang.using(turn.spoken_in("".join(turn.user_buf))):
             return _tool_answer(fc, lang.say("voice_tool_failed", name=fc.name))
 
     async def _one_tool(fc: Any, asked: bytes) -> Any:
@@ -1550,7 +1513,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             # The session's own: the call closes after the reply this starts.
             live_state["end_after_reply"] = True
             live_state["end_asked_at"] = time.monotonic()
-            return _tool_answer(fc, _in_turn_language("voice_end_call"))
+            return _tool_answer(fc, turn.in_turn_language("voice_end_call"))
         if fc.name == LISTEN_STOP:
             return _tool_answer(fc, _listen_stop())
         # V4.4–V4.5: أمر حسّاس + البوابة مفعّلة → تأكّد إنه صوت المالك أولاً.
@@ -1561,10 +1524,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             if verified is None:
                 relearn = await loop.run_in_executor(
                     None, _print_unreadable, get_voice_identity())
-                return _tool_answer(fc, _in_turn_language(
+                return _tool_answer(fc, turn.in_turn_language(
                     "voice_gate_relearn" if relearn else "voice_gate_not_ready"))
             if not verified:
-                return _tool_answer(fc, _in_turn_language("voice_gate_refused"))
+                return _tool_answer(fc, turn.in_turn_language("voice_gate_refused"))
         if fc.name == LISTEN_START:
             # The session's own: recording others is the account owner's call (gated above).
             return _tool_answer(fc, await _listen_start(dict(fc.args or {})))
@@ -1601,9 +1564,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             result = await asyncio.wait_for(loop.run_in_executor(
                 carried.tools, _dispatch_tool, fc.name,
                 dict(fc.args or {}), get_voice_identity(), carried.turn_id, carried.trace,
-                _spoken_in("".join(_user_buf)),
+                turn.spoken_in("".join(turn.user_buf)),
                 "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", carried.browsed,
-                " ".join([*_heard, "".join(_user_buf)]).strip()
+                " ".join([*turn.heard, "".join(turn.user_buf)]).strip()
             ), TOOL_TIMEOUT_S)
         except asyncio.TimeoutError:
             logger.warning("[voice_ws] tool %s gave no answer in %.0fs — told her so",
@@ -1641,7 +1604,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # Out while it runs: a word or a noise must not open his turn over it (`_barge_bar_ms`).
         live_state["tools_out"] = int(live_state.get("tools_out") or 0) + 1
         try:
-            frame = working_frame(get_voice_identity(), calls, _spoken_in("".join(_user_buf)))
+            frame = working_frame(get_voice_identity(), calls, turn.spoken_in("".join(turn.user_buf)))
             await send_msg(frame)
             keep_working = asyncio.ensure_future(_keep_saying_working(send_msg, frame=frame))
             answers = await asyncio.gather(*(_one_tool(fc, asked) for fc in calls),
@@ -1678,10 +1641,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         if unheard:
             logger.info("[voice_ws] %d tool call(s) taken back after they ran: %s",
                         len(unheard), ", ".join(n for n, _ in unheard))
-            with lang.using(_spoken_in("".join(_user_buf))):
+            with lang.using(turn.spoken_in("".join(turn.user_buf))):
                 note = lang.say("voice_ran_unheard", what="; ".join(
                     f"{name}: {out}" if out else name for name, out in unheard))
-            await _tell(note, False, "a taken-back tool's result")
+            await turn.tell(note, False, "a taken-back tool's result")
 
     async def _undelivered(calls: List[Any], wanted: List[Any], unheard: List[Any]) -> None:
         """This round's answers, for the connection that comes after this one: the session it
@@ -1699,13 +1662,13 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         ran, carried.undelivered = carried.undelivered, []
         logger.info("[voice_ws] %d tool answer(s) from before the drop told to her: %s",
                     len(ran), ", ".join(n for n, _ in ran))
-        said = " ".join(_heard)
-        with lang.using(_spoken_in(said)):
+        said = " ".join(turn.heard)
+        with lang.using(turn.spoken_in(said)):
             note = lang.say("voice_ran_before_drop", said=said or "—", what="; ".join(
                 f"{name}: {out}" if out else name for name, out in ran))
         # Over him, or in listening mode, it waits for her next turn.
-        if not await _tell(note, not _user_buf and not _is_listening(live_state),
-                           "what ran before the drop"):
+        if not await turn.tell(note, not turn.user_buf and not _is_listening(live_state),
+                               "what ran before the drop"):
             carried.undelivered = ran + carried.undelivered
 
     # receive() yields one turn then ends, so loop across turns; try/finally so
@@ -1764,9 +1727,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     finally:
         _over["on"] = True
         carried.on_undelivered = None
-        if "".join(_user_buf).strip():
+        if "".join(turn.user_buf).strip():
             # His words of a turn the drop cut stay with his request.
-            _heard.append("".join(_user_buf).strip())
+            turn.heard.append("".join(turn.user_buf).strip())
         ka.cancel()
         lt.cancel()
         ib.cancel()
