@@ -6,6 +6,7 @@ Until 21 Dec 2026 five lines competed («جملة أو جملتين كحد أق�
 from __future__ import annotations
 
 import pytest
+from accounts import agreed
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app import config
@@ -66,7 +67,7 @@ def test_a_tool_that_brings_content_is_not_answered_with_a_short_confirmation(br
 
 @pytest.fixture()
 def users(brain_db):  # noqa: F811
-    brain_db["sandy_users"].insert_many([{"_id": "userA"}, {"_id": "userB"}])
+    brain_db["sandy_users"].insert_many([agreed(_id="userA"), agreed(_id="userB")])
     return brain_db
 
 
