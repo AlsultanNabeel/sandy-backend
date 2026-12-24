@@ -7,8 +7,11 @@ the radio stop?» and «why did she restart?» need no cable. These checks read 
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
+
+import pytest
 
 from app.features import robot_events
 from app.features.node_store import KNOWN_CAPABILITIES
@@ -90,6 +93,52 @@ def test_boot_says_the_reset_reason_and_reads_the_crash_summary():
     assert main.index("health_boot();") < main.index("events_boot();") < main.index("nvs_sandy_init")
 
 
+def _code(src: str) -> str:
+    """The source with its comments taken out."""
+    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    return re.sub(r"//[^\n]*", "", src)
+
+
+def test_the_crash_reader_is_built_with_esp_idf_6():
+    """ESP-IDF 6 has no dump format option (ELF is the only one): gating on
+    CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF compiled the reader out, and 0.13.24's interrupt
+    watchdog restart came with a boot event but no crash event."""
+    code = _code(_src("sandy_events.c"))
+    assert "DATA_FORMAT" not in code
+    assert re.search(r"^#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH\s*$", code, re.M)
+    defaults = (MAIN.parent / "sdkconfig.defaults").read_text(encoding="utf-8")
+    assert re.search(r"^CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y$", defaults, re.M)
+
+
+def test_a_crash_with_no_readable_dump_says_why():
+    crash = _fn(_src("sandy_events.c"), "static void add_crash(void)")
+    assert 'events_add("crash", "no_dump", esp_err_to_name(' in crash
+    assert 'events_add("crash", "no_summary", esp_err_to_name(' in crash
+    for why in ("no_dump", "no_memory", "no_summary"):
+        assert WORD.match(why)
+
+
+def test_every_config_name_the_board_tests_exists_in_esp_idf():
+    """A Kconfig name that ESP-IDF dropped reads as 0 with no warning. Checked against the
+    ESP-IDF the build uses, where one is installed (not in CI)."""
+    idf = Path(os.environ.get("IDF_PATH") or Path.home() / ".espressif/v6.0.1/esp-idf")
+    if not (idf / "components").is_dir():
+        pytest.skip("no ESP-IDF here")
+    kconfig = ""
+    for root in (idf / "components", MAIN.parent / "managed_components", MAIN):
+        for f in root.rglob("Kconfig*"):
+            kconfig += f.read_text(encoding="utf-8", errors="ignore")
+    known = set(re.findall(r"^\s*(?:menu)?config\s+([A-Z0-9_]+)", kconfig, re.M))
+    missing = set()
+    for f in sorted(MAIN.rglob("*.[ch]")):
+        for line in _code(f.read_text(encoding="utf-8", errors="ignore")).splitlines():
+            if line.lstrip().startswith("#"):
+                for name in re.findall(r"\bCONFIG_([A-Z0-9_]+)", line):
+                    if name not in known:
+                        missing.add(f"{f.name}: CONFIG_{name}")
+    assert not missing, sorted(missing)
+
+
 def test_every_restart_she_chooses_says_why_first():
     for name in ("sandy_remote.c", "sandy_ota.c", "sandy_wifi.c", "sandy_provision.c",
                  "sandy_health.c"):
@@ -105,7 +154,7 @@ def test_every_call_and_radio_close_carries_its_reason():
     src = _src("sandy_voice.c")
     assert "session_end();" not in src
     assert "radio_close();" not in src
-    assert 'events_add("call", why, err' in _fn(src, "static void session_end(const char *why)")
+    assert 'events_add("call", why, d)' in _fn(src, "static void session_end(const char *why)")
     assert 'events_add("radio", why, err' in _fn(src, "static void radio_close(const char *why)")
     for why in ("link_lost", "idle", "no_reply", "server_ended", "stuck", "cap"):
         assert f'"{why}"' in src, why
@@ -165,8 +214,48 @@ def test_a_dropped_socket_says_which_side_broke_it():
     keep = _fn(src, "static void ws_err_keep(")
     for field in ("esp_tls_last_esp_err", "esp_tls_stack_err", "esp_transport_sock_errno"):
         assert field in keep, field
-    for sig, kind in (("static void session_end(const char *why)", "call"),
-                      ("static void radio_close(const char *why)", "radio")):
-        body = _fn(src, sig)
-        assert body.index("ws_err_take(err") < body.index(f'events_add("{kind}", why, err[0] ? err : NULL)')
+    end = _fn(src, "static void session_end(const char *why)")
+    assert end.index("ws_err_take(err") < end.index('snprintf(d + n, sizeof(d) - n, "; %s", err)') \
+        < end.index('events_add("call", why, d)')
+    close = _fn(src, "static void radio_close(const char *why)")
+    assert close.index("ws_err_take(err") < close.index('events_add("radio", why, err[0] ? err : NULL)')
     assert "ws_err_take(stale" in _fn(src, "static bool ws_open(void)")   # not the last socket's
+
+
+def test_a_call_ends_with_its_playback():
+    """23 Dec 2026: her sound came choppy, the server sent it with no error, and the board's
+    playback numbers were only on the cable. The call's end event carries them now."""
+    src = _src("sandy_voice.c")
+    end = _fn(src, "static void session_end(const char *why)")
+    assert end.index("call_play_report(d, sizeof(d))") < end.index('events_add("call", why, d)')
+    report = _fn(src, "static void call_play_report(char *out, size_t cap)")
+    assert '"gaps %d lost %u wait %d cushion %u rssi %d"' in report
+    for part in ("s_spk_gaps - s_call_gaps0", "s_spk_drop_bytes - s_call_drop0",
+                 "s_call_wait_max_ms", "s_call_cushion_max", "wifi_sandy_rssi()"):
+        assert part in report, part
+    start = _fn(src, "static void call_play_start(void)")
+    for part in ("s_call_gaps0 = s_spk_gaps", "s_call_drop0 = s_spk_drop_bytes",
+                 "s_call_cushion_max = s_prebuf", "s_call_wait_max_ms = 0", "s_rx_piece_ms = 0"):
+        assert part in start, part
+    opened = src.index('events_add("call", "open", NULL)')
+    assert src.rindex("call_play_start();", 0, opened) > src.rindex("s_session_open_ms = now_ms();", 0, opened)
+    # The wait is measured inside one reply only, where the pieces arrive.
+    handler = _fn(src, "static void on_ws_event(")
+    assert "if (s_rx.turn_open && s_rx_piece_ms && t_piece - s_rx_piece_ms > s_call_wait_max_ms)" in handler
+    assert "if (s_prebuf > s_call_cushion_max) s_call_cushion_max = s_prebuf;" in _fn(src, "static void spk_task(")
+
+
+def test_the_longest_call_end_fits_what_the_server_keeps():
+    """Playback, then the socket's error: within the server's 160 and the board's own row."""
+    longest = "gaps -2147483648 lost 4294967295 wait -2147483648 cushion 4294967295 rssi -128"
+    err = "type -2147483648 tls 0xffffffff mbedtls -0xffffffff errno -2147483648"
+    assert len(longest) + 2 + min(len(err), 95) < 160
+    assert _define_in("sandy_events.c", "EVENT_DETAIL") == robot_events._DETAIL_MAX
+    flush = _fn(_src("sandy_events.c"), "void events_flush(")
+    assert "char json[512];" in flush   # an escaped 160 (321) and the fields around it
+
+
+def _define_in(name: str, define: str) -> int:
+    m = re.search(rf"^#define {define}\s+(\d+)", _src(name), re.M)
+    assert m, define
+    return int(m.group(1))
