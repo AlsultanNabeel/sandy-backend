@@ -347,7 +347,6 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
     """The app's call with his switch on: real `_live_to_device`, fake Gemini (test_voice_relay)."""
     import asyncio
 
-    pytest.importorskip("google.genai")
     from test_voice_relay import _Gemini, _Ws
 
     from app.api.voice_ws import memory

@@ -125,7 +125,6 @@ def test_a_device_that_hung_up_mid_reply_ends_the_bridge_at_once(monkeypatch):
     """The device gone is the only way its side ends (the reader runs till the socket
     closes), so nothing is left to send the rest of her reply to. The bridge used to wait
     twenty seconds on it, writing into a dead socket and holding a gunicorn thread."""
-    pytest.importorskip("google.genai")
     from types import SimpleNamespace as NS
 
     from app.api.voice_ws import session as sess

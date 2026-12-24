@@ -2,10 +2,6 @@
 import inspect
 import threading
 
-import pytest
-
-pytest.importorskip("google.genai")
-
 from app.api.voice_ws import session  # noqa: E402
 
 

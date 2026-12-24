@@ -220,7 +220,6 @@ class _Manager:
 
 
 def _call(monkeypatch, gemini, save=None):
-    pytest.importorskip("google.genai")
     from app.api.voice_ws import session as sess
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)

@@ -14,7 +14,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-pytest.importorskip("google.genai")
 
 from app.api.voice_ws import noise  # noqa: E402
 
