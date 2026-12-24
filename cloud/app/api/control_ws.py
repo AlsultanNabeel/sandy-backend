@@ -1,6 +1,6 @@
 """The robot's control socket, `/robot`: always open, one per robot (`integrations/robot_link`).
 
-It opens with the same signed hello as a call (`voice_ws.session._authenticate`), so a link is
+It opens with the same signed hello as a call (`voice_ws.handshake._authenticate`), so a link is
 bound to the robot's own id and key, and `auth_ok` says ``"limited": true`` to a robot nobody
 paired. After that, JSON text frames both ways:
 

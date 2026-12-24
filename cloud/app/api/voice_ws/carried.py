@@ -33,7 +33,7 @@ class _Carried:
         # Tool rounds running beside the relay.
         self.rounds: set = set()
         # (tool, what it answered) that a lost connection never took, and the bridge now up that
-        # tells her (`_tell_undelivered`).
+        # tells her (`_ToolRounds.tell_undelivered`).
         self.undelivered: List["tuple[str, str]"] = []
         self.on_undelivered: Optional[Any] = None
         self.new_turn()

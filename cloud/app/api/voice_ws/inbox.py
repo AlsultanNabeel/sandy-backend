@@ -3,7 +3,7 @@ ended while the call is still on (`features/jobs.tell`).
 
 The one place the server begins a turn of hers on a call (`ARCHITECTURE_MAP.md` §2.4e): the
 call's bridge takes a row at a quiet moment (not replying, not listening, no turn of his open)
-and has her say it (`session._live_to_device._inbox_loop`). A row not taken within `SAY_S` is
+and has her say it (`live_relay._live_to_device._inbox_loop`). A row not taken within `SAY_S` is
 told on his phone instead; whichever comes first claims it, so it is never both. One the call
 dropped while she was being told it goes to his phone too (`unsaid`).
 

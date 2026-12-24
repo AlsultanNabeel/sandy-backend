@@ -4,7 +4,7 @@ The owner spent a week on one sentence: "it answers once and then ignores me
 twice." Every one of these caused it, none of them logged an error, and two of
 them printed a line that read like success.
 
-These tests run the real classes from `voice_ws.session` against a fake socket.
+These tests run the real classes from `voice_ws.device_reader` against a fake socket.
 No Gemini, no network — the faults were never in either.
 """
 from __future__ import annotations

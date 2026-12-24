@@ -194,9 +194,9 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    (`ctx.worked`, kept by `tools.execute`). The sentence that claims it is taken out and
    what the tools really said goes in its place («ما لقيت…»; a reply the kept text already
    holds is not put in twice), or `NOTHING_DONE`; a held question stays last. On the call her words are heard already, so at the turn's end
-   (`session._handle`, `_turn_worked`: the tools that worked since she last answered, as the
+   (`live_relay._live_to_device._handle`, `turn_worked`: the tools that worked since she last answered, as the
    live model ends the tool's turn and says «ضفتها» in the next) she is told to put it right (`honesty.voice_correction`, in the turn's spoken language, a
-   turn of its own that she answers). A tool's own turn keeps what it did for the next turn even when she spoke in it, and what she said in one that ended before its tools answered («هلا بشغّلها», «تم») waits for their result and is checked with her answer (`session._her_answer`; on 20 Dec 2026 her «تم» after a fan went on was told nothing did it, and she said «لم أتمكن»). On the call the same `device_control` or `scene_apply` call asked again for one request, twice in a round or again after its answer, is answered with the first's result and not sent (`session._SWITCH_ONCE`: a learned IR code toggles, so a second «on» turned the fan off); a call that did not work is tried again. His next words start a new request, so the same switch asked for again then is sent. The prompt's own rule is no longer the guarantee.
+   turn of its own that she answers). A tool's own turn keeps what it did for the next turn even when she spoke in it, and what she said in one that ended before its tools answered («هلا بشغّلها», «تم») waits for their result and is checked with her answer (`tool_rounds._ToolRounds.her_answer`; on 20 Dec 2026 her «تم» after a fan went on was told nothing did it, and she said «لم أتمكن»). On the call the same `device_control` or `scene_apply` call asked again for one request, twice in a round or again after its answer, is answered with the first's result and not sent (`tool_rounds._SWITCH_ONCE`: a learned IR code toggles, so a second «on» turned the fan off); a call that did not work is tried again. His next words start a new request, so the same switch asked for again then is sent. The prompt's own rule is no longer the guarantee.
 3d. **A turn does not take back what it just did** (`takeback.py`, asked by `log_delete`,
    `list_delete` and `device_control` themselves, not by `tools.execute`):
    a delete of a row the same turn corrected («no, I meant 60 not 50» → update, then
@@ -325,7 +325,7 @@ The `[turn] …ms total` log line says how long the brain took; the
 chat (`loop.run_turn`, its id is the turn's `turn_id`), voice (one per turn of ours, which
 lasts until she answers: the live model ends a tool call's turn and answers in the next, so his
 words, her answer and the tools are one row and one memory, each of its turns billed as its
-own model call, `Trace.end_live_turn`; `voice_ws/session.py`, its tools through `_dispatch_tool(trace=…)`) and
+own model call, `Trace.end_live_turn`; `voice_ws/live_relay.py`, its tools, in `voice_ws/tool_rounds.py`, through `_dispatch_tool(trace=…)`) and
 model calls made for a user outside a turn (`trace_store.background`, through `background.call`,
 the one function every model call outside a reply's loop goes through: the STM summary, the chat
 title, the daily nudge, photo tags, an expense's category, a time read from words, an image's
@@ -804,7 +804,7 @@ first question asking for one, a «which one?» waits behind what is already ask
 success and confirms to the user: `[فشل التنفيذ]` / `[failed]` for breakage, `[لم يُنفَّذ]` /
 `[not done]` for a refusal. Every reply a voice tool gives is a `lang` phrase in the turn's
 spoken language: what was heard of the turn so far, else the last turn's (one the noise check kept: an
-invented «¿Qué?» sets nothing), else the user's own (`session._spoken_in`, `live_state["lang"]`; every tool answer to the live model names it,
+invented «¿Qué?» sets nothing), else the user's own (`spoken_turn._Turn.spoken_in`, `live_state["lang"]`; every tool answer to the live model names it,
 `answer_in`, or it answered «add lemon to the list» in the Arabic of its instructions,
 and the call's instructions carry the chat's rule that a tool gets his own words in his own
 language, `context.TOOL_WORDS_RULE`, or «lemon» was saved as «ليمون»; passed to `_dispatch_tool(language=…)`). A held action is "not done yet", neither.
@@ -921,8 +921,8 @@ switch off, is settled with no model call and nothing sent. Never voice.
 Seven switches, each its own (`flags.on`): `brief`, `jobs`, `face_show`, `face_events`, `people`,
 `live_status`, `hub`. **She never speaks aloud on her own**: `tests/test_never_speaks_alone.py`
 walks the code for every send to a robot's `speaker`/`buzzer`/`speaker_test` and every audio
-frame of the call, and allows only the named places (the call's `_handle`, `_inbox_loop` and
-`_stop_listening`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
+frame of the call, and allows only the named places (the call's `_Turn.tell`, `_inbox_loop` and
+`_ListenMode.stop_listening`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
 buzzer, and the names the part catalogue and scenes keep for the buzzer and the speaker test);
 anything new that makes a sound fails it.
 
@@ -937,7 +937,7 @@ afterwards what was told is marked seen and `sandy_users.brief_told {day, at}` i
 suggestion rides only on a greeting's brief then (`loop._with_suggestion`, channel `summary`). On a
 call (`voice_ws/memory.session_context`) the brief is in the per-session context with one pointer
 line to a waiting suggestion, never its question; the first greeting turn marks it told
-(`session._handle`, `live_state["briefed"]`). The brief is composed once as the call opens
+(`live_relay._live_to_device._handle`, `live_state["briefed"]`). The brief is composed once as the call opens
 (`day_brief.call_brief`, kept in `live_state["brief"]`, `call_block` writes it) and that same
 dict is what `memory.brief_told` marks seen, so a result that came during the call stays unseen
 for the next brief (since 9 Dec 2026; it was composed again at the greeting and marked unsaid
@@ -1006,7 +1006,7 @@ language («عم دوّر على أسعار آيفون…», cut at `CUT` 40, ne
 generic one; the task tools say it is a task, «بعمل المهمة «…»», since 13 Dec 2026, and every table, task and page tool has its own line; the model's own words, a search or a query, only when they are in the turn's language,
 else the line without them, `_ours`, since an Arabic search made an English turn's line read Arabic), side-by-side tools joined, and `THINK` before the next model call; the chat stream
 sends `{"step": name, "line": …}` (without the switch only `step`, as before), and the call's
-`working` frame carries `line` (`session.working_frame`; the board ignores it).
+`working` frame carries `line` (`tool_rounds.working_frame`; the board ignores it).
 
 **The hub** (`features/hub.py`, `api/hub_api.py`, `hub`). `read` gathers, in his tenant and
 language: what came in (unseen task results with the `tasks` switch, ended background work), what
@@ -1863,7 +1863,7 @@ client built without it. The Gemini client (her voice, listening mode's transcri
 (`apns.TOTAL_S` for a push and its one more try). An email ends in `mail.TOTAL_S` from the line
 opened to the server's last answer (`mail._within`: each wait gets the time left, an answer read a
 line at a time). Opening the voice model, the walk through its names and the listing of models
-together, ends in `session._CONNECT_S` (`tests/test_outside_calls_total_time.py`).
+together, ends in `live_dial._CONNECT_S` (`tests/test_outside_calls_total_time.py`).
 
 A missing key disables only its own feature; the app still boots.
 
@@ -2195,13 +2195,22 @@ The highest-value and most intricate part of the system. `app/api/voice_ws/`.
 robot mic (I2S)
   → firmware sandy_voice.c
   → wss://…/voice
-  → voice_ws/session.py
-      ├─ _authenticate()      HMAC handshake, ±30 s anti-replay
-      ├─ speaker.py           CAM++ speaker verification (sherpa-onnx, local)
-      ├─ VAD                  measured (adaptive) RMS floor + silence + minimum utterance
-      ├─ tools.py             the instruction (persona, profile, facts, recent turns)
-      │                       and the brain's tools (brain/voice.py), same as chat
-      └─ memory.py            writes the turn into short-term memory (brain/stm.py)
+  → voice_ws/routes.py        the sockets, and this worker's places
+      ├─ handshake.py         HMAC handshake, ±30 s anti-replay
+      └─ session.py           one call: its start, resumes, limits, clocks and end
+          ├─ live_dial.py     opens Gemini Live: the models tried, their settings, a refusal
+          ├─ device_reader.py his frames off the socket
+          ├─ turn_detector.py VAD: measured (adaptive) RMS floor + silence + minimum utterance
+          ├─ speaker.py       CAM++ speaker verification (sherpa-onnx, local)
+          ├─ tools.py         the instruction (persona, profile, facts, recent turns)
+          │                   and the brain's tools (brain/voice.py), same as chat
+          ├─ live_relay.py    each response of Live, read and acted on
+          │   ├─ spoken_turn.py  his words and hers of the turn, and their language
+          │   ├─ playback.py     her audio out: paced, held, cut, or to his robot
+          │   ├─ listen_mode.py  listening mode on the call (listen.py)
+          │   └─ tool_rounds.py  the tools she calls, beside the relay
+          ├─ carried.py       what one connection to Live hands the next
+          └─ memory.py        writes the turn into short-term memory (brain/stm.py)
   → Gemini Live
   → audio back → speaker + amplitude-driven lip-sync
 ```
@@ -2223,9 +2232,9 @@ line, and the robot keeps the call open on each (`VOICE_WORKING_MAX_MS`, 60 s, a
 its eight-second idle limit used to close a call before a slow tool's answer.
 
 **Her voice from the robot on the app's call** (`robot_voice`, his «reply on the robot» switch,
-§2.4f, 20 Dec 2026). `_live_to_device._robot_route` reads `robot_voice.route` at the call's start,
+§2.4f, 20 Dec 2026). `playback._Playback.robot_route` reads `robot_voice.route` at the call's start,
 after each of her turns, and after a tool round that ran `settings`; while it names a robot,
-`_paced_send` hands her audio to `robot_voice.push` instead of the phone (the robot's socket paces
+`paced_send` hands her audio to `robot_voice.push` instead of the phone (the robot's socket paces
 it) and holds that socket open `_ROBOT_HOLD_S` (60 s) past her last words, let go when the call
 ends. The app is told `{"type":"robot_voice","on":true}`, or `{"on":false,"why":…}` when his
 switch is on and no robot can speak (her voice then plays on the phone as before); with the switch
@@ -2259,7 +2268,7 @@ the call's instruction (`tools._system_instruction_body`, cache rev 5): only Ara
 his language, Arabic by default, and when unclear Arabic and a request to repeat. While she
 speaks, `speech_lang.cut_now` reads her streaming transcript: once its first `CUT_MIN_WORDS` (4)
 words read as a third language, the rest of that reply's audio is dropped, the device is sent
-`interrupted` (`session._cut_reply`, the same cut as the robot's barge-in), the reply is not
+`interrupted` (`playback._Playback.cut_reply`, the same cut as the robot's barge-in), the reply is not
 kept, and at the turn's end `speech_lang.redo` asks her (`turn_complete=True`) to answer his
 words again in his language; that second answer is never cut itself. Nothing waits on the check,
 so a reply in Arabic or English plays as fast as before, and the audio runs up to
@@ -2273,9 +2282,9 @@ end `speech_lang.is_foreign` reads her transcript (a third script, accented Lati
 Spanish/French/German words, over 30% of the words): a reply in a third language is logged and
 the next turn gets `speech_lang.steer` as a context note (`send_client_content`,
 `turn_complete=False`, so no reply of its own). His words are kept as heard; a turn heard as a
-third language does not move the call's language (`_spoken_in` keeps the last one).
+third language does not move the call's language (`spoken_in` keeps the last one).
 
-**A long call keeps its talk** (`session._compression`, 24 Dec 2026). Context compression is on
+**A long call keeps its talk** (`live_dial._compression`, 24 Dec 2026). Context compression is on
 (an audio session dies at fifteen minutes without it), and Gemini's sliding window never drops the
 instruction or the tools' declarations. So both limits start from that fixed part, counted from
 the call's own instruction and tools (`_CHARS_PER_TOKEN`, 2.5, on the low side): a cut comes at
@@ -2354,7 +2363,7 @@ are capped at 64 KB, and the device buffer holds 8 s of audio by bytes. The log 
 the caller from the last `X-Forwarded-For` entry.
 
 Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each send at
-10 s; she does not think before speaking, said per model at each dial (`session._thinking_for`,
+10 s; she does not think before speaking, said per model at each dial (`live_dial._thinking_for`,
 8 Dec 2026): the 2.5 native-audio line gets `thinking_budget=0`, the 3.x line (`gemini-3.8-live`
 refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a model that
 refuses its thinking setting is dialled again without one (remembered on the pinned model's row, `_config.remember_refusal`); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
@@ -2381,7 +2390,7 @@ A GoAway finishes the turn first, and never while a tool round is out (up to its
 tool timeout), so the resumed session gets its answer. A drop with a resume handle reconnects (3 tries,
 backoff, a reconnect dial that fails counting as one; a resume its model refuses for the handle, a 1007
 or 1008 close or words about the session or handle, opens a fresh session at once, since 23 Dec 2026,
-as a board's stale kept handle does; a quota, key or timeout refusal ends the call as before), and what the call carries over (`session._Carried`)
+as a board's stale kept handle does; a quota, key or timeout refusal ends the call as before), and what the call carries over (`carried._Carried`)
 goes on: his words not yet answered, what was done and switched for them, and the tool rounds still
 running, whose answers are told to the session taken up (`voice_ran_before_drop`), which is from before
 them. The device hears of it: `interrupted` when it cut her, `working` until she is back (a quiet
@@ -2410,10 +2419,10 @@ thread (§2.1).
 the server thread is reused between connections and the identity is a context
 variable on it, so a board nobody paired yet used to speak as the last caller.
 
-`caps` (0.13.0 on, at most eight names, `session._caps_var`) says what the board can do beyond a
+`caps` (0.13.0 on, at most eight names, `handshake._caps_var`) says what the board can do beyond a
 plain call; `listen` lets it into listening mode (§3.3). A board without it is never put there.
 
-`"mode":"radio"` in a board's hello (HMAC path only, `session._mode_var`) makes the socket the
+`"mode":"radio"` in a board's hello (HMAC path only, `handshake._mode_var`) makes the socket the
 radio's (§2.4f): after `auth_ok` it gets PCM and `radio`/`radio_end` frames, never a Gemini call,
 a call slot or a lease. A hello without it is the old call, unchanged.
 
@@ -2439,7 +2448,7 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   alone (`listen.is_exit`: «خلصت», «خلصنا يا ساندي», «انتهينا», «بس هيك», «I'm done», «Sandy, we're done», "I'm finished", "that's it"; said twice or with «خلاص», «طيب», «تمام», «يلا», «شكراً», "okay", "thanks" around it, «خلصت خلصت», «طيب خلصت», "okay, I'm done", but never «خلاص» alone; «خلصت الشغل
   امبارح» is not one; read from the batch's last line with words, `listen.last_said`). A turn of his
   that opened for Live just before listening began (he spoke over her one word) goes to the
-  transcriber too when it closes (`session._close_turn`), so «خلصت» said then is not lost. It also ends on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
+  transcriber too when it closes (`turn_detector._close_turn`), so «خلصت» said then is not lost. It also ends on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
   `listen_stop`, or at `SANDY_LISTEN_MAX_MIN` (120; she asks whether to go on, `voice_listen_more`).
   Then the last batches are waited for (`DRAIN_S` 20), the session is ended in the store, the
   device gets `{"type":"mode","mode":"talk"}`, and Live gets one text turn (`voice_listen_ask` /
@@ -3792,7 +3801,7 @@ so folders are organisation only.
   the rules tell the model to tick it by id with list_update (or set `qty` to what is
   left), log an expense if a price was said, and never add what is not on the list.
   `undo` takes back what the previous reply did (its journaled effects). Live
-  voice: an interruption needs pitched sound (`session._voiced`), so noise no longer
+  voice: an interruption needs pitched sound (`turn_detector._voiced`), so noise no longer
   cuts a reply, and a turn opens only on voiced speech (`_ONSET_VOICED_MS`), so a door or
   the TV no longer becomes a question she answers; `gemini-3.8-live` is the first model tried.
   `APIClient+Blocks` is the only client of `/api/entries|items|schedules|kinds|summary`.

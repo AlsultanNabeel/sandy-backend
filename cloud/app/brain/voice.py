@@ -34,7 +34,7 @@ CONFIRM_TOOL = {
 }
 
 
-# Ends the call itself, not a brain tool: the session handles it (voice_ws/session.py) and
+# Ends the call itself, not a brain tool: the session handles it (`voice_ws/tool_rounds`) and
 # hangs up once her goodbye has played. Every call has it: the robot's closes its socket, the
 # app's is told `ended` first (a closed socket alone reads there as a lost line, dialled again).
 # When she may use it is her channel's line (`voice_ws/memory._END_CALL_*`).
@@ -85,7 +85,7 @@ def _tagged(result: Dict[str, Any]) -> Dict[str, Any]:
     if result.get("ok"):
         out = {"handled": True, "ok": True, "reply": text or _brief(result)}
         if result.get("radio"):
-            # What the device does (`session._radio_frame`), never for the model.
+            # What the device does (`tool_rounds._ToolRounds.radio_to_device`), never for the model.
             out["radio"] = result["radio"]
         return out
     if result.get("broke"):
@@ -95,7 +95,7 @@ def _tagged(result: Dict[str, Any]) -> Dict[str, Any]:
     out = {"handled": True, "ok": False,
            "reply": lang.say("voice_not_done", text=text or _brief(result))}
     if result.get("unsure"):
-        # It may have been done, all or part (`session._one_tool`): not to be sent twice.
+        # It may have been done, all or part (`tool_rounds._ToolRounds.one_tool`): not to be sent twice.
         out["unsure"] = True
     return out
 
