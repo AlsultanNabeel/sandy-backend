@@ -3759,7 +3759,9 @@ checks; a path it cannot place runs everything. Each check says passed, failed, 
 (a tool missing) or needs the robot, and a failure names the file and line. The checks are one
 list, `CHECKS` in `scripts/gate/checks.py`; the debt they hold back (big files, repeated code,
 unused names, SwiftLint warnings) is `scripts/gate/baseline.json`, which can only go down.
-`tests/test_gate.py` plants each kind of fault in a throwaway repository.
+`tests/test_gate.py` plants each kind of fault in a throwaway repository. A commit that says it
+fixes a bug changes a test, or says why not on a line `No-test: <reason>`. The server tests name
+every skip with its reason, and in CI a skip fails unless `CI_SKIPS_ALLOWED` lists it.
 
 The database backup (`.github/workflows/db-backup.yml`, `scripts/db_backup.sh`, [`BACKUPS.md`](BACKUPS.md)):
 nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), uploaded as an
