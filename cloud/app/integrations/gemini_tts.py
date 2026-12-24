@@ -1,13 +1,20 @@
-"""Gemini TTS (voice Aoede, style from mood) → mono WAV at the rate Gemini made it (24 kHz)."""
+"""Gemini TTS (voice Aoede, style from mood) → mono WAV at the rate Gemini made it (24 kHz).
+
+A piece Google refused for its rate limit (429) is asked once more after `RETRY_WAIT_S`; both
+tries share `TOTAL_S`, the whole call's time, its answer read in it too (`http_read.genai_http`).
+Nobody's text waits for it: the chat's reply is out before her voice is made.
+"""
 
 import base64
 import os
 import re
+import time
 import wave
 from io import BytesIO
 from typing import Optional
 
 from app.config import GEMINI_TTS_VOICE
+from app.utils import http_read
 from app.utils.circuit_breaker import CircuitBreaker, CircuitOpenError
 import logging
 
@@ -22,6 +29,9 @@ _GEMINI_TTS_MIN_TIMEOUT_MS = 10000
 _GEMINI_TTS_TIMEOUT_MS = max(
     int(os.getenv("GEMINI_TTS_TIMEOUT_MS", "12000")), _GEMINI_TTS_MIN_TIMEOUT_MS
 )
+# One piece, both tries and the wait between them, ends in this (under a route's 25 s).
+TOTAL_S = 24.0
+RETRY_WAIT_S = 1.5
 
 _genai_client = None
 _genai_client_key: Optional[str] = None
@@ -32,7 +42,10 @@ def _get_genai_client(api_key: str):
     if _genai_client is None or _genai_client_key != api_key:
         from google import genai
 
-        _genai_client = genai.Client(api_key=api_key)
+        from google.genai import types
+
+        _genai_client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
+            httpx_client=http_read.genai_http()))
         _genai_client_key = api_key
         logger.info("[Gemini TTS] client initialised")
     return _genai_client
@@ -76,7 +89,27 @@ def _pcm_to_wav(pcm_bytes: bytes, rate: int) -> bytes:
     return buf.getvalue()
 
 
+def _rate_limited(exc: Exception) -> bool:
+    return getattr(exc, "code", None) == 429
+
+
 def _do_synthesize(text: str, mood: str, api_key: str) -> Optional[bytes]:
+    """The piece, asked once more after a 429 when the time left still takes a try."""
+    until = time.monotonic() + TOTAL_S
+    try:
+        return _ask(text, mood, api_key, _GEMINI_TTS_TIMEOUT_MS)
+    except Exception as exc:  # noqa: BLE001  the breaker reads it
+        if not _rate_limited(exc):
+            raise
+        left_ms = (until - time.monotonic() - RETRY_WAIT_S) * 1000
+        if left_ms < _GEMINI_TTS_MIN_TIMEOUT_MS:
+            raise
+        logger.info("[Gemini TTS] rate limited, one more try in %.1f s", RETRY_WAIT_S)
+        time.sleep(RETRY_WAIT_S)
+        return _ask(text, mood, api_key, int(min(_GEMINI_TTS_TIMEOUT_MS, left_ms)))
+
+
+def _ask(text: str, mood: str, api_key: str, timeout_ms: int) -> Optional[bytes]:
     from google.genai import types
 
     style = _MOOD_INSTRUCTIONS.get(mood) or _MOOD_INSTRUCTIONS["neutral"]
@@ -89,7 +122,7 @@ def _do_synthesize(text: str, mood: str, api_key: str) -> Optional[bytes]:
         model=_GEMINI_TTS_MODEL,
         contents=styled_text,
         config=types.GenerateContentConfig(
-            http_options=types.HttpOptions(timeout=_GEMINI_TTS_TIMEOUT_MS),
+            http_options=types.HttpOptions(timeout=timeout_ms),
             response_modalities=["AUDIO"],
             speech_config=types.SpeechConfig(
                 voice_config=types.VoiceConfig(

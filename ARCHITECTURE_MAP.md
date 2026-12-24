@@ -1719,7 +1719,9 @@ direct (`OPENAI_MODEL`) when the primary call fails. Every other model call —
 the conversation title, the STM summary, the daily agenda line, image analysis
 and photo tagging, the web-search summary, the time parser — uses the same client.
 Speech-to-text on the voice path is Gemini Live's own input transcription. TTS
-(`/api/voice/tts`) is Gemini only. Images are Azure FLUX with an Azure OpenAI image
+(`/api/voice/tts`) is Gemini only: a piece Google refused for its rate limit (429) is asked once
+more after `gemini_tts.RETRY_WAIT_S`, both tries inside `gemini_tts.TOTAL_S`, and no text reply
+waits for it. Images are Azure FLUX with an Azure OpenAI image
 fallback, taken only when FLUX failed, not when it timed out (`azure_flux.FluxTimedOut`: it may still be
 drawing and billing, and a second sixty seconds is past the worker's limit). Embeddings are Azure (`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`) or OpenAI
 direct. Research is Exa; a page a plain request cannot read is Steel's (§2.4b). Push is APNs over HTTP/2 (`h2`
@@ -1774,8 +1776,9 @@ asked for once. Every OpenAI client (chat, its fallback, OpenAI direct, Response
 images, the batch) is built with `http_client=http_read.sdk_http()`: an answer that is not streamed
 ends within the call's own timeout, one more piece at most; a streamed one keeps the timeout for each
 piece, since a stream is a trickle by its nature (a stall still ends it). The same test fails on a
-client built without it. Gemini, APNs and mail keep their own clients' timeouts, which are for each
-piece (§12).
+client built without it. The Gemini client (her voice, listening mode's transcriber) is built with
+`http_read.genai_http()`, the same for google-genai (`tests/test_tts_retry.py`). APNs and mail keep
+their own clients' timeouts, which are for each piece (§12).
 
 A missing key disables only its own feature — the app still boots.
 

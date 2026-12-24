@@ -8,7 +8,8 @@ the wait for the answer and every piece of its body, ends by ``within`` seconds,
 
 The model's SDK client is httpx, with the same timeout for each piece: `sdk_http` gives it one
 whose answer, when it is not streamed, ends within the call's own timeout, one more piece at most.
-A streamed answer is a trickle by its nature and keeps the timeout for each piece.
+A streamed answer is a trickle by its nature and keeps the timeout for each piece. Gemini's SDK
+client (google-genai) is httpx too: `genai_http` gives it the same.
 """
 
 from __future__ import annotations
@@ -85,6 +86,12 @@ def sdk_http() -> httpx.Client:
     return DefaultHttpxClient(transport=_WholeTime(limits=DEFAULT_CONNECTION_LIMITS))
 
 
+def genai_http() -> httpx.Client:
+    """The http client for a Gemini client (`genai.Client`'s `httpx_client`): an answer that is
+    not streamed ends within the request's timeout (`httpx.ReadTimeout`)."""
+    return httpx.Client(transport=_WholeTime())
+
+
 class _WholeTime(httpx.HTTPTransport):
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         within = (request.extensions.get("timeout") or {}).get("read")
@@ -96,6 +103,9 @@ class _WholeTime(httpx.HTTPTransport):
 
 
 def _streamed(request: httpx.Request) -> bool:
+    # Gemini streams on its own address (`:streamGenerateContent?alt=sse`), not by a key.
+    if ":stream" in request.url.path or request.url.params.get("alt") == "sse":
+        return True
     try:
         return bool(json.loads(request.content or b"{}").get("stream"))
     except (ValueError, AttributeError, httpx.RequestNotRead):
