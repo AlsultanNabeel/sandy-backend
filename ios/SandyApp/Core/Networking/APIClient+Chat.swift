@@ -15,10 +15,14 @@ private struct ConversationListResponse: Decodable {
     }
 }
 
+struct ConversationPage {
+    let messages: [ChatMessage]
+    /// What to pass as `before` for the page older than this one; nil at the thread's start.
+    let next: Int?
+}
+
 private struct ConversationDetailResponse: Decodable {
-    let title: String?
     let messages: [Row]?
-    /// The `seq` to pass back as `before` for the page older than this one, while there is one.
     let next: Int?
 
     struct Row: Decodable {
@@ -282,9 +286,7 @@ extension APIClient {
     static let linesPage = 100
 
     /// A page of the conversation, oldest first: its newest lines, or those before `before`.
-    /// `next` is what to pass as `before` for the page older than it, nil at the thread's start.
-    func getConversation(id: String, before: Int? = nil) async throws
-        -> (title: String, messages: [ChatMessage], next: Int?) {
+    func getConversation(id: String, before: Int? = nil) async throws -> ConversationPage {
         // `limit` says this app knows pages: one that asks for none is sent the whole thread.
         let older = before.map { "&before=\($0)" } ?? ""
         let r: ConversationDetailResponse = try await fetch(
@@ -297,7 +299,7 @@ extension APIClient {
                                clientMsgId: m.client_msg_id, liveJob: m.live?.job,
                                boards: m.boards ?? [], parts: m.parts?.parts ?? [], seq: m.seq)
         }
-        return (r.title ?? "", msgs, r.next)
+        return ConversationPage(messages: msgs, next: r.next)
     }
 
     func appendMessage(cid: String, role: String, text: String,

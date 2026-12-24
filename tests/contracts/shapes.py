@@ -65,10 +65,10 @@ APP_CALLS = [
     # A chat's lines: this app asks for a page and reads the number of each line and of the page
     # before; one that names no `limit` (every app from before pages) is sent the whole thread.
     Call("GET", f"/api/conversations/{ITEM_ID}?limit=2", before=THREE_LINES,
-         reads={"title": (str, CHAT), "next": (int, CHAT), "messages[].seq": (int, CHAT),
+         reads={"next": (int, CHAT), "messages[].seq": (int, CHAT),
                 "messages[].role": (str, CHAT), "messages[].text": (str, CHAT)}),
     Call("GET", f"/api/conversations/{ITEM_ID}", before=THREE_LINES,
-         reads={"title": (str, CHAT), "messages[].role": (str, CHAT), "messages[].text": (str, CHAT)}),
+         reads={"messages[].role": (str, CHAT), "messages[].text": (str, CHAT)}),
     Call("POST", "/api/agent", body={"message": "hello", "client_msg_id": ITEM_ID},
          reads={"reply": (str, REPLY)}),
 ]
