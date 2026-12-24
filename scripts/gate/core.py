@@ -167,11 +167,13 @@ def touched_areas(changed: list[str] | None) -> frozenset[str]:
 
 
 def tracked_files(root: Path) -> list[str]:
+    """The repo's files as they are on disk: git's own and the new ones it does not ignore. A file
+    deleted but not yet removed from git is still in git's list, and a check that opened it broke."""
     out = git(root, "ls-files", "-co", "--exclude-standard")
     if out is None:
         return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()
                       and ".git" not in p.parts)
-    return sorted(set(out.splitlines()))
+    return sorted(p for p in set(out.splitlines()) if os.path.lexists(root / p))
 
 
 # ── Running ──────────────────────────────────────────────────────────────────

@@ -323,6 +323,15 @@ def test_what_the_gate_starts_never_sees_the_hooks_repo(monkeypatch, tmp_path: P
     assert code == 0 and Path(out.strip()).resolve() == (mine / ".git").resolve(), out
 
 
+def test_a_file_deleted_but_not_yet_removed_from_git_breaks_no_check(copy: Path):
+    (copy / "firmware/brain-core/main/a.c").unlink()
+    assert "firmware/brain-core/main/a.c" not in core.tracked_files(copy)
+    ctx = core.Context(root=copy, level="fast", changed=None, touched=frozenset(core.AREAS),
+                       ci=False, base="main", python=sys.executable)
+    result = checks.c_declaration_order(ctx)
+    assert result.status == core.PASSED, result
+
+
 def test_the_hook_stops_a_failing_push(copy: Path):
     _write(copy, {".env": "KEY=1\n"})
     shutil.copytree(REPO / ".githooks", copy / ".githooks")
