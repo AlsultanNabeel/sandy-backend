@@ -6,6 +6,8 @@ name: Server uptime
 # was already told lives in the newest cache entry: each run restores the latest one and
 # saves its own. GitHub turns off a schedule after 60 days with no commit to the repo, the
 # same as the backup.
+# It costs nothing while the repository is public. A private one gets 2,000 free minutes a
+# month and each run counts as a whole minute: 96 a day is about 2,900, so then make it hourly.
 on:
   schedule:
     - cron: "*/15 * * * *"
