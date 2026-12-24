@@ -58,7 +58,7 @@ def _authenticate(ws, remote: str) -> bool:
         except Exception:  # noqa: BLE001
             _m = None
         if isinstance(_m, dict) and _m.get("type") == "hello" and _m.get("token"):
-            from app.api.auth_handlers import account_allows, verify_token
+            from app.api.auth_handlers import account_allows, consent_missing, verify_token
             claims = verify_token(str(_m.get("token")))
             # أي حساب مسجّل (مش «المالك» بس)؛ الهوية بتقيّد كل قراءة وكتابة بالجلسة.
             if claims and claims.get("role") in ("owner", "user") and account_allows(claims):
@@ -70,10 +70,7 @@ def _authenticate(ws, remote: str) -> bool:
                 if not compat.app_supported(_m.get(compat.APP_HELLO_FIELD)):
                     ws.send(json.dumps({"type": "error", "msg": "update_app"}))
                     return False
-                from app.features import users_store
-                user = users_store.get_user(uid)
-                if user is not None and users_store.needs_ai_consent(user):
-                    # His voice goes to Gemini: not before his yes (`auth_handlers.CONSENT_FREE`).
+                if consent_missing(uid):   # his voice goes to Gemini: not before his yes
                     ws.send(json.dumps({"type": "error", "msg": "consent_needed"}))
                     return False
                 set_voice_identity(uid)

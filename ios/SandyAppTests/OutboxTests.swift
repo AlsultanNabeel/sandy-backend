@@ -76,6 +76,13 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(Outbox.shared.count, 1, "the change left the queue on a 426")
     }
 
+    /// His yes to the AI services is still to come: the change waits for it, not dropped.
+    func testAConsentToComeKeepsTheChange() async {
+        StubNetwork.install(status: 403, json: #"{"error":"consent_needed"}"#)
+        _ = await send()
+        XCTAssertEqual(Outbox.shared.count, 1, "the change left the queue on a consent_needed")
+    }
+
     /// K2: a 429 waits as long as the server asked before anything is sent again.
     func testTooManyRequestsWaitsWhatTheServerAsked() async throws {
         answer(429)

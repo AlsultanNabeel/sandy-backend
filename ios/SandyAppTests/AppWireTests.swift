@@ -33,6 +33,26 @@ final class AppWireTests: XCTestCase {
         XCTAssertEqual(asked, 1)
     }
 
+    /// An account that has not agreed to the AI services: the consent screen, and an error that
+    /// reads as a sentence and is not a refusal for good (Siri says it, the outbox waits).
+    func testNoConsentYetLeadsToTheConsentScreen() async {
+        StubNetwork.install(status: 403, json: #"{"error":"consent_needed","message":"وافق أول."}"#)
+        let api = TestClient.make()
+        api.token = "t"
+        var asked = 0
+        api.onConsentNeeded = { asked += 1 }
+        do {
+            _ = try await api.getFeatures()
+            XCTFail("a 403 went through")
+        } catch let error as APIError {
+            XCTAssertEqual(error.kind, .consentNeeded)
+            XCTAssertEqual(error.message, "وافق أول.")
+        } catch {
+            XCTFail("not an APIError: \(error)")
+        }
+        XCTAssertEqual(asked, 1)
+    }
+
     func testWithNoSentenceTheAppSaysItsOwn() async {
         StubNetwork.install(status: 426, json: #"{"error":"update_app"}"#)
         do {

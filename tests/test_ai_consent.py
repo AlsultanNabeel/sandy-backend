@@ -138,3 +138,24 @@ def test_a_row_that_cannot_be_read_lets_the_request_through(env, monkeypatch):
     monkeypatch.setattr(users_store, "get_user", broken)
     with client.application.test_request_context("/api/items"):
         assert auth_handlers._waits_for_consent(uid) is False
+
+
+def test_the_refusal_says_what_to_do_in_his_language(env):
+    """Siri and the share sheet have no consent screen: they show the refusal's own sentence,
+    which had none, so he was told only that something went wrong."""
+    client, _, uid = env
+    ar, en = (client.post("/api/agent", json={"message": "x"}, headers={**_h(uid), "X-Lang": code})
+              .get_json()["message"] for code in ("ar", "en"))
+    assert "وافق" in ar and "agree" in en
+
+
+def test_a_call_goes_on_when_the_row_cannot_be_read(env, monkeypatch):
+    """The call asks the same question as a request, so a database hiccup does not end it."""
+    from pymongo.errors import PyMongoError
+    from app.api import auth_handlers
+    _, _, uid = env
+
+    def broken(_uid):
+        raise PyMongoError("down")
+    monkeypatch.setattr(users_store, "get_user", broken)
+    assert auth_handlers.consent_missing(uid) is False

@@ -286,8 +286,9 @@ struct SubscriptionStatus {
     let isSubscriber: Bool
 }
 
-/// `updateRequired`: the server no longer serves this version of the app.
-enum APIErrorKind { case connection, unauthorized, server, updateRequired, unknown }
+/// `updateRequired`: the server no longer serves this version of the app. `consentNeeded`: the
+/// account has not agreed to the AI services yet, so nothing was refused for good.
+enum APIErrorKind { case connection, unauthorized, server, updateRequired, consentNeeded, unknown }
 
 struct APIError: LocalizedError {
     let message: String

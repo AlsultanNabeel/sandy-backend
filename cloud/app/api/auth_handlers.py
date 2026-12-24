@@ -206,16 +206,14 @@ CONSENT_FREE = frozenset({
     ("GET", "/api/notification-settings"),
     ("POST", "/api/push/register"), ("POST", "/api/push/unregister"),
     ("GET", "/api/account"), ("DELETE", "/api/account"), ("POST", "/api/account/reset"),
+    ("POST", "/api/account/sign-out-others"),
 })
 
 
-def _waits_for_consent(uid: str) -> bool:
-    """True for an account whose row says it has not agreed. A row that cannot be read lets the
-    request through, as the generation check does: a database hiccup must not send everyone
-    back to the consent screen."""
-    rule = request.url_rule.rule if request.url_rule else ""
-    if (request.method, rule) in CONSENT_FREE:
-        return False
+def consent_missing(uid: str) -> bool:
+    """True for an account whose row says it has not agreed; every request and the app's call
+    ask here. A row that cannot be read lets it through, as the generation check does: a
+    database hiccup must not send everyone back to the consent screen."""
     from app.features import users_store
     try:
         user = users_store.get_user(uid)
@@ -223,6 +221,20 @@ def _waits_for_consent(uid: str) -> bool:
         logger.warning("[auth] consent not read, the request goes on: %s", exc)
         return False
     return user is not None and users_store.needs_ai_consent(user)
+
+
+def _waits_for_consent(uid: str) -> bool:
+    rule = request.url_rule.rule if request.url_rule else ""
+    return (request.method, rule) not in CONSENT_FREE and consent_missing(uid)
+
+
+def _consent_refused(uid: str):
+    """403 with the line to show: Siri, the share sheet and an app from before the consent
+    screen have no screen of their own for it, and show any refusal's `message`."""
+    from app.brain import lang
+    asked = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
+    with lang.using(asked or lang.for_user(uid)):
+        return jsonify({"error": "consent_needed", "message": lang.say("consent_needed")}), 403
 
 
 def require_auth(view):
@@ -243,7 +255,7 @@ def require_auth(view):
             from app.brain import lang
             uid = str(claims["user_id"])
             if _waits_for_consent(uid):
-                return jsonify({"error": "consent_needed"}), 403
+                return _consent_refused(uid)
             if request.headers.get("X-Lang"):
                 # The app's language setting (the phone's at first); kept only when it changed.
                 lang.note(uid, request.headers["X-Lang"])

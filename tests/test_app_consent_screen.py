@@ -17,7 +17,7 @@ def _read(rel):
 
 def test_consent_comes_before_setup_and_the_app():
     state = _read("App/AppState.swift")
-    assert re.search(r"enum Stage \{ case launching, auth, consent, onboarding, chat \}", state)
+    assert re.search(r"enum Stage \{ case launching, auth, consent, onboarding, chat, updateRequired \}", state)
     assert "!consentGivenCached ? .consent : onboardingDoneCached ? .chat : .onboarding" in state
     # Launching straight into the app needs both, so a phone with no known yes is asked.
     assert "onboardingDoneCached && consentGivenCached" in state
@@ -54,7 +54,8 @@ def test_the_server_s_refusal_brings_him_back_to_the_consent_screen():
     # 403 `consent_needed` to everything but the consent screen's own routes, and the app
     # goes to that screen rather than showing an error on every tab.
     client = _read("Core/Networking/APIClient.swift")
-    assert 'code == 403 && auth && machine == "consent_needed"' in client
+    assert 'code == 403 && auth && machine == Self.consentCode' in client
     assert "onConsentNeeded?()" in client
+    assert 'consentCode = "consent_needed"' in client
     state = _read("App/AppState.swift")
     assert "api.onConsentNeeded" in state

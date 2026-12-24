@@ -48,6 +48,7 @@ final class AppState: ObservableObject {
         api.onUpdateRequired = { [weak self] in
             Task { @MainActor in self?.stage = .updateRequired }
         }
+        GeminiLiveManager.shared.onConsentNeeded = { [weak self] in self?.api.onConsentNeeded?() }
         GeminiLiveManager.shared.onUpdateRequired = { [weak self] in self?.api.onUpdateRequired?() }
         // Pick the first screen before the first frame so a known user skips the launch screen.
         if api.token != nil && onboardingDoneCached && consentGivenCached {

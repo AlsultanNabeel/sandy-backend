@@ -52,6 +52,12 @@ enum SandyIntentError: Error, CustomLocalizedStringResourceConvertible {
     }
 }
 
+/// What Siri says when the server refuses: its own sentence (agree in the app first, the day's
+/// limit), not the system's «something went wrong».
+extension APIError: CustomLocalizedStringResourceConvertible {
+    var localizedStringResource: LocalizedStringResource { LocalizedStringResource(stringLiteral: message) }
+}
+
 // MARK: - النوايا
 
 struct AddTaskIntent: AppIntent {

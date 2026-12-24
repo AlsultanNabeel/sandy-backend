@@ -1812,9 +1812,11 @@ the server's word: sign-in, `GET /api/onboarding` and the launch's background ch
 The server holds the line for every surface: `require_auth` answers 403 `consent_needed` to an
 account that has not agreed on every route but `auth_handlers.CONSENT_FREE` (the consent screen's
 own and what the app does around it: features, push, the subscription, leaving or erasing the
-account), and the app's call (`/voice` JWT hello) is refused with the same code. So Siri's
-«اسأل ساندي», the share sheet and an old build reach no model before the yes, and the app goes back
-to the consent screen on that answer (`APIClient.onConsentNeeded`). A row that cannot be read lets
+account), and the app's call (`/voice` JWT hello) is refused with the same code; both ask
+`auth_handlers.consent_missing`. So Siri's «اسأل ساندي», the share sheet and an old build reach no
+model before the yes, and say the refusal's own `message` (`lang` `consent_needed`). The app goes
+back to the consent screen on that answer, from a request or a call (`onConsentNeeded`), and its
+outbox keeps what waits (`APIErrorKind.consentNeeded`). A row that cannot be read lets
 the request through, as the generation check does. The robot needs no gate of its own: it is
 paired from the app (a gated route), and every account that reaches pairing has agreed; an
 account paired before 21 Dec 2026 keeps its robot until its owner answers the screen.

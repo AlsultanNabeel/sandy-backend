@@ -11,6 +11,7 @@ enum L10nErrors {
     static let table = L10nTable(
         ar: [
             "sessionEnded": .text("انتهت الجلسة، سجّل دخولك من جديد."),
+            "consentNeeded": .text("وافق على شاشة الموافقة أول، وبعدين كمّل."),
             "connection": .text("ما قدرت أوصل للخادم. تأكّد من الإنترنت وجرّب كمان مرة."),
             "badAddress": .text("عنوان غير صالح"),
             "unreadable": .text("ما قدرت أفهم رد الخادم."),
@@ -32,6 +33,7 @@ enum L10nErrors {
         ],
         en: [
             "sessionEnded": .text("Your session ended, please sign in again."),
+            "consentNeeded": .text("Agree on the consent screen first, then carry on."),
             "connection": .text("Couldn't reach the server. Check your internet and try again."),
             "badAddress": .text("Invalid address"),
             "unreadable": .text("Couldn't read the server's reply."),
