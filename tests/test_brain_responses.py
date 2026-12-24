@@ -65,7 +65,7 @@ def _turn(message):
 def test_a_tool_turn_hands_the_sealed_reasoning_back_and_keeps_nothing(brain_db, azure,  # noqa: F811
                                                                        message, item, said):
     sent, script = azure
-    script += [_response(_thought(), _call("list_add", "c1", f'{{"list": "shopping", "text": "{item}"}}')),
+    script += [_response(_thought(), _call("list_add", "c1", f'{{"list": "shopping", "text": "{item}", "qty": 2}}')),
                _response(_text(said))]
     assert _turn(message)["final_response"] == said
     first, second = sent

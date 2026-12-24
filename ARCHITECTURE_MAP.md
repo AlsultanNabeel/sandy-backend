@@ -147,7 +147,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    lets the hold go, so an old yes never fires later. A yes carries the request it was asked in
    on (the pending keeps it as `request`; `loop._carry_note`): the model gets that request and does
    what of it waited on the held step, never the step again; nothing left is no reply (`ctx.artifacts["carried"]`).
-   Only when the request joins more than one part (`loop._more_asked`: «…واعمليلي…», «, then…»), so a
+   Only when the request joins more than one part (`quick_answer.more_asked`: «…واعمليلي…», «, then…»), so a
    yes to a one-part request costs no model call. Not for a fill or an offer, whose yes ends what
    was asked (`loop._ENDS_ON_YES`). On the call the
    yes's answer tells the live model the same (`voice_go_on`). One question is asked at a
@@ -171,9 +171,14 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    something is held, and it is told not to say the held action happened).
    An answer that only promises («لحظة، بشوفلك», `honesty.promises`) with no tool called is asked
    once to be kept (`loop.PROMISE_NOTE`), whichever model wrote it.
-   When every call of the turn is an answer tool (`loop.ANSWER_TOOLS`: device_control,
+   When every call of the turn is an answer tool (`quick_answer.ANSWER_TOOLS`: device_control,
    scene_apply, room_restore, image) and each worked with a `reply`, that reply is the
-   answer and no second model call restates it. Two or more slow independent calls of one
+   answer and no second model call restates it. A plain `list_add` or a one-time `schedule` reminder
+   ends the same way (owner's decision of 24 Dec 2026, `quick_answer.py`): only when his message is
+   one short request (nothing joined on, no question, no attachment, no held answer's rest), no
+   result or brief waits to be told, and the call set only what the tool's sentence says; a due
+   day, a quantity or a repeat goes to the model for its words. A turn ended this way leaves his
+   untold results unseen, for the next one to tell. Two or more slow independent calls of one
    step (`loop.SIDE_BY_SIDE`: web_search, weather, recall, summarize, device_state)
    run side by side, each in a copy of the turn's context; the rest run in order.
    **Her line before a lookup** (since 15 Dec 2026): the chat's prompt asks her to write one short
@@ -294,14 +299,22 @@ light chat completions deployment (`model.primary`, no fallback chain), `SANDY_L
 or, unset, the chat deployment itself while the Responses path is on (off it, the big step
 already is that deployment, so there is no light step). Each user picks whether it is asked:
 `persona.reply_model` on his row, `auto` or `big` (every step the big model's), from the app's
-Persona screen (`/api/persona`) or `settings` from talk; it is the chat's only. Its answer goes out
+Persona screen (`/api/persona`) or `settings` from talk; it is the chat's only.
+A message whose words already ask for what only a tool does (`tool_groups.asks`: «ضيفي»,
+«ذكّريني», the weather, a price; not one with an attachment, nor one over 300 characters) skips
+the light step and goes to the big model at once: the light answer would be dropped, and waiting for it
+cost 1.9 s of a 9.2 s turn (24 Dec 2026). The words pick who is asked first and nothing else: no
+tool is named or run from them (C8), the big model still chooses the tool or none. A word that
+is missed costs the light step as before; one inside a story costs a big model's answer to plain talk.
+Otherwise the light answer goes out
 only when it is plain text that claims no write (`honesty.claims`) and promises none and no
 lookup (`honesty.promises`: on 21 Dec 2026 its «خليني أشوف», with no tool called, was the whole
 answer). A tool call, a failure, an empty answer, such a claim or such a promise drops it, and the same step is asked of the big model (the
 Responses path or `model.complete`), which keeps every later step of the turn: the light
 model's tool calls are never run, so its stream is closed at the first tool-call delta
 (`primary(until_tool=True)`) rather than read to the end of the arguments. What it streamed before handing off is overwritten by the big
-step's cumulative stream. Timed as `model.light` in the `[timing]` line. Chat only: a voice call
+step's cumulative stream. Timed as `model.light` in the `[timing]` line, a part of `model` and not
+beside it; a turn that skipped it has no `model.light`. Chat only: a voice call
 and the robot are on the live voice model.
 
 **Which tools a chat step is sent** (`tool_groups.py`, Dec 2026 audit): not all 88 offered ones
@@ -2072,6 +2085,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `fast_path.py` | the model-free device command (C8b) |
 | `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
 | `lang.py`, `reply_length.py` | every sentence the server says itself, in both languages; how long her replies are |
+| `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
 | `stops.py` | a reply stopped midway from the app |
@@ -2084,7 +2098,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `summary.py` | `/api/summary`: the `summarize` rows written up in one call |
 | `ctx.py` | `TurnCtx`: what a tool knows about its turn |
 | `responses.py` | the chat on Azure's Responses API, behind `responses_api`; chat completions when it fails |
-| `router.py` | which model takes each chat step: the light deployment first, the big model once a tool is needed |
+| `router.py` | which model takes each chat step: the light deployment first, the big model once a tool is needed, or at once when his words ask for one |
 | `task_diff.py` | what changed between two reads of a task's check, computed by code, the same for any source: rows by id (else link, device, name, title; a search result's snippet is no change), paragraphs, numbers before and after (a row count is the rows' own news); `template` tells a simple list's change with no model («انضاف «رمان» لـ«قائمة التسوق»», ««بطيخ» صار تم»), the list by the name he sees in his language (`list_name`: the kinds' label, a project by its own name, never «shopping»); `faithful` holds back a message naming a row that did not change. Since 30 Oct: the model once named what only entered a thirty-row window («انضاف ليمون» when «رمان» was added) |
 | `task_runner.py` | a due task's run: the probe (one read tool; a web search's raw results, `research.web_results`, never a model summary) and its fingerprint first (the check reads whole, `TurnCtx.whole`, never the chat's thirty rows; on his yes it reads once at once, `task_runner.start`, keeps that as where it starts, `last_seen`, and for a check on the log where the log is, `cursor`, taken before the read and kept even when the read fails, with no email, and her reply says it started and how things are now, `task_diff.describe` («21 لسا و11 تم: موز، ليمون…», `task_started`; `task_started_blind` when the check could not read, and then its first run at its time only keeps where it starts), its next run a whole interval later; then, for a check on his own data (`_FROM_LOG`: `recall`, `summarize`), what happened is read from the log since its `cursor`, its sealed words opened on the server (`events.opened`), and only the events of what it watches (`tools_blocks.log_scope`: a summary's focus and period, a recall's kind or list and words; a check that watches nothing in particular never reads the log and compares two reads, `_scope`; `task_diff.from_events`, each row with its words, `events.label`), only its numbers from the read; a task with no cursor made before `LOG_FROM` (1 Nov 2026) moves to the log quietly (its first run on it only sets the cursor); one made since reads from where the log was as it was made (`made_seq`, the log's own count kept by `tasks.add`, since 4 Nov 2026: a time cannot order two writes of one millisecond, and CI failed on either side of it; `events.seq_at` by its time only for a task saved before); a task whose last run (`ran_at`) is older than the log keeps (`events.KEEP_DAYS`, a long pause) starts afresh from now and says so (`task_restarted`), never telling a log with a hole in it; once a day (`AUDIT_EVERY`) it is checked against a full read: a row changed since the last one with no event in the log is an error on the run's trace row, compared only as he changes it (`_his`: a schedule's time and state, which move as it rings and repeats, a message to himself opened on delivery, and a schedule leaving the pending ones are never compared; times as the instant they are, so a new time zone is no change) (`_audit`, `trace_store.note_error`; a background row is written for an error too); for anything else (a search, a page, a price) `task_diff.compute` against `last_seen`, kept for each task after every run; the model is handed only the computed change, `task_diff.shown`, and a message it writes is checked by `task_diff.faithful` before it goes) (of what the data says: `task_diff.MOVES_BY_ITSELF`, a device's last seen or a period's end, left out, and lists in one order; of a web search, each result's title and link alone, `_WEB_KEPT`, the snippet shown to the model but never compared), the run ending there when nothing changed (no model call, no message); then the model with the task's own tools (`tasks.step_tools`, `MAX_STEPS`), told today and his clock and zone (`_clock`, in both prompts), answering what is worth telling or `NOTHING`, one review (`task_review`), and `notify.deliver` (the minute runner, not the task's run, hands the channels what they hold); `FAILURES_TO_STOP` (3) in a row pause it and say so (a service or site that is down for now, `_PASSING`, only once down for `PASSES_IN`, an hour), what it saw is kept only after its news is, and a resume (`tasks.resume`, by talk or the app) counts them from zero again; only with the `tasks` switch; never a sound (the runner fires `task` before any ring) |
 | `batch.py` | Azure's batch jobs at about half the price: off unless `SANDY_BATCH_DEPLOYMENT` names a Global Batch deployment, for SCHEDULED work only; a task that is not urgent submits its model step and a later run collects it before the review, both through `background` (`call(as_batch=True)`, `collect`; `tests/test_background_callers.py` refuses a call to this module from anywhere else); a job that failed, or a submit that did, goes the ordinary way in the same run and is no failure of the task |
@@ -4171,8 +4185,9 @@ What is still wrong and nothing else: an item that is fixed is deleted from here
    (`features/face_events.py`, the `face_events` switch, §2.4e), and the buzzer plays for a
    reminder and a focus session. Her neck's gestures and her light effects are still driven by
    nothing she does: `face_events` never sends a sound or a light, by design (§2.4e).
-3. **A tool turn costs model calls in series.** The light model is asked first (§2.3), the big
-   one picks the tool, then writes the answer; plain conversation is the light call alone. The
+3. **A tool turn costs model calls in series.** The big model picks the tool, then writes the
+   answer; the light one is asked before them only when his words do not already ask for a tool
+   (§2.3). Plain conversation is the light call alone. The
    fast path answers a bare device command with none, and a turn of answer tools only (§2.3)
    skips the last call. The `[turn]` and `[timing]` log lines (§2.11) give the time per message.
 4. **The chat model must be replaced before 14 Apr 2027.** `sandy-chat` (`gpt-4o-mini`, Azure
