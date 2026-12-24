@@ -51,12 +51,11 @@
   "cloud/app/utils/tenant_db.py things.update_many(user_id)"
  ],
  "size": {
-  "cloud/app/api/conversations_api.py": 827,
   "cloud/app/api/voice_ws/session.py": 2965,
   "cloud/app/blocks/tables.py": 876,
   "cloud/app/brain/browser_gate.py": 860,
   "cloud/app/brain/context.py": 854,
-  "cloud/app/brain/lang.py": 1779,
+  "cloud/app/brain/lang.py": 1777,
   "cloud/app/brain/loop.py": 834,
   "cloud/app/brain/tools_blocks.py": 854,
   "cloud/app/features/browser_job.py": 2535,
@@ -64,7 +63,7 @@
   "cloud/app/features/web_page.py": 920,
   "firmware/brain-core/main/sandy_face.c": 2046,
   "firmware/brain-core/main/sandy_voice.c": 2970,
-  "tests/test_browser_fill.py": 1913,
+  "tests/test_browser_fill.py": 1912,
   "tests/test_browser_gate.py": 936
  },
  "swiftlint": {},
