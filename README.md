@@ -13,7 +13,9 @@ firmware for the robot's one board.
 
 **What she does, in plain words:** [FEATURES.md](FEATURES.md). **How it's built,
 every layer and every known defect:** [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md).
-**The rules every change follows:** [CONVENTIONS.md](CONVENTIONS.md).
+**The rules every change follows:** [CONVENTIONS.md](CONVENTIONS.md). **How the app's pages
+are arranged:** [UI_CUSTOMIZATION.md](UI_CUSTOMIZATION.md). **Security:**
+[SECURITY.md](SECURITY.md).
 
 ---
 
@@ -57,20 +59,21 @@ held confirmation?  →  fast path (a bare device command, no model)  →
 model  →  tool calls  →  results  →  model  …  (at most 6 calls)  →  reply
 ```
 
-Nineteen tools are always there (`brain/tools.py`): `remember`, `recall`, `list_add`,
+The everyday tools are always there (`brain/tools.py`): `remember`, `recall`, `list_add`,
 `list_update`, `list_delete`, `log_update`, `log_delete`, `schedule`, `schedule_update`,
-`schedule_cancel`, `summarize`, `device_control`, `device_state`, `scene_apply`,
-`room_restore`, `web_search`, `weather`, `image` and `undo`. They read and write three
+`schedule_cancel`, `summarize`, `device_control`, `device_state`, `web_search`, `weather`,
+`image` and `undo`. They read and write three
 collections (the *blocks*): a log of what happened, lists of things to do, and schedules
 of things that fire. Their kinds come from one table (`blocks/kinds.py`), so a new kind
 of list or log entry is a row there, not new code. A change that can be undone happens
 at once and she offers undo; emptying a list or deleting more than five rows waits for a yes.
 
-Each newer feature brings its own tools in its own module (`tools_skills.py`,
-`tools_tables.py`, `tools_boards.py`, `tools_browser.py`, `tools_radio.py`,
-`tools_listen.py`, `tools_jobs.py`, `tools_people.py`, `tools_brief.py`,
-`tools_tasks.py`, `tools_learning.py`) behind a switch in `SANDY_FLAGS`. The voice session runs the same tools, plus `confirm`, and the
-robot's call adds `end_call`.
+What the app's own screens do has its tools too, for every account: the focus session,
+notifications, remotes, devices, settings, the page layout, the photo album and the robot's
+history. Each newer feature brings its own in its own module, `brain/tools_<feature>.py`,
+behind a switch in `SANDY_FLAGS` (the list is in [FEATURES.md](FEATURES.md)). A chat step is
+sent only the groups of tools the message needs (`brain/tool_groups.py`). The voice session runs
+the same tools, plus `confirm` and `end_call`.
 
 ## Memory
 
@@ -163,6 +166,7 @@ Health check: `GET /health` (503 when the database is down or the reminders stop
 pip install -r requirements-dev.txt   # pinned test and lint tools
 python3 scripts/gate fast             # what your change touches, about a minute
 python3 scripts/gate full             # every check
+python3 scripts/gate contracts        # only what the server, the app and the robot agree on
 ```
 
 The gate ([`scripts/gate/README.md`](scripts/gate/README.md)) is the one command for the tests,
