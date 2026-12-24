@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from websockets.exceptions import WebSocketException
 
-from app.api.metering import listen_seconds_left, voice_seconds_left
+from app.api.metering import voice_seconds_left
 from app.api.voice_ws import calls, face, inbox, listen, noise, resume, speech_lang
 from app.api.voice_ws._config import (
     TOOL_TIMEOUT_S, _APP_CHANNEL, _APP_PREFIX_MS, _APP_SILENCE_MS, _APP_TURNS_BY_GEMINI, _CALL_IDLE_S,
@@ -20,6 +20,7 @@ from app.api.voice_ws.carried import _Carried
 from app.api.voice_ws.device_reader import _DeviceReader, _send_json
 from app.api.voice_ws.handshake import _authenticate, _caps_var, _client_addr, _device_var, _mode_var
 from app.api.voice_ws.listen import _is_listening
+from app.api.voice_ws.listen_mode import _ListenMode
 from app.api.voice_ws.live_dial import (
     _REFUSAL_FRAME, _BoundedSession, _compression, _live_client, _live_refusal, _open_live_session,
 )
@@ -703,7 +704,7 @@ async def _call_watchdog(state: Dict[str, Any]) -> None:
             return
         lis = state.get("listen")
         if lis is not None and lis.listening:
-            # Listening mode keeps its own clocks (`_live_to_device._listen_loop`); the
+            # Listening mode keeps its own clocks (`_ListenMode.listen_loop`); the
             # call's are moved on by its length when it ends.
             await asyncio.sleep(min(1.0, max(0.05, _CALL_IDLE_S / 10)))
             continue
@@ -725,8 +726,6 @@ async def _call_watchdog(state: Dict[str, Any]) -> None:
         await asyncio.sleep(min(1.0, max(0.05, _CALL_IDLE_S / 10)))
 
 
-# How often listening mode's clocks are read (`_live_to_device._listen_loop`).
-_LISTEN_TICK_S = 0.25
 # How often a call looks for background work that ended (`inbox`), and what she is told of it:
 # the one turn the server begins on a call, for work he asked for (`ARCHITECTURE_MAP.md` §2.4e).
 _INBOX_TICK_S = 2.0
@@ -774,7 +773,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     `live_state` carries back the latest resumption handle, whether the server said it's
     hanging up, and (`failure`) why Gemini's side broke. Tool calls run beside the relay,
     so a slow one never stops it reading. `reader`'s barge_in cuts the reply at once. Listening mode is run here too
-    (`_listen_loop`): it starts after her one word, and leaving it has her ask him.
+    (`_ListenMode.listen_loop`): it starts after her one word, and leaving it has her ask him.
     """
     from google.genai import types
 
@@ -784,6 +783,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     carried: _Carried = live_state["carried"]
     turn = _Turn(session, live_state, carried.heard)
     play = _Playback(ws, carried.tx, live_state, turn)
+    listening = _ListenMode(session, live_state, turn, play, reader)
 
     _turn_worked, _switched = carried.worked, carried.switched
     # A tool's own turn may not be her answer: the live model may speak in it («هلا بشغّلها»),
@@ -838,88 +838,6 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         reader.on_barge = play.on_barge
         reader.on_talk_over = play.on_talk_over
 
-    # ── Listening mode (`listen`): its start, its clocks and its end ──────────
-    async def _begin_listening(lis: "listen.Listening") -> None:
-        lis.begin(time.monotonic())
-        await play.send_msg({"type": "mode", "mode": "listen"})
-        logger.info("[voice_ws] listening mode on (session %s)", lis.listen_id)
-
-    def _leave_window(lis: "listen.Listening") -> float:
-        """The window's seconds, kept on the call; the call's own clocks moved on by them, or
-        its deadline would have passed and its last understood turn be an hour old."""
-        now = time.monotonic()
-        took = lis.close_window(now)
-        live_state["listened_s"] = float(live_state.get("listened_s") or 0.0) + took
-        live_state["call_deadline"] = float(live_state["call_deadline"]) + took
-        live_state["understood_at"] = now
-        return took
-
-    async def _stop_listening(lis: "listen.Listening", why: str, *, more: bool = False) -> None:
-        """Out of listening: the last batches written, the session ended, talk again, and the
-        live model told to ask him what to keep (after two hours: whether to go on)."""
-        took = _leave_window(lis)
-        lis.phase = listen.ASKING_MORE if more else listen.ASKED
-        await lis.drain()
-        await loop.run_in_executor(None, lis.end_in_store, took)
-        await play.send_msg({"type": "mode", "mode": "talk"})
-        live_state["listen_last"] = lis
-        if not more:
-            live_state["listen"] = None
-            live_state.setdefault("listen_ended", []).append(lis)
-            lis.finish_trace(why)
-        key = ("voice_listen_more" if more else
-               "voice_listen_ask" if lis.heard_any else "voice_listen_ask_empty")
-        with lang.using(live_state.get("lang") or lis.language):
-            text = lang.say(key, minutes=lang.number(max(1, round(lis.listened_s / 60))))
-        logger.info("[voice_ws] listening mode off (%s, session %s)", why, lis.listen_id)
-        try:
-            # The one text that reaches her about it, and only once she is out of it.
-            await session.send_client_content(
-                turns=[types.Content(role="user", parts=[types.Part(text=text)])],
-                turn_complete=True)
-        except (asyncio.TimeoutError, WebSocketException, OSError, RuntimeError) as exc:
-            # Gemini's socket closing under it: the bridge sees that on its own.
-            logger.warning("[voice_ws] listening mode's question not sent: %s", exc)
-
-    async def _listen_idle(lis: "listen.Listening") -> None:
-        """Ten minutes with nothing said: a soft cue, the note kept, the call closed."""
-        from app.utils.thread_pool import submit_background
-        await play.send_msg({"type": "listen_cue"})
-        await asyncio.sleep(listen.CUE_S)
-        took = _leave_window(lis)
-        await lis.drain()
-        lis.finish_trace("listen_idle")
-        live_state["listen"] = None
-        submit_background(lis.finish, took, _label="listen-finish")
-        live_state["ended"] = "listen_idle"
-
-    async def _listen_loop() -> None:
-        """Listening mode's clocks: a batch sent after a gap, and every way out of it."""
-        while True:
-            await asyncio.sleep(_LISTEN_TICK_S)
-            lis = live_state.get("listen")
-            if lis is None or live_state.get("ended"):
-                continue
-            now = time.monotonic()
-            if lis.phase == listen.ARMING:
-                if now - lis.armed_at >= listen.ARM_MAX_S:
-                    await _begin_listening(lis)
-                continue
-            if not lis.listening:
-                continue
-            lis.tick(now)
-            end_at = getattr(reader, "listen_end_at", None)
-            if end_at is not None and end_at > lis.started_at:
-                await _stop_listening(lis, reader.listen_end_by or "button")
-            elif lis.exit_by:
-                await _stop_listening(lis, lis.exit_by)
-            elif now - lis.heard_at >= listen.IDLE_S:
-                await _listen_idle(lis)
-                return
-            elif now >= lis.window_until:
-                await _stop_listening(lis, "daily_cap" if lis.capped else "window",
-                                      more=not lis.capped)
-
     async def _inbox_loop() -> None:
         """Background work he asked for that ended while this call is on (`inbox`): said at a
         quiet moment, never over him, her, a tool or listening mode. Each such turn is marked
@@ -943,78 +861,6 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             except (asyncio.TimeoutError, WebSocketException, OSError, RuntimeError) as exc:
                 logger.warning("[voice_ws] background work not said on the call: %s", exc)
                 await loop.run_in_executor(None, inbox.unsaid, row["id"])
-
-    def _open_session(who: str, channel: str, language: str) -> str:
-        from app.features import listen_store
-        from app.utils.user_profiles import active_user_profile_context, as_user
-        with active_user_profile_context(as_user(who)):
-            return listen_store.open_session(channel, language)
-
-    def _consent_told(who: str) -> bool:
-        """She reminds him, the first time only, that the others should know she listens."""
-        from app.features import users_store
-        if users_store.listen_consent_told(who):
-            return True
-        users_store.mark_listen_consent(who)
-        return False
-
-    async def _listen_start(args: Dict[str, Any]) -> str:
-        """`listen_start`: a session opens (or the last one goes on), and listening begins after
-        the word her answer asks for."""
-        who = get_voice_identity()
-        said = await turn.his_words()
-        spoken = turn.spoken_in(said)
-        with lang.using(spoken):
-            if not live_state.get("listen_ok"):
-                return lang.say("voice_tool_failed", name=LISTEN_START)
-            cur = live_state.get("listen")
-            if cur is not None and cur.phase in (listen.ARMING, listen.LISTENING):
-                return lang.say("voice_listen_start")
-            go_on = bool(args.get("continue")) and cur is not None and cur.phase == listen.ASKING_MORE
-            if not listen.asks_to_listen(said, go_on=go_on):
-                # Only his own words open it: never her own call after «done», nor a task he asked.
-                logger.info("[voice_ws] listen_start refused: his words (%d chars) do not ask for it",
-                            len(said))
-                return lang.say("voice_listen_not_asked")
-            left = await loop.run_in_executor(None, listen_seconds_left, who)
-            if left <= 0:
-                return lang.say("listen_daily_cap")
-            now = time.monotonic()
-            last = live_state.get("listen_last")
-            if args.get("continue") and last is not None \
-                    and await loop.run_in_executor(None, last.reopen_in_store):
-                lis = last
-                lis.rearm(now, left)
-                ended = live_state.get("listen_ended") or []
-                if lis in ended:
-                    ended.remove(lis)
-            else:
-                if cur is not None:
-                    # Asked whether to go on, and a new one was asked for instead.
-                    cur.phase = listen.ASKED
-                    live_state.setdefault("listen_ended", []).append(cur)
-                    cur.finish_trace("replaced")
-                sid = await loop.run_in_executor(
-                    None, _open_session, who,
-                    "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", spoken)
-                if not sid:
-                    return lang.say("voice_tool_failed", name=LISTEN_START)
-                lis = listen.Listening(who, sid, spoken, now=now, allowed_s=left)
-            live_state["listen"] = lis
-            told = await loop.run_in_executor(None, _consent_told, who)
-            return lang.say("voice_listen_start" if told else "voice_listen_start_first")
-
-    def _listen_stop() -> str:
-        """`listen_stop`: «no» to going on after two hours."""
-        lis = live_state.get("listen")
-        with lang.using(turn.spoken_in("".join(turn.user_buf))):
-            if lis is None or lis.phase != listen.ASKING_MORE:
-                return lang.say("voice_listen_not_now")
-            lis.phase = listen.ASKED
-            live_state["listen"] = None
-            live_state.setdefault("listen_ended", []).append(lis)
-            lis.finish_trace("stopped")
-            return lang.say("voice_listen_stopped")
 
     async def _handle(response) -> bool:
         """Process one Live response; True stops the session. Relays audio, saves STM, gates tools."""
@@ -1193,7 +1039,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             lis = live_state.get("listen")
             if lis is not None and lis.phase == listen.ARMING and (sandy_text or play.turn_audio["n"]):
                 # Her one word is said: from here nothing of his reaches the live model.
-                await _begin_listening(lis)
+                await listening.begin_listening(lis)
             if user_text and sandy_text and not _HAS_LETTERS.search(user_text):
                 # التفريغ رجع نقط: ما منحفظ النقط كأنها سؤاله.
                 logger.warning("[voice_ws] the transcript of the question came "
@@ -1308,7 +1154,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             live_state["end_asked_at"] = time.monotonic()
             return _tool_answer(fc, turn.in_turn_language("voice_end_call"))
         if fc.name == LISTEN_STOP:
-            return _tool_answer(fc, _listen_stop())
+            return _tool_answer(fc, listening.listen_stop())
         # V4.4–V4.5: أمر حسّاس + البوابة مفعّلة → تأكّد إنه صوت المالك أولاً.
         if gate_on and _is_sensitive_call(fc.name, dict(fc.args or {})):
             verified = await loop.run_in_executor(
@@ -1323,7 +1169,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 return _tool_answer(fc, turn.in_turn_language("voice_gate_refused"))
         if fc.name == LISTEN_START:
             # The session's own: recording others is the account owner's call (gated above).
-            return _tool_answer(fc, await _listen_start(dict(fc.args or {})))
+            return _tool_answer(fc, await listening.listen_start(dict(fc.args or {})))
         if fc.name in _SWITCH_ONCE:
             key = fc.name + json.dumps(dict(fc.args or {}), sort_keys=True, ensure_ascii=False,
                                        default=str)
@@ -1480,7 +1326,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     carried.on_undelivered = _tell_undelivered
     await _tell_undelivered()
     ka = asyncio.create_task(play.keepalive())
-    lt = asyncio.create_task(_listen_loop())
+    lt = asyncio.create_task(listening.listen_loop())
     ib = asyncio.create_task(_inbox_loop())
     try:
         while True:

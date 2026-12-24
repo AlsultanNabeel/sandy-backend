@@ -22,7 +22,7 @@ ALLOWED = {
         "(kept for her next turn, no reply of its own)",
     ("api/voice_ws/session.py", "_inbox_loop", "send_client_content"):
         "background work he asked for, said on the call he still has open (spoken_by: job)",
-    ("api/voice_ws/session.py", "_stop_listening", "send_client_content"):
+    ("api/voice_ws/listen_mode.py", "stop_listening", "send_client_content"):
         "listening mode he started ends, and she asks him about it on his call",
     ("api/voice_ws/speaker.py", "_learn_voice", "send_client_content"):
         "his voice being learned, on the call he opened for it",
