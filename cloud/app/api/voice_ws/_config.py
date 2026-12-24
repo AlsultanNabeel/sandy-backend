@@ -204,6 +204,13 @@ _SILENCE_GAP_S = _VAD_SILENCE_MS / 1000.0
 _BARGE_MIN_MS = 1200
 # How strongly a frame must repeat at a speaking pitch to count as a voice (0–1).
 _VOICED_MIN = 0.45
+# On the app's call, while she is audibly speaking and his own level is known: a short word
+# («وقف», «استنى», «stop») is enough. Her voice through the phone's echo canceller is far under
+# his level (`noise.far`), and a fan, a car or a cough is not pitched for this long (`_voiced`).
+_APP_BARGE_MS = 250
+# On the app's call a gap this short between his words keeps what was held: a stop consonant or
+# a breath started the count again, and dropped the first syllable of a short answer.
+_HELD_GAP_MS = 250
 # نفس الحدّ لمّا ما قالت ولا كلمة بعد إقفال الدور (غالبًا بيكمّل جملته). شوف `_barge_bar_ms`.
 _CONTINUE_MIN_MS = 800
 # Voiced speech that opens a turn when she is not answering: a word, not a bang.

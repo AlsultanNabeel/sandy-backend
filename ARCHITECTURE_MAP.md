@@ -2153,7 +2153,7 @@ Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each sen
 10 s; she does not think before speaking, said per model at each dial (`session._thinking_for`,
 8 Dec 2026): the 2.5 native-audio line gets `thinking_budget=0`, the 3.x line (`gemini-3.8-live`
 refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a model that
-refuses its thinking setting is dialled again without one (remembered per process); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
+refuses its thinking setting is dialled again without one (remembered on the pinned model's row, `_config.remember_refusal`); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
 model listing runs off the audio loop, never offering a model made for transcription, translation or
 robotics (`_NOT_A_CALL_RE`, since 23 Dec 2026). Tools run beside the relay, together when a turn
 asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout answers
@@ -2161,7 +2161,13 @@ the model «unknown, don't claim it»), and calls Gemini cancels are never answe
 ran all the same is told to her as a note with no reply of its own (`voice_ran_unheard`: do not
 run it again). While a round is out (`tools_out`) she counts as answering and only the full
 barge bar (`_BARGE_MIN_MS`, 1.2 s of voice) opens his turn, since opening it makes Gemini take
-the call back; and her audio from before his turn closed no longer cancels the warm-up after it
+the call back. While she is audibly speaking on the app's call (`live_state["app"]`) and his level
+is known (`noise.near_level`), a short word is enough: `_APP_BARGE_MS` (250 ms of voice), and a
+gap of up to `_HELD_GAP_MS` (250 ms) between his words keeps what was held instead of starting
+the count again, which also stopped dropping the first syllable of a short answer (24 Dec 2026:
+twenty seconds of talking over her story cut nothing). Her own voice through the phone's echo
+canceller stays under `noise.NEAR_FACTOR` of his level and noise is not pitched, so neither cuts
+her; the robot's call keeps the 1.2 s bar and its own `barge_in`; and her audio from before his turn closed no longer cancels the warm-up after it
 (`_she_is_really_answering`; since 13 Dec 2026: on 10 Dec a scrap right after a task request
 opened a turn on the bare 200 ms onset bar, the tool was taken back and she said «أنا معاك وعم
 بسمعك» and nothing happened). A

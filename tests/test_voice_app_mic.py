@@ -407,3 +407,116 @@ def test_while_a_tool_runs_only_real_speech_opens_his_turn(loop):
 
     assert "start" not in run(10), "a second of talk took her tool back"
     assert "start" in run(20)
+
+
+class _CountingReader(_Reader):
+    """Counts the frames handed out, and at which one he was taken to talk over her."""
+
+    def __init__(self, chunks) -> None:
+        super().__init__(chunks)
+        self.n = 0
+        self.cut_at = None
+        self.on_talk_over = lambda: self.cut_at is None and setattr(self, "cut_at", self.n)
+
+    async def frames(self):
+        for c in self._chunks:
+            self.n += 1
+            yield c
+
+
+def _over_her(chunks, *, app=True, near=3000.0):
+    """Run `chunks` while she is audibly answering on the app (or the robot), his level known."""
+    import time as _time
+
+    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.speaker import _RecentAudio
+
+    now = _time.monotonic()
+    state: dict = {"replying": True, "turn_closed_at": now - 3, "last_out_at": now + 60,
+                   "near_levels": [near]}
+    if app:
+        state["app"] = True
+    reader = _CountingReader(chunks)
+    session = _StatefulSession()
+    lp = asyncio.new_event_loop()
+    try:
+        lp.run_until_complete(_device_to_live(reader, session, _RecentAudio(),
+                                              verify=False, live_state=state))
+    finally:
+        lp.close()
+    return session.order, reader.cut_at
+
+
+_ROOM = [_app_frame(30, ms=100)] * 10
+
+
+def test_a_short_word_over_her_on_the_app_silences_her_within_half_a_second():
+    """24 Dec 2026: he talked over her story for twenty seconds and no interruption was logged:
+    it took 1.2 s of voice with no quiet frame between, so each gap between words started
+    the count again. «وقف» (two syllables and a stop between) now cuts her within the word."""
+    word = [_app_frame(2500, ms=100)] * 2 + [_pause(100)] + [_app_frame(2500, ms=100)]
+    order, cut_at = _over_her(_ROOM + word + [_pause(100)] * 12)
+    assert order[:1] == ["start"], f"a clear word did not cut her: {order}"
+    assert cut_at is not None and cut_at - len(_ROOM) <= 5, \
+        f"cut {(cut_at or 0) - len(_ROOM)} frames of 100 ms into his word"
+
+
+def test_her_own_voice_from_the_phone_speaker_does_not_cut_her():
+    """What the echo canceller lets through is her voice, pitched, for as long as she talks,
+    but far under his: it must not count as him."""
+    order, cut_at = _over_her(_ROOM + [_app_frame(700, ms=100)] * 40)
+    assert "start" not in order and cut_at is None, order
+
+
+def test_a_cough_or_a_fan_over_her_does_not_cut_her():
+    rng = np.random.default_rng(11)
+    burst = [rng.normal(0, 3000, 1600).astype("<i2").tobytes() for _ in range(4)]
+    blip = [_app_frame(2500, ms=100)] + [_pause(100)] * 5      # the cough's one voiced moment
+    fan = [rng.normal(0, 1500, 1600).astype("<i2").tobytes() for _ in range(30)]
+    order, cut_at = _over_her(_ROOM + burst + blip + fan + [_pause(100)] * 10)
+    assert "start" not in order and cut_at is None, order
+
+
+def test_with_his_level_unknown_the_app_keeps_the_long_bar():
+    """No turn of his has set his level yet, so nothing tells her echo from him: a word alone
+    does not cut her."""
+    word = [_app_frame(2500, ms=100)] * 2 + [_pause(100)] + [_app_frame(2500, ms=100)]
+    order, _ = _over_her(_ROOM + word + [_pause(100)] * 12, near=0.0)
+    assert "start" not in order, order
+
+
+def test_the_app_call_is_marked_as_the_apps():
+    import pathlib
+
+    import app.api.voice_ws.session as session_mod
+
+    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    assert 'live_state["app"] = _channel == _APP_CHANNEL' in src
+
+
+def test_the_robots_bar_is_as_it_was():
+    word = [_app_frame(2500, ms=100)] * 2 + [_pause(100)] + [_app_frame(2500, ms=100)]
+    order, _ = _over_her(_ROOM + word + [_pause(100)] * 12, app=False)
+    assert "start" not in order, f"the robot's call now cuts her on one word: {order}"
+
+
+def test_the_first_syllable_of_a_short_answer_reaches_gemini():
+    """The same reset lost the start of a short answer: a first syllable under the onset bar,
+    then a stop consonant's quiet frame, and that syllable was dropped (24 Dec 2026: a 1.3 s
+    answer was heard as three characters)."""
+    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.speaker import _RecentAudio
+
+    answer = [_app_frame(2500, ms=100), _pause(100)] + [_app_frame(2500, ms=100)] * 4
+    session = _StatefulSession()
+    lp = asyncio.new_event_loop()
+    try:
+        lp.run_until_complete(_device_to_live(_Reader(_ROOM + answer + [_pause(100)] * 12), session,
+                                              _RecentAudio(), verify=False,
+                                              live_state={"app": True}))
+    finally:
+        lp.close()
+    assert session.order[:1] == ["start"]
+    # Every frame from the first syllable to the 900 ms of quiet that close it, each 100 ms
+    # frame in three pieces of at most 40 ms.
+    assert session.audio == (len(answer) + 9) * 3, f"{session.audio} pieces reached Gemini"

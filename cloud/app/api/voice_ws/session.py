@@ -27,6 +27,7 @@ from app.api.voice_ws._config import (
     remember_refusal,
     remember_live_model,
     _ANTI_REPLAY_MS,
+    _APP_BARGE_MS,
     _APP_DUPLEX,
     _APP_PREFIX_MS,
     _APP_SILENCE_MS,
@@ -41,6 +42,7 @@ from app.api.voice_ws._config import (
     _CONTINUE_MIN_MS,
     _ONSET_VOICED_MS,
     _CHUNK_BYTES,
+    _HELD_GAP_MS,
     _HELD_MS_MAX,
     _JUDGED_MAX_BYTES,
     _SILENCE_GAP_S,
@@ -1001,6 +1003,8 @@ async def _live_session(ws, remote: str) -> None:
         # الهوية بتتمرّر كوسيط: متغيّر السياق ما بيعبر لخيط المجمّع.
         _who = get_voice_identity()
         _channel = get_voice_channel()
+        # The app's call: a short word cuts her, and a gap between words keeps what was held.
+        live_state["app"] = _channel == _APP_CHANNEL
         # التسخين بيستنّى لآخر المكالمة (شوف `prompt_prewarm.hold`).
         from app.utils import prompt_prewarm
         prompt_prewarm.hold(_who)
@@ -1501,11 +1505,16 @@ def _barge_bar_ms(state: Dict[str, Any]) -> float:
 
     الحدّ بينزل (مش بينفتح) طالما ما طلع منها ولا صوت بعد إقفال الدور: وقفة التفكير
     بنصّ الجملة غالبًا أقصر من الحدّ الكامل، ومقاطعة ردّ ما بلّش أرخص. While a tool she
-    called runs it is the full bar: opening his turn makes Gemini take the call back.
+    called runs it is the full bar: opening his turn makes Gemini take the call back. On the
+    app's call, once his level is known, a short word cuts her (`_APP_BARGE_MS`).
     """
     if state.get("tools_out"):
         return _BARGE_MIN_MS
-    return _CONTINUE_MIN_MS if _she_has_not_spoken_yet(state) else _BARGE_MIN_MS
+    if _she_has_not_spoken_yet(state):
+        return _CONTINUE_MIN_MS
+    if state.get("app") and noise.near_level(state):
+        return _APP_BARGE_MS
+    return _BARGE_MIN_MS
 
 
 def _she_is_really_answering(state: Dict[str, Any]) -> bool:
@@ -1635,6 +1644,8 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
     held_voiced_ms = 0.0
     # The voiced frames' loudness, held and in the open turn: far or near (`noise`).
     held_levels: List[float] = []
+    # Quiet since the last speech frame held (the app's call keeps a short gap, `_HELD_GAP_MS`).
+    held_gap_ms = 0.0
     turn_levels: List[float] = []
     far_dropped = 0
     # The last barge_in from the robot already acted on.
@@ -1826,6 +1837,7 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                              and _she_is_really_answering(state) and not barged)
                 held.append(chunk)
                 held_ms += ms
+                held_gap_ms = 0.0
                 if _voiced(samples):
                     held_voiced_ms += ms
                     held_levels = (held_levels + [rms])[-64:]
@@ -1877,6 +1889,11 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                 held.clear()
                 held_ms = 0.0
                 held_voiced_ms = 0.0
+            elif not speaking and held and state.get("app") and held_gap_ms + ms <= _HELD_GAP_MS:
+                # A gap between his words: what was held waits for the rest of them.
+                held.append(chunk)
+                held_ms += ms
+                held_gap_ms += ms
             elif not speaking and held:
                 # The noise died before it became a sentence.
                 held.clear()
