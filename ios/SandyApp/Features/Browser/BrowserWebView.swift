@@ -342,10 +342,15 @@ struct BrowserEndedView: View {
     let jobId: String
     @State private var picture: UIImage?
 
+    /// A job that finished says what came of it; only one that stopped short asks why.
+    static func heading(_ job: BrowserJobView) -> String {
+        job.status == "done" ? "browser.endedDone" : "browser.endedWhy"
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(lang.s("browser.endedWhy"))
+                Text(lang.s(Self.heading(job)))
                     .font(Theme.Typography.caption.weight(.semibold))
                     .foregroundColor(Theme.Colors.secondaryText)
                 Text(ended)

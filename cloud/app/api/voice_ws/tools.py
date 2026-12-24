@@ -91,7 +91,7 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 12: `settings` turns his «reply on the robot» switch on and off.
 # Rev 13: one rule on how long she answers (`reply_length`) closes the text, in place of the
 # brevity lines and the exception to them (rev 6).
-_PROMPT_REV = 13
+_PROMPT_REV = 14
 
 
 def _variant(gate_on: bool) -> str:

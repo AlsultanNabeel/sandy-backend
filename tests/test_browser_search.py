@@ -87,7 +87,7 @@ def _agent(monkeypatch, result="", commits=False, sends="send"):
 def test_a_search_is_asked_to_find_not_to_fill_and_in_his_language(monkeypatch):
     a = _agent(monkeypatch, result="Hotel A, 95 EUR")
     assert a.built["task"].startswith("Find this for the user on this site: " + GOAL)
-    assert "Never book, reserve, buy, pay" in a.built["task"] and "in Arabic" in a.built["task"]
+    assert "Never book, reserve, buy, pay" in a.built["task"] and "in spoken Palestinian Arabic" in a.built["task"]
     assert "Fill the form" not in a.built["task"]
 
 
@@ -103,7 +103,7 @@ def test_a_search_answers_one_item_a_line_and_reads_what_the_list_hides():
     # 16 Dec 2026, Booking: each hotel came back as a number with points under it, which his
     # phone numbered 1 every time, and some details read «not clearly shown in the visible part».
     task = browser_job._task({"mode": browser_job.BROWSE, "goal": GOAL, "lang": "en"})
-    assert "a numbered list, one item a line, its name in bold" in task
+    assert "a numbered list, one item a line, its name then its details" in task
     assert "Never put points under an item" in task
     assert "open that item's page on this site, or scroll and read the whole page" in task
     assert "rather than saying it is not shown" in task
