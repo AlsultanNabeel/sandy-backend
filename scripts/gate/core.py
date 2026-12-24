@@ -21,9 +21,9 @@ SKIPPED = "skipped"
 BLOCKED = "blocked"
 NEEDS_ROBOT = "needs the robot"
 
-# The levels, cheapest first. A later stage adds one here (security, contracts, speed) and tags
-# its checks with it; nothing else changes.
-LEVELS = ("fast", "full")
+# The levels, cheapest first. A later stage adds one here (security, contracts) and tags its
+# checks with it; nothing else changes. Speed measures, so it runs on its own, never inside full.
+LEVELS = ("fast", "full", "speed")
 
 # The parts of Sandy a change can touch. "repo" is the whole tree: checks on it run for any change.
 AREAS = ("server", "app", "robot", "repo")
@@ -66,6 +66,8 @@ class Context:
     ci: bool
     base: str | None
     python: str = sys.executable
+    # Speed: write what was measured as the new numbers and budgets (`speed.record`).
+    record: bool = False
 
     def changed_in(self, *prefixes: str) -> list[str] | None:
         if self.changed is None:

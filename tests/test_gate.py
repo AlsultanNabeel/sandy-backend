@@ -240,3 +240,110 @@ def test_the_hook_stops_a_failing_push(copy: Path):
                          env={**os.environ, "SANDY_PYTHON": sys.executable})
     assert run.returncode == 1, run.stdout + run.stderr
     assert "the push is stopped" in run.stdout
+
+
+# ── The speed level ─────────────────────────────────────────────────────────
+
+import json  # noqa: E402
+
+import queries  # noqa: E402
+import speed  # noqa: E402
+
+
+def _speed_ctx(record: bool = False) -> core.Context:
+    ctx = _ctx("speed")
+    ctx.record = record
+    return ctx
+
+
+def test_a_query_no_index_serves_is_caught(monkeypatch, tmp_path):
+    """A planted query on a field no index starts with fails the gate at its own line; one on
+    an indexed field, on its id, or on an index the code made itself passes."""
+    planted = [
+        {"collection": "sandy_items", "method": "find", "filter": ["text"], "sort": [],
+         "where": "cloud/app/blocks/items.py:42", "indexes": []},
+        {"collection": "sandy_items", "method": "find", "filter": ["list", "user_id"], "sort": [],
+         "where": "cloud/app/blocks/items.py:50", "indexes": []},
+        {"collection": "sandy_items", "method": "find_one", "filter": ["_id"], "sort": [],
+         "where": "cloud/app/blocks/items.py:60", "indexes": []},
+        {"collection": "lazy", "method": "find", "filter": ["key"], "sort": [],
+         "where": "cloud/app/x.py:7", "indexes": [["_id"], ["key"]]},
+        {"collection": "photos", "method": "find", "filter": ["chat_id"], "sort": [],
+         "where": "cloud/app/y.py:3", "indexes": []},
+        {"collection": "photos", "method": "create_index", "filter": ["chat_id", "at"],
+         "sort": [], "where": "cloud/app/y.py:1", "indexes": []},
+    ]
+    boot = {"sandy_items": [["_id"], ["user_id", "list"]]}
+
+    def run(ctx, cmd, **kw):
+        if "query_recorder" in cmd:
+            Path(kw["env"]["SANDY_QUERY_LOG"]).write_text(json.dumps(planted))
+            return 0, ""
+        return 0, json.dumps(boot)
+    monkeypatch.setattr(checks, "run_tool", run)
+    result = checks.query_indexes(_speed_ctx())
+    assert result.status == core.FAILED, result.detail
+    assert [(f.path, f.line) for f in result.findings] == [("cloud/app/blocks/items.py", 42)]
+    assert "sandy_items.find on text" in result.findings[0].message
+
+
+def test_a_slow_answer_is_over_its_budget(monkeypatch, tmp_path):
+    monkeypatch.setattr(speed, "SPEED_FILE", tmp_path / "speed.json")
+    monkeypatch.setattr(speed, "busy", lambda: [])
+    numbers = {"GET /api/items p95_ms": 20.0}
+    first = checks._against_budget(_speed_ctx(), "server", numbers)
+    assert first.status == core.BLOCKED, "no budget is never a pass"
+    assert checks._against_budget(_speed_ctx(record=True), "server", numbers).status == core.PASSED
+    assert speed.load()["budgets"]["server"] == {"GET /api/items p95_ms": 30.0}
+    assert checks._against_budget(_speed_ctx(), "server", numbers).status == core.PASSED
+    slow = checks._against_budget(_speed_ctx(), "server", {"GET /api/items p95_ms": 45.0})
+    assert slow.status == core.FAILED and "over its budget 30" in slow.findings[0].message
+
+
+def test_a_busy_mac_is_not_measured(monkeypatch):
+    monkeypatch.setattr(speed, "busy", lambda: ["4242 python -m pytest tests/"])
+    for check in (checks.server_speed, checks.firmware_size):
+        result = check(_speed_ctx(record=True))
+        assert result.status == core.BLOCKED and "busy" in result.detail
+    assert checks.app_scrolling(_speed_ctx()).status == core.BLOCKED
+
+
+def test_a_mac_that_got_busy_while_timing_keeps_nothing(monkeypatch, tmp_path):
+    monkeypatch.setattr(speed, "SPEED_FILE", tmp_path / "speed.json")
+    monkeypatch.setattr(speed, "busy", lambda: ["4243 xcodebuild test"])
+    timed = checks._against_budget(_speed_ctx(record=True), "server", {"GET /api/items p95_ms": 9.0})
+    assert timed.status == core.BLOCKED and not (tmp_path / "speed.json").exists()
+    sized = checks._against_budget(_speed_ctx(record=True), "robot", {"image_bytes": 2894660.0},
+                                   size=True)
+    assert sized.status == core.PASSED and "image_bytes 2894660" in sized.detail, sized.detail
+
+
+def test_another_test_run_on_this_mac_is_seen():
+    import subprocess
+    import time
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)", "-m", "pytest"])
+    mine = subprocess.Popen(["sleep", "20"])
+    try:
+        time.sleep(0.3)
+        seen = speed.busy(own_pid=mine.pid)
+        assert any(line.startswith(f"{other.pid} ") for line in seen), seen
+        assert not any(line.startswith(f"{mine.pid} ") for line in seen)
+    finally:
+        other.kill()
+        mine.kill()
+
+
+def test_what_each_tool_says_is_read():
+    log = "Test Case '-[SandyAppUITests testLaunchPerformance]' measured [Duration (AppLaunch), s] " \
+          "average: 0.512, relative standard deviation: 3.1%"
+    assert speed.launch_numbers(log) == {"start_ms": 512.0}
+    size = {"total_size": 2893759, "layout": [{"name": "DIRAM", "used": 173849},
+                                              {"name": "Flash Code", "used": 1414342}]}
+    assert speed.firmware_numbers(json.dumps(size)) == {
+        "image_bytes": 2893759.0, "diram_used_bytes": 173849.0, "flash_code_used_bytes": 1414342.0}
+    line = json.dumps({"GET /api/kinds": {"p50_ms": 1.0, "p95_ms": 2.0, "queries_ms": 0.1}})
+    assert speed.server_numbers(line) == {"GET /api/kinds p95_ms": 2.0, "GET /api/kinds queries_ms": 0.1}
+    logged = f"{line}\n[photo_album] init failed: no GridFS\n[stm] summary failed: x\n"
+    assert speed.server_numbers(logged) == speed.server_numbers(line), "the server's log comes after"
+    assert queries.shape({"where": "cloud/app/a.py:9", "collection": "c", "method": "find",
+                          "filter": []}) == "cloud/app/a.py c.find(-)"

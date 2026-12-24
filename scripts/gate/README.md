@@ -6,6 +6,7 @@ One command says whether Sandy is healthy. The laptop, the pre-push hook and CI 
 python3 scripts/gate fast     # what your change touches, for every push
 python3 scripts/gate full     # every check on what your change touches
 python3 scripts/gate full --all   # everything, whatever changed (CI on main)
+python3 scripts/gate speed --all  # the speed level, on a free Mac (below)
 ```
 
 Run it with the project's venv (`~/sandy_app_venv/bin/python scripts/gate fast`) so it finds the
@@ -40,7 +41,34 @@ test helper; when no test names it, or a conftest or a pin changed, all of them 
 | Swift type check, layout engine tests, app build and tests on a simulator | | yes |
 
 A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
-level (security, contracts, speed) is one more name in `core.LEVELS`.
+level (security, contracts) is one more name in `core.LEVELS`.
+
+## The speed level
+
+`speed` runs on its own, never inside fast or full: it measures, and a measurement takes minutes.
+
+| check | what |
+|---|---|
+| server: every query has an index | the whole test suite with `tests/query_recorder.py`, each query the server's code makes held to the indexes it makes as it boots or on first use (`queries.py`; a vector search has its own Atlas index); a new one no index serves fails at its line |
+| server: answer times | `speed_server.py`: an account with 300 rows of each kind, each main route asked 40 times and a chat turn with her model replaced (nothing is paid); p95 and the ms spent in database calls |
+| app: start | Xcode's launch metric (`SandyAppUITests`), to the sign-in screen |
+| app: scrolling | blocked: it needs a signed-in account with rows on the simulator |
+| robot: firmware size and memory | a real build, then `idf.py size --format json2`: the image, flash code and data, DIRAM, IRAM, RTC |
+
+A number is taken only when nothing else builds or tests on this Mac (`speed.busy`: another gate,
+a pytest, an xcodebuild, an ESP-IDF build), asked before a time is taken and again after it;
+otherwise the check says blocked and keeps nothing. A size is the same on a busy Mac. Budgets live in
+`speed.json` and come only from a measurement on a free Mac:
+
+```bash
+python3 scripts/gate speed --all --record   # measure and keep the numbers and budgets
+```
+
+A budget is the number measured with half again on top for a time, 2% for a size. With no budget
+yet a check says blocked, never passed. The queries no index serves today are the `queries` list
+of `baseline.json`; it only comes down, and `--record` takes off the ones gone. Mongomock is not
+Atlas: its times hold the server's own code to its pace, and the index check is what speaks for
+a real account's data.
 
 ## The baseline
 

@@ -14,7 +14,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 BASELINE = Path(__file__).with_name("baseline.json")
-SECTIONS = ("size", "duplicates", "unused", "swiftlint")
+SECTIONS = ("size", "duplicates", "unused", "swiftlint", "queries")
+# The sections that are lists of names, not counts by file: unused names, and the queries no
+# index serves (`queries.py`, the speed level).
+LISTS = ("unused", "queries")
 
 # Over this many lines a file is too big. Swift has its own limit in .swiftlint.yml (file_length),
 # counted with SwiftLint's other warnings, so it is not measured twice here.
@@ -244,11 +247,11 @@ def load(path: Path = BASELINE) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    return {s: data.get(s, [] if s == "unused" else {}) for s in SECTIONS}
+    return {s: data.get(s, [] if s in LISTS else {}) for s in SECTIONS}
 
 
 def dump(data: dict) -> str:
-    return json.dumps({s: data[s] for s in SECTIONS}, indent=1, sort_keys=True,
+    return json.dumps({s: data[s] for s in SECTIONS if s in data}, indent=1, sort_keys=True,
                       ensure_ascii=False) + "\n"
 
 
@@ -257,8 +260,8 @@ def grown(old: dict, new: dict) -> list[str]:
     out = []
     for section in SECTIONS:
         a, b = old.get(section), new.get(section)
-        if section == "unused":
-            out += [f"unused: {name}" for name in sorted(set(b or []) - set(a or []))]
+        if section in LISTS:
+            out += [f"{section}: {name}" for name in sorted(set(b or []) - set(a or []))]
             continue
         for key, value in (b or {}).items():
             before = (a or {}).get(key, 0)
@@ -275,10 +278,12 @@ def tightened(old: dict, now: dict) -> dict:
     """The baseline lowered to what is measured now, never raised."""
     out = {}
     for section in SECTIONS:
+        if section not in old:
+            continue
         a, b = old[section], now.get(section)
         if b is None:
             out[section] = a
-        elif section == "unused":
+        elif section in LISTS:
             out[section] = sorted(set(a) & set(b))
         elif section == "swiftlint":
             out[section] = {}

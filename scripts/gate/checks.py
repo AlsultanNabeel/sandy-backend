@@ -15,12 +15,15 @@ from pathlib import Path
 
 import c_order
 import debt
+import queries
+import speed
 import tools
 from core import (BLOCKED, FAILED, NEEDS_ROBOT, PASSED, SKIPPED, Check, Context, Finding,
                   Result, git, run_tool, tracked_files)
 
 FAST_FULL = frozenset({"fast", "full"})
 FULL = frozenset({"full"})
+SPEED = frozenset({"speed"})
 
 # Coverage of cloud/app may not fall under this. 86 sits under the 88.6 of 22 Dec 2026: close
 # enough that deleting a tested module is caught, loose enough that an ordinary refactor is not.
@@ -63,14 +66,17 @@ def _baseline_at_base(ctx: Context) -> dict | None:
     text = since and git(ctx.root, "show", f"{since.strip()}:scripts/gate/baseline.json")
     if not text:
         return None
-    return {s: json.loads(text).get(s, [] if s == "unused" else {}) for s in debt.SECTIONS}
+    # Only the sections the base already had: a section new on this branch starts its debt here.
+    data = json.loads(text)
+    return {s: data[s] for s in debt.SECTIONS if s in data}
 
 
 def baseline_only_shrinks(ctx: Context) -> Result:
     before = _baseline_at_base(ctx)
     if before is None:
         return Result(SKIPPED, f"no baseline on {ctx.base or 'a base branch'} to compare with")
-    raised = debt.grown(before, debt.load(ctx.root / "scripts/gate/baseline.json"))
+    now = debt.load(ctx.root / "scripts/gate/baseline.json")
+    raised = debt.grown(before, {s: now[s] for s in before})
     findings = [Finding("scripts/gate/baseline.json", None, f"raised: {r}",
                         "fix the code instead; the baseline only goes down") for r in raised]
     return Result(FAILED if findings else PASSED, findings=findings)
@@ -78,7 +84,7 @@ def baseline_only_shrinks(ctx: Context) -> Result:
 
 def _against_baseline(ctx: Context, section: str, now, findings_for) -> Result:
     allowed = debt.load(ctx.root / "scripts/gate/baseline.json")[section]
-    if section == "unused":
+    if section in debt.LISTS:
         new = sorted(set(now) - set(allowed))
         lower = len(set(allowed) - set(now))
     else:
@@ -275,25 +281,31 @@ def c_declaration_order(ctx: Context) -> Result:
     return Result(FAILED if findings else PASSED, f"{len(files)} files", findings)
 
 
-def robot_build(ctx: Context) -> Result:
+def _idf_build(ctx: Context, then: list[str] | None = None) -> tuple[Result | None, str]:
+    """A real build of the robot brain in a throwaway folder, and ``then`` run on that build
+    (`size`); a Result when it could not run or failed, and what ``then`` printed."""
     idf = tools.idf_command()
     if idf is None:
         return Result(BLOCKED, "ESP-IDF is not installed here",
                       [Finding("firmware/brain-core", None, f"no idf.py and no {tools.IDF_ACTIVATE}",
-                               f"install ESP-IDF {tools.IDF_VERSION}")])
+                               f"install ESP-IDF {tools.IDF_VERSION}")]), ""
     project = ctx.root / "firmware/brain-core"
     code, out = run_tool(ctx, idf + ["--version"], cwd=project, timeout=120)
     if tools.IDF_VERSION not in out:
-        return Result(BLOCKED, f"ESP-IDF here is not {tools.IDF_VERSION}: {out.strip()[-80:]}")
+        return Result(BLOCKED, f"ESP-IDF here is not {tools.IDF_VERSION}: {out.strip()[-80:]}"), ""
     # secrets.h is not in git (the Wi-Fi password, the voice key); the compiler needs only its
     # names, so a build without one uses the example and takes it away again.
     secrets = project / "main/secrets.h"
     placeholder = not secrets.exists()
     if placeholder:
         secrets.write_text((project / "main/secrets.example.h").read_text())
+    after = ""
     try:
         with tempfile.TemporaryDirectory(prefix="gate-idf-") as build:
             code, out = run_tool(ctx, idf + ["-B", build, "build"], cwd=project, timeout=2400)
+            if code == 0 and then:
+                code, after = run_tool(ctx, idf + ["-B", build, *then], cwd=project, timeout=600)
+                out = after if code else out
     finally:
         if placeholder:
             secrets.unlink()
@@ -303,7 +315,12 @@ def robot_build(ctx: Context) -> Result:
     if code and not findings:
         findings.append(Finding("firmware/brain-core", None, out.strip()[-400:],
                                 "run idf.py build by hand"))
-    return Result(FAILED if code else PASSED, findings=findings)
+    return (Result(FAILED, findings=findings) if code else None), after
+
+
+def robot_build(ctx: Context) -> Result:
+    failed, _ = _idf_build(ctx)
+    return failed or Result(PASSED)
 
 
 def robot_on_board(ctx: Context) -> Result:
@@ -440,6 +457,134 @@ def app_build_and_tests(ctx: Context) -> Result:
     return Result(FAILED if code else PASSED, detail, findings)
 
 
+# ── Speed ────────────────────────────────────────────────────────────────────
+# What is measured, and against what, is speed.py; which queries no index serves, queries.py.
+
+def _free(ctx: Context) -> Result | None:
+    """Blocked while anything else builds or tests on this Mac: its number would say nothing."""
+    others = speed.busy()
+    if not others:
+        return None
+    return Result(BLOCKED, f"this Mac is busy ({len(others)} others): not measured",
+                  [Finding("scripts/gate/speed.py", None, f"also running: {others[0]}",
+                           "measure when nothing else builds or tests here")])
+
+
+def _said(numbers: dict) -> str:
+    return ", ".join(f"{k} {int(v) if float(v).is_integer() else v}" for k, v in numbers.items())
+
+
+def _against_budget(ctx: Context, section: str, numbers: dict, *, size: bool = False) -> Result:
+    # A time is worth something only if the Mac was still free when it ended; a size is the same
+    # on a busy one.
+    busy_after = None if size else _free(ctx)
+    if busy_after:
+        return busy_after
+    if ctx.record:
+        speed.record(section, numbers, size=size)
+        return Result(PASSED, f"measured and kept: {_said(numbers)}")
+    over = speed.over(section, numbers)
+    if over is None:
+        return Result(BLOCKED, f"no budget yet (measured {_said(numbers)})",
+                      [Finding("scripts/gate/speed.json", None, f"no {section} budget measured",
+                               "python3 scripts/gate speed --record, on a free Mac")])
+    findings = [Finding("scripts/gate/speed.json", None, f"{name}: {now:g}, over its budget {cap:g}",
+                        "find what made it slower; a budget is raised only by a new measurement")
+                for name, now, cap in over]
+    return Result(FAILED if findings else PASSED, _said(numbers), findings)
+
+
+def query_indexes(ctx: Context) -> Result:
+    """Every query the server's code makes in the tests, held to the indexes it makes."""
+    problem = tools.python_tool_problem(ctx.python, "pytest")
+    if problem:
+        return Result(BLOCKED, problem)
+    with tempfile.TemporaryDirectory(prefix="gate-q-") as tmp:
+        log = Path(tmp) / "queries.json"
+        env = {"SANDY_QUERY_LOG": str(log),
+               "PYTHONPATH": os.pathsep.join([str(ctx.root / "tests"), os.environ.get("PYTHONPATH", "")])}
+        code, out = run_tool(ctx, [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                   "-p", "query_recorder", "--tb=no", "tests/"], env=env, timeout=3600)
+        if not log.exists():
+            return Result(FAILED, "the tests wrote down no query",
+                          [Finding("tests/query_recorder.py", None, out.strip()[-300:], "run it by hand")])
+        records = queries.load(log.read_text(encoding="utf-8"))
+    code, boot = run_tool(ctx, [ctx.python, "-c", queries.BOOT],
+                          env={"PYTHONPATH": str(ctx.root / "cloud")}, timeout=300)
+    try:
+        indexes = json.loads(boot.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return Result(FAILED, "the server's boot indexes could not be read",
+                      [Finding("scripts/gate/queries.py", None, boot.strip()[-300:], "run BOOT by hand")])
+    unserved = queries.unserved(records, indexes)
+    if ctx.record:
+        path = ctx.root / "scripts/gate/baseline.json"
+        old = debt.load(path)
+        # The first record writes the list; after it, a record only takes names off it.
+        first = "queries" not in json.loads(path.read_text(encoding="utf-8"))
+        kept = sorted(unserved) if first else debt.tightened(old, {"queries": sorted(unserved)})["queries"]
+        path.write_text(debt.dump({**old, "queries": kept}), encoding="utf-8")
+
+    def say(name):
+        r = unserved[name]
+        where, _, line = r["where"].rpartition(":")
+        return [Finding(where, int(line), f"{r['collection']}.{r['method']} on "
+                        f"{', '.join(r['filter']) or 'nothing'}: no index serves it",
+                        "filter on a field an index starts with, or report the index it needs")]
+    result = _against_baseline(ctx, "queries", sorted(unserved), say)
+    result.detail = f"{len(records)} queries, {len(unserved)} no index serves" + (
+        f"; {result.detail}" if result.detail else "")
+    return result
+
+
+def server_speed(ctx: Context) -> Result:
+    blocked = _free(ctx)
+    if blocked:
+        return blocked
+    code, out = run_tool(ctx, [ctx.python, str(ctx.root / "scripts/gate/speed_server.py")],
+                         env={"PYTHONPATH": str(ctx.root / "cloud")}, timeout=1200)
+    if code:
+        return Result(FAILED, "the answers could not be timed",
+                      [Finding("scripts/gate/speed_server.py", None, out.strip()[-300:], "run it by hand")])
+    return _against_budget(ctx, "server", speed.server_numbers(out))
+
+
+def app_start(ctx: Context) -> Result:
+    blocked = _no_xcode(ctx) or _free(ctx)
+    if blocked:
+        return blocked
+    code, out = run_tool(ctx, ["zsh", "scripts/run_ios_tests.sh",
+                               "-only-testing:SandyAppUITests/SandyAppUITests/testLaunchPerformance"],
+                         timeout=3600)
+    log = ctx.root / "ios/test-results/latest/log.txt"
+    numbers = speed.launch_numbers(log.read_text(errors="replace") if log.exists() else out)
+    if code or numbers is None:
+        return Result(FAILED, "the start could not be timed",
+                      [Finding("ios/test-results/latest/log.txt", None, out.strip()[-300:], "read the log")])
+    return _against_budget(ctx, "app", numbers)
+
+
+def app_scrolling(ctx: Context) -> Result:
+    return Result(BLOCKED, "needs a signed-in account with rows on the simulator: not measured",
+                  [Finding("ios/SandyAppUITests", None, "the simulator has no account and no server",
+                           "time it in Instruments on a signed-in phone")])
+
+
+def firmware_size(ctx: Context) -> Result:
+    blocked = _free(ctx)
+    if blocked:
+        return blocked
+    failed, out = _idf_build(ctx, ["size", "--format", "json2"])
+    if failed:
+        return failed
+    try:
+        numbers = speed.firmware_numbers(out[out.index("{"):])
+    except (ValueError, KeyError):
+        return Result(FAILED, "idf.py size said something that is not its report",
+                      [Finding("firmware/brain-core", None, out.strip()[-300:], "run idf.py size by hand")])
+    return _against_budget(ctx, "robot", numbers, size=True)
+
+
 def _check(name: str, areas: set[str], levels: frozenset[str], run) -> Check:
     return Check(name, frozenset(areas), levels, run)
 
@@ -460,4 +605,9 @@ CHECKS: list[Check] = [
     _check("app: type check", {"app"}, FULL, swift_typecheck),
     _check("app: layout engine tests", {"app"}, FULL, layout_engine_tests),
     _check("app: build and tests (simulator)", {"app"}, FULL, app_build_and_tests),
+    _check("server: every query has an index", {"server"}, SPEED, query_indexes),
+    _check("server: answer times", {"server"}, SPEED, server_speed),
+    _check("app: start", {"app"}, SPEED, app_start),
+    _check("app: scrolling", {"app"}, SPEED, app_scrolling),
+    _check("robot: firmware size and memory", {"robot"}, SPEED, firmware_size),
 ]

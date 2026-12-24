@@ -3788,6 +3788,14 @@ checks; a path it cannot place runs everything. Each check says passed, failed, 
 list, `CHECKS` in `scripts/gate/checks.py`; the debt they hold back (big files, repeated code,
 unused names, SwiftLint warnings) is `scripts/gate/baseline.json`, which can only go down.
 `tests/test_gate.py` plants each kind of fault in a throwaway repository.
+A third level, `speed`, runs on its own (README, «The speed level»): every query the server's
+code makes in the tests held to the indexes it makes as it boots or on first use (`tests/query_recorder.py`,
+`scripts/gate/queries.py`, the known ones the `queries` list of the baseline), the main routes'
+answer times on test data with her model replaced (`speed_server.py`), the app's start
+(`SandyAppUITests`), and the firmware's size and memory from a real build. It measures only when
+nothing else builds or tests on the Mac (`speed.busy`, asked before a time and again after it), and its budgets (`speed.json`) come only
+from such a measurement (`--record`); with none, blocked. Scrolling needs a signed-in account on
+the simulator and is blocked.
 
 The database backup (`.github/workflows/db-backup.yml`, `scripts/db_backup.sh`, [`BACKUPS.md`](BACKUPS.md)):
 nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), uploaded as an

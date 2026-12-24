@@ -3,6 +3,9 @@
     python3 scripts/gate fast            what this change touches, in about a minute
     python3 scripts/gate full            everything this change touches, every check
     python3 scripts/gate full --all      everything, whatever changed (CI on main)
+    python3 scripts/gate speed           the speed level: query indexes, server answers, app start
+                                         and scrolling, firmware size and memory, on a free Mac
+        --record       keep what was measured as the numbers and budgets (speed.json)
         --base REF     compare with REF (default origin/main) to see what changed
         --area NAME    only the checks of server, app, robot or repo (CI runs one job each)
         --ci           a blocked check fails too: CI must have every tool
@@ -33,7 +36,7 @@ def _context(args, level: str) -> core.Context:
     changed = None if getattr(args, "all", False) else core.changed_files(root, base)
     return core.Context(root=root, level=level, changed=changed,
                         touched=core.touched_areas(changed), ci=getattr(args, "ci", False),
-                        base=base)
+                        base=base, record=getattr(args, "record", False))
 
 
 def _run(args) -> int:
@@ -88,7 +91,7 @@ def _baseline(args) -> int:
 
 def _differences(old: dict, new: dict):
     for section in debt.SECTIONS:
-        if section == "unused":
+        if section in debt.LISTS:
             yield from set(old[section]) - set(new[section])
         else:
             for key, value in old[section].items():
@@ -105,6 +108,8 @@ def main(argv: list[str]) -> int:
         p.add_argument("--all", action="store_true")
         p.add_argument("--area", action="append", choices=core.AREAS)
         p.add_argument("--ci", action="store_true")
+        if level == "speed":
+            p.add_argument("--record", action="store_true")
     b = sub.add_parser("baseline")
     b.add_argument("--init", action="store_true")
     sub.add_parser("tools")
