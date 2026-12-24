@@ -6,7 +6,8 @@ credentials; the entrypoints call `init_runtime()` then `bootstrap()`.
 """
 
 import logging
-import re
+
+from app.utils.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -39,18 +40,9 @@ _QUIET_LOGGERS = (
 
 _initialized = False
 
-# A secret in an address: a query field whose name says key, token, secret, password or signature.
-_SECRET_IN_ADDRESS = re.compile(
-    r"([?&;][\w.-]*(?:key|token|secret|password|passwd|pwd|sig|signature|auth)[\w.-]*=)[^&\s'\"<>]+", re.I)
-
-
-def redact(text: str) -> str:
-    return _SECRET_IN_ADDRESS.sub(r"\1***", text)
-
-
 def _redacting_factory(make):
-    """Every log record, from any library to any handler (the console, Sentry), made without a
-    secret an address carries: Steel's connect address has its key in it (`browser_cdp`)."""
+    """Every log record, from any library to any handler (the console, Sentry), made without what
+    `utils/redact` hides: Steel's connect address has its key in it (`browser_cdp`)."""
     def factory(*args, **kwargs):
         record = make(*args, **kwargs)
         if getattr(record, "redacted", False):

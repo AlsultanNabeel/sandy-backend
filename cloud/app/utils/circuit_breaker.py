@@ -114,10 +114,9 @@ class CircuitBreaker:
                 or self._failure_count >= self.failure_threshold
             ):
                 self._state = self._OPEN
-                exc_summary = str(exc).splitlines()[0][:80] if str(exc) else type(exc).__name__
-                logger.warning(
-                    f"[CB:{self.name}] → OPEN after {self._failure_count} failures: {exc_summary}"
-                )
+                # The error's kind only: a provider's text may quote what it was sent.
+                logger.warning("[CB:%s] → OPEN after %d failures: %s",
+                               self.name, self._failure_count, type(exc).__name__)
 
     def _drop_probe(self) -> None:
         with self._lock:

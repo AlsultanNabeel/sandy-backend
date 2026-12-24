@@ -66,7 +66,8 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
         elapsed_ms = (time.perf_counter() - t0) * 1000
 
         if resp.status_code != 200:
-            logger.error(f"[azure_flux] HTTP {resp.status_code}: {resp.text[:300]}")
+            # The status only: the answer's text can quote his prompt.
+            logger.error("[azure_flux] HTTP %s", resp.status_code)
             return None
 
         b64_image = resp.json().get("data", [{}])[0].get("b64_json", "")
