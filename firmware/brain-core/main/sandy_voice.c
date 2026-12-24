@@ -15,6 +15,7 @@
 #include "sandy_clock.h"
 #include "sandy_reach.h"
 #include "sandy_voice.h"
+#include "sandy_voice_priv.h"
 #include "config.h"
 #include "sandy_identity.h"
 #include "sandy_types.h"
@@ -62,129 +63,104 @@
 #if ENABLE_BUZZER
 #include "sandy_buzzer.h"
 #endif
-#if ENABLE_FACE
-#include "sandy_face.h"
-#endif
 #if ENABLE_SERVO
 #include "sandy_servo.h"
 #endif
 
-// Local face states: listening while open, idle after. While she speaks, the face the
-// server reads from her words (a `mood` frame; happy until one comes), and after the
-// reply the one `end_turn` names, held AFTER_FACE_MS before listening again.
-#define AFTER_FACE_MS 2500
-#if ENABLE_FACE
-#define VOICE_FACE(mood) face_set_mood(mood)
-// الحارس بالوش بيرجّع التعبير العابر اللي طوّل أكتر من الجلسة.
-#define VOICE_SESSION(on) face_set_session_active(on)
-#else
-#define VOICE_FACE(mood) do {} while (0)
-#define VOICE_SESSION(on) do {} while (0)
-#endif
-
-#if ENABLE_LED
-#include "sandy_led.h"
-#define VOICE_LED(st) led_set_state(st)
-#else
-#define VOICE_LED(st) do {} while (0)
-#endif
-
 static const char *TAG = "voice";
 
-static esp_websocket_client_handle_t s_client;
-static SemaphoreHandle_t s_ws_mutex;  // guards s_client create/send/destroy
-static i2s_chan_handle_t s_rx_chan;   // INMP441 mic
-static i2s_chan_handle_t s_tx_chan;   // MAX98357 amp
-static StreamBufferHandle_t s_spk_stream;   // server audio waiting to play
-static StreamBufferHandle_t s_tx_stream;    // mic audio waiting to go up
-static volatile uint32_t s_tx_drop_bytes;   // uplink too far behind
-static volatile bool s_authed;
-// Timestamps shared across tasks and cores are _Atomic: a plain 64-bit read on this 32-bit
-// core is two loads, and one torn by the other core's write is off by about 50 days.
-static _Atomic int64_t s_last_rx_audio_ms;  // last time we got Sandy's audio
-static volatile bool s_playing;              // true only while actively playing audio
+esp_websocket_client_handle_t s_client;
+SemaphoreHandle_t s_ws_mutex;  // guards s_client create/send/destroy
+i2s_chan_handle_t s_rx_chan;   // INMP441 mic
+i2s_chan_handle_t s_tx_chan;   // MAX98357 amp
+StreamBufferHandle_t s_spk_stream;   // server audio waiting to play
+StreamBufferHandle_t s_tx_stream;    // mic audio waiting to go up
+volatile uint32_t s_tx_drop_bytes;   // uplink too far behind
+volatile bool s_authed;
+_Atomic int64_t s_last_rx_audio_ms;  // last time we got Sandy's audio
+volatile bool s_playing;              // true only while actively playing audio
 static volatile int  s_out_level;            // 0..100, what the amp plays now (lip sync)
 
 // Playback counters since boot: dropped > 0 = jitter overflow, gaps = mid-reply dropouts.
-static volatile uint32_t s_spk_rx_bytes;     // audio received from the cloud
-static volatile uint32_t s_spk_drop_bytes;   // received but didn't fit the buffer
+volatile uint32_t s_spk_rx_bytes;     // audio received from the cloud
+volatile uint32_t s_spk_drop_bytes;   // received but didn't fit the buffer
 static uint32_t s_spk_play_bytes;            // actually written to the amp
 static int s_spk_gaps;                       // playback restarts within 2s
 // This call's playback, for the event that ends it (call_play_report): the counters as the
-// call opened, the largest cushion it reached, and the longest wait between two pieces of
-// her audio inside one reply (the socket task's; 0 until a reply's second piece).
+// call opened and the largest cushion it reached.
 static int      s_call_gaps0;
 static uint32_t s_call_drop0;
 static size_t   s_call_cushion_max;
-static volatile int32_t s_call_wait_max_ms;
-static int64_t  s_rx_piece_ms;               // the socket task's: when the last piece came
+// The longest wait between two pieces of her audio inside one reply, this call (the socket
+// task's; 0 until a reply's second piece).
+volatile int32_t s_call_wait_max_ms;
+int64_t  s_rx_piece_ms;               // the socket task's: when the last piece came
 
 // Barge-in: the buffer is dumped.
-static volatile bool s_spk_flush;
+volatile bool s_spk_flush;
 // What the server's frames leave behind: her open reply, the mute after a barge-in, a cut
 // frame's half sample, the call's mode (sandy_rx_rules.h).
-static rx_state_t s_rx;
+rx_state_t s_rx;
 // Her face for this reply, and the one to hold once it has played (MOOD_COUNT: none).
-static volatile sandy_mood_t s_talk_mood = MOOD_HAPPY;
-static volatile sandy_mood_t s_after_mood = MOOD_COUNT;
-static _Atomic int64_t s_after_until_ms;   // 0: not holding an after-reply face
+volatile sandy_mood_t s_talk_mood = MOOD_HAPPY;
+volatile sandy_mood_t s_after_mood = MOOD_COUNT;
+_Atomic int64_t s_after_until_ms;   // 0: not holding an after-reply face
 // Safety cap only: a server that never answers the barge-in does not mute her for good.
 #define SPK_SQUELCH_MAX_MS  5000
 
 // The audio front end: spk_task keeps a 16 kHz copy of what the amp plays (the
 // reference, s_ref_ring); mic_task feeds it with both mics; proc_task reads one clean voice back.
-static const esp_afe_sr_iface_t *s_afe;
-static esp_afe_sr_data_t *s_afe_data;
+const esp_afe_sr_iface_t *s_afe;
+esp_afe_sr_data_t *s_afe_data;
 static int s_afe_feed_chunk;                  // samples per channel per feed()
 static srmodel_list_t *s_models;              // esp-sr models from the "model" partition
-static bool s_wake_ready;                     // a wake word model is running
+bool s_wake_ready;                     // a wake word model is running
 // Someone talked over her: the uplink task tells the server before the next audio.
-static volatile bool s_barge_pending;
+volatile bool s_barge_pending;
 #if ENABLE_SERVO
 // Per-mic first-difference energy (~400 ms smoothing): which side the caller is on.
-static volatile int s_ear_l, s_ear_r;
+volatile int s_ear_l, s_ear_r;
 #endif
 
 // When the WS dropped mid-session (0 = up). Outside the wake-word guard: always written.
-static _Atomic int64_t s_link_lost_ms;
+_Atomic int64_t s_link_lost_ms;
 
 // Server refused this device (key or clock). Holds wake words off until the back-off
 // passes, instead of retrying every five seconds; the next call clears it. A refused key
 // waits 10 min; `rekey_needed` only a minute, since the owner re-keying in the app opens a
 // 15 min window the next wake word must land in.
-static volatile bool    s_auth_refused;
-static _Atomic int64_t s_auth_refused_at;
-static volatile int32_t s_refused_backoff_ms;
+volatile bool    s_auth_refused;
+_Atomic int64_t s_auth_refused_at;
+volatile int32_t s_refused_backoff_ms;
 #define VOICE_AUTH_BACKOFF_MS  (10 * 60 * 1000)
 #define VOICE_REKEY_BACKOFF_MS (60 * 1000)
 
 // Preroll bytes the uplink must not trim as stale (the question said with the wake word).
-static volatile uint32_t s_tx_protected;
+volatile uint32_t s_tx_protected;
 
 // Send the preroll as soon as auth_ok arrives, not on the next loud frame.
-static volatile bool s_preroll_due;
+volatile bool s_preroll_due;
 
 // Two writers (websocket, local sounds); a stream buffer allows one at a time.
-static SemaphoreHandle_t s_spk_wr_lock;
+SemaphoreHandle_t s_spk_wr_lock;
 
 // The WS (paid link) is up only between a wake word and the following silence.
-static volatile bool s_session_active;       // WS up + mic streaming
-static volatile bool s_wake_req;             // wake heard; manager should open
-static _Atomic int64_t s_wake_tone_until;   // the "heard you" tone plays until then
+volatile bool s_session_active;       // WS up + mic streaming
+volatile bool s_wake_req;             // wake heard; manager should open
+_Atomic int64_t s_wake_tone_until;   // the "heard you" tone plays until then
 #if ENABLE_SERVO
 // The tone, the radio's TLS handshake and the neck at once froze the board on the wake word
 // (14 Dec 2026): the neck turns last, once the call is open (neck_turn_tick).
-static _Atomic int s_turn_to = -1;           // angle toward the caller, or -1
-static _Atomic int64_t s_turn_by;            // turn by then even with no call
+_Atomic int s_turn_to = -1;           // angle toward the caller, or -1
+_Atomic int64_t s_turn_by;            // turn by then even with no call
 #endif
-static _Atomic int64_t s_session_voice_ms;  // last user/Sandy activity while open
-static int64_t s_session_open_ms;            // when this session opened
+_Atomic int64_t s_session_voice_ms;  // last user/Sandy activity while open
+int64_t s_session_open_ms;            // when this session opened
 
 
 // Pre-roll: audio between wake word and auth_ok (~1.2 s handshake), sent first.
 // When full, the OLDEST audio is kept (the question).
-static StreamBufferHandle_t s_preroll;
-#define PREROLL_BYTES   (128 * 1024)  // 4 s at 16 kHz / 16-bit
+StreamBufferHandle_t s_preroll;
 
 // ~100 ms frames at 16 kHz.
 #define MIC_FRAME_SAMPLES   1600
@@ -194,15 +170,15 @@ static StreamBufferHandle_t s_preroll;
 // The amp takes 40 ms chunks into ~60 ms of DMA: a write this late means it is wedged.
 #define SPK_WRITE_TIMEOUT_MS       500
 #define SPK_FAILS_BEFORE_RESTART   3
-// Only the mic's or the amp's own fault is cleared by their recovery.
-static volatile bool s_mic_fault, s_spk_fault;
+// Only the mic's own fault is cleared by its recovery.
+static volatile bool s_mic_fault;
+// Only the amp's own fault is cleared by its recovery.
+static volatile bool s_spk_fault;
 
 // Below this largest internal block, a failed open is out-of-memory, not network.
 // Measured: sessions open fine at 6144 (TLS uses PSRAM); the "before open" log prints it.
 #define WS_TASK_MIN_BLOCK   4096
 
-// 128 KB PSRAM ≈ 4 s of uplink audio before drops (link stalls ~1 s here).
-#define TX_STREAM_BYTES        (128 * 1024)
 #define TX_CHUNK_BYTES         4096
 // Own task, so waiting out a stall costs nothing real-time. As long as the link's own
 // network_timeout_ms: a write that gave up sooner (4 s until 0.13.20) dropped the link
@@ -230,7 +206,6 @@ static volatile uint32_t s_tx_stale_bytes;
 
 // كم مرّة كان المقبس مشغول (تأخير، مش ضياع). صفر = السبب برّا اللوح.
 static volatile uint32_t s_tx_lock_drops;
-#define SPK_CHUNK_BYTES     1920    // ~40 ms at 24 kHz / 16-bit
 // Adaptive jitter buffer: starts short, grows a step on every audible gap, shrinks
 // after a run of clean replies. 24 kHz 16-bit = 48000 B/s: 120 ms min, 480 ms max, 90 ms steps.
 #define SPK_PREBUF_MIN      5760
@@ -243,8 +218,8 @@ static volatile uint32_t s_tx_lock_drops;
 static size_t s_prebuf = SPK_PREBUF_MIN + 2 * SPK_PREBUF_STEP;
 // Her audio played in this call, in ms: the echo cancelling has learned the room only after
 // a few seconds of it, so no voice stops her before VOICE_BARGE_AFTER_MS.
-static volatile int32_t s_played_ms;
-static int    s_calm_replies;
+volatile int32_t s_played_ms;
+int    s_calm_replies;
 // 3>>3 = 0.375 of full scale.
 #define SPK_VOL_MUL         3
 #define SPK_VOL_SHIFT       3
@@ -257,7 +232,7 @@ static int64_t wall_ms(void) {
 }
 
 // Durations use the monotonic clock: SNTP steps the wall clock.
-static int64_t now_ms(void) {
+int64_t now_ms(void) {
     return esp_timer_get_time() / 1000;
 }
 
@@ -268,26 +243,26 @@ static int64_t max_ms(int64_t a, int64_t b) {
 // The hello must fall inside the server's 30 s replay window, so no session opens until
 // the clock is set (sandy_clock.c, started by app_main once there is a network).
 #define CLOCK_UNSET_SHOW_MS  60000   // after this long unset, she says so
-static volatile bool s_not_paired;   // the server opens no call: no account paired this board
+volatile bool s_not_paired;   // the server opens no call: no account paired this board
 // The server ended or refused this call for a reason of its own (its fault, the day's minutes,
 // another call, its time limit): hang up now, with no back-off; the next wake word asks again.
-static volatile bool s_server_ended;
+volatile bool s_server_ended;
 // What she does once that call is down: a tone and a face (MELODY_NONE / MOOD_COUNT: nothing).
-static volatile sandy_melody_t s_end_melody = MELODY_NONE;
-static volatile sandy_mood_t s_end_mood = MOOD_COUNT;
-static volatile bool s_server_closed; // the server closed the socket cleanly: the call is over
+volatile sandy_melody_t s_end_melody = MELODY_NONE;
+volatile sandy_mood_t s_end_mood = MOOD_COUNT;
+volatile bool s_server_closed; // the server closed the socket cleanly: the call is over
 // The server repeats {"type":"working"} while a tool runs (a search, a picture): each one keeps
 // the call open, up to VOICE_WORKING_MAX_MS from the first, so a slow tool's answer is heard.
-static _Atomic int64_t s_working_since;   // 0: no tool running
-static _Atomic int64_t s_last_rx_any_ms;  // any frame from the server (its ping every 20 s)
+_Atomic int64_t s_working_since;   // 0: no tool running
+_Atomic int64_t s_last_rx_any_ms;  // any frame from the server (its ping every 20 s)
 // The wake word while listening: he is done; the uplink task tells the server.
-static volatile bool s_listen_end_pending;
+volatile bool s_listen_end_pending;
 // This call got an auth_ok: a drop after it is the link, before it the server was never reached.
-static volatile bool s_call_authed;
+volatile bool s_call_authed;
 // Set by each auth_ok of a call, taken by the next disconnect: one link_dropped event per
 // drop, not one per failed reconnect after it, and not lost when the uplink saw the socket
 // gone first (ws_tx_task clears s_authed before the event comes).
-static _Atomic bool s_drop_due;
+_Atomic bool s_drop_due;
 
 #if SANDY_RADIO
 // ── The radio (phase six, ARCHITECTURE_MAP §2.4f) ──
@@ -296,11 +271,11 @@ static _Atomic bool s_drop_due;
 // call ends it opens again if still wanted. The server decodes the station and sends the call's
 // own PCM, which plays from its own buffer under her voice.
 typedef enum { RADIO_END_NONE = 0, RADIO_END_STOP, RADIO_END_SLEEP, RADIO_END_RESTART } radio_end_t;
-static StreamBufferHandle_t s_radio_stream;   // the station, waiting to play (PSRAM)
-static int16_t *s_radio_mix;                  // spk_task's: one chunk of it (PSRAM)
-static volatile bool s_radio_want;            // asked for: the server's "open", or the call's frame
-static volatile bool s_radio_active;          // the socket open now is the radio's
-static volatile bool s_radio_dropped;         // that socket closed with no radio_end
+StreamBufferHandle_t s_radio_stream;   // the station, waiting to play (PSRAM)
+int16_t *s_radio_mix;                  // spk_task's: one chunk of it (PSRAM)
+volatile bool s_radio_want;            // asked for: the server's "open", or the call's frame
+volatile bool s_radio_active;          // the socket open now is the radio's
+volatile bool s_radio_dropped;         // that socket closed with no radio_end
 static volatile int  s_radio_gain = 50;       // 0..100, the server's {"type":"radio","gain":N}
 static volatile radio_end_t s_radio_end;      // its radio_end, for the session manager
 static volatile bool s_radio_fading;          // a sleep timer's end: fade out, then drop it
@@ -315,15 +290,13 @@ static int     s_radio_tries;                 // drops in a row: 3, 10, 30 s, th
 static bool s_call_over_radio;               // this call opened while the radio was wanted
 // The wake word counts over the radio from this moment (RADIO_WAKE_AFTER_MS): INT64_MAX while
 // its socket connects, auth_ok + the hold once it is up, 0 with no radio socket.
-static _Atomic int64_t s_radio_wake_from_ms;
+_Atomic int64_t s_radio_wake_from_ms;
 // A wake word over the playing radio, waiting for his words (RADIO_WAKE_CONFIRM_MS): when it
 // came, else 0. The radio is silent meanwhile, its socket still open.
-static _Atomic int64_t s_radio_confirm_at;
-#define RADIO_SOCKET() (s_radio_active)
+_Atomic int64_t s_radio_confirm_at;
 // How long a quiet call stays open: shorter or longer over the radio (RADIO_CALL_IDLE_MS).
 #define CALL_IDLE_MS() (s_call_over_radio ? RADIO_CALL_IDLE_MS : VOICE_SESSION_IDLE_MS)
 #else
-#define RADIO_SOCKET() (false)
 #define CALL_IDLE_MS() (VOICE_SESSION_IDLE_MS)
 #endif
 // ── This board's own voice key ──
@@ -334,7 +307,6 @@ static _Atomic int64_t s_radio_confirm_at;
 // with it. The call's socket and the control link (sandy_link.c) both sign with it and may
 // both be handed it, so every touch is under s_key_lock.
 #define DEVKEY_NS  "sandy_vkey"
-#define DEVKEY_HEX 64
 static char s_dev_key[DEVKEY_HEX + 1];   // hex; "" = use the shared key
 static SemaphoreHandle_t s_key_lock;
 
@@ -469,7 +441,7 @@ static int build_hello(char *out, size_t out_len) {
 
 // Mic DMA buffers the reader was too late for (the driver overwrote them): each one is 10 ms
 // heard by nobody, and a slip in the echo reference's pairing until ref_measure moves it.
-static volatile uint32_t s_mic_overruns;
+volatile uint32_t s_mic_overruns;
 
 static bool IRAM_ATTR on_mic_overrun(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx) {
     (void)h; (void)e; (void)ctx;
@@ -568,15 +540,14 @@ fail:
 
 // A control message, assembled from its pieces before it is read: the server may split
 // it into frames (continuations) or the client into events. PSRAM, from voice_task.
-#define RX_TEXT_MAX 2048
-static char *s_rx_text;
+char *s_rx_text;
 static int   s_rx_text_len;
 static bool  s_rx_text_over;     // longer than RX_TEXT_MAX: dropped whole
 static uint8_t s_rx_op;          // 0x1 text or 0x2 audio: what a continuation continues
 
 // قيمة نصّية من إطار تحكّم، بالإيد بلا محلّل JSON.
 // بتقرا الإطار كله: مفتاح الوسيط بيجي بآخر المصافحة.
-static bool json_str_field(const char *data, int len, const char *key,
+bool json_str_field(const char *data, int len, const char *key,
                            char *out, size_t cap) {
     if (!data || len <= 0 || cap == 0) return false;
     out[0] = '\0';
@@ -647,7 +618,7 @@ static bool json_bool(const char *data, int len, const char *key, bool *out) {
 
 // {"type":"radio",…}: its gain on the radio's socket, "want" on a call's (her reply to "play
 // the radio on the robot", or "stop it").
-static void on_radio_frame(const char *msg, int len) {
+void on_radio_frame(const char *msg, int len) {
     int gain;
     bool want;
     if (json_small_int(msg, len, "gain", &gain)) {
@@ -668,7 +639,7 @@ static void on_radio_frame(const char *msg, int len) {
 }
 
 // {"type":"radio_end","why":…}: the server closes the radio; the session manager acts on it.
-static void on_radio_end(const char *msg, int len) {
+void on_radio_end(const char *msg, int len) {
     char why[16];
     if (!json_str_field(msg, len, "why", why, sizeof(why))) why[0] = '\0';
     s_radio_end = !strcmp(why, "restart") ? RADIO_END_RESTART
@@ -677,7 +648,7 @@ static void on_radio_end(const char *msg, int len) {
 }
 
 // The station's PCM, into its own buffer: its half samples paired like hers (on_ws_event).
-static void radio_rx(const uint8_t *p, size_t len) {
+void radio_rx(const uint8_t *p, size_t len) {
     if (!s_radio_stream || len == 0) return;
     if (s_radio_has_carry) {
         uint8_t pair[2] = { s_radio_carry, p[0] };
@@ -721,8 +692,8 @@ static void server_ended(sandy_part_t part, sandy_status_t st, sandy_melody_t me
 
 // Refused for a fault only the owner can fix: no new call until `backoff_ms` passes, and a
 // wake word meanwhile shows this status again instead of reconnecting.
-static volatile sandy_part_t   s_refused_part = SANDY_PART_LINK;
-static volatile sandy_status_t s_refused_status = SANDY_ST_AUTH_FAILED;
+volatile sandy_part_t   s_refused_part = SANDY_PART_LINK;
+volatile sandy_status_t s_refused_status = SANDY_ST_AUTH_FAILED;
 static void server_refused(sandy_part_t part, sandy_status_t st, int32_t backoff_ms) {
     s_refused_backoff_ms = backoff_ms;
     s_refused_part = part;
@@ -800,7 +771,7 @@ static void on_server_error(const char *code) {
 }
 
 // One whole control message from the server, read by its "type".
-static void on_ws_text(const char *msg, int len) {
+void on_ws_text(const char *msg, int len) {
     char type[24];
     if (!json_str_field(msg, len, "type", type, sizeof(type))) {
         ESP_LOGW(TAG, "control message with no type (%d bytes) ignored", len);
@@ -937,7 +908,7 @@ static void ws_err_keep(const esp_websocket_event_data_t *ev) {
     ESP_LOGW(TAG, "socket error: %s", d);
 }
 
-static void ws_err_take(char *out, size_t cap) {
+void ws_err_take(char *out, size_t cap) {
     char d[sizeof(s_ws_err)];
     portENTER_CRITICAL(&s_ws_err_mux);
     memcpy(d, s_ws_err, sizeof(d));
@@ -1088,7 +1059,6 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
 // The amp never stops (spk_task writes silence when there is nothing to say), so a sample's
 // place in this ring is its place on the amp's clock; the mic side pairs each mic sample with
 // the reference sample played at the same moment (ref_pair_*), never with "whatever is queued".
-#define REF_RING_SAMPLES   32768                 // ~2 s, a power of two
 #define REF_RING_MASK      (REF_RING_SAMPLES - 1)
 // What the amp still has queued when a write returns: the whole DMA ring (6 × 240 at 24 kHz).
 #define SPK_DMA_QUEUED_16K (6 * 240 * 2 / 3)
@@ -1096,10 +1066,9 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
 // samples are copied with no lock; only the two counters are read and written under s_ref_mux.
 // No PSRAM access inside it: with interrupts off on a core while the other writes flash (cache
 // off), that access stalls and the interrupt watchdog restarted her.
-static int16_t *s_ref_ring;
-// Mic frames (left, right, reference) from mic_task to feed_task: half a second.
-#define MIC_Q_BYTES (VOICE_IN_RATE / 2 * 3 * sizeof(int16_t))
-static StreamBufferHandle_t s_mic_q;
+int16_t *s_ref_ring;
+// Mic frames (left, right, reference) from mic_task to feed_task.
+StreamBufferHandle_t s_mic_q;
 static volatile bool s_update_hold;       // an update is writing flash: feed nothing
 static portMUX_TYPE s_ref_mux = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_ref_written;      // reference samples ever written (under s_ref_mux)
@@ -1120,7 +1089,7 @@ static const int16_t REF_LPF[2][REF_LPF_PHASE] = {
 };
 #define REF_PIECE  (SPK_CHUNK_BYTES / (int)sizeof(int16_t))
 
-static void ref_push(const int16_t *sp, int ns) {
+void ref_push(const int16_t *sp, int ns) {
     // The last REF_LPF_PHASE - 1 samples of the chunk before, then this one.
     static int16_t x[REF_LPF_PHASE - 1 + REF_PIECE];
     static int next;   // 48 kHz place of the next output, from this chunk's first sample
@@ -1222,7 +1191,7 @@ static bool s_radio_cushioned;     // spk_task's: playing (else filling to RADIO
 // wake word to the call's end, faded out at a sleep timer's end. False: nothing to play.
 // Never touches s_playing, s_played_ms or s_out_level: her face, her mouth and her barge-in
 // stay hers. Into the echo reference like every sample the amp plays (spk_write).
-static bool radio_chunk(int16_t *out, int ns) {
+bool radio_chunk(int16_t *out, int ns) {
     if (!s_radio_stream) return false;
     if (s_radio_flush) {
         s_radio_flush = false;
@@ -1283,7 +1252,7 @@ extern const uint8_t s_clips_start[] asm("_binary_status_clips_bin_start");
 extern const uint8_t s_clips_end[] asm("_binary_status_clips_bin_end");
 #endif
 
-static const uint8_t *clips_pack(size_t *len) {
+const uint8_t *clips_pack(size_t *len) {
 #if SANDY_STATUS_CLIPS
     *len = (size_t)(s_clips_end - s_clips_start);
     return s_clips_start;
@@ -1301,7 +1270,7 @@ static _Atomic int64_t s_say_shown_ms;
 static say_rules_t s_say_rules;
 static clip_player_t s_say_clip;
 static bool s_say_on;          // a line is being said
-static int16_t *s_say_buf;     // one chunk (PSRAM); NULL: no pack in this build, never speaks
+int16_t *s_say_buf;     // one chunk (PSRAM); NULL: no pack in this build, never speaks
 
 void voice_say_status(void) {
     s_say_shown_ms = now_ms();
@@ -1358,7 +1327,7 @@ static bool say_chunk(int *spk_fails) {
 
 // Drain server audio into the speaker; silence when there's nothing to play, so the amp's
 // clock and the echo reference never stop.
-static void spk_task(void *arg) {
+void spk_task(void *arg) {
     uint8_t buf[SPK_CHUNK_BYTES];
     bool playing = false;     // the amp is taking her audio now
     bool paused = false;      // ran dry with her turn still open: still talking, re-cushioning
@@ -1501,13 +1470,13 @@ static void spk_task(void *arg) {
 // set once they run, again as each call opens, and whenever it slips between replies.
 static int64_t s_ref_offset;
 static bool s_ref_aligned;
-static volatile bool s_ref_realign;   // the session manager asks; mic_task sets it
+volatile bool s_ref_realign;   // the session manager asks; mic_task sets it
 
 // mic_task, after each read: where the amp is now against how many mic samples are in.
 // The last second of readings must agree before the pairing is set or moved: one reading
 // wobbles by up to a DMA buffer (10 ms, 160 samples), their mean by a few samples.
 #define REF_READINGS   10
-static void ref_measure(int64_t mic_heard) {
+void ref_measure(int64_t mic_heard) {
     static int64_t seen[REF_READINGS];
     static int at, n;   // next slot; readings held, up to REF_READINGS
     taskENTER_CRITICAL(&s_ref_mux);
@@ -1544,7 +1513,7 @@ static void ref_measure(int64_t mic_heard) {
 }
 
 // mic_task: the reference for mic samples [c, c + n): silence where the ring has none.
-static void ref_pair(int64_t c, int16_t *out, int n) {
+void ref_pair(int64_t c, int16_t *out, int n) {
     memset(out, 0, (size_t)n * sizeof(int16_t));
     if (!s_ref_aligned) return;
     const int64_t from = c + s_ref_offset;
@@ -1562,7 +1531,7 @@ static void ref_pair(int64_t c, int16_t *out, int n) {
 // reference. Echo cancelling, the two mics separated into one voice (BSS), voice activity
 // and the wake word run in one pipeline tuned for exactly this chip. False when it cannot
 // start (no models, no memory): she stays deaf rather than streaming the room.
-static bool afe_init(void) {
+bool afe_init(void) {
     s_models = esp_srmodel_init("model");
     afe_config_t *cfg = afe_config_init("MMR", s_models, AFE_TYPE_SR, AFE_MODE_HIGH_PERF);
     if (!cfg) {
@@ -1604,7 +1573,7 @@ static bool afe_init(void) {
 // Queue mic audio for the uplink; never blocks or touches the socket (a
 // blocking write on a weak link made esp_websocket_client drop the whole call).
 // When full, drop the NEWEST audio so what is queued stays in order.
-static void mic_send(const void *pcm, size_t bytes) {
+void mic_send(const void *pcm, size_t bytes) {
     if (!s_tx_stream || !s_authed) return;
     size_t room = xStreamBufferSpacesAvailable(s_tx_stream);
     if (room < bytes) {
@@ -1619,10 +1588,7 @@ static void mic_send(const void *pcm, size_t bytes) {
 // retried), and a failed write then waits for the client's lock with no limit while its task
 // reads. So the two sends are not watched; instead the time a send began is kept, and the
 // session manager hangs up and calls again when one has hung past TX_STUCK_MS.
-// After the longest a send can take: its wait for the TLS turn (TURN_WAIT_MAX_MS, 12 s,
-// sandy_ws_tls.c) and then its own write (TX_SEND_TIMEOUT_MS).
-#define TX_STUCK_MS  30000
-static _Atomic int64_t s_tx_send_since;   // 0: no send in progress
+_Atomic int64_t s_tx_send_since;   // 0: no send in progress
 
 static void tx_send_begin(void) {
     s_tx_send_since = now_ms();
@@ -1636,7 +1602,7 @@ static void tx_send_end(void) {
 }
 
 // Drains the uplink buffer on its own task, so slow writes block nothing real-time.
-static void ws_tx_task(void *arg) {
+void ws_tx_task(void *arg) {
     (void)arg;
     uint8_t *chunk = heap_caps_malloc(TX_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
     if (!chunk) {
@@ -1780,7 +1746,7 @@ static void session_heap_report(void) {
 // server see the quiet that ends the turn.
 #define TX_HANGOVER_MS      900
 
-static _Atomic int64_t s_tx_open_until;   // proc_task reads, the session manager clears
+_Atomic int64_t s_tx_open_until;   // proc_task reads, the session manager clears
 
 // proc_task, its only reader and writer: the held audio dropped, read empty rather than reset
 // (sandy_psram.h).
@@ -1831,7 +1797,7 @@ static int apply_gain(const int16_t *in, int16_t *out, int n) {
 
 // Hands the mic task's frames (left, right, reference) to the front end in its chunk size.
 // Its own task: feed() can hold for tens of ms, and the mic must never wait for it.
-static void feed_task(void *arg) {
+void feed_task(void *arg) {
     const size_t chunk = (size_t)s_afe_feed_chunk * 3 * sizeof(int16_t);
     int16_t *feed = malloc(chunk);
     if (!feed) {
@@ -1856,7 +1822,7 @@ static void feed_task(void *arg) {
 
 // Reads both mics, applies each one's gain and mute, pairs each sample with the reference
 // (what the amp played as it was heard) and queues them for feed_task.
-static void mic_task(void *arg) {
+void mic_task(void *arg) {
     // Stereo: 2 int32 slots per frame.
     int32_t *raw = malloc(MIC_FRAME_SAMPLES * 2 * sizeof(int32_t));
     int16_t *frames3 = malloc((size_t)MIC_FRAME_SAMPLES * 3 * sizeof(int16_t));
@@ -2015,7 +1981,7 @@ static int near_bar(int caller_level) {
 // Reads the front end: one clean voice, whether it is speech, and the wake word. Opens
 // the session on the wake word, sends speech up, and while she talks a voice over her
 // (her own echo is already removed here) stops her at once.
-static void proc_task(void *arg) {
+void proc_task(void *arg) {
     const int chunk = s_afe->get_fetch_chunksize(s_afe_data);
     int16_t *out = malloc((size_t)chunk * sizeof(int16_t));
     if (!out) {
@@ -2268,7 +2234,7 @@ static void proc_task(void *arg) {
 
 // Empties the uplink buffer from the reading side, under s_ws_mutex like ws_tx_task's reads:
 // xStreamBufferReset is not safe while proc_task may be writing (mic_send), a read is.
-static void tx_stream_drain(void) {
+void tx_stream_drain(void) {
     if (!s_tx_stream) return;
     uint8_t tmp[256];
     while (xStreamBufferReceive(s_tx_stream, tmp, sizeof(tmp), 0) > 0) {}
@@ -2283,7 +2249,7 @@ static void ws_transports_free(void) {
 
 // Fresh WS client per session (stop()+start() failed to reconnect); s_ws_mutex
 // keeps mic_send() off a client being torn down.
-static bool ws_open(void) {
+bool ws_open(void) {
     char stale[96];
     ws_err_take(stale, sizeof(stale));   // the last socket's
     esp_websocket_client_config_t cfg = {
@@ -2324,7 +2290,7 @@ static bool ws_open(void) {
     return ok;
 }
 
-static void ws_close(void) {
+void ws_close(void) {
     s_authed = false;
     s_drop_due = false;   // our own close: not a dropped link
     xSemaphoreTake(s_ws_mutex, portMAX_DELAY);
@@ -2364,7 +2330,7 @@ bool voice_play_local_pcm(const int16_t *pcm, size_t bytes) {
 }
 
 // A call opens: its playback is counted from here (call_play_report).
-static void call_play_start(void) {
+void call_play_start(void) {
     s_call_gaps0 = s_spk_gaps;
     s_call_drop0 = s_spk_drop_bytes;
     s_call_cushion_max = s_prebuf;
@@ -2377,7 +2343,7 @@ static void call_play_start(void) {
 // "gaps": her audio stopped and started again inside a reply; "lost": bytes of hers that did not
 // fit the buffer; "wait": the longest ms between two pieces of one reply; "cushion": the most
 // ms the buffer filled before playing; "rssi": the Wi-Fi's signal as the call ends.
-static void call_play_report(char *out, size_t cap) {
+void call_play_report(char *out, size_t cap) {
     snprintf(out, cap, "gaps %d lost %u wait %d cushion %u rssi %d",
              s_spk_gaps - s_call_gaps0, (unsigned)(s_spk_drop_bytes - s_call_drop0),
              (int)s_call_wait_max_ms, (unsigned)(s_call_cushion_max / (VOICE_OUT_RATE * 2 / 1000)),
@@ -2473,7 +2439,7 @@ static void radio_open(void) {
 
 // From the session manager, each tick: the radio's socket opens when wanted and nothing else
 // holds the network, and closes for the wake word, its radio_end, a refusal, or a drop.
-static void radio_tick(void) {
+void radio_tick(void) {
     if (!s_radio_stream) return;
     const int64_t t = now_ms();
     if (s_session_active && s_radio_want) s_radio_since_ms = t;   // a call is talk: the cap starts again
