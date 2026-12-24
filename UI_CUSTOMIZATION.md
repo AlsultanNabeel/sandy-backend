@@ -1,18 +1,14 @@
-# Universal UI customization: design
+# Arranging the app's pages
 
-Owner's request, 20 Dec 2026: every eligible feature, control, device, shortcut or information
+Every eligible feature, control, device, shortcut or information
 component can be placed on any customizable page, moved between pages, duplicated, hidden,
 resized on its own, and the pages themselves can be made, renamed, reordered and deleted, with
 undo, redo and reset. Customization must never freeze the app or change what a feature does.
 
-This document is Phase 1 of his plan: the audit, the architecture and the data model, written
-before any interface code. It starts from `sandy-task-home-layout`, which made «اليوم» and Home
-control ordered lists of `kind:ref` strings with a list editor. That model is replaced, not
-built on: his words the same morning were no layering of a new system over an old one, so every
-old arrangement path is removed in its own commit and only its stored data is migrated (section
-9).
+This is how it works and why it is shaped so (owner's request, 20 Dec 2026). The server's half is
+`cloud/app/features/screen_layout.py`, the app's is `ios/SandyApp/Features/Layout/`.
 
-## 1. Audit of the app as it stands
+## 1. The app's pages
 
 ### 1.1 Navigation
 
@@ -31,41 +27,40 @@ shared between pages.
 
 | Screen | What it is | Eligible as a page? |
 | --- | --- | --- |
-| «اليوم» `TodayView` | header, then 8 parts (`sandy_line`, `waiting`, `up_next`, `rest_of_day`, `anytime`, `habits`, `places`, `spent`) already drawn by key since `sandy-task-home-layout` | Yes, built-in page `today` |
+| «اليوم» `TodayView` | header, then 7 parts (`sandy_line`, `waiting`, `up_next`, `rest_of_day`, `anytime`, `habits`, `spent`), drawn by key, and three shortcuts to start with (Focus, Home, the robot) | Yes, built-in page `today` |
 | Home control `ControlView` | 5 parts (`devices`, `timers`, `robot`, `scenes`, `boards`), drawn by key | Yes, built-in page `home` |
 | My Life `LogView(isLife:)` | a filtered, searchable day-by-day log with cards on top | Yes, built-in page `life`: a canvas above the log. The log itself is one scrolling list with its own filters and search and is not split into components (see 7.3) |
 | Chat `ChatView` | the conversation | No: its layout is the conversation |
 | Profile, settings, account | system screens | No: a safety line (sign-out, delete) stays where he expects it |
 | Feature screens (Focus, Weather, Photos, Tables, Browser...) | leaf screens with one job | No as pages; yes as components (a shortcut that opens them) |
-| Custom pages | new | Yes, as many as he makes |
+| Custom pages | his own | Yes, as many as he makes |
 
 ### 1.3 Components that exist, and what each depends on
 
-| Kind | Refs | State it needs | Today drawn by |
+| Kind | Refs | State it needs | Drawn by |
 | --- | --- | --- | --- |
-| `section` | the 13 keys above (12 once «places» becomes three shortcuts). Keys are unique across screens, so a key alone says which screen family it belongs to | the family's stores: Today parts read `ItemsStore` (tasks, habits), `SchedulesStore`, `DailyNudgeStore`, `WeatherStore`, `LogStore(expense)`, `HubStore`; Home parts read `DevicesStore`, device timers, `RobotStore` (scenes), boards | private builders inside `TodayView` and `ControlView` |
-| `feature` | 18 shortcuts (`focus`, `focus_history`, `home`, `robot`, `weather`, `photos`, `reminders`, `expenses`, `tasks`, `people`, `skills`, `rules`, `suggestions`, `idle`, `browser`, `listen`, `tables`, `persona`) | `AppState` switches (a feature switched off is not shown or offered) | `FeatureShortcuts` |
+| `section` | the 12 keys above. Keys are unique across screens, so a key alone says which screen family it belongs to | the family's stores: Today parts read `ItemsStore` (tasks, habits), `SchedulesStore`, `DailyNudgeStore`, `WeatherStore`, `LogStore(expense)`, `HubStore`; Home parts read `DevicesStore`, device timers, `RobotStore` (scenes), boards | `TodayView` and `ControlView`, whole or one part at a time (1.5) |
+| `feature` | 18 shortcuts (`focus`, `focus_history`, `home`, `robot`, `weather`, `photos`, `reminders`, `expenses`, `tasks`, `people`, `skills`, `rules`, `suggestions`, `idle`, `browser`, `listen`, `tables`, `persona`) | `AppState` switches (a feature switched off is not shown or offered) | `ShortcutFace` |
 | `device` | any of his devices by name | `DevicesStore` | `DeviceTile` through `DeviceTileRows` |
-| `page` (new) | a custom page id | the layout itself | new: a link that opens the page |
+| `page` | a custom page id | the layout itself | `ShortcutFace`: a link that opens the page |
+
+The device squares of the `devices` part stay grouped by room (`DeviceTileRows`): that is the
+part's own content, not page arrangement.
 
 ### 1.4 State management today
 
 Each screen owns its stores as `@StateObject`s (`LoadableStore` subclasses). They restore a disk
 snapshot first (`restoreSnapshot`), then load; edits are optimistic. Two screens that both show
-devices each own a `DevicesStore`, so the same data is already read per screen, not shared. The
-layout itself was one `ScreenLayoutStore` per screen, holding that screen's list.
+devices each own a `DevicesStore`, so the same data is read per screen, not shared. The
+layout is the exception: one `LayoutStore` for every page (section 2).
 
-### 1.5 Conflicts between the request and the architecture, and what this design does
+### 1.5 Where the request met the architecture, and what was chosen
 
-1. **Moving a built-in part to another page.** A Today part was a private builder inside
-   `TodayView`, reading `TodayView`'s stores and opening `TodayView`'s edit bubbles. It cannot be
-   drawn anywhere else as it is. Silently keeping parts on their own screen would limit the
-   feature. Solution: each built-in screen becomes a *section host*: the screen can be shown
-   whole, or embedded with only some of its parts and no frame (`TodayView(embedded:)`,
-   `ControlView(embedded:)`). A page that holds a foreign part draws it through one embedded
-   host of that family per page, which owns that family's stores once for the page however many
-   of its parts are placed there. No feature code is duplicated: the part is drawn by the very
-   code that draws it on its own screen.
+1. **Moving a built-in part to another page.** A Today part reads `TodayView`'s stores and
+   opens `TodayView`'s edit bubbles, so it cannot be drawn by anything else. Solution: a built-in
+   screen can be shown whole, or as one of its parts with no frame (`TodayView(only:)`,
+   `ControlView(only:)`). A page that holds a foreign part draws it that way (`ForeignPart`), so
+   the part is drawn by the very code that draws it on its own screen, with that screen's stores.
 2. **Free positioning on a phone.** A vertical, scrolling, dynamic-type, right-to-left screen
    has no fixed canvas for absolute x/y coordinates; absolute placement breaks on rotation, text
    size and screen width. Solution: position is order in a 12-column flow grid plus a per
@@ -94,8 +89,8 @@ LayoutStore (@MainActor)                          holds the document, one PageMo
 PageModel (ObservableObject, one per page)        publishes only when its own page changed
         │
 PageCanvas (SwiftUI)                              draws a page: rows of SpanRow (a Layout)
-ComponentView                                     section / feature / device / page link
-CustomizeSession (@MainActor, editor only)        draft document + LayoutHistory
+ForeignPart, ShortcutFace, DeviceTile             section / feature or page link / device
+PageEditor (@MainActor, editor only)              draft document + LayoutHistory
 ```
 
 The engine, history, packer and catalog live in `ios/SandyApp/Features/Layout/Engine/` with no
@@ -106,11 +101,11 @@ holds a key and a size, and the feature's own view draws it.
 ### 2.1 Rules the architecture keeps
 
 - **No giant shared state.** `LayoutStore` is not observed by views. Each page view observes its
-  own `PageModel`, and `LayoutStore.apply(_:)` compares every page with its old value and
-  publishes only pages that changed. Changing a component on a custom page does not re-render
+  own `PageModel`, and the store compares every page with its old value
+  (`LayoutDocument.changedPages`) and publishes only pages that changed. Changing a component on a custom page does not re-render
   «اليوم».
 - **Stable identifiers.** Every component instance has its own id (`c_` and 10 random
-  characters, made once). Ids from the migration are derived from the old item so a migration
+  hex characters, made once). Ids from the migration are derived from the old item so a migration
   repeated on two phones agrees. SwiftUI identity in the canvas is the instance id.
 - **No rebuild during a drag.** Drag and drop uses `draggable`/`dropDestination` with the
   instance id as the payload. Nothing in the document changes until the drop; the only state
@@ -134,14 +129,14 @@ Stored on `sandy_users.ui_layout`; served by `GET /api/layout`.
     {"id": "today", "kind": "builtin", "title": "", "icon": "", "density": "comfortable",
      "dismissed": ["section:spent"],
      "components": [
-       {"id": "c_k3j9x0aa1b", "kind": "device", "ref": "fan", "span": 6,
+       {"id": "c_3f9a0b71ce", "kind": "device", "ref": "fan", "span": 6,
         "height": "regular", "style": "tile", "icon_size": "medium",
         "hidden": false, "newline": false, "config": {"controls": "all"}},
-       {"id": "m_section_habits", "kind": "section", "ref": "habits", "span": 12}
+       {"id": "m_9d04c2e6b8", "kind": "section", "ref": "habits", "span": 12}
      ]},
     {"id": "home", "kind": "builtin"},
     {"id": "life", "kind": "builtin"},
-    {"id": "p_q8w2e7r1t0", "kind": "custom", "title": "المطبخ", "icon": "fork.knife"}
+    {"id": "p_58b1e07fa2", "kind": "custom", "title": "المطبخ", "icon": "fork.knife"}
   ]
 }
 ```
@@ -170,8 +165,9 @@ Limits, as safety caps and not product limits: 30 pages, 120 components a page, 
 ### 3.1 Migration from the home-layout format
 
 `sandy_users.layouts.<screen> = {items: ["kind:ref"...], hidden: ["section:..."]}` becomes the
-`today` or `home` page: each item becomes a component with id `m_<kind>_<ref>` (made safe), its
-kind's default size; `hidden` becomes `dismissed`. A screen never arranged gets its default page.
+`today` or `home` page: each item becomes a component with an id made from the old item (`m_` and
+10 characters of its hash), its kind's default size; `section:places` (once a fixed row on «اليوم»)
+becomes the three shortcuts Focus, Home and the robot; `hidden` becomes `dismissed`. A screen never arranged gets its default page.
 The migration runs when a document is first read and is written back on the first save. The app
 opens on its cached v2 copy, or on the pages as they start until the server's first answer.
 
@@ -192,7 +188,8 @@ only if he removed it there.
   needs no other route; talk's undo and redo step through the server's history. Every write
   tells the phone (`{"sync": "layout"}`).
 - **Phone**: `LayoutRepository` keeps the last document on disk per account and opens on it, then
-  reads the server's. An edit shows at once (optimistic), the save goes out debounced, and a 409
+  reads the server's. An edit shows at once (optimistic), the save goes out debounced, one made
+  with no network is kept and sent before anything is read, and a 409
   takes the server's document and says the screen changed elsewhere. Sign-out clears it
   (`SessionReset`).
 
@@ -222,17 +219,18 @@ Opened from «رتّب الصفحة» on any page. The page itself becomes the e
 each component gets an outline, a remove button and a menu (size, style, icon size, start a new
 row, duplicate, hide, move to another page, rename, controls for devices). Components are dragged
 onto each other to move (the target shows a bar where it will land) or onto the end zone. A
-toolbar holds Undo, Redo, Add, Pages and Done; Cancel throws the draft away. Add opens the
+toolbar holds Undo, Redo, Add, Pages and Done; Cancel throws the draft away. When the layout
+changed meanwhile (by talk, on another phone), Done asks which one stays. Add opens the
 catalog for this page (its own parts he removed, parts of other screens, features he can see, his
 devices, his pages), with search. Pages lists custom pages to make, rename, reorder and delete,
 and resets a page or all of them.
 
-The list editor from `sandy-task-home-layout` is removed (section 9); VoiceOver users get the
+VoiceOver users get the
 same actions as accessibility actions on each component (move up, move down, size, remove).
 
 ## 6. From talk (chat, the app's call, the robot's call)
 
-`screen_layout` gains the same verbs as the editor: `show`, `add`, `remove`, `move` (within a
+`screen_layout` has the same verbs as the editor: `show`, `add`, `remove`, `move` (within a
 page or `to_page`), `resize` (`size`: small, medium, large, full, or `span`; `height`; `style`),
 `duplicate`, `hide`, `unhide`, `page_create`, `page_rename`, `page_delete`, `page_move`, `undo`,
 `redo`, `reset`. A page is named by `today`, `home`, `life` or a custom page's title. Talk writes
@@ -243,13 +241,13 @@ it through its call.
 
 1. **Server engine and app engine are separate implementations** of one documented model, kept in
    step by tests on both sides (the catalog lists, the ranges and the migration are checked
-   against each other from the Swift source, as `test_app_screen_layout.py` already does).
+   against each other from the Swift source, in `tests/test_app_screen_layout.py`).
 2. **Whole-document saves with a revision** instead of operation logs: a document is a few
    kilobytes, one user edits it, and a whole document is always valid after a clean.
 3. **My Life's log** stays one list: splitting a filtered, searchable feed into movable pieces
    would break its search and filters. Its page is the canvas above the log.
 
-## 8. Performance plan and testing
+## 8. Performance and testing
 
 ### 8.1 Engine tests (Swift package, run in CI)
 
@@ -262,31 +260,13 @@ operations; migration from the v1 format; `PageModel` publishes only for a chang
 
 ### 8.2 Server tests
 
-The same verbs on the store, the routes (save, stale revision, undo, redo, reset, v1 adapter,
-guest, other tenants) and the tool from talk.
+The same verbs on the store, the routes (read, save, stale revision,
+a bad body, other tenants) and the tool from talk.
 
-### 8.3 What he checks on the device
+### 8.3 What only the device shows
 
 1. Drag a component across a long page with many devices: no stutter, the page does not jump.
 2. Resize a device tile from half to full: only that tile changes.
 3. Scroll «اليوم» with edit mode off: same smoothness as before.
 4. Change something by voice while «اليوم» is open: only that page redraws.
 5. Kill the app and open it in airplane mode: the last arrangement shows.
-
-## 9. What is removed
-
-His words, 20 Dec 2026: no new system stacked on an old one; old arrangement code goes. Each
-removal is its own commit, with the tests that pinned the old behaviour rewritten for the new.
-
-| Old | Why it goes | Replaced by | Data |
-| --- | --- | --- | --- |
-| `features/screen_layout.py` as ordered `items`/`hidden` lists per screen | a second model of the same thing | the same module rewritten around the page document | `sandy_users.layouts` read once by the migration, `$unset` on the first write |
-| `GET/POST/DELETE /api/layout/<screen>` | one screen's list; a v1 adapter would keep two write paths alive | `GET/PUT /api/layout` | none; an app built before this shows each screen's own order until he builds again |
-| `ScreenLayoutStore`, `ScreenLayout`, `LayoutItem`, `LayoutBlock` | per-screen list state and a fixed grouping (three shortcuts a row, devices two a row) | `LayoutStore`, `PageModel`, `GridPacker` | the phone's cached `layout.<screen>` copies are no longer read (two small files, cleared with the rest of the cache at sign-out); the server's migration is the one that counts |
-| `LayoutEditor` (the list sheet) | a second editor beside the canvas | customize mode on the page itself | |
-| `FeatureShortcuts` | fixed size and style | `ComponentView` feature styles | |
-| Today's «places» row (Focus, Home, robot) and its `place(...)` builder | a fixed shortcut row next to movable shortcuts | three `feature` components on the default «اليوم» | migrated: a layout that had `section:places` gets the three features in its place |
-| `screen_layout` tool's v1 arguments that only made sense for lists | | the verbs of section 6 | |
-
-What stays, because it is a part's own content and not page arrangement: the device squares of
-the `devices` part, grouped by room (`DeviceTileRows`), and each screen's own drawing of its parts.
