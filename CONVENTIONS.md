@@ -15,7 +15,7 @@ user. Setup and test commands are in [`README.md`](README.md).
 - **Comments explain why, not what.** The code already says what it does. A comment earns
   its place by recording why a decision was made, what was tried and failed, or a
   constraint you can't see from the line itself. `tenant_db.py` and the uplink buffer in
-  `sandy_voice.c` show the register.
+  `sandy_voice_tx.c` show the register.
 - **Removals are complete.** No dead code, no orphan imports, no wiring left dangling. A
   function nobody calls is worse than a missing feature: it looks like it works.
 - **One commit, one change.** The message says what changed and why the old way was wrong.
