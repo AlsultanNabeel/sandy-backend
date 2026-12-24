@@ -50,7 +50,9 @@ chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
 **Chat.** Type to her in the Sandy tab, or in the ask bar on Today. Her reply streams in as she
 writes it. While she works you see a short line of what she's doing ("searching for iPhone
 prices…") when the `live_status` switch is on. Conversations are saved, titled, and searchable.
-If a message gets cut off and the app sends it again, she never runs it twice. The Sandy tab is
+If a message gets cut off and the app sends it again, she never runs it twice. A
+line written with no internet waits, photos and all, and goes by itself when the line is back
+within ten minutes; after that the app asks before sending it. The Sandy tab is
 one chat: «دوّري على…» searches and «ارسميلي…» draws right there, no separate screens. A
 picture opened full screen can go into your album, be saved or shared, or be changed by your
 words. Reading her replies aloud is a switch in the history.
@@ -64,7 +66,8 @@ She does everything on a call that she does in chat. A few things to know:
 - On a call she speaks only Arabic or English, nothing else.
 - The robot learns your voice (Profile › Robot › «صوتي»). Once it knows you, a stranger
   talking to the robot gets a polite Sandy with nothing private, and can't delete anything.
-- To end a robot call, say goodbye («سكّري», "hang up").
+- To end a call on the robot, say goodbye («سكّري», "hang up"). On the app's call, ask clearly
+  («خلص سكّري، باي», "ok bye, hang up"); «باي» alone doesn't end it there.
 
 **Reply on the robot.** The speaker button beside the chat's input, or at the top of the call
 screen, or just «خلي الروبوت يرد» in chat or on a call. While it's on, you type in the chat and
@@ -270,6 +273,8 @@ before anything is sent:
 
 **The gate.** Under all of that is a network gate on the remote browser. It lets the page load,
 and blocks anything that sends: to the site itself until your yes, and to any other site always.
+Two things go to the page's own site before that yes, because the form can't go on without them:
+a shop refreshing the order's total, and moving to the next page of a long form.
 If what she typed ever heads for another address, the fill stops on the spot and the session is
 closed. If a site needs to talk to another host to work (its own backend), she asks you once,
 naming the host, and remembers your answer for that site.
@@ -332,8 +337,8 @@ once it's done: in the same chat, on your open call between your turns, or by pu
 - A comparison comes back as one summary line, a table and its sources, and the app shows it as
   a comparison card in the chat and in «بانتظارك» on Today (with `chat_parts` on). The same in a normal chat
   reply when you ask «قارني» / "compare": the items as columns, the best of each row marked, the
-sources as small chips, and the table is not shown twice. Every cell is from what she read, never
-made up.
+  sources as small chips, and the table is not shown twice. Every cell is from what she read,
+  never made up.
 
 Switch: `jobs`. In the map: §2.4e.
 
@@ -384,8 +389,9 @@ The robot's screen is her face, with 25 moods.
 - **Updates by talking** (`robot_update`): «شو نسخة الروبوت؟», «في تحديث؟», «حدّثي الروبوت».
   She tells the version it runs and whether a newer one waits, and asks the robot to update,
   the same as the app's «Check for updates» and «Update now». It restarts after installing.
-- **Her moves between tasks** (`idle_life`): with nothing running she plays a small move every
-  few minutes by herself (24 of her own, more unlocking over her first two weeks), peeks at the
+- **Her moves between tasks** (`idle_life`): with nothing running she moves nearly all the time
+  by herself: a beat every minute and her own moves a few seconds apart in between (24 of her
+  own, more unlocking over her first two weeks), half of them her bored ones. She peeks at the
   time, what's next or the weather, looks at the door while you're on your way home and welcomes
   you, celebrates your birthday and the holidays, and hums all through the radio. Yours to
   control from every place, all on the same settings: in the chat or on a call («وقّفي حركاتك»,
@@ -394,16 +400,12 @@ The robot's screen is her face, with 25 moods.
   often, quiet for an hour, every move with the day it unlocks, tap one to play it, your
   birthday, your way home). To see one of her moments without waiting hours (boredom, the
   welcome, a glance, an occasion), try it now from the page or by asking («وريني الملل»).
-  Since 16 Dec 2026 (firmware 0.13.18) she moves every couple of minutes in longer scenes (a fly
-  chase, a bubble), bored scenes take over after 20 quiet minutes, she gets sleepy at night and
-  wraps up in a blanket when it's cold, and she moves with what she says in the chat and on a
-  call (a yawn at «تصبحي ع خير», a giggle at a joke, sleep when you say good night). Turn the
-  talk moves off on their own («ما تتحركي مع كلامك», or the page's toggle). No text on her screen
-  is cut with dots any more.
-  Since 20 Dec 2026 (firmware 0.13.19) she is on for every account without a switch and moves
-  nearly all the time: a beat every minute and her own moves a few seconds apart in between,
-  half of them her bored ones. Turn her down from the page's «قديش» or by asking («تحرّكي أقل»):
-  all the time, more, normal, less.
+  Moves come in longer scenes too (a fly chase, a bubble), bored scenes take over after 20 quiet
+  minutes, she gets sleepy at night and wraps up in a blanket when it's cold, and she moves with
+  what she says in the chat and on a call (a yawn at «تصبحي ع خير», a giggle at a joke, sleep when
+  you say good night). Turn the talk moves off on their own («ما تتحركي مع كلامك», or the page's
+  toggle). Turn her down from the page's «قديش» or by asking («تحرّكي أقل»): all the time, more,
+  normal, less. On for every account; it needs firmware 0.13.19 or later.
 
 Switches: `face_show`, `face_events`, `ota_button`, `idle_life`. In the map: §2.4e, §3, §4.
 
@@ -444,7 +446,7 @@ when it works again, with how long it lasted.
   browser not opening, reminders and tasks not running on time, and the nightly backup more
   than a day old.
 - Anyone hears about their own robot only: offline for ten minutes, and back.
-- In his quiet hours a new alert waits: if it is still wrong when they end, it is said then, once.
+- In your quiet hours a new alert waits: if it is still wrong when they end, it is said then, once.
   «Solved» in them comes silently. Nothing is pushed until the app has Apple's push
   settings; the owner's report still shows it.
 - The owner's report (`GET /api/owner/monitor`) has the rest: every outside service's state,
@@ -518,6 +520,19 @@ In the map: §2.7, §2.8, §4.5.
 - «كيف الطقس؟», «وبكرا؟»: weather for your city (the one the app last showed), today and the
   next two days.
 - «ارسميلي…» / "draw me…": one image per turn. She can also describe a photo you send.
+- «وريني صور الرحلة» / "show me the trip photos": she finds photos in your album by words, group
+  or the newest, keeps a photo you sent in the chat, and groups, renames or moves them.
+
+---
+
+## Keeping up to date
+
+The server serves the current version of the app and of the robot, and the one before each. An
+older app opens on one screen that asks you to update it, and what you wrote and didn't send
+stays on the phone. An older robot, when a newer version is out for it, says on its screen that
+it is updating and fetches it by itself over Wi-Fi. No cable, and its calls go on meanwhile.
+
+In the map: §2.9b.
 
 ---
 
@@ -567,7 +582,7 @@ voiceprints) are sealed with a key. «Reset my data» and account deletion erase
 
 Every newer feature ships behind a switch in the `SANDY_FLAGS` setting on the server: a JSON
 object, one key per switch, `"all"` for everyone or a list of account ids. A switch that's
-missing is off. With it off, the feature's tools, rules and screens aren't there at all.
+missing is off (`idle_life` alone is on). With it off, the feature's tools, rules and screens aren't there at all.
 
 | Switch | Turns on |
 |---|---|
@@ -586,8 +601,11 @@ missing is off. With it off, the feature's tools, rules and screens aren't there
 | `hub` | the hub |
 | `face_show` | cards on the robot's face |
 | `face_events` | the face reacting to what happens |
-| `idle_life` | her moves between tasks, and their page in the app (on unless set, since 20 Dec 2026) |
+| `ota_button` | «Check for updates» and «Update now» for the robot, in the app and by talking |
+| `idle_life` | her moves between tasks, and their page in the app (on unless set) |
+| `scenes` | scenes |
 | `live_status` | the "what she's doing" line while she works |
+| `chat_parts` | comparison cards and the other pieces under a chat reply |
 | `responses_api` | the chat on Azure's Responses API (the next chat model) |
 | `dev_tools` | the developer screen in the app |
 | `monitor_alerts` | the alerts when something breaks (pushes; the report is always there for the owner) |
