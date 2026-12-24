@@ -22,6 +22,7 @@ idf_component_register(
         "sandy_face_look.c"
         "sandy_face_focus.c"
         "sandy_face_lines.c"
+        "sandy_face_moves.c"
         "sandy_voice.c"
         "sandy_voice_key.c"
         "sandy_voice_ref.c"
