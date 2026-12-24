@@ -775,3 +775,11 @@ def test_a_secret_taken_out_again_on_the_branch_fails_fast(copy: Path):
     assert got.get("repo: no secrets in this branch's commits") == core.FAILED, out
     assert got.get("repo: no secrets in the tree") == core.PASSED, out
     assert code == 1 and "cloud/app/settings.py" in out and _KEY not in out
+
+
+def test_a_check_is_run_or_left_out_by_its_name(copy: Path):
+    one = _gate(copy, "fast", "--base", "main", "--check", "repo: no file grows too big").stdout
+    rest = _gate(copy, "fast", "--base", "main", "--not-check", "repo: no file grows too big").stdout
+    assert "repo: no file grows too big" in one and "repo: no new repeated code" not in one
+    assert "repo: no file grows too big" not in rest and "repo: no new repeated code" in rest
+    assert _gate(copy, "fast", "--check", "no such check").returncode != 0

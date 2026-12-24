@@ -3606,7 +3606,7 @@ so folders are organisation only.
   internet waits in the same place, under no conversation (`ChatStore.askBarCid`): the bar says
   «ما في نت. ببعتها لحالها لما يرجع.» and sends it itself as the same message, back online or back
   on screen, inside the same window (`ChatStore.askBarDue`); past it, its words come back to the field.
-  `SandyAppTests/OfflineMessageTests.swift`. A photo or file that did not go up (no line, too big)
+  `SandyAppTests/OfflineMessageTests.swift`. A photo or file still going up, or refused (too big),
   holds the send (`AttachmentComposer.holdsSend`) until it is up or taken away, so a message never
   goes without it in silence; one that found no internet holds nothing and says «ما في نت. ابعتها
   وبتوصل لما يرجع.» (`SandyAppTests/WeakUploadTests.swift`, `OfflinePhotoTests.swift`).
@@ -4009,8 +4009,8 @@ nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), 
 artifact kept 7 days, then restored into a throwaway server under `<db>_restore_check` and
 failed unless every document came back. Atlas M0 keeps no backups of its own.
 
-CI (`.github/workflows/tests.yml`) has three jobs, `test`, `firmware` and `ios`, and each runs the
-gate for its area after giving it its tools:
+CI (`.github/workflows/tests.yml`) answers under three names, `test`, `firmware` and `ios`, and each
+runs the gate for its area after giving it its tools:
 
 - `test`: the server and the whole tree. A real MongoDB replica set for the transaction tests, and
   the cJSON of `dependencies.lock`, checked by its hash, so `tests/test_firmware_link.py` (the
