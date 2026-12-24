@@ -53,11 +53,24 @@ def test_the_time_is_the_reads_own_not_another_threads(monkeypatch):
     assert took < 0.1, f"another thread's {took:.2f} s was counted as the read's"
 
 
-def test_a_page_of_many_blocks_is_read_at_once():
-    page, took = _took("<main>" + "".join(
-        f"<div class=row><h3><a href=/i/{n}>Item number {n} here</a></h3><p>words {n}</p></div>"
-        for n in range(5000)) + "</main>")
-    assert "words 1" in page["text"] and len(page["items"]) == web_page.MAX_LINKS and took < 5
+def _blocks(n):
+    return "<main>" + "".join(
+        f"<div class=row><h3><a href=/i/{i}>Item number {i} here</a></h3><p>words {i}</p></div>"
+        for i in range(n)) + "</main>"
+
+
+@pytest.mark.parametrize("slower", [1, 3], ids=["this machine", "a machine three times slower"])
+def test_a_page_of_many_blocks_is_read_at_once(monkeypatch, slower):
+    """Read in about the time of ten pages a tenth its size: once it took half a minute (B5-04),
+    growing with the square of the page. Held against this machine at this moment, not against
+    seconds: four test processes slow every read of a CPU alike, and with coverage on this one
+    went from under 2 s to past 5 s of its thread's time, when nothing in it had changed."""
+    real = time.thread_time
+    monkeypatch.setattr(time, "thread_time", lambda: real() * slower)
+    page, took = _took(_blocks(5000))
+    tenths = sum(_took(_blocks(500))[1] for _ in range(10))
+    assert "words 1" in page["text"] and len(page["items"]) == web_page.MAX_LINKS
+    assert took < 3 * tenths, f"{took:.2f} s, ten pages a tenth its size {tenths:.2f} s"
 
 
 def test_a_page_of_many_rules_is_read_at_once():
