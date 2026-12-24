@@ -3,7 +3,6 @@ not be released keeps the account (B7b-06)."""
 from __future__ import annotations
 
 import threading
-import time
 
 import mongomock
 import pytest
@@ -36,17 +35,20 @@ def test_his_work_and_his_calls_are_over_before_the_first_row_goes(mine, monkeyp
 def test_an_open_call_ends_and_another_accounts_goes_on(live, monkeypatch):  # noqa: F811
     from app.api.voice_ws import session as sess
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 30.0)
+    opened, really_open = threading.Event(), sess._open_live_session
+
+    async def _open(*a, **kw):
+        opened.set()
+        return await really_open(*a, **kw)
+    monkeypatch.setattr(sess, "_open_live_session", _open)
     other = calls.claim("u2", "app")
     ws = _Socket()
     t = threading.Thread(target=live, args=(ws, "8421"))
     t.start()
-    until = time.monotonic() + 8
-    while not live.opened and time.monotonic() < until:
-        time.sleep(0.02)
-    assert live.opened
-    began = time.monotonic()
-    assert calls.end_for("u1") and time.monotonic() - began < 4
-    t.join(3)
+    assert opened.wait(calls.END_WAIT_S), "the call never opened"
+    # True only once the call has let go of the account: what the erase waits for.
+    assert calls.end_for("u1"), "the call was still closing when the erase gave up"
+    t.join(calls.END_WAIT_S)
     assert not t.is_alive()
     assert not calls.told_to_end(other)
     calls.release("u2", other)

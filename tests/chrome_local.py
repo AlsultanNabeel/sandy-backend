@@ -123,6 +123,10 @@ class Chrome:
             seen.tried = [url for _, url in gate.blocked if f"//{OTHER}" in url]
             return seen
         finally:
+            # The run is over and its verdict is what the gate said until now. Our own stop fails
+            # whatever the gate was still asking (under load, the browser's own UI target can still
+            # be being covered), and that is no doing of the page's.
+            gate.stop = lambda why, host="": None
             await client.stop()
 
     @staticmethod

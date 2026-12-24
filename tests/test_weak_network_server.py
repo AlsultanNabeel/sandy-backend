@@ -2,6 +2,8 @@
 line that fails once. Each ends within its time with a clear failure, and a paid call is sent
 once, never again by itself."""
 
+import sys
+
 import pytest
 import requests
 
@@ -102,14 +104,25 @@ def test_a_paid_picture_is_asked_for_once_on_a_line_that_fails_once(monkeypatch)
 # ── the model's own client ──
 
 def _model(base, path):
-    """The ask, with the client built first: its import and set-up are not the line's time."""
+    """The ask, with the client built first: its import and set-up are not the line's time. The
+    SDK imports its resources (some 280 modules) the first time one is reached, so it is reached
+    here: timed, that import was a second of a loaded run's three."""
     import openai
 
     from app.utils import http_read
     client = openai.OpenAI(api_key="k", base_url=base + path, max_retries=0, timeout=LIMIT,
                            http_client=http_read.sdk_http())
-    return lambda: client.chat.completions.create(model="m",
-                                                  messages=[{"role": "user", "content": "hi"}])
+    create = client.chat.completions.create
+    return lambda: create(model="m", messages=[{"role": "user", "content": "hi"}])
+
+
+def test_the_timed_ask_is_the_line_alone(base):
+    """Nothing is imported while the ask is timed: the first ask of a process imported the SDK's
+    resources inside the line's time, and a loaded parallel run with coverage went past it."""
+    ask = _model(base, "/cut")
+    before = set(sys.modules)
+    timed(ask)
+    assert set(sys.modules) - before == set()
 
 
 @pytest.mark.parametrize("path", ["/trickle", "/stall", "/cut"])

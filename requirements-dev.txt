@@ -15,6 +15,9 @@
 pytest==9.1.1
 pytest-cov==7.1.0
 pytest-subtests==0.15.0
+# The gate runs the server tests in parallel, a whole file to a process (scripts/gate/checks.py).
+pytest-xdist==3.9.0
+execnet==2.1.2
 mongomock==4.3.0
 bandit==1.9.4
 ruff==0.16.9

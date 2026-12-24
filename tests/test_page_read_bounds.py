@@ -16,8 +16,10 @@ SHOWN = "<p>" + "The room has a sea view and breakfast. " * 8 + "</p>"
 
 
 def _took(markup):
-    """The read's own time. A coverage run's tracing is paused for it: it made the read about five
-    times slower and the limit then measured the tracer, not the reading."""
+    """The read's own time: its thread's, so another test's threads still running in this process
+    (a parallel run's process runs many files) are not counted. A coverage run's tracing is paused
+    for it: it made the read about five times slower and the limit then measured the tracer, not
+    the reading."""
     try:
         import coverage
         tracing = coverage.Coverage.current()
@@ -26,12 +28,29 @@ def _took(markup):
     if tracing:
         tracing.stop()
     try:
-        t0 = time.process_time()
+        t0 = time.thread_time()
         page = web_page.extract(markup, URL)
-        return page, time.process_time() - t0
+        return page, time.thread_time() - t0
     finally:
         if tracing:
             tracing.start()
+
+
+def test_the_time_is_the_reads_own_not_another_threads(monkeypatch):
+    stop = threading.Event()
+
+    def spin():
+        while not stop.is_set():
+            pass
+    monkeypatch.setattr(web_page, "extract", lambda markup, url: time.sleep(0.5) or {})
+    other = threading.Thread(target=spin)
+    other.start()
+    try:
+        _, took = _took("<p>x</p>")
+    finally:
+        stop.set()
+        other.join()
+    assert took < 0.1, f"another thread's {took:.2f} s was counted as the read's"
 
 
 def test_a_page_of_many_blocks_is_read_at_once():
