@@ -202,6 +202,11 @@ def _info(link: Link, message: Dict[str, Any]) -> None:
                   outputs=message.get("outputs"),
                   firmware_version=str(message.get("firmware_version") or ""),
                   telemetry=message, limited=link.limited, came_up=True)
+    # Off the one ingest worker: each command waits for its ack.
+    from app.api import compat
+    from app.utils.thread_pool import submit_background
+    submit_background(compat.told_robot_to_update, link,
+                      str(message.get("firmware_version") or ""), _label="robot-too-old")
 
 
 def _ir(link: Link, code: str) -> None:

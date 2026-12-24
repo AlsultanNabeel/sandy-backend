@@ -28,7 +28,7 @@ def test_one_failed_index_does_not_skip_the_others():
 
     node_store.init_node_store(_Db())
     assert built == ["failed", "code_hash", "node_id_owner_unique", "one_robot_per_account",
-                     "last_seen", "since"]
+                     "last_seen", "last_seen", "since"]
 
 
 # T13: two workers provisioning the same heartbeat: the loser got an uncaught duplicate

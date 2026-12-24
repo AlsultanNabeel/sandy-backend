@@ -145,6 +145,7 @@ let L10nRegistry: [String: L10nTable] = [
     L10nRadio.ns:         L10nRadio.table,
     L10nLayout.ns:        L10nLayout.table,
     L10nErrors.ns:        L10nErrors.table,
+    L10nUpdate.ns:        L10nUpdate.table,
 ]
 
 // MARK: - translate (mirrors web translate(lang, key))

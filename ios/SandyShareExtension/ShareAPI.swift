@@ -21,6 +21,7 @@ enum ShareText {
 enum ShareError: LocalizedError {
     case signedOut
     case limit
+    case updateApp
     case connection
     case server(String?)
 
@@ -32,6 +33,9 @@ enum ShareError: LocalizedError {
         case .limit:
             return ShareText.t("خلصت رسائل اليوم. جرّب بكرا.",
                                "You've reached today's limit. Try again tomorrow.")
+        case .updateApp:
+            return ShareText.t("نسخة ساندي عندك قديمة. حدّثها من TestFlight أو App Store وجرّب كمان مرة.",
+                               "Your version of Sandy is out of date. Update it from TestFlight or the App Store and try again.")
         case .connection:
             return ShareText.t("تعذّر الاتصال. تأكد من الإنترنت وجرّب كمان مرة.",
                                "Couldn't connect. Check your internet and try again.")
@@ -48,6 +52,9 @@ struct ShareAPI {
     static let baseURLKey = "share_base_url"
     /// نفس الافتراضي بـ SandyApp/Core/Networking/Backend.swift.
     static let defaultURL = "https://sandy-robot-3da0693d32f7.herokuapp.com"
+    /// Which app this is, said to the server as `X-Sandy-App`. Must equal `AppInfo.wire` in
+    /// the app (the extension cannot see it); a test holds them equal.
+    static let wire = 2
 
     let baseURL: String
     let token: String
@@ -80,6 +87,7 @@ struct ShareAPI {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue(ShareText.isArabic ? "ar" : "en", forHTTPHeaderField: "X-Lang")
+        req.setValue(String(Self.wire), forHTTPHeaderField: "X-Sandy-App")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let data: Data
@@ -94,6 +102,8 @@ struct ShareAPI {
         switch code {
         case 200..<300: return json
         case 401: throw ShareError.signedOut
+        // Too old an app for the server: the server's own sentence, else ours.
+        case 426: throw (json["message"] as? String).map { ShareError.server($0) } ?? ShareError.updateApp
         // The server says which limit it is (today's, or a short pause between requests).
         case 429: throw (json["message"] as? String).map { ShareError.server($0) } ?? ShareError.limit
         default: throw ShareError.server(json["message"] as? String)

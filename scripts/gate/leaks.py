@@ -47,6 +47,9 @@ REVIEWED = {
     ("tests/test_env_guard_staging_off.py", "e03870713239ad88"): "a four-letter fake key in a test",
     ("firmware/brain-core/managed_components/espressif__esp_websocket_client/tests/"
      "autobahn-testsuite/README.md", "f96dadd8ab684137"): "a placeholder in Espressif's readme",
+    ("tests/test_uptime_check.py", "227ca844bf565ccd"):
+        "685f63bbd669 line 26: a made-up mail password for the uptime test, checked against .env "
+        "and the local settings on 25 Dec 2026; the test now builds it from words",
 }
 
 
@@ -106,10 +109,11 @@ def in_tree(root: Path, files: list[str]) -> list[tuple[str, int | None, str]]:
     return out
 
 
-def in_history(root: Path) -> list[tuple[str, str, int | None, str]]:
+def in_history(root: Path, revs: tuple[str, ...] = ("--all",)) -> list[tuple[str, str, int | None, str]]:
     """(commit, path, line, kind) for every secret any commit ever added, by one pass over
-    `git log -p`: each added line is read once, so the whole history takes seconds."""
-    proc = subprocess.Popen(["git", "log", "--all", "-p", "--no-color", "--unified=0",
+    `git log -p`: each added line is read once, so the whole history takes seconds. ``revs``
+    narrows it, as fast does to the branch's own commits (`base..HEAD`)."""
+    proc = subprocess.Popen(["git", "log", *revs, "-p", "--no-color", "--unified=0",
                              "--format=commit %H"], cwd=root, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, errors="replace")
     out, seen = [], set()

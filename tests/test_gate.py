@@ -28,6 +28,9 @@ _BASE = {
     "cloud/app/__init__.py": "",
     "cloud/app/thing.py": "def used():\n    return 1\n",
     "tests/test_thing.py": "from app.thing import used\n\n\ndef test_used():\n    assert used() == 1\n",
+    "tests/contracts/__init__.py": "",
+    "tests/contracts/test_thing_shape.py": "from app.thing import used\n\n\ndef test_its_shape():\n"
+                                          "    assert isinstance(used(), int)\n",
     "pytest.ini": "[pytest]\ntestpaths = tests\npythonpath = . cloud\n",
     "firmware/brain-core/main/a.c": "static int helper(void) { return 1; }\n\n"
                                     "void app_main(void) { helper(); }\n",
@@ -106,6 +109,7 @@ def test_a_committed_secret(copy: Path):
 
 # Shaped like a cloud key, made here so this file holds none.
 _KEY = "AKIA" + "Q7RW2M4KZ8XN3VJD"
+_NAMED_VALUE = "Qm7" + "vR2xK9pL4wZt8"   # built, so no literal here looks like a secret
 
 
 def test_a_secret_in_a_files_words_is_named_and_never_printed(copy: Path):
@@ -155,6 +159,25 @@ def test_repeated_code(copy: Path):
 def test_unused_code(copy: Path, path: str, text: str, name: str):
     _write(copy, {path: text})
     _caught(copy, "repo: no new unused code", f"'{name}' is defined and never used")
+
+
+def test_a_private_value_in_a_log_line_is_named_and_never_printed(copy: Path):
+    _write(copy, {"cloud/app/thing.py": (
+        "import logging\n\nlogger = logging.getLogger(__name__)\n\n\n"
+        "def used(row, reply, answer, text):\n"
+        "    logger.info(\"[thing] %s\", row[\"prompt\"])\n"
+        "    logger.info(\"[thing] %s\", row.get(\"text\"))\n"
+        "    logger.info(f\"[thing] {row.email}\")\n"
+        "    logger.info(\"[thing] \" + str(reply).strip())\n"
+        "    logger.info(\"[thing] %s %d\", type(answer).__name__, len(text))\n"
+        "    logger.info(\"[thing] %d\", row.said)  # gate: not private, a count\n"
+        "    return 1\n")})
+    _caught(copy, "server: nothing private in a log line", "cloud/app/thing.py:8: a logger is given 'text'")
+    out = _fast(copy)[2]
+    assert "cloud/app/thing.py:9: a logger is given 'email'" in out
+    assert "cloud/app/thing.py:7: a logger is given 'prompt'" in out
+    assert "cloud/app/thing.py:10: a logger is given 'reply'" in out
+    assert "thing.py:11" not in out and "thing.py:12" not in out
 
 
 def test_a_lint_error(copy: Path):
@@ -367,6 +390,76 @@ def test_a_skip_is_named_and_fails_in_ci(copy: Path):
     ci = checks.server_tests(ctx)
     assert ci.status == core.FAILED, ci
     assert any(f.path == "tests/test_thing.py" and f.line == 11 for f in ci.findings), ci.findings
+
+
+def test_the_coverage_floor_counts_every_process(copy: Path, monkeypatch):
+    monkeypatch.setenv("SANDY_GATE_PARALLEL", "1")
+    # Two halves of one module, each run by a test file of its own, so by two processes: kept
+    # apart, each process saw about half of it and the floor would fail; added up, all of it.
+    half = "".join(f"    n{i} = {i}\n" for i in range(20))
+    _write(copy, {"cloud/app/halves.py": f"def first():\n{half}    return 1\n\n\n"
+                                          f"def second():\n{half}    return 2\n",
+                  "tests/test_first.py": "from app.halves import first\n\n\ndef test_first():\n"
+                                         "    assert first() == 1\n",
+                  "tests/test_second.py": "from app.halves import second\n\n\ndef test_second():\n"
+                                          "    assert second() == 2\n"})
+    ctx = core.Context(root=copy, level="full", changed=None, touched=frozenset(core.AREAS),
+                       ci=False, base="main", python=sys.executable)
+    result = checks.server_tests(ctx)
+    assert result.status == core.PASSED and "3 passed" in result.detail, result
+    assert 'line-rate="1"' in (copy / "coverage.xml").read_text(), "a process's coverage was lost"
+
+
+def test_the_server_tests_run_in_order_unless_the_switch_says_parallel(monkeypatch):
+    ran = []
+    monkeypatch.delenv("SANDY_GATE_PARALLEL", raising=False)
+    monkeypatch.setattr(checks, "run_tool", lambda ctx, cmd, **kw: ran.append(cmd) or (0, "3 passed in 1.0s"))
+    monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
+    monkeypatch.setattr(checks, "tests_for", lambda ctx: None)
+    for level in ("fast", "full"):
+        ran.clear()
+        assert checks.server_tests(_ctx(level)).status == core.PASSED
+        tests = next(c for c in ran if "tests/" in c)
+        assert "-n" not in tests and not any("xdist" in " ".join(c) for c in ran), tests
+
+
+def test_the_server_tests_run_in_four_processes_a_file_to_each(monkeypatch):
+    ran = []
+    monkeypatch.setenv("SANDY_GATE_PARALLEL", "1")
+
+    def run(ctx, cmd, **kw):
+        ran.append(cmd)
+        if "-c" in cmd:
+            return 0, checks.tools.pinned_python("pytest-xdist") + "\n"
+        return 0, "3 passed, 1 skipped in 1.0s"
+    monkeypatch.setattr(checks, "run_tool", run)
+    monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
+    monkeypatch.setattr(checks, "tests_for", lambda ctx: None)
+    for level in ("fast", "full"):
+        ran.clear()
+        result = checks.server_tests(_ctx(level))
+        assert result.status == core.PASSED and "3 passed, 1 skipped" in result.detail, result
+        tests = next(c for c in ran if "tests/" in c)
+        assert tests[tests.index("-n"):tests.index("-n") + 4] == ["-n", "4", "--dist", "loadfile"]
+        # The floor is read from every process's coverage, added up.
+        assert (f"--cov-fail-under={checks.COVERAGE_FLOOR}" in tests) == (level == "full")
+    assert checks.tools.pinned_python("pytest-xdist"), "pinned in requirements-dev.txt"
+
+
+def test_without_the_parallel_runner_the_tests_are_blocked_not_run(monkeypatch):
+    monkeypatch.setenv("SANDY_GATE_PARALLEL", "1")
+    monkeypatch.setattr(checks, "run_tool", lambda ctx, cmd, **kw: (1, "No module named 'xdist'"))
+    monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
+    result = checks.server_tests(_ctx())
+    assert result.status == core.BLOCKED and "pytest-xdist" in result.detail, result
+
+
+def test_the_query_recorder_stays_one_process(monkeypatch):
+    ran = []
+    monkeypatch.setattr(checks, "run_tool", lambda ctx, cmd, **kw: ran.append(cmd) or (1, ""))
+    monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
+    checks.query_indexes(_ctx("speed"))
+    assert ran and "-n" not in ran[0], "one list of queries, written by one process"
 
 
 # ── known holes in the libraries, with the public list faked ───────────────────
@@ -618,3 +711,67 @@ def test_what_each_tool_says_is_read():
     assert speed.server_numbers(logged) == speed.server_numbers(line), "the server's log comes after"
     assert queries.shape({"where": "cloud/app/a.py:9", "collection": "c", "method": "find",
                           "filter": []}) == "cloud/app/a.py c.find(-)"
+
+
+def test_a_broken_contract_is_caught_and_names_the_field_and_who_reads_it(copy: Path):
+    """A planted break: the server's answer loses a field the app reads."""
+    _write(copy, {
+        "cloud/app/reply.py": 'def answer():\n    return {"tok": "t"}   # was "token"\n',
+        "tests/contracts/test_reply.py":
+            "from app.reply import answer\n\n\ndef test_the_app_reads_its_token():\n"
+            "    assert 'token' in answer(), "
+            "'POST /api/auth: `token` is missing; app 2 reads it in AuthResponse'\n",
+    })
+    _caught(copy, "repo: the contracts between the parts hold", "`token` is missing; app 2 reads it")
+    _, got, out = _fast(copy)
+    assert got.get("server: tests") != core.FAILED, out   # run once, by its own check
+
+
+def test_the_contracts_are_a_level_of_the_one_gate_and_inside_fast_and_full():
+    assert "contracts" in core.LEVELS
+    check = next(c for c in checks.CHECKS if c.run is checks.contracts)
+    assert check.levels == {"fast", "full", "contracts"} and check.areas == {"repo"}
+
+
+def test_the_contracts_run_for_a_change_to_the_app_and_skip_a_doc(copy: Path):
+    _write(copy, {"ios/SandyApp/A.swift": "struct Thing {}\n\nlet thing = Thing() // shape\n"})
+    _, got, out = _fast(copy)
+    assert got.get("repo: the contracts between the parts hold") == core.PASSED, out
+    _git(copy, "checkout", "-q", "--", ".")
+    _write(copy, {"README.md": "# a copy, said again\n"})
+    _, got, out = _fast(copy)
+    assert got.get("repo: the contracts between the parts hold") == core.SKIPPED, out
+
+
+def test_a_line_a_person_read_passes_the_history_and_nothing_else_does(copy: Path):
+    """`leaks.REVIEWED` takes one line of one file, by its fingerprint: the same words in another
+    file, or another value on that line, still fail."""
+    import leaks
+    line = f'PASSWORD = "{_NAMED_VALUE}"'
+    assert leaks.in_text(line), "the planted value must look like a secret"
+    _commit(copy, {"tests/test_read.py": line + "\n", "tests/test_other.py": line + "\n"}, "two")
+    reviewed = {("tests/test_read.py", leaks.fingerprint(line)): "read by a person"}
+    real = leaks.REVIEWED
+    try:
+        leaks.REVIEWED = {**real, **reviewed}
+        found = {(path, n) for _sha, path, n, _kind in leaks.in_history(copy)}
+    finally:
+        leaks.REVIEWED = real
+    assert ("tests/test_read.py", 1) not in found
+    assert ("tests/test_other.py", 1) in found
+
+
+def test_the_uptime_tests_old_made_up_password_is_the_one_line_reviewed():
+    import leaks
+    said = [why for (path, _), why in leaks.REVIEWED.items() if path == "tests/test_uptime_check.py"]
+    assert len(said) == 1 and "685f63bbd669 line 26" in said[0]
+
+
+def test_a_secret_taken_out_again_on_the_branch_fails_fast(copy: Path):
+    """The tree is clean again, but the branch's own commits still carry it (685f63bbd669)."""
+    _commit(copy, {"cloud/app/settings.py": f'AWS = "{_KEY}"\n'}, "settings")
+    _commit(copy, {"cloud/app/settings.py": 'AWS = ""\n'}, "settings without it")
+    code, got, out = _fast(copy)
+    assert got.get("repo: no secrets in this branch's commits") == core.FAILED, out
+    assert got.get("repo: no secrets in the tree") == core.PASSED, out
+    assert code == 1 and "cloud/app/settings.py" in out and _KEY not in out

@@ -35,7 +35,7 @@ jobs:
         run: |
           scripts/ci_pull_image.sh "$MONGO_IMAGE"
           mkdir -p "$RUNNER_TEMP/bin"
-          for tool in mongodump mongorestore; do
+          for tool in mongodump mongorestore mongosh; do
             printf '#!/bin/sh\nexec docker run --rm -i --network host %s %s "$@"\n' "$MONGO_IMAGE" "$tool" >"$RUNNER_TEMP/bin/$tool"
             chmod +x "$RUNNER_TEMP/bin/$tool"
           done
@@ -76,3 +76,11 @@ jobs:
           done
           [ -n "$up" ] || { echo "The throwaway server did not start"; exit 1; }
           scripts/db_backup.sh verify "$ARCHIVE"
+
+      - name: Tell the server the night is backed up
+        # Only after the restore check passed. The server alerts the owner when this mark is
+        # more than a day old (cloud/app/features/monitor.py).
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB_NAME: ${{ secrets.MONGODB_DB_NAME }}
+        run: scripts/db_backup.sh mark

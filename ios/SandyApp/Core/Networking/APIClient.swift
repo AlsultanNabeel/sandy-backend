@@ -31,6 +31,13 @@ final class APIClient {
     private let mirrorsShared: Bool
 
     var onUnauthorized: (() -> Void)?
+    /// The server no longer serves this version of the app (a 426, `update_app`).
+    var onUpdateRequired: (() -> Void)?
+
+    /// The header that says which app this is (`AppInfo.wire`), and the server's code for
+    /// an app too old to serve, on HTTP and on the call's socket alike.
+    static let wireHeader = "X-Sandy-App"
+    static let updateCode = "update_app"
 
     /// مفكوكة من حمولة الـJWT بلا تحقّق — للعرض والربط فقط (مثلاً app_user_id لـRevenueCat).
     var currentUserId: String? {
@@ -180,6 +187,8 @@ final class APIClient {
         req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Timezone")
         // The app's language: what the server says outside a reply (pushes, limits) is in it.
         req.setValue(AppLocale.lang.rawValue, forHTTPHeaderField: "X-Lang")
+        // Which app this is, so the server can tell an old one to update.
+        req.setValue(String(AppInfo.wire), forHTTPHeaderField: Self.wireHeader)
         return req
     }
 
@@ -201,6 +210,12 @@ final class APIClient {
         let machine = Self.nonEmpty(body?["error"] as? String)
         let human = Self.nonEmpty(body?["message"] as? String)
 
+        // This app is older than the server still serves: every screen gives way to «update».
+        if code == 426 || machine == Self.updateCode {
+            onUpdateRequired?()
+            throw APIError(message: human ?? L10nUpdate.s("line"), code: Self.updateCode,
+                           kind: .updateRequired, status: code)
+        }
         // 401 على طلب موثَّق = الجلسة ماتت؛ على طلب مش موثَّق = دخول فشل (رمزه يوصل لـ`friendlyAuthError`).
         if code == 401 && auth {
             // Only the current session dying signs out; a request with an older token (across a

@@ -149,6 +149,7 @@ struct RootView: View {
             case .auth:        AuthView()
             case .onboarding:  OnboardingView()
             case .chat:        MainTabView().id(state.dataEpoch)
+            case .updateRequired: UpdateRequiredView()
             }
         }
         // Launch-screen mark fades out over the already-rendered app; never blocks touches.

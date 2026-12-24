@@ -6,6 +6,7 @@ One command says whether Sandy is healthy. The laptop, the pre-push hook and CI 
 python3 scripts/gate fast     # what your change touches, for every push
 python3 scripts/gate full     # every check on what your change touches
 python3 scripts/gate full --all   # everything, whatever changed (CI on main)
+python3 scripts/gate contracts   # only the contracts between the server, the app and the robot
 python3 scripts/gate security   # the slow and the online security checks
 python3 scripts/gate speed --all  # the speed level, on a free Mac (below)
 ```
@@ -28,24 +29,44 @@ maps each path to the server, the app or the robot (`core.areas_of`). A path it 
 everything. In fast, the server tests are the ones that name a changed module or import a changed
 test helper; when no test names it, or a conftest or a pin changed, all of them run.
 
+## The server tests run in order
+
+Parallel is off: the server tests run in order, one process, as before. `SANDY_GATE_PARALLEL=1` runs them in four processes (pytest-xdist, `PARALLEL` and `parallel()` in `checks.py`), coverage added up from every process.
+Off because these failed in it on a loaded Mac: `test_background_never_sleeps`, `test_page_read_bounds`, `test_chat_round_trips`, `test_voice_call_remembers`, `test_weak_network_server`, `test_browser_gate_chrome`; each has a fix committed, not yet proven over many runs.
+
 ## Levels and checks
 
-| check | fast | full | security |
-|---|---|---|---|
-| no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | |
-| a commit that says it fixes a bug changes a test | yes | yes | |
-| no file grows too big, no new repeated code, no new unused code | yes | yes | |
-| ruff, bandit, server tests | yes | yes, all tests with the coverage floor | |
-| C declaration order | yes | yes | |
-| firmware build (ESP-IDF v6.0.1) | | yes | |
-| on the board | | needs the robot | |
-| SwiftLint 0.65.1 | yes | yes | |
-| Swift type check, layout engine tests, app build and tests on a simulator | | yes | |
-| no secrets in the history, on every branch | | | yes |
-| no known holes in the server's, the app's and the robot's libraries | | | yes |
+| check | fast | full | contracts | security |
+|---|---|---|---|---|
+| no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | | |
+| no secrets in this branch's own commits (`base..HEAD`), a secret taken out again included | yes | yes | | |
+| a commit that says it fixes a bug changes a test | yes | yes | | |
+| no file grows too big, no new repeated code, no new unused code | yes | yes | | |
+| no server log line given a person's words, a token or an address | yes | yes | | |
+| the contracts between the parts hold (`tests/contracts/`) | yes | yes | yes | |
+| ruff, bandit, server tests | yes | yes, all tests with the coverage floor | | |
+| C declaration order | yes | yes | | |
+| firmware build (ESP-IDF v6.0.1) | | yes | | |
+| on the board | | needs the robot | | |
+| SwiftLint 0.65.1 | yes | yes | | |
+| Swift type check, layout engine tests, app build and tests on a simulator | | yes | | |
+| no secrets in the history, on every branch | | | | yes |
+| no known holes in the server's, the app's and the robot's libraries | | | | yes |
 
-A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
-level (contracts) is one more name in `core.LEVELS`.
+A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels (the
+secrets, logs and libraries checks live in `security_checks.py`, listed there too). A new
+level is one more name in `core.LEVELS`.
+
+## The contracts
+
+`contracts` runs `tests/contracts/` whole, for any change to the server, the app or the robot, in
+fast and full too: the map of every route and socket and who calls it, the one rule of which app
+and robot versions are served (`cloud/app/api/compat.py`), how an older one is told to update, and
+the shapes the current and the previous app and robot send and read, held against the server's
+real code (ARCHITECTURE_MAP §2.9b). A break says the field and who reads it, for example
+«`GET /api/items`: `items[].done` is missing, bool expected; app 2, app 1 read it in ListItem».
+The server tests leave that folder to it, so each test runs once. In CI it runs in the `test` job,
+the one with the server's Python, which installs it for a change to any of the three.
 
 ## The speed level
 
@@ -80,10 +101,21 @@ a real account's data.
 A secret is found by the file's name (`.env`, a key file) and by its words (a private key, a
 cloud, GitHub, model, Slack or Stripe key, a bot token, a database address with its password, a
 signed token, a long value given to a name that says secret). A finding is the file, the line and
-the kind, never the value. `security` reads every commit on every branch once more: a key once
+the kind, never the value. fast and full read this branch's own commits (`base..HEAD`) the same way, since a value taken
+out again by a later commit leaves the tree clean; `security` reads every commit on every branch once more: a key once
 pushed is published, and the fix is to rotate it. A line the history scan found and a person read
 is kept in `leaks.REVIEWED` with why it is no secret; a test's fake value carries
 `# gate: not a secret` on its line.
+
+## Nothing private in a log line
+
+What has a shape (an email, a token, a phone number) is taken out of every log line and Sentry
+event as it is made (`cloud/app/utils/redact.py`). A person's words have no shape, so `logs.py`
+reads every server file and fails a call to a logger that is given a value named as private
+(`logs.PRIVATE`: `text`, `prompt`, `reply`, `email`, `token` and the like, as a variable, an
+attribute, a `["key"]` or a `.get("key")`, or inside an f-string). The finding is the file, the
+line and the name, never the value. A line that only looks private says why on the line:
+`# gate: not private, a count`.
 
 ## Libraries with known holes
 

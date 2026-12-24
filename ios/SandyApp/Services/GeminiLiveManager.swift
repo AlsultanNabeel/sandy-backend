@@ -57,6 +57,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     @Published var errorText = ""
     /// The server no longer knows this sign-in: the app goes to the sign-in screen, as for a 401.
     var onSignedOut: (() -> Void)?
+    /// The server no longer serves this version of the app: the update screen, as for a 426.
+    var onUpdateRequired: (() -> Void)?
 
     private var ws: URLSessionWebSocketTask?
     /// Sends a control frame on the call's socket; set when it connects (tests set their own).
@@ -260,7 +262,9 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         sendText = { [weak task] text in task?.send(.string(text)) { _ in } }
 
         // تحية المالك (JWT) — يقابل HMAC تبع الجهاز.
-        if let data = try? JSONSerialization.data(withJSONObject: ["type": "hello", "token": token]),
+        // `app` says which app this is, so the server can tell an old one to update.
+        let greeting: [String: Any] = ["type": "hello", "token": token, "app": AppInfo.wire]
+        if let data = try? JSONSerialization.data(withJSONObject: greeting),
            let hello = String(data: data, encoding: .utf8) {
             task.send(.string(hello)) { _ in }
         }
@@ -389,6 +393,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         let code = m["msg"] as? String
         fail(Self.errorLine(code, why: m["why"] as? String), alarm: !Self.ordinaryEnds.contains(code ?? ""))
         if code == "auth_fail" { onSignedOut?() }
+        if code == APIClient.updateCode { onUpdateRequired?() }
     }
 
     /// The system's soft «tink».
@@ -401,13 +406,16 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     }
 
     /// Ends that are not a fault: no failure buzz.
-    private static let ordinaryEnds: Set<String> = ["call_idle", "call_time_limit", "call_replaced", "listen_idle"]
+    private static let ordinaryEnds: Set<String> = [
+        "call_idle", "call_time_limit", "call_replaced", "listen_idle", APIClient.updateCode,
+    ]
 
     /// What the call screen says for an error frame: the server's own endings of a call read
     /// as a sentence; one this app does not know is a plain line, never its code.
     static func errorLine(_ code: String?, why: String? = nil) -> String {
         if why == "restart" { return LanguageManager.shared.s("sandy.callRestart") }
         if code == "auth_fail" { return L10nErrors.s("sessionEnded") }
+        if code == APIClient.updateCode { return L10nUpdate.s("line") }
         let lines = ["call_idle": "sandy.callIdle", "call_time_limit": "sandy.callTimeLimit",
                      "call_minutes_exceeded": "sandy.callMinutesExceeded",
                      "live_quota": "sandy.callUnavailable", "live_timeout": "sandy.callUnavailable",

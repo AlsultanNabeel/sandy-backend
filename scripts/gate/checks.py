@@ -15,18 +15,19 @@ from pathlib import Path
 
 import c_order
 import debt
-import leaks
 import queries
 import speed
 import tools
-import vulns
 from core import (BLOCKED, FAILED, NEEDS_ROBOT, PASSED, SKIPPED, Check, Context, Finding,
                   Result, git, run_tool, tracked_files)
+from security_checks import (private_in_logs, secret_history, secret_in_new_commits, secret_scan,
+                             vulnerable_libraries)
 
 FAST_FULL = frozenset({"fast", "full"})
 FULL = frozenset({"full"})
 SECURITY = frozenset({"security"})
 SPEED = frozenset({"speed"})
+CONTRACTS = frozenset({"fast", "full", "contracts"})
 
 # Coverage of cloud/app may not fall under this. 86 sits under the 88.6 of 22 Dec 2026: close
 # enough that deleting a tested module is caught, loose enough that an ordinary refactor is not.
@@ -42,52 +43,6 @@ def _rel(ctx: Context, path: str) -> str:
 
 
 # ── The whole tree ───────────────────────────────────────────────────────────
-
-def secret_scan(ctx: Context) -> Result:
-    """Secrets in the tree, by a file's name and by its words: the file, the line and the kind,
-    never the value."""
-    found = [Finding(path, line, f"{kind} is in the tree",
-                     "take it out of git, rotate it, and keep it in the host's settings")
-             for path, line, kind in leaks.in_tree(ctx.root, tracked_files(ctx.root))]
-    return Result(FAILED if found else PASSED, findings=found)
-
-
-def secret_history(ctx: Context) -> Result:
-    """Secrets any commit ever added, on every branch: a key once pushed is a key published,
-    whatever came after it."""
-    found = [Finding(f"{path} ({sha})", line, f"{kind} was committed",
-                     "rotate it: taking it out of the history does not take it back")
-             for sha, path, line, kind in leaks.in_history(ctx.root)]
-    return Result(FAILED if found else PASSED, findings=found)
-
-
-_LISTS = {"server": "constraints.txt", "robot": "firmware/brain-core/dependencies.lock",
-          "app": "ios/SandyApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"}
-
-
-def vulnerable_libraries(ctx: Context) -> Result:
-    """Known holes in the server's, the app's and the robot's libraries (`vulns`)."""
-    pkgs = vulns.packages(ctx.root)
-    if not pkgs:
-        return Result(BLOCKED, "no library list found", [Finding("constraints.txt", None,
-                      "the pins are not where the check reads them", "look at vulns.packages")])
-    try:
-        found = vulns.ask(pkgs)
-    except LookupError as exc:
-        return Result(BLOCKED, str(exc), [Finding("api.osv.dev", None, str(exc),
-                                                  "run it again where the list can be reached")])
-    blocking, warnings, reported = vulns.judged(found, vulns.exceptions(ctx.root))
-
-    def said(hole: dict, why: str) -> str:
-        return f"{hole['id']} in {hole['name']} {hole['version']}: {why}"
-    findings = [Finding(_LISTS[h["part"]], None, said(h, why), "raise it to a fixed version, or "
-                        "for one with no fix add it to scripts/gate/vuln_exceptions.json")
-                for h, why in blocking]
-    findings += [Finding(_LISTS[h["part"]], None, said(h, why)) for h, why in warnings + reported]
-    detail = (f"{len(pkgs)} libraries: {len(blocking)} blocking, {len(warnings)} allowed until "
-              f"their date, {len(reported)} medium or low")
-    return Result(FAILED if blocking else PASSED, detail, findings)
-
 
 def _baseline_at_base(ctx: Context) -> dict | None:
     if ctx.base is None:
@@ -327,8 +282,29 @@ def _test_findings(ctx: Context, out: str) -> list[Finding]:
     return found
 
 
+# The server tests run in order, one process, unless SANDY_GATE_PARALLEL=1: then in four processes,
+# a whole file to each (pytest-xdist's `loadfile`), with coverage added up from every process before
+# the floor is read. Off by default: some tests still fail in parallel on a loaded machine (the
+# gate README names them). `parallel` is the one place that decides. The query recorder
+# (`query_indexes`) always keeps one process: it writes one list of queries.
+WORKERS = 4
+PARALLEL = ["-n", str(WORKERS), "--dist", "loadfile"]
+
+
+def parallel() -> bool:
+    return os.environ.get("SANDY_GATE_PARALLEL") == "1"
+
+
+def _xdist_problem(ctx: Context) -> str | None:
+    code, out = run_tool(ctx, [ctx.python, "-c", "import xdist; print(xdist.__version__)"], timeout=60)
+    if code:
+        return "pytest-xdist is not installed"
+    want, have = tools.pinned_python("pytest-xdist"), (out.strip().splitlines() or [""])[-1]
+    return f"pytest-xdist {have} here, {want} pinned" if want and have != want else None
+
+
 def server_tests(ctx: Context) -> Result:
-    problem = tools.python_tool_problem(ctx.python, "pytest")
+    problem = tools.python_tool_problem(ctx.python, "pytest") or (_xdist_problem(ctx) if parallel() else None)
     if problem is None and ctx.level == "full":
         code, _ = run_tool(ctx, [ctx.python, "-c", "import pytest_cov"], timeout=60)
         problem = None if code == 0 else "pytest-cov is not installed"
@@ -336,11 +312,13 @@ def server_tests(ctx: Context) -> Result:
         return Result(BLOCKED, problem, [Finding("requirements-dev.txt", None, problem,
                                                  "pip install -r requirements-dev.txt")])
     selected = tests_for(ctx)
+    if selected is not None:
+        selected = [p for p in selected if not p.startswith(CONTRACT_TESTS)]
     if selected == []:
         return Result(SKIPPED, "no server test reads what changed")
-    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs"]
+    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs", *(PARALLEL if parallel() else [])]
     if selected is None:
-        cmd += ["tests/"]
+        cmd += ["tests/", f"--ignore={CONTRACT_TESTS}"]
         if ctx.level == "full":
             cmd += ["--cov=cloud/app", "--cov-report=xml", f"--cov-fail-under={COVERAGE_FLOOR}"]
     else:
@@ -363,6 +341,43 @@ def server_tests(ctx: Context) -> Result:
         findings.append(Finding("tests/", None, out.strip()[-400:], "run pytest by hand"))
     if code == 5 and not counts:
         return Result(FAILED, "pytest collected no tests", findings)
+    return Result(FAILED if code or skip_findings else PASSED, detail, findings)
+
+
+# ── The contracts between the parts ──────────────────────────────────────────
+
+# The shapes the current and the previous app and robot send and read, held against the server's
+# real code (`tests/contracts/`). Their own check, not the server tests': a change to the app or the
+# robot runs them too, and they always run whole, since any change on one side can break the other.
+# Tagged "repo" so CI runs them in the one job with the server's Python (the `test` job); a change
+# to none of the three parts (a doc) skips them.
+CONTRACT_TESTS = "tests/contracts/"
+PARTS = frozenset({"server", "app", "robot"})
+
+
+def contracts(ctx: Context) -> Result:
+    if not ctx.touched & PARTS:
+        return Result(SKIPPED, "this change touches none of the server, the app or the robot")
+    problem = tools.python_tool_problem(ctx.python, "pytest")
+    if problem:
+        return Result(BLOCKED, problem, [Finding("requirements-dev.txt", None, problem,
+                                                 "pip install -r requirements-dev.txt")])
+    if not (ctx.root / CONTRACT_TESTS).is_dir():
+        return Result(FAILED, "no contract tests", [Finding(CONTRACT_TESTS, None, "the folder is gone",
+                                                            "bring tests/contracts back")])
+    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs",
+           CONTRACT_TESTS]
+    code, out = run_tool(ctx, cmd, timeout=600)
+    counts = _pytest_counts(out)
+    detail = ", ".join(f"{n} {k}" for k, n in counts.items()) if counts else ""
+    findings = _test_findings(ctx, out)
+    skipped, skip_findings = _skips(ctx, out)
+    findings += skip_findings
+    detail += f" ({skipped})" if skipped else ""
+    if code and not findings:
+        findings.append(Finding(CONTRACT_TESTS, None, out.strip()[-400:], "run pytest by hand"))
+    if code == 5 and not counts:
+        return Result(FAILED, "pytest collected no contract tests", findings)
     return Result(FAILED if code or skip_findings else PASSED, detail, findings)
 
 
@@ -687,6 +702,7 @@ def _check(name: str, areas: set[str], levels: frozenset[str], run) -> Check:
 CHECKS: list[Check] = [
     _check("repo: no secrets in the tree", {"repo"}, FAST_FULL, secret_scan),
     _check("repo: no secrets in the history", {"repo"}, SECURITY, secret_history),
+    _check("repo: no secrets in this branch's commits", {"repo"}, FAST_FULL, secret_in_new_commits),
     _check("repo: no known holes in the libraries", {"server", "app", "robot"}, SECURITY,
            vulnerable_libraries),
     _check("repo: the baseline only shrinks", {"repo"}, FAST_FULL, baseline_only_shrinks),
@@ -694,9 +710,11 @@ CHECKS: list[Check] = [
     _check("repo: no new repeated code", {"repo"}, FAST_FULL, duplicate_code),
     _check("repo: no new unused code", {"repo"}, FAST_FULL, unused_code),
     _check("repo: a fix carries its test", {"repo"}, FAST_FULL, fixes_carry_a_test),
+    _check("server: nothing private in a log line", {"server"}, FAST_FULL, private_in_logs),
     _check("server: ruff", {"server"}, FAST_FULL, ruff),
     _check("server: bandit", {"server"}, FAST_FULL, bandit),
     _check("server: tests", {"server"}, FAST_FULL, server_tests),
+    _check("repo: the contracts between the parts hold", {"repo"}, CONTRACTS, contracts),
     _check("robot: declaration order (C)", {"robot"}, FAST_FULL, c_declaration_order),
     _check("robot: build (ESP-IDF)", {"robot"}, FULL, robot_build),
     _check("robot: on the board", {"robot"}, FULL, robot_on_board),

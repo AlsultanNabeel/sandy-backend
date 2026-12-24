@@ -142,8 +142,9 @@ final class Outbox {
                 try await api.sendData(op.path, method: op.method, body: op.body)
             } catch {
                 if LoadableStore.isConnectionError(error) || error.isCancellation { return }
-                // Signed out: keep it for when the session is back.
-                if (error as? APIError)?.kind == .unauthorized { return }
+                // Signed out, or an app too old for the server: keep it for when it is back.
+                let kind = (error as? APIError)?.kind
+                if kind == .unauthorized || kind == .updateRequired { return }
                 let status = (error as? APIError)?.status ?? 0
                 if Self.isNotNow(status) {
                     guard ops.first?.id == op.id else { return }

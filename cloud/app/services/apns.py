@@ -41,19 +41,21 @@ def _key_p8() -> str:
     return raw.replace("\\n", "\n")
 
 
-def is_configured() -> bool:
-    """Apple's keys are all there and this is not staging: a staging server never pushes,
-    even with the keys filled in by mistake (the boot guard refuses them too)."""
+def missing() -> list:
+    """The names of what push still needs, never their values: the four settings, or
+    `APP_ENV=staging`, where nothing is pushed whatever is set (the boot guard refuses them too)."""
     from app.utils.env_guard import env_of
 
     if env_of(os.environ) == "staging":
-        return False
-    return bool(
-        _key_p8()
-        and os.getenv("APNS_KEY_ID", "").strip()
-        and os.getenv("APNS_TEAM_ID", "").strip()
-        and os.getenv("APNS_BUNDLE_ID", "").strip()
-    )
+        return ["not on staging"]
+    have = {"APNS_KEY_P8": bool(_key_p8()),
+            **{n: bool(os.getenv(n, "").strip()) for n in ("APNS_KEY_ID", "APNS_TEAM_ID", "APNS_BUNDLE_ID")}}
+    return [name for name, there in have.items() if not there]
+
+
+def is_configured() -> bool:
+    """Apple's keys are all there and this is not staging."""
+    return not missing()
 
 
 def _provider_token() -> Optional[str]:

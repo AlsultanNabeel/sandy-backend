@@ -348,3 +348,20 @@ def test_an_image_from_a_site_it_loads_from_is_still_blocked(form):
     seen = form.run(f"globalThis.got = new Promise((done) => {{ const i = new Image(); i.onload = i.onerror = () => done(1); i.src = 'http://{LIBRARY}/p.gif?a=Nab'; }})",
                     then="got")
     assert not any(path.startswith("/p.gif") for _, _, path in seen.hits) and seen.gate.blocked
+
+
+
+def test_our_own_stop_is_no_verdict_on_the_page(form, monkeypatch):
+    # Under load the gate can still be going on a target the browser attached by itself (its own
+    # UI) when the run ends. The run's own stop then failed that call, and the gate said
+    # `uncovered` of a page that did nothing. Here that call never answers, so it always is.
+    really = G._cover
+
+    async def slow(client, gate, session, kind="page", let_go=None):
+        if kind != "page":
+            await client.send.Runtime.evaluate(params={"expression": "new Promise(() => {})",
+                                                       "awaitPromise": True}, session_id=session)
+        return await really(client, gate, session, kind, let_go)
+    monkeypatch.setattr(G, "_cover", slow)
+    seen = form.run(_script(f"http://{LIBRARY}/picker.js"), then="got")
+    assert seen.value == "ran" and seen.gate.breach is None

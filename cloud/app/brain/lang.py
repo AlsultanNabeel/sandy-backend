@@ -396,6 +396,8 @@ PHRASES = {
                         "en": "Sandy is still answering this message, one moment."},
     "still_stopping": {"ar": "لسا عم خلّص الرد اللي وقّفته، جرّب كمان شوي.",
                        "en": "I'm still finishing the reply you stopped, try again in a bit."},
+    "update_app": {"ar": "هالنسخة من التطبيق صارت قديمة. حدّثه وارجعلي.", "en": "This version of the app is too old. Update it and come back."},  # api/compat.py
+    "update_robot": {"ar": "نسختي صارت قديمة، رح أتحدّث هلّق. خلّيني عالواي فاي.", "en": "My version is too old, I'm updating now. Keep me on Wi-Fi."},
     "chat_full": {"ar": "هالمحادثة امتلت، واللي بنحكيه هون ما عاد ينحفظ فيها. افتح محادثة جديدة ومنكمّل هناك.",
                   "en": "This chat is full, so what we say here is no longer kept in it. Open a new chat and we'll go on there."},
     "rewind_kept": {"ar": "انتبه: اللي عملته بالرد القديم ضل بجداولك، لأنه رجوعه بيتعدّى حدودها. شيله بإيدك إذا بدك.",
@@ -1773,7 +1775,5 @@ PHRASES.update({
                          "en": "You've spent {spent} of this month's budget ({limit})."},
     "part_budget_over": {"ar": "تعدّيت ميزانية الشهر: صرفت {spent} من {limit}.",
                          "en": "You're past this month's budget: {spent} of {limit}."},
-    "part_yes": {"ar": "اه", "en": "Yes"},
-    "part_no": {"ar": "لا", "en": "No"},
-    "part_undo": {"ar": "تراجع", "en": "Undo"},
+    "part_yes": {"ar": "اه", "en": "Yes"}, "part_no": {"ar": "لا", "en": "No"}, "part_undo": {"ar": "تراجع", "en": "Undo"},
 })

@@ -276,6 +276,7 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/owner/traces": a(_OWNER),
     "GET /api/owner/traces/<trace_id>": a(_OWNER),
     "GET /api/owner/costs": a(_OWNER),
+    "GET /api/owner/monitor": a(_OWNER),
     "GET /api/owner/radio/health": a(_OWNER),
     "POST /api/owner/radio/check": a(_OWNER),
     "POST /api/owner/radio/kill": a(_OWNER),

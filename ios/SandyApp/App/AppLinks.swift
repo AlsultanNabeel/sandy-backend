@@ -20,6 +20,12 @@ enum AppLinks {
 
 /// What a support note carries, so a problem can be traced to its build and phone.
 enum AppInfo {
+    /// The version the app says to the server, in `X-Sandy-App` and the call's hello
+    /// (`app/api/compat.py` APP_CURRENT). Raise it by one when the app changes a contract the
+    /// server must tell apart, never with the store build. The widget and the share extension
+    /// keep their own copy (`wire`), held equal to this one by a test.
+    static let wire = 2
+
     static var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
