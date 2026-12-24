@@ -490,10 +490,33 @@ def test_a_mac_that_got_busy_while_timing_keeps_nothing(monkeypatch, tmp_path):
     assert sized.status == core.PASSED and "image_bytes 2894660" in sized.detail, sized.detail
 
 
-def test_another_test_run_on_this_mac_is_seen():
+def test_a_long_command_is_read_whole_as_on_linux(monkeypatch):
+    """Linux's ps (procps) cuts each line at $COLUMNS unless asked for full width (ww); the
+    Mac's does not cut into a pipe, so here it is played as Linux plays it."""
+    import subprocess
+    long = "/opt/hostedtoolcache/Python/3.11.14/x64/bin/python " + "x" * 60 + " -m pytest tests/"
+    real = subprocess.run
+
+    def linux_ps(cmd, **kw):
+        if cmd[0] != "ps":
+            return real(cmd, **kw)
+        line = f"4242 99 {long}"
+        width = None if "ww" in cmd[1] else int(os.environ.get("COLUMNS", "80"))
+        return subprocess.CompletedProcess(cmd, 0, stdout=line[:width] + "\n", stderr="")
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setattr(speed.subprocess, "run", linux_ps)
+    assert [line.split()[0] for line in speed.busy(own_pid=7)] == ["4242"]
+
+
+def test_another_test_run_on_this_mac_is_seen(monkeypatch):
+    """Seen whatever the width: ps cuts a line at $COLUMNS (80 on CI), and a long interpreter
+    path pushed «-m pytest» out of it."""
     import subprocess
     import time
-    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)", "-m", "pytest"])
+    monkeypatch.setenv("COLUMNS", "80")
+    padding = "#" + "x" * 120
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)  " + padding,
+                              "-m", "pytest"])
     mine = subprocess.Popen(["sleep", "20"])
     try:
         time.sleep(0.3)

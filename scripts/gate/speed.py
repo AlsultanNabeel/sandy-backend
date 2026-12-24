@@ -28,7 +28,9 @@ _BUSY = re.compile(r"(^|/|\s)(pytest|xcodebuild|idf\.py|ninja|swift-build|swift-
 def busy(own_pid: int | None = None) -> list[str]:
     """What else runs here that would bend a number: each a short line, none when free. This
     process, the ones it started and the ones that started it are not counted."""
-    out = subprocess.run(["ps", "-Ao", "pid=,ppid=,command="], capture_output=True, text=True,
+    # ww: every command whole. Linux's ps cuts a line at $COLUMNS (80 on CI), which lost
+    # «-m pytest» past a long interpreter path.
+    out = subprocess.run(["ps", "-Awwo", "pid=,ppid=,command="], capture_output=True, text=True,
                          timeout=30).stdout
     rows = []
     for line in out.splitlines():
