@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from brain_fakes import brain_db  # noqa: F401
 
-from app.features import browser_job, browser_store
+from app.features import browser_sessions, browser_store
 from app.integrations import steel_client
 
 C7 = "c7" * 16
@@ -39,8 +39,8 @@ def _said(db):
 @pytest.mark.parametrize("language, words", [("ar", "السيرفر عم يعيد تشغيله"), ("en", "server is restarting")])
 def test_a_fill_cut_by_a_restart_is_told_in_his_chat(db, monkeypatch, language, words):
     row = _row(db, language)
-    monkeypatch.setattr(browser_job, "_HELD", {"job-1": {"row": row, "user_id": "userA"}})
-    browser_job.close_held()
+    monkeypatch.setattr(browser_sessions, "_HELD", {"job-1": {"row": row, "user_id": "userA"}})
+    browser_sessions.close_held()
     said = _said(db)
     assert len(said) == 1 and words in said[0] and "httpbin.org" in said[0]
 
@@ -48,8 +48,8 @@ def test_a_fill_cut_by_a_restart_is_told_in_his_chat(db, monkeypatch, language, 
 @pytest.mark.parametrize("language, words", [("ar", "الشغل اللي كان ماسكها وقف"), ("en", "work holding it stopped")])
 def test_a_fill_whose_holder_died_is_told_in_his_chat_once(db, language, words):
     _row(db, language)
-    browser_job.sweep()
-    browser_job.sweep()
+    browser_sessions.sweep()
+    browser_sessions.sweep()
     said = _said(db)
     assert len(said) == 1 and words in said[0]
     assert db[browser_store.COLLECTION].find_one({"_id": "job-1"})["reason"] == "lost"
@@ -57,7 +57,7 @@ def test_a_fill_whose_holder_died_is_told_in_his_chat_once(db, language, words):
 
 def test_a_fill_that_ended_already_is_not_told_again_by_the_sweep(db):
     _row(db, "en", status=browser_store.DONE)
-    browser_job.sweep()
+    browser_sessions.sweep()
     assert _said(db) == []
 
 
@@ -90,12 +90,12 @@ def test_a_fill_of_a_process_killed_outright_is_told_at_the_next_boot_once(db, m
 
 def _cut_by(how, monkeypatch, row):
     if how == "exit":
-        monkeypatch.setattr(browser_job, "_HELD", {row["_id"]: {"row": row, "user_id": "userA"}})
-        browser_job.close_held()
+        monkeypatch.setattr(browser_sessions, "_HELD", {row["_id"]: {"row": row, "user_id": "userA"}})
+        browser_sessions.close_held()
     elif how == "sweep":
-        browser_job.sweep()
+        browser_sessions.sweep()
     else:
         monkeypatch.setattr(steel_client, "configured", lambda: True)
         monkeypatch.setattr(steel_client, "live_sessions", lambda: [
             {"id": "st1", "created_at": row["created_at"], "mark": steel_client.config.ENV_MARK}])
-        browser_job.close_orphans()
+        browser_sessions.close_orphans()

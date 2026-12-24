@@ -6,11 +6,11 @@ from __future__ import annotations
 from datetime import timedelta
 
 from app.brain import lang
-from app.features import browser_job, browser_store
+from app.features import browser_job, browser_sessions, browser_store
 from app.features import browser_told
 from app.integrations import steel_client
 
-FULL = steel_client.SESSION_MS / 1000 - browser_job.SESSION_MARGIN_S
+FULL = steel_client.SESSION_MS / 1000 - browser_sessions.SESSION_MARGIN_S
 
 
 def _row(minutes_ago):
@@ -18,7 +18,7 @@ def _row(minutes_ago):
 
 
 def test_a_fresh_fill_has_the_whole_session():
-    assert abs(browser_job._session_left(_row(0)) - FULL) < 2
+    assert abs(browser_sessions._session_left(_row(0)) - FULL) < 2
 
 
 def test_a_late_question_waits_only_what_the_session_has_left():

@@ -93,9 +93,9 @@ def test_stopped_the_browser_refuses_in_his_language(on, monkeypatch):
 
 
 def test_stopping_closes_the_accounts_fills_and_nothing_else_is_kept_to_call(on, monkeypatch):
-    from app.features import browser_job
+    from app.features import browser_sessions
     seen = []
-    monkeypatch.setattr(browser_job, "stop_for", seen.append)
+    monkeypatch.setattr(browser_sessions, "stop_for", seen.append)
     stop_all.stop("userA")
     assert seen == ["userA"] and not hasattr(stop_all, "STOPPERS")
 

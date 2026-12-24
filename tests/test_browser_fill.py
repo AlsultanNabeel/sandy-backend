@@ -22,7 +22,7 @@ from cdp_fake import FakeCDP
 from app import notify
 from app.brain import browser_guard, lang, loop, pending, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_store, browser_sites, browser_told, stop_all, usage_store
+from app.features import browser_job, browser_sessions, browser_store, browser_sites, browser_told, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -888,7 +888,7 @@ def test_a_fill_whose_holder_is_gone_is_closed_and_billed(world, brain_db, monke
     for r in rows:
         brain_db[browser_store.COLLECTION].insert_one({**r, "user_id": "userA", "site": "forms.example.com",
                                                      "closed_at": None})
-    browser_job.sweep()
+    browser_sessions.sweep()
     assert sorted(world.released) == ["st7", "st9"] and _job("lost")["status"] == browser_store.FAILED
     assert _job("alive")["status"] == browser_store.HELD
     # Billed from when it opened, never past the time Steel itself closes a session.
@@ -899,7 +899,7 @@ def test_a_fill_whose_holder_is_gone_is_closed_and_billed(world, brain_db, monke
 
 
 def test_a_fill_beats_while_it_holds_its_page(world, monkeypatch):
-    monkeypatch.setattr(browser_job, "BEAT_S", 0.1)
+    monkeypatch.setattr(browser_sessions, "BEAT_S", 0.1)
     _level("submit")
     job = _fill("en")["ids"][0]
     first = _job(job)["beat_at"]
@@ -910,7 +910,7 @@ def test_a_fill_beats_while_it_holds_its_page(world, monkeypatch):
 def test_the_sweep_runs_every_minute():
     from app.services import schedule_runner
     import inspect
-    assert "browser_job.sweep" in inspect.getsource(schedule_runner.start_schedule_runner)
+    assert "browser_sessions.sweep" in inspect.getsource(schedule_runner.start_schedule_runner)
 
 
 def test_a_fill_only_site_never_asks_a_question_its_yes_cannot_answer(world, monkeypatch, brain_db):  # noqa: F811
@@ -1011,7 +1011,7 @@ def test_whatever_stops_a_fill_steel_closes_it_before_the_gate_comes_off(world, 
 def test_a_session_steel_does_not_close_keeps_its_gate_until_it_does(world, monkeypatch):
     _level("submit")
     monkeypatch.setattr(browser_job, "AGENT", _leaks)
-    monkeypatch.setattr(browser_job, "SHUT_S", 0.05)
+    monkeypatch.setattr(browser_sessions, "SHUT_S", 0.05)
     world.refuse = 2
     _fill("en")
     assert world.order == ["release", "release", "release", "stop"], world.order
@@ -1264,7 +1264,7 @@ def test_a_process_that_ends_closes_every_session_it_holds_first(world, signals)
     assert asked.get("needs_confirmation") and world.released == []
     seen = []
     signals.signal(signals.SIGTERM, lambda signum, frame: seen.append(("before", list(world.released))))
-    browser_job.close_on_exit()
+    browser_sessions.close_on_exit()
     signals.raise_signal(signals.SIGTERM)       # a restart or a deploy
     # Closed at Steel before what the signal did before (the server's own stop) ran.
     assert seen == [("before", ["st1"])]
@@ -1283,10 +1283,10 @@ def test_a_stop_that_comes_once_the_pools_are_shut_still_closes_the_session_firs
     asked = _fill("en")
     seen = []
     signals.signal(signals.SIGTERM, lambda signum, frame: seen.append(list(world.released)))
-    browser_job.close_on_exit()
+    browser_sessions.close_on_exit()
     monkeypatch.setattr(pools, "_shutdown", True)          # as at the interpreter's exit
     signals.raise_signal(signals.SIGTERM)
-    assert seen == [["st1"]] and world.timeouts[0] == browser_job.CLOSE_S
+    assert seen == [["st1"]] and world.timeouts[0] == browser_sessions.CLOSE_S
     assert _job(asked["ids"][0])["closed_at"]
 
 
@@ -1319,7 +1319,7 @@ def test_a_second_stop_closes_nothing_twice_and_still_does_what_it_did(world, si
     _fill("en")
     seen = []
     signals.signal(signals.SIGTERM, lambda signum, frame: seen.append(1))
-    browser_job.close_on_exit()
+    browser_sessions.close_on_exit()
     signals.raise_signal(signals.SIGTERM)
     signals.raise_signal(signals.SIGTERM)
     assert world.released.count("st1") == 1 and seen == [1, 1]
@@ -1330,7 +1330,7 @@ def test_a_session_that_does_not_close_in_time_is_logged_by_its_id(world, signal
     _fill("en")
     world.refuse = 1                                         # Steel does not take this release
     signals.signal(signals.SIGTERM, lambda signum, frame: None)
-    browser_job.close_on_exit()
+    browser_sessions.close_on_exit()
     with caplog.at_level("WARNING"):
         signals.raise_signal(signals.SIGTERM)
     assert any("st1" in r.getMessage() for r in caplog.records)
@@ -1359,7 +1359,7 @@ def _held_row(brain_db, steel_id, holder, beat_s=1):  # noqa: F811
 
 
 def test_on_boot_a_session_no_live_process_holds_is_closed_at_once(world, brain_db, monkeypatch):  # noqa: F811
-    me = browser_job.HOLDER
+    me = browser_sessions.HOLDER
     sibling = {**me, "pid": os.getppid()}                    # alive, under the same master
     dead_master = {**me, "master": me["master"] + "-before", "pid": 9}
     other_dyno = {**me, "dyno": "web.2", "pid": 9}
@@ -1370,8 +1370,8 @@ def test_on_boot_a_session_no_live_process_holds_is_closed_at_once(world, brain_
     _held_row(brain_db, "dead", dead_master)
     _held_row(brain_db, "sib", sibling)
     _held_row(brain_db, "far", other_dyno)
-    _held_row(brain_db, "far-stale", other_dyno, beat_s=browser_job.STALE_S + 5)
-    assert browser_job.close_orphans() == 3
+    _held_row(brain_db, "far-stale", other_dyno, beat_s=browser_sessions.STALE_S + 5)
+    assert browser_sessions.close_orphans() == 3
     assert sorted(world.released) == ["dead", "far-stale", "orphan"]
     dead = brain_db[browser_store.COLLECTION].find_one({"_id": "job-dead"})
     assert dead["closed_at"] and dead["status"] == browser_store.FAILED and dead["reason"] == "restart"
@@ -1380,20 +1380,20 @@ def test_on_boot_a_session_no_live_process_holds_is_closed_at_once(world, brain_
 def test_on_boot_a_session_another_environment_opened_is_never_closed(world, brain_db, monkeypatch):  # noqa: F811
     """A laptop booting on the same Steel account must not close production's fills, which have
     no row in the laptop's database; a session whose mark cannot be read is left to Steel too."""
-    dead_master = {**browser_job.HOLDER, "master": browser_job.HOLDER["master"] + "-before", "pid": 9}
+    dead_master = {**browser_sessions.HOLDER, "master": browser_sessions.HOLDER["master"] + "-before", "pid": 9}
     _steel_sessions(monkeypatch, [
         {"id": "prod", "created_at": _old(), "mark": "prod@heroku"},
         {"id": "unmarked", "created_at": _old(), "mark": ""},
         {"id": "prod-row", "created_at": _old(), "mark": "prod@heroku"}])
     _held_row(brain_db, "prod-row", dead_master)
-    assert browser_job.close_orphans() == 0
+    assert browser_sessions.close_orphans() == 0
     assert world.released == []
 
 
 def test_a_fill_this_process_runs_is_held_under_it(world):
     _level("submit")
     asked = _fill("en")
-    assert _job(asked["ids"][0])["holder"] == browser_job.HOLDER
+    assert _job(asked["ids"][0])["holder"] == browser_sessions.HOLDER
 
 
 def test_steel_lists_the_live_sessions_and_a_close_has_a_short_timeout(monkeypatch):
@@ -1509,7 +1509,7 @@ import concurrent.futures.thread as pools, os, signal, sys
 sys.path[:0] = [sys.argv[1]]
 import mongomock
 from app import db as appdb
-from app.features import browser_job
+from app.features import browser_sessions, browser_store
 from app.integrations import steel_client
 appdb.configure(mongomock.MongoClient().db)
 steel_client.config.STEEL_API_KEY = "k"
@@ -1519,10 +1519,10 @@ def release(sid, seconds=0, timeout=None):
     out.flush()                              # the signal ends the process: nothing buffered
     return True
 steel_client.release = release
-appdb.get_db()[browser_job.COLLECTION].insert_one({"_id": "j1", "steel_id": "st-live", "status": browser_job.HELD,
-                                                   "closed_at": None, "user_id": "userA"})
-browser_job._HELD["j1"] = {"row": {"_id": "j1", "steel_id": "st-live"}, "user_id": "userA"}
-browser_job.close_on_exit()
+appdb.get_db()[browser_store.COLLECTION].insert_one({"_id": "j1", "steel_id": "st-live", "status": browser_store.HELD,
+                                                     "closed_at": None, "user_id": "userA"})
+browser_sessions._HELD["j1"] = {"row": {"_id": "j1", "steel_id": "st-live"}, "user_id": "userA"}
+browser_sessions.close_on_exit()
 pools._shutdown = True                       # the interpreter is ending: its pools take no work
 os.kill(os.getpid(), signal.SIGTERM)
 out.write("still running\n")
@@ -1536,7 +1536,7 @@ def test_a_process_stopped_with_a_session_open_closes_it_before_it_exits(tmp_pat
     cloud = str(next(p for p in __import__("pathlib").Path(__file__).resolve().parents if (p / "cloud").is_dir()) / "cloud")
     done = subprocess.run([sys.executable, "-c", CHILD, cloud, str(log)], capture_output=True, timeout=60)
     assert done.returncode == -15, done.stderr.decode()[-800:]              # it ended by the signal
-    assert log.read_text() == f"closed st-live {browser_job.CLOSE_S}\n"         # after closing, not before
+    assert log.read_text() == f"closed st-live {browser_sessions.CLOSE_S}\n"         # after closing, not before
     assert b"cannot schedule new futures" not in done.stderr
 
 
@@ -1784,7 +1784,7 @@ def test_a_fill_he_took_over_leaves_its_trace_and_tells_him_when_its_page_closes
         assert browser_job.take_over(out["job"])
     _wait_for(lambda: _job(out["job"])["status"] == browser_store.HANDED)
     with active_user_profile_context(A):
-        browser_job.stop_for("userA")                          # its page closes while it is his
+        browser_sessions.stop_for("userA")                          # its page closes while it is his
     _wait_for(lambda: any("كانت معك" in m["text"] for m in
                           (brain_db["conversations"].find_one({"_id": C9}) or {}).get("messages") or []))
     said = [m["text"] for m in brain_db["conversations"].find_one({"_id": C9})["messages"]]

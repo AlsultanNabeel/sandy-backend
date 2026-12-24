@@ -67,10 +67,10 @@ def _set(user_id: str, value) -> bool:
 
 def stop(user_id: str) -> bool:
     """Everything of this account's own work stops now; True once it is kept."""
-    from app.features import browser_job
+    from app.features import browser_sessions
     kept = _set(user_id, datetime.now(timezone.utc))
     try:
-        browser_job.stop_for(str(user_id))
+        browser_sessions.stop_for(str(user_id))
     except (RuntimeError, OSError, ValueError, PyMongoError):  # the stop itself is still kept
         logger.exception("[stop] the browser's fills did not stop for %s", user_id)
     from app.features import jobs

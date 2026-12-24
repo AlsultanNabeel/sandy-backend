@@ -194,11 +194,11 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
     # What still runs for him stops first, or it writes again into what was erased: his work in
     # the background, his calls, and his browser's sessions (Steel would keep them a quarter hour).
     from app.api.voice_ws import calls
-    from app.features import browser_job, jobs
+    from app.features import browser_sessions, jobs
     jobs.stop_for(user_id)
     calls.end_for(user_id)
     try:
-        browser_job.stop_for(user_id)
+        browser_sessions.stop_for(user_id)
     except (PyMongoError, RuntimeError, OSError):
         logger.warning("[delete] the browser's sessions were not closed for %s", user_id, exc_info=True)
 

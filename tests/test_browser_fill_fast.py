@@ -14,7 +14,7 @@ from test_browser_fill import _job, _level, world  # noqa: F401
 
 from app.brain import form_map, lang, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_store
+from app.features import browser_job, browser_sessions, browser_store
 from app.integrations import browser_cdp
 from app.utils.user_profiles import active_user_profile_context
 
@@ -243,7 +243,7 @@ def test_a_page_the_fast_path_does_not_take_is_kept_so_and_goes_to_the_agent_at_
     _fill("en", "fill it, name Nabeel")
     with active_user_profile_context(A):
         assert browser_forms.get("forms.example.com", "/apply")["hard"]
-        browser_job.stop_for("userA")
+        browser_sessions.stop_for("userA")
     _fill("en", "fill it, name Nabeel")
     assert fast.reads == [1] and len(fast.agent_ran) == 2
 
