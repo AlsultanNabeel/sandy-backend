@@ -32,6 +32,8 @@ def init_users_store(mongo_db) -> None:
             [("provider", 1), ("provider_sub", 1)], unique=True, background=True
         )
         mongo_db[_COLL].create_index([("email", 1)], background=True)
+        # A confirmation link, opened signed out (`user_by_notify_token`); few rows hold one.
+        mongo_db[_COLL].create_index("notify_email.token", sparse=True, background=True)
         logger.info("[UsersStore] ready")
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[UsersStore] index skipped: {e}")

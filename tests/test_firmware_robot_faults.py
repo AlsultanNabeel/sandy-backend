@@ -9,9 +9,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import voice_source
+
 BRAIN = Path(__file__).resolve().parent.parent / "firmware" / "brain-core"
 MAIN = BRAIN / "main"
-VOICE = (MAIN / "sandy_voice.c").read_text(encoding="utf-8")
+VOICE = voice_source()
 
 
 def _define(name: str) -> int:
@@ -54,5 +56,5 @@ def test_the_lan_upload_has_room_to_check_a_signature():
 
 def test_she_still_hears_after_the_second_wake_word():
     """From the second wake on, the front end picked a channel that came out flat (mic=32)."""
-    body = VOICE[VOICE.index("static bool afe_init(void)"):VOICE.index("create_from_config(cfg)")]
+    body = VOICE[VOICE.index("bool afe_init(void)"):VOICE.index("create_from_config(cfg)")]
     assert "cfg->fixed_output_channel = true;" in body

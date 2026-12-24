@@ -39,14 +39,14 @@ def test_a_chat_turn_leaves_one_trace_with_its_tools(brain_db):  # noqa: F811
             trace_store.note_model_call("azure", "gpt-4.1", tokens_in=500, tokens_out=20, ms=7)
             return super().__call__(messages, specs, on_text)
 
-    _turn(Counting(tools_reply(call("list_add", list="shopping", text="حليب")),
+    _turn(Counting(tools_reply(call("list_add", list="shopping", text="حليب", qty=2)),
                    text_reply("ضفت الحليب")))
     [row] = _rows(brain_db)
     got = trace_store.get_trace("userA", row["_id"])
     assert got["user_id"] == "userA" and got["source"] == "chat" and got["routed_by"] == "brain"
     assert got["request"] == "ضيفي حليب" and got["reply"] == "ضفت الحليب"
     assert [t["name"] for t in got["tools"]] == ["list_add"]
-    assert got["tools"][0]["args"] == {"list": "shopping", "text": "حليب"}
+    assert got["tools"][0]["args"] == {"list": "shopping", "text": "حليب", "qty": 2}
     assert got["tools"][0]["result"]["ok"] is True
     assert len(got["model_calls"]) == 2 and got["tokens_in"] == 1000
 

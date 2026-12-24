@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import voice_source
+
 MAIN = Path(__file__).resolve().parent.parent / "firmware/brain-core/main"
 # What a TLS handshake with the certificate bundle needs (ESP-IDF's own HTTPS task).
 TLS_STACK = 6 * 1024
@@ -26,7 +28,7 @@ def test_the_link_task_keeps_room_above_a_handshake():
 
 def test_a_failed_write_has_the_room_the_sockets_own_task_needed():
     """The client tears the socket down, and tells of the drop, on the task whose write failed."""
-    src = (MAIN / "sandy_voice.c").read_text(encoding="utf-8")
+    src = voice_source()
     socket_task = int(re.search(r"\.task_stack = (\d+)", src).group(1))
     assert _define("VOICE_TX_STACK") >= socket_task
     assert '"voice_tx", VOICE_TX_STACK,' in src

@@ -25,6 +25,8 @@ import re
 import sys
 from pathlib import Path
 
+from firmware_source import face_source
+
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,13 +42,12 @@ def _read(rel: str) -> str:
 BRAIN_COMMANDS = "firmware/brain-core/main/sandy_commands.c"
 # The mood names left sandy_commands.c for the face's own MOOD_MAP (face_mood_by_name),
 # which the link's mood command and the voice socket's mood frames both read.
-BRAIN_FACE = "firmware/brain-core/main/sandy_face.c"
 BRAIN_LED = "firmware/brain-core/main/sandy_led.c"
 
 # output id -> (names the firmware accepts, minimum we expect to find)
 CASES = {
     "mood": (
-        lambda: set(re.findall(r'\{"(\w+)",\s*MOOD_\w+\}', _read(BRAIN_FACE))),
+        lambda: set(re.findall(r'\{"(\w+)",\s*MOOD_\w+\}', face_source())),
         20,
     ),
     "gesture": (

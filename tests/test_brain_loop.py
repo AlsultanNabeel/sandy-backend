@@ -22,7 +22,7 @@ def _turn(model, message="ضيفي حليب", pending=None):
 
 
 def test_tool_call_then_result_then_answer(brain_db):  # noqa: F811
-    model = ScriptedModel(tools_reply(call("list_add", list="shopping", text="حليب")),
+    model = ScriptedModel(tools_reply(call("list_add", list="shopping", text="حليب", qty=2)),
                           text_reply("ضفت الحليب لقائمة التسوق"))
     state = _turn(model)
     assert state["final_response"] == "ضفت الحليب لقائمة التسوق"

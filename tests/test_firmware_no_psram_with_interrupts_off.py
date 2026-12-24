@@ -1,7 +1,7 @@
 """No PSRAM and no flash data are touched with interrupts off (0.13.25, 23 Dec 2026).
 
 On 0.13.24 the board restarted with interrupt_watchdog 16 s into a call. The October note above
-`s_ref_ring` in sandy_voice.c says this restart came once already from a PSRAM read inside a
+`s_ref_ring` in the voice files says this restart came once already from a PSRAM read inside a
 spinlock while the other core wrote flash, and that pattern was back in sandy_events.c (whole
 rows copied in PSRAM under its lock), in every audio stream buffer (FreeRTOS takes a stream
 buffer's own lock, kept in its control block, on each send and receive, and the control block
@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+
+from firmware_source import voice_source
 
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
@@ -70,14 +72,17 @@ def _body(code: str, name: str) -> str:
 
 def test_the_checks_see_the_locks_there_are():
     found = {f.name for f in SOURCES if list(_regions(_code(f.read_text(encoding="utf-8"))))}
-    assert {"sandy_events.c", "sandy_status.c", "sandy_voice.c"} <= found
+    assert {"sandy_events.c", "sandy_status.c"} <= found
+    assert any(name.startswith("sandy_voice") for name in found)
 
 
 def test_no_psram_pointer_is_touched_with_interrupts_off():
     bad = []
+    voice_names = _psram_names(_code(voice_source()))
+    assert "s_ref_ring" in voice_names   # one voice file fills it, another reads it under a lock
     for f in SOURCES:
         code = _code(f.read_text(encoding="utf-8"))
-        names = _psram_names(code)
+        names = voice_names if f.name.startswith("sandy_voice") else _psram_names(code)
         for region in _regions(code):
             bad += [f"{f.name}: {n}" for n in names if re.search(rf"\b{n}\b", region)]
     assert not bad, bad
@@ -145,7 +150,7 @@ def test_no_stream_buffer_is_reset():
     for f in SOURCES:
         code = _code(f.read_text(encoding="utf-8"))
         assert not re.search(r"\bx(?:Stream|Message)BufferReset\s*\(", code), f.name
-    voice = _code((MAIN / "sandy_voice.c").read_text(encoding="utf-8"))
+    voice = _code(voice_source())
     assert "xStreamBufferReceive(s_preroll, tmp, sizeof(tmp), 0)" in _body(voice, "preroll_drop")
 
 
