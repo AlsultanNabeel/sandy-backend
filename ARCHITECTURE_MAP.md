@@ -1316,6 +1316,12 @@ scan, `routines.accounts_to_scan`, which reads only ids (`sandy_event_seq`'s `_i
 `sandy_traces`' users of the last day) and claims each night's scan with a conditional write on
 `sandy_users.routine_scanned`; everything after it runs in that account's tenant (§2.4d).
 
+`tests/test_cross_tenant_http.py` ends by walking every route the app serves and every tool she
+can call, read from the code (`url_map`, `HANDLERS`), as a second account holding the first one's
+ids and names, with a row of the first in every collection the code opens: nothing of it may change,
+go or come back. A route added later is walked with no line written; a socket or a periodic job
+names the test that proves it instead (`NOT_WALKED`, `JOBS`), and a new job with none fails.
+
 ### 2.7 Actuation ownership
 
 Changed 14 Aug 2026 — commit `45b956b`. Read this before touching device control.
