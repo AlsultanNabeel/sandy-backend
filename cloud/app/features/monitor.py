@@ -17,7 +17,8 @@ is paired with only. One row an alert (`_id` `alert:<check>`, or `alert:robot:<n
 by a compare-and-set, so the same problem is told once until it is solved, and once more when
 it is, with how long it lasted. A row no phone took yet (`told` false: the switch off, no APNs,
 no token, his quiet hours) is tried again each tick; «solved» goes only to an alert that was
-told. Quiet hours make it silent. Behind `SWITCH`, off by default. Without APNs nothing is pushed and the row and the report still say it.
+told. A new alert waits for the end of his quiet hours (a robot off at night is told in the
+morning if it is still off, and not at all if it came back); «solved» in them comes silently. Behind `SWITCH`, off by default. Without APNs nothing is pushed and the row and the report still say it.
 
 Nothing here keeps or says a person's words: a row is a word for what is wrong, the accounts
 it goes to and its times; the report is states and counts; a push is a fixed sentence (`SAY`).
@@ -211,7 +212,7 @@ def _tell(users: List[str], what: str, minutes: Optional[int] = None,
         if not flags.on(SWITCH, uid):
             continue
         wanted, silent = notify_prefs.push_rule(uid, "alert", at)
-        if not wanted:
+        if not wanted or (silent and minutes is None):
             continue
         with lang.using(lang.for_user(uid)):
             title, body = _words(what, minutes)

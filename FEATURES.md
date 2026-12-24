@@ -444,7 +444,8 @@ when it works again, with how long it lasted.
   browser not opening, reminders and tasks not running on time, and the nightly backup more
   than a day old.
 - Anyone hears about their own robot only: offline for ten minutes, and back.
-- A push in his quiet hours comes silently. Nothing is pushed until the app has Apple's push
+- In his quiet hours a new alert waits: if it is still wrong when they end, it is said then, once.
+  «Solved» in them comes silently. Nothing is pushed until the app has Apple's push
   settings; the owner's report still shows it.
 - The owner's report (`GET /api/owner/monitor`) has the rest: every outside service's state,
   robot crashes in the last day, and whether push and error reporting are on. Counts only.

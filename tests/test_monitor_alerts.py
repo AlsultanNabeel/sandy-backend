@@ -190,3 +190,23 @@ def test_health_says_the_database_is_down_so_the_outside_check_mails(monkeypatch
     got = create_app(mongo_db=_Down()).test_client().get("/health")
     assert got.status_code == 503 and got.get_json()["mongo"]["ok"] is False
 
+
+def test_a_robot_gone_in_his_quiet_hours_is_told_once_they_end_if_still_gone(world, monkeypatch):
+    db, sent = world
+    from app.features import notify_prefs
+    quiet_until = NOW + timedelta(hours=1)
+    monkeypatch.setattr(notify_prefs, "push_rule",
+                        lambda uid, kind, at=None: (True, at is not None and at < quiet_until))
+    db["sandy_nodes"].insert_many([
+        {"node_id": "n1", "user_id": OTHER, "last_seen": NOW - timedelta(minutes=12)},
+        {"node_id": "n2", "user_id": "u3", "last_seen": NOW - timedelta(minutes=12)}])
+    monitor.tick(db, NOW)
+    monitor.tick(db, NOW + timedelta(minutes=30))
+    assert sent == []
+    # The second is back before morning, and stays: nothing is said of it at all.
+    db["sandy_nodes"].update_one({"node_id": "n2"},
+                                 {"$set": {"last_seen": quiet_until + timedelta(minutes=3)}})
+    monitor.tick(db, NOW + timedelta(minutes=40, seconds=10))
+    monitor.tick(db, quiet_until + timedelta(minutes=1))
+    monitor.tick(db, quiet_until + timedelta(minutes=3))
+    assert [(t, d["what"]) for t, _, _, d in sent] == [("tok-u2", "robot")]

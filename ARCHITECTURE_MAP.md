@@ -2061,8 +2061,10 @@ account it is paired with only, and it is solved when the robot is heard within
 `node_store.PRESENT_WITHIN` or is nobody's. The push is `apns.send` with `{"kind": "alert",
 "what"}` and a fixed sentence from `monitor.SAY` in the account's language (both languages, the
 same slots, `tests/test_monitor_alerts.py`); «solved» carries how many minutes it lasted. Behind
-the `monitor_alerts` switch, off by default; `notify_prefs.push_rule` makes it silent in quiet
-hours. Without APNs the row still opens and closes and the report says it; the app opens an
+the `monitor_alerts` switch, off by default. A new alert waits for the end of the account's
+quiet hours (`notify_prefs.push_rule`; `told` stays false, so the next tick after them tells it
+if it is still open: a robot off all night is told in the morning, one back by then never);
+«solved» in them comes silently. Without APNs the row still opens and closes and the report says it; the app opens an
 alert push on Today, like any kind it does not know.
 
 **From outside** (`.github/workflows/uptime.yml`, `scripts/uptime_check.py`, stdlib only): every
