@@ -3426,8 +3426,11 @@ so folders are organisation only.
   the same message while inside `ChatStore.sendsItselfWithin` (600 s, the one constant); past it the
   line says «ما انبعتت. ابعتها هلأ؟» and waits for his tap. The server's send ledger answers a turn
   it already ran, so a resend after a reply lost on the way never runs it twice; one pass at a time
-  (`lineIsBack`). It is no longer kept once its reply is in or the server refused it. Only the text
-  is kept: a line with photos or files that found no internet keeps its button for this run only.
+  (`lineIsBack`). It is no longer kept once its reply is in or the server refused it. Its photos and
+  files are kept with it (they are up already) and go with it. The ask bar's line that found no
+  internet waits in the same place, under no conversation (`ChatStore.askBarCid`): the bar says
+  «ما في نت. ببعتها لحالها لما يرجع.» and sends it itself as the same message, back online or back
+  on screen, inside the same window (`ChatStore.askBarDue`); past it, its words come back to the field.
   `SandyAppTests/OfflineMessageTests.swift`. A photo or file that did not go up (no line, too big)
   holds the send (`AttachmentComposer.holdsSend`) until it is up or taken away, so a message never
   goes without it in silence; with no line it says «ما انرفع، احذفه وجرّب كمان مرة.»

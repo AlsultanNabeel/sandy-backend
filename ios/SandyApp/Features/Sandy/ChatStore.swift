@@ -291,9 +291,7 @@ final class ChatStore: ObservableObject {
         if let id = userLineID, let idx = messages.firstIndex(where: { $0.id == id }) {
             messages[idx].failed = true
             messages[idx].failedSend = clientMsgID
-            // Only words are kept to send later: a line with photos or files keeps its button.
-            if LoadableStore.isConnectionError(error), messages.last?.cut != true,
-               messages[idx].attachments.isEmpty {
+            if LoadableStore.isConnectionError(error), messages.last?.cut != true {
                 waitOffline(api, line: id, cid: cid, clientMsgID: clientMsgID)
             } else {
                 forgetUnsent(api, messages[idx].clientMsgId, clientMsgID)

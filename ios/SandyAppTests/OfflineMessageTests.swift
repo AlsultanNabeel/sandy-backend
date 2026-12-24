@@ -121,9 +121,64 @@ final class OfflineMessageTests: XCTestCase {
         XCTAssertEqual(again.messages.filter { $0.role == "user" }.count, 1)
     }
 
+    func testALineWithAPhotoWaitsAndGoesWithIt() async throws {
+        let api = signedIn()
+        let photo = ChatAttachment(id: "img1", kind: "image", name: "a.jpg")
+        let first = ChatStore()
+        _ = await first.send(api: api, text: "شو هاد؟", attachments: [photo])
+        let line = try XCTUnwrap(first.messages.first { $0.role == "user" })
+        XCTAssertNotNil(line.offlineSince, "a line with a photo waits for the internet too")
+        let cid = try XCTUnwrap(first.currentID)
+        await DiskCache.written()
+
+        ChatStore.keptUnsent = [:]
+        let again = ChatStore()
+        await again.open(api: api, id: cid)
+        let back = try XCTUnwrap(again.messages.first { $0.clientMsgId == line.clientMsgId })
+        XCTAssertEqual(back.attachments, [photo], "the photo is kept with the line")
+
+        online = true
+        await again.lineIsBack(api: api)
+        let sent = try XCTUnwrap(StubNetwork.requests.last { $0.url?.path == "/api/agent/stream" })
+        let body = (try? JSONSerialization.jsonObject(with: StubNetwork.body(of: sent))) as? [String: Any]
+        XCTAssertEqual(body?["attachments"] as? [String], ["img1"], "it went without its photo")
+        XCTAssertEqual(reached, [line.clientMsgId])
+    }
+
+    func testAnAskBarLineWaitsInTheSameOutboxAndGoesInsideTheWindow() async throws {
+        let api = signedIn()
+        let since = Date()
+        ChatStore.keepWaiting(api, cid: ChatStore.askBarCid, clientMsgId: "ask1", text: "ذكّرني", since: since)
+        // Tried again and still offline: the window runs from the first time.
+        ChatStore.keepWaiting(api, cid: ChatStore.askBarCid, clientMsgId: "ask1", text: "ذكّرني",
+                              since: since.addingTimeInterval(60))
+        let due = ChatStore.askBarDue(api, now: since.addingTimeInterval(ChatStore.sendsItselfWithin - 30))
+        XCTAssertEqual(due.due?.clientMsgId, "ask1")
+        XCTAssertEqual(due.due?.since, since)
+        XCTAssertTrue(due.expired.isEmpty)
+
+        // A chat conversation never shows it.
+        let chat = ChatStore()
+        chat.showUnsent(api, cid: "c1")
+        XCTAssertTrue(chat.messages.isEmpty)
+
+        ChatStore.forgetUnsent(api, ["ask1"])
+        XCTAssertNil(ChatStore.askBarDue(api).due, "answered, it is no longer waiting")
+    }
+
+    func testAnAskBarLinePastTheWindowComesBackToTheField() {
+        let api = signedIn()
+        let since = Date()
+        ChatStore.keepWaiting(api, cid: ChatStore.askBarCid, clientMsgId: "ask2", text: "صرفت", since: since)
+        let late = ChatStore.askBarDue(api, now: since.addingTimeInterval(ChatStore.sendsItselfWithin + 30))
+        XCTAssertNil(late.due, "past the window it does not go by itself")
+        XCTAssertEqual(late.expired.map(\.text), ["صرفت"])
+        XCTAssertTrue(ChatStore.unsent(api).isEmpty)
+    }
+
     func testWhatHeSeesIsShortInEveryLanguage() {
         for lang in [AppLang.ar, AppLang.en] {
-            for key in ["chat.offline.waiting", "chat.offline.ask"] {
+            for key in ["chat.offline.waiting", "chat.offline.ask", "today.askWaiting"] {
                 let text = translate(lang, key)
                 XCTAssertFalse(text.isEmpty || text == key, "\(key) has no \(lang) words")
                 XCTAssertLessThanOrEqual(text.count, 40, "\(key) in \(lang) is long: \(text)")

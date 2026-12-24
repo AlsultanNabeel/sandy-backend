@@ -5,15 +5,20 @@ import Foundation
 /// `sendsItselfWithin` it is sent again by itself, as the same message («أعد المحاولة»'s own path:
 /// the server answers a turn it already ran from its ledger, never runs it twice); after that
 /// it waits for his tap. It is no longer kept once its reply is in, or once the server refused it.
+/// Its photos and files go with it (they are up already: a send waits for them). The ask bar's
+/// lines are kept here too, under `askBarCid`, and the bar sends them itself (`askBarDue`).
 extension ChatStore {
     /// The one window: back online within it, a line written offline sends itself.
     static let sendsItselfWithin: TimeInterval = 600
     static let unsentKey = "chat.unsent"
+    /// The ask bar's lines belong to no conversation.
+    static let askBarCid = ""
 
     struct UnsentLine: Codable, Equatable {
         let cid: String
         let clientMsgId: String
         let text: String
+        var attachments: [ChatAttachment]?
         let since: Date
     }
 
@@ -35,6 +40,40 @@ extension ChatStore {
         DiskCache.save(lines, key: unsentKey, userId: uid)
     }
 
+    /// A send that found no internet, kept; tried again and still offline, the window runs from
+    /// the first time. The time it is waiting from.
+    @discardableResult
+    static func keepWaiting(_ api: APIClient, cid: String, clientMsgId: String, text: String,
+                            attachments: [ChatAttachment] = [], since: Date) -> Date {
+        var lines = unsent(api)
+        let first = lines.first { $0.clientMsgId == clientMsgId }?.since ?? since
+        lines.removeAll { $0.clientMsgId == clientMsgId }
+        lines.append(UnsentLine(cid: cid, clientMsgId: clientMsgId, text: text,
+                                attachments: attachments.isEmpty ? nil : attachments, since: first))
+        keepUnsent(lines, api)
+        return first
+    }
+
+    /// The ask bar's oldest waiting line, inside the window; those past it are no longer kept and
+    /// come back as `expired`, for their words to go back in the field.
+    static func askBarDue(_ api: APIClient, now: Date = Date()) -> (due: UnsentLine?, expired: [UnsentLine]) {
+        let lines = unsent(api)
+        let mine = lines.filter { $0.cid == askBarCid }.sorted { $0.since < $1.since }
+        let expired = mine.filter { now.timeIntervalSince($0.since) > sendsItselfWithin }
+        if !expired.isEmpty {
+            let gone = Set(expired.map(\.clientMsgId))
+            keepUnsent(lines.filter { !gone.contains($0.clientMsgId) }, api)
+        }
+        return (mine.first { now.timeIntervalSince($0.since) <= sendsItselfWithin }, expired)
+    }
+
+    /// Its reply came, or the server refused it: it is not waiting any more.
+    static func forgetUnsent(_ api: APIClient, _ ids: Set<String>) {
+        let lines = unsent(api)
+        guard lines.contains(where: { ids.contains($0.clientMsgId) }) else { return }
+        keepUnsent(lines.filter { !ids.contains($0.clientMsgId) }, api)
+    }
+
     /// Past the window: the line asks before it goes.
     func asksFirst(_ message: ChatMessage) -> Bool {
         guard let since = message.offlineSince else { return false }
@@ -45,21 +84,14 @@ extension ChatStore {
     func waitOffline(_ api: APIClient, line id: UUID?, cid: String, clientMsgID: String) {
         guard let id, let idx = messages.firstIndex(where: { $0.id == id }) else { return }
         let key = messages[idx].clientMsgId ?? clientMsgID
-        var lines = Self.unsent(api)
-        // Tried again and still offline: the window runs from the first time.
-        let since = lines.first { $0.clientMsgId == key }?.since ?? messages[idx].offlineSince ?? now()
-        messages[idx].offlineSince = since
-        lines.removeAll { $0.clientMsgId == key }
-        lines.append(UnsentLine(cid: cid, clientMsgId: key, text: messages[idx].text, since: since))
-        Self.keepUnsent(lines, api)
+        messages[idx].offlineSince = Self.keepWaiting(api, cid: cid, clientMsgId: key, text: messages[idx].text,
+                                                      attachments: messages[idx].attachments,
+                                                      since: messages[idx].offlineSince ?? now())
     }
 
     /// Its reply came, or the server refused it: it is not waiting any more.
     func forgetUnsent(_ api: APIClient, _ ids: String?...) {
-        let gone = Set(ids.compactMap { $0 })
-        let lines = Self.unsent(api)
-        guard lines.contains(where: { gone.contains($0.clientMsgId) }) else { return }
-        Self.keepUnsent(lines.filter { !gone.contains($0.clientMsgId) }, api)
+        Self.forgetUnsent(api, Set(ids.compactMap { $0 }))
     }
 
     /// The conversation just opened: its waiting lines are shown as waiting, the server's copy
@@ -70,7 +102,8 @@ extension ChatStore {
                 messages[idx].failed = true
                 messages[idx].offlineSince = line.since
             } else {
-                var shown = ChatMessage(role: "user", text: line.text, clientMsgId: line.clientMsgId)
+                var shown = ChatMessage(role: "user", text: line.text, attachments: line.attachments ?? [],
+                                        clientMsgId: line.clientMsgId)
                 shown.failed = true
                 shown.offlineSince = line.since
                 messages.append(shown)
