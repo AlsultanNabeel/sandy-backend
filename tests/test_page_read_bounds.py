@@ -16,9 +16,22 @@ SHOWN = "<p>" + "The room has a sea view and breakfast. " * 8 + "</p>"
 
 
 def _took(markup):
-    t0 = time.process_time()
-    page = web_page.extract(markup, URL)
-    return page, time.process_time() - t0
+    """The read's own time. A coverage run's tracing is paused for it: it made the read about five
+    times slower and the limit then measured the tracer, not the reading."""
+    try:
+        import coverage
+        tracing = coverage.Coverage.current()
+    except ImportError:
+        tracing = None
+    if tracing:
+        tracing.stop()
+    try:
+        t0 = time.process_time()
+        page = web_page.extract(markup, URL)
+        return page, time.process_time() - t0
+    finally:
+        if tracing:
+            tracing.start()
 
 
 def test_a_page_of_many_blocks_is_read_at_once():
