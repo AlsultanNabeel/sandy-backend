@@ -3815,7 +3815,7 @@ removes the cache folders of the accounts the tests made once the run ends.
 **The gate** (`scripts/gate`, its README is the reference): one command, `fast` or `full`, run by
 hand, by the pre-push hook (`.githooks/pre-push`, off until the owner sets `core.hooksPath`) and by
 CI. It maps what changed since `origin/main` to the server, the app or the robot and runs those
-checks (the server tests in four processes, a file to each, pytest-xdist; `PARALLEL` in `checks.py`); a path it cannot place runs everything. Each check says passed, failed, skipped, blocked
+checks (the server tests in order; `SANDY_GATE_PARALLEL=1` runs them in four processes, off by default); a path it cannot place runs everything. Each check says passed, failed, skipped, blocked
 (a tool missing) or needs the robot, and a failure names the file and line. The checks are one
 list, `CHECKS` in `scripts/gate/checks.py`; the debt they hold back (big files, repeated code,
 unused names, SwiftLint warnings) is `scripts/gate/baseline.json`, which can only go down.
