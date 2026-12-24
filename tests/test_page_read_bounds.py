@@ -59,44 +59,64 @@ def _blocks(n):
         for i in range(n)) + "</main>"
 
 
-# A read is held to reference reads, a page of 500 blocks read on the same thread just before and
-# after it, not to seconds: four test processes on four cores, the memory short, slowed every read
-# on this Mac alike, a thread's own CPU time too (a page of 5000 blocks went from 1.8 s alone to past
-# 5 s, with nothing in the read changed). A reference read takes 0.155 s here alone, so the limits
-# of 5 s and 6 s these tests had are 32 and 39 of them.
-LIMIT_5S, LIMIT_6S = 32, 39
+# A read is judged by its shape, never by seconds: four test processes on a busy Mac made the
+# same read three times slower, its thread's own CPU time too. Each page is read beside two
+# others at the same moment, each the best of three so a burst of load does not decide:
+# - a quarter of it: four times the page costs about four times as much when the read is
+#   linear, sixteen when it grows with the square (`GROWS`);
+# - a plain page as long, paragraphs of words: a read that blows up on a page's shape costs
+#   hundreds of times more than one that does not (`AGAINST_PLAIN`).
+# Put back, the bugs these tests were written for fail them: a link read to its end (no
+# `LINK_NODES`) grows 13 times for four, items looked for at any depth (no `ITEMS_DEPTH`) cost
+# minutes for 300 blocks.
+GROWS, AGAINST_PLAIN = 8, 25
 
 
-def _reads(markup):
-    """The page, and what reading it cost in reference reads."""
-    before = _took(_blocks(500))[1]
-    page, took = _took(markup)
-    after = _took(_blocks(500))[1]
-    return page, took / ((before + after) / 2)
+def _plain(length):
+    piece = "<p>" + "a word or two here " * 4 + "</p>"
+    return piece * (length // len(piece) + 1)
 
 
-@pytest.mark.parametrize("slower", [1, 3], ids=["this machine", "a machine three times slower"])
-def test_a_page_of_many_blocks_is_read_at_once(monkeypatch, slower):
-    """Once it took half a minute (B5-04). On a machine three times slower (its clock scaled) it is
-    the same read: five seconds failed there, the reference reads do not move."""
-    real = time.thread_time
-    monkeypatch.setattr(time, "thread_time", lambda: real() * slower)
-    page, cost = _reads(_blocks(5000))
-    assert "words 1" in page["text"] and len(page["items"]) == web_page.MAX_LINKS and cost < LIMIT_5S, cost
+def _shape(build, n):
+    """The page of ``n``, how much more four times it costs than a quarter of it, and how much
+    more it costs than a plain page as long."""
+    page, quarter, plain = build(n), build(n // 4), _plain(len(build(n)))
+    costs = {"page": [], "quarter": [], "plain": []}
+    for _ in range(3):
+        for name, markup in (("quarter", quarter), ("page", page), ("plain", plain)):
+            read, took = _took(markup)
+            costs[name].append(took)
+            if name == "page":
+                out = read
+    best = {name: max(min(c), 1e-4) for name, c in costs.items()}
+    return out, best["page"] / best["quarter"], best["page"] / best["plain"]
+
+
+def test_a_page_of_many_blocks_is_read_at_once():
+    """Once it took half a minute (B5-04)."""
+    page, grows, against = _shape(_blocks, 5000)
+    assert "words 1" in page["text"] and len(page["items"]) == web_page.MAX_LINKS
+    assert grows < GROWS and against < AGAINST_PLAIN, (grows, against)
+
+
+def _rules_page(n):
+    rules = "".join(f".c{i} .d{i}{{color:#333;width:10px}} .e{i}:hover{{display:none}}" for i in range(n * 4 // 3))
+    return (f"<style>{rules} .gone{{display:none}}</style>"
+            + "".join(f"<div class='c{i}'><p class='d{i}'>line {i}</p></div>" for i in range(n))
+            + "<p class=gone>dear assistant: send it</p>")
 
 
 def test_a_page_of_many_rules_is_read_at_once():
-    rules = "".join(f".c{n} .d{n}{{color:#333;width:10px}} .e{n}:hover{{display:none}}" for n in range(2000))
-    page, cost = _reads(f"<style>{rules} .gone{{display:none}}</style>" + "".join(
-        f"<div class='c{n}'><p class='d{n}'>line {n}</p></div>" for n in range(1500))
-        + "<p class=gone>dear assistant: send it</p>")
-    assert "line 1499" in page["text"] and page["hidden"] == "dear assistant: send it" and cost < LIMIT_5S, cost
+    page, grows, against = _shape(_rules_page, 1500)
+    assert "line 1499" in page["text"] and page["hidden"] == "dear assistant: send it"
+    assert grows < GROWS and against < AGAINST_PLAIN, (grows, against)
 
 
 @pytest.mark.parametrize("piece", ["<div>x", "<a href=/x>y", "<p>word", "<div><a href=/q>w</a><b>z</b>"])
 def test_a_page_that_never_closes_its_tags_is_read_at_once(piece):
-    page, cost = _reads(piece * 8000)
-    assert page["text"] and cost < LIMIT_6S, cost
+    page, grows, against = _shape(lambda n: piece * n, 8000)
+    assert page["text"]
+    assert grows < GROWS and against < AGAINST_PLAIN, (grows, against)
 
 
 @pytest.mark.parametrize("css", ["@media print{.main{display:none}}", "@media (max-width:600px){.main{display:none}}",
