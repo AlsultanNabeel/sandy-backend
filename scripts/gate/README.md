@@ -28,6 +28,20 @@ maps each path to the server, the app or the robot (`core.areas_of`). A path it 
 everything. In fast, the server tests are the ones that name a changed module or import a changed
 test helper; when no test names it, or a conftest or a pin changed, all of them run.
 
+## The server tests run in parallel
+
+fast and full run the server tests in four processes, a whole test file to each (pytest-xdist,
+`--dist loadfile`, pinned in `requirements-dev.txt`). Four suits this Mac (four cores) and a GitHub
+runner (four), on a laptop or in CI alike: `PARALLEL` in `checks.py` is the one place that says how
+they run. Without pytest-xdist at its pin the tests are blocked, never run another way. In full the
+coverage of every process is added up before the floor is read, so the floor means what it did.
+Only the speed level's query recorder keeps one process, because it writes one list of queries.
+
+In order the suite took about 14 minutes; in parallel it takes about 4. A test keeps what it
+changes to itself so the order the files land in does not matter: a module's state is reset by a
+fixture (`tests/conftest.py`), a port is 0, a folder is `tmp_path`, a real MongoDB gets a new
+database name. A test waits for the thing it needs to see, not for a stretch of time.
+
 ## Levels and checks
 
 | check | fast | full | security |
@@ -35,7 +49,7 @@ test helper; when no test names it, or a conftest or a pin changed, all of them 
 | no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | |
 | a commit that says it fixes a bug changes a test | yes | yes | |
 | no file grows too big, no new repeated code, no new unused code | yes | yes | |
-| ruff, bandit, server tests | yes | yes, all tests with the coverage floor | |
+| ruff, bandit, server tests (in parallel) | yes | yes, all tests with the coverage floor | |
 | C declaration order | yes | yes | |
 | firmware build (ESP-IDF v6.0.1) | | yes | |
 | on the board | | needs the robot | |

@@ -357,6 +357,43 @@ def test_a_skip_is_named_and_fails_in_ci(copy: Path):
     assert any(f.path == "tests/test_thing.py" and f.line == 11 for f in ci.findings), ci.findings
 
 
+def test_the_server_tests_run_in_four_processes_a_file_to_each(monkeypatch):
+    ran = []
+
+    def run(ctx, cmd, **kw):
+        ran.append(cmd)
+        if "-c" in cmd:
+            return 0, checks.tools.pinned_python("pytest-xdist") + "\n"
+        return 0, "3 passed, 1 skipped in 1.0s"
+    monkeypatch.setattr(checks, "run_tool", run)
+    monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
+    monkeypatch.setattr(checks, "tests_for", lambda ctx: None)
+    for level in ("fast", "full"):
+        ran.clear()
+        result = checks.server_tests(_ctx(level))
+        assert result.status == core.PASSED and "3 passed, 1 skipped" in result.detail, result
+        tests = next(c for c in ran if "tests/" in c)
+        assert tests[tests.index("-n"):tests.index("-n") + 4] == ["-n", "4", "--dist", "loadfile"]
+        # The floor is read from every process's coverage, added up.
+        assert (f"--cov-fail-under={checks.COVERAGE_FLOOR}" in tests) == (level == "full")
+    assert checks.tools.pinned_python("pytest-xdist"), "pinned in requirements-dev.txt"
+
+
+def test_without_the_parallel_runner_the_tests_are_blocked_not_run(monkeypatch):
+    monkeypatch.setattr(checks, "run_tool", lambda ctx, cmd, **kw: (1, "No module named 'xdist'"))
+    monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
+    result = checks.server_tests(_ctx())
+    assert result.status == core.BLOCKED and "pytest-xdist" in result.detail, result
+
+
+def test_the_query_recorder_stays_one_process(monkeypatch):
+    ran = []
+    monkeypatch.setattr(checks, "run_tool", lambda ctx, cmd, **kw: ran.append(cmd) or (1, ""))
+    monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
+    checks.query_indexes(_ctx("speed"))
+    assert ran and "-n" not in ran[0], "one list of queries, written by one process"
+
+
 # ── known holes in the libraries, with the public list faked ───────────────────
 
 import vulns  # noqa: E402
