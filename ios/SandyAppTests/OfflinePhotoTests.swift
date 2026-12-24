@@ -79,6 +79,7 @@ final class OfflinePhotoTests: XCTestCase {
         XCTAssertEqual(up["data"] as? String, photo.base64EncodedString())
         XCTAssertEqual(sent("/api/agent/stream").map { $0["attachments"] as? [String] }, [["srv1"]])
         XCTAssertTrue(ChatStore.unsent(api).isEmpty)
+        await DiskCache.written()                // the file goes in the background
         XCTAssertNil(WaitingPick.bytes(pick.id, api), "its bytes stayed on the phone")
     }
 
