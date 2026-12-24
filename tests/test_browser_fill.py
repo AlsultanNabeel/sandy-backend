@@ -22,7 +22,7 @@ from cdp_fake import FakeCDP
 from app import notify
 from app.brain import browser_guard, lang, loop, pending, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_sessions, browser_store, browser_sites, browser_told, stop_all, usage_store
+from app.features import browser_job, browser_page, browser_sessions, browser_store, browser_sites, browser_told, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -51,7 +51,7 @@ def world(monkeypatch, brain_db):  # noqa: F811
                 value = "complete"
             elif e == browser_guard.SNAPSHOT_JS:
                 value = json.dumps(w.snapshot)
-            elif e == browser_job._FILLED_JS:
+            elif e == browser_page._FILLED_JS:
                 value = w.filled
             elif "outerHTML" in e:
                 value = w.result
@@ -91,7 +91,7 @@ def world(monkeypatch, brain_db):  # noqa: F811
         return answer
 
     def spot(params, session):
-        if params["functionDeclaration"] == browser_job._IS_JS:
+        if params["functionDeclaration"] == browser_page._IS_JS:
             return {"result": {"value": w.here}}
         return {"result": {"value": True}}
 
@@ -517,7 +517,7 @@ def _tools(monkeypatch, sends, field=None, said=(), name=""):
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     client = FakeCDP({"DOM.resolveNode": {"object": {"objectId": "o7"}},
                       "Runtime.callFunctionOn": lambda params, session: {"result": {"value": (
-                          field or BUTTON) if params["functionDeclaration"] == browser_job._FIELD_JS else sends}},
+                          field or BUTTON) if params["functionDeclaration"] == browser_page._FIELD_JS else sends}},
                       "Runtime.evaluate": {"result": {"objectId": "o8"}},
                       "DOM.describeNode": {"node": {"backendNodeId": 8, "nodeName": "INPUT",
                                                     "attributes": ["name", "email"]}}})
@@ -543,7 +543,7 @@ def test_a_click_that_sends_is_not_made_and_he_is_asked(monkeypatch):
     run, asked, done, client = _tools(monkeypatch, sends=True)
     result = run(click={"index": 3})
     assert result.is_done and done == [] and asked == {"kind": "click", "target": "t1", "node": 7, "label": "go"}
-    [call] = [c for c in client.of("Runtime.callFunctionOn") if c["functionDeclaration"] == browser_job._SENDS_JS]
+    [call] = [c for c in client.of("Runtime.callFunctionOn") if c["functionDeclaration"] == browser_page._SENDS_JS]
     assert call["objectId"] == "o7"
 
 
@@ -584,7 +584,7 @@ def test_what_he_gave_is_written_and_picked(monkeypatch, said, action, field):
 def test_what_he_filled_is_read_before_each_click_while_the_page_can_be(monkeypatch):
     run, asked, done, client = _tools(monkeypatch, sends=False)
     client.answers["Runtime.evaluate"] = lambda params, session: {"result": {
-        "value": [{"field": "Name", "value": "Nabeel"}] if params["expression"] == browser_job._FILLED_JS else None,
+        "value": [{"field": "Name", "value": "Nabeel"}] if params["expression"] == browser_page._FILLED_JS else None,
         "objectId": "o8"}}
     run(click={"index": 3})
     assert client.gate.filled == [{"field": "Name", "value": "Nabeel"}]
@@ -608,7 +608,7 @@ def test_a_line_break_typed_or_a_click_by_place_is_refused(monkeypatch, action):
 
 
 def test_the_sends_check_knows_a_forms_submit_and_a_button_that_names_a_send():
-    js = browser_job._SENDS_JS
+    js = browser_page._SENDS_JS
     assert '["submit", "image"]' in js and "c.form" in js and "إرسال" in js and "submit" in js
 
 
@@ -622,7 +622,7 @@ def test_the_words_of_a_send_are_known_in_both_languages(words):
 def _said_by(words):
     """What `_SENDS_JS` makes of a button's words alone, read with its own patterns."""
     import re
-    js = browser_job._SENDS_JS
+    js = browser_page._SENDS_JS
     send = re.search(r'if \(/(.+?)/\.test\(words\)\) return "send"', js).group(1)
     step = re.search(r'if \(/(.+?)/\.test\(words\)\) return "step"', js).group(1)
     words = words.lower().strip()
@@ -653,7 +653,7 @@ def _clicked(tag, text="", value="", in_form=False, **attrs):
     if node is None:
         pytest.skip("node is not installed")
     element = {"tag": tag.upper(), "text": text, "value": value, "in_form": in_form, "attrs": attrs}
-    out = subprocess.run([node, "-e", _ELEMENT_JS], input=json.dumps([browser_job._SENDS_JS, element]),  # nosec B603
+    out = subprocess.run([node, "-e", _ELEMENT_JS], input=json.dumps([browser_page._SENDS_JS, element]),  # nosec B603
                          capture_output=True, text=True, check=True, timeout=20)
     return json.loads(out.stdout)
 
@@ -1450,7 +1450,7 @@ def test_a_scripts_read_carrying_her_value_is_held_and_his_yes_tells_the_change_
     again, answer = [], holder.answers["Runtime.callFunctionOn"]
 
     def change(params, session):
-        if params["functionDeclaration"] == browser_job._CHANGED_JS:
+        if params["functionDeclaration"] == browser_page._CHANGED_JS:
             # The field tells its change again: the page's script reads it again, under his yes.
             again.append(params["objectId"])
             holder.handlers["Fetch.requestPaused"]({"requestId": "r31", "networkId": "n31", "resourceType": "Fetch", "frameId": "f1",
@@ -1477,7 +1477,7 @@ def test_the_emergency_stop_pressed_after_his_yes_stops_the_click_before_it_is_m
     _level("submit")
     asked = _fill("en")
     [job] = asked["ids"]
-    real = browser_job._spot
+    real = browser_page._spot
 
     async def spot(*args):
         found = await real(*args)

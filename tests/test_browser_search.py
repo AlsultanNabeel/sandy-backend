@@ -17,7 +17,7 @@ from cdp_fake import FakeCDP
 from test_browser_fill import world  # noqa: F401
 
 from app.brain import browser_gate, lang
-from app.features import browser_job, browser_store
+from app.features import browser_job, browser_page, browser_store
 from app.features import browser_told
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
@@ -57,9 +57,9 @@ def _agent(monkeypatch, result="", commits=False, sends="send"):
 
     def called(params, session):
         js = params["functionDeclaration"]
-        if js == browser_job._FIELD_JS:
+        if js == browser_page._FIELD_JS:
             return {"result": {"value": {"label": "Where are you going?", "type": "text", "tag": "input"}}}
-        if js in (browser_job._COMMITS_JS, getattr(browser_job, "_KEY_COMMITS_JS", None)):
+        if js in (browser_page._COMMITS_JS, getattr(browser_page, "_KEY_COMMITS_JS", None)):
             return {"result": {"value": commits}}
         return {"result": {"value": sends}}
     client = FakeCDP({"DOM.resolveNode": {"object": {"objectId": "o7"}}, "Runtime.callFunctionOn": called,
@@ -202,7 +202,7 @@ def test_what_would_commit_him_is_known_by_its_words_or_where_it_leads():
         ({"text": "Hotel Sol Madrid Centro 8.6 Very good 0.3 km from Puerta del Sol Pay at the property "
                   "No prepayment needed EUR 285", "attrs": {"href": "/hotel/es/sol.html"}}, False),
     ]
-    out = subprocess.run(["node", "-e", _RUN_COMMITS % (json.dumps(browser_job._COMMITS_JS),
+    out = subprocess.run(["node", "-e", _RUN_COMMITS % (json.dumps(browser_page._COMMITS_JS),
                                                         json.dumps([c for c, _ in cases]))],
                          capture_output=True, text=True, check=True)
     assert json.loads(out.stdout) == [want for _, want in cases]
@@ -327,7 +327,7 @@ def test_enter_in_a_field_is_judged_by_its_forms_own_button_and_not_by_his_words
     cases = [({"field": True, "value": "book a hotel", "send": "Search"}, False),
              ({"field": True, "value": "Madrid", "send": "Subscribe"}, True),
              ({"field": True, "value": "book"}, False), ({"text": "Book now"}, True), ({"text": "Search"}, False)]
-    out = subprocess.run(["node", "-e", _RUN_KEY % (json.dumps(browser_job._KEY_COMMITS_JS),
+    out = subprocess.run(["node", "-e", _RUN_KEY % (json.dumps(browser_page._KEY_COMMITS_JS),
                                                     json.dumps([c for c, _ in cases]))],
                          capture_output=True, text=True, check=True)
     assert json.loads(out.stdout) == [want for _, want in cases]

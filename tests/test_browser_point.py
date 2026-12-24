@@ -12,7 +12,7 @@ from types import SimpleNamespace as NS
 
 from cdp_fake import FakeCDP
 
-from app.features import browser_job
+from app.features import browser_job, browser_page
 from app.integrations import steel_client
 
 BUTTON = {"tag": "button", "type": "submit", "label": "Send", "name": "", "id": "", "checked": False, "choices": []}
@@ -31,9 +31,9 @@ def _cdp(sends, field=None, hit=SPAN, scrolled=(0, 300)):
 
     def called(params, session):
         js = params["functionDeclaration"]
-        if js == browser_job._CONTROL_JS:
+        if js == browser_page._CONTROL_JS:
             return {"result": {"objectId": "control"}}
-        if js == browser_job._FIELD_JS:
+        if js == browser_page._FIELD_JS:
             return {"result": {"value": field or BUTTON}}
         return {"result": {"value": sends}}
 
