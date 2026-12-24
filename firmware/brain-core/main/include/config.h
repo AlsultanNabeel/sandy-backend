@@ -1,7 +1,7 @@
 #pragma once
 
 // ─── Feature flags ───
-// 1 = enabled at boot. WIFI gates MQTT / OTA / voice.
+// 1 = enabled at boot. WIFI gates the control link / OTA / voice.
 #define ENABLE_WIFI     1
 #define ENABLE_FACE     1   // ST7789 display
 #define ENABLE_SERVO    1
@@ -10,9 +10,8 @@
 #define ENABLE_TOUCH    0
 #define ENABLE_MIC      0   // MAX9814 clap mic
 #define ENABLE_OTA      1   // needs WIFI: signed releases from the server
-#define ENABLE_MQTT     1   // needs WIFI: cloud body control
+#define ENABLE_LINK     1   // needs WIFI: the control link, commands and heartbeat
 #define ENABLE_VOICE    1   // needs WIFI
-#define ENABLE_WAKEWORD 1   // local WakeNet gate for voice (needs VOICE)
 #define ENABLE_SPK_TEST 0   // triple-beep amp + speaker check
 // Dev only (`idf.py -B build-dev -DSANDY_DEV=1 build`): signed image upload + log stream on
 // the LAN. Every other build defines SANDY_RETAIL (main/CMakeLists.txt) and closes them.
@@ -22,6 +21,13 @@
 #else
 #define ENABLE_REMOTE   1   // OTA upload + serial log over WiFi (needs WIFI)
 #endif
+// The echo probe records the room and opens a call for anyone on the LAN who asks, so a dev
+// build leaves it out unless it is asked for too (`-DSANDY_ECHO_PROBE=1`).
+#if ENABLE_REMOTE && defined(SANDY_ECHO_PROBE) && SANDY_ECHO_PROBE
+#define ENABLE_ECHO_PROBE 1
+#else
+#define ENABLE_ECHO_PROBE 0
+#endif
 #define ENABLE_PROVISION 1  // needs WIFI: SoftAP setup page when no network answers
 // No network this long (at boot, password refused, or a network that worked is gone) raises
 // the setup network. Short so the owner can change the Wi-Fi soon; the station keeps trying
@@ -29,12 +35,12 @@
 // قصير بطلبه: يقدر يغيّر الواي فاي بعد ٣٠ ثانية، وهي بتضل تحاول تتصل.
 #define PROVISION_WINDOW_MS  30000
 // On a network that works and reaches nothing (no internet, a sign-in page), this long with
-// no word from the server (broker, call, update, a probe) raises it too; the server's next
+// no word from the server (control link, call, update, a probe) raises it too; the server's next
 // answer takes it down. Long: an ordinary internet cut at home would raise it as well.
 #define PROVISION_NO_SERVER_MS (10 * 60 * 1000)
-#define ENABLE_IR       1   // needs MQTT: IR learn + replay over RMT
+#define ENABLE_IR       1   // needs LINK: IR learn + replay over RMT
 #define ENABLE_LED      1   // on-board WS2812 status LED
-#define ENABLE_RADIO    1   // needs VOICE + WAKEWORD: a station from the server on her speaker
+#define ENABLE_RADIO    1   // needs VOICE: a station from the server on her speaker
 
 // The speaker test opens the very I2S port the voice holds (the amp): beside it, it
 // failed at boot. It is a bench tool for a board without voice.
@@ -43,7 +49,7 @@
 #endif
 // The radio lives in the voice's session manager (its wake word closes it for the call):
 // without the voice and the wake word it is simply off.
-#define SANDY_RADIO (ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD)
+#define SANDY_RADIO (ENABLE_RADIO && ENABLE_VOICE)
 
 // ─── GPIO Pins (ESP32-S3-DevKitC-1 N16R8) ───
 // Do not use: 33-37 octal PSRAM, 0/3/45/46 strapping, 43/44 UART0, 19/20 USB, 48 RGB LED.
@@ -118,10 +124,20 @@
 // ─── Touch ───
 #define TOUCH_DEBOUNCE_MS       80
 
-// ─── MQTT ───
-#define MQTT_STATUS_INTERVAL_MS 5000
-// Events (sandy_events.h) sent per heartbeat: 4 every 5 s stays under the server's 60 a minute.
-#define EVENTS_PER_BEAT 4
+// ─── The control link (sandy_link.c) ───
+#define LINK_START_MS           20000   // after boot
+// A beat this often also keeps the server's router from closing an idle socket (55 s).
+#define LINK_BEAT_MS            15000
+// The server answers every beat: three with no answer and the link is dead.
+#define LINK_DEAD_MS            45000
+// Events (sandy_events.h): 4 every 5 s stays under the server's 60 a minute.
+#define LINK_EVENTS_MS          5000
+#define LINK_EVENTS_EACH        4
+// Its task's stack, internal: the TLS handshake and every command run on it.
+#define LINK_STACK              7168
+// The call's uplink. A write that fails tears the socket down on this task: the TLS error path,
+// the drop's event and her face, for which the socket's own task needed 6 KB too.
+#define VOICE_TX_STACK          6144
 
 // ─── Health (sandy_health.c) ───
 // This many crash restarts (panic or watchdog) without a run of HEALTH_STABLE_MS between
@@ -141,17 +157,13 @@
 #define HEALTH_LOW_STATUS_MS       30000
 // A task with less stack headroom than this is logged once: one deeper call from overflow.
 #define HEALTH_STACK_EDGE          512
-// The broker's status task (`sandy_mqtt.c`), in PSRAM. 14 Dec 2026 it had 452 bytes left of
-// 3072 (2620 used): this keeps four times the edge above that.
-#define MQTT_STATUS_STACK          5120
 
-// Reported in every heartbeat. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.22"
+// Said as the control link opens. Bump with each flash.
+#define SANDY_FW_VERSION "0.13.25"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
 #define SANDY_BOARD_ID "sandy-brain-s3"
-#define MQTT_RECONNECT_MS       5000
 
 // ─── Voice: I2S digital mic (INMP441) ───
 #define PIN_I2S_MIC_SCK         5       // BCLK / SCK
@@ -239,7 +251,7 @@
 
 // ─── Echo cancellation (inside the audio front end) ───
 // How far ahead of its echo the reference is fed: the mic and the amp are paired on their
-// own clocks (sandy_voice.c, ref_measure), and the echo cancelling needs the reference to come
+// own clocks (sandy_voice_ref.c, ref_measure), and the echo cancelling needs the reference to come
 // first. Under ~50 ms (the amp's queue). Tune with scripts/echo_probe.py: the echo should sit
 // this far after the reference, the same every time.
 #define VOICE_REF_LEAD_MS          10

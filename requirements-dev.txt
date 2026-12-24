@@ -11,9 +11,13 @@
 # in a commit whose only job is raising them, so a tooling change is never mixed
 # into a change in the code.
 
+-c constraints.txt
 pytest==9.1.1
 pytest-cov==7.1.0
 pytest-subtests==0.15.0
+# The gate runs the server tests in parallel, a whole file to a process (scripts/gate/checks.py).
+pytest-xdist==3.9.0
+execnet==2.1.2
 mongomock==4.3.0
 bandit==1.9.4
 ruff==0.16.9
@@ -25,4 +29,4 @@ ruff==0.16.9
 # is `cryptography` and the ambient `pyOpenSSL` disagreeing about an OpenSSL
 # symbol. ARCHITECTURE_MAP.md §9 has carried this as a sentence telling the next
 # person to install it by hand; a line in a file does it instead.
-pyOpenSSL>=23.2.0
+pyOpenSSL==26.5.1

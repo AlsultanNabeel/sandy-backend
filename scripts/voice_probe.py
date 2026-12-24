@@ -16,6 +16,7 @@ come back.**
     python scripts/voice_probe.py --say "شو مهامي اليوم؟"     # spoken by TTS
     python scripts/voice_probe.py --say "..." --think        # with thinking on
     python scripts/voice_probe.py --say "..." --no-tools     # without the catalogue
+    python scripts/voice_probe.py --say "اسمي سامر" --say "شو اسمي؟" --pad 16000
 
 `--say` speaks the text with the same Gemini voice stack the product uses and
 feeds the result in as if the owner had said it, which makes the probe a real
@@ -25,6 +26,11 @@ seconds of it against a robot that hangs up after eight. `--no-tools` drops the
 tool catalogue (eighty declarations, ~26k characters) so the same question can
 be timed with and without it — the one way to know what the catalogue costs
 before anyone trims it.
+
+More than one `--say` makes one call of several turns, each printed with the whole
+context the API reports for it: a context that does not grow from one turn to the next
+means the earlier ones were dropped. `--pad N` adds about N tokens of filler to the
+instruction, so a test account's short instruction can stand in for a real one.
 """
 
 from __future__ import annotations
@@ -92,11 +98,8 @@ async def main() -> int:
     from google import genai
     from google.genai import types
 
-    from app.api.voice_ws._config import (
-        _COMPRESS_TRIGGER_TOKENS,
-        _COMPRESS_WINDOW_TOKENS,
-        live_model_candidates,
-    )
+    from app.api.voice_ws._config import live_model_candidates
+    from app.api.voice_ws.live_dial import _compression
 
     key = os.getenv("GEMINI_API_KEY", "")
     if not key:
@@ -106,11 +109,19 @@ async def main() -> int:
     think = "--think" in args
     no_tools = "--no-tools" in args
     args = [a for a in args if a not in ("--think", "--probe-frames", "--no-tools")]
+    pad = 0
+    if "--pad" in args:
+        i = args.index("--pad")
+        pad = int(args[i + 1])
+        del args[i:i + 2]
+    turns: list[bytes] = []
     if args and args[0] == "--say":
-        audio = _speak(" ".join(args[1:]) or "مرحبا")
+        said_lines = " ".join(args).split("--say")
+        turns = [_speak(line.strip() or "مرحبا") for line in said_lines if line.strip()]
     else:
-        audio = _load(args[0] if args else None)
-    print(f"question: {len(audio) / 2 / 16000:.1f}s of audio")
+        turns = [_load(args[0] if args else None)]
+    for n, audio in enumerate(turns, 1):
+        print(f"question {n}: {len(audio) / 2 / 16000:.1f}s of audio")
 
     # The same instruction the robot gets, built the same way — this is the
     # thing most likely to be telling her to stay quiet, so it is not faked.
@@ -122,6 +133,10 @@ async def main() -> int:
     except Exception as exc:  # noqa: BLE001 — the probe still has a job without it
         print(f"instruction unavailable ({exc}); using a bare one")
         instruction = "أنتِ ساندي. ردّي بصوتك على آخر شي قاله المستخدم."
+    if pad:
+        # Filler she is told to ignore, about four characters a token.
+        line = "Reference entry, ignore it in the conversation. "
+        instruction += "\n" + line * (pad * 4 // len(line))
 
     # **The tools go in, or the comparison is a lie.**
     #
@@ -133,7 +148,7 @@ async def main() -> int:
         print("tools: none (--no-tools)")
     else:
         try:
-            from app.api.voice_ws.session import _build_live_tools
+            from app.api.voice_ws.tools import _build_live_tools
 
             live_tools = _build_live_tools(types)
             print(f"tools: {sum(len(t.function_declarations or []) for t in live_tools)}")
@@ -153,22 +168,15 @@ async def main() -> int:
             automatic_activity_detection=types.AutomaticActivityDetection(
                 disabled=True),
         ),
-        context_window_compression=types.ContextWindowCompressionConfig(
-            trigger_tokens=_COMPRESS_TRIGGER_TOKENS,
-            sliding_window=types.SlidingWindow(
-                target_tokens=_COMPRESS_WINDOW_TOKENS),
-        ),
+        context_window_compression=_compression(types, instruction, live_tools or []),
     )
 
     client = genai.Client(api_key=key)
     model = live_model_candidates()[0]
     print(f"model: {model}  thinking: {'on' if think else 'off'}")
 
-    heard: list[str] = []
-    said: list[str] = []
     audio_out = 0
     t0 = time.monotonic()
-    first_audio_at = None
 
     async with client.aio.live.connect(model=model, config=config) as session:
         print(f"session open at {time.monotonic() - t0:.1f}s")
@@ -186,18 +194,13 @@ async def main() -> int:
                 audio=types.Blob(data=silence, mime_type="audio/pcm;rate=16000"))
             print("sent two probe frames outside any activity")
 
-        await session.send_realtime_input(activity_start=types.ActivityStart())
-        for i in range(0, len(audio), _FRAME_BYTES):
-            await session.send_realtime_input(
-                audio=types.Blob(data=audio[i:i + _FRAME_BYTES],
-                                 mime_type="audio/pcm;rate=16000"))
-        await session.send_realtime_input(activity_end=types.ActivityEnd())
-        sent_at = time.monotonic()
-        print(f"turn closed at {sent_at - t0:.1f}s")
-
-        async def _read() -> None:
-            nonlocal audio_out, first_audio_at
+        async def _read(heard, said, out) -> None:
             async for response in session.receive():
+                usage = response.usage_metadata
+                if usage is not None:
+                    details = usage.prompt_tokens_details or []
+                    whole = sum(int(d.token_count or 0) for d in details)
+                    out["context"] = max(out["context"], whole or int(usage.prompt_token_count or 0))
                 if response.tool_call:
                     names = [f.name for f in (response.tool_call.function_calls or [])]
                     said.append(f"[tool: {', '.join(names)}]")
@@ -212,25 +215,39 @@ async def main() -> int:
                 if sc.model_turn:
                     for part in sc.model_turn.parts:
                         if part.inline_data and part.inline_data.data:
-                            if first_audio_at is None:
-                                first_audio_at = time.monotonic()
-                            audio_out += len(part.inline_data.data)
+                            if out["first"] is None:
+                                out["first"] = time.monotonic()
+                            out["audio"] += len(part.inline_data.data)
                         if part.text:
                             said.append(part.text)
                 if sc.turn_complete:
                     return
 
-        try:
-            await asyncio.wait_for(_read(), timeout=30)
-        except asyncio.TimeoutError:
-            print("no turn_complete within 30s")
+        for n, audio in enumerate(turns, 1):
+            await session.send_realtime_input(activity_start=types.ActivityStart())
+            for i in range(0, len(audio), _FRAME_BYTES):
+                await session.send_realtime_input(
+                    audio=types.Blob(data=audio[i:i + _FRAME_BYTES],
+                                     mime_type="audio/pcm;rate=16000"))
+            await session.send_realtime_input(activity_end=types.ActivityEnd())
+            sent_at = time.monotonic()
+            heard: list[str] = []
+            said: list[str] = []
+            out = {"audio": 0, "first": None, "context": 0}
+            try:
+                await asyncio.wait_for(_read(heard, said, out), timeout=30)
+            except asyncio.TimeoutError:
+                print("no turn_complete within 30s")
+            audio_out += out["audio"]
+            print(f"\nturn {n}")
+            print(f"heard  : {''.join(heard)!r}")
+            print(f"said   : {''.join(said)!r}")
+            print(f"context: {out['context']} tokens")
+            if out["first"]:
+                print(f"first audio {out['first'] - sent_at:.1f}s after the turn closed")
 
     print()
-    print(f"heard : {''.join(heard)!r}")
-    print(f"said  : {''.join(said)!r}")
     print(f"audio : {audio_out} bytes ({audio_out / 2 / 24000:.1f}s)")
-    if first_audio_at:
-        print(f"first audio {first_audio_at - sent_at:.1f}s after the turn closed")
 
     if audio_out:
         print("\nVERDICT: she answered. Any silence in the room is below this "

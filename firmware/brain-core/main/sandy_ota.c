@@ -1,5 +1,6 @@
 #include "sandy_events.h"
 #include "sandy_ota.h"
+#include "sandy_ota_rules.h"
 #include "sandy_clock.h"
 #include "sandy_wifi.h"
 #include "sandy_status.h"
@@ -21,6 +22,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "mbedtls/pk.h"
 // Generic md API: IDF 6's mbedtls 4 dropped the legacy `mbedtls/sha256.h`.
 #include "mbedtls/md.h"
@@ -36,10 +38,8 @@ static const char *TAG = "ota";
 // Wi-Fi must stay up this long (images that crash the stack later).
 #define OTA_HEALTH_STABLE_MS   60000
 // Then the update server must answer: an image with broken TLS/HTTP can never update again.
-// An internet outage costs one retry, not the release (OTA_BAD_MAX_TRIES).
+// An internet outage costs one retry, not the release (OTA_FAILED_MAX).
 #define OTA_HEALTH_SERVER_MS   (10 * 60 * 1000)
-// Trials a version may fail before it is no longer offered (one outage shouldn't bury it).
-#define OTA_BAD_MAX_TRIES      2
 #define OTA_NVS_NS             "sandyota"
 
 static volatile bool s_confirmed;
@@ -48,6 +48,18 @@ static volatile bool s_confirmed;
 // The version is saved as "trying" before the boot slot is switched, and stays saved until
 // that version is confirmed; booting anything else while it is there means the bootloader
 // rolled back, so it failed. Stops re-downloading a bad release forever.
+
+// The strikes against `version`; none when the ones kept are another version's.
+static ota_strikes_t ota_nvs_strikes(nvs_handle_t h, const char *version) {
+    ota_strikes_t s = {0};
+    char bad[24] = {0};
+    size_t len = sizeof(bad);
+    if (nvs_get_str(h, "bad", bad, &len) == ESP_OK && strcmp(bad, version) == 0) {
+        nvs_get_u8(h, "bad_n", &s.failed);
+        nvs_get_u8(h, "bad_pw", &s.power_cuts);
+    }
+    return s;
+}
 
 static bool ota_nvs_note_trying(const char *version) {
     nvs_handle_t h;
@@ -80,17 +92,20 @@ static void ota_nvs_check_last_try(void) {
     size_t len = sizeof(trying);
     if (nvs_get_str(h, "trying", trying, &len) == ESP_OK && trying[0] &&
         strcmp(trying, SANDY_FW_VERSION) != 0) {
-        char bad[24] = {0};
-        size_t blen = sizeof(bad);
-        uint8_t tries = 0;
-        if (nvs_get_str(h, "bad", bad, &blen) == ESP_OK && strcmp(bad, trying) == 0) {
-            nvs_get_u8(h, "bad_n", &tries);
-        }
-        tries++;
+        // The bootloader comes back here at the first restart of an image on trial, whatever
+        // the restart was: with the power gone it says nothing sure about the image.
+        const esp_reset_reason_t why = esp_reset_reason();
+        const bool power_cut = why == ESP_RST_POWERON || why == ESP_RST_BROWNOUT;
+        ota_strikes_t s = ota_nvs_strikes(h, trying);
+        ota_strike(&s, power_cut);
         nvs_set_str(h, "bad", trying);
-        nvs_set_u8(h, "bad_n", tries);
-        ESP_LOGE(TAG, "update %s failed its trial (%u) — back on %s",
-                 trying, (unsigned)tries, SANDY_FW_VERSION);
+        nvs_set_u8(h, "bad_n", s.failed);
+        nvs_set_u8(h, "bad_pw", s.power_cuts);
+        ESP_LOGE(TAG, "update %s did not pass its trial (%s; failed %u, power cuts %u), back on %s",
+                 trying, power_cut ? "the power went" : "its own restart",
+                 (unsigned)s.failed, (unsigned)s.power_cuts, SANDY_FW_VERSION);
+        events_add("update", ota_buried(&s) ? "buried" : power_cut ? "power_cut" : "rolled_back",
+                   trying);
         nvs_erase_key(h, "trying");
         if (nvs_commit(h) != ESP_OK) ESP_LOGW(TAG, "could not record the trial");
     }
@@ -106,14 +121,9 @@ static void ota_confirmed(void) {
 static bool ota_version_is_bad(const char *version) {
     nvs_handle_t h;
     if (nvs_open(OTA_NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
-    char bad[24] = {0};
-    size_t len = sizeof(bad);
-    uint8_t tries = 0;
-    bool is_bad = nvs_get_str(h, "bad", bad, &len) == ESP_OK &&
-                  strcmp(bad, version) == 0 &&
-                  nvs_get_u8(h, "bad_n", &tries) == ESP_OK && tries >= OTA_BAD_MAX_TRIES;
+    const ota_strikes_t s = ota_nvs_strikes(h, version);
     nvs_close(h);
-    return is_bad;
+    return ota_buried(&s);
 }
 
 static bool ota_server_answers(void);
@@ -135,50 +145,54 @@ static void _roll_back(const char *why) {
     ESP_LOGW(TAG, "no previous image to roll back to — staying put");
 }
 
-// Trial: Wi-Fi up, stable for a minute, then the update server answers; each step has a deadline.
-// A call holds the network, so the server cannot be asked: its time is not counted against the
-// deadlines, and nothing rolls back while one is on (that would cut it off mid-sentence).
+// Trial: Wi-Fi up, stable for a minute, then the update server answers; each step has a deadline
+// (`ota_trial`). A call or the radio holds the network, so the server cannot be asked: that time
+// is not counted, and nothing rolls back meanwhile (it would cut her off mid-sentence).
 static void _health_task(void *arg) {
     (void)arg;
+    const trial_limits_t limits = { OTA_HEALTH_TIMEOUT_MS, OTA_HEALTH_STABLE_MS,
+                                    OTA_HEALTH_SERVER_MS };
     const int64_t start = esp_timer_get_time() / 1000;
-    int64_t last = start, call_ms = 0, up_since = 0;
-    bool ever_up = false;
+    int64_t last = start, held_ms = 0, up_since = 0;
+    trial_look_t l = {0};
 
     for (;;) {
         const int64_t now = esp_timer_get_time() / 1000;
-        const bool in_call = net_owner() == NET_OWNER_VOICE;
-        if (in_call) call_ms += now - last;
+        const net_owner_t owner = net_owner();
+        l.call = owner == NET_OWNER_VOICE;
+        l.radio = owner == NET_OWNER_RADIO;
+        if (l.call || l.radio) held_ms += now - last;
         last = now;
-        const int64_t trial_ms = now - start - call_ms;
+        l.connected = wifi_sandy_is_connected();
+        if (!l.connected) up_since = 0;
+        else if (!up_since) up_since = now;
+        l.ever_up = l.ever_up || l.connected;
+        l.up_ms = up_since ? now - up_since : 0;
+        l.heard = reach_last_ms() > 0;
+        l.trial_ms = now - start - held_ms;
 
-        if (!wifi_sandy_is_connected()) {
-            up_since = 0;
-            if (!ever_up && !in_call && trial_ms > OTA_HEALTH_TIMEOUT_MS) {
-                status_set(SANDY_PART_NET, SANDY_ST_NO_WIFI);
-                _roll_back("no network in two minutes");
-                break;
-            }
-        } else {
-            if (!up_since) up_since = now;
-            ever_up = true;
-            if (!in_call && now - up_since >= OTA_HEALTH_STABLE_MS) {
-                if (ota_server_answers()) {
-                    esp_err_t e = esp_ota_mark_app_valid_cancel_rollback();
-                    if (e == ESP_OK) {
-                        ota_confirmed();
-                        ESP_LOGI(TAG, "image confirmed — rollback cancelled");
-                    } else {
-                        ESP_LOGW(TAG, "could not confirm image: %s", esp_err_to_name(e));
-                    }
-                    break;
-                }
-                vTaskDelay(pdMS_TO_TICKS(15000));   // one TLS handshake per try
-            }
+        trial_t t = ota_trial(&l, &limits);
+        if (t == TRIAL_ASK) {
+            if (ota_server_answers()) t = TRIAL_CONFIRM;
+            else vTaskDelay(pdMS_TO_TICKS(15000));   // one TLS handshake per try
         }
-        if (!in_call &&
-            trial_ms > OTA_HEALTH_TIMEOUT_MS + OTA_HEALTH_STABLE_MS + OTA_HEALTH_SERVER_MS) {
-            _roll_back(ever_up ? "the network never held and the server never answered"
-                               : "no network");
+        if (t == TRIAL_CONFIRM) {
+            esp_err_t e = esp_ota_mark_app_valid_cancel_rollback();
+            if (e == ESP_OK) {
+                ota_confirmed();
+                ESP_LOGI(TAG, "image confirmed — rollback cancelled");
+            } else {
+                ESP_LOGW(TAG, "could not confirm image: %s", esp_err_to_name(e));
+            }
+            break;
+        }
+        if (t == TRIAL_NO_NETWORK) {
+            status_set(SANDY_PART_NET, SANDY_ST_NO_WIFI);
+            _roll_back("no network in two minutes");
+            break;
+        }
+        if (t == TRIAL_NO_SERVER) {
+            _roll_back("the network never held or the server never answered");
             break;
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
@@ -254,7 +268,7 @@ static void ota_retry_in(int64_t ms) {
     esp_timer_stop(s_ota_timer);   // stopping an unarmed timer fails harmlessly
     esp_timer_start_once(s_ota_timer, ms * 1000);
 }
-// Timer and MQTT tasks both start checks; atomic so only one downloads.
+// Timer and link tasks both start checks; atomic so only one downloads.
 static atomic_bool        s_ota_running;
 // The owner asked for this check to install even on a weak signal (`ota_check_now`). Taken
 // by the check that runs, so a retry it schedules waits for a better moment as usual.
@@ -282,19 +296,6 @@ static long json_num(const char *js, const char *key) {
     const char *p = strstr(js, pat);
     if (!p || !(p = strchr(p + strlen(pat), ':'))) return -1;
     return strtol(p + 1, NULL, 10);
-}
-
-// strcmp-like, numeric per dotted part ("0.10" > "0.9"). Stops at non-digits.
-static int version_cmp(const char *a, const char *b) {
-    for (int part = 0; part < 8; part++) {
-        char *ea, *eb;
-        long x = strtol(a, &ea, 10), y = strtol(b, &eb, 10);
-        if (x != y) return x < y ? -1 : 1;
-        a = (*ea == '.') ? ea + 1 : ea;
-        b = (*eb == '.') ? eb + 1 : eb;
-        if ((ea == a && eb == b) || (!*a && !*b)) break;
-    }
-    return 0;
 }
 
 static size_t unhex(const char *hex, unsigned char *out, size_t cap) {
@@ -402,8 +403,7 @@ static ota_result_t ota_check_once(void) {
         return OTA_DONE;
     }
     if (ota_version_is_bad(version)) {
-        ESP_LOGW(TAG, "update %s failed its trial %d times — not trying again",
-                 version, OTA_BAD_MAX_TRIES);
+        ESP_LOGW(TAG, "update %s failed its trials — not trying again", version);
         return OTA_DONE;
     }
     if (!ota_release_signed(version, size, sha, sig)) {

@@ -27,27 +27,23 @@ Every route is the caller's own tenant.
 
 from __future__ import annotations
 
-import functools
 import logging
 
 from flask import Response, jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import switched
 from app.brain import lang
-from app.features import browser_job, browser_sites, stop_all
+from app.features import browser_sites, browser_store, browser_view, stop_all
 
 logger = logging.getLogger(__name__)
 
 
-def _switched(view):
-    """Runs in the caller's tenant, only for an account with the switch on."""
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        from app.brain import tools_browser
-        if not tools_browser.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
+def _offered(user_id: str) -> bool:
+    from app.brain import tools_browser
+    return tools_browser.offered(user_id)
+
+
+_switched = switched(_offered)
 
 
 def register_browser_api(app) -> None:
@@ -126,12 +122,12 @@ def register_browser_api(app) -> None:
     @app.route("/api/browser/jobs", methods=["GET"])
     @_switched
     def browser_jobs(claims):
-        return jsonify({"jobs": browser_job.open_jobs()})
+        return jsonify({"jobs": browser_store.open_jobs()})
 
     @app.route("/api/browser/jobs/<job_id>", methods=["GET"])
     @_switched
     def browser_job_view(job_id, claims):
-        shown = browser_job.view(job_id)
+        shown = browser_view.view(job_id)
         if not shown:
             return jsonify({"error": "not_found", "message": lang.say("fill_gone")}), 404
         return jsonify(shown)
@@ -139,7 +135,7 @@ def register_browser_api(app) -> None:
     @app.route("/api/browser/jobs/<job_id>/shot", methods=["GET"])
     @_switched
     def browser_job_shot(job_id, claims):
-        picture = browser_job.shot(job_id)
+        picture = browser_view.shot(job_id)
         if not picture:
             return jsonify({"error": "not_found", "message": lang.say("fill_gone")}), 404
         return Response(picture, mimetype="image/jpeg", headers={"Cache-Control": "private, no-store"})
@@ -147,22 +143,22 @@ def register_browser_api(app) -> None:
     @app.route("/api/browser/jobs/<job_id>/live", methods=["GET"])
     @_switched
     def browser_job_live(job_id, claims):
-        row = browser_job.get(job_id) or {}
-        url = browser_job.live_url(job_id, control=row.get("status") == browser_job.HANDED)
+        row = browser_store.get(job_id) or {}
+        url = browser_view.live_url(job_id, control=row.get("status") == browser_store.HANDED)
         if not url:
             return jsonify({"error": "not_found", "message": lang.say("fill_gone")}), 404
-        return jsonify({"url": url, "control": row.get("status") == browser_job.HANDED})
+        return jsonify({"url": url, "control": row.get("status") == browser_store.HANDED})
 
     @app.route("/api/browser/jobs/<job_id>/takeover", methods=["POST"])
     @_switched
     def browser_job_takeover(job_id, claims):
-        if not browser_job.take_over(job_id):
+        if not browser_view.take_over(job_id):
             return jsonify({"error": "not_found", "message": lang.say("fill_gone")}), 404
-        return jsonify({"url": browser_job.live_url(job_id, control=True), "control": True})
+        return jsonify({"url": browser_view.live_url(job_id, control=True), "control": True})
 
     @app.route("/api/browser/jobs/<job_id>/giveback", methods=["POST"])
     @_switched
     def browser_job_give_back(job_id, claims):
-        if not browser_job.give_back(job_id):
+        if not browser_view.give_back(job_id):
             return jsonify({"error": "not_found", "message": lang.say("fill_gone")}), 404
         return jsonify({"ok": True})

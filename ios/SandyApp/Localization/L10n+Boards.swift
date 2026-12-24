@@ -6,9 +6,10 @@ enum L10nBoards {
 
     static let table = L10nTable(
         ar: [
-            "title": .text("صفحاتي"),
-            "pieces": .text("%@ قطعة"),
+            "pieces": .text("قطعة|قطعتين|%@ قطع|%@ قطعة"),
             "loadFailed": .text("ما قدرت أجيب الصفحة. جرّب كمان شوي."),
+            "versionsFailed": .text("ما قدرت أجيب النسخ السابقة. جرّب كمان شوي."),
+            "tableGone": .text("ما لقيت الجدول. يمكن تغيّر اسمه أو انحذف."),
             "saveFailed": .text("ما انحفظ التغيير. جرّب كمان شوي."),
             "offline": .text("بلا إنترنت: هاي آخر نسخة عندي، والأزرار بتشتغل لما يرجع الاتصال."),
             "changed": .text("الصفحة تغيّرت من وقت ما فتحتها، هاي الجديدة. جرّب الزر كمان مرة."),
@@ -18,7 +19,7 @@ enum L10nBoards {
             "emptyList": .text("ما في شي هون هلق."),
             "noValue": .text("—"),
             "ratingOf": .text("%@ من %@"),
-            "ratings": .text("من %@ تقييم"),
+            "ratings": .text("من تقييم واحد|من تقييمين|من %@ تقييمات|من %@ تقييم"),
             "options": .text("خيارات الصفحة"),
             "rename": .text("غيّر الاسم"),
             "name": .text("اسم الصفحة"),
@@ -50,9 +51,10 @@ enum L10nBoards {
             "kind.unknown": .text("قطعة"),
         ],
         en: [
-            "title": .text("My pages"),
-            "pieces": .text("%@ pieces"),
+            "pieces": .text("%@ piece|%@ pieces"),
             "loadFailed": .text("Couldn't load the page. Try again in a bit."),
+            "versionsFailed": .text("Couldn't load the earlier versions. Try again in a bit."),
+            "tableGone": .text("I can't find the table. It may have been renamed or deleted."),
             "saveFailed": .text("The change wasn't saved. Try again in a bit."),
             "offline": .text("Offline: this is the last copy I have, and the buttons work once you're back online."),
             "changed": .text("The page changed since you opened it, here's the new one. Try the button again."),
@@ -62,7 +64,7 @@ enum L10nBoards {
             "emptyList": .text("Nothing here right now."),
             "noValue": .text("—"),
             "ratingOf": .text("%@ of %@"),
-            "ratings": .text("from %@ ratings"),
+            "ratings": .text("from %@ rating|from %@ ratings"),
             "options": .text("Page options"),
             "rename": .text("Rename"),
             "name": .text("Page name"),

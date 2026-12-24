@@ -7,7 +7,7 @@ import pytest
 from board_fixtures import FLAGS, build
 from brain_fakes import A, brain_db  # noqa: F401
 
-from app.blocks import boards
+from app.blocks import board_press, boards
 from app.brain import lang
 from app.utils.user_profiles import active_user_profile_context
 
@@ -119,6 +119,25 @@ def test_a_press_its_question_and_his_answer(c):
     bad = c.post(f"/api/boards/{held['id']}/press", json={"press": "nope", "piece": "p1"}, headers=_h())
     assert bad.status_code == 400
     assert c.post(f"/api/boards/{held['id']}/press/{'3' * 32}/yes", json={}, headers=_h()).status_code == 404
+
+
+def test_a_yes_sent_twice_while_it_runs_is_never_asked_again(c, monkeypatch):
+    with active_user_profile_context(A):
+        build("01_stock")
+        held = boards.create({"title": "فضّي", "pieces": [{"type": "button", "label": "فضّي", "tool": "table_rows_delete",
+                                                           "args": [{"name": "table", "value": "المخزون"},
+                                                                    {"name": "everything", "value": "true"}]}]})
+    p, real, again = "6" * 32, board_press._run, []
+    c.post(f"/api/boards/{held['id']}/press", json={"press": p, "piece": "p1", "version": 1}, headers=_h())
+
+    def slow(*a, **k):
+        again.append(board_press.answer("userA", held["id"], p, True))     # the app's retry comes meanwhile
+        return real(*a, **k)
+    monkeypatch.setattr(board_press, "_run", slow)
+    with active_user_profile_context(A):
+        assert board_press.answer("userA", held["id"], p, True)["done"]
+        assert again[0].get("running") and not again[0].get("held") and len(again) == 1
+        assert board_press.answer("userA", held["id"], p, True)["done"]
 
 
 def test_a_press_on_a_changed_button_answers_409_with_the_new_page(c):

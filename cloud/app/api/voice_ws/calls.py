@@ -3,8 +3,9 @@
 One call per account, kept in Mongo so both gunicorn workers see it. A day's minutes are
 read once when a call opens, so two calls at once would each be handed the whole of what
 is left; with one at a time they cannot be. The same device calling again (a board back
-within its grace, the app reconnecting) replaces its old call, whose heartbeat then finds
-the claim gone and ends it; another device of the account is refused while the call is
+within its grace, the app reconnecting) replaces its old call, which reads the claim every
+`REPLACED_S` and ends once another call holds it, on whichever worker it runs (the new call
+cannot resume the Gemini session while the old one still holds it); another device of the account is refused while the call is
 live. The claim is a lease renewed by the call's heartbeat, so a worker that died holding
 one frees it within `LEASE_S`; a call whose claim never landed or lapsed takes it back on
 its next heartbeat unless another call holds it by then.
@@ -12,9 +13,10 @@ its next heartbeat unless another call holds it by then.
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -24,8 +26,15 @@ from app.db import get_db
 _COLL = "sandy_voice_calls"
 LEASE_S = 30.0
 HEARTBEAT_S = 10.0
+# How often a call reads whether a newer call of its device took the claim (`replaced`).
+REPLACED_S = 1.0
 
 _index_on: Any = None   # the database its TTL index was made on
+
+# This process's calls: each one's token and account, and the tokens told to end.
+_here: Dict[str, str] = {}
+_to_end: set = set()
+END_WAIT_S = 6.0
 
 
 def _coll():
@@ -50,6 +59,7 @@ def claim(account: str, device: str) -> Optional[str]:
     try:
         coll = _coll()
         if coll is None or not account:
+            _here[token] = account
             return token
         now = datetime.now(timezone.utc)
         coll.find_one_and_update(
@@ -62,6 +72,7 @@ def claim(account: str, device: str) -> Optional[str]:
         return None
     except PyMongoError as exc:
         logger.warning("[voice_ws] call claim skipped (database): %s", exc)
+    _here[token] = account
     return token
 
 
@@ -86,6 +97,40 @@ def still_ours(account: str, token: str, device: str) -> bool:
     except PyMongoError as exc:
         logger.warning("[voice_ws] call lease not renewed (database): %s", exc)
         return True
+
+
+def replaced(account: str, token: str) -> bool:
+    """A live claim of the account is held by another call: this one was replaced. A read only;
+    False when there is no claim or it cannot be read (the heartbeat decides then)."""
+    try:
+        coll = _coll()
+        if coll is None or not account:
+            return False
+        row = coll.find_one({"_id": account, "until": {"$gte": datetime.now(timezone.utc)}},
+                            {"token": 1})
+    except PyMongoError as exc:
+        logger.warning("[voice_ws] could not read whether the call was replaced: %s", exc)
+        return False
+    return bool(row) and row.get("token") != token
+
+
+def told_to_end(token: str) -> bool:
+    return token in _to_end
+
+
+def end_for(account: str) -> bool:
+    """Every call of the account in this process is ended and waited for, before its data goes:
+    a call still open would write into what was erased. False when one is still closing."""
+    until = time.monotonic() + END_WAIT_S
+    while True:
+        mine = [t for t, who in list(_here.items()) if who == account]
+        if not mine:
+            return True
+        _to_end.update(mine)
+        if time.monotonic() >= until:
+            logger.warning("[voice_ws] a call of an account being erased is still closing")
+            return False
+        time.sleep(0.05)
 
 
 def live(account: str) -> bool:
@@ -116,6 +161,8 @@ def device_on_call(account: str) -> str:
 
 def release(account: str, token: str) -> None:
     """The call is over: its claim goes (never a newer call's)."""
+    _here.pop(token, None)
+    _to_end.discard(token)
     try:
         coll = _coll()
         if coll is not None and account:

@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Optional
 
+from app.utils.redact import redact
+
 logger = logging.getLogger(__name__)
 
 _started = False
@@ -97,10 +99,22 @@ def _before_send(event: Dict[str, Any], hint: Any) -> Optional[Dict[str, Any]]:
         if isinstance(entry, dict):
             entry.pop("params", None)
             entry.pop("formatted", None)
+            if isinstance(entry.get("message"), str):
+                entry["message"] = redact(entry["message"])
+        # An exception's own text can carry an address, a token or an email.
+        block = event.get("exception")
+        for value in (block.get("values") or []) if isinstance(block, dict) else []:
+            if isinstance(value, dict) and isinstance(value.get("value"), str):
+                value["value"] = redact(value["value"])
         return event
     except Exception:  # noqa: BLE001
         # Never send an unscrubbed event.
         return None
+
+
+def is_enabled() -> bool:
+    """Whether Sentry is taking events in this process."""
+    return _started
 
 
 def init_error_tracking() -> bool:

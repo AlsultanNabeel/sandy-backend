@@ -20,10 +20,10 @@ def results(brain_db, monkeypatch):  # noqa: F811
         notify.deliver("t2", "Stock", "Milk is running low", "en")
 
 
-def _turn(model, message, profile=A, source="web"):
+def _turn(model, message, profile=A):
     with active_user_profile_context(profile):
         return loop.run_turn(message, user_id=profile["chat_id"], chat_id=profile["chat_id"],
-                             source=source, complete=model)
+                             complete=model)
 
 
 def _system(model):
@@ -52,12 +52,6 @@ def test_without_the_switch_it_is_not_told_and_stays_unseen(results, monkeypatch
     monkeypatch.setenv("SANDY_FLAGS", "{}")
     model = ScriptedModel(text_reply("ok"))
     _turn(model, "صباح الخير")
-    assert "P7, P9" not in _system(model) and len(_unseen()) == 1
-
-
-def test_a_call_never_carries_it(results):
-    model = ScriptedModel(text_reply("ok"))
-    _turn(model, "صباح الخير", source="voice")
     assert "P7, P9" not in _system(model) and len(_unseen()) == 1
 
 

@@ -151,17 +151,6 @@ extension LayoutDocument {
         pages[p].title = name
     }
 
-    mutating func setIcon(_ id: String, _ icon: String) throws {
-        guard let p = pageIndex(id) else { throw LayoutError.noSuchPage(id) }
-        guard pages[p].kind == .custom else { throw LayoutError.notAllowed }
-        pages[p].icon = icon
-    }
-
-    mutating func setDensity(_ id: String, _ density: PageDensity) throws {
-        guard let p = pageIndex(id) else { throw LayoutError.noSuchPage(id) }
-        pages[p].density = density
-    }
-
     /// Deletes one of his pages and every link to it.
     mutating func deletePage(_ id: String) throws {
         guard let p = pageIndex(id) else { throw LayoutError.noSuchPage(id) }

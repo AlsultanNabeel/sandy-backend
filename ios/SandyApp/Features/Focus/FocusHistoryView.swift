@@ -17,6 +17,8 @@ struct FocusHistoryView: View {
     @State private var loading = false
     @State private var reachedEnd = false
     @State private var failed = false
+    /// The last read asked for: one from before a new search is not shown.
+    @State private var turn = 0
     /// Groups whose open or folded state he flipped (the newest starts open, the rest folded).
     @State private var flipped: Set<Date> = []
 
@@ -83,18 +85,20 @@ struct FocusHistoryView: View {
     }
 
     private func load(reset: Bool) async {
+        turn += 1
+        let mine = turn
         loading = true
-        defer { loading = false }
+        defer { if mine == turn { loading = false } }
         let before = reset ? nil : sessions.last?.startedAt
         do {
             let page = try await state.api.getFocusHistory(limit: Self.pageSize, before: before, search: search)
-            if Task.isCancelled { return }
+            guard !Task.isCancelled, mine == turn else { return }
             failed = false
             sessions = reset ? page : sessions + page
             reachedEnd = page.count < Self.pageSize
             if reset { flipped = [] }
         } catch {
-            if !Task.isCancelled { failed = true }
+            if !Task.isCancelled, mine == turn { failed = true }
         }
     }
 }
@@ -119,7 +123,7 @@ private struct FocusGroupCard: View {
                         Text(FocusHistoryText.name(group.start, grouping, lang: lang))
                             .font(Theme.Typography.callout)
                             .foregroundColor(Theme.Colors.primaryText)
-                        Text(String(format: lang.s("focus.history.count"), AppLocale.number(group.entries.count)))
+                        Text(lang.n("focus.history.count", group.entries.count))
                             .font(Theme.Typography.caption)
                             .foregroundColor(Theme.Colors.tertiaryText)
                     }
@@ -192,8 +196,10 @@ enum FocusHistoryText {
             if calendar.isDateInYesterday(start) { return lang.s("focus.history.yesterday") }
             return AppLocale.dateTime(start, dateStyle: .medium, timeStyle: .none)
         case .week:
-            if calendar.isDate(start, equalTo: now, toGranularity: .weekOfYear) { return lang.s("focus.history.thisWeek") }
-            return String(format: lang.s("focus.history.weekOf"), AppLocale.dateTime(start, dateStyle: .medium, timeStyle: .none))
+            if calendar.isDate(start, equalTo: now,
+                               toGranularity: .weekOfYear) { return lang.s("focus.history.thisWeek") }
+            return String(format: lang.s("focus.history.weekOf"),
+                          AppLocale.dateTime(start, dateStyle: .medium, timeStyle: .none))
         case .month:
             if calendar.isDate(start, equalTo: now, toGranularity: .month) { return lang.s("focus.history.thisMonth") }
             return AppLocale.month(start)

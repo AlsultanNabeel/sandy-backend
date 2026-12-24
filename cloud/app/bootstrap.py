@@ -1,4 +1,4 @@
-"""One-time, idempotent startup: the runtime (Mongo, stores, MQTT), then config
+"""One-time, idempotent startup: the runtime (Mongo, stores), then config
 check, Sentry, indexes and the schedulers.
 
 Nothing connects at *import* time, so the package imports in a test with no
@@ -6,7 +6,8 @@ credentials; the entrypoints call `init_runtime()` then `bootstrap()`.
 """
 
 import logging
-import re
+
+from app.utils.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -39,18 +40,9 @@ _QUIET_LOGGERS = (
 
 _initialized = False
 
-# A secret in an address: a query field whose name says key, token, secret, password or signature.
-_SECRET_IN_ADDRESS = re.compile(
-    r"([?&;][\w.-]*(?:key|token|secret|password|passwd|pwd|sig|signature|auth)[\w.-]*=)[^&\s'\"<>]+", re.I)
-
-
-def redact(text: str) -> str:
-    return _SECRET_IN_ADDRESS.sub(r"\1***", text)
-
-
 def _redacting_factory(make):
-    """Every log record, from any library to any handler (the console, Sentry), made without a
-    secret an address carries: Steel's connect address has its key in it (`browser_cdp`)."""
+    """Every log record, from any library to any handler (the console, Sentry), made without what
+    `utils/redact` hides: Steel's connect address has its key in it (`browser_cdp`)."""
     def factory(*args, **kwargs):
         record = make(*args, **kwargs)
         if getattr(record, "redacted", False):
@@ -88,8 +80,8 @@ def configure_logging(log_level: str = "INFO") -> None:
 
 
 def init_runtime() -> None:
-    """Connect Mongo, register it on `app.db`, create the stores' indexes, start
-    MQTT ingest. Idempotent."""
+    """Connect Mongo, register it on `app.db`, create the stores' indexes.
+    Idempotent."""
     global _initialized
     if _initialized:
         return
@@ -100,11 +92,13 @@ def init_runtime() -> None:
     from app.config import MONGODB_DB_NAME, MONGODB_URI
     from app.db import configure
     from app.api.voice_ws.inbox import init_inbox
-    from app.features.browser_job import init_browser_jobs
+    from app.features.browser_store import init_browser_jobs
+    from app.features.idle_life import init_idle_life
     from app.features.jobs import init_jobs
     from app.features.people_store import init_people_store
     from app.features.radio_store import init_radio_store
     from app.features.robot_events import init as init_robot_events
+    from app.features.monitor import init as init_monitor
     from app.features.face_events import init_face_events
     from app.features.browser_forms import init_browser_forms
     from app.features.browser_sites import init_browser_sites
@@ -123,10 +117,9 @@ def init_runtime() -> None:
     from app.features.usage_store import init_usage_store
     from app.features.users_store import init_users_store
     from app.integrations.mongodb_store import init_mongo_connection
-    from app.integrations.mqtt_ingest import start_mqtt_ingest
 
     _client, mongo_db = init_mongo_connection(MONGODB_URI, MONGODB_DB_NAME)
-    # The database's own mark, before any store writes to it and before the broker opens.
+    # The database's own mark, before any store writes to it.
     env_guard.check(mongo_db)
     # Every store reads the one handle through app.db.get_db().
     configure(mongo_db)
@@ -135,9 +128,8 @@ def init_runtime() -> None:
                  init_push_tokens_store, init_trace_store, init_browser_sites, init_browser_forms,
                  init_browser_jobs, init_skill_store, init_rules_store, init_suggestions_store,
                  init_listen_store, init_jobs, init_inbox, init_people_store, init_face_events,
-                 init_radio_store, init_robot_events):
+                 init_radio_store, init_robot_events, init_idle_life, init_monitor):
         init(mongo_db)
-    start_mqtt_ingest()
     _initialized = True
     logger.debug("[Bootstrap] runtime initialized")
 
@@ -150,6 +142,8 @@ def _attachments_expiry(mongo_db) -> None:
 
 def ensure_indexes() -> None:
     """Create every boot-time index independently (on the raw handle, before any tenant)."""
+    import pymongo
+
     from app.db import get_db
     from app.features.focus_store import ensure_one_active
 
@@ -183,6 +177,14 @@ def ensure_indexes() -> None:
         )),
         # Attachments are kept thirty days (older rows get thirty from the first boot).
         ("sandy_attachments.expire_at_ttl", lambda: _attachments_expiry(mongo_db)),
+        # What one account's files take, summed at every upload (`storage_cap`).
+        ("sandy_attachments.user_id", lambda: mongo_db.sandy_attachments.create_index(
+            [("user_id", 1)], background=True
+        )),
+        # The fill that holds a Steel session still open at boot (`browser_job`).
+        ("sandy_browser_jobs.steel_id", lambda: mongo_db.sandy_browser_jobs.create_index(
+            [("steel_id", 1)], background=True
+        )),
         # رموز إثبات الحضور للربط — خمس دقايق وبتروح لحالها.
         ("node_pair_challenges.expires_at_ttl",
          lambda: mongo_db.node_pair_challenges.create_index(
@@ -200,8 +202,23 @@ def ensure_indexes() -> None:
         ("sandy_focus.user_id+state+started_at", lambda: mongo_db.sandy_focus.create_index(
             [("user_id", 1), ("state", 1), ("started_at", -1)], background=True
         )),
+        # A task's results: its own list, what he has not seen, what a channel still holds.
+        ("sandy_task_results.user_id+task_id+at", lambda: mongo_db.sandy_task_results.create_index(
+            [("user_id", 1), ("task_id", 1), ("at", -1)], background=True
+        )),
+        ("sandy_task_results.user_id+seen+at", lambda: mongo_db.sandy_task_results.create_index(
+            [("user_id", 1), ("seen", 1), ("at", -1)], background=True
+        )),
+        ("sandy_task_results.held", lambda: mongo_db.sandy_task_results.create_index(
+            [("email", 1), ("user_id", 1)], background=True,
+            partialFilterExpression={"email": "held"}
+        )),
         # one active session per user (a double tap made two)
         ("sandy_focus.one_active", lambda: ensure_one_active(mongo_db)),
+        # the minute's sweep for phases that are over, across accounts
+        ("sandy_focus.state+phase_ends_at", lambda: mongo_db.sandy_focus.create_index(
+            [("state", 1), ("phase_ends_at", 1)], background=True
+        )),
         # focus stats by day
         ("sandy_focus.user_id+state+ended_at", lambda: mongo_db.sandy_focus.create_index(
             [("user_id", 1), ("state", 1), ("ended_at", 1)], background=True
@@ -209,13 +226,15 @@ def ensure_indexes() -> None:
     ]
     for label, job in index_jobs:
         try:
-            job()
+            # Longer than a request's call: an index on a grown collection is built whole.
+            with pymongo.timeout(120):
+                job()
         except Exception as exc:  # noqa: BLE001 — external call edge (Mongo)
             logger.warning("[Bootstrap] create_index %s failed: %s", label, exc)
 
 
-def bootstrap(app_env: str = "prod", app=None) -> None:
-    """Run all one-time startup tasks (app_env: 'dev'|'prod'; app: Flask app for Sentry)."""
+def bootstrap(app_env: str = "prod") -> None:
+    """Run all one-time startup tasks (app_env: 'dev'|'prod')."""
     from app.config import LOG_LEVEL, validate_config
 
     configure_logging(LOG_LEVEL)
@@ -249,8 +268,7 @@ def bootstrap(app_env: str = "prod", app=None) -> None:
         vector_index.ensure_in_background(get_db())
 
     # ── Periodic jobs: one worker per machine (kernel file lock) ─────────────
-    # Per-day / per-timer claims still make them safe across dynos. mqtt_ingest
-    # is deliberately not elected: each worker keeps its own listener.
+    # Per-day / per-timer claims still make them safe across dynos.
     from app.utils.process_leader import claim_leadership
 
     if claim_leadership("schedulers"):
@@ -268,19 +286,20 @@ def bootstrap(app_env: str = "prod", app=None) -> None:
             from app.db import get_db
             from app.services.schedule_runner import start_schedule_runner
             init_blocks(get_db())
-            start_schedule_runner(get_db())
-        except Exception as exc:
-            logger.warning("[Bootstrap] schedule runner start failed: %s", exc)
+            if not start_schedule_runner(get_db()):
+                logger.error("[Bootstrap] the schedule runner did not start: no reminder will ring")
+        except Exception:
+            logger.exception("[Bootstrap] schedule runner start failed: no reminder will ring")
 
     # Every worker: the Steel sessions it holds are closed before it ends (a restart, a deploy),
     # and as it boots those no live process of ours holds are closed at once.
-    from app.features.browser_job import close_on_exit, close_orphans
+    from app.features.browser_sessions import close_on_exit, close_orphans
     from app.utils.thread_pool import submit_background
 
     close_on_exit()
     submit_background(close_orphans, _label="browser_orphans")
-    # And every robot's radio socket it holds is told `restart` before the graceful timeout.
-    from app.api.voice_ws.radio_relay import end_on_exit
-    end_on_exit()
+    # And every robot's socket it holds is told `restart` before the graceful timeout.
+    from app.utils.stopping import watch_signals
+    watch_signals()
 
     logger.debug("[Bootstrap] Startup complete (env=%s)", app_env)

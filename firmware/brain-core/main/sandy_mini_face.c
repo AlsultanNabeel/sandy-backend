@@ -1,5 +1,5 @@
 // A small Sandy for screens that cover the big face (see sandy_mini_face.h). Her face from
-// sandy_face.c, scaled: every size here is the big face's (a 94 px socket) times d / 94.
+// sandy_face_priv.h, scaled: every size here is the big face's (a 94 px socket) times d / 94.
 
 #include "config.h"
 #if ENABLE_FACE

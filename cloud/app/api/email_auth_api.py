@@ -7,21 +7,41 @@
 from __future__ import annotations
 
 import re
+import threading
+from contextlib import contextmanager
 
 from flask import jsonify, request
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from app.api.auth_handlers import (
+    auth_refused,
     check_rate_limit,
-    failures_over_limit,
+    give_back,
     make_token,
-    note_failures,
+    may_sign_up,
+    take_try,
 )
 from app.features import users_store
 
 # تحقّق شكلي بسيط.
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _MIN_PASSWORD = 8
+# One password hash holds about 32 MB while it runs and the server has 512 in all: this many at
+# once, the others wait their turn this long.
+HASHES_AT_ONCE = 2
+HASH_WAIT_S = 5.0
+_hashes = threading.BoundedSemaphore(HASHES_AT_ONCE)
+
+
+@contextmanager
+def _hash_place():
+    """Yields whether a place to hash in was free in time."""
+    got = _hashes.acquire(timeout=HASH_WAIT_S)
+    try:
+        yield got
+    finally:
+        if got:
+            _hashes.release()
 
 
 def _client_ip() -> str:
@@ -74,8 +94,14 @@ def register_email_auth_api(app):
             return jsonify({"error": "weak_password"}), 400
         if users_store.get_email_user(email):
             return jsonify({"error": "email_taken"}), 409
+        if not may_sign_up(email):
+            return auth_refused("signup_closed", 403, "signup_closed")
 
-        user = users_store.create_email_user(email, generate_password_hash(password))
+        with _hash_place() as free:
+            if not free:
+                return auth_refused("busy", 429, "sign_in_busy")
+            hashed = generate_password_hash(password)
+        user = users_store.create_email_user(email, hashed)
         if not user:
             return jsonify({"error": "auth_unavailable"}), 503
         return _result_for(user)
@@ -91,12 +117,18 @@ def register_email_auth_api(app):
         ip = _client_ip()
         limits = ((ip, "email_login"), (f"{email or 'unknown'}|{ip}", "email_login_pair"),
                   (email or "unknown", "email_login_acct"))
-        if failures_over_limit(limits):
+        if not take_try(limits):
             return jsonify({"error": "too_many_attempts"}), 429
 
-        user = users_store.get_email_user(email)
-        if not user or not check_password_hash(user.get("password_hash") or "", password):
-            note_failures(limits)
+        user, right = users_store.get_email_user(email), False
+        if user:
+            with _hash_place() as free:
+                if not free:
+                    give_back(limits)
+                    return auth_refused("busy", 429, "sign_in_busy")
+                right = check_password_hash(user.get("password_hash") or "", password)
+        if not right:
             # نفس الردّ للإيميل الغلط والباسوورد الغلط (ما نكشف وجود الحساب).
             return jsonify({"error": "invalid_credentials"}), 401
+        give_back(limits)
         return _result_for(user)

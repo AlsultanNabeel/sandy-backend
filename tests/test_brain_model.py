@@ -20,8 +20,9 @@ def test_a_plain_message_with_tool_calls(monkeypatch):
     monkeypatch.setattr(model, "_primary", lambda m, t, stream: _resp(
         _msg(calls=[("recall", '{"query": "جيم"}'), ("weather", "not json")])))
     r = model.complete([], [])
+    # Broken arguments are marked, never taken as empty ones: `tools.execute` runs nothing on them.
     assert [(c.name, c.args) for c in r.tool_calls] == [("recall", {"query": "جيم"}),
-                                                       ("weather", {})]
+                                                       ("weather", {model.CUT_ARGS: True})]
 
 
 def test_a_streamed_answer_arrives_cumulatively_and_tool_calls_reassemble(monkeypatch):

@@ -84,6 +84,7 @@ struct MainTabView: View {
         // His pages (`LayoutStore`): read once here for every tab, and again when Sandy or
         // another phone changed them (`{"sync": "layout"}`).
         .task { await LayoutStore.shared.load(api: state.api) }
+        .refreshOnReturn { await LayoutStore.shared.load(api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyLayoutChanged)) { _ in
             Task { await LayoutStore.shared.load(api: state.api) }
         }
@@ -202,14 +203,31 @@ struct MainTabView: View {
         case .hub:
             // What waits for him is «بانتظارك» on Today.
             withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { selection = .today }
-        case .browserLogin(let page):
-            if state.showsBrowser { browserSheet = .login(page) }
-        case .browserLive(let job):
-            if state.showsBrowser { browserSheet = .live(job) }
-        case .browserSite(let site):
-            if state.showsBrowser { browserSheet = .site(site) }
+        case .browserLogin, .browserLive, .browserSite:
+            openBrowser(link)
         case .board(let id):
             if state.showsBoards { boardSheet = BoardSheet(id: id) }
+        }
+    }
+
+    /// A browser link: only for an account the server shows the browser to.
+    private func openBrowser(_ link: DeepLink) {
+        guard state.showsBrowser else { return }
+        switch link {
+        case .browserLogin(let page, let outside):
+            guard outside else { browserSheet = .login(page); return }
+            Task {
+                // From outside, a sign-in page opens only for a site he added; else it is his to add.
+                let site = BrowserSite.name(of: page.absoluteString)
+                let mine = (try? await state.api.browserSites()) ?? []
+                browserSheet = mine.contains { $0.site == site } ? .login(page) : .site(site)
+            }
+        case .browserLive(let job):
+            browserSheet = .live(job)
+        case .browserSite(let site):
+            browserSheet = .site(site)
+        default:
+            break
         }
     }
 
@@ -316,7 +334,9 @@ private struct SandyOrb: View {
         }
         .popoverTip(OrbCallTip(), arrowEdge: .bottom)
         .onAppear {
-            withAnimation(Animation.easeInOut(duration: 2.4).repeatForever(autoreverses: true).reduced) { breathe = true }
+            withAnimation(Animation.easeInOut(duration: 2.4).repeatForever(autoreverses: true).reduced) {
+                breathe = true
+            }
         }
         .accessibilityLabel(lang.s("tabs.sandy"))
         .accessibilityHint(lang.s("today.holdToTalk"))

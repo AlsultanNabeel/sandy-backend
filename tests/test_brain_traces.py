@@ -9,6 +9,7 @@ from brain_fakes import (A, ScriptedModel, brain_db, call, on_node, text_reply, 
                          tools_reply)
 from cryptography.fernet import Fernet
 
+from app.integrations.robot_link import Sent
 from app.brain import loop, tools
 from app.features import trace_store
 from app.integrations import openai_client
@@ -24,7 +25,7 @@ def key(monkeypatch):
 
 def _turn(model, message="ضيفي حليب"):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              complete=model)
 
 
@@ -38,14 +39,14 @@ def test_a_chat_turn_leaves_one_trace_with_its_tools(brain_db):  # noqa: F811
             trace_store.note_model_call("azure", "gpt-4.1", tokens_in=500, tokens_out=20, ms=7)
             return super().__call__(messages, specs, on_text)
 
-    _turn(Counting(tools_reply(call("list_add", list="shopping", text="حليب")),
+    _turn(Counting(tools_reply(call("list_add", list="shopping", text="حليب", qty=2)),
                    text_reply("ضفت الحليب")))
     [row] = _rows(brain_db)
     got = trace_store.get_trace("userA", row["_id"])
     assert got["user_id"] == "userA" and got["source"] == "chat" and got["routed_by"] == "brain"
     assert got["request"] == "ضيفي حليب" and got["reply"] == "ضفت الحليب"
     assert [t["name"] for t in got["tools"]] == ["list_add"]
-    assert got["tools"][0]["args"] == {"list": "shopping", "text": "حليب"}
+    assert got["tools"][0]["args"] == {"list": "shopping", "text": "حليب", "qty": 2}
     assert got["tools"][0]["result"]["ok"] is True
     assert len(got["model_calls"]) == 2 and got["tokens_in"] == 1000
 
@@ -62,8 +63,8 @@ def test_tools_run_side_by_side_are_both_traced(brain_db, monkeypatch):  # noqa:
 
 def test_a_fast_path_turn_is_traced_as_one(brain_db, monkeypatch):  # noqa: F811
     from app.features import device_store
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
-                        lambda: NS(send_to_topic=lambda topic, payload: True))
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
+                        lambda: NS(send_to_device=lambda address, payload: Sent(True)))
     with active_user_profile_context(A):
         device_store.add_device("living_light", "الضو", "switch", on_node("light"))
     state = _turn(ScriptedModel(), "شغل الضو")

@@ -22,6 +22,7 @@ import asyncio
 
 import numpy as np
 import pytest
+from call_source import call_source
 
 
 def _tone(n: int, level: float):
@@ -30,7 +31,6 @@ def _tone(n: int, level: float):
 
     t = np.arange(int(n)) / 16000
     return (level * np.sqrt(2) * np.sin(2 * np.pi * 160 * t)).astype("<i2")
-
 
 
 class _Session:
@@ -83,7 +83,7 @@ def test_a_buffer_that_starts_mid_sentence_still_opens_the_gate(loop):
     قبل التصليح: أول أربع إطارات كلام، فأهدأ إطار عندنا هو كلام، والعتبة بتصير
     ضعفينه ونص — وما بتفتح أبدًا. تلات ثواني كلام، صفر إطار طالع.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     # ما في برولّ غرفة أبدًا: الطابور بيبلّش بصوته، وشدّته ثابتة تقريبًا زي ما
@@ -107,7 +107,7 @@ def test_the_room_is_measured_in_seconds_not_in_frames(loop):
     هاد هو الفرق يلّي كان: نفس الكود، جهازين، ونتيجتين. الاختبار بيمسك الرجعة
     لعدّ الإطارات لأنّ الأربعة وعشرين إطار بيصيروا معنى تاني بكل جهاز.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     board = [_app_frame(2000, ms=128)] * 24   # نفس التلات ثواني، إطارات اللوح
@@ -131,7 +131,7 @@ def test_a_turn_cannot_stay_open_for_ever(loop):
     ساعتها الصمت اللي بينهي الدور ما بيتجمّع أبدًا، والتطبيق ما بيوقف الإرسال
     فحتى الفجوة ما بتجي — والنتيجة نفسها: ما بتردّ. فالدور بينتهي بالسقف.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     chunks = [_app_frame(2000)] * 600         # أربعة وعشرين ثانية بلا ولا وقفة
@@ -174,7 +174,7 @@ def _pause(ms: int = 40) -> bytes:
 def test_a_pause_inside_a_sentence_does_not_end_it(loop):
     """«بدّي... (يفكّر)... تذكّريني بكرا» — الوقفة بالنصّ سكّرت الدور وردّت ع نصّ
     السؤال. الكلام اللي إجا بعد الإقفال وقبل ما تقول هي ولا كلمة هو تكملة."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     chunks = ([_pause()] * 6 + [_app_frame(2000)] * 30      # نصّ الجملة الأوّل
@@ -200,7 +200,7 @@ def test_the_bar_goes_back_up_once_she_starts_talking(loop):
     import time as _time
 
     from app.api.voice_ws import _config as cfg
-    from app.api.voice_ws.session import _barge_bar_ms
+    from app.api.voice_ws.turn_detector import _barge_bar_ms
 
     now = _time.monotonic()
     assert _barge_bar_ms({"turn_closed_at": now}) == cfg._CONTINUE_MIN_MS
@@ -216,7 +216,7 @@ def test_the_app_hands_every_frame_to_gemini_and_never_ends_a_turn_itself(loop):
     من عنّا ولا بداية دور ولا نهايته: لو بعتنا وحدة، رجعنا نقطع الجملة ع وقفة
     التفكير، وهاد بالضبط اللي خلّانا ننقل القرار.
     """
-    from app.api.voice_ws.session import _device_to_live_auto
+    from app.api.voice_ws.turn_detector import _device_to_live_auto
     from app.api.voice_ws.speaker import _RecentAudio
 
     chunks = ([_pause()] * 10 + [_app_frame(2000)] * 20 + [_pause()] * 30
@@ -234,7 +234,7 @@ def test_the_app_hands_every_frame_to_gemini_and_never_ends_a_turn_itself(loop):
 
 
 def test_a_question_whose_transcript_has_no_words_is_not_saved_as_dots():
-    from app.api.voice_ws.session import _HAS_LETTERS
+    from app.api.voice_ws.live_relay import _HAS_LETTERS
 
     assert _HAS_LETTERS.search(". . . .") is None
     assert _HAS_LETTERS.search("اعرف عن المصطلحات") is not None
@@ -249,7 +249,7 @@ def test_talking_over_her_from_the_app_interrupts_her(loop):
     """
     import time as _time
 
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     chunks = [_app_frame(30, ms=100)] * 10 + [_app_frame(3000, ms=100)] * 16
@@ -272,7 +272,7 @@ def test_street_noise_over_her_does_not_cut_her_off(loop):
     import time as _time
 
 
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     noise = np.random.default_rng(3).normal(0, 3000, 1600).astype("<i2").tobytes()
@@ -291,7 +291,7 @@ def test_street_noise_over_her_does_not_cut_her_off(loop):
 def test_a_bang_while_she_is_quiet_does_not_open_a_turn(loop):
     """A door or the TV while she is idle used to open a turn: Gemini answered the noise
     («sorry about that…»). Only a voice opens one now, and its first words still reach her."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     noise = np.random.default_rng(5).normal(0, 3000, 1600).astype("<i2").tobytes()
@@ -312,7 +312,7 @@ def test_a_bang_while_she_is_quiet_does_not_open_a_turn(loop):
 def test_a_frame_cut_mid_sample_does_not_end_the_call(loop):
     """Live log: «buffer size must be a multiple of element size» and the call dropped. A
     message can end mid-sample; the stray byte now waits for the next one."""
-    from app.api.voice_ws.session import _DeviceReader
+    from app.api.voice_ws.device_reader import _DeviceReader
 
     reader = _DeviceReader(ws=None)
     for part in (b"\x01\x00\x02", b"\x00\x03\x00", b"\x04", None):
@@ -330,7 +330,7 @@ def test_a_frame_cut_mid_sample_does_not_end_the_call(loop):
 def test_noise_after_the_question_does_not_hold_the_turn_open(loop):
     """Live log: «turn closed after 9.4s of speech (device went quiet)» — the TV kept the
     turn open long after the question. Loud but unvoiced counts as quiet now."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     noise = np.random.default_rng(9).normal(0, 3000, 1600).astype("<i2").tobytes()
@@ -338,7 +338,7 @@ def test_noise_after_the_question_does_not_hold_the_turn_open(loop):
     session = _StatefulSession()
     loop.run_until_complete(
         _device_to_live(_Reader(chunks), session, _RecentAudio(), verify=False, live_state={}))
-    from app.api.voice_ws.session import _CHUNK_BYTES
+    from app.api.voice_ws._config import _CHUNK_BYTES
     per_frame = -(-3200 // _CHUNK_BYTES)
     # Closed about a second into the noise; the rest of it never reached Gemini.
     assert session.order[:2] == ["start", "end"]
@@ -350,7 +350,7 @@ def test_the_robots_barge_in_opens_the_turn_without_our_bar(loop):
     turn on its first voiced words instead of waiting out its own 1.2-second bar."""
     import time as _time
 
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     chunks = [_app_frame(30, ms=100)] * 10 + [_app_frame(3000, ms=100)] * 4
@@ -376,7 +376,7 @@ def test_a_scrap_after_his_request_does_not_open_a_turn_over_her_answer(loop):
     close is the continuation's, not a bare onset."""
     import time as _time
 
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     chunks = [_app_frame(30, ms=100)] * 10 + [_app_frame(3000, ms=100)] * 4 + [_pause(100)] * 10
@@ -393,7 +393,7 @@ def test_while_a_tool_runs_only_real_speech_opens_his_turn(loop):
     back; a long sentence still does."""
     import time as _time
 
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def run(voiced):
@@ -407,3 +407,114 @@ def test_while_a_tool_runs_only_real_speech_opens_his_turn(loop):
 
     assert "start" not in run(10), "a second of talk took her tool back"
     assert "start" in run(20)
+
+
+class _CountingReader(_Reader):
+    """Counts the frames handed out, and at which one he was taken to talk over her."""
+
+    def __init__(self, chunks) -> None:
+        super().__init__(chunks)
+        self.n = 0
+        self.cut_at = None
+        self.on_talk_over = lambda: self.cut_at is None and setattr(self, "cut_at", self.n)
+
+    async def frames(self):
+        for c in self._chunks:
+            self.n += 1
+            yield c
+
+
+def _over_her(chunks, *, app=True, near=3000.0):
+    """Run `chunks` while she is audibly answering on the app (or the robot), his level known."""
+    import time as _time
+
+    from app.api.voice_ws.turn_detector import _device_to_live
+    from app.api.voice_ws.speaker import _RecentAudio
+
+    now = _time.monotonic()
+    state: dict = {"replying": True, "turn_closed_at": now - 3, "last_out_at": now + 60,
+                   "near_levels": [near]}
+    if app:
+        state["app"] = True
+    reader = _CountingReader(chunks)
+    session = _StatefulSession()
+    lp = asyncio.new_event_loop()
+    try:
+        lp.run_until_complete(_device_to_live(reader, session, _RecentAudio(),
+                                              verify=False, live_state=state))
+    finally:
+        lp.close()
+    return session.order, reader.cut_at
+
+
+_ROOM = [_app_frame(30, ms=100)] * 10
+
+
+def test_a_short_word_over_her_on_the_app_silences_her_within_half_a_second():
+    """24 Dec 2026: he talked over her story for twenty seconds and no interruption was logged:
+    it took 1.2 s of voice with no quiet frame between, so each gap between words started
+    the count again. «وقف» (two syllables and a stop between) now cuts her within the word."""
+    word = [_app_frame(2500, ms=100)] * 2 + [_pause(100)] + [_app_frame(2500, ms=100)]
+    order, cut_at = _over_her(_ROOM + word + [_pause(100)] * 12)
+    assert order[:1] == ["start"], f"a clear word did not cut her: {order}"
+    assert cut_at is not None and cut_at - len(_ROOM) <= 5, \
+        f"cut {(cut_at or 0) - len(_ROOM)} frames of 100 ms into his word"
+
+
+def test_her_own_voice_from_the_phone_speaker_does_not_cut_her():
+    """What the echo canceller lets through is her voice, pitched, for as long as she talks,
+    but far under his: it must not count as him."""
+    order, cut_at = _over_her(_ROOM + [_app_frame(700, ms=100)] * 40)
+    assert "start" not in order and cut_at is None, order
+
+
+def test_a_cough_or_a_fan_over_her_does_not_cut_her():
+    rng = np.random.default_rng(11)
+    burst = [rng.normal(0, 3000, 1600).astype("<i2").tobytes() for _ in range(4)]
+    blip = [_app_frame(2500, ms=100)] + [_pause(100)] * 5      # the cough's one voiced moment
+    fan = [rng.normal(0, 1500, 1600).astype("<i2").tobytes() for _ in range(30)]
+    order, cut_at = _over_her(_ROOM + burst + blip + fan + [_pause(100)] * 10)
+    assert "start" not in order and cut_at is None, order
+
+
+def test_with_his_level_unknown_the_app_keeps_the_long_bar():
+    """No turn of his has set his level yet, so nothing tells her echo from him: a word alone
+    does not cut her."""
+    word = [_app_frame(2500, ms=100)] * 2 + [_pause(100)] + [_app_frame(2500, ms=100)]
+    order, _ = _over_her(_ROOM + word + [_pause(100)] * 12, near=0.0)
+    assert "start" not in order, order
+
+
+def test_the_app_call_is_marked_as_the_apps():
+
+
+    src = call_source()
+    assert 'live_state["app"] = _channel == _APP_CHANNEL' in src
+
+
+def test_the_robots_bar_is_as_it_was():
+    word = [_app_frame(2500, ms=100)] * 2 + [_pause(100)] + [_app_frame(2500, ms=100)]
+    order, _ = _over_her(_ROOM + word + [_pause(100)] * 12, app=False)
+    assert "start" not in order, f"the robot's call now cuts her on one word: {order}"
+
+
+def test_the_first_syllable_of_a_short_answer_reaches_gemini():
+    """The same reset lost the start of a short answer: a first syllable under the onset bar,
+    then a stop consonant's quiet frame, and that syllable was dropped (24 Dec 2026: a 1.3 s
+    answer was heard as three characters)."""
+    from app.api.voice_ws.turn_detector import _device_to_live
+    from app.api.voice_ws.speaker import _RecentAudio
+
+    answer = [_app_frame(2500, ms=100), _pause(100)] + [_app_frame(2500, ms=100)] * 4
+    session = _StatefulSession()
+    lp = asyncio.new_event_loop()
+    try:
+        lp.run_until_complete(_device_to_live(_Reader(_ROOM + answer + [_pause(100)] * 12), session,
+                                              _RecentAudio(), verify=False,
+                                              live_state={"app": True}))
+    finally:
+        lp.close()
+    assert session.order[:1] == ["start"]
+    # Every frame from the first syllable to the 900 ms of quiet that close it, each 100 ms
+    # frame in three pieces of at most 40 ms.
+    assert session.audio == (len(answer) + 9) * 3, f"{session.audio} pieces reached Gemini"

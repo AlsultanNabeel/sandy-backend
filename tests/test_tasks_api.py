@@ -21,7 +21,10 @@ SPEC = {"instructions": "check the gold price", "notify_when": "it moves 1%",
 
 @pytest.fixture()
 def c(monkeypatch, brain_db):  # noqa: F811
+    from app import config
     monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    # Read once when the config is imported: with no key then, the email had no buttons here.
+    monkeypatch.setattr(config, "JWT_SECRET", "x" * 32)
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["userA", "userB"]}')
     for k, v in {"SANDY_SMTP_USER": "s@gmail.com", "SANDY_SMTP_PASSWORD": "pw",
                  "SANDY_PUBLIC_URL": "https://sandy.example"}.items():

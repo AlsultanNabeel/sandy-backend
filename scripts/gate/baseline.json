@@ -1,0 +1,58 @@
+{
+ "duplicates": {
+  "cloud/app/api/email_auth_api.py": 8,
+  "cloud/app/api/server.py": 18,
+  "cloud/app/api/social_auth_api.py": 24,
+  "cloud/app/brain/tools_browser.py": 18,
+  "cloud/app/features/users_store.py": 16,
+  "firmware/brain-core/main/sandy_spktest.c": 8,
+  "firmware/brain-core/main/sandy_voice.c": 8,
+  "ios/SandyApp/DesignSystem/BubbleCard.swift": 8,
+  "ios/SandyApp/Features/Boards/BoardView.swift": 8,
+  "ios/SandyApp/Features/Hub/WaitingSection.swift": 8,
+  "ios/SandyApp/Features/Layout/CustomPageView.swift": 9,
+  "ios/SandyApp/Features/Life/LifeView.swift": 9,
+  "ios/SandyApp/Features/Profile/ProfileView.swift": 9,
+  "ios/SandyApp/Features/Sandy/RobotKeySection.swift": 9,
+  "ios/SandyApp/Features/Tasks/ScheduledTasksView.swift": 8,
+  "ios/SandyApp/Features/Today/TodayView.swift": 9
+ },
+ "queries": [
+  "cloud/app/features/account_delete.py sandy_board_presses.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_daily_nudge.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_event_seq.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_feedback.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_nudge_locks.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_pending_state.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_photo_files.chunks.delete_many(files_id)",
+  "cloud/app/features/account_delete.py sandy_prompt_cache.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_task_state.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_usage_daily.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/account_delete.py sandy_usage_rl.delete_many($or:chat_id,$or:user_id)",
+  "cloud/app/features/browser_job.py sandy_browser_jobs.find($or:beat_at,$or:status,$or:updated_at,closed_at)",
+  "cloud/app/features/firmware_store.py sandy_firmware.find(board)",
+  "cloud/app/features/focus_store.py sandy_focus.update_many(-)",
+  "cloud/app/features/node_store.py sandy_devices.count_documents(-)",
+  "cloud/app/features/node_store.py sandy_nodes.count_documents(-)",
+  "cloud/app/features/routines.py sandy_event_seq.find(-)",
+  "cloud/app/features/speaker_id.py sandy_voiceprints.find_one(profile)",
+  "cloud/app/features/trace_store.py sandy_traces.find(-)",
+  "cloud/app/utils/tenant_db.py things.update_many(user_id)"
+ ],
+ "size": {
+  "cloud/app/blocks/tables.py": 876,
+  "cloud/app/brain/browser_gate.py": 860,
+  "cloud/app/brain/context.py": 854,
+  "cloud/app/brain/lang.py": 1777,
+  "cloud/app/brain/loop.py": 823,
+  "cloud/app/brain/tools_blocks.py": 854,
+  "cloud/app/features/idle_life.py": 986,
+  "cloud/app/features/web_page.py": 920,
+  "tests/test_browser_fill.py": 1912,
+  "tests/test_browser_gate.py": 936
+ },
+ "swiftlint": {},
+ "unused": [
+  "cloud/app/blocks/changes.py::current_turn"
+ ]
+}

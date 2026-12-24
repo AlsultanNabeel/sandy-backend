@@ -161,8 +161,9 @@ private struct TimerSection: View {
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
                 if status.active {
-                    Text(status.label.isEmpty ? lang.s(status.isBreak ? "focus.timer.phaseBreak" : "focus.timer.phaseFocus")
-                                              : status.label)
+                    Text(status.label.isEmpty
+                         ? lang.s(status.isBreak ? "focus.timer.phaseBreak" : "focus.timer.phaseFocus")
+                         : status.label)
                         .font(Theme.Typography.headline)
                         .foregroundColor(Theme.Colors.secondaryText)
                         .lineLimit(2)
@@ -241,7 +242,8 @@ private struct TimerSection: View {
 
     private var running: some View {
         VStack(spacing: Theme.Spacing.md) {
-            Text(String(format: lang.s("focus.line.cycle"), AppLocale.number(status.cycleIdx), AppLocale.number(status.cycles)))
+            Text(String(format: lang.s("focus.line.cycle"), AppLocale.number(status.cycleIdx),
+                        AppLocale.number(status.cycles)))
                 .font(Theme.Typography.callout)
                 .foregroundColor(Theme.Colors.secondaryText)
                 .contentTransition(.numericText())
@@ -304,6 +306,7 @@ private struct TimerSection: View {
         do {
             let wasActive = status.active
             let next = try await state.api.getFocusStatus()
+            if notice == lang.s("focus.timer.unknown") { notice = "" }
             status = next
             now = Date()
             clock.endsAt = next.active
@@ -313,16 +316,19 @@ private struct TimerSection: View {
             if wasActive && !next.active && !busy { Haptics.play(.success); ended() }
             // الجزيرة الديناميكية/شاشة القفل تتبع حالة الخادم.
             FocusLiveActivity.shared.sync(next)
+        } catch {
+            clock.refreshed()
+            // «Start» over a session that may be running: say it is not known.
+            if !status.active, !error.isCancellation { notice = lang.s("focus.timer.unknown") }
         }
-        catch { clock.refreshed() }
     }
 
     private func start() async {
         busy = true; notice = ""; typing = false
         do {
-            try await state.api.startFocus(
-                focusMin: focusMin, breakMin: breakMin, cycles: cycles,
-                scene: startScene, endScene: endScene, label: label)
+            try await state.api.startFocus(APIClient.FocusStart(
+                focus_min: focusMin, break_min: breakMin, cycles: cycles,
+                scene: startScene, end_scene: endScene, label: label))
             await refresh()
         } catch {
             notice = lang.s(error.localizedDescription == "already_active"

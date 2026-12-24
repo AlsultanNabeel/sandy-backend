@@ -17,6 +17,7 @@ from app.brain import tools
 from app.brain.ctx import TurnCtx
 from app.features import ota_check
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 
 @pytest.fixture()
@@ -32,11 +33,11 @@ def robot(monkeypatch, brain_db):  # noqa: F811
     sent = []
 
     class _Publisher:
-        def publish_service(self, topic, payload):
-            sent.append((topic, payload))
-            return True
+        def send_service(self, address, payload):
+            sent.append((address, payload))
+            return Sent(True)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
                         lambda: _Publisher())
     ota_check._memory.clear()
     brain_db.sent = sent
@@ -73,13 +74,13 @@ def test_update_asks_his_own_robot_with_an_empty_payload(robot):
     _release(robot)
     r = _run(action="update")
     assert r["ok"] and r["sent"] and r["to"] == "0.13.14" and r["restarts"]
-    assert robot.sent == [("sandy/node/8421/ota", "")]
+    assert robot.sent == [("8421/ota", "")]
 
 
 def test_weak_signal_sends_force_and_nothing_else(robot):
     _release(robot)
     assert _run(action="update", weak_signal=True)["sent"]
-    assert robot.sent == [("sandy/node/8421/ota", "force")]
+    assert robot.sent == [("8421/ota", "force")]
 
 
 def test_nothing_newer_sends_nothing(robot):

@@ -10,6 +10,7 @@ import time
 from typing import Any, Callable, Dict, List
 
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, names
+from app.brain.model import CUT_ARGS
 from app.brain import tools_blocks as B
 from app.brain import tools_boards as BD
 from app.brain import tools_brief as BR
@@ -31,6 +32,7 @@ from app.brain import tools_listen as LI
 from app.brain import tools_people as PE
 from app.brain import tools_photos as PH
 from app.brain import tools_radio as RA
+from app.brain import tools_schedules as SC
 from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
@@ -209,7 +211,10 @@ def _schemas() -> List[Dict[str, Any]]:
         {"name": "weather", "description": ("الطقس لمدينة. بلا مدينة نادي الأداة فاضية وما تسألي عن "
                                             "المدينة («كيف الجو بكرا؟»، «what's the weather like "
                                             "tomorrow?»): the user's city is saved; never ask which one."),
-         "parameters": _obj({"city": {**_S, "description": "فاضية = مدينته المحفوظة"}}, [])},
+         "parameters": _obj({"city": {**_S, "description": "فاضية = مدينته المحفوظة"},
+                             "day": {"type": "integer", "description": (
+                                 "0 اليوم، 1 بكرا (tomorrow)، 2 بعد بكرا. لازم تنبعت لما يسأل عن يوم "
+                                 "غير اليوم. أبعد من هيك web_search")}}, [])},
         {"name": "image",
          "description": ("ولّدي صورة من وصف، أو عدّلي صورة بعتها بالشات (attachment_id من «[صورة … id=…]») أو "
                          "من ألبومه (photo_id من photos_find): «خلّي السما زرقا بهالصورة». Draw an image, or "
@@ -230,7 +235,7 @@ def _schemas() -> List[Dict[str, Any]]:
 HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "remember": B.remember, "recall": B.recall, "summarize": B.summarize,
     "list_add": B.list_add, "list_update": B.list_update, "list_delete": B.list_delete,
-    "schedule": B.schedule, "schedule_update": B.schedule_update,
+    "schedule": SC.schedule, "schedule_update": SC.schedule_update,
     "schedule_cancel": B.schedule_cancel, "log_delete": B.log_delete,
     "device_control": X.device_control, "device_state": X.device_state, "scene_apply": X.scene_apply,
     "scene_save": X.scene_save, "scene_delete": X.scene_delete,
@@ -354,6 +359,10 @@ def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     handler = HANDLERS.get(name)
     if handler is None:
         return refused(f"unknown tool {name}")
+    if (args or {}).get(CUT_ARGS):
+        logger.warning("[brain] tool %s: its arguments came cut, nothing was run", name)
+        return refused("your call was cut at the output limit and nothing ran: call it again with "
+                       "less in it, or in several calls")
     logger.info("[brain] tool %s args=%s", name, sorted(args or {}))
     t0 = time.perf_counter()
     running = IN_TOOL.set(True)

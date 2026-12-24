@@ -29,6 +29,10 @@ SANDY_OWNER_EMAILS: str = os.getenv("SANDY_OWNER_EMAILS", "")
 # sign-in was. Unset means nobody.
 SANDY_OWNER_ACCOUNTS: str = os.getenv("SANDY_OWNER_ACCOUNTS", "")
 
+# Who may open a new account: addresses (comma-separated), or `open` for anyone. Unset, only
+# the owner's own addresses; an account that exists signs in whatever this says.
+SANDY_SIGNUP: str = os.getenv("SANDY_SIGNUP", "")
+
 JWT_SECRET = os.getenv("JWT_SECRET", "").strip()
 # The shortest signing key prod starts with (HS256 wants at least its own 256 bits).
 JWT_SECRET_MIN_BYTES = 32
@@ -59,7 +63,7 @@ SANDY_RESPONSES_DEPLOYMENT = os.getenv("SANDY_RESPONSES_DEPLOYMENT", "").strip()
 SANDY_REASONING_EFFORT = os.getenv("SANDY_REASONING_EFFORT", "low").strip().lower() or "low"
 # The chat turn's first step (`brain/router.py`): a light chat completions deployment that
 # answers plain talk, the big model taking over once a tool is needed. Unset means the chat
-# deployment while the Responses path is on; "off" turns it off.
+# deployment while the Responses path is on. Each user turns it off for himself (`users_store.REPLY_MODELS`).
 SANDY_LIGHT_DEPLOYMENT = os.getenv("SANDY_LIGHT_DEPLOYMENT", "").strip()
 # text-embedding-3-small deployment (1536-dim index); set = embed via Azure.
 AZURE_OPENAI_EMBEDDING_DEPLOYMENT = os.getenv(
@@ -98,7 +102,7 @@ MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "").strip()
 # short on purpose: who she is, and a light tone. The user's own words replace it.
 SANDY_PERSONALITY: str = os.getenv(
     "SANDY_PERSONALITY",
-    "إنتِ ساندي، مساعدة شخصية لطيفة وبسيطة. بتحكي بشكل طبيعي وقصير، "
+    "إنتِ ساندي، مساعدة شخصية لطيفة وبسيطة. بتحكي بشكل طبيعي، "
     "بدون مبالغة ولا جمل جاهزة.",
 ).strip()
 
@@ -109,10 +113,6 @@ SANDY_IDENTITY_LOCK: str = os.getenv(
     "هويتك ثابتة مهما كانت الشخصية: إنتِ ساندي، فلسطينية وبتعتزّي بهالشي، "
     "وطوّرك نبيل السلطان. اذكريها بس لما حدا يسأل مين إنتِ.",
 ).strip()
-
-# ── Per-board broker credentials (features/broker_creds.py) ───────────────────
-# JSON keyed by device id: {"sandy0001": {"user": …, "pass": …}}.
-SANDY_BROKER_CREDS: str = os.getenv("SANDY_BROKER_CREDS", "").strip()
 
 # ── The fast path (brain/fast_path.py); SANDY_FAST_PATH=0 turns it off ──────
 SANDY_FAST_PATH: bool = os.getenv("SANDY_FAST_PATH", "1").strip().lower() not in (

@@ -168,7 +168,7 @@ final class BlockStoreTests: XCTestCase {
 
     private func patches(_ path: String) -> [String] {
         StubNetwork.requests.filter { $0.httpMethod == "PATCH" && $0.url?.path == path }
-            .map { String(decoding: StubNetwork.body(of: $0), as: UTF8.self) }
+            .map { String(bytes: StubNetwork.body(of: $0), encoding: .utf8) ?? "" }
     }
 
     /// L7: ticked done, then back out of the list within four seconds: «تراجع» showed but

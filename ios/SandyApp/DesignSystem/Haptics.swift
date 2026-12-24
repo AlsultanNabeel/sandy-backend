@@ -10,7 +10,6 @@ enum Haptics {
         case success
         case failure
         case selection
-        case drag
     }
 
     /// Safe from any thread: hops to the main actor.
@@ -29,7 +28,6 @@ enum Haptics {
         case .speaking:  impact(.light, 0.5)
         case .cue:       impact(.soft, 0.4)
         case .send:      impact(.light, 0.6)
-        case .drag:      impact(.light, 1.0)
         case .selection: UISelectionFeedbackGenerator().selectionChanged()
         case .success:   UINotificationFeedbackGenerator().notificationOccurred(.success)
         case .failure:   UINotificationFeedbackGenerator().notificationOccurred(.error)

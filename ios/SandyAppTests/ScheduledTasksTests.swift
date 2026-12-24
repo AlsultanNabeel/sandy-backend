@@ -68,7 +68,7 @@ final class ScheduledTasksTests: XCTestCase {
         let store = ScheduledTasksStore()
         store.tasks = [ScheduledTask(id: "t1", title: "Gold", instructions: "", everyMinutes: 60,
                                      status: "running", nextAt: "", failures: 0, lastError: "",
-                                     lastResult: "", unseen: 0, delivery: nil)]
+                                     unseen: 0, delivery: nil)]
         StubNetwork.install(json: #"{"ok": true}"#)
         await store.setPaused(true, id: "t1", api: api)
         XCTAssertTrue(store.tasks[0].paused)
@@ -85,7 +85,7 @@ final class ScheduledTasksTests: XCTestCase {
         let store = ScheduledTasksStore()
         store.tasks = [ScheduledTask(id: "t1", title: "Gold", instructions: "", everyMinutes: 60,
                                      status: "running", nextAt: "", failures: 0, lastError: "",
-                                     lastResult: "", unseen: 0, delivery: nil)]
+                                     unseen: 0, delivery: nil)]
         StubNetwork.install(json: """
         {"tasks": [{"id": "t1", "title": "Gold", "instructions": "", "every_minutes": 120,
           "status": "paused", "next_at": "", "failures": 0, "last_error": "", "last_result": "",
@@ -102,7 +102,7 @@ final class ScheduledTasksTests: XCTestCase {
 
     private func gold(_ way: TaskDelivery? = nil) -> ScheduledTask {
         ScheduledTask(id: "t1", title: "Gold", instructions: "check gold", everyMinutes: 60,
-                      status: "running", nextAt: "", failures: 0, lastError: "", lastResult: "",
+                      status: "running", nextAt: "", failures: 0, lastError: "",
                       unseen: 0, delivery: way)
     }
 
@@ -203,7 +203,7 @@ final class ScheduledTasksTests: XCTestCase {
         let store = ScheduledTasksStore()
         store.tasks = [ScheduledTask(id: "t1", title: "Gold", instructions: "", everyMinutes: 60,
                                      status: "running", nextAt: "", failures: 0, lastError: "",
-                                     lastResult: "", unseen: 0, delivery: nil)]
+                                     unseen: 0, delivery: nil)]
         StubNetwork.install(json: #"{"ok": true}"#)
         let task = store.tasks[0]
         // Gone at once, nothing sent while «تراجع» is offered; undone, it is back as it was.

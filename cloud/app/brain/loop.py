@@ -23,7 +23,7 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, router,
+from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, quick_answer, router,
                        step_lines, stm, stops, tool_groups, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
@@ -36,9 +36,6 @@ from app.utils.thread_pool import at_once
 logger = logging.getLogger(__name__)
 
 MAX_STEPS = 6
-# Tools whose `reply` is already the answer: when every call of the turn is one of these
-# and worked, that reply goes out with no second model call to restate it.
-ANSWER_TOOLS = frozenset({"device_control", "scene_apply", "room_restore", "image", "work_later", "job_stop"})
 # What runs first in a step whatever order the model wrote it in: a table made, then a table's
 # fields changed, then the rest (a page that shows them).
 _FIRST = {"table_create": 0, "table_change": 1}
@@ -72,9 +69,20 @@ def _assistant_msg(reply: model.Reply) -> Dict[str, Any]:
 HELD_NOTE = ("مستنّي تأكيده؛ النظام بيسأله بآخر الرد. ما تسأليه انتِ، وما تحكي إنه انعمل، "
              "وما تعيدي هالأداة، وكمّلي باقي طلبه إذا في.")
 
+# What the model reads when its whole answer was a promise («خليني أشوف») with no tool called.
+PROMISE_NOTE = ("[حكيتي إنك رح تشوفي أو تعملي وما ناديتي أداة، والدور بيخلص هون. نادي الأداة هلأ، أو "
+                "جاوبي جواب كامل بلا وعد. You promised and called no tool: call it now, or answer "
+                "in full. Reply in his language.]")
+
+
+# A turn's model steps share this long. With a slow tool after the last of them it stays under the
+# send ledger's own limit (`conversations_api._TURN_STALE_S`), past which a resend runs it again.
+TURN_S = 90
+
 
 def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
-              complete: Callable, stopped: Callable[[], bool] = lambda: False) -> Dict[str, Any]:
+              complete: Callable, stopped: Callable[[], bool] = lambda: False,
+              single: bool = False) -> Dict[str, Any]:
     """{"text", "pending", "tools"} after at most MAX_STEPS model calls. Once the app
     stops the reply (`stopped`), no further tool or model call runs.
 
@@ -88,13 +96,14 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         on_text = hooks[1]
     # The line the first step streamed ahead of its lookups, kept above the answer (`LOOKUP_TOOLS`).
     said = ""
+    nudged = False
     used: List[str] = []
     replies: List[str] = []
     held: Optional[Dict[str, Any]] = None
     with turn_timing.step("tools_spec"):
         # The core, what his message points at, and `more_tools` for the rest (`tool_groups`).
         turn = tool_groups.Turn(tools.openai_tools(ctx.user_id), ctx.message,
-                                thread_id=ctx.thread_id, with_image=bool(ctx.image_state))
+                                thread_id=ctx.thread_id, with_image=ctx.with_image)
     # The groups this turn used stay sent in the conversation's next turns, however it ends.
     try:
         on_step = model.step_hook()
@@ -109,8 +118,18 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             if reply is None:
                 if held is not None:
                     return _settled(replies, held, used)
+                if replies or any(name not in LOOKUP_TOOLS for name in ctx.worked):
+                    # Part of it is done: he hears what, never a bare error he would answer by
+                    # asking for all of it again. Not an error either, or a resend would run it twice.
+                    return {"text": "\n".join([*replies, lang.say("after_writes")]), "pending": None,
+                            "tools": used}
                 return {"text": lang.say("error"), "pending": None, "tools": used, "error": True}
             if not reply.tool_calls:
+                if held is None and not nudged and honesty.promises(reply.text):
+                    nudged = True
+                    messages += [{"role": "assistant", "content": reply.text},
+                                 {"role": "system", "content": PROMISE_NOTE}]
+                    continue
                 if held is not None:
                     # The model's answer to the rest of the line stays (it has the tools'
                     # results), then the question; its own words replace the tools' replies. What
@@ -121,6 +140,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 # On a yes that carries his request on (`_carry_note`), nothing left is no reply.
                 quiet = ctx.artifacts.get("carried")
                 text = reply.text or ("" if quiet else lang.say("gave_up"))
+                if reply.cut and reply.text:
+                    text = f"{text}\n\n{lang.say('reply_cut')}"
                 return {"text": _joined_line(said, text), "pending": None, "tools": used}
             if not step and on_text is not None and reply.text and \
                     all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
@@ -132,10 +153,10 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
             with turn_timing.step("tools"):
                 early = _run_side_by_side(reply.tool_calls, ctx)
-            all_answered = True
             # A table made in this step comes before what checks it (its alert) or shows it (a page),
             # and a table's new field before the page that shows it, whatever the order the model
             # wrote them in.
+            answered = True
             for call in sorted(reply.tool_calls, key=lambda c: _FIRST.get(c.name, len(_FIRST))):
                 if stopped():
                     return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
@@ -150,7 +171,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 elif not result:
                     with turn_timing.step("tools"):
                         result = tools.execute(call.name, call.args, ctx)
-                all_answered &= call.name in ANSWER_TOOLS and bool(result.get("ok")) and bool(result.get("reply"))
+                answered &= quick_answer.stands(call.name, call.args, result, single)
                 held, waiting = _hold(held, call.name, call.args, result)
                 if waiting:
                     result = {"ok": False, "held": True, "note": HELD_NOTE}
@@ -158,8 +179,8 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                     replies.append(result["reply"])
                 messages.append({"role": "tool", "tool_call_id": call.id,
                                  "content": _for_model(result)})
-            if held is None and all_answered and set(used) <= ANSWER_TOOLS:
-                return {"text": "\n".join(replies), "pending": None, "tools": used}
+            if held is None and answered and set(used) <= quick_answer.NAMES:
+                return {"text": "\n".join(replies), "pending": None, "tools": used, "quick": True}
             if on_step and lines:
                 on_step(step_lines.THINK, step_lines.line(step_lines.THINK))
         logger.warning("[brain] step cap (%d) reached; tools=%s", MAX_STEPS, used)
@@ -234,6 +255,11 @@ def _rest_note(settled: str) -> str:
             "هالإشي ولا تحكي عنه.]")
 
 
+def _taken(pending: Dict[str, Any], ctx: TurnCtx) -> bool:
+    """Whether this turn may run what ``pending`` holds: one answer runs it, whoever sends two."""
+    return ctx.claim is None or ctx.claim(str(pending.get("nonce") or ""))
+
+
 def _resolve_choice(pending: Dict[str, Any], message: str,
                     ctx: TurnCtx) -> Optional[Dict[str, Any]]:
     """The turn's outcome when the message picks from «which one?», else None. The pick is
@@ -247,6 +273,8 @@ def _resolve_choice(pending: Dict[str, Any], message: str,
     ids, rest = confirm.pick(message, pending.get("candidates") or [])
     if ids is None:
         return None
+    if not _taken(pending, ctx):
+        return {"text": lang.say("already_answered"), "pending": None, "tools": []}
     name, args = confirm.picked_call(pending, ids)
     # The chosen rows are one call: more than five of them is a bulk change and asks.
     result = tools.execute(name, args, ctx)
@@ -281,6 +309,10 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
         outcome = {"text": confirm.dropped(summary), "pending": None, "tools": [],
                    "dropped": True}
         settled = f"ما جاوب على «{summary}» وطلب إشي تاني، فانلغى وما انعمل"
+    elif not _taken(pending, ctx):
+        # His yes sent twice, or pressed on the hub too: the first one runs it.
+        outcome = {"text": lang.say("already_answered"), "pending": None, "tools": []}
+        settled = f"جوابه على «{summary}» وصل قبل، وعم يتنفّذ"
     else:
         result = confirm.run_held(pending, ctx)
         opened = result.get("opened")
@@ -293,7 +325,7 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
             outcome["rest"] = _opened_note(opened) + ("\n\n" + _rest_note(settled) if rest else "")
             return outcome
         request = str(pending.get("request") or "")
-        if _more_asked(request) and not rest and not any(t in _ENDS_ON_YES for t in used):
+        if quick_answer.more_asked(request) and not rest and not any(t in _ENDS_ON_YES for t in used):
             # The request it was asked in goes on: what waited on this step is done now.
             ctx.artifacts["carried"] = True
             outcome["rest"] = _carry_note(settled, request)
@@ -305,16 +337,6 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
 
 # Held steps whose yes ends what was asked: a form sent (its own job goes on) and an offer.
 _ENDS_ON_YES = ("page_fill", "suggestion_accept")
-
-
-# A part joined on after the first: «…واعمليلي…», «… and make…», «…، بعدين…». A request
-# without one is the held step alone, so its yes needs no model call to go on.
-_JOINED = re.compile(r"[,،;؛]\s*\S|\.\s+\S|(?:^|\s)(?:و\w{2,}|and|then|also|after|ثم|بعدين|كمان)\b", re.I)
-
-
-def _more_asked(request: str) -> bool:
-    words = request.strip().split(maxsplit=1)
-    return len(words) > 1 and bool(_JOINED.search(words[1]))
 
 
 def _carry_note(settled: str, request: str) -> str:
@@ -331,8 +353,8 @@ def _opened_note(opened: List[Dict[str, Any]]) -> str:
             + "\n".join(json.dumps(o, ensure_ascii=False, default=str) for o in opened))
 
 
-def _fast(message: str, ctx: TurnCtx, image_state) -> Optional[Dict[str, Any]]:
-    fc = try_fast_route(message, image_state=image_state)
+def _fast(message: str, ctx: TurnCtx) -> Optional[Dict[str, Any]]:
+    fc = try_fast_route(message)
     if fc is None:
         return None
     result = tools.execute(fc["name"], fc.get("args") or {}, ctx)
@@ -341,33 +363,33 @@ def _fast(message: str, ctx: TurnCtx, image_state) -> Optional[Dict[str, Any]]:
 
 
 def run_turn(message: str, user_id: str, chat_id: str, *,
-             pending_state: Optional[Dict[str, Any]] = None, source: str = "user",
-             image_state: Optional[Dict[str, Any]] = None,
+             pending_state: Optional[Dict[str, Any]] = None,
              conversation_id: Optional[str] = None,
              attachments: Optional[List[Dict[str, Any]]] = None,
              complete: Optional[Callable] = None, client_msg_id: str = "",
              answer: str = "", history: Optional[List[Dict[str, Any]]] = None,
-             deferred: bool = False) -> Dict[str, Any]:
+             deferred: bool = False, claim: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
     """One turn. ``answer`` (yes | no) is his answer to the held question given from the hub's
     button, taken as it is, never read from the words (`features/hub.answer`). ``history`` is
     what the prompt sees of the conversation (`stm.history`'s second part) when the caller
-    read it already, side by side with the held confirmation.
+    read it already, side by side with the held confirmation. ``claim`` takes the held question
+    by its nonce before a yes runs it, False when another turn already did (`pending.claim`); the
+    hub claims it itself.
 
     With ``deferred`` the turn's last writes are not made here but handed back as
     ``state["writes"]`` (`Writes`), for a caller that answers between them."""
-    trace = trace_store.Trace(user_id, "voice" if source == "voice" else "chat",
+    trace = trace_store.Trace(user_id, "chat",
                               thread_id=str(conversation_id or chat_id))
     state = None
     turn_timing.label(trace.id)
     with turn_scope(), trace_store.using(trace), lang.using(lang.of(message)), \
-            lang.naming(), events.using_source("voice" if source == "voice" else "chat"):
+            lang.naming(), events.using_source("chat"):
         try:
             state = _run_turn(message, user_id, chat_id, pending_state=pending_state,
-                              source=source, image_state=image_state,
                               conversation_id=conversation_id, attachments=attachments or [],
-                              complete=complete or router.for_user(user_id),
+                              complete=complete or router.for_user(user_id, "" if attachments else message),
                               client_msg_id=client_msg_id, history=history,
-                              turn_id=trace.id, answer=answer)
+                              turn_id=trace.id, answer=answer, claim=claim)
         finally:
             if state is None:
                 # The turn raised: it is kept as one that broke, and the error goes on up.
@@ -445,15 +467,17 @@ def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
     return (message + " " + marks).strip()
 
 
-def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
+def _run_turn(message, user_id, chat_id, *, pending_state,
               conversation_id, attachments, complete, client_msg_id, history,
-              turn_id, answer="") -> Dict[str, Any]:
+              turn_id, answer="", claim=None) -> Dict[str, Any]:
     t0 = time.perf_counter()
     began = datetime.now(timezone.utc)
     thread_id = str(conversation_id or chat_id)
     ctx = TurnCtx(user_id=str(user_id), message=message, thread_id=thread_id,
-                  source="voice" if source == "voice" else "chat", image_state=image_state,
-                  turn_id=turn_id)
+                  source="chat",
+                  with_image=any(a.get("kind") == "image" for a in attachments), turn_id=turn_id, claim=claim)
+    if attachments:
+        ctx.artifacts["outside"] = True   # words that are not his (`tools_browser.read_outside`)
     with turn_timing.step("before_turn"):
         held = confirm.live(pending_state)
         if history is None:
@@ -466,7 +490,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
     # or edited reply can take it all back.
     with blocks_base.journal() as effects, changes.recording(ctx.turn_id):
         try:
-            settled = _settle(held, message, ctx, image_state, user_id, thread_id,
+            settled = _settle(held, message, ctx, user_id, thread_id,
                               history, complete, attachments, began, answer)
             with turn_timing.step("suggestion"):
                 outcome = _with_suggestion(settled, ctx, message, history)
@@ -525,7 +549,11 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
                     future.mark_delivered(due[1])
         except Exception:  # noqa: BLE001 — the turn is done: what rides on it never undoes it
             logger.exception("[brain] after the turn: the stop or the future-self check failed")
-        undo = undo_read.result()
+        try:
+            undo = undo_read.result()
+        except Exception:  # noqa: BLE001 — no undo button is no reason to run his request again
+            logger.exception("[brain] after the turn: what it can undo was not read")
+            undo = None
     text = outcome["text"]
     remembered = stops.cut(shown) if shown is not None else text
     logger.info("[turn] %.0fms total — brain%s tools=%s",
@@ -535,12 +563,14 @@ def _run_turn(message, user_id, chat_id, *, pending_state, source, image_state,
         made_parts = _parts(ctx, outcome, text, undo, shown is not None)
     memory = _in_this_context(lambda: stm.save(
         thread_id, user_id, _remembered_line(message, attachments), remembered,
-        via="شات التطبيق" if source == "web" else (source or ""), source=ctx.source,
+        via="شات التطبيق", source=ctx.source,
         effects=effects, msg_id=client_msg_id))
     return {
         "writes": Writes(memory, after=_in_this_context(lambda: _each(ctx.artifacts.get("after") or []))),
         "message": message, "user_id": user_id, "chat_id": chat_id,
         "final_response": text,
+        # What he had seen of it when he stopped it, else None.
+        "shown": shown,
         "undo": undo,
         "pending_state": outcome["pending"],
         # Charts, warnings, links and buttons under the reply, from what the tools read.
@@ -567,8 +597,7 @@ def _parts(ctx: TurnCtx, outcome: Dict[str, Any], text: str, undo: Optional[Dict
            cut: bool) -> List[Dict[str, Any]]:
     """The reply's parts (`parts.py`), for a chat account with the switch on; none for a
     failed, stopped or cut reply, whose words were not all his to see."""
-    if ctx.source == "voice" or outcome.get("error") or outcome.get("stopped") or cut \
-            or not parts.on(ctx.user_id):
+    if outcome.get("error") or outcome.get("stopped") or cut or not parts.on(ctx.user_id):
         return []
     held = outcome.get("pending") if not outcome.get("quiet") else None
     try:
@@ -610,7 +639,7 @@ def _undo_offer(turn: str) -> Optional[Dict[str, Any]]:
     return {"turn": turn, "label": "، ".join(f"«{n}»" for n in names[:3] if n)}
 
 
-def _settle(held, message, ctx, image_state, user_id, thread_id, history, complete,
+def _settle(held, message, ctx, user_id, thread_id, history, complete,
             attachments, began, answer="") -> Dict[str, Any]:
     """The turn's outcome: the held question's answer first, then the rest of the message.
     The emergency stop typed is done by the code at once, whatever was held (`stop_all.asks`)."""
@@ -625,7 +654,7 @@ def _settle(held, message, ctx, image_state, user_id, thread_id, history, comple
     with turn_timing.step("pending"):
         resolved = _resolve_pending(held, message, ctx, answer) if held else None
     settled = resolved if resolved is not None and resolved.get("rest") else None
-    outcome = _answer(None if settled else resolved, message, ctx, image_state, user_id,
+    outcome = _answer(None if settled else resolved, message, ctx, user_id,
                       thread_id, history, complete, attachments, began,
                       note=settled["rest"] if settled else "")
     if settled:
@@ -723,10 +752,10 @@ def _after_answer(ctx: TurnCtx, outcome: Dict[str, Any], told: List[Dict[str, An
     tools_skills.after_turn(ctx, outcome)
     if outcome.get("error") or outcome.get("stopped"):
         return
-    if told:
+    if told and not outcome.get("quick"):  # a tool's own sentence told him none of them
         notify.mark_seen([r["id"] for r in told if r.get("kind") != "job"])
         jobs.seen([r["id"] for r in told if r.get("kind") == "job"])
-    if brief:
+    if brief and not outcome.get("quick"):
         day_brief.seen(brief)
         day_brief.told(ctx.user_id)
 
@@ -747,14 +776,14 @@ def _each(writes: List[Callable[[], None]]) -> None:
             logger.exception("[brain] a write after the answer failed")
 
 
-def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, complete,
+def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
             attachments=(), began=None, note=""):
     """The held confirmation's outcome, else the fast path's, else the model loop's.
     A line with attachments, or with `note` (what an answer already settled), always goes
     to the model."""
     if outcome is None and not attachments and not note:
         with turn_timing.step("fast_path"):
-            outcome = _fast(message, ctx, image_state)
+            outcome = _fast(message, ctx)
     if outcome is None:
         try:
             with turn_timing.step("brief"):
@@ -763,7 +792,7 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
             memory: List[str] = []
             with turn_timing.step("prompt"):
                 steady, changing = context.build_system(user_id, message, history,
-                                                        spoken=ctx.source == "voice", thread_id=thread_id,
+                                                        thread_id=thread_id,
                                                         told=told, memory=memory,
                                                         brief=day_brief.brief_block(brief))
                 tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
@@ -777,7 +806,9 @@ def _answer(outcome, message, ctx, image_state, user_id, thread_id, history, com
                             {"role": "user", "content": _user_content(message, list(attachments))}]
             watch = stops.Watch(user_id, thread_id, began)
             try:
-                outcome = _run_loop(messages, ctx, complete, stopped=lambda: _stop_asked(watch))
+                with model.turn_budget(TURN_S):
+                    outcome = _run_loop(messages, ctx, complete, lambda: _stop_asked(watch), single=not (
+                        attachments or note or told or brief) and quick_answer.one_request(message))
             finally:
                 watch.close()
             if outcome.get("pending") and outcome["pending"].get("action") != confirm.CHOOSE:

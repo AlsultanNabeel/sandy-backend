@@ -26,12 +26,12 @@ def db():
 def test_get_persona_defaults_when_unset(db):
     user = users_store.upsert_from_oauth("google", "sub-a", name="A")
     persona = users_store.get_persona(user["_id"])
-    assert persona == {"dialect": "palestinian", "custom_instructions": ""}
+    assert persona == {"dialect": "palestinian", "custom_instructions": "", "reply_model": "auto", "reply_length": "auto"}
 
 
 def test_get_persona_defaults_for_unknown_user(db):
     assert users_store.get_persona("no-such-user") == {
-        "dialect": "palestinian", "custom_instructions": "",
+        "dialect": "palestinian", "custom_instructions": "", "reply_model": "auto", "reply_length": "auto",
     }
 
 
@@ -45,9 +45,9 @@ def test_set_persona_round_trip_and_isolation(db):
     persona_a = users_store.get_persona(user_a)
     persona_b = users_store.get_persona(user_b)
 
-    assert persona_a == {"dialect": "egyptian", "custom_instructions": "كوني مرحة جداً"}
+    assert persona_a == {"dialect": "egyptian", "custom_instructions": "كوني مرحة جداً", "reply_model": "auto", "reply_length": "auto"}
     # B only set dialect — custom_instructions stays at the default (empty).
-    assert persona_b == {"dialect": "gulf", "custom_instructions": ""}
+    assert persona_b == {"dialect": "gulf", "custom_instructions": "", "reply_model": "auto", "reply_length": "auto"}
 
 
 def test_set_persona_custom_instructions_empty_resets_to_default(db):

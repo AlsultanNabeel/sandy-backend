@@ -47,7 +47,7 @@ def on(monkeypatch, brain_db):  # noqa: F811
     for uid in ("userA", "userB"):
         brain_db.sandy_users.insert_one({"_id": uid})
     told = {"push": [], "chat": []}
-    monkeypatch.setattr(jobs, "_push", lambda uid, body: told["push"].append((uid, body)) or True)
+    monkeypatch.setattr(jobs, "push", lambda uid, body: told["push"].append((uid, body)) or True)
     monkeypatch.setattr("app.api.conversations_api.say_in",
                         lambda db, uid, cid, text, live=None, reply_parts=None: told["chat"].append((uid, cid, text)) or True)
     monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: False)
@@ -143,6 +143,29 @@ def test_unsaid_on_the_call_it_goes_to_his_phone(on, monkeypatch):
     assert on["push"] and inbox.take("userA") is None
 
 
+def test_a_result_the_call_dropped_in_the_middle_of_goes_to_his_phone(on, monkeypatch):
+    from app.api.voice_ws import inbox
+    monkeypatch.setattr(inbox, "SAY_S", 60.0)
+    assert inbox.put("userA", "j1", "خلصت المقارنة")
+    row = inbox.take("userA")
+    inbox.unsaid(row["id"])
+    inbox.unsaid(row["id"])
+    assert on["push"] == [("userA", "خلصت المقارنة")] and inbox.take("userA") is None
+
+
+def test_what_waited_on_a_call_a_restart_cut_goes_to_his_phone(on, monkeypatch, brain_db):  # noqa: F811
+    from app.api.voice_ws import inbox
+    from app.services import schedule_runner
+    monkeypatch.setattr(inbox, "SAY_S", 60.0)
+    inbox.put("userA", "j1", "خلصت")
+    schedule_runner._sweep_jobs()
+    assert on["push"] == []                    # still its call's to say
+    brain_db.sandy_call_inbox.update_many({}, {"$set": {"at": datetime.now(timezone.utc) - timedelta(minutes=5)}})
+    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs()
+    assert on["push"] == [("userA", "خلصت")]
+
+
 def test_the_sweep_tells_a_job_a_restart_cut_off(on, brain_db):  # noqa: F811
     old = datetime.now(timezone.utc) - timedelta(seconds=jobs.STALE_S + 5)
     brain_db.sandy_jobs.insert_one({"_id": "j9", "user_id": "userA", "title": "المقارنة",
@@ -220,7 +243,7 @@ def test_the_api_is_his_own(on, monkeypatch):
     monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
     job = _start()["job"]
     app = Flask(__name__)
-    monkeypatch.setattr("app.api.jobs_api.require_tenant", lambda f: f)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
     jobs_api.register_jobs_api(app)
     with app.test_request_context():
         view = app.view_functions["api_job"]
@@ -244,8 +267,7 @@ def test_the_turn_names_its_job_for_the_line_under_the_reply(on, monkeypatch):
     model = ScriptedModel(tools_reply(call("work_later", request="قارنيلي أسعار آيفون", title="المقارنة")),
                           text_reply("بشتغل عليها وبخبّرك"))
     with active_user_profile_context(A):
-        state = loop.run_turn("قارنيلي أسعار آيفون بتلات مواقع", user_id="userA", chat_id="userA",
-                              source="web", complete=model)
+        state = loop.run_turn("قارنيلي أسعار آيفون بتلات مواقع", user_id="userA", chat_id="userA", complete=model)
     assert state["job"] and _wait(state["job"])["status"] == jobs.DONE
 
 
@@ -260,7 +282,7 @@ def _ended(job_id, *, thread="t1", told=True, result="السعر 40 بموقع �
 def _turn(message, thread):
     from app.brain import loop
     model = ScriptedModel(text_reply("ok"))
-    loop.run_turn(message, user_id="userA", chat_id="userA", source="web", conversation_id=thread,
+    loop.run_turn(message, user_id="userA", chat_id="userA", conversation_id=thread,
                   complete=model)
     return system_of(model.seen[0])
 

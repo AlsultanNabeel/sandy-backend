@@ -11,22 +11,15 @@ A result, a draft or a suggestion is acted on through its own route (`/api/jobs/
 """
 from __future__ import annotations
 
-import functools
 
 from flask import jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import switched
 from app.brain import lang
 from app.features import hub
 
 
-def _switched(view):
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        if not hub.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
+_switched = switched(lambda user_id: hub.offered(user_id))
 
 
 def register_hub_api(app):

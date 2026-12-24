@@ -7,7 +7,8 @@ import XCTest
 final class PhotoGroupTests: XCTestCase {
     override func tearDown() { StubNetwork.uninstall() }
 
-    private static let group = #"{"id":"g1","title":"مؤتمر عمّان","kind":"مناسبة","story":"","people":["سامي","ليلى"],"place":"عمّان","date":"","count":2,"cover":"p1"}"#
+    private static let group = #"{"id":"g1","title":"مؤتمر عمّان","kind":"مناسبة","story":"","people":["سامي","# +
+        #""ليلى"],"place":"عمّان","date":"","count":2,"cover":"p1"}"#
 
     private func answers(_ request: URLRequest) -> (Int, Data) {
         let url = request.url?.absoluteString ?? ""
@@ -16,7 +17,8 @@ final class PhotoGroupTests: XCTestCase {
         }
         if url.contains("/groups") { return (200, Data(#"{"items":[\#(Self.group)]}"#.utf8)) }
         if url.contains("/albums") { return (200, Data(#"{"items":[]}"#.utf8)) }
-        return (200, Data(#"{"items":[{"id":"p1","name":"","caption":"","tags":[],"groups":["g1"],"created_at":""}]}"#.utf8))
+        return (200, Data((#"{"items":[{"id":"p1","name":"","caption":"","tags":[],"groups":["g1"],"# +
+            #""created_at":""}]}"#).utf8))
     }
 
     private func body(_ method: String) throws -> [String: Any] {
@@ -60,7 +62,8 @@ final class PhotoGroupTests: XCTestCase {
         store.selectedAlbum = "سفر"
         store.select(group: "g1", api: api)
         XCTAssertNil(store.selectedAlbum)
-        await store.load(api: api)
+        // Picking loads by itself; a second load asked for here would race it.
+        for _ in 0..<60 where store.shownGroup == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
         let asked = StubNetwork.requests.compactMap { $0.url?.absoluteString }
         XCTAssertTrue(asked.contains { $0.contains("group=g1") }, asked.joined(separator: "\n"))
         XCTAssertEqual(store.shownGroup?.title, "مؤتمر عمّان")

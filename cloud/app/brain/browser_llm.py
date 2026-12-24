@@ -15,10 +15,10 @@ from pydantic import BaseModel, ValidationError
 
 T = TypeVar("T", bound=BaseModel)
 # A step's answer: its thinking, memory, next goal and up to five actions as JSON. Cut short it is
-# no JSON at all, and three such steps end the fill (`browser_job.AGENT_LIMITS`), so the cap is
+# no JSON at all, and three such steps end the fill (`browser_agent.AGENT_LIMITS`), so the cap is
 # well above what a step writes.
 MAX_TOKENS = 4000
-# One step's call, cut before the fill's own watch on the step (`browser_job.STEP_S`) gives up.
+# One step's call, cut before the fill's own watch on the step (`browser_agent.STEP_S`) gives up.
 CALL_S = 25
 
 
@@ -67,7 +67,7 @@ class SandyLLM:
             # In a copy of this context: the trace and the tenant go with it.
             answer = await asyncio.to_thread(
                 background.call, "browser_step", sent, priority=background.DIRECT, user_id=self.user_id,
-                max_tokens=MAX_TOKENS, temperature=0, response_format=response_format, timeout=CALL_S)
+                max_tokens=MAX_TOKENS, temperature=0, response_format=response_format, budget=CALL_S)
             text = answer.choices[0].message.content or ""
             completion = output_format.model_validate_json(text) if output_format is not None else text
         except (ValidationError, ValueError, RuntimeError, OSError, AttributeError, IndexError) as exc:

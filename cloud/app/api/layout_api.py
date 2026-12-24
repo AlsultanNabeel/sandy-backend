@@ -6,8 +6,7 @@
 
 The editor undoes, redoes and resets on its own draft and saves the result, so these two routes
 are the app's whole surface. Talk changes the same document with every verb, its undo and redo
-included (`brain/tools_layout.py`), and every write tells the phone (`{"sync": "layout"}`). A
-guest sees each built-in page as it starts and keeps nothing.
+included (`brain/tools_layout.py`), and every write tells the phone (`{"sync": "layout"}`).
 """
 
 from __future__ import annotations
@@ -23,10 +22,6 @@ def register_layout_api(app):
     @app.route("/api/layout", methods=["GET", "PUT"])
     @require_auth
     def api_layout(claims):
-        if claims.get("role") == "guest":
-            if request.method == "GET":
-                return jsonify(screen_layout.guest()), 200
-            return jsonify({"error": "guest"}), 403
         uid = claims.get("user_id") or ""
         # Scoped to him: a device on his pages is checked against his own devices.
         with active_user_profile_context(build_user_profile(claims)):

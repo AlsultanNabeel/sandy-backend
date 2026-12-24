@@ -34,19 +34,24 @@ def embed_text(text: str) -> Optional[List[float]]:
     return embeddings.embed(text)
 
 
+# Kept without a vector: a habit's day is found by its date, and a tick waited on the embedding
+# call to store 20 KB nobody searches.
+NO_VECTOR = ("habit",)
+
+
 def add(kind: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         at: Optional[datetime] = None, source: str = "app", embed: bool = True,
         embedding: Optional[List[float]] = None,
-        doc_id: Optional[str] = None, mongo_db=None) -> str:
+        doc_id: Optional[str] = None) -> str:
     """New entry id, or "" with no tenant. Bad kind/data raises KindError."""
     clean = validate(LOG, kind, data)
     if source not in SOURCES:
         raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
-    coll = _base.coll(_base.ENTRIES, mongo_db)
+    coll = _base.coll(_base.ENTRIES)
     if coll is None:
         return ""
     text = str(text or "").strip()
-    if embedding is None and embed and text:
+    if embedding is None and embed and text and kind not in NO_VECTOR:
         embedding = embed_text(text)
     doc = {
         "_id": doc_id or _base.new_id(),
@@ -62,8 +67,8 @@ def add(kind: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
     return doc["_id"]
 
 
-def get(entry_id: str, mongo_db=None) -> Optional[Dict[str, Any]]:
-    coll = _base.coll(_base.ENTRIES, mongo_db)
+def get(entry_id: str) -> Optional[Dict[str, Any]]:
+    coll = _base.coll(_base.ENTRIES)
     if coll is None or not entry_id:
         return None
     return _base.out(coll.find_one({"_id": entry_id}))
@@ -71,9 +76,11 @@ def get(entry_id: str, mongo_db=None) -> Optional[Dict[str, Any]]:
 
 def update(entry_id: str, *, text: Optional[str] = None,
            data: Optional[Mapping[str, Any]] = None,
-           at: Optional[datetime] = None, embed: bool = True, mongo_db=None) -> bool:
-    """Change text / data (replaced whole) / at; True when the entry exists."""
-    coll = _base.coll(_base.ENTRIES, mongo_db)
+           at: Optional[datetime] = None, embed: bool = True, merge: bool = False) -> bool:
+    """Change text / data / at; True when the entry exists. ``data`` replaces the whole of it,
+    as the app sends it; with ``merge`` only the keys given change, so a writer that read the row
+    a while ago (the category asked of the model) never puts back what changed since."""
+    coll = _base.coll(_base.ENTRIES)
     if coll is None or not entry_id:
         return False
     current = coll.find_one({"_id": entry_id}, {"kind": 1})
@@ -84,7 +91,9 @@ def update(entry_id: str, *, text: Optional[str] = None,
         changes["text"] = str(text).strip()
         # A stale vector would keep matching the old wording.
         changes["embedding"] = embed_text(changes["text"]) if embed else None
-    if data is not None:
+    if data is not None and merge:
+        changes.update({f"data.{k}": v for k, v in validate(LOG, current["kind"], data).items()})
+    elif data is not None:
         changes["data"] = validate(LOG, current["kind"], data)
     if at is not None:
         changes["at"] = at
@@ -96,8 +105,8 @@ def update(entry_id: str, *, text: Optional[str] = None,
     return True
 
 
-def delete(entry_id: str, mongo_db=None) -> bool:
-    coll = _base.coll(_base.ENTRIES, mongo_db)
+def delete(entry_id: str) -> bool:
+    coll = _base.coll(_base.ENTRIES)
     if coll is None or not entry_id:
         return False
     current = coll.find_one({"_id": entry_id}, {"kind": 1})
@@ -111,9 +120,9 @@ def delete(entry_id: str, mongo_db=None) -> bool:
 def list_entries(kind: Optional[str] = None, *, since: Optional[datetime] = None,
                  until: Optional[datetime] = None, text: str = "",
                  exclude: Tuple[str, ...] = (),
-                 limit: int = 100, mongo_db=None) -> List[Dict[str, Any]]:
+                 limit: int = 100) -> List[Dict[str, Any]]:
     """Newest first; every filter optional. ``exclude`` drops kinds when no kind is given."""
-    coll = _base.coll(_base.ENTRIES, mongo_db)
+    coll = _base.coll(_base.ENTRIES)
     if coll is None:
         return []
     query: Dict[str, Any] = {}
@@ -131,10 +140,10 @@ def list_entries(kind: Optional[str] = None, *, since: Optional[datetime] = None
 
 
 def each_in_range(kind: str, *, since: Optional[datetime] = None,
-                  until: Optional[datetime] = None, mongo_db=None) -> Iterator[Dict[str, Any]]:
+                  until: Optional[datetime] = None) -> Iterator[Dict[str, Any]]:
     """Every entry of a kind in the range, newest first, with no row cap: for totals that
     must cover the whole period (a capped read summed only the part that fit)."""
-    coll = _base.coll(_base.ENTRIES, mongo_db)
+    coll = _base.coll(_base.ENTRIES)
     if coll is None:
         return
     query: Dict[str, Any] = {"kind": kind}
@@ -145,7 +154,7 @@ def each_in_range(kind: str, *, since: Optional[datetime] = None,
         yield _base.out(d)
 
 
-def stats(*, now: Optional[datetime] = None, mongo_db=None) -> Dict[str, Any]:
+def stats(*, now: Optional[datetime] = None) -> Dict[str, Any]:
     """This month's spending in the user's zone, in all and per category. Chat summaries
     are left out."""
     from app.utils.time import USER_TZ
@@ -153,7 +162,7 @@ def stats(*, now: Optional[datetime] = None, mongo_db=None) -> Dict[str, Any]:
     local_now = (now or _base.now()).astimezone(USER_TZ)
     month_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     out: Dict[str, Any] = {"spent": 0.0, "by_category": {}}
-    coll = _base.coll(_base.ENTRIES, mongo_db)
+    coll = _base.coll(_base.ENTRIES)
     if coll is None:
         return out
     rows = coll.find({"kind": "expense", "at": {"$gte": month_start}},

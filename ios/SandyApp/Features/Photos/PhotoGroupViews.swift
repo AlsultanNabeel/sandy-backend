@@ -144,6 +144,8 @@ struct PhotoGroupSheet: View {
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: PhotosStore
+    /// The whole album, a page at a time: the grid under the sheet shows only what is picked there.
+    @StateObject private var album = PhotosStore()
     /// nil for a new group.
     let group: PhotoGroup?
     /// Photos ticked when it opens (a new group from the photo open full screen).
@@ -161,7 +163,8 @@ struct PhotoGroupSheet: View {
     var body: some View {
         SandySheet(title: lang.s(group == nil ? "photos.groupNew" : "photos.groupEdit"),
                    action: SheetAction(title: lang.s("photos.save"),
-                                       enabled: !fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !saving,
+                                       enabled: !fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                           && !saving,
                                        busy: saving, run: save),
                    detents: [.large]) {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
@@ -189,12 +192,24 @@ struct PhotoGroupSheet: View {
                 SheetSection(title: String(format: lang.s("photos.groupPhotos"),
                                            AppLocale.number(picked.count))) {
                     LazyVGrid(columns: columns, spacing: Theme.Spacing.xs) {
-                        ForEach(store.photos) { photo in tickable(photo) }
+                        ForEach(album.photos) { photo in tickable(photo) }
                     }
+                    if !album.notice.isEmpty { SandyNotice(album.notice, kind: .gentleWarning) }
+                    if album.hasMore { MorePhotos(store: album) } else if album.loading { ProgressView() }
                 }
             }
         }
         .onAppear(perform: fill)
+        .task { await album.load(api: state.api) }
+        .onChange(of: album.photos) { _, now in tickMembers(now) }
+    }
+
+    /// The group's photos as their page comes, ticked once: one he took off stays off.
+    private func tickMembers(_ photos: [AlbumPhoto]) {
+        guard let group else { return }
+        let new = Set(photos.filter { $0.groups.contains(group.id) }.map(\.id)).subtracting(before)
+        before.formUnion(new)
+        picked.formUnion(new)
     }
 
     private func tickable(_ photo: AlbumPhoto) -> some View {
@@ -224,9 +239,9 @@ struct PhotoGroupSheet: View {
         if let group {
             fields = group.fields
             people = group.people.joined(separator: lang.s("common.listSeparator"))
-            before = Set(store.photos.filter { $0.groups.contains(group.id) }.map(\.id))
+            tickMembers(store.photos)
         }
-        picked = before.union(preselected)
+        picked.formUnion(preselected)
     }
 
     private func save() {

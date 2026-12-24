@@ -15,7 +15,7 @@ from typing import Optional
 import jwt
 from flask import jsonify, request
 
-from app.api.auth_handlers import make_token, role_for_email
+from app.api.auth_handlers import auth_refused, make_token, may_sign_up, role_for_email
 from app.config import APP_ENV, APPLE_BUNDLE_ID, GOOGLE_OAUTH_CLIENT_ID
 from app.features import users_store
 
@@ -197,10 +197,13 @@ def _is_true(value) -> bool:
 
 def _issue_for_identity(*, provider: str, sub: str, email: str, name: str,
                         picture: str, email_trusted: bool = False):
-    """Find-or-create the user and mint our token.
+    """Find-or-create the user (a new one only when `may_sign_up`) and mint our token.
 
     The owner tier needs a provider-verified email and an audience-checked token.
     """
+    if (not may_sign_up(email if email_trusted else "")
+            and users_store.is_available() and not users_store.oauth_user(provider, sub)):
+        return auth_refused("signup_closed", 403, "signup_closed")
     user = users_store.upsert_from_oauth(
         provider, sub, email=email, name=name, picture=picture
     )

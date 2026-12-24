@@ -13,7 +13,7 @@ import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -29,6 +29,7 @@ _ENC_PREFIX = "enc:"
 _MATCH_THRESHOLD = float(os.getenv("SANDY_SPEAKER_THRESHOLD", "0.5"))
 # نصف ثانية عند 16kHz — أقصر ما بيطلّع بصمة موثوقة.
 _MIN_SAMPLES = 8000
+MIN_BYTES = 2 * _MIN_SAMPLES
 
 # CAM++ (English VoxCeleb) — البصمة مستقلة عن اللغة.
 _DEFAULT_MODEL_URL = (
@@ -168,11 +169,14 @@ def _pcm_to_float(pcm_bytes: bytes):
 
 def _embed(pcm_bytes: bytes):
     """بصمة صوت مُطبَّعة من مقطع PCM، أو None."""
+    return _embed_samples(_pcm_to_float(pcm_bytes))
+
+
+def _embed_samples(samples):
     ext = _get_extractor()
     if ext is None:
         return None
     import numpy as np
-    samples = _pcm_to_float(pcm_bytes)
     if samples.size < _MIN_SAMPLES:
         return None
     try:
@@ -262,6 +266,23 @@ _ENROLL_WINDOW = timedelta(minutes=15)
 _ENROLL_MIN_BYTES = 32000 * 3
 
 
+# What a robot's call reads at every turn is kept this long in this process (the app runs one
+# worker, `Procfile`); each write here drops it at once.
+_KEPT_S = 60.0
+_prints: Dict[str, Tuple[Any, float, Dict[str, Any]]] = {}      # user: (database, until, row)
+_not_learning: Dict[str, Tuple[Any, float]] = {}
+
+
+def _print_row(chat_id) -> Dict[str, Any]:
+    """The owner's voiceprint row ({} when there is none). PyMongoError passes through."""
+    db, key, now = get_db(), str(chat_id), time.monotonic()
+    kept = _prints.get(key)
+    if kept is None or kept[0] is not db or now >= kept[1]:
+        kept = (db, now + _KEPT_S, db[_COLLECTION].find_one({"_id": key}, {"profile": 1}) or {})
+        _prints[key] = kept
+    return kept[2]
+
+
 def start_enrollment(chat_id: str) -> bool:
     """The owner asked (from the app): the robot's next turns teach her their voice."""
     db = get_db()
@@ -271,6 +292,7 @@ def start_enrollment(chat_id: str) -> bool:
         {"_id": str(chat_id)},
         {"_id": str(chat_id), "until": datetime.now(timezone.utc) + _ENROLL_WINDOW, "clips": []},
         upsert=True)
+    _not_learning.pop(str(chat_id), None)
     return True
 
 
@@ -294,11 +316,17 @@ def enrollment_progress(chat_id: str) -> Optional[int]:
 def add_enrollment_clip(chat_id: str, pcm: bytes) -> Optional[Tuple[bool, int, str]]:
     """One turn of the owner's voice. The result once the last clip is in, else None.
     The clips are deleted either way once the print is built."""
-    if enrollment_progress(chat_id) is None or len(pcm) < _ENROLL_MIN_BYTES:
+    db, now = get_db(), time.monotonic()
+    kept = _not_learning.get(str(chat_id))
+    if kept is not None and kept[0] is db and now < kept[1]:
+        return None
+    if enrollment_progress(chat_id) is None:
+        _not_learning[str(chat_id)] = (db, now + _KEPT_S)
+        return None
+    if len(pcm) < _ENROLL_MIN_BYTES:
         return None
     from bson import Binary
 
-    db = get_db()
     doc = db[_ENROLL_COLL].find_one_and_update(
         {"_id": str(chat_id)}, {"$push": {"clips": Binary(pcm)}},
         projection={"clips": 1}, return_document=True)
@@ -325,6 +353,53 @@ def verify_speaker(chat_id: int, pcm_bytes: bytes) -> Tuple[bool, float]:
         return False, 0.0
     score = _cosine(stored, emb)
     return score >= _MATCH_THRESHOLD, score
+
+
+# Two people inside one turn sound, taken as a whole, like the one who talked more. So each
+# second of it is held to the print as well. Measured on the real model with eight synthetic
+# voices, clean and with noise: the owner's own seconds stayed above this nearly always, a
+# guest's second under it unless the two voices are near twins.
+_PART_THRESHOLD = float(os.getenv("SANDY_SPEAKER_PART", "0.28"))
+_PART_SAMPLES = 16000
+_FRAME = 320                       # 20 ms
+_PAUSE_FRAMES = 10                 # a pause is cut to this: a second of quiet is no one's voice
+
+
+def _without_pauses(samples):
+    """The sound with its long pauses cut short. Quiet = near the turn's own quietest
+    moments (the room's noise), and never as much as half its loud ones."""
+    import numpy as np
+    n = samples.size // _FRAME
+    if n < 2:
+        return samples
+    frames = samples[: n * _FRAME].reshape(n, _FRAME)
+    level = np.sqrt(np.mean(frames ** 2, axis=1))
+    floor, loud = np.quantile(level, (0.05, 0.95))
+    quiet = level < min(max(1.6 * floor, 0.1 * loud), 0.5 * loud)
+    keep, run = [], 0
+    for i, q in enumerate(quiet):
+        run = run + 1 if q else 0
+        if run <= _PAUSE_FRAMES:
+            keep.append(i)
+    return frames[keep].reshape(-1)
+
+
+def another_voice(chat_id: int, pcm_bytes: bytes, last_only: bool = False) -> bool:
+    """Whether some second of this turn is clearly not the owner's (``last_only``: its last
+    second alone, the one who is talking now). For a turn that matched as a whole."""
+    stored = get_profile_vector(chat_id)
+    if stored is None:
+        return False
+    voice = _without_pauses(_pcm_to_float(pcm_bytes))
+    last = max(0, voice.size - _PART_SAMPLES)
+    starts = [last] if last_only else [last, *range(0, last, _PART_SAMPLES // 2)]
+    for at in starts:
+        emb = _embed_samples(voice[at: at + _PART_SAMPLES])
+        if emb is not None and _cosine(stored, emb) < _PART_THRESHOLD:
+            logger.info("[speaker_id] another voice in the turn, at %.1fs of %.1fs (%.2f)",
+                        at / 16000, voice.size / 16000, _cosine(stored, emb))
+            return True
+    return False
 
 
 def _get_fernet():
@@ -389,6 +464,7 @@ def _save_profile(chat_id: int, vector_bytes: bytes, n_samples: int) -> bool:
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     get_db()[_COLLECTION].replace_one({"_id": str(chat_id)}, doc, upsert=True)
+    _prints.pop(str(chat_id), None)
     return True
 
 
@@ -397,7 +473,7 @@ def get_profile_vector(chat_id: int):
     if get_db() is None:
         return None
     try:
-        doc = get_db()[_COLLECTION].find_one({"_id": str(chat_id)})
+        doc = _print_row(chat_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("[speaker_id] Mongo find failed: %s", e)
         return None
@@ -414,6 +490,7 @@ def get_profile_vector(chat_id: int):
                 get_db()[_COLLECTION].update_one(
                     {"_id": str(chat_id)}, {"$set": {"profile": upgraded}}
                 )
+                _prints.pop(str(chat_id), None)
                 logger.info("[speaker_id] voiceprint re-encrypted for %s", chat_id)
             except Exception as e:  # noqa: BLE001 — must not break the verification
                 logger.warning("[speaker_id] voiceprint re-encrypt failed: %s", e)
@@ -429,7 +506,7 @@ def profile_state(chat_id) -> str:
     if not chat_id or get_db() is None:
         return "none"
     try:
-        doc = get_db()[_COLLECTION].find_one({"_id": str(chat_id)}, {"profile": 1})
+        doc = _print_row(chat_id)
     except PyMongoError as e:
         logger.warning("[speaker_id] voiceprint lookup failed: %s", e)
         return "error"
@@ -447,7 +524,7 @@ def has_profile(chat_id: int) -> bool:
     if not chat_id or get_db() is None:
         return False
     try:
-        doc = get_db()[_COLLECTION].find_one({"_id": str(chat_id)}, {"profile": 1})
+        doc = _print_row(chat_id)
     except PyMongoError as e:  # fail closed
         logger.warning("[speaker_id] voiceprint lookup failed, keeping the gate on: %s", e)
         return True

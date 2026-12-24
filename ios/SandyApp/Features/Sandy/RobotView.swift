@@ -33,7 +33,6 @@ struct RobotView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                if store.demo { DemoBanner() }
                 if !store.notice.isEmpty {
                     SandyNotice(store.notice, kind: .info)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -44,7 +43,7 @@ struct RobotView: View {
                         RobotFaultLines(node: node)
                     }
                     controls
-                } else if store.liveLoaded && !store.demo {
+                } else if store.liveLoaded {
                     noRobot
                 } else if !store.liveLoaded {
                     LoadingDots()
@@ -83,9 +82,9 @@ struct RobotView: View {
     /// Her face, her neck, her voice: one card each, dimmed and closed while she is off.
     private var controls: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            if store.has(SandyMood.Device.face) || part(RobotPart.screen) != nil {
+            if store.face != nil || part(RobotPart.screen) != nil {
                 section("robot.control.face") {
-                    if store.has(SandyMood.Device.face) { RobotMoods(store: store, enabled: enabled) }
+                    if store.face != nil { RobotMoods(store: store, enabled: enabled) }
                     if let screen = part(RobotPart.screen) {
                         RobotScreenControls(store: devices, device: screen, enabled: enabled)
                     }
@@ -149,7 +148,7 @@ struct RobotView: View {
             link("stethoscope", "robot.hub.diagnose") { DiagnoseView() }
             divider
             link("list.bullet.rectangle", "robot.hub.events") { RobotEventsView() }
-            if let node = store.live, !store.demo {
+            if let node = store.live {
                 divider
                 RobotRekeyRow(store: store, node: node)
             }
@@ -202,11 +201,9 @@ struct ScenesSection: View {
                     .foregroundColor(Theme.Colors.secondaryText)
             }
             ForEach(store.scenes) { scene in sceneCard(scene) }
-            if !store.demo {
-                SandyButton(title: lang.s("robot.add"),
-                            systemImage: "plus.circle.fill", style: .secondary, fillWidth: true) {
-                    showAdd = true
-                }
+            SandyButton(title: lang.s("robot.add"),
+                        systemImage: "plus.circle.fill", style: .secondary, fillWidth: true) {
+                showAdd = true
             }
         }
         .animation(Animation.spring(response: 0.45, dampingFraction: 0.8).reduced, value: store.scenes.map(\.id))
@@ -254,19 +251,16 @@ struct ScenesSection: View {
                         Theme.Colors.accent))
                 }
                 .buttonStyle(.plain)
-                .disabled(store.demo)
             }
         }
         .contextMenu {
-            if !store.demo {
-                Button { editing = scene } label: {
-                    Label(lang.s("robot.edit"), systemImage: "slider.horizontal.3")
-                }
-                Button(role: .destructive) {
-                    Task { await store.remove(api: state.api, scene: scene) }
-                } label: {
-                    Label(lang.s("robot.delete"), systemImage: "trash")
-                }
+            Button { editing = scene } label: {
+                Label(lang.s("robot.edit"), systemImage: "slider.horizontal.3")
+            }
+            Button(role: .destructive) {
+                Task { await store.remove(api: state.api, scene: scene) }
+            } label: {
+                Label(lang.s("robot.delete"), systemImage: "trash")
             }
         }
     }

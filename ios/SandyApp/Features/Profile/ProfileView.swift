@@ -82,7 +82,8 @@ struct ProfileView: View {
                     ConfirmCard(title: lang.s("profile.signOutUnsent"), note: lang.s("profile.signOutUnsentNote"),
                                 action: lang.s("profile.signOutAnyway"), dismiss: close) { state.signOut() }
                 } else {
-                    ConfirmCard(title: lang.s("profile.signOutAsk"), action: lang.s("profile.signOut"), dismiss: close) {
+                    ConfirmCard(title: lang.s("profile.signOutAsk"), action: lang.s("profile.signOut"),
+                                dismiss: close) {
                         // Unsent changes go first; whatever is still waiting is warned about.
                         Task {
                             if await state.sendUnsent() { state.signOut() } else {
@@ -236,8 +237,8 @@ final class ProfileCounts: ObservableObject {
         self.skills = Self.text(skills?.skills.count)
         self.suggestions = Self.text(suggestions?.suggestions.count)
         self.sites = Self.text(sites?.count)
-        self.devices = Self.text(devices?.items.filter { !DevicesStore.isRobotPart($0) }.count)
-        self.robotOnline = nodes?.nodes.isEmpty == false ? nodes?.nodes.contains { $0.online } : nil
+        self.devices = Self.text(devices?.filter { !DevicesStore.isRobotPart($0) }.count)
+        self.robotOnline = nodes?.isEmpty == false ? nodes?.contains { $0.online } : nil
     }
 }
 
@@ -258,13 +259,15 @@ struct ProfileSettingsView: View {
                     divider
                     link("cloud.sun", "weather.title") { WeatherView() }
                     divider
-                    Button { showPaywall = true } label: { rowLabel("crown", lang.s("paywall.title"), trailing: "chevron.forward") }
+                    Button { showPaywall = true } label: { rowLabel("crown", lang.s("paywall.title"),
+                                                                    trailing: "chevron.forward") }
                         .buttonStyle(.plain)
                 }
                 section("permissions.title") {
                     permissionRow(icon: "mic", titleKey: "permissions.mic", off: permissions.micDenied)
                     divider
-                    permissionRow(icon: "bell", titleKey: "permissions.notifications", off: permissions.notificationsDenied)
+                    permissionRow(icon: "bell", titleKey: "permissions.notifications",
+                                  off: permissions.notificationsDenied)
                     PermissionCard(kind: .mic)
                     PermissionCard(kind: .notifications)
                 }
@@ -315,7 +318,8 @@ struct ProfileSettingsView: View {
         }
     }
 
-    private func rowLabel(_ icon: String, _ title: String, value: String = "", valueColor: Color = Theme.Colors.tertiaryText,
+    private func rowLabel(_ icon: String, _ title: String, value: String = "",
+                          valueColor: Color = Theme.Colors.tertiaryText,
                           trailing: String?) -> some View {
         HStack(spacing: Theme.Spacing.md) {
             Image(systemName: icon)
@@ -358,239 +362,5 @@ struct ProfileSettingsView: View {
     private func permissionRow(icon: String, titleKey: String, off: Bool) -> some View {
         rowLabel(icon, lang.s(titleKey), value: lang.s(off ? "permissions.off" : "permissions.allowed"),
                  valueColor: off ? Theme.Colors.warn : Theme.Colors.success, trailing: nil)
-    }
-}
-
-// MARK: - Editing the profile
-
-/// His preferred name and his interests, in a Sandy sheet: the name big, the interests as chips
-/// with a cross each and a field to add one. «احفظ» in the header saves; a failure says so.
-private struct EditProfileSheet: View {
-    @EnvironmentObject var lang: LanguageManager
-    @Environment(\.dismiss) private var dismiss
-    /// Takes (preferred name, interests) and throws on failure.
-    let onSave: (String, [String]) async throws -> Void
-
-    @State private var preferredName: String
-    @State private var interests: [String]
-    @State private var newInterest = ""
-    @State private var saving = false
-    @State private var errorMessage = ""
-    @FocusState private var addFieldFocused: Bool
-
-    init(preferredName: String, interests: [String],
-         onSave: @escaping (String, [String]) async throws -> Void) {
-        self.onSave = onSave
-        _preferredName = State(initialValue: preferredName)
-        _interests = State(initialValue: interests)
-    }
-
-    private var canAdd: Bool { !newInterest.trimmingCharacters(in: .whitespaces).isEmpty }
-
-    var body: some View {
-        SandySheet(title: lang.s("profile.edit"),
-                   action: SheetAction(title: lang.s("common.save"), busy: saving, run: save)) {
-            if !errorMessage.isEmpty {
-                SandyNotice(errorMessage, kind: .gentleWarning)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-            SheetSection(title: lang.s("profile.preferredNameEdit")) {
-                TextField(lang.s("profile.namePlaceholder"), text: $preferredName)
-                    .font(Theme.Typography.title)
-                    .sheetField()
-                    .disabled(saving)
-            }
-            SheetSection(title: lang.s("profile.interests"),
-                         note: interests.isEmpty ? lang.s("profile.interestsHint") : nil) {
-                if !interests.isEmpty {
-                    ChipWrap(spacing: Theme.Spacing.sm) {
-                        ForEach(interests, id: \.self) { item in
-                            EditableChip(text: item) { remove(item) }
-                                .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                }
-                HStack(spacing: Theme.Spacing.sm) {
-                    TextField(lang.s("profile.addInterest"), text: $newInterest)
-                        .focused($addFieldFocused)
-                        .submitLabel(.done)
-                        .onSubmit { addInterest() }
-                        .disabled(saving)
-                    Button { addInterest() } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .scaledFont(Theme.Icon.lg)
-                            .foregroundColor(canAdd ? Theme.Colors.accent : Theme.Colors.tertiaryText)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canAdd || saving)
-                    .accessibilityLabel(lang.s("a11y.add"))
-                }
-                .sheetField()
-            }
-        }
-    }
-
-    private func addInterest() {
-        let item = newInterest.trimmingCharacters(in: .whitespaces)
-        guard !item.isEmpty, !interests.contains(item) else {
-            newInterest = ""
-            return
-        }
-        Haptics.play(.selection)
-        withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.75).reduced) {
-            interests.append(item)
-        }
-        newInterest = ""
-        addFieldFocused = true
-    }
-
-    private func remove(_ item: String) {
-        withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced) {
-            interests.removeAll { $0 == item }
-        }
-    }
-
-    private func save() {
-        saving = true
-        withAnimation { errorMessage = "" }
-        let name = preferredName.trimmingCharacters(in: .whitespaces)
-        let cleaned = interests
-        Task {
-            do {
-                try await onSave(name, cleaned)
-                Haptics.play(.success)
-                dismiss()
-            } catch {
-                withAnimation { errorMessage = lang.s("profile.saveFailed") }
-            }
-            saving = false
-        }
-    }
-}
-
-/// An interest with a small cross to take it out, in the edit sheet.
-private struct EditableChip: View {
-    @EnvironmentObject var lang: LanguageManager
-    let text: String
-    let onDelete: () -> Void
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Text(text)
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.primaryText)
-            Button(action: onDelete) {
-                Image(systemName: "xmark")
-                    .scaledFont(11, weight: .bold)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .frame(width: 28, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(lang.s("a11y.removeInterest") + " " + text)
-        }
-        .padding(.leading, Theme.Spacing.md)
-        .padding(.trailing, Theme.Spacing.xs)
-        .background(Capsule().fill(Theme.Colors.surface))
-    }
-}
-
-// MARK: - العرض
-
-/// Text size and element size on top of the device's settings, and light / dark /
-/// automatic. Every change is saved and applied at once; the preview shows it here.
-private struct DisplayCard: View {
-    @EnvironmentObject var lang: LanguageManager
-    @Bindable private var display = DisplaySettings.shared
-
-    private var textStep: Binding<Double> {
-        Binding(get: { Double(display.textStep) }, set: { display.textStep = Int($0.rounded()) })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-
-                Picker(lang.s("profile.display.appearance"), selection: $display.appearance) {
-                    Text(lang.s("profile.display.system")).tag(DisplaySettings.Appearance.system)
-                    Text(lang.s("profile.display.light")).tag(DisplaySettings.Appearance.light)
-                    Text(lang.s("profile.display.dark")).tag(DisplaySettings.Appearance.dark)
-                }
-                .pickerStyle(.segmented)
-
-                slider(titleKey: "profile.display.text", icon: "textformat.size",
-                       value: textStep,
-                       range: Double(DisplaySettings.textSteps.lowerBound)...Double(DisplaySettings.textSteps.upperBound),
-                       step: 1, valueText: stepText)
-                slider(titleKey: "profile.display.elements", icon: "square.resize",
-                       value: $display.elementScale, range: DisplaySettings.elementRange, step: 0.05,
-                       valueText: display.elementScale.formatted(.percent.precision(.fractionLength(0))
-                           .locale(AppLocale.current)))
-
-                preview
-
-                if display.textStep != 0 || display.elementScale != 1 {
-                    Button(lang.s("profile.display.reset")) {
-                        withAnimation {
-                            display.textStep = 0
-                            display.elementScale = 1
-                        }
-                    }
-                    .font(Theme.Typography.callout)
-                    .foregroundColor(Theme.Colors.accent)
-                }
-            }
-        }
-    }
-
-    private var stepText: String {
-        display.textStep == 0 ? lang.s("profile.display.deviceSize")
-            : (display.textStep > 0 ? "+" : "−") + AppLocale.number(abs(display.textStep))
-    }
-
-    private func slider(titleKey: String, icon: String, value: Binding<Double>,
-                        range: ClosedRange<Double>, step: Double, valueText: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack {
-                Label(lang.s(titleKey), systemImage: icon)
-                    .font(Theme.Typography.callout)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Spacer()
-                Text(valueText)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-            }
-            Slider(value: value, in: range, step: step)
-                .tint(Theme.Colors.accent)
-                .accessibilityLabel(lang.s(titleKey))
-                .accessibilityValue(valueText)
-        }
-    }
-
-    /// What a row of the app looks like with these settings.
-    private var preview: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            SandyAvatar(size: 34 * display.elementScale, mood: .happy)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(lang.s("profile.display.previewTitle"))
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Text(lang.s("profile.display.previewBody"))
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "checkmark.circle.fill")
-                .scaledFont(Theme.Icon.lg)
-                .foregroundColor(Theme.Colors.success)
-                .accessibilityHidden(true)
-        }
-        .padding(Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.Colors.surface))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(lang.s("profile.display.preview"))
     }
 }

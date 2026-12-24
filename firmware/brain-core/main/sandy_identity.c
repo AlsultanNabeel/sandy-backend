@@ -53,6 +53,8 @@ static void field(nvs_handle_t saved, bool have_saved, nvs_handle_t factory,
     out[0] = '\0';
 }
 
+// The same transform as the backend's node_store.code_to_node_id (lowercase, letters and
+// digits only). Keep them in lockstep, or the server never finds her owner.
 static void derive_node_id(const char *code, char *out, size_t cap) {
     size_t j = 0;
     for (size_t i = 0; code[i] && j + 1 < cap; i++) {
@@ -78,9 +80,6 @@ esp_err_t identity_init(void) {
                                  s_id.dst, sizeof(s_id.dst))
     F("pair",  SANDY_PAIR_CODE,    pair_code);
     F("dev",   SANDY_DEVICE_ID,    device_id);
-    F("mqtt",  MQTT_BROKER_URI,    mqtt_uri);
-    F("mu",    MQTT_USER,          mqtt_user);
-    F("mp",    MQTT_PASS,          mqtt_pass);
     F("voice", SANDY_VOICE_WS_URI, voice_uri);
     F("hmac",  SANDY_WS_HMAC_KEY,  hmac_key);
     F("ws",    WIFI_SSID,          wifi_ssid);
@@ -106,11 +105,10 @@ esp_err_t identity_init(void) {
                  have_factory ? "factory identity" : "saved identity");
     } else {
         status_set(SANDY_PART_IDENTITY, SANDY_ST_NOT_SET_UP);
-        ESP_LOGE(TAG, "incomplete identity:%s%s%s — flash once by cable with a real "
+        ESP_LOGE(TAG, "incomplete identity:%s%s — flash once by cable with a real "
                       "secrets.h, or provision the factory partition",
                  s_id.node_id[0] ? "" : " no pairing code",
-                 s_id.mqtt_uri[0] ? "" : " no broker",
-                 s_id.voice_uri[0] ? "" : " no voice server");
+                 s_id.voice_uri[0] ? "" : " no server");
     }
     return ESP_OK;
 }
@@ -121,8 +119,7 @@ esp_err_t identity_save(void) {
     if (e != ESP_OK) return e;
     // The owner's Wi-Fi is forgotten on reset.
     const struct { const char *key; const char *val; } rows[] = {
-        {"pair", s_id.pair_code}, {"dev", s_id.device_id}, {"mqtt", s_id.mqtt_uri},
-        {"mu", s_id.mqtt_user},   {"mp", s_id.mqtt_pass},  {"voice", s_id.voice_uri},
+        {"pair", s_id.pair_code}, {"dev", s_id.device_id}, {"voice", s_id.voice_uri},
         {"hmac", s_id.hmac_key},
     };
     for (size_t i = 0; e == ESP_OK && i < sizeof(rows) / sizeof(rows[0]); i++) {
@@ -136,5 +133,5 @@ esp_err_t identity_save(void) {
 const sandy_identity_t *identity(void) { return &s_id; }
 
 bool identity_complete(void) {
-    return s_id.node_id[0] && s_id.mqtt_uri[0] && s_id.voice_uri[0];
+    return s_id.node_id[0] && s_id.voice_uri[0];
 }

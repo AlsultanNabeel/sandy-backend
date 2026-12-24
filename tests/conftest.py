@@ -70,11 +70,34 @@ def _a_token_has_an_account(monkeypatch):
 
     def make_token(role, user_id=None, gen=0):
         db = appdb.get_db()
-        if user_id and role != "guest" and db is not None:
+        if user_id and db is not None:
             db["sandy_users"].update_one({"_id": user_id}, {"$setOnInsert": {
                 "_id": user_id, users_store.AI_CONSENT_FIELD: agreed}},
                                          upsert=True)
         return real(role, user_id=user_id, gen=gen)
 
     monkeypatch.setattr(auth_handlers, "make_token", make_token)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _sign_up_open(monkeypatch):
+    """Tests open accounts freely; who may is tested on its own (`test_sign_in_under_pressure`)."""
+    from app import config
+    monkeypatch.setattr(config, "SANDY_SIGNUP", "open", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_calls(monkeypatch):
+    """Every test starts with no call open in this process.
+
+    `calls` keeps the process's open calls in memory. A test that claimed one and never
+    released it left it there, and a later test that erased the same account waited for a
+    call that would never close; in a run in order that test came first and passed, in
+    parallel it could come after and fail.
+    """
+    from app.api.voice_ws import calls
+
+    monkeypatch.setattr(calls, "_here", {})
+    monkeypatch.setattr(calls, "_to_end", set())
     yield

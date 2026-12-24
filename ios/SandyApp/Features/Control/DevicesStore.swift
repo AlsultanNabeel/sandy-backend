@@ -19,8 +19,13 @@ final class DevicesStore: LoadableStore {
     /// ذيل طابور أوامر التحكّم التسلسلي — كل أمر ينتظره قبل ما ينفّذ، فالأوامر
     /// المتتابعة توصل العتاد بالترتيب بلا تسابق ولا إلغاء.
     private var commandChain: Task<Void, Never>?
+    /// The reload after the last command of a burst (`control`).
+    private var reconcile: Task<Void, Never>?
     /// What each device was last set to while its command is on the way, and which command.
     private var pending: [String: (state: String, generation: Int)] = [:]
+    /// The state before the commands on their way, moved on by each one that went: what a
+    /// device shows again when its latest did not.
+    private var known: [String: String] = [:]
     /// جيل آخر ضغطة تحكّم — نصالح (نعيد الجلب) مرة وحدة بعد آخر ضغطة بالدفعة
     /// فقط، بدل إعادة جلب لكل ضغطة (كانت تسبّب عاصفة إعادات ورسائل خطأ عابرة).
     private var controlGeneration = 0
@@ -77,14 +82,13 @@ final class DevicesStore: LoadableStore {
                 // A command still on its way keeps the state it asked for: this answer may
                 // predate it.
                 // One removed with «تراجع» still offered stays out until its delete is sent.
-                devices = dev.items.filter { !UndoCenter.shared.hidden.contains("device:" + $0.name) }.map { d in
+                devices = dev.filter { !UndoCenter.shared.hidden.contains("device:" + $0.name) }.map { d in
                     guard let asked = pending[d.name] else { return d }
                     var shown = d
                     shown.state = asked.state
                     return shown
                 }
-                nodes = nod.items
-                demo = dev.demo || nod.demo
+                nodes = nod
             } catch {
                 if !error.isCancellation, isCurrentLoad(gen) {
                     notify("control.loadFailed")
@@ -95,22 +99,29 @@ final class DevicesStore: LoadableStore {
         await task.value
     }
 
+    /// What a device shows the moment it is pressed, before the server answers.
+    static func shownState(_ state: String, action: String, value: String?) -> String {
+        switch action {
+        case "on", "off":     return action
+        case "set":           return value ?? state
+        case "open":          return "open"
+        case "close":         return "close"
+        default:              return state
+        }
+    }
+
     // ── التحكّم (متفائل: نعكس الحالة فورًا ثم نصالح بإعادة الجلب) ──
     // الأوامر تُنفَّذ بطابور تسلسلي (FIFO): كل ضغطة تنتظر اللي قبلها تخلص، فعشر
     // ضغطات سريعة توصل العتاد بالترتيب بلا تسابق — ولا يُلغى أي أمر.
     func control(api: APIClient, device: DeviceItem, action: String, value: String? = nil) {
-        guard !demo else { return }
         // تحديث متفائل للحالة المعروضة.
         controlGeneration &+= 1
         let myGeneration = controlGeneration
+        var asked: String?
         if let idx = devices.firstIndex(where: { $0.id == device.id }) {
-            switch action {
-            case "on", "off":     devices[idx].state = action
-            case "set":           devices[idx].state = value ?? devices[idx].state
-            case "open":          devices[idx].state = "open"
-            case "close":         devices[idx].state = "close"
-            default:              break
-            }
+            if pending[device.name] == nil { known[device.name] = devices[idx].state }
+            devices[idx].state = Self.shownState(devices[idx].state, action: action, value: value)
+            asked = devices[idx].state
             pending[device.name] = (devices[idx].state, myGeneration)
         }
         // اربط الأمر بذيل الطابور: ينتظر السابق ثم ينفّذ. فشل أمر ما يوقف الطابور.
@@ -125,11 +136,15 @@ final class DevicesStore: LoadableStore {
             }
             do {
                 try await api.controlDevice(name: device.name, action: action, value: value)
+                if let asked { known[device.name] = asked }
             } catch let error as APIError where APIClient.isNotConnected(error) {
+                putBack(device.name, myGeneration)
                 notify("control.notConnected")
             } catch let error as APIError where error.code == "not_sent" {
+                putBack(device.name, myGeneration)
                 notify("control.notReached")
             } catch {
+                putBack(device.name, myGeneration)
                 if !error.isCancellation {
                     notify("control.controlFailed")
                 }
@@ -137,11 +152,27 @@ final class DevicesStore: LoadableStore {
         }
         commandChain = command
         // مصالحة واحدة للدفعة كلها: آخر ضغطة بس تعيد الجلب بعد ما يفضى الطابور.
-        Task { @MainActor in
+        reconcile = Task { @MainActor in
             await command.value
             guard myGeneration == controlGeneration else { return }
             await load(api: api)
         }
+    }
+
+    /// Returns once nothing this store sent is still on its way: the commands, the reload after
+    /// them and a load, with every retry the client makes for them. A test ends on it, so none of
+    /// its requests lands in the next one.
+    func settled() async {
+        await commandChain?.value
+        await reconcile?.value
+        await loadTask?.value
+    }
+
+    /// The command did not go: the tile shows what it was, unless he pressed again since.
+    private func putBack(_ name: String, _ generation: Int) {
+        guard pending[name]?.generation == generation, let was = known[name],
+              let i = devices.firstIndex(where: { $0.name == name }) else { return }
+        devices[i].state = was
     }
 
     // ── إضافة/تعديل/حذف جهاز ──

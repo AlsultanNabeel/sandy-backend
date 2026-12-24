@@ -27,6 +27,8 @@ struct SignInArrival {
 private struct PersonaResponse: Decodable {
     let dialect: String?
     let customInstructions: String?
+    let replyModel: String?
+    let replyLength: String?
     let dialects: [DialectRow]?
 
     struct DialectRow: Decodable {
@@ -37,6 +39,8 @@ private struct PersonaResponse: Decodable {
     enum CodingKeys: String, CodingKey {
         case dialect
         case customInstructions = "custom_instructions"
+        case replyModel = "reply_model"
+        case replyLength = "reply_length"
         case dialects
     }
 }
@@ -89,7 +93,7 @@ private struct FeaturesResponse: Decodable {
 
 /// What the server says about features for this account: those the owner hid app-wide,
 /// and the feature switches on for it (`utils/flags.py`).
-struct ServerFeatures: Equatable {
+struct ServerFeatures: Codable, Equatable {
     var hidden: Set<String> = []
     var on: Set<String> = []
 }
@@ -195,12 +199,16 @@ extension APIClient {
         }
         return PersonaData(dialect: r.dialect ?? "palestinian",
                            customInstructions: r.customInstructions ?? "",
+                           replyModel: r.replyModel ?? "auto",
+                           replyLength: r.replyLength ?? "auto",
                            availableDialects: dialects)
     }
 
     /// تعليمات فاضية = رجوع للشخصية الافتراضية.
-    func savePersona(dialect: String, customInstructions: String) async throws {
+    func savePersona(dialect: String, customInstructions: String, replyModel: String,
+                     replyLength: String) async throws {
         try await send("/api/persona", method: "POST",
-                       body: ["dialect": dialect, "custom_instructions": customInstructions])
+                       body: ["dialect": dialect, "custom_instructions": customInstructions,
+                              "reply_model": replyModel, "reply_length": replyLength])
     }
 }

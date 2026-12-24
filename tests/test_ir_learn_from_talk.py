@@ -3,7 +3,7 @@
 Until 20 Dec 2026 only the app's device sheet could learn an infrared button: a name, the «+»,
 then ten seconds of asking the robot for the code it caught. Asked in the chat or on a call
 («علّمي زر تشغيل المروحة»), she said she had no tool for it. Now `ir_remote` arms the robot's
-receiver for the named button and returns at once; the code the robot reports on `ir/learned`
+receiver for the named button and returns at once; the code the robot reports
 inside the window is saved under that button by the server itself (`features/ir_learn`), so a
 press after she has finished speaking still counts. Her face says which button she waits for and
 then that it was saved (`robot_busy`). `buttons` lists what a remote knows, `forget` drops one.
@@ -14,11 +14,13 @@ import json
 
 import pytest
 from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
+from robot_fakes import ir_code, says
 
+from app.integrations.robot_link import Sent
 from app.brain import tools, voice
 from app.brain.ctx import TurnCtx
 from app.features import device_store, ir_learn, jobs
-from app.integrations import device_publisher, mqtt_ingest
+from app.integrations import robot_link
 from app.utils.user_profiles import active_user_profile_context
 
 MINE, THEIRS = "8421", "9001"
@@ -28,19 +30,19 @@ CODE = "9000,4500,560,560,560,1690,560"
 
 def beat(node: str) -> None:
     body = {"online": True, "uptime": 100, "outputs": PARTS, "capabilities": ["screen_busy"]}
-    mqtt_ingest._handle_message(f"sandy/node/{node}/status", json.dumps(body).encode())
+    says(node, body)
 
 
 def press(node: str, code: str = CODE) -> None:
     """The robot reports a code it caught, as `sandy_ir.c` does."""
-    mqtt_ingest._handle_message(f"sandy/node/{node}/ir/learned", code.encode())
+    ir_code(node, code)
 
 
 @pytest.fixture
 def sent(brain_db, monkeypatch):  # noqa: F811
     out = []
-    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish",
-                        lambda self, topic, payload: out.append((topic, payload)) or True)
+    monkeypatch.setattr(robot_link.RobotLinks, "_command",
+                        lambda self, address, payload: out.append((address, payload)) or Sent(True))
     # No timer threads in a test: the waiting line's end is called by hand.
     monkeypatch.setattr(ir_learn, "_later", lambda seconds, fn, *a: None)
     jobs.init_jobs(brain_db)
@@ -53,13 +55,13 @@ def sent(brain_db, monkeypatch):  # noqa: F811
     return out
 
 
-def run(user=A, **args):
+def run(user=A, confirmed=False, **args):
     with active_user_profile_context(user):
-        return tools.execute("ir_remote", args, TurnCtx(user_id=user["chat_id"], message="x"))
+        return tools.execute("ir_remote", args, TurnCtx(user_id=user["chat_id"], message="x", confirmed=confirmed))
 
 
 def busy(sent, node=MINE):
-    return [json.loads(p)["lines"] for t, p in sent if t == f"sandy/node/{node}/busy"]
+    return [json.loads(p)["lines"] for t, p in sent if t == f"{node}/busy"]
 
 
 def buttons(user=A):
@@ -76,7 +78,7 @@ def test_offered_in_the_chat_on_the_call_and_on_the_robots_call():
 def test_learn_arms_the_robot_and_her_face_says_which_button(sent):
     r = run(action="learn", button="تشغيل")
     assert r["ok"] and r["waiting"] and r["reply"]
-    assert (f"sandy/node/{MINE}/ir", "learn") in sent
+    assert (f"{MINE}/ir", "learn") in sent
     assert busy(sent)[-1] == ["بستنى زر الريموت: تشغيل"]
 
 
@@ -115,7 +117,7 @@ def test_one_remote_is_meant_when_none_is_named_and_a_wrong_name_is_refused(sent
 def test_no_button_name_is_refused_before_the_robot_is_armed(sent):
     r = run(action="learn", button="  ")
     assert not r["ok"] and r["reply"]
-    assert (f"sandy/node/{MINE}/ir", "learn") not in sent
+    assert (f"{MINE}/ir", "learn") not in sent
 
 
 def test_forget_drops_one_button_and_keeps_the_rest(sent):
@@ -123,6 +125,8 @@ def test_forget_drops_one_button_and_keeps_the_rest(sent):
         device_store.learn_ir_button("sandy_ir", "on", "1,2,3")
         device_store.learn_ir_button("sandy_ir", "off", "4,5,6")
     r = run(action="forget", button="ON")
+    assert r["needs_confirmation"] and buttons() == {"on": "1,2,3", "off": "4,5,6"}      # taught by hand: a yes first
+    r = run(action="forget", button="ON", confirmed=True)
     assert r["ok"] and buttons() == {"off": "4,5,6"}
     r = run(action="forget", button="on")
     assert not r["ok"] and r["reply"]

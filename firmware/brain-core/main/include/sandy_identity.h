@@ -12,10 +12,7 @@ typedef struct {
     char pair_code[24];     // printed on the box
     char node_id[33];       // lowercase alphanumerics of pair_code
     char device_id[33];     // voice socket id; must equal node_id
-    char mqtt_uri[128];
-    char mqtt_user[65];
-    char mqtt_pass[129];
-    char voice_uri[128];    // wss://…/voice
+    char voice_uri[128];    // wss://…/voice; the control link uses the same server
     char hmac_key[80];      // shared key until the board gets its own
     char wifi_ssid[33];     // first network, before setup saves the owner's
     char wifi_pass[65];

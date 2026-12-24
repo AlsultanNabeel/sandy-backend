@@ -62,8 +62,11 @@ final class ScheduledTasksStore: LoadableStore {
         tasks[i].status = paused ? "paused" : "running"
         clearNotice()
         do {
-            if paused { try await api.pauseScheduledTask(id: id) }
-            else { try await api.resumeScheduledTask(id: id) }
+            if paused {
+                try await api.pauseScheduledTask(id: id)
+            } else {
+                try await api.resumeScheduledTask(id: id)
+            }
         } catch {
             if let j = tasks.firstIndex(where: { $0.id == id }) { tasks[j].status = before }
             notify("tasks.saveFailed")

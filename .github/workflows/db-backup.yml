@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: MongoDB tools from the mongo image
         # The image carries mongodump and mongorestore, so there is no package to pin and
@@ -35,7 +35,7 @@ jobs:
         run: |
           scripts/ci_pull_image.sh "$MONGO_IMAGE"
           mkdir -p "$RUNNER_TEMP/bin"
-          for tool in mongodump mongorestore; do
+          for tool in mongodump mongorestore mongosh; do
             printf '#!/bin/sh\nexec docker run --rm -i --network host %s %s "$@"\n' "$MONGO_IMAGE" "$tool" >"$RUNNER_TEMP/bin/$tool"
             chmod +x "$RUNNER_TEMP/bin/$tool"
           done
@@ -54,7 +54,7 @@ jobs:
         # archive; the failed run is what says something is wrong. Artifacts of a public
         # repository can be downloaded by any signed-in user, which is why only the
         # encrypted file goes up.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ${{ env.ARCHIVE }}
           path: ${{ env.ARCHIVE }}
@@ -76,3 +76,11 @@ jobs:
           done
           [ -n "$up" ] || { echo "The throwaway server did not start"; exit 1; }
           scripts/db_backup.sh verify "$ARCHIVE"
+
+      - name: Tell the server the night is backed up
+        # Only after the restore check passed. The server alerts the owner when this mark is
+        # more than a day old (cloud/app/features/monitor.py).
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB_NAME: ${{ secrets.MONGODB_DB_NAME }}
+        run: scripts/db_backup.sh mark

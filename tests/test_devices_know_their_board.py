@@ -6,29 +6,24 @@ while it answered. Nothing wrote it on the device, so it is read from the board 
 """
 from __future__ import annotations
 
-import json
 
 import pytest
-from brain_fakes import A, brain_db  # noqa: F401 — fixture
+from brain_fakes import A, brain_db  # noqa: F401 (fixture)
+from robot_fakes import beats, install, says
 
 from app.features import device_store
-from app.integrations import mqtt_ingest
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 NODE = "8421"
 
 
-def _beat(topic: str, body: dict) -> None:
-    mqtt_ingest._handle_message(f"sandy/node/{NODE}/{topic}", json.dumps(body).encode())
-
-
 def brain_beat(**fields) -> None:
-    _beat("status", {"online": True,
-                     "outputs": [{"id": "volume", "kind": "audio"},
-                                 {"id": "mic_l", "kind": "audio"},
-                                 {"id": "mic_l_gain", "kind": "audio"},
-                                 {"id": "buzzer", "kind": "buzzer"}],
-                     **fields})
+    says(NODE, {"outputs": [{"id": "volume", "kind": "audio"},
+                            {"id": "mic_l", "kind": "audio"},
+                            {"id": "mic_l_gain", "kind": "audio"},
+                            {"id": "buzzer", "kind": "buzzer"}],
+                **fields})
 
 
 @pytest.fixture
@@ -50,10 +45,18 @@ def test_a_device_whose_board_answers_is_connected(robot):
     assert device_store.get_device("sandy_buzzer")["online"]
 
 
-# The camera and the room board were removed (14 Oct 2026). Their rows stay in the
-# database; the server passes them over, and an old board still on the broker is not heard.
+def test_a_part_he_deleted_comes_back_on_the_next_beat(robot):
+    """The robot says its parts once, as its link opens, and that link stays open for days: a
+    part deleted by mistake may not stay gone until the next one."""
+    assert device_store.delete_device("sandy_volume")["ok"]
+    beats(NODE, {"volume": 40})
+    assert device_store.get_device("sandy_volume")["state"] == "40"
 
-def test_a_retired_boards_devices_are_passed_over(robot, broker):
+
+# The camera and the room board were removed (14 Oct 2026). Their rows stay in the
+# database; the server passes them over.
+
+def test_a_retired_boards_devices_are_passed_over(robot, robots):
     from app.brain import tools
     from app.brain.ctx import TurnCtx
 
@@ -63,20 +66,17 @@ def test_a_retired_boards_devices_are_passed_over(robot, broker):
                                                 "output": "room/light"}})
     assert "room_light" not in _online()
     assert device_store.get_device("room_light") is None
-    assert not device_store.tenant_owns_topic(f"sandy/node/{NODE}/room/light")
+    assert not device_store.tenant_owns_address(f"{NODE}/room/light")
     out = tools.execute("device_control", {"device": "room_light", "action": "on"},
                         TurnCtx(user_id="userA"))
-    assert out["ok"] is False and broker.sent == []
+    assert out["ok"] is False and robots.sent == []
     assert robot["sandy_devices"].count_documents({"name": "room_light"}) == 1   # kept
 
 
-def test_an_old_board_on_the_broker_is_not_heard(robot):
+def test_what_a_retired_board_left_on_the_row_goes(robot):
     robot["sandy_nodes"].update_one({"node_id": NODE}, {"$set": {
         "outputs": [{"id": "volume", "kind": "audio"}, {"id": "cam/flash", "kind": "relay"}],
         "telemetry": {"cam_ip": "192.168.1.6", "ip": "192.168.1.5"}}})
-    _beat("room/status", {"online": True, "outputs": [{"id": "light", "kind": "servo"}]})
-    _beat("cam/status", {"ip": "192.168.1.7", "outputs": [{"id": "flash", "kind": "relay"}]})
-    _beat("cam/event", {"cmd": "snapshot"})
     assert {d["name"] for d in device_store.list_devices()} == {
         "sandy_volume", "sandy_mic_left", "sandy_mic_left_gain", "sandy_buzzer"}
     from app.features.node_store import list_nodes
@@ -92,7 +92,7 @@ def test_an_old_board_on_the_broker_is_not_heard(robot):
 def test_the_brain_going_or_in_safe_mode_is_not_connected(robot):
     brain_beat(safe=True)
     assert not _online()["sandy_volume"]
-    _beat("status", {"online": False})               # the brain's MQTT will
+    says(NODE, {"online": False})                    # its link closed
     assert not _online()["sandy_volume"]
 
 
@@ -104,40 +104,43 @@ def test_sandy_reads_it_too(robot):
     assert rows["devices"][0]["connected"] is True
 
 
-# Audit F18: «sent» meant only that the broker took it. A board whose MQTT will had come
-# was sent the command, which the broker dropped, and Sandy said «done».
-
-class _Broker:
-    def __init__(self):
-        self.sent = []
-
-    def send_to_topic(self, topic, payload):
-        self.sent.append((topic, payload))
-        return True
-
+# «Done» is said only when the board itself took the command: one that is not there is not
+# sent to, and one that never answers is said to have given no answer.
 
 @pytest.fixture
-def broker(robot, monkeypatch):
-    b = _Broker()
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher", lambda: b)
-    return b
+def robots(robot, monkeypatch):
+    return install(monkeypatch)
 
 
-def test_a_gone_board_is_not_sent_and_she_says_not_connected(robot, broker):
+def test_a_gone_board_is_not_sent_and_she_says_not_connected(robot, robots):
     from app.brain import tools
     from app.brain.ctx import TurnCtx
 
     device_store.set_state("sandy_buzzer", "happy")
-    _beat("status", {"online": False})
+    says(NODE, {"online": False})
     out = tools.execute("device_control", {"device": "sandy_buzzer", "action": "alert"},
                         TurnCtx(user_id="userA"))
     assert out["ok"] is False and "مش متّصل" in out["reply"]
     assert not out["reply"].startswith("ما اشتغل")      # not «it did not work, try again»
-    assert broker.sent == []
+    assert robots.sent == []
     assert device_store.get_device("sandy_buzzer")["state"] == "happy"
 
 
-def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, broker, monkeypatch):
+@pytest.mark.parametrize("why, words", [("offline", "مش متّصل"), ("no_answer", "ما ردّ"),
+                                        ("refused", "ما قدرت أوصّل")])
+def test_a_command_the_board_did_not_take_is_never_said_done(robot, robots, why, words):
+    from app.brain import tools
+    from app.brain.ctx import TurnCtx
+
+    device_store.set_state("sandy_buzzer", "happy")
+    robots.answer = Sent(False, why)
+    out = tools.execute("device_control", {"device": "sandy_buzzer", "action": "alert"},
+                        TurnCtx(user_id="userA"))
+    assert out["ok"] is False and words in out["reply"].replace("وما", "ما")
+    assert device_store.get_device("sandy_buzzer")["state"] == "happy"
+
+
+def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, robots, monkeypatch):
     """A scene saved with the room board's «light» still runs the rest and says what it
     did not reach, instead of failing whole."""
     # Scenes are behind their switch since 14 Dec 2026 (`scene_store.offered`).
@@ -149,11 +152,11 @@ def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, brok
     scene_store.add_scene("evening", actions=[{"device": "sandy_volume", "value": "30"},
                                               {"device": "light", "value": "on"}])
     out = tools.execute("scene_apply", {"name": "evening"}, TurnCtx(user_id="userA"))
-    assert broker.sent == [(f"sandy/node/{NODE}/volume", "30")]
+    assert robots.sent == [(f"{NODE}/volume", "30")]
     assert "light" in out["reply"] and "ما وصل" in out["reply"]
 
 
-def test_the_app_is_told_not_connected_apart_from_not_reached(robot, broker, monkeypatch):
+def test_the_app_is_told_not_connected_apart_from_not_reached(robot, robots, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "x" * 40)
     from app.api.auth_handlers import make_token
     from app.api.server import create_app
@@ -163,26 +166,46 @@ def test_the_app_is_told_not_connected_apart_from_not_reached(robot, broker, mon
     r = c.post("/api/devices/sandy_volume/control", json={"action": "set", "value": "40"},
                headers=h)
     assert r.status_code == 200 and r.get_json()["sent"] is True
-    assert broker.sent == [(f"sandy/node/{NODE}/volume", "40")]
-    _beat("status", {"online": False})
+    assert robots.sent == [(f"{NODE}/volume", "40")]
+    says(NODE, {"online": False})
     r = c.post("/api/devices/sandy_volume/control", json={"action": "set", "value": "50"},
                headers=h)
     assert r.status_code == 409 and r.get_json()["error"] == "device_offline"
-    assert len(broker.sent) == 1
+    assert len(robots.sent) == 1
+    # Its link went a moment ago and the row still says it is there: the same answer.
+    brain_beat()
+    robots.answer = Sent(False, "offline")
+    r = c.post("/api/devices/sandy_volume/control", json={"action": "set", "value": "50"},
+               headers=h)
+    assert r.status_code == 409 and r.get_json()["error"] == "device_offline"
+    robots.answer = Sent(False, "no_answer")
+    r = c.post("/api/devices/sandy_volume/control", json={"action": "set", "value": "50"},
+               headers=h)
+    assert r.status_code == 200
+    assert r.get_json()["sent"] is False and r.get_json()["why"] == "no_answer"
+
+
+def test_a_board_silent_for_three_beats_is_not_connected(robot):
+    from datetime import datetime, timedelta, timezone
+    robot["sandy_nodes"].update_one({"node_id": NODE}, {"$set": {
+        "last_seen": datetime.now(timezone.utc) - timedelta(seconds=50)}})
+    assert not _online()["sandy_volume"]
+    from app.features.node_store import get_node, list_nodes
+    assert get_node(NODE)["online"] is False and list_nodes()[0]["online"] is False
 
 
 # Audit F8: a device's state was written only by commands; the volume and the mics the
 # board reports went to the node's telemetry, so «a little lower» on a new robot counted
 # from zero and silenced her, and the app showed the mics off while they listened.
 
-def test_the_heartbeat_is_the_state_so_lower_starts_from_the_real_volume(robot, broker):
+def test_the_heartbeat_is_the_state_so_lower_starts_from_the_real_volume(robot, robots):
     from app.brain import tools
     from app.brain.ctx import TurnCtx
 
     assert device_store.get_device("sandy_volume")["state"] == "70"
     tools.execute("device_control", {"device": "sandy_volume", "by": -20},
                   TurnCtx(user_id="userA"))
-    assert broker.sent[-1] == (f"sandy/node/{NODE}/volume", "50")
+    assert robots.sent[-1] == (f"{NODE}/volume", "50")
 
 
 def test_the_mics_read_as_the_board_has_them(robot):
@@ -193,7 +216,7 @@ def test_the_mics_read_as_the_board_has_them(robot):
     assert device_store.get_device("sandy_mic_left")["state"] == "off"
 
 
-def test_a_heartbeat_older_than_a_command_does_not_write_over_it(robot, broker):
+def test_a_heartbeat_older_than_a_command_does_not_write_over_it(robot, robots):
     from datetime import datetime, timedelta, timezone
 
     from app.brain import tools
@@ -220,7 +243,7 @@ def test_no_catalogued_dimmer_takes_on_or_off():
     assert all(s["meta"].get("levels_only") for s in dimmers.values())
 
 
-def test_on_or_off_on_a_level_only_part_is_refused_with_its_range(robot, broker):
+def test_on_or_off_on_a_level_only_part_is_refused_with_its_range(robot, robots):
     volume = device_store.get_device("sandy_volume")
     assert device_store.command_payload(volume, "off") == {
         "ok": False, "error": "bad_action", "allowed": ["0..100"]}

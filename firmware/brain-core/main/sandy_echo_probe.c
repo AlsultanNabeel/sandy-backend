@@ -1,7 +1,7 @@
-// Dev only (ENABLE_REMOTE): the echo probe — see sandy_echo_probe.h.
+// Dev only (ENABLE_ECHO_PROBE): the echo probe — see sandy_echo_probe.h.
 
 #include "sandy_echo_probe.h"
-#if ENABLE_REMOTE
+#if ENABLE_ECHO_PROBE
 
 #include <stdio.h>
 #include <string.h>
@@ -200,4 +200,4 @@ void echo_probe_register(httpd_handle_t srv) {
     }
 }
 
-#endif // ENABLE_REMOTE
+#endif // ENABLE_ECHO_PROBE

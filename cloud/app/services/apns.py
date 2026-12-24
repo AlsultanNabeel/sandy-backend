@@ -11,6 +11,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 from typing import Any, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -18,11 +19,13 @@ logger = logging.getLogger(__name__)
 _PROD_HOST = "https://api.push.apple.com"
 _SANDBOX_HOST = "https://api.sandbox.push.apple.com"
 _TOKEN_TTL_S = 50 * 60  # Apple rejects provider tokens older than 60 min.
+# One push, its answer read and the try again on a broken line, ends in this.
+TOTAL_S = 10.0
 
 _lock = threading.Lock()
 _cached_token: Optional[str] = None
 _cached_at: float = 0.0
-_client = None  # lazily-built httpx.Client(http2=True)
+_client = None  # lazily built, http2, its answer read within the request's time
 
 
 def _key_p8() -> str:
@@ -38,19 +41,21 @@ def _key_p8() -> str:
     return raw.replace("\\n", "\n")
 
 
-def is_configured() -> bool:
-    """Apple's keys are all there and this is not staging: a staging server never pushes,
-    even with the keys filled in by mistake (the boot guard refuses them too)."""
+def missing() -> list:
+    """The names of what push still needs, never their values: the four settings, or
+    `APP_ENV=staging`, where nothing is pushed whatever is set (the boot guard refuses them too)."""
     from app.utils.env_guard import env_of
 
     if env_of(os.environ) == "staging":
-        return False
-    return bool(
-        _key_p8()
-        and os.getenv("APNS_KEY_ID", "").strip()
-        and os.getenv("APNS_TEAM_ID", "").strip()
-        and os.getenv("APNS_BUNDLE_ID", "").strip()
-    )
+        return ["not on staging"]
+    have = {"APNS_KEY_P8": bool(_key_p8()),
+            **{n: bool(os.getenv(n, "").strip()) for n in ("APNS_KEY_ID", "APNS_TEAM_ID", "APNS_BUNDLE_ID")}}
+    return [name for name, there in have.items() if not there]
+
+
+def is_configured() -> bool:
+    """Apple's keys are all there and this is not staging."""
+    return not missing()
 
 
 def _provider_token() -> Optional[str]:
@@ -75,11 +80,24 @@ def _provider_token() -> Optional[str]:
             return None
 
 
+def _drop_provider_token(token: str) -> None:
+    """Apple refused it: the next send signs a new one, not this one until its fifty minutes end."""
+    global _cached_token
+    with _lock:
+        if _cached_token == token:
+            _cached_token = None
+
+
+# What a later try may still deliver: the line to Apple, or Apple itself, had a bad moment.
+def may_pass(status: str) -> bool:
+    return status in ("transport_error", "http_403", "http_429") or status.startswith("http_5")
+
+
 def _http():
     global _client
     if _client is None:
-        import httpx  # http2 needs the 'h2' extra installed
-        _client = httpx.Client(http2=True, timeout=10.0)
+        from app.utils import http_read  # http2 needs the 'h2' extra installed
+        _client = http_read.whole_time_http(http2=True)
     return _client
 
 
@@ -121,20 +139,32 @@ def _post(token: str, payload: Dict[str, Any], push_type: str, priority: str) ->
     if not provider:
         return False, "no_provider_token"
 
+    # A send whose answer was lost may have arrived: the same id shows once on the phone.
+    collapse = str(payload.get("schedule_id") or uuid.uuid4().hex)[:64]
     host = _SANDBOX_HOST if os.getenv("APNS_USE_SANDBOX", "").strip() in ("1", "true", "True") else _PROD_HOST
-    try:
-        resp = _http().post(
-            f"{host}/3/device/{token}",
-            headers={
-                "authorization": f"bearer {provider}",
-                "apns-topic": os.getenv("APNS_BUNDLE_ID", "").strip(),
-                "apns-push-type": push_type,
-                "apns-priority": priority,
-            },
-            content=json.dumps(payload).encode("utf-8"),
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[apns] send transport error: %s", exc)
+    resp = None
+    until = time.monotonic() + TOTAL_S
+    for _ in range(2):   # the kept connection may have died since the last push
+        left = until - time.monotonic()
+        if left <= 0:
+            break
+        try:
+            resp = _http().post(
+                f"{host}/3/device/{token}",
+                headers={
+                    "authorization": f"bearer {provider}",
+                    "apns-topic": os.getenv("APNS_BUNDLE_ID", "").strip(),
+                    "apns-push-type": push_type,
+                    "apns-priority": priority,
+                    "apns-collapse-id": collapse,
+                },
+                content=json.dumps(payload).encode("utf-8"),
+                timeout=left,
+            )
+            break
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[apns] send transport error: %s", exc)
+    if resp is None:
         return False, "transport_error"
 
     if resp.status_code == 200:
@@ -146,5 +176,7 @@ def _post(token: str, payload: Dict[str, Any], push_type: str, priority: str) ->
         reason = resp.text[:120]
     if resp.status_code == 410 or reason in ("BadDeviceToken", "Unregistered"):
         return False, "gone"
+    if resp.status_code == 403:
+        _drop_provider_token(provider)
     logger.warning("[apns] send failed %s: %s", resp.status_code, reason)
     return False, f"http_{resp.status_code}"

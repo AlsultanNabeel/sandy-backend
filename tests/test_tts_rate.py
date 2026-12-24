@@ -17,7 +17,6 @@ def _response(mime, pcm):
                                         ("audio/L16;rate=16000", 16000),
                                         ("audio/L16", 24000)])
 def test_the_wav_carries_the_rate_the_audio_was_made_at(monkeypatch, mime, rate):
-    pytest.importorskip("google.genai")
     from app.integrations import gemini_tts
 
     class _Models:

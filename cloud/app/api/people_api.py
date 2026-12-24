@@ -14,41 +14,25 @@ tenant; another account's person is 404. A refusal's message is `lang.say`, in h
 """
 from __future__ import annotations
 
-import functools
-from datetime import datetime, timezone
 from typing import Any, Dict
 
 from flask import jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import iso, switched
 from app.brain import lang
 from app.features import people_store as P
 
 _ERRORS = {"empty": 400, "too_long": 400, "full": 409, "ambiguous": 409, "busy": 503}
 
 
-def _switched(view):
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        if not P.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
-
-
-def _iso(value: Any) -> str:
-    if not isinstance(value, datetime):
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat()
+_switched = switched(lambda user_id: P.offered(user_id))
 
 
 def _person(p: Dict[str, Any]) -> Dict[str, Any]:
     last = p.get("last")
     return {"id": p["id"], "name": p["name"], "relation": p["relation"], "work": p["work"],
-            "notes": p["notes"], "mentions": p["mentions"], "updated_at": _iso(p.get("updated_at")),
-            "last": {"at": _iso(last.get("at")), "about": last.get("about") or "",
+            "notes": p["notes"], "mentions": p["mentions"], "updated_at": iso(p.get("updated_at")),
+            "last": {"at": iso(last.get("at")), "about": last.get("about") or "",
                      "via": last.get("via") or ""} if last else None}
 
 

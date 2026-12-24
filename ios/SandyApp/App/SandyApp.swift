@@ -11,8 +11,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// A session is kept on this phone; a test answers for it.
     var hasSession: () -> Bool = { APIClient(baseURL: Backend.currentURL).token != nil }
 
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
         // A banner button or a silent push can launch the app with no screen: the notification
         // delegate and the buttons' category are set before this returns, and a kept session
         // lets what they schedule go through.
@@ -21,6 +23,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // No call runs at launch: clear any call Live Activity a killed run left behind.
         CallLiveActivity.endStale()
         return true
+    }
+
+    /// Upright, except while Sandy's browser is on show (`Orientation`).
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        MainActor.assumeIsolated { Orientation.allowed }
     }
 
     func application(_ application: UIApplication,
@@ -113,6 +121,10 @@ struct SandyApp: App {
             .environment(\.locale, AppLocale.locale(for: lang.lang))
             // Text size, element size and light / dark from Profile › Display.
             .sandyDisplay()
+            // A link in her reply is told from the same one opened by another app or a page.
+            .environment(\.openURL, OpenURLAction { url in
+                DeepLinkRouter.shared.handle(url, outside: false) ? .handled : .systemAction
+            })
             .onOpenURL { url in
                 if DeepLinkRouter.shared.handle(url) { return }
                 #if canImport(GoogleSignIn)
@@ -138,6 +150,7 @@ struct RootView: View {
             case .consent:     ConsentView()
             case .onboarding:  OnboardingView()
             case .chat:        MainTabView().id(state.dataEpoch)
+            case .updateRequired: UpdateRequiredView()
             }
         }
         // Launch-screen mark fades out over the already-rendered app; never blocks touches.
@@ -165,6 +178,7 @@ struct RootView: View {
             if state.stage == .chat { Task { await Outbox.shared.retryParked(state.api) } }
             // A reminder made away from the phone while it was in the background rings here.
             if state.stage == .chat { Task { await SchedulesStore.reloadReminders(api: state.api) } }
+            if state.stage == .chat { Task { await state.refreshFeatures() } }
             // A focus session moved on while away: the lock screen follows.
             if state.stage == .chat { Task { await FocusLiveActivity.shared.refresh(api: state.api) } }
         }

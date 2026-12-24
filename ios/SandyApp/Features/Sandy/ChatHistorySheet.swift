@@ -80,6 +80,7 @@ struct ChatHistorySheet: View {
                         Section {
                             ForEach(convs) { c in
                                 Button { open(c.id) } label: { row(c.title, sub: "") }
+                                    .task { await store.loadOlder(api: state.api, after: c.id) }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                         Button(role: .destructive) {
                                             Task { await store.delete(api: state.api, id: c.id) }
@@ -187,29 +188,12 @@ struct ChatHistorySheet: View {
     }
 
     private func bucket(_ iso: String) -> String {
-        guard let d = parseISO(iso) else { return "older" }
+        guard let d = NotificationManager.parseISO(iso) else { return "older" }
         let cal = Calendar.current
         if cal.isDateInToday(d) { return "today" }
         if cal.isDateInYesterday(d) { return "yesterday" }
         if let days = cal.dateComponents([.day], from: d, to: Date()).day, days < 7 { return "week" }
         return "older"
-    }
-
-    // Built once: `grouped` parses every row's date on each render, and a
-    // formatter per call made opening the history sheet visibly slower.
-    private static let isoFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let isoPlain: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f
-    }()
-
-    private func parseISO(_ iso: String) -> Date? {
-        Self.isoFractional.date(from: iso) ?? Self.isoPlain.date(from: iso)
     }
 }
 

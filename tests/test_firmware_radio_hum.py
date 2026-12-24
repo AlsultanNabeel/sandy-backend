@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import face_source
 from app.features import idle_life
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +42,7 @@ def _case(frame: str, name: str) -> str:
 
 
 def test_a_hum_lasts_the_beats_ms_with_a_cap_that_covers_the_server_s():
-    face = _src("sandy_face.c")
+    face = face_source()
     cap = int(re.search(r"#define LIFE_HUM_MAX_MS\s+(\d+)", face).group(1))
     assert cap >= idle_life.RADIO_HUM_MS > idle_life.RADIO_HUM_GAP_S * 1000
     # A hum goes on (S) for the beat's ms, up to its cap in the moves' table.
@@ -50,20 +51,20 @@ def test_a_hum_lasts_the_beats_ms_with_a_cap_that_covers_the_server_s():
 
 
 def test_a_hum_while_she_hums_only_lengthens_it():
-    setter = _fn(_src("sandy_face.c"), "static void life_timer_cb(")
+    setter = _fn(face_source(), "void life_timer_cb(")
     assert "s_life == LIFE_HUM" in setter and "s_life_dur" in setter
 
 
 def test_still_ends_the_move_under_way():
-    face = _src("sandy_face.c")
+    face = face_source()
     beat = _fn(face, "void face_idle_beat(")
     assert f'"{idle_life.STILL_MOVE}"' in beat and "s_life_stop" in beat
-    timer = _fn(face, "static void life_timer_cb(")
+    timer = _fn(face, "void life_timer_cb(")
     assert "s_life_stop" in timer and "life_end()" in timer
 
 
 def test_the_hum_blinks_and_moves_only_small_things():
-    frame = _fn(_src("sandy_face.c"), "static void life_frame(")
+    frame = _fn(face_source(), "void life_frame(")
     hum = _case(frame, "LIFE_HUM")
     assert "life_shift(" not in hum            # no whole-face redraw every 40 ms over the radio
     assert "life_pupils(" in hum and "life_eyes(" in hum   # a sway of the eyes and a blink

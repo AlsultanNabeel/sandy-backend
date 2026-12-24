@@ -68,11 +68,11 @@ def test_how_often_and_how_it_tells_still_change_at_once(on):
 
 @pytest.mark.parametrize("robot", [False, True])
 def test_a_call_changes_its_words_too_the_robots_as_the_apps(on, robot):
-    names = {d["name"]: d for d in voice.declarations(end_call=robot, user_id="userA")}
+    names = {d["name"]: d for d in voice.declarations(robot=robot, user_id="userA")}
     update = names["task_update"]["parameters"]["properties"]
     assert {"instructions", "check_tool", "check_args", "notify_how"} <= set(update)
     assert update["check_args"]["properties"], "Gemini refuses an object with no fields"
-    assert ("end_call" in names) == robot
+    assert "end_call" in names, "every call can be ended by asking"
     with active_user_profile_context(A), lang.using("ar"):
         done = voice.dispatch("task_update", {"id": on, "instructions": "شوفي سعر الفضة",
                                               "check_tool": "web_search",
@@ -81,10 +81,10 @@ def test_a_call_changes_its_words_too_the_robots_as_the_apps(on, robot):
 
 
 def test_the_robots_call_has_the_task_tools_only_with_the_switch(on, monkeypatch):
-    names = {d["name"] for d in voice.declarations(end_call=True, user_id="userA")}
+    names = {d["name"] for d in voice.declarations(robot=True, user_id="userA")}
     assert {"task_create", "task_list", "task_update", "task_cancel", "end_call"} <= names
     monkeypatch.setenv("SANDY_FLAGS", "{}")
-    assert "task_update" not in {d["name"] for d in voice.declarations(end_call=True, user_id="userA")}
+    assert "task_update" not in {d["name"] for d in voice.declarations(robot=True, user_id="userA")}
 
 
 # ── the Tasks screen: a change is previewed (the same question as by talk), then saved ──
@@ -222,7 +222,7 @@ def test_a_task_by_talk_is_made_in_the_turn_with_nothing_waiting(brain_db, monke
     model = ScriptedModel(tools_reply(call("task_create", **args)), text_reply("ok"))
     with active_user_profile_context(A):
         state = loop.run_turn("check gold every hour" if language == "en" else "كل ساعة شوفيلي سعر الدهب",
-                              user_id="userA", chat_id="userA", source="web", complete=model)
+                              user_id="userA", chat_id="userA", complete=model)
         assert len(tasks.running()) == 1
     assert not state["pending_state"]
     # What the tool said, how often in people's words, is what the model was told.

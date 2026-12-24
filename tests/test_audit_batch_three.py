@@ -19,7 +19,7 @@ def api(monkeypatch):
     from app.api.server import create_app
     monkeypatch.setenv("JWT_SECRET", SECRET)
     db = mongomock.MongoClient().db
-    monkeypatch.setattr("app.db.get_db", lambda: db)
+    monkeypatch.setattr("app.db._mongo_db", db)
     return create_app(mongo_db=db).test_client(), db
 
 

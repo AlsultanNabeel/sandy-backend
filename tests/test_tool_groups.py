@@ -65,7 +65,8 @@ _SAID = {
     "radio": ["شغلي اذاعة القرآن", "play some jazz radio", "وقفي الراديو", "علّي الصوت"],
     "listen": ["شو حكينا بالاجتماع امبارح؟", "احفظي جلسة الاستماع", "what did the lecture say"],
     "pages": ["اعمليلي صفحة للمصاريف", "زيدي رسم بياني على صفحة البيت", "make me a dashboard for my gym"],
-    "app": ["غيري لهجتك للشامية", "خلي ميزانيتي 3000", "رتبي الشاشة الرئيسية", "وقت تركيز ساعتين",
+    "app": ["غيري لهجتك للشامية", "جاوبيني بالموديل الكبير دايما", "always use the big model",
+            "خلي ردودك أطول", "اختصري دايما", "keep your replies shorter", "خلي ميزانيتي 3000", "رتبي الشاشة الرئيسية", "وقت تركيز ساعتين",
             "طفي الإشعارات"],
     "robot": ["حدّثي الروبوت", "حركي راسك", "عيد ميلادي 14 فبراير", "رحبي فيي لما ارجع عالبيت"],
     "rules": ["شو قواعدك؟", "امسحي القاعدة تبعت الايموجي", "بعتيلي ملخص أسبوعي كل جمعة"],
@@ -137,7 +138,7 @@ def test_a_chat_turn_loads_a_group_and_uses_it_the_next_step(brain_db, monkeypat
                           tools_reply(call("radio_control", "c2", action="stop")),
                           text_reply("وقفته"))
     with active_user_profile_context(A):
-        loop.run_turn("سكّريه", user_id="userA", chat_id="userA", source="web", complete=model)
+        loop.run_turn("سكّريه", user_id="userA", chat_id="userA", complete=model)
     assert "radio_control" not in model.tool_names[0] and tool_groups.MORE in model.tool_names[0]
     assert "radio_control" in model.tool_names[1]
     answer = json.loads(model.seen[1][-1]["content"])
@@ -153,3 +154,22 @@ def test_the_core_comes_first_whatever_the_message_adds(everything_on):  # noqa:
     core = json.dumps([s for s in offered if s["function"]["name"] in tool_groups.CORE],
                       ensure_ascii=False)[:-1]
     assert plain.startswith(core) and tables.startswith(core)
+
+
+@pytest.mark.parametrize("message", [
+    "ضيفي حليب", "وضيفي خبز", "بدي تذكّريني بالدوا", "احذفي آخر مصروف", "شو سعر الذهب اليوم؟",
+    "كيف الطقس بكرا؟", "صرفت خمسين على الغدا", "طفّي المكيف بعد ساعة", "اعمليلي صفحة للمصاريف",
+    "دوري على الذهب", "وين صورة البحر؟", "remind me tomorrow at 9am", "please add milk",
+    "what's the weather tomorrow?", "look up gold prices in Amman", "show me my photos"])
+def test_words_only_a_tool_can_answer_are_known(message):
+    assert tool_groups.asks(message)
+
+
+@pytest.mark.parametrize("message", [
+    "مرحبا", "كيفك؟", "احكيلي نكتة", "ضفت الملح وطلعت الطبخة زاكية", "عندي ضيوف اليوم",
+    "رجعت من الشغل تعبان", "بحب صوت المطر", "اعمليلي خطة دراسة", "علي صاحبي اجا", "وقفت السيارة",
+    "دوري بكرا", "I added salt and it was great", "in order to win you need luck",
+    "the light in the room is nice", "tell me a joke", "",
+    "لخصي هالنص: " + "كلام طويل " * 40 + "ضيفي ملح"])
+def test_plain_talk_and_stories_ask_for_nothing(message):
+    assert not tool_groups.asks(message)

@@ -59,5 +59,5 @@ typedef enum {
     SPK_SOUND_COUNT
 } sandy_spk_sound_t;
 
-// Queues and returns at once (tones that don't fit are dropped); safe from MQTT.
+// Queues and returns at once (tones that don't fit are dropped); safe from the link's task.
 void     spk_play(sandy_spk_sound_t sound);

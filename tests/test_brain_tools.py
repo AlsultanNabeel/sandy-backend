@@ -12,6 +12,7 @@ from app.brain import tools
 from app.brain.ctx import TurnCtx
 from app.utils.time import USER_TZ
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 
 def _run(name, **args):
@@ -220,14 +221,14 @@ def test_device_control_calls_the_same_handler_and_gate(tenant_a, monkeypatch):
     sent = {}
 
     class _Client:
-        def send_to_topic(self, topic, payload):
-            sent["topic"], sent["payload"] = topic, payload
-            return True
+        def send_to_device(self, address, payload):
+            sent["address"], sent["payload"] = address, payload
+            return Sent(True)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher", lambda: _Client())
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: _Client())
     device_store.add_device("living_light", "ضوء الصالة", "switch", on_node("light"))
     out = _run("device_control", device="living_light", action="on")
-    assert out["ok"] and sent == {"topic": "sandy/node/n1/light", "payload": "on"}
+    assert out["ok"] and sent == {"address": "n1/light", "payload": "on"}
     out = _run("device_control", device="غسالة", action="on")
     assert out["ok"] is False and "ضوء الصالة" in out["reply"]
 
@@ -235,7 +236,7 @@ def test_device_control_calls_the_same_handler_and_gate(tenant_a, monkeypatch):
 def test_world_tools_reach_their_providers(tenant_a, monkeypatch):
     seen = []
     monkeypatch.setattr("app.features.research.web_answer",
-                        lambda q, msg: seen.append(("web", q)) or "📌 الملخص:\nخبر")
+                        lambda q, msg: seen.append(("web", q)) or (True, "📌 الملخص:\nخبر"))
     monkeypatch.setattr("app.features.weather.get_weather",
                         lambda city: seen.append(("weather", city)) or dict(
                             city=city, description="مشمس", temp_c=20, feels_like_c=19,

@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import pytest
 from test_browser_fill import _fill, _job, _last_job, _level, world  # noqa: F401
-from brain_fakes import brain_db  # noqa: F401
+from brain_fakes import brain_db, chat_lines  # noqa: F401
 
 from app.brain import lang
-from app.features import browser_job
+from app.features import browser_agent, browser_ask, browser_job, browser_store, browser_view
+from app.features import browser_told
 
 MODEL = "The form could not be completed because the user did not provide all required information."
 NOT_SENT = {"ar": "ما انبعت", "en": "wasn't sent"}
@@ -20,13 +21,13 @@ def test_an_agent_that_stops_on_empty_actions_is_told_as_not_sent(world, monkeyp
     _level("submit")
 
     async def agent(row, gate, client, tab, user_id, asked):
-        return {"status": browser_job.DONE, "result": MODEL}
+        return {"status": browser_store.DONE, "result": MODEL}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     out = _fill(language)
     assert out["ok"] is False and NOT_SENT[language] in out["reply"]
     assert "✅" not in out["reply"] and MODEL not in out["reply"]
     job = _job(_last_job())
-    assert job["status"] == browser_job.FAILED and job["reason"] == "unfinished" and not job.get("result")
+    assert job["status"] == browser_store.FAILED and job["reason"] == "unfinished" and not job.get("result")
 
 
 def _yes(language):
@@ -38,7 +39,6 @@ def _yes(language):
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_sent_is_said_of_a_send_the_site_answered_well(world, language):  # noqa: F811
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] and "✅" in done["reply"]
 
 
@@ -46,24 +46,55 @@ def test_sent_is_said_of_a_send_the_site_answered_well(world, language):  # noqa
 def test_a_site_that_refuses_the_send_is_not_told_as_sent(world, language, words):  # noqa: F811
     world.answered = 500
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and words in done["reply"] and "✅" not in done["reply"]
-    assert _job(_last_job())["status"] == browser_job.FAILED
+    assert _job(_last_job())["status"] == browser_store.FAILED
 
 
 @pytest.mark.parametrize("language, words", [("ar", "ما وصلني رد"), ("en", "no answer from the site")])
 def test_a_send_with_no_answer_is_not_told_as_sent(world, language, words):  # noqa: F811
     world.answered = None
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and words in done["reply"] and "✅" not in done["reply"]
+
+
+@pytest.mark.parametrize("language, words", [("ar", "ما بقدر أأكد"), ("en", "can't confirm")])
+@pytest.mark.parametrize("answered, reads", [(None, "unsure"), (200, "sent"), (500, "refused")])
+@pytest.mark.parametrize("breaks", ["html", "settle"])
+def test_an_error_after_the_send_was_pressed_is_never_told_as_not_sent(world, monkeypatch, language, words,  # noqa: F811
+                                                                       answered, reads, breaks):
+    from app.integrations import browser_cdp
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("connection closed")
+    world.answered = answered
+    _level("submit")
+    asked = _fill(language)
+    monkeypatch.setattr(browser_cdp, breaks, down)
+    said = _fill(language, confirmed_job=asked["ids"][0])["reply"]
+    assert NOT_SENT[language] not in said and "Try again" not in said and "جرّب" not in said
+    assert (words in said) is (reads == "unsure") and ("✅" in said) is (reads == "sent")
+
+
+def test_an_error_before_the_send_was_pressed_is_still_not_sent(world, monkeypatch):  # noqa: F811
+    from app.integrations import browser_cdp
+    _level("submit")
+    asked = _fill("en")
+    real = browser_cdp.within
+
+    async def within(work, *args, **kwargs):
+        out = await real(work, *args, **kwargs)
+        if world.pressed:
+            raise RuntimeError("connection closed")      # at the very first move of the mouse
+        return out
+    monkeypatch.setattr(browser_cdp, "within", within)
+    assert NOT_SENT["en"] in _fill("en", confirmed_job=asked["ids"][0])["reply"]
 
 
 @pytest.mark.parametrize("reason", ["unfinished", "broke", "gate", "steps", "cost", "slow", "step_slow", "unsent"])
 @pytest.mark.parametrize("language, words", [("ar", ("ما انبعت", "ما بعت")), ("en", ("wasn't sent", "was sent", "sent nothing"))])
 def test_every_other_end_says_it_was_not_sent(reason, language, words):
     with lang.using(language):
-        said = browser_job.told({"status": browser_job.FAILED, "reason": reason, "site": "x.example"})
+        said = browser_told.told({"status": browser_store.FAILED, "reason": reason, "site": "x.example"})
     assert any(w in said for w in words) and "✅" not in said
 
 
@@ -77,10 +108,10 @@ def _take_and_give(job, times=2):
     from app.utils.user_profiles import active_user_profile_context
     for _ in range(times):
         with active_user_profile_context(A):
-            assert browser_job.take_over(job)
+            assert browser_view.take_over(job)
         _t.sleep(0.8)                                         # the fill sees it is his
         with active_user_profile_context(A):
-            assert browser_job.give_back(job)
+            assert browser_view.give_back(job)
         _t.sleep(0.8)
 
 
@@ -100,7 +131,7 @@ def test_a_question_waiting_for_his_yes_still_waits_after_he_takes_and_gives_bac
     asked = _fill("en")
     job = asked["ids"][0]
     _take_and_give(job)
-    assert _job(job)["status"] == browser_job.HELD and len(runs) == 1
+    assert _job(job)["status"] == browser_store.HELD and len(runs) == 1
     done = _fill("en", confirmed_job=job)
     assert done["ok"] and "✅" in done["reply"] and len(_releases(world)) == 1 and len(runs) == 1
     assert world.released == ["st1"]
@@ -114,7 +145,7 @@ def test_a_yes_while_the_page_is_his_answers_the_question_still_open(world):  # 
     asked = _fill("en")
     job = asked["ids"][0]
     with active_user_profile_context(A):
-        browser_job.take_over(job)
+        browser_view.take_over(job)
     done = _fill("en", confirmed_job=job)
     assert done["ok"] and "✅" in done["reply"] and len(_releases(world)) == 1
 
@@ -122,7 +153,7 @@ def test_a_yes_while_the_page_is_his_answers_the_question_still_open(world):  # 
 # ── The lines she writes while it works, and the one question ──
 
 def _chat(db, thread):
-    return [m["text"] for m in (db["conversations"].find_one({"_id": thread}) or {}).get("messages") or []]
+    return [m["text"] for m in chat_lines(db, thread)]
 
 
 def test_progress_stops_the_moment_the_question_arrives_and_the_question_comes_once(world, monkeypatch, brain_db):  # noqa: F811
@@ -131,6 +162,7 @@ def test_progress_stops_the_moment_the_question_arrives_and_the_question_comes_o
     from test_browser_fill import C9, _wait_for
     _level("submit")
     world.mode = "slow"
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
     monkeypatch.setattr(browser_job, "PROGRESS_S", 0.4)
     _fill("en", thread=C9)
@@ -145,7 +177,7 @@ def test_progress_stops_the_moment_the_question_arrives_and_the_question_comes_o
     ("ar", "هلّق عند «Telephone»", "خطوات"), ("en", "now at «Telephone»", "steps")])
 def test_where_a_fill_is_said_without_a_count(language, seen, unseen):
     with lang.using(language):
-        said = browser_job.state_line({"status": browser_job.RUNNING, "site": "x.example",
+        said = browser_job.state_line({"status": browser_store.RUNNING, "site": "x.example",
                                        "progress": {"steps": 1, "field": "Telephone"}})
     assert seen in said and unseen not in said
 
@@ -156,8 +188,8 @@ def test_a_fill_that_ended_takes_its_question_with_it(world, monkeypatch, brain_
     from app.brain import pending
     _level("submit")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
-    monkeypatch.setattr(browser_job, "HOLD_S", 0.5)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_ask, "HOLD_S", 0.5)
     _fill("en", thread=C9)
     _wait_for(lambda: any("didn't hear back" in t for t in _chat(brain_db, C9)))
     assert pending.load(C9, "userA", brain_db) is None
@@ -175,7 +207,7 @@ def test_an_unrelated_message_never_asks_the_fills_question_again_nor_lets_it_go
     state = held
     for _ in range(2):
         with active_user_profile_context(A):
-            out = loop.run_turn(message, user_id="userA", chat_id="userA", source="web", pending_state=state,
+            out = loop.run_turn(message, user_id="userA", chat_id="userA", pending_state=state,
                                 complete=ScriptedModel(text_reply("ok")))
         state = out["pending_state"]
         assert question not in out["final_response"] and state and state["steps"][0]["ids"] == ["j1"]
@@ -236,7 +268,6 @@ def test_a_technical_page_is_said_in_a_sentence_never_pasted(world, monkeypatch,
     world.result = ECHO
     seen = _judge(monkeypatch, '{"accepted": true, "reason": ""}')
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] and "✅" in done["reply"] and words in done["reply"]
     assert '"headers"' not in done["reply"] and "httpbin.org" not in done["reply"].replace("forms.example.com", "")
     assert seen[0][0] == "fill_result" and not _job(_last_job()).get("result")
@@ -246,9 +277,8 @@ def test_a_technical_page_is_said_in_a_sentence_never_pasted(world, monkeypatch,
 def test_a_page_that_refuses_is_said_with_its_reason_and_not_as_sent(world, monkeypatch, language):  # noqa: F811
     _judge(monkeypatch, '{"accepted": false, "reason": "رقم الهاتف غير صحيح"}')
     done = _yes(language)
-    print("DBG", done, _job(_last_job()).get("status"))
     assert done["ok"] is False and "رقم الهاتف غير صحيح" in done["reply"] and "✅" not in done["reply"]
-    assert _job(_last_job())["status"] == browser_job.FAILED
+    assert _job(_last_job())["status"] == browser_store.FAILED
 
 
 def test_a_reason_with_a_link_or_marks_never_reaches_him(world, monkeypatch):  # noqa: F811
@@ -290,7 +320,7 @@ def test_a_yes_that_only_opens_the_next_page_of_the_order_goes_on_and_asks_again
     with lang.using(language):
         assert done["reply"] == lang.say("fill_next_page", site="forms.example.com")
     # The next page's send is asked of him again, in his chat, never taken by the yes before.
-    assert _wait_status(browser_job.HELD) and len(world.pressed) == 3
+    assert _wait_status(browser_store.HELD) and len(world.pressed) == 3
 
 
 def _wait_status(status, seconds=10.0):
@@ -308,9 +338,9 @@ def test_the_next_page_goes_on_at_most_a_few_times(world, monkeypatch):  # noqa:
     _level("submit")
     job = _fill("en")["ids"][0]
     for _ in range(browser_job.MORE_PAGES + 1):
-        assert _wait_status(browser_job.HELD)
+        assert _wait_status(browser_store.HELD)
         _fill("en", confirmed_job=job)
-    assert _wait_status(browser_job.FAILED)
+    assert _wait_status(browser_store.FAILED)
     assert _job(_last_job())["reason"] == "more"
 
 
@@ -323,15 +353,15 @@ def test_an_agent_done_before_the_final_send_is_told_to_press_it_and_he_is_asked
     asks_him, runs = browser_job.AGENT, []
 
     async def agent(row, gate, client, tab, user_id, asked):
-        runs.append(browser_job._task(row))
+        runs.append(browser_agent._task(row))
         if len(runs) < 3:
-            return {"status": browser_job.DONE, "result": "The order page is ready."}
+            return {"status": browser_store.DONE, "result": "The order page is ready."}
         return await asks_him(row, gate, client, tab, user_id, asked)
     monkeypatch.setattr(browser_job, "AGENT", agent)
     out = _fill("en")
     assert out["needs_confirmation"] and len(runs) == 3
-    assert browser_job._NUDGE not in runs[0] and runs[1].endswith(browser_job._NUDGE)
-    assert _job(_last_job())["status"] == browser_job.HELD
+    assert browser_agent._NUDGE not in runs[0] and runs[1].endswith(browser_agent._NUDGE)
+    assert _job(_last_job())["status"] == browser_store.HELD
 
 
 def test_it_is_told_so_up_to_three_times_and_then_the_fill_is_unfinished(world, monkeypatch):  # noqa: F811
@@ -340,7 +370,7 @@ def test_it_is_told_so_up_to_three_times_and_then_the_fill_is_unfinished(world, 
 
     async def agent(row, gate, client, tab, user_id, asked):
         runs.append(row.get("nudged"))
-        return {"status": browser_job.DONE, "result": ""}
+        return {"status": browser_store.DONE, "result": ""}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     _fill("en")
     assert runs == [None, 1, 2, 3]

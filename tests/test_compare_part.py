@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
-from brain_fakes import A, B, ScriptedModel, brain_db, text_reply  # noqa: F401
+from brain_fakes import A, B, ScriptedModel, brain_db, chat_lines, text_reply  # noqa: F401
 
 from app.brain import loop, parts
 from app.features import hub, jobs
@@ -43,7 +43,7 @@ Source: https://example.com/review
 
 def _turn(uid, reply, message):
     with active_user_profile_context(PROFILES[uid]):
-        return loop.run_turn(message, user_id=uid, chat_id=uid, source="web",
+        return loop.run_turn(message, user_id=uid, chat_id=uid,
                              complete=ScriptedModel(text_reply(reply)))
 
 
@@ -139,11 +139,10 @@ def test_kept_with_the_message_in_his_conversation(brain_db):  # noqa: F811
     cid = uuid.uuid4().hex
     assert say_in(brain_db, "userA", cid, "خلصت", reply_parts=[GOOD, {"type": "action", "do": "undo",
                                                                       "label": "x", "turn": "t" * 10}])
-    doc = brain_db["conversations"].find_one({"_id": cid})
-    assert doc["messages"][-1]["parts"] == [GOOD]
+    assert chat_lines(brain_db, cid)[-1]["parts"] == [GOOD]
     # A line with no parts keeps the old shape.
     assert say_in(brain_db, "userA", cid, "سطر")
-    assert "parts" not in brain_db["conversations"].find_one({"_id": cid})["messages"][-1]
+    assert "parts" not in chat_lines(brain_db, cid)[-1]
 
 
 @pytest.fixture
@@ -155,7 +154,7 @@ def job_on(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setattr("app.api.conversations_api.say_in",
                         lambda db, uid, cid, text, live=None, reply_parts=None:
                         said.append((uid, cid, reply_parts)) or True)
-    monkeypatch.setattr(jobs, "_push", lambda uid, body: True)
+    monkeypatch.setattr(jobs, "push", lambda uid, body: True)
     monkeypatch.setattr("app.api.voice_ws.calls.live", lambda account: False)
     return said
 
@@ -208,13 +207,12 @@ def test_the_job_is_asked_for_a_table_only_in_the_chat_with_the_switch(job_on, m
     assert "Markdown table" in systems[0] and "Markdown table" not in systems[1]
 
 
-def test_the_chat_is_asked_for_a_table_the_call_never(brain_db, monkeypatch):  # noqa: F811
+def test_the_chat_is_asked_for_a_table_with_the_switch_only(brain_db, monkeypatch):  # noqa: F811
     from app.brain import context
     monkeypatch.setenv("SANDY_FLAGS", json.dumps({parts.SWITCH: ["userA"]}))
     with active_user_profile_context(A):
         chat = "".join(context.build_system("userA", "قارنيلي"))
-        call = "".join(context.build_system("userA", "قارنيلي", spoken=True))
     with active_user_profile_context(B):
         other = "".join(context.build_system("userB", "compare"))
     assert context.COMPARE_RULE.strip() in chat
-    assert context.COMPARE_RULE.strip() not in call and context.COMPARE_RULE.strip() not in other
+    assert context.COMPARE_RULE.strip() not in other

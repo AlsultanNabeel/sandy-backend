@@ -18,6 +18,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db import configure, get_db
 from app.utils import request_cache
+from app.utils.time import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,8 @@ def init_users_store(mongo_db) -> None:
             [("provider", 1), ("provider_sub", 1)], unique=True, background=True
         )
         mongo_db[_COLL].create_index([("email", 1)], background=True)
+        # A confirmation link, opened signed out (`user_by_notify_token`); few rows hold one.
+        mongo_db[_COLL].create_index("notify_email.token", sparse=True, background=True)
         logger.info("[UsersStore] ready")
     except Exception as e:  # noqa: BLE001
         logger.warning(f"[UsersStore] index skipped: {e}")
@@ -100,21 +103,16 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _as_aware_utc(dt: Optional[datetime]) -> Optional[datetime]:
-    """Mongo returns naive datetimes that are actually UTC."""
-    if dt is None:
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
-
-
 # ── reads ────────────────────────────────────────────────────────────────
 
 def get_user(user_id: str) -> Optional[Dict[str, Any]]:
     coll = _coll()
     if coll is None or not user_id:
         return None
-    # Read once a request (auth's language, the persona, the profile, a tool's budget…).
-    return request_cache.read((_COLL, user_id), lambda: coll.find_one({"_id": user_id}))
+    # Read once a request (auth's language, the persona, the profile, a tool's budget…), without
+    # his pages' undo copies: up to twenty whole layouts, read by `screen_layout` alone.
+    from app.features.screen_layout import HISTORY_FIELD
+    return request_cache.read((_COLL, user_id), lambda: coll.find_one({"_id": user_id}, {HISTORY_FIELD: 0}))
 
 
 # The account's token generation: a token carries the one it was issued on, and only a
@@ -160,6 +158,14 @@ def fresh_onboarding() -> Dict[str, Any]:
     return {"done": False, "preferred_name": "", "interests": [], "notes": ""}
 
 
+def oauth_user(provider: str, provider_sub: str) -> Optional[Dict[str, Any]]:
+    """The account of a Google or Apple identity, or None."""
+    coll = _coll()
+    if coll is None or not provider or not provider_sub:
+        return None
+    return coll.find_one({"provider": provider, "provider_sub": provider_sub})
+
+
 def upsert_from_oauth(
     provider: str,
     provider_sub: str,
@@ -174,7 +180,7 @@ def upsert_from_oauth(
         return None
 
     now = _now()
-    existing = coll.find_one({"provider": provider, "provider_sub": provider_sub})
+    existing = oauth_user(provider, provider_sub)
     if existing:
         updates = {"last_seen_at": now}
         # Refresh profile fields if the provider now gives us more.
@@ -205,7 +211,7 @@ def upsert_from_oauth(
         coll.insert_one(doc)
     except DuplicateKeyError:
         # Two first sign-ins raced; return the one that won.
-        return coll.find_one({"provider": provider, "provider_sub": provider_sub})
+        return oauth_user(provider, provider_sub)
     return doc
 
 
@@ -374,7 +380,7 @@ def get_notify_email(user_id: str) -> Dict[str, Any]:
     doc = coll.find_one({"_id": user_id}, {NOTIFY_EMAIL_FIELD: 1}) or {}
     saved = dict(doc.get(NOTIFY_EMAIL_FIELD) or {})
     if saved.get("asked_at") is not None:
-        saved["asked_at"] = _as_aware_utc(saved["asked_at"])
+        saved["asked_at"] = as_utc(saved["asked_at"])
     return saved
 
 
@@ -391,24 +397,23 @@ def set_notify_email(user_id: str, value: Optional[Dict[str, Any]]) -> bool:
 NOTIFY_LINKS_FIELD = "notify_links"
 
 
-def notify_links_since(user_id: str, since: datetime) -> int:
-    """How many confirmation links went to this account since ``since``; kept apart from the
-    address, so forgetting it does not start the count again."""
+def take_notify_link(user_id: str, at: datetime, since: datetime, most: int) -> bool:
+    """A place for one more confirmation link at ``at``, before it is sent: False when ``most``
+    went since ``since``, however many ask at once. Kept apart from the address, so forgetting it
+    does not start the count again."""
     coll = _coll()
     if coll is None or not user_id:
-        return 0
-    doc = coll.find_one({"_id": user_id}, {NOTIFY_LINKS_FIELD: 1}) or {}
-    return sum(1 for at in doc.get(NOTIFY_LINKS_FIELD) or [] if _as_aware_utc(at) >= since)
+        return False
+    coll.update_one({"_id": user_id}, {"$pull": {NOTIFY_LINKS_FIELD: {"$lt": since}}})
+    return coll.update_one({"_id": user_id, f"{NOTIFY_LINKS_FIELD}.{most - 1}": {"$exists": False}},
+                           {"$push": {NOTIFY_LINKS_FIELD: at}}).modified_count > 0
 
 
-def note_notify_link(user_id: str, at: datetime, keep_since: datetime) -> None:
-    """A link went at ``at``; the ones before ``keep_since`` are let go."""
+def give_back_notify_link(user_id: str, at: datetime) -> None:
+    """The link of `take_notify_link` never left."""
     coll = _coll()
-    if coll is None or not user_id:
-        return
-    kept = [a for a in (coll.find_one({"_id": user_id}, {NOTIFY_LINKS_FIELD: 1}) or {}).get(
-        NOTIFY_LINKS_FIELD) or [] if _as_aware_utc(a) >= keep_since]
-    coll.update_one({"_id": user_id}, {"$set": {NOTIFY_LINKS_FIELD: [*kept, at]}})
+    if coll is not None and user_id:
+        coll.update_one({"_id": user_id}, {"$pull": {NOTIFY_LINKS_FIELD: at}})
 
 
 def user_by_notify_token(token_hash: str) -> Optional[str]:
@@ -445,17 +450,25 @@ def record_nudge_answer(user_id: str, qid: str, answer: str) -> bool:
     return res.matched_count > 0
 
 
-_DEFAULT_PERSONA: Dict[str, Any] = {"dialect": "palestinian", "custom_instructions": ""}
+# Who writes a chat reply that needs no tool: the light model (auto) or the big one, always
+# (`brain/router.py`; a step with a tool is the big one's either way).
+REPLY_MODELS = ("auto", "big")
+# How long she answers (`brain/reply_length.py`).
+REPLY_LENGTHS = ("auto", "short", "normal", "long")
+_DEFAULT_PERSONA: Dict[str, Any] = {"dialect": "palestinian", "custom_instructions": "",
+                                    "reply_model": "auto", "reply_length": "auto"}
 
 
 def get_persona(user_id: str) -> Dict[str, Any]:
-    """Dialect + custom instructions, or the defaults."""
+    """Dialect, custom instructions, which model replies and how long, or the defaults."""
     if _coll() is None or not user_id:
         return dict(_DEFAULT_PERSONA)
     persona = (get_user(user_id) or {}).get("persona") or {}
     return {
         "dialect": str(persona.get("dialect") or _DEFAULT_PERSONA["dialect"]),
         "custom_instructions": str(persona.get("custom_instructions") or ""),
+        "reply_model": str(persona.get("reply_model") or _DEFAULT_PERSONA["reply_model"]),
+        "reply_length": str(persona.get("reply_length") or _DEFAULT_PERSONA["reply_length"]),
     }
 
 
@@ -463,6 +476,8 @@ def set_persona(
     user_id: str,
     dialect: Optional[str] = None,
     custom_instructions: Optional[str] = None,
+    reply_model: Optional[str] = None,
+    reply_length: Optional[str] = None,
 ) -> bool:
     """Pass ``""`` for custom_instructions to reset it."""
     coll = _coll()
@@ -473,6 +488,14 @@ def set_persona(
         sets["persona.dialect"] = dialect.strip()[:30]
     if custom_instructions is not None:
         sets["persona.custom_instructions"] = custom_instructions.strip()[:2000]
+    if reply_model is not None:
+        if reply_model not in REPLY_MODELS:
+            return False
+        sets["persona.reply_model"] = reply_model
+    if reply_length is not None:
+        if reply_length not in REPLY_LENGTHS:
+            return False
+        sets["persona.reply_length"] = reply_length
     if not sets:
         return True
     res = coll.update_one({"_id": user_id}, {"$set": sets})
@@ -579,5 +602,5 @@ def has_live_subscription(user: Optional[Dict[str, Any]]) -> bool:
     sub = user.get("subscription") or {}
     if sub.get("status") not in ("active", "trialing"):
         return False
-    end = _as_aware_utc(sub.get("current_period_end") or sub.get("trial_ends_at"))
+    end = as_utc(sub.get("current_period_end") or sub.get("trial_ends_at"))
     return end is None or end > _now()

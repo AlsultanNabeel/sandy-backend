@@ -108,7 +108,7 @@ def _stream(monkeypatch, flags):
                            on_step=lambda name, line=None: events.append((name, line)))
     try:
         with active_user_profile_context(A):
-            loop.run_turn("دوري على الذهب", user_id="userA", chat_id="userA", source="web",
+            loop.run_turn("دوري على الذهب", user_id="userA", chat_id="userA",
                           complete=ScriptedModel(tools_reply(call("web_search", query="الذهب")),
                                                  text_reply("لقيت")))
     finally:
@@ -132,7 +132,7 @@ def test_an_english_message_gets_english_lines_whatever_the_model_searched(brain
                            on_step=lambda name, line=None: events.append((name, line)))
     try:
         with active_user_profile_context(A):
-            loop.run_turn("look up gold prices in Amman", user_id="userA", chat_id="userA", source="web",
+            loop.run_turn("look up gold prices in Amman", user_id="userA", chat_id="userA",
                           complete=ScriptedModel(tools_reply(call("web_search", query="أسعار الذهب عمان")),
                                                  text_reply("Found them")))
     finally:
@@ -148,10 +148,10 @@ def test_without_the_switch_the_stream_is_as_it_was(brain_db, monkeypatch):  # n
 def test_the_calls_working_frame_carries_the_line_with_the_switch(monkeypatch):
     from types import SimpleNamespace
 
-    from app.api.voice_ws import session
+    from app.api.voice_ws import tool_rounds
     calls = [SimpleNamespace(name="weather", args={"city": "Paris"})]
     monkeypatch.setenv("SANDY_FLAGS", '{"live_status": ["userA"]}')
-    assert session.working_frame("userA", calls, "en") == {"type": "working",
+    assert tool_rounds.working_frame("userA", calls, "en") == {"type": "working",
                                                            "line": "Checking the weather in Paris"}
     monkeypatch.setenv("SANDY_FLAGS", "{}")
-    assert session.working_frame("userA", calls, "en") == {"type": "working"}
+    assert tool_rounds.working_frame("userA", calls, "en") == {"type": "working"}

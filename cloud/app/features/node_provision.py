@@ -1,4 +1,4 @@
-"""Turn a node's declared outputs (from its heartbeat) into devices its owner can use.
+"""Turn a node's declared outputs (said as its control link opens) into devices its owner can use.
 
 PART_CATALOGUE is presentation only: nothing appears for an output the board
 didn't declare. Provisioning is additive and never touches labels or rooms the
@@ -14,7 +14,7 @@ from app.brain import lang
 
 logger = logging.getLogger(__name__)
 
-# The display's 25 expressions, in firmware MOOD_MAP order (brain-core/main/sandy_mqtt.c).
+# The display's 25 expressions, in firmware MOOD_MAP order (brain-core/main/sandy_commands.c).
 ROBOT_MOODS = [
     "idle", "happy", "curious", "sad", "alert", "surprised", "big_happy",
     "focused", "bored", "excited", "love", "angry", "confused", "thinking",
@@ -183,7 +183,7 @@ def _refresh_from_catalogue(name: str, existing: Dict[str, Any],
                         spec: Dict[str, Any]) -> bool:
     """Bring an existing device's control type and catalogue meta in line; owner's label/room untouched.
 
-    Writes only real differences (heartbeats arrive every few seconds).
+    Writes only real differences: this runs on every heartbeat.
     """
     from app.features.device_store import update_device
 
@@ -232,14 +232,12 @@ def states_for_owner(node_id: str, owner_id: str, telemetry: Dict[str, Any]) -> 
     """`board_states` written on the node owner's devices, from the tenant-less heartbeat
     thread (the owner comes from the node document, as for provisioning)."""
     from app.features.device_store import set_board_states
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     states = board_states(telemetry)
     if not owner_id or not states:
         return 0
-    with active_user_profile_context(
-        {"chat_id": owner_id, "permissions": "all", "relation": "user"}
-    ):
+    with active_user_profile_context(as_user(owner_id)):
         return set_board_states(node_id, states)
 
 
@@ -250,12 +248,10 @@ def provision_for_owner(node_id: str, owner_id: str,
 
     The owner comes from the node document, so a heartbeat can't nominate its own owner.
     """
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     if not owner_id:
         return {"ok": False, "error": "no_owner"}
     # Its parts are named in the owner's language (only when first made; a rename stays).
-    with active_user_profile_context(
-        {"chat_id": owner_id, "permissions": "all", "relation": "user"}
-    ), lang.using(lang.for_user(owner_id)):
+    with active_user_profile_context(as_user(owner_id)), lang.using(lang.for_user(owner_id)):
         return provision_from_outputs(node_id, outputs, label)

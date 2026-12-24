@@ -31,16 +31,14 @@ Every route but the link is the caller's own tenant; another user's task is 404.
 
 from __future__ import annotations
 
-import functools
 import html
 import logging
-from datetime import datetime, timezone
 from typing import Any, Dict
 
 from flask import Response, jsonify, request
 
 from app import notify
-from app.api.auth_handlers import require_tenant
+from app.api._common import flagged, iso
 from app.blocks import tasks
 from app.brain import lang
 from app.notify import mail
@@ -50,23 +48,7 @@ logger = logging.getLogger(__name__)
 _MAIL_ERRORS = {"bad_address": 400, "too_soon": 429, "too_many": 429, "not_set_up": 503}
 
 
-def _iso(value: Any) -> str:
-    if not isinstance(value, datetime):
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat()
-
-
-def _switched(view):
-    """Runs in the caller's tenant, only for an account with the switch on."""
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        from app.utils import flags
-        if not flags.on(tasks.SWITCH, claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
+_switched = flagged(tasks.SWITCH)
 
 
 def _missing():
@@ -79,7 +61,7 @@ def _shown(row: Dict[str, Any], unseen: Dict[str, int]) -> Dict[str, Any]:
             "instructions": (row.get("payload") or {}).get("instructions", ""),
             "every_minutes": tasks.every_minutes(row),
             "status": "paused" if row.get("status") == "paused" else "running",
-            "next_at": _iso(row.get("fire_at")), "failures": int(saw.get("failures") or 0),
+            "next_at": iso(row.get("fire_at")), "failures": int(saw.get("failures") or 0),
             "last_error": saw.get("last_error") or "", "last_result": saw.get("last_result") or "",
             "unseen": unseen.get(row["id"], 0), "delivery": tasks.how(row),
             "lang": (row.get("payload") or {}).get("lang") or lang.AR}
@@ -177,7 +159,7 @@ def register_tasks_api(app):
             return _missing()
         rows = notify.of_task(task_id)
         return jsonify({"results": [{"id": r["id"], "title": r.get("title", ""),
-                                     "body": r.get("body", ""), "at": _iso(r.get("at")),
+                                     "body": r.get("body", ""), "at": iso(r.get("at")),
                                      "seen": bool(r.get("seen"))} for r in rows]}), 200
 
     @app.route("/api/scheduled-tasks/<task_id>/seen", methods=["POST"])
@@ -258,13 +240,12 @@ def register_tasks_api(app):
 
     def _linked_task(token: str):
         """(account, task row) of an email's signed link, in that account; None when not ours."""
-        from app.utils.user_profiles import active_user_profile_context
+        from app.utils.user_profiles import active_user_profile_context, as_user
         found = mail.read_task_link(token)
         if not found:
             return None, None
         uid, tid = found
-        with active_user_profile_context({"chat_id": uid, "user_id": uid, "relation": "user",
-                                          "permissions": "all"}):
+        with active_user_profile_context(as_user(uid)):
             return uid, tasks.get(tid)
 
     @app.route("/api/notify/task/open", methods=["GET"])
@@ -306,12 +287,11 @@ def register_tasks_api(app):
 
     @app.route("/api/notify/task/stop", methods=["POST"])
     def api_notify_task_stop():
-        from app.utils.user_profiles import active_user_profile_context
+        from app.utils.user_profiles import active_user_profile_context, as_user
         uid, row = _linked_task(request.form.get("t", ""))
         if not row:
             return _dead_link()
-        with active_user_profile_context({"chat_id": uid, "user_id": uid, "relation": "user",
-                                          "permissions": "all"}):
+        with active_user_profile_context(as_user(uid)):
             tasks.pause(row["id"])
         with lang.using(lang.for_user(uid)):
             return _page(lang.say("mail_stopped_page", title=row.get("text", "")), 200)

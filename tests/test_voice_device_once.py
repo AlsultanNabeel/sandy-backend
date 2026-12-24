@@ -12,6 +12,7 @@ from test_brain_honesty import _call, _content, _Gemini
 
 from app.features import device_store
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 NS = __import__("types").SimpleNamespace
 FAN = {"device": "المروحة", "action": "on"}
@@ -21,15 +22,15 @@ class _Fan:
     def __init__(self):
         self.sent = []
 
-    def send_to_topic(self, topic, payload):
-        self.sent.append((topic, payload))
-        return True
+    def send_to_device(self, address, payload):
+        self.sent.append((address, payload))
+        return Sent(True)
 
 
 @pytest.fixture
 def fan(brain_db, monkeypatch):  # noqa: F811
     client = _Fan()
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher", lambda: client)
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: client)
     with active_user_profile_context(A):
         device_store.add_device("fan", "المروحة", "switch", on_node("fan"), room="الصالة")
     return client

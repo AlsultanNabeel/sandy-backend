@@ -1,7 +1,7 @@
 """A click by place (`coordinate_x`, `coordinate_y` on the agent's screenshot) is checked as a click
 by index is: the point is taken to the page's own coordinates, the element under it found by the
 same hit test the click makes (`DOM.getNodeForLocation`), then the control it belongs to
-(`browser_job._CONTROL_JS`), and on that control his values are checked (`_vetted`), a send is held
+(`browser_page._CONTROL_JS`), and on that control his values are checked (`_vetted`), a send is held
 for his yes (`_sending`), repeats are counted, and the gate is told before the click is made. A
 point with nothing under it is refused, and nothing is clicked."""
 from __future__ import annotations
@@ -12,7 +12,7 @@ from types import SimpleNamespace as NS
 
 from cdp_fake import FakeCDP
 
-from app.features import browser_job
+from app.features import browser_agent, browser_page
 from app.integrations import steel_client
 
 BUTTON = {"tag": "button", "type": "submit", "label": "Send", "name": "", "id": "", "checked": False, "choices": []}
@@ -31,9 +31,9 @@ def _cdp(sends, field=None, hit=SPAN, scrolled=(0, 300)):
 
     def called(params, session):
         js = params["functionDeclaration"]
-        if js == browser_job._CONTROL_JS:
+        if js == browser_page._CONTROL_JS:
             return {"result": {"objectId": "control"}}
-        if js == browser_job._FIELD_JS:
+        if js == browser_page._FIELD_JS:
             return {"result": {"value": field or BUTTON}}
         return {"result": {"value": sends}}
 
@@ -83,9 +83,9 @@ def _tools(monkeypatch, client, said=(), name=""):
     asked = {}
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "apply", "args": {},
            "values": json.dumps(fill_values.his_values(list(said), name), ensure_ascii=False)}
-    asyncio.run(browser_job._agent(row, gate, client, "s1", "userA", asked))
+    asyncio.run(browser_agent._agent(row, gate, client, "s1", "userA", asked))
     # The screenshot is `SCREEN`; the window behind it is Steel's 1920x1080.
-    page = NS(agent_focus_target_id="t1", llm_screenshot_size=browser_job.SCREEN,
+    page = NS(agent_focus_target_id="t1", llm_screenshot_size=browser_agent.SCREEN,
               _original_viewport_size=(1920, 1080))
 
     async def element(index):
@@ -143,6 +143,6 @@ def test_a_point_with_nothing_under_it_is_refused(monkeypatch):
 
 def test_the_same_control_by_place_counts_as_a_repeat(monkeypatch):
     t = _tools(monkeypatch, _cdp(sends=""))
-    first = [t.run(click={"coordinate_x": 100, "coordinate_y": 200 + n}) for n in range(browser_job.REPEAT_REFUSED)]
-    assert first[-1].extracted_content == browser_job.REPEAT_RESULT["extracted_content"]
-    assert len(t.done) == browser_job.REPEAT_REFUSED - 1
+    first = [t.run(click={"coordinate_x": 100, "coordinate_y": 200 + n}) for n in range(browser_agent.REPEAT_REFUSED)]
+    assert first[-1].extracted_content == browser_agent.REPEAT_RESULT["extracted_content"]
+    assert len(t.done) == browser_agent.REPEAT_REFUSED - 1

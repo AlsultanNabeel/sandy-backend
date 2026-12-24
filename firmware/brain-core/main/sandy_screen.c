@@ -91,7 +91,7 @@ static lv_obj_t     *s_img_obj;
 static lv_img_dsc_t  s_img_dsc;
 static mini_face_t   s_face;      // small Sandy: over the bubble, or peeking over the edge
 
-// ── Her look (sandy_face.c's colours) ──
+// ── Her look (the colours in sandy_face_priv.h) ──
 #define C_BG          lv_color_hex(0x020810)   // her dark head
 #define C_CYAN        lv_color_hex(0x00D4FF)   // the app's accent
 #define C_BUBBLE      lv_color_hex(0x00192A)   // a dark cyan
@@ -185,7 +185,7 @@ void screen_lvgl_build(lv_obj_t *parent) {
     style_plain(s_panel);
     lv_obj_add_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
 
-    // Her head's outline, as on the face (sandy_face.c), behind everything on the panel.
+    // Her head's outline, as on the face (sandy_face_build.c), behind everything on the panel.
     s_head = lv_obj_create(s_panel);
     lv_obj_set_size(s_head, TFT_WIDTH, TFT_HEIGHT);
     lv_obj_set_pos(s_head, 0, 0);
@@ -624,6 +624,7 @@ void screen_show_text(const char *text) {
     s_text[sizeof(s_text) - 1] = '\0';
     screen_text_western_digits(s_text);
     s_want_text  = true;
+    s_want_dismiss = s_want_qr = false;
     s_want_image = false;
     s_want_card  = false;
     s_card_on    = false;
@@ -641,6 +642,7 @@ void screen_show_qr(const char *payload, const char *caption) {
     snprintf(s_qr_payload, sizeof(s_qr_payload), "%s", payload);
     snprintf(s_text, sizeof(s_text), "%s", caption ? caption : "");
     s_want_qr    = true;
+    s_want_dismiss = false;
     s_want_text  = false;
     s_want_image = false;
     s_want_card  = false;
@@ -655,7 +657,7 @@ void screen_show_qr(const char *payload, const char *caption) {
 void screen_dismiss(void) {
     if (!lock()) return;
     s_want_dismiss = true;
-    s_want_text = s_want_image = s_want_card = s_want_note = false;
+    s_want_text = s_want_image = s_want_qr = s_want_card = s_want_note = false;
     s_card_on = false;
     s_note_on = false;
     s_dirty = true;
@@ -710,7 +712,7 @@ static bool card_parse(const cJSON *root, card_t *c) {
 
 bool screen_show_card(const char *json) {
     if (!json) return false;
-    cJSON *root = cJSON_Parse(json);   // broker input: anything malformed is refused whole
+    cJSON *root = cJSON_Parse(json);   // server input: anything malformed is refused whole
     if (!root) { ESP_LOGW(TAG, "card refused: not JSON"); return false; }
     if (!lock()) { cJSON_Delete(root); return false; }
     // Read into a spare first, so a refused card leaves the shown one whole.
@@ -735,7 +737,7 @@ bool screen_show_card(const char *json) {
 
 bool screen_show_note(const char *json) {
     if (!json) return false;
-    cJSON *root = cJSON_Parse(json);   // broker input: anything malformed is refused whole
+    cJSON *root = cJSON_Parse(json);   // server input: anything malformed is refused whole
     if (!root) { ESP_LOGW(TAG, "note refused: not JSON"); return false; }
     const cJSON *text = cJSON_GetObjectItemCaseSensitive(root, "text");
     const cJSON *hold = cJSON_GetObjectItemCaseSensitive(root, "hold");
@@ -801,7 +803,7 @@ void screen_image_chunk(int seq, const uint8_t *data, size_t len) {
     if (!data || len == 0) return;
     if (!lock()) return;
 
-    // Untrusted broker input: refuse misfitting pieces, never trim.
+    // Untrusted server input: refuse misfitting pieces, never trim.
     if (!s_img_rx || s_expect_chunks <= 0) { unlock(); return; }
     if (seq < 0 || seq >= s_expect_chunks) { unlock(); return; }
     if (chunk_seen(seq)) { unlock(); return; }

@@ -17,6 +17,6 @@ def test_no_browser_is_a_requirement():
 
 
 def test_the_fills_agent_is_only_ever_given_steels_session():
-    source = (ROOT / "cloud/app/features/browser_job.py").read_text()
+    source = "\n".join(p.read_text() for p in sorted((ROOT / "cloud/app/features").glob("browser_*.py")))
     sessions = re.findall(r"BrowserSession\(([^)]*)\)", source)
     assert sessions and all("cdp_url=steel_client.connect_url" in s for s in sessions)

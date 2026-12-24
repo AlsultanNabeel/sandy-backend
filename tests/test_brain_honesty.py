@@ -17,7 +17,7 @@ from app.utils.user_profiles import active_user_profile_context
 
 def _turn(model, message, pending=None):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              pending_state=pending, complete=model)
 
 
@@ -38,6 +38,36 @@ def _milk():
     ("الجو حلو اليوم", set()),
 ])
 def test_what_a_sentence_claims(text, kinds):
+    assert honesty.claims(text) == kinds
+
+
+# A true answer about what he did, what another did, or how a thing stands was taken out whole and
+# «I haven't actually done that» said in its place (the audit of 23 Dec 2026).
+@pytest.mark.parametrize("text", [
+    "Your meeting is scheduled for Tuesday at 5pm.", "You added milk and bread yesterday.",
+    "The match was moved to Friday.", "The report was created by the UN in 2020.",
+    "إنت سجلت ٥٠ على الغدا امبارح", "موعدك تم تأجيله للخميس", "You've already logged 50 for lunch.",
+    "It was cancelled because of the rain.", "The show has been cancelled.", "Here are the tasks you saved.",
+    "They updated the app last week.", "He removed the old version in 2019.", "Two of your three tasks are done.",
+    "هاي المهام اللي ضفتها إنت", "الشركة غيرت السعر", "المباراة انلغت بسبب المطر", "تم افتتاح المطار سنة ١٩٩٨",
+    "Did you mean the one you deleted?", "حفظت الملف؟", "The app updated its prices.", "امبارح ضفت ٣ مهام",
+])
+def test_an_answer_about_what_is_or_what_he_did_is_no_claim(text):
+    assert honesty.claims(text) == set()
+
+
+@pytest.mark.parametrize("text, kinds", [
+    ("I've deleted the milk.", {"delete"}), ("Deleted ✅", {"delete"}), ("Okay, added milk to the list!", {"add"}),
+    ("It's been deleted.", {"delete"}), ("Your reminder has been cancelled.", {"cancel"}), ("It's done ✅", {"done"}),
+    ("All done!", {"done"}), ("Milk added ✅", {"add"}), ("Reminder cancelled.", {"cancel"}), ("Done, what else?", {"done"}),
+    ("I just added bread and removed the milk", {"add", "delete"}), ("The list has been cleared.", {"delete"}),
+    ("I went ahead and moved it to Friday.", {"edit"}), ("It's removed from your list.", {"delete"}),
+    ("Sure, I have scheduled it for you", {"add"}), ("I've got it saved", {"add"}), ("Your note is saved.", {"add"}),
+    ("تم ✅", {"done"}), ("تم الحذف", {"done"}), ("تمام تم", {"done"}), ("الحليب تم حذفه", {"done"}), ("التذكير انلغى", {"cancel"}),
+    ("الحليب شلته", {"delete"}), ("ضفت الحليب، شو كمان؟", {"add"}), ("اليوم ضفت الموعد", {"add"}),
+    ("سجلت القهوة وحذفت الشاي", {"add", "delete"}),
+])
+def test_what_she_says_she_did_is_still_a_claim(text, kinds):
     assert honesty.claims(text) == kinds
 
 
@@ -190,8 +220,7 @@ class _Manager:
 
 
 def _call(monkeypatch, gemini, save=None):
-    pytest.importorskip("google.genai")
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import live_relay, memory, session as sess
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
     monkeypatch.setattr(sess, "_build_cached_instruction", lambda who, channel=None: "تعليمات")
@@ -202,13 +231,13 @@ def _call(monkeypatch, gemini, save=None):
     monkeypatch.setattr(sess, "remember_live_model", lambda name: None)
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: None)
-    monkeypatch.setattr(sess, "_save_voice_turn", save or (lambda *a: None))
+    monkeypatch.setattr(live_relay, "_save_voice_turn", save or (lambda *a: None))
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         return _Manager(), gemini, "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
-    sess.set_voice_identity("userA")
-    sess.set_voice_channel("مكالمة التطبيق")
+    memory.set_voice_identity("userA")
+    memory.set_voice_channel("مكالمة التطبيق")
 
     async def run():
         task = asyncio.ensure_future(sess._live_session(_Socket(), "test"))
@@ -221,8 +250,8 @@ def _call(monkeypatch, gemini, save=None):
     try:
         asyncio.run(run())
     finally:
-        sess.set_voice_identity("")
-        sess.set_voice_channel("")
+        memory.set_voice_identity("")
+        memory.set_voice_channel("")
     return [n for n in gemini.notes if n.get("turn_complete")]
 
 

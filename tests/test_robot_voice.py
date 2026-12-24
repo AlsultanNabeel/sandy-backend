@@ -8,6 +8,7 @@ moment after the last word unless a call holds it, a station that starts takes t
 over, and over a playing station her words go in first. Nothing leaves this machine."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 
 import pytest
@@ -32,13 +33,17 @@ def home(monkeypatch, brain_db):  # noqa: F811
     opened = []
     monkeypatch.setattr(R, "open_on_robot", lambda node_id: opened.append(node_id) or True)
     brain_db.opened = opened
+    # Asked in the background (`_ask_to_open`): here, at once.
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, _label=None, **k: fn(*a, **k))
     yield brain_db
     V._reset_for_tests()
 
 
 def _robot(db, user="userA", **over):
     db["sandy_nodes"].insert_one({"node_id": "n1", "user_id": user, "capabilities": ["radio"],
-                                  "firmware_version": "0.13.0", "online": True, **over})
+                                  "firmware_version": "0.13.0", "online": True,
+                                  "last_seen": datetime.now(timezone.utc), **over})
 
 
 def _talk(**args):
@@ -343,21 +348,19 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
     """The app's call with his switch on: real `_live_to_device`, fake Gemini (test_voice_relay)."""
     import asyncio
 
-    pytest.importorskip("google.genai")
     from test_voice_relay import _Gemini, _Ws
 
-    from app.api.voice_ws import memory
-    from app.api.voice_ws import session as sess
-    from app.api.voice_ws.speaker import _RecentAudio
+    from app.api.voice_ws import _config, memory
+    from test_voice_relay import alone
     pushed, cuts, holds = [], [], []
     monkeypatch.setattr(V, "route", lambda uid: route)
     monkeypatch.setattr(V, "push", lambda node, data: pushed.append((node, data)))
     monkeypatch.setattr(V, "cut", lambda node: cuts.append(node))
     monkeypatch.setattr(V, "hold", lambda node, s: holds.append((node, s)))
     ws, state = _Ws(), {}
-    channel = memory._channel_name.set(sess._APP_CHANNEL)
+    channel = memory._channel_name.set(_config._APP_CHANNEL)
     try:
-        asyncio.run(sess._live_to_device(ws, _Gemini(script), _RecentAudio(), state))
+        asyncio.run(alone(ws, _Gemini(script), state))
     finally:
         memory._channel_name.reset(channel)
     return ws, state, pushed, cuts, holds
@@ -398,9 +401,9 @@ def test_when_he_speaks_over_her_the_robot_drops_her_reply(monkeypatch):
 
 
 def test_while_the_robot_speaks_the_phones_microphone_is_silence(home, monkeypatch):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import turn_detector
     voice = b"\x00\x10" * 320
-    assert sess._without_her_echo({}, voice) == voice
-    assert sess._without_her_echo({"robot_node": "n1"}, voice) == voice   # nothing given to it
+    assert turn_detector._without_her_echo({}, voice) == voice
+    assert turn_detector._without_her_echo({"robot_node": "n1"}, voice) == voice   # nothing given to it
     V.push("n1", WORDS)
-    assert sess._without_her_echo({"robot_node": "n1"}, voice) == bytes(len(voice))
+    assert turn_detector._without_her_echo({"robot_node": "n1"}, voice) == bytes(len(voice))

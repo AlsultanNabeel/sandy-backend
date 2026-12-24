@@ -20,7 +20,7 @@ def providers(monkeypatch):
     monkeypatch.setattr(azure_image, "edit_image_with_azure_gptimg", _dalle)
 
     def flux_does(fn):
-        monkeypatch.setattr(azure_flux.requests, "post", fn)
+        monkeypatch.setattr(azure_flux.http_read, "call", lambda method, url, **kw: fn(url, **kw))
     return calls, flux_does
 
 
@@ -63,9 +63,9 @@ def test_under_a_budget_flux_waits_no_longer_and_the_fallback_gets_what_is_left(
     waits = {}
 
     def _flux(url, **kw):
-        waits["flux"] = kw["timeout"]
+        waits["flux"] = kw["within"]
         raise requests.ConnectionError("refused")
-    monkeypatch.setattr(azure_flux.requests, "post", _flux)
+    monkeypatch.setattr(azure_flux.http_read, "call", lambda method, url, **kw: _flux(url, **kw))
     monkeypatch.setattr(azure_image, "generate_image_with_azure_dalle",
                         lambda prompt, **kw: waits.setdefault("dalle", kw["timeout"]) and b"dalle")
     assert vision.generate_image_with_azure("قطة", budget_s=20) == b"dalle"
@@ -79,7 +79,7 @@ def test_with_too_little_time_left_there_is_no_fallback(monkeypatch):
     monkeypatch.setenv("AZURE_OPENAI_API_KEY", "k")
     clock = iter([0.0, 19.0])
     monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: next(clock)))
-    monkeypatch.setattr(azure_flux.requests, "post", _refused)
+    monkeypatch.setattr(azure_flux.http_read, "call", _refused)
     monkeypatch.setattr(azure_image, "edit_image_with_azure_gptimg",
                         lambda *a, **k: pytest.fail("a fallback with no time left"))
     assert vision.edit_image_with_azure(b"img", "خلّيها ليل", budget_s=20) is None

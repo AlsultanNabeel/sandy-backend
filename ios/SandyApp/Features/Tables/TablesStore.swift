@@ -13,9 +13,11 @@ enum TablesAccess {
 final class TablesStore: LoadableStore {
     @Published var tables: [SandyTable] = []
     @Published var rows: [TableRow] = []
-    @Published var count = 0
-    private var next: String?
+    /// The next page did not come: the end of the list offers it again.
+    @Published private(set) var moreFailed = false
+    @Published private var next: String?
     private var openID: String?
+    private var loadingMore = false
 
     func load(api: APIClient) async {
         let gen = beginLoad()
@@ -34,7 +36,13 @@ final class TablesStore: LoadableStore {
 
     /// One table's rows from the first page.
     func open(_ id: String, api: APIClient) async {
-        openID = id
+        if openID != id {
+            // Another table's rows never stand under this one's columns.
+            openID = id
+            rows = []
+            next = nil
+        }
+        moreFailed = false
         let gen = beginLoad()
         defer { endLoad(gen) }
         clearNotice()
@@ -44,7 +52,6 @@ final class TablesStore: LoadableStore {
             guard isCurrentLoad(gen), openID == id else { return }
             // A row deleted with «تراجع» still offered stays out until its delete is sent.
             rows = page.rows.filter { !UndoCenter.shared.hidden.contains($0.id) }
-            count = page.count
             next = page.next
         } catch {
             failLoad(error, generation: gen) { notify("tables.loadFailed") }
@@ -54,11 +61,29 @@ final class TablesStore: LoadableStore {
     var hasMore: Bool { next != nil }
 
     func more(api: APIClient) async {
-        guard let id = openID, let cursor = next else { return }
-        next = nil
-        if let page = try? await api.tableRows(id: id, cursor: cursor), openID == id {
-            rows += page.rows.filter { r in !rows.contains { $0.id == r.id } }
+        guard let id = openID, let cursor = next, !loadingMore else { return }
+        loadingMore = true
+        moreFailed = false
+        defer { loadingMore = false }
+        do {
+            let page = try await api.tableRows(id: id, cursor: cursor)
+            // Opened again, or another table, meanwhile: this page is of the list before.
+            guard openID == id, next == cursor else { return }
+            let have = Set(rows.map(\.id))
+            rows += page.rows.filter { !have.contains($0.id) && !UndoCenter.shared.hidden.contains($0.id) }
             next = page.next
+        } catch {
+            if openID == id, next == cursor, !error.isCancellation { moreFailed = true }
+        }
+    }
+
+    /// Every page left, for a search or a sort: they look in all the rows, not the first hundred.
+    func all(api: APIClient) async {
+        while next != nil, !moreFailed, !Task.isCancelled {
+            let before = next
+            await more(api: api)
+            // Another caller's page is on its way.
+            if next == before { try? await Task.sleep(for: .milliseconds(100)) }
         }
     }
 
@@ -68,7 +93,7 @@ final class TablesStore: LoadableStore {
     func create(name: String, fields: [NewTableField], api: APIClient) async -> SandyTable? {
         clearNotice()
         do {
-            let made = try await api.createTable(id: Self.newID(), name: name, fields: fields)
+            let made = try await api.createTable(id: ClientID.make(), name: name, fields: fields)
             tables.append(made)
             return made
         } catch let error as APIError {
@@ -117,8 +142,7 @@ final class TablesStore: LoadableStore {
             rows[i].values.merge(values) { _, new in new }
             rows[i].text = text
         } else {
-            rows.append(TableRow(id: Self.newID(), text: text, values: values))
-            count += 1
+            rows.append(TableRow(id: ClientID.make(), text: text, values: values))
         }
         do {
             if let row {
@@ -143,12 +167,10 @@ final class TablesStore: LoadableStore {
         deleteWithUndo(label, id: row.id,
                        remove: {
                            self.rows.remove(at: idx)
-                           self.count = max(0, self.count - 1)
                        },
                        restore: {
                            guard !self.rows.contains(where: { $0.id == row.id }) else { return }
                            self.rows.insert(row, at: min(idx, self.rows.count))
-                           self.count += 1
                        },
                        call: { try await api.deleteTableRow(table: table, row: row.id) })
     }
@@ -247,6 +269,4 @@ final class TablesStore: LoadableStore {
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
-
-    static func newID() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 }

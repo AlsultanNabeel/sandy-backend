@@ -173,13 +173,13 @@ def test_the_publisher_refuses_an_image_that_carries_a_secret(tmp_path):
     spec.loader.exec_module(pf)
     (tmp_path / "secrets.h").write_text(
         'const char* WIFI_SSID = "HomeNet123";\n'
-        '#define SANDY_MQTT_HOST "abc.s1.eu.hivemq.cloud"\n'
+        '#define SANDY_LOG_HOST "logs.example.net"\n'
         '#define SANDY_PAIR_CODE "SANDY-8421"\n'
         '#define SANDY_UPLOAD_HOST "x.herokuapp.com"\n'
         '#define OTA_HOSTNAME "sandy-brain"\n'
         '#define SANDY_WS_HMAC_KEY "YOUR_SHARED_UPLOAD_KEY"\n')
     found = set(pf._secret_values(tmp_path))
-    assert found == {b"HomeNet123", b"abc.s1.eu.hivemq.cloud", b"SANDY-8421"}
+    assert found == {b"HomeNet123", b"logs.example.net", b"SANDY-8421"}
 
 
 def test_the_publisher_refuses_a_dev_stale_or_secret_brain_image():

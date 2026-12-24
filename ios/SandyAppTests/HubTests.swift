@@ -72,6 +72,21 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(store.count, 2)
     }
 
+    /// I2-23: a read that left before his «yes» landed after it and showed the question again.
+    func testAReadFromBeforeTheAnswerDoesNotBringItBack() async throws {
+        StubNetwork.install(json: page)
+        let api = TestClient.make()
+        let store = HubStore()
+        await store.load(api: api)
+        let question = store.page.waiting[0]
+        StubNetwork.delay("GET", by: 0.4)
+        let late = Task { await store.refresh(api: api) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        store.drop(question)
+        await late.value
+        XCTAssertTrue(store.page.waiting.isEmpty)
+    }
+
     func testAQuestionAlreadyAnsweredSaysSoAndGoes() async {
         StubNetwork.install(json: page)
         let api = TestClient.make()
@@ -154,12 +169,14 @@ final class HubTests: XCTestCase {
     // MARK: - Background work and live lines
 
     func testAJobIsReadAndItsLineSaysTheStep() async throws {
-        StubNetwork.install(json: #"{"job": {"id": "j/1", "title": "المقارنة", "status": "running", "steps": 3, "line": ""}}"#)
+        StubNetwork.install(json: #"{"job": {"id": "j/1", "title": "المقارنة", "status": "running", "steps": 3, "# +
+            #""line": ""}}"#)
         let job = try await TestClient.make().backgroundJob(id: "j/1")
         XCTAssertTrue(job.isRunning)
         XCTAssertFalse(job.settled)
         XCTAssertEqual(StubNetwork.requests.first?.url?.absoluteString.contains("/api/jobs/j%2F1"), true)
-        XCTAssertNotEqual(JobCard.text(job, lang: LanguageManager.shared), JobCard.text(nil, lang: LanguageManager.shared))
+        XCTAssertNotEqual(JobCard.text(job, lang: LanguageManager.shared),
+                          JobCard.text(nil, lang: LanguageManager.shared))
     }
 
     func testTheStreamCarriesTheLineAndTheJob() async throws {
@@ -176,7 +193,7 @@ final class HubTests: XCTestCase {
         var steps: [String] = []
         let reply = try await TestClient.make().sendMessageStreaming("قارني", onStep: { step, line in
             steps.append(ChatStep.text(step, line: line))
-        }) { _ in }
+        }, onChunk: { _ in })
         XCTAssertEqual(steps.first, "عم دوّر على أسعار آيفون…")
         XCTAssertEqual(steps.last, ChatStep.label("list_add"))
         XCTAssertEqual(reply.job, "j1")
@@ -201,7 +218,8 @@ final class HubTests: XCTestCase {
     /// it; opening a result tells the server it was seen and keeps it until its card closes.
     func testOpeningAResultIsSeeingIt() async throws {
         let withParts = page.replacingOccurrences(of: #""thread": "c1"}],"#, with:
-            #""thread": "c1", "parts": [{"type": "link", "url": "https://a.com/x", "site": "a.com"}, {"type": "nope"}]}],"#)
+            #""thread": "c1", "parts": [{"type": "link", "url": "https://a.com/x", "site": "a.com"}, "# +
+                #"{"type": "nope"}]}],"#)
         StubNetwork.install(json: withParts)
         let store = HubStore()
         let api = TestClient.make()

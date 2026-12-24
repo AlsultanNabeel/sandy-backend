@@ -77,7 +77,7 @@ def _results(user_id: str) -> List[Dict[str, Any]]:
 
 def _drafts(user_id: str) -> List[Dict[str, Any]]:
     from app.brain import lang, tools_browser, tools_skills
-    from app.features import browser_job, skill_store
+    from app.features import browser_store, skill_store
     out: List[Dict[str, Any]] = []
     if tools_skills.offered(user_id):
         for row in skill_store.all_skills():
@@ -87,8 +87,8 @@ def _drafts(user_id: str) -> List[Dict[str, Any]]:
             out.append(_item("skill", row["_id"], lang.say("hub_skill_draft", name=skill.get("name") or ""),
                              skill.get("description") or "", row.get("created_at"), ["activate", "delete"]))
     if tools_browser.offered(user_id):
-        for row in browser_job.waiting():
-            key = {browser_job.HELD: "hub_fill_held", browser_job.HANDED: "hub_fill_handed"}.get(
+        for row in browser_store.waiting():
+            key = {browser_store.HELD: "hub_fill_held", browser_store.HANDED: "hub_fill_handed"}.get(
                 row.get("status"), "hub_fill_needs")
             out.append(_item("fill", row["id"], lang.say(key, site=row.get("site") or ""), "",
                              row.get("updated_at"), ["open"], thread=row.get("thread_id")))
@@ -114,13 +114,10 @@ def _waiting(user_id: str) -> List[Dict[str, Any]]:
     return out[:SECTION_MAX]
 
 
-# Held steps whose yes takes something away or sends it out: the app asks once more first.
-_DESTRUCTIVE = ("delete", "page_fill", "cancel", "drop", "send")
-
-
 def _destructive(held: Dict[str, Any]) -> bool:
-    tools = [str(s.get("tool") or "") for s in held.get("steps") or []] or [str(held.get("tool") or "")]
-    return any(any(w in t for w in _DESTRUCTIVE) for t in tools)
+    """Whether a yes to it takes something away or sends it out, as its tool said
+    (`ctx.needs_confirmation`): the app asks once more first."""
+    return any(s.get("destructive", True) for s in held.get("steps") or [])
 
 
 def read(user_id: str) -> Dict[str, Any]:
@@ -146,10 +143,10 @@ def answer(user_id: str, thread: str, nonce: str, said: str) -> Dict[str, Any]:
     if held is None:
         raise Gone(thread)
     line = lang.say("hub_said_yes" if said == "yes" else "hub_said_no")
-    state = loop.run_turn(line, user_id=user_id, chat_id=user_id, source="web",
+    state = loop.run_turn(line, user_id=user_id, chat_id=user_id,
                           conversation_id=None if thread == user_id else thread,
                           pending_state=held, answer=said)
-    pending.save(thread, user_id, db, state.get("pending_state"))
+    pending.save(thread, user_id, db, state.get("pending_state"), held)
     reply = state.get("final_response") or ""
     if thread != user_id:
         say_in(db, user_id, thread, line, role="user")

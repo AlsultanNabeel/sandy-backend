@@ -54,7 +54,7 @@ def azure(monkeypatch):
 
 def _turn(message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              complete=responses.complete)
 
 
@@ -65,13 +65,13 @@ def _turn(message):
 def test_a_tool_turn_hands_the_sealed_reasoning_back_and_keeps_nothing(brain_db, azure,  # noqa: F811
                                                                        message, item, said):
     sent, script = azure
-    script += [_response(_thought(), _call("list_add", "c1", f'{{"list": "shopping", "text": "{item}"}}')),
+    script += [_response(_thought(), _call("list_add", "c1", f'{{"list": "shopping", "text": "{item}", "qty": 2}}')),
                _response(_text(said))]
     assert _turn(message)["final_response"] == said
     first, second = sent
     for kw in sent:
         assert kw["store"] is False and kw["include"] == ["reasoning.encrypted_content"]
-        assert kw["reasoning"] == {"effort": "low"} and kw["max_output_tokens"] == 2000
+        assert kw["reasoning"] == {"effort": "low"} and kw["max_output_tokens"] == responses.MAX_OUTPUT_TOKENS
         assert "temperature" not in kw
     assert {t["name"] for t in first["tools"]} >= {"list_add"} and "function" not in first["tools"][0]
     handed = second["input"]
@@ -131,14 +131,14 @@ def test_what_only_it_reads_never_reaches_chat_completions(monkeypatch):
 def test_the_switch_picks_the_path_by_account(brain_db, monkeypatch, user, path):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"responses_api": ["userA"]}')
     # The light step before it (`brain/router.py`) is tested on its own.
-    monkeypatch.setattr("app.config.SANDY_LIGHT_DEPLOYMENT", "off", raising=False)
+    monkeypatch.setattr("app.brain.router._light", lambda uid: None)
     asked = []
     monkeypatch.setattr(responses, "complete",
                         lambda m, t, on_text=None: asked.append("responses") or model.Reply(text="ok"))
     monkeypatch.setattr(model, "complete",
                         lambda m, t, on_text=None: asked.append("chat") or model.Reply(text="ok"))
     with active_user_profile_context(A):
-        loop.run_turn("hello there", user_id=user, chat_id=user, source="web")
+        loop.run_turn("hello there", user_id=user, chat_id=user)
     assert asked and set(asked) == {path}
 
 

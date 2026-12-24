@@ -55,11 +55,6 @@ def test_every_route_needs_a_token(c, method, path):
     assert c.open(path, method=method, json={}).status_code == 401
 
 
-@pytest.mark.parametrize("method, path", [r for r in ROUTES if r[1] != "/api/kinds"])
-def test_a_guest_is_refused_the_tenant_routes(c, method, path):
-    assert c.open(path, method=method, json={}, headers=_h(None, "guest")).status_code == 403
-
-
 # ── kinds ────────────────────────────────────────────────────────────────────
 
 def test_kinds_is_the_kinds_table(c):
@@ -289,6 +284,28 @@ def test_a_repeat_snoozed_with_the_phones_id_gets_one_copy(c, brain_db):  # noqa
     again = c.post(f"/api/schedules/{sid}/snooze", json={"minutes": 10, "id": copy}, headers=_h())
     assert first.get_json()["id"] == copy and again.get_json()["id"] == copy
     assert brain_db["sandy_schedules"].count_documents({"text": "الدوا"}) == 2  # the series and one copy
+
+
+def test_a_snooze_sent_late_does_not_ring_again(c, brain_db):  # noqa: F811
+    """«Later» tapped with no signal rings on the phone at its moment; the change reaching
+    the server hours after rang it again ten minutes from then."""
+    now = datetime.now(timezone.utc)
+    sid = c.post("/api/schedules", json={"kind": "reminder", "text": "المي", "fire_at": _iso(1)},
+                 headers=_h()).get_json()["id"]
+    daily = c.post("/api/schedules", json={"kind": "reminder", "text": "الدوا", "fire_at": _iso(1),
+                                           "recurrence": "daily"}, headers=_h()).get_json()["id"]
+    brain_db["sandy_schedules"].update_one({"_id": sid}, {"$set": {"status": "sent"}})
+    late = {"minutes": 10, "fire_at": (now - timedelta(hours=2)).isoformat()}
+    assert c.post(f"/api/schedules/{sid}/snooze", json=late, headers=_h()).status_code == 200
+    assert c.post(f"/api/schedules/{daily}/snooze", json={**late, "id": "d" * 32}, headers=_h()).status_code == 200
+    assert brain_db["sandy_schedules"].find_one({"_id": sid})["status"] == "sent"
+    assert brain_db["sandy_schedules"].count_documents({}) == 2
+    soon = now + timedelta(minutes=4)
+    row = c.post(f"/api/schedules/{sid}/snooze", json={"minutes": 10, "fire_at": soon.isoformat()},
+                 headers=_h()).get_json()["item"]
+    assert row["status"] == "pending" and abs(datetime.fromisoformat(row["fire_at"]) - soon) < timedelta(seconds=1)
+    _bad(c.post(f"/api/schedules/{sid}/snooze", json={"minutes": 10, "fire_at": (now + timedelta(days=3)).isoformat()},
+                headers=_h()), "invalid_date")
 
 
 def test_a_snooze_copy_id_must_be_well_formed_and_not_another_users(c):
@@ -552,6 +569,24 @@ def test_an_expense_with_no_category_gets_one_from_its_words(c, monkeypatch):
     r = c.post("/api/entries", json={"kind": "expense", "text": "كولا",
                                      "data": {"amount": 5, "category": "fun"}}, headers=_h())
     assert r.get_json()["item"]["data"]["category"] == "fun"
+
+
+def test_the_category_lands_without_undoing_what_changed_while_it_was_asked(c, monkeypatch):
+    """The category is asked of the model off the request. What changed meanwhile, his new
+    amount or the item a purchase ticked (`item_ids`, what its undo reopens), is kept: the
+    category step wrote back its old copy of the whole row, and a list test failed by it."""
+    from brain_fakes import A
+
+    from app.brain import categorize
+    with active_user_profile_context(A):
+        eid = entries.add("expense", "كولا", {"amount": 20}, embed=False)
+
+        def slow_model(text):
+            entries.update(eid, data={"amount": 25, "item_ids": ["i1"]}, embed=False)
+            return "food"
+        monkeypatch.setattr(categorize, "classify", slow_model)
+        categorize._fill(eid, "كولا")
+        assert entries.get(eid)["data"] == {"amount": 25, "item_ids": ["i1"], "category": "food"}
 
 
 # ── «تراجع» under a reply that deleted or changed something ──────────────────

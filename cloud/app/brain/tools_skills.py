@@ -246,7 +246,7 @@ def skill_open(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         # Asked every time it is opened: the yes is never kept, and the steps never reach the
         # model before it.
         return needs_confirmation(lang.say("skill_blocked", name=row.get("name", ""),
-                                           steps=_quoted(steps, stop)))
+                                           steps=_quoted(steps, stop)), destructive=False)
     from app.features import trace_store
     trace_store.note_skill(row["_id"], int(words.get("version") or 0), row.get("status", ""), "open",
                            blocked=len(stop), name=row.get("name", ""))
@@ -262,6 +262,17 @@ def _activates(args: Dict[str, Any]) -> bool:
     return args.get("activate") is not False
 
 
+def _from_outside(words: Dict[str, Any], ctx: TurnCtx) -> Optional[Dict[str, Any]]:
+    """The question before a skill made in a turn that read words from outside: what stays in her
+    prompt from now on is his to see and say yes to, not a page's to ask for."""
+    from app.brain import tools_browser
+    if ctx.confirmed or not tools_browser.read_outside(ctx):
+        return None
+    steps = "\n".join(f"{i}. {s.get('text', '') if isinstance(s, dict) else s}" for i, s in enumerate(words.get("steps") or [], 1))
+    return needs_confirmation(lang.say("skill_from_outside", name=words["name"], steps=steps,
+                                       description=words.get("description") or ""), destructive=False)
+
+
 def skill_write(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return _off()
@@ -274,6 +285,8 @@ def skill_write(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("a skill has that name; skill_update changes it",
                        reply=lang.say("skill_exists", name=there["name"]))
     activate = _activates(args)
+    if activate and (asks := _from_outside(words, ctx)):
+        return asks
     try:
         sid = S.add(words, activate=activate, lang=lang.current())
     except S.SkillError as exc:
@@ -299,6 +312,10 @@ def skill_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     row = found["row"]
     given = {k: args[k] for k in _PARTS if args.get(k) not in (None, "", [])}
     turn_on = bool(args.get("activate")) and row.get("status") == S.DRAFT
+    if (given and row.get("status") != S.DRAFT) or turn_on:
+        words = {**(S.version(row["_id"]) or {}), "name": row["name"], **given}
+        if asks := _from_outside(words, ctx):
+            return asks
     replies = []
     try:
         if given:

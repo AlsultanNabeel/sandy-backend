@@ -8,7 +8,7 @@ waits for his yes in the code, never in the prompt: the whole table dropped with
 (`drop_table`), and a delete that empties it or of more than `BULK_ROWS` rows. The same call twice in one turn runs once
 (`ctx.artifacts["table_calls"]`), so «زيدي عشرة» never becomes twenty. Rows and conditions are
 named lists (`[{field, value}]`), never a free-form object the call's model would drop; a field
-is his name for it or its id. Every number the model says comes from here (`tables.select`).
+is his name for it or its id. Every number the model says comes from here (`table_query.select`).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
-from app.blocks import tables
+from app.blocks import table_query, table_versions, tables
 from app.blocks.tables import TableError
 from app.brain import lang, takeback
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
@@ -274,19 +274,19 @@ def _targets(t: Dict[str, Any], args: Dict[str, Any], ctx: TurnCtx, everything: 
     """{"rows": [...]} the call names, or a refusal the model can act on (a near name is never used,
     two that match are asked «which one?»)."""
     if ctx.confirmed and ctx.held_ids:
-        rows = [r for r in (tables.row(t, i) for i in ctx.held_ids) if r]
+        rows = tables.rows_of(t, ctx.held_ids)
         return {"rows": rows} if rows else refused("the rows asked about are gone", reply=lang.say("held_gone"))
     ids = [str(i) for i in [args.get("id"), *(args.get("ids") or [])] if i]
     if ids:
-        rows = [r for r in (tables.row(t, i) for i in dict.fromkeys(ids)) if r]
+        rows = tables.rows_of(t, ids)
         return {"rows": rows} if rows else _refused(TableError("no_row", said=""))
     if everything or args.get("where"):
-        found = tables.select(t, {"where": args.get("where") or []})
-        return {"rows": [tables.row(t, r["id"]) for r in found["rows"]]}
+        found = table_query.select(t, {"where": args.get("where") or []})
+        return {"rows": tables.rows_of(t, [r["id"] for r in found["rows"]])}
     said = str(args.get("match_text") or "").strip()
     if not said:
         return refused("name the row: id, ids, match_text or where")
-    pool = [{"id": r["id"], "text": r["text"]} for r in tables.select(t, {})["rows"]]
+    pool = [{"id": r["id"], "text": r["text"]} for r in table_query.select(t, {})["rows"]]
     m = match_rows(said, pool)
     if m["status"] == "matched" and m.get("tier") != "fuzzy":
         return {"rows": [tables.row(t, m["row"]["id"])]}
@@ -315,7 +315,7 @@ def _update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                                add_values=args.get("add"))
     takeback.corrected(ctx, rows)
     return {"ok": True, "table": t["id"], "changed": len(after),
-            "rows": [{"id": r["id"], "text": r["text"], "values": tables.named(t, r["values"])} for r in after],
+            "rows": [{"id": r["id"], "text": r["text"], "values": table_query.named(t, r["values"])} for r in after],
             "reply": lang.with_undo(lang.say("table_rows_updated", names=_names(after), table=t["name"]))}
 
 
@@ -329,7 +329,7 @@ def _delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("nothing matches", reply=lang.say("nothing_there"))
     so_far = int(ctx.artifacts.get("table_deleted_rows") or 0)
     # Emptied: two rows or more and none left, however the call named them.
-    emptied = len(rows) > 1 and not {r["id"] for r in tables.select(t, {})["rows"]} - {r["id"] for r in rows}
+    emptied = len(rows) > 1 and not {r["id"] for r in table_query.select(t, {})["rows"]} - {r["id"] for r in rows}
     if not ctx.confirmed and (args.get("everything") or emptied or so_far + len(rows) > BULK_ROWS):
         # A big delete waits for his yes; a few rows go at once and come back by undo.
         return needs_confirmation(lang.say("table_held_delete", names=_names(rows), table=t["name"]),
@@ -363,7 +363,7 @@ def _shape(t: Dict[str, Any], found: Dict[str, Any], whole: bool) -> Dict[str, A
             out["count"] = found["count"]
         return out
     shown = found["rows"] if whole else found["rows"][:config.TABLE_ROWS_SHOWN]
-    out["rows"] = [{"id": r["id"], "text": r["text"], "values": tables.named(t, r["values"])} for r in shown]
+    out["rows"] = [{"id": r["id"], "text": r["text"], "values": table_query.named(t, r["values"])} for r in shown]
     out["count"] = found["count"]
     if len(shown) < len(found["rows"]):
         out["more"] = len(found["rows"]) - len(shown)
@@ -373,7 +373,7 @@ def _shape(t: Dict[str, Any], found: Dict[str, Any], whole: bool) -> Dict[str, A
 def _query(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     t = tables.find(args.get("table"))
     spec = {k: args.get(k) for k in ("where", "sort", "limit", "columns", "aggregate") if args.get(k)}
-    return _shape(t, tables.select(t, spec), ctx.whole)
+    return _shape(t, table_query.select(t, spec), ctx.whole)
 
 
 def _export(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -420,13 +420,13 @@ def _step(t: Dict[str, Any], e: Dict[str, Any]) -> str:
 def _restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     t = tables.find(args.get("table"), dropped=True)
     steps = max(1, min(int(args.get("steps") or 1), 20))
-    plan = tables.restore_plan(t["id"], steps)
+    plan = table_versions.restore_plan(t["id"], steps)
     if not plan:
         raise TableError("no_old_version")
     what = _step(t, plan[0])
     if len(plan) > 1:
         what = lang.say("table_restore_more", what=what, n=lang.number(len(plan) - 1))
-    tables.restore(t["id"], steps)
+    table_versions.restore(t["id"], steps)
     return {"ok": True, "table": t["id"], "changed": len(plan),
             "reply": lang.with_undo(lang.say("table_restored", name=t["name"], what=what))}
 
@@ -451,7 +451,7 @@ def task_check(args: Optional[Dict[str, Any]], ctx: TurnCtx) -> Dict[str, Any]:
     args = dict(args or {})
     t = tables.find(str(args.get("table") or ""))
     spec = {k: args[k] for k in ("where", "sort", "limit", "columns", "aggregate") if args.get(k)}
-    tables.clean_query(t, spec)
+    table_query.clean_query(t, spec)
 
     def fid(ref: Any) -> str:
         return tables.field_of(t, ref)["id"]

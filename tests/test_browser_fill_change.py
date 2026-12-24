@@ -1,4 +1,4 @@
-"""«عدّلي كذا» during a fill (`tools_browser.fill_change`, `browser_job.change`, `_changed`): the
+"""«عدّلي كذا» during a fill (`tools_browser.fill_change`, `browser_ask.change`, `_changed`): the
 field is changed on the fill's own page, under its gate, and the fill goes on. Waiting for his yes,
 the change is made at once and the same question is asked with what the form now says, and his yes
 still sends once; still filling, it is made before the question. Never a new fill, never the fill
@@ -12,7 +12,7 @@ from test_browser_fill import ARGS, URL, _fill, _job, _level, world  # noqa: F40
 
 from app.brain import form_map, lang, loop, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job
+from app.features import browser_store
 from app.utils.user_profiles import active_user_profile_context
 
 FORM_HTML = ("<html><body><form action='/apply' method='post'>"
@@ -59,7 +59,7 @@ def test_a_held_fill_changes_the_field_asks_the_same_question_and_his_yes_sends_
     assert out["ok"] and words in out["reply"] and "x@example.com" in out["reply"].split("\n")[-1]
     assert _set(holder) == [{"key": "email", "kind": "email", "text": "x@example.com"}]
     row = _job(job)
-    assert row["status"] == browser_job.HELD and "Email: x@example.com" in row["summary"]
+    assert row["status"] == browser_store.HELD and "Email: x@example.com" in row["summary"]
     assert "Name: Nabeel" in row["summary"]
     # The same fill: his yes sends it, once, from the one session opened.
     done = _fill(language, confirmed_job=job)
@@ -87,21 +87,21 @@ def test_what_is_not_his_or_not_on_the_form_is_never_written_and_he_is_told(worl
     assert out["ok"] is False and words in out["reply"] and _set(holder) == []
     # The fill still waits for his yes, as it was.
     row = _job(job)
-    assert row["status"] == browser_job.HELD and "Email: n@example.com" in row["summary"]
+    assert row["status"] == browser_store.HELD and "Email: n@example.com" in row["summary"]
 
 
 def test_a_change_while_she_is_still_filling_is_made_before_the_question(world, monkeypatch):  # noqa: F811
     _level("submit")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.2)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.2)
     first = _fill("en")
-    assert first["ok"] and _job(first["job"])["status"] == browser_job.RUNNING
+    assert first["ok"] and _job(first["job"])["status"] == browser_store.RUNNING
     _page(world)
     out = _change("change the email to x@example.com", "Email", "x@example.com")
     assert out["ok"] and "carry on" in out["reply"]
     with active_user_profile_context(A):
-        row = browser_job.wait(first["job"], 10)
-    assert row["status"] == browser_job.HELD and "Email: x@example.com" in row["summary"]
+        row = browser_store.wait(first["job"], 10)
+    assert row["status"] == browser_store.HELD and "Email: x@example.com" in row["summary"]
     assert row["changed"][0]["ok"] and world.opened == [1]
 
 
@@ -113,16 +113,15 @@ def test_with_no_fill_open_she_says_so(world):  # noqa: F811
 def test_in_a_turn_the_question_stays_and_his_yes_after_the_change_sends(world):  # noqa: F811
     _level("submit")
     with active_user_profile_context(A):
-        first = loop.run_turn("fill this form " + URL, user_id="userA", chat_id="userA", source="web",
+        first = loop.run_turn("fill this form " + URL, user_id="userA", chat_id="userA",
                               complete=ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("...")))
         assert first["pending_state"]
         _page(world)
         model = ScriptedModel(tools_reply(call("fill_change", field="Email", value="x@example.com")),
                               text_reply("..."))
-        second = loop.run_turn("change the email to x@example.com", user_id="userA", chat_id="userA",
-                               source="web", pending_state=first["pending_state"], complete=model)
+        second = loop.run_turn("change the email to x@example.com", user_id="userA", chat_id="userA", pending_state=first["pending_state"], complete=model)
         assert "I changed «Email» to x@example.com" in second["final_response"]
         assert second["pending_state"] == first["pending_state"]
-        third = loop.run_turn("yes", user_id="userA", chat_id="userA", source="web",
+        third = loop.run_turn("yes", user_id="userA", chat_id="userA",
                               pending_state=second["pending_state"], complete=ScriptedModel(text_reply("ok")))
     assert "accepted it" in third["final_response"] and world.opened == [1]

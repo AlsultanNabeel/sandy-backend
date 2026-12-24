@@ -14,7 +14,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-pytest.importorskip("google.genai")
 
 from app.api.voice_ws import noise  # noqa: E402
 
@@ -89,7 +88,7 @@ class _Reader:
 
 
 def test_the_tv_under_his_level_opens_no_turn():
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     room = [_tone(200, 5)] * 4
@@ -140,14 +139,14 @@ class _Ws:
 
 
 def _relay(monkeypatch, heard: str, suspect: bool, language: str = ""):
-    from app.api.voice_ws import session as sess
-    from app.api.voice_ws.speaker import _RecentAudio
+    from app.api.voice_ws import live_relay
+    from test_voice_relay import alone
 
     saved = []
-    monkeypatch.setattr(sess, "_save_voice_turn", lambda *a: saved.append(a))
+    monkeypatch.setattr(live_relay, "_save_voice_turn", lambda *a: saved.append(a))
     ws = _Ws()
     state = {"turn_suspect": suspect, **({"lang": language} if language else {})}
-    asyncio.run(sess._live_to_device(ws, _Live(heard), _RecentAudio(), state))
+    asyncio.run(alone(ws, _Live(heard), state))
     time.sleep(0.1)   # the save runs on an executor
     return ws, state, saved
 

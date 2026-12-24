@@ -133,8 +133,7 @@ def test_the_link_reaches_him_whatever_the_model_writes(on, plain):
     model = ScriptedModel(tools_reply(call("page_read", url="https://shop.example/orders")),
                           text_reply("You need to sign in first."))
     with active_user_profile_context(A):
-        out = loop.run_turn("read https://shop.example/orders", user_id="userA", chat_id="userA",
-                            source="web", complete=model)
+        out = loop.run_turn("read https://shop.example/orders", user_id="userA", chat_id="userA", complete=model)
     assert "sandy://browser/login?url=https%3A%2F%2Fshop.example%2Forders" in out["final_response"]
 
 

@@ -23,9 +23,16 @@ enum ChatMarkdown {
     static func blocks(_ text: String) -> [MarkdownBlock] {
         if let kept = cache.object(forKey: text as NSString) { return kept.blocks }
         let read = parse(text)
+        // The steps of a reply on its way are read once each: only the last is worth keeping,
+        // or one long reply pushes the whole chat's out.
+        if let last = newest, text.hasPrefix(last) { cache.removeObject(forKey: last as NSString) }
+        newest = text
         cache.setObject(Kept(read), forKey: text as NSString)
         return read
     }
+
+    /// The last text read (the screen's thread only).
+    private static var newest: String?
 
     private final class Kept {
         let blocks: [MarkdownBlock]
@@ -56,17 +63,7 @@ enum ChatMarkdown {
 
             if trimmed.hasPrefix("```") {
                 endParagraph()
-                let language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                var body: [String] = []
-                i += 1
-                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                    body.append(lines[i])
-                    i += 1
-                }
-                // Still streaming, the fence is not closed: what came so far is code.
-                while body.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { body.removeLast() }
-                blocks.append(.code(language: language, body: body.joined(separator: "\n")))
-                i += 1
+                blocks.append(readCode(lines, &i, fence: trimmed))
                 continue
             }
             if trimmed.isEmpty { endParagraph(); i += 1; continue }
@@ -76,60 +73,17 @@ enum ChatMarkdown {
             if isRule(trimmed) { endParagraph(); blocks.append(.rule); i += 1; continue }
             if trimmed.hasPrefix(">") {
                 endParagraph()
-                var quoted: [String] = []
-                while i < lines.count {
-                    let t = lines[i].trimmingCharacters(in: .whitespaces)
-                    guard t.hasPrefix(">") else { break }
-                    quoted.append(String(t.dropFirst()).trimmingCharacters(in: .whitespaces))
-                    i += 1
-                }
-                blocks.append(.quote(quoted.joined(separator: "\n")))
+                blocks.append(readQuote(lines, &i))
                 continue
             }
             if let ordered = item(trimmed)?.ordered {
                 endParagraph()
-                var items: [String] = []
-                while i < lines.count {
-                    let t = lines[i].trimmingCharacters(in: .whitespaces)
-                    let indented = lines[i].first?.isWhitespace == true
-                    // A blank line between two items of one list keeps it one list (and its count),
-                    // and so does one before a point indented under a numbered item.
-                    if t.isEmpty, i + 1 < lines.count,
-                       let after = item(lines[i + 1].trimmingCharacters(in: .whitespaces)),
-                       after.ordered == ordered
-                        || (ordered && !after.ordered && !items.isEmpty && lines[i + 1].first?.isWhitespace == true) {
-                        i += 1
-                        continue
-                    }
-                    if let found = item(t), found.ordered == ordered {
-                        items.append(found.text)
-                    } else if ordered, !items.isEmpty, let found = item(t), !found.ordered {
-                        // Points under a numbered item are that item's own. Read as a list of
-                        // their own, every item after them was numbered 1 again (16 Dec 2026).
-                        items[items.count - 1] += "\n• " + found.text
-                    } else if ordered, !items.isEmpty, indented, !t.isEmpty {
-                        // A line indented under a numbered item goes on with it.
-                        items[items.count - 1] += "\n" + t
-                    } else {
-                        break
-                    }
-                    i += 1
-                }
-                blocks.append(.list(ordered: ordered, items: items))
+                blocks.append(readList(lines, &i, ordered: ordered))
                 continue
             }
             if trimmed.hasPrefix("|"), i + 1 < lines.count, isTableLine(lines[i + 1]) {
                 endParagraph()
-                let header = cells(trimmed)
-                var rows: [[String]] = []
-                i += 2
-                while i < lines.count {
-                    let t = lines[i].trimmingCharacters(in: .whitespaces)
-                    guard t.hasPrefix("|") else { break }
-                    rows.append(cells(t))
-                    i += 1
-                }
-                blocks.append(.table(header: header, rows: rows))
+                blocks.append(readTable(lines, &i, header: trimmed))
                 continue
             }
             paragraph.append(trimmed)
@@ -137,6 +91,76 @@ enum ChatMarkdown {
         }
         endParagraph()
         return blocks
+    }
+
+    /// A fenced code block from its opening fence; `i` ends past the closing one.
+    private static func readCode(_ lines: [String], _ i: inout Int, fence: String) -> MarkdownBlock {
+        let language = String(fence.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+        var body: [String] = []
+        i += 1
+        while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+            body.append(lines[i])
+            i += 1
+        }
+        // Still streaming, the fence is not closed: what came so far is code.
+        while body.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { body.removeLast() }
+        i += 1
+        return .code(language: language, body: body.joined(separator: "\n"))
+    }
+
+    private static func readQuote(_ lines: [String], _ i: inout Int) -> MarkdownBlock {
+        var quoted: [String] = []
+        while i < lines.count {
+            let t = lines[i].trimmingCharacters(in: .whitespaces)
+            guard t.hasPrefix(">") else { break }
+            quoted.append(String(t.dropFirst()).trimmingCharacters(in: .whitespaces))
+            i += 1
+        }
+        return .quote(quoted.joined(separator: "\n"))
+    }
+
+    private static func readList(_ lines: [String], _ i: inout Int, ordered: Bool) -> MarkdownBlock {
+        var items: [String] = []
+        while i < lines.count {
+            let t = lines[i].trimmingCharacters(in: .whitespaces)
+            let indented = lines[i].first?.isWhitespace == true
+            // A blank line between two items of one list keeps it one list (and its count),
+            // and so does one before a point indented under a numbered item.
+            if t.isEmpty, i + 1 < lines.count,
+               let after = item(lines[i + 1].trimmingCharacters(in: .whitespaces)),
+               after.ordered == ordered
+                || (ordered && !after.ordered && !items.isEmpty && lines[i + 1].first?.isWhitespace == true) {
+                i += 1
+                continue
+            }
+            if let found = item(t), found.ordered == ordered {
+                items.append(found.text)
+            } else if ordered, !items.isEmpty, let found = item(t), !found.ordered {
+                // Points under a numbered item are that item's own. Read as a list of
+                // their own, every item after them was numbered 1 again (16 Dec 2026).
+                items[items.count - 1] += "\n• " + found.text
+            } else if ordered, !items.isEmpty, indented, !t.isEmpty {
+                // A line indented under a numbered item goes on with it.
+                items[items.count - 1] += "\n" + t
+            } else {
+                break
+            }
+            i += 1
+        }
+        return .list(ordered: ordered, items: items)
+    }
+
+    private static func readTable(_ lines: [String], _ i: inout Int, header line: String) -> MarkdownBlock {
+        let header = cells(line)
+        var rows: [[String]] = []
+        i += 2
+        while i < lines.count {
+            let t = lines[i].trimmingCharacters(in: .whitespaces)
+            guard t.hasPrefix("|") else { break }
+            rows.append(cells(t))
+            i += 1
+        }
+        return .table(header: header, rows: rows)
     }
 
     private static func heading(_ line: String) -> (Int, String)? {
@@ -380,7 +404,8 @@ enum CodeColors {
         (try? NSRegularExpression(pattern: #"\b(\d+(\.\d+)?)\b"#), Color(light: 0xB4541A, dark: 0xF78C6C)),
         (try? NSRegularExpression(pattern: #"\b("# + keywords + #")\b"#),
          Color(light: 0x7C3AED, dark: 0xC792EA)),
-        (try? NSRegularExpression(pattern: #""(\\.|[^"\\])*"|'(\\.|[^'\\])*'"#), Color(light: 0x2F7D32, dark: 0xC3E88D)),
+        (try? NSRegularExpression(pattern: #""(\\.|[^"\\])*"|'(\\.|[^'\\])*'"#),
+         Color(light: 0x2F7D32, dark: 0xC3E88D)),
         (try? NSRegularExpression(pattern: #"(//|#)[^\n]*"#), Color(light: 0x6B7C8C, dark: 0x6B8094)),
     ]
 

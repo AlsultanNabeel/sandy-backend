@@ -1,6 +1,5 @@
 import SwiftUI
 
-
 // MARK: - 1) SandyButton
 
 /// The action button: primary (filled cyan, the screen's one main action) or secondary
@@ -9,7 +8,7 @@ struct SandyButton: View {
     enum Style { case primary, secondary }
 
     let title: String
-    var systemImage: String? = nil
+    var systemImage: String?
     var style: Style = .primary
     var isLoading: Bool = false
     var fillWidth: Bool = false
@@ -155,19 +154,19 @@ struct SandyAvatar: View {
 
     var size: CGFloat = 40
     var mood: Mood = .happy
+    var animated = true
 
     var body: some View {
         // الروبوت أطول من عرضه (172/110): نقيس عرضه حتى طوله يدخل ضمن `size`.
         SandyRobot(size: size * (110.0 / 172.0),
                    blink: false,
                    happy: mood == .happy,
-                   animated: true)
+                   animated: animated)
             .frame(width: size, height: size)
             // Her face is decoration; the button or message around it says what it is.
             .accessibilityHidden(true)
     }
 }
-
 
 /// A kind's shape on its colour's tint: the same everywhere a list, a reminder or a table shows.
 struct KindIcon: View {

@@ -1,4 +1,4 @@
-"""The fast path of a fill (`browser_job._fast`, `brain/form_map.py`), tried before the agent:
+"""The fast path of a fill (`browser_fast._fast`, `brain/form_map.py`), tried before the agent:
 the form's fields read once by the code, the model's table checked, every field filled at once
 under the gate, then the send asked of him as the agent's click is and sent once on his yes; the
 required fields he did not give asked together first; a form in steps, a table that cannot be
@@ -14,7 +14,7 @@ from test_browser_fill import _job, _level, world  # noqa: F401
 
 from app.brain import form_map, lang, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job
+from app.features import browser_fast, browser_job, browser_sessions, browser_store
 from app.integrations import browser_cdp
 from app.utils.user_profiles import active_user_profile_context
 
@@ -62,7 +62,7 @@ def fast(world, monkeypatch):  # noqa: F811
             "node": {"backendNodeId": 7 if params["objectId"] == "send" else 3}}
         return client
     monkeypatch.setattr(browser_cdp, "connect", connected)
-    monkeypatch.setattr(browser_job, "_mapped", lambda fields, goal, words, uid: list(world.table) if
+    monkeypatch.setattr(browser_fast, "_mapped", lambda fields, goal, words, uid: list(world.table) if
                         world.table is not None else None)
     agent = browser_job.AGENT
 
@@ -100,7 +100,7 @@ def test_a_simple_form_is_filled_at_once_asked_once_and_sent_once_on_his_yes(fas
     done = _fill(language, said, confirmed_job=asked["ids"][0])
     assert done["ok"] and "✅" in done["reply"]
     assert [kind for kind, _ in fast.pressed] == ["mouseMoved", "mousePressed", "mouseReleased"]
-    assert _job(asked["ids"][0])["status"] == browser_job.DONE
+    assert _job(asked["ids"][0])["status"] == browser_store.DONE
 
 
 @pytest.mark.parametrize("language, said, words", [("ar", "عبّيلي النموذج، الاسم نبيل", "ناقصني"),
@@ -147,7 +147,7 @@ def test_what_a_choice_shows_is_read_and_filled_before_he_is_asked(fast, monkeyp
     fast.pages = [page, page.replace(' data-sandy-hidden="1"', "")]
     tables = [[{"field": "name", "value": "Nabeel"}, {"field": "topic", "value": "Other"}],
               [{"field": "other_topic", "value": "refund"}]]
-    monkeypatch.setattr(browser_job, "_mapped", lambda fields, goal, words, uid: tables.pop(0))
+    monkeypatch.setattr(browser_fast, "_mapped", lambda fields, goal, words, uid: tables.pop(0))
     asked = _fill("en", "contact them: name Nabeel, topic other, other topic refund")
     assert [s["key"] for s in fast.sets] == ["name", "topic", "other_topic"]
     assert asked.get("needs_confirmation") and fast.agent_ran == []
@@ -192,7 +192,7 @@ def test_his_yes_sends_on_the_gates_own_session_of_the_tab(fast, monkeypatch):
     assert asked.get("needs_confirmation"), asked
     done = _fill("en", "fill the form: name Nabeel", confirmed_job=asked["ids"][0])
     assert done["ok"] and "✅" in done["reply"], done
-    assert _job(asked["ids"][0])["status"] == browser_job.DONE
+    assert _job(asked["ids"][0])["status"] == browser_store.DONE
 
 
 # ── Each site's form map, kept for the next fill ──
@@ -243,6 +243,25 @@ def test_a_page_the_fast_path_does_not_take_is_kept_so_and_goes_to_the_agent_at_
     _fill("en", "fill it, name Nabeel")
     with active_user_profile_context(A):
         assert browser_forms.get("forms.example.com", "/apply")["hard"]
-        browser_job.stop_for("userA")
+        browser_sessions.stop_for("userA")
     _fill("en", "fill it, name Nabeel")
     assert fast.reads == [1] and len(fast.agent_ran) == 2
+
+
+def test_a_card_field_a_choice_shows_stops_the_fast_fill_as_it_stops_the_agent(fast, monkeypatch):
+    import json
+
+    from app.brain import browser_guard
+    _level("submit")
+    page = _page("form_reveals.html")
+    fast.pages = [page, page.replace(' data-sandy-hidden="1"', "")]
+    fast.table = [{"field": "name", "value": "Nabeel"}, {"field": "topic", "value": "Other"}]
+    evaluate = browser_cdp.evaluate
+
+    async def shown(client, tab, js):
+        if js == browser_guard.SNAPSHOT_JS and fast.sets:
+            return json.dumps({"url": URL, "fields": [{"type": "text", "autocomplete": "cc-number"}]})
+        return await evaluate(client, tab, js)
+    monkeypatch.setattr(browser_cdp, "evaluate", shown)
+    out = _fill("en", "contact them: name Nabeel, topic other")
+    assert not out["ok"] and not out.get("needs_confirmation") and fast.agent_ran == []

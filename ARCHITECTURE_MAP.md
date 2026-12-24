@@ -1,22 +1,18 @@
-# Sandy — architecture map
+# Sandy: architecture map
 
-**Audience: an AI agent picking this repo up cold.** Read this before touching
+**Audience: whoever picks this repo up cold.** Read this before touching
 anything. It is the map, not the tutorial: it tells you what exists, where it
 lives, why it is shaped that way, and which parts are load-bearing.
 
-Written by reading every source file in the repo, not from the older docs — where
-this contradicts `README.md`, `docs/`, or a code comment, this is the newer
-reading. Last full pass: 14 Aug 2026. The backend sections (§2, §3.2, §8, §9,
-§12) were rewritten on **30 Sep 2026** for phase 5 of the rebuild, which deleted
-the old agent (graph, router, 80-tool registry, memory layers), every
-per-feature store and route the app stopped calling, and the scene-timer runner.
-What is described below is what exists; the old world is in git history.
+It is written from the source, so where it contradicts a comment in the code, one of the
+two is stale: check, then fix the wrong one. Last full pass against the code: 24 Dec 2026.
+What is described below is what exists; what was removed is in git history.
 
 **§12 is the list of what is still wrong**, ranked by whether a customer can
 feel it. For what she does, in plain words and without the code, read `FEATURES.md`.
 
-**Keep this current.** When you change a contract in here — a topic, a route, an
-ownership rule, a boundary — update the section as part of the same commit. A map
+**Keep this current.** When you change a contract in here (a channel, a route, an
+ownership rule, a boundary), update the section as part of the same commit. A map
 that lies is worse than no map.
 
 ---
@@ -32,7 +28,7 @@ I can shape how she answers.* Everything else is secondary.
   and the only one: the camera board and the room node were removed on 14 Oct 2026
   (tag `before-remove-cam-room` holds them).
 - **The app** (iPhone) is the same assistant over a different transport, plus
-  the control surface for the hardware. Android is deferred — §7.
+  the control surface for the hardware. Android is deferred (§7).
 - **The user's own devices** (lights, an air conditioner, IR gear) are rows in
   the device registry (§2.8) on the robot's outputs, its IR remote above all, so
   she can act on the room beyond her own body.
@@ -46,37 +42,31 @@ owner, it is called out as a defect, not a style.
 ## 1. Repository layout
 
 ```
-cloud/                the Python backend — the brain and the API
+cloud/                the Python backend: the brain and the API
+  vendor/             the browser library's wheel, relabelled (§2.4b)
 firmware/             every board's program, one folder each:
-  brain-core/         ESP32-S3 robot brain (ESP-IDF, C) — voice, face, servo, IR, MQTT
-ios/SandyApp/         SwiftUI iPhone client
-tests/                backend tests (pytest + mongomock)
-scripts/              voice-WS probe, board provisioning, vector-index setup,
-                      firmware keygen/publish, hardware-doc generator, C checks
+  brain-core/         ESP32-S3 robot brain (ESP-IDF, C): voice, face, servo, IR, the control link
+ios/                  the Xcode project: SandyApp/ (the SwiftUI iPhone client), its widget, its
+                      share extension, and the tests (§6)
+tests/                backend tests (pytest + mongomock); tests/contracts/ is §2.9b
+scripts/              the gate (scripts/gate), firmware keygen / publish / board provisioning, the
+                      hardware-doc generator, probes, the nightly backup, vector-index setup
+.github/workflows/    CI, the nightly backup, the outside health check (§9, §2.14)
 site/                 the public privacy policy and terms (ar + en), published to GitHub
                       Pages by `.github/workflows/pages.yml`; the app links to them
-docs/                 NOT IN GIT — see §11
+docs/                 not in git, see §11
 ```
-
-Three repos exist on the owner's Desktop; only one is worked in. See
-`docs/REPOS_AND_DEPLOY.md`.
-
-- `Desktop/Sandy-App` → **this repo**, remote `AlsultanNabeel/sandy-backend`.
-- `Desktop/Nabeel/Sandy` → read-only archive of the original single-owner project.
-- `Desktop/sandy-web` → the website, a separate repo, deferred.
 
 Deploy target: Heroku app `sandy-robot` (host `sandy-robot-3da0693d32f7.herokuapp.com`), database `sandy-app` (the `MONGODB_DB_NAME` config var; there is no default, and with a database address and no name the server refuses to start, `mongodb_store.init_mongo_connection`). The
 Heroku app name is inherited from the old project; the code and data on it are
 this one's. Production is also what the robot on the owner's desk is talking to.
 
-**Staging** is a second Heroku app with `APP_ENV=staging` and its own database (the
-owner's runbook, kept locally, is `docs/STAGING.md`; the app itself is put off until before
-the first real user). `utils/env_guard.py` runs first in `bootstrap.init_runtime`: the
+**Staging** is a second Heroku app with `APP_ENV=staging` and its own database (not
+created yet: put off until before the first real user). `utils/env_guard.py` runs first in `bootstrap.init_runtime`: the
 settings before any connection (`check_settings`), the database's mark as soon as it is
-open and before any store or the broker (`check`). It refuses to start a staging server
+open and before any store (`check`). It refuses to start a staging server
 wired to production: the
-production database by name (`sandy-app`) or by its mark, production's broker login (host
-and `sandy-server` together, or the host inside `SANDY_BROKER_CREDS`), or any `APNS_*`,
+production database by name (`sandy-app`) or by its mark, or any `APNS_*`,
 `REVENUECAT_WEBHOOK_AUTH` or `SANDY_FIRMWARE_TOKEN`. Each database is marked with the
 environment that first booted on it (`sandy_env`, `{_id: "env", env}`), and production
 refuses a database marked staging. Problems are named by setting, never by value; a boot
@@ -96,26 +86,32 @@ staging `apns.is_configured()` is false whatever is set, and every Sentry event 
 web: gunicorn --chdir cloud wsgi:app --workers 1 --threads 32 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
+On the stop signal (`utils/stopping.py`) the worker waits for the chat turns still writing what comes
+after their reply (`in_a_turn`; the hook is `gunicorn.conf.py`, 21 s from the signal), and a call lets
+her finish for 6 s at most, tells its device `restart` (the app: `live_error` with `why`), and keeps
+its session for the call back.
+
 One worker × thirty-two threads = thirty-two concurrent requests (two workers × sixteen until
 15 Dec 2026: each loaded the same models and the two ran the 512 MB dyno at 600 MB and over, R14).
+Of the thirty-two, sockets may hold twenty: eight robots' links (`control_ws.LINKS_MAX`) and two more for robots nobody paired (`LIMITED_MAX`, ten minutes each), six calls (one of them for unpaired robots, `_unpaired_call`; an enrolment takes a call's place, five minutes, one an account), four radio sockets (a robot's new one ends the one before). These are the whole server's, not an account's: past about eight robots at once the sockets need a server of their own. A socket that does not answer a ping in 25 s is closed (`_PING_S`).
 Each call holds a thread for its whole length. **There is no worker
-dyno and no job queue.** Long work — a chat turn with tools, image generation — runs
+dyno and no job queue.** Long work (a chat turn with tools, image generation) runs
 inside the request under a 120-second cap. If you add anything slower than that,
 you are adding a queue first.
 
 Every worker runs `bootstrap()`, so the periodic jobs used to start twice per
-dyno. They are now behind `utils/process_leader.claim_leadership` — a `flock` on
+dyno. They are now behind `utils/process_leader.claim_leadership`: a `flock` on
 the local filesystem, released by the kernel if the holder dies, so gunicorn's
 replacement claims it on its own boot. The per-day nudge lock and the schedule
 runner's compare-and-set claim stay: they are what makes this safe across
-*dynos*, which a per-machine lock says nothing about. `mqtt_ingest` is deliberately
-**not** elected — one subscriber for every board's heartbeat is a redundancy
-decision, and `/api/diagnose` reports that listener per worker.
+*dynos*, which a per-machine lock says nothing about. A robot's control
+link lives in the worker that accepted it (§4.5), so this runs **one** worker on **one**
+dyno: `/api/diagnose` reports that worker's links.
 
 `wsgi.py` is production; `serve_api.py` is the local dev runner. Both build the
 same app: `configure_logging()` → `bootstrap.init_runtime()` (Mongo, the stores'
-indexes, MQTT ingest) → `create_app()` → `bootstrap()`. Nothing connects to
-a database at *import* time — that is deliberate, and it is what lets the whole
+indexes) → `create_app()` → `bootstrap()`. Nothing connects to
+a database at *import* time; that is deliberate, and it is what lets the whole
 package import in a test with no credentials. Do not add import-time side effects.
 
 ### 2.2 Directory roles
@@ -123,18 +119,19 @@ package import in a test with no credentials. Do not add import-time side effect
 | Path | Role |
 |---|---|
 | `app/config.py` | The central env-var module. New code imports from here rather than calling `os.getenv` at a call site; older modules (`auth_handlers`, `ltm_crypto`, integrations/*, …) still read the environment directly. |
-| `app/bootstrap.py` | `init_runtime()` (Mongo on `app.db`, the stores' indexes, MQTT ingest), then `bootstrap()`: `validate_config` (fatal → `RuntimeError`: no database, no chat model, or in prod no valid `SANDY_LTM_KEY`, `ltm_crypto.encryption_ready`, since without it sensitive fields are written as plain text; dev and tests run without it; in prod also a `JWT_SECRET` empty or under 32 bytes), Sentry, `ensure_indexes`, and — on the elected worker — the nudge scheduler and the blocks' indexes + the schedule runner. Idempotent. |
+| `app/bootstrap.py` | `init_runtime()` (Mongo on `app.db`, the stores' indexes), then `bootstrap()`: `validate_config` (fatal → `RuntimeError`: no database, no chat model, or in prod no valid `SANDY_LTM_KEY`, `ltm_crypto.encryption_ready`, since without it sensitive fields are written as plain text; dev and tests run without it; in prod also a `JWT_SECRET` empty or under 32 bytes), Sentry, `ensure_indexes`, and, on the elected worker, the nudge scheduler and the blocks' indexes + the schedule runner. Idempotent. |
 | `app/db.py` | The single Mongo handle. Every store reads through `get_db()`. |
 | `app/errors.py` | Typed error taxonomy: `SandyError`, `ValidationError`, `ConfigError`. |
-| `app/brain/` | The agent: the loop, its tools, short-term memory, held confirmations, persona, the fast path (§2.3–§2.5). |
-| `app/blocks/` | The data layer — log / lists / schedules + the kinds table (§2.12). |
-| `app/api/` | HTTP routes and the `/voice` WebSocket (§2.9). |
+| `app/brain/` | The agent: the loop, its tools, short-term memory, held confirmations, persona, the fast path (§2.3 to §2.5). |
+| `app/blocks/` | The data layer: log / lists / schedules + the kinds table (§2.12). |
+| `app/api/` | HTTP routes, the `/voice` WebSocket (§2.9) and the robot's control link `/robot` (`control_ws`, §4.5). |
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
-| `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, MQTT (`mqtt_ingest` in, `device_publisher` out), Sentry. |
+| `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, the robots' control links (`robot_link`), Sentry. |
+| `app/notify/` | How a task's result reaches him: kept once, pushed, emailed (`mail.py`) (§2.12). |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute; reminders every five seconds) and the daily-nudge scheduler. |
-| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
+| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11), a whole HTTP call within its time (`http_read`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
-### 2.3 The agent — `app/brain/`
+### 2.3 The agent, `app/brain/`
 
 One model call with native tools, in a loop, on the blocks. Chat enters at
 `loop.run_turn` (from `api/server.py::_run_authenticated_agent`, shared by
@@ -152,7 +149,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    lets the hold go, so an old yes never fires later. A yes carries the request it was asked in
    on (the pending keeps it as `request`; `loop._carry_note`): the model gets that request and does
    what of it waited on the held step, never the step again; nothing left is no reply (`ctx.artifacts["carried"]`).
-   Only when the request joins more than one part (`loop._more_asked`: «…واعمليلي…», «, then…»), so a
+   Only when the request joins more than one part (`quick_answer.more_asked`: «…واعمليلي…», «, then…»), so a
    yes to a one-part request costs no model call. Not for a fill or an offer, whose yes ends what
    was asked (`loop._ENDS_ON_YES`). On the call the
    yes's answer tells the live model the same (`voice_go_on`). One question is asked at a
@@ -163,7 +160,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    matched *whole* against the caller's own registered devices and run with no
    model call at all. The verb must lead and the line must not end in a question
    mark: «التلفزيون شغل؟» or «المكيف وقف» is a question or a report, for the model. It only picks the tool; `device_control`,
-   `command_payload` and `tenant_owns_topic` run underneath it unchanged. Its four
+   `command_payload` and `tenant_owns_address` run underneath it unchanged. Its four
    conditions, and why it is not the thing C8 bans, are in `CONVENTIONS.md` C8b.
    `SANDY_FAST_PATH=0` turns it off.
 3. `context.build_system` (§2.5: its steady part first, its changing part right before his message), then at most **6** model calls with native tools:
@@ -174,9 +171,16 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    has none), without its own sentences about the waiting step (`confirm.unasked`: «…ناطرة
    موافقتك», «want me to…»), plus one question, which is ours (nothing of the model's is streamed once
    something is held, and it is told not to say the held action happened).
-   When every call of the turn is an answer tool (`loop.ANSWER_TOOLS`: device_control,
+   An answer that only promises («لحظة، بشوفلك», `honesty.promises`) with no tool called is asked
+   once to be kept (`loop.PROMISE_NOTE`), whichever model wrote it.
+   When every call of the turn is an answer tool (`quick_answer.ANSWER_TOOLS`: device_control,
    scene_apply, room_restore, image) and each worked with a `reply`, that reply is the
-   answer and no second model call restates it. Two or more slow independent calls of one
+   answer and no second model call restates it. A plain `list_add` or a one-time `schedule` reminder
+   ends the same way (owner's decision of 24 Dec 2026, `quick_answer.py`): only when his message is
+   one short request (nothing joined on, no question, no attachment, no held answer's rest), no
+   result or brief waits to be told, and the call set only what the tool's sentence says; a due
+   day, a quantity or a repeat goes to the model for its words. A turn ended this way leaves his
+   untold results unseen, for the next one to tell. Two or more slow independent calls of one
    step (`loop.SIDE_BY_SIDE`: web_search, weather, recall, summarize, device_state)
    run side by side, each in a copy of the turn's context; the rest run in order.
    **Her line before a lookup** (since 15 Dec 2026): the chat's prompt asks her to write one short
@@ -192,13 +196,14 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    deleted, removed, added, changed or cancelled («حذفت»، «شلت»، «ضفت»، «عدّلت»، «لغيت», a
    negated one aside: the negation is the verb's own, in its clause, «ما حذفت», «haven't
    added»; a reassurance before it, «لا تقلق، حذفته», «no worries, deleted it», is no
-   negation) must have a tool of that kind that worked in the same turn (switching a device too, «طفّيت»، «شغّلت», «turned off», «switched»: a device tool that worked)
+   negation; and hers only: «إنت سجلت», "your meeting is scheduled", «تم تأجيله», a day that is past
+   and a question are answers, not claims, `_hers`) must have a tool of that kind that worked in the same turn (switching a device too, «طفّيت»، «شغّلت», «turned off», «switched»: a device tool that worked)
    (`ctx.worked`, kept by `tools.execute`). The sentence that claims it is taken out and
    what the tools really said goes in its place («ما لقيت…»; a reply the kept text already
    holds is not put in twice), or `NOTHING_DONE`; a held question stays last. On the call her words are heard already, so at the turn's end
-   (`session._handle`, `_turn_worked`: the tools that worked since she last answered, as the
+   (`live_relay._live_to_device._handle`, `turn_worked`: the tools that worked since she last answered, as the
    live model ends the tool's turn and says «ضفتها» in the next) she is told to put it right (`honesty.voice_correction`, in the turn's spoken language, a
-   turn of its own that she answers). A tool's own turn keeps what it did for the next turn even when she spoke in it, and what she said in one that ended before its tools answered («هلا بشغّلها», «تم») waits for their result and is checked with her answer (`session._her_answer`; on 20 Dec 2026 her «تم» after a fan went on was told nothing did it, and she said «لم أتمكن»). On the call the same `device_control` or `scene_apply` call asked again for one request, twice in a round or again after its answer, is answered with the first's result and not sent (`session._SWITCH_ONCE`: a learned IR code toggles, so a second «on» turned the fan off); a call that did not work is tried again. His next words start a new request, so the same switch asked for again then is sent. The prompt's own rule is no longer the guarantee.
+   turn of its own that she answers). A tool's own turn keeps what it did for the next turn even when she spoke in it, and what she said in one that ended before its tools answered («هلا بشغّلها», «تم») waits for their result and is checked with her answer (`tool_rounds._ToolRounds.her_answer`; on 20 Dec 2026 her «تم» after a fan went on was told nothing did it, and she said «لم أتمكن»). On the call the same `device_control` or `scene_apply` call asked again for one request, twice in a round or again after its answer, is answered with the first's result and not sent (`tool_rounds._SWITCH_ONCE`: a learned IR code toggles, so a second «on» turned the fan off); a call that did not work is tried again. His next words start a new request, so the same switch asked for again then is sent. The prompt's own rule is no longer the guarantee.
 3d. **A turn does not take back what it just did** (`takeback.py`, asked by `log_delete`,
    `list_delete` and `device_control` themselves, not by `tools.execute`):
    a delete of a row the same turn corrected («no, I meant 60 not 50» → update, then
@@ -212,7 +217,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    What she says of a fill's state stands on a tool that read it (`honesty.fill_state`, since 4 Nov 2026, when she said «في مشكلة
    بالتعبئة» of a fill that was working): a sentence with a word of the fill and one of its state (`fill_state_talk`, both
    languages) and no `page_fill`, `fill_change` or `fill_status` in the turn is taken out and the real state, read from the rows by the code
-   (`tools_browser.fill_lines`, `browser_job.state_line`: its steps and the field it is on, `progress`; with none open, how his last one ended and why, `browser_job.last_job`, since 13 Nov 2026, when «شو صار بالتعبئة؟» after one closed got «يبدو إنه ما تمّت»), put in its place; a state word is also an end one («تمّت»، «انبعت»، «يبدو», «went through», «sent»). A fill only begun, or a send still answering, is said in the code's words alone (`verbatim` on the tool's answer: «بلّشت أعبّي…», `fill_background`, `fill_sending`; since 13 Nov 2026, when she said «عبّيته يا قلبي» of one just begun), and so is a fill held for his yes, before its question («عبّيت النموذج على …، وبستنى موافقتك», `fill_held`, `tools_browser._outcome`; since 8 Dec 2026, when the model prefaced the question of a filled form with «ما قدرت أعبّي… مستنّي تأكيدك»), and a fill said done («عبّيت»، «خلصت», «filled», «sent»: `_DONE_WORD`) stands only on a tool that says so too (its question to send, or its words).
+   (`tools_browser.fill_lines`, `browser_job.state_line`: its steps and the field it is on, `progress`; with none open, how his last one ended and why, `browser_store.last_job`, since 13 Nov 2026, when «شو صار بالتعبئة؟» after one closed got «يبدو إنه ما تمّت»), put in its place; a state word is also an end one («تمّت»، «انبعت»، «يبدو», «went through», «sent»). A fill only begun, or a send still answering, is said in the code's words alone (`verbatim` on the tool's answer: «بلّشت أعبّي…», `fill_background`, `fill_sending`; since 13 Nov 2026, when she said «عبّيته يا قلبي» of one just begun), and so is a fill held for his yes, before its question («عبّيت النموذج على …، وبستنى موافقتك», `fill_held`, `tools_browser._outcome`; since 8 Dec 2026, when the model prefaced the question of a filled form with «ما قدرت أعبّي… مستنّي تأكيدك»), and a fill said done («عبّيت»، «خلصت», «filled», «sent»: `_DONE_WORD`) stands only on a tool that says so too (its question to send, or its words).
 3c. **The reply is in its message's language** (`lang.py`, `language_guard.py`). A message
    is Arabic when it has a real Arabic word outside a quoted name («ضيفي Nescafe Gold Blend»;
    letters only, `lang.LETTERS`: «؟» or «٢٢» names no language),
@@ -229,7 +234,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    to translate: asked to «rewrite» it, the model answered in Arabic), and the rewrite goes
    through the honesty check again (3b); if the rewrite fails the reply goes out as it was. The stream is held to it as it grows (`language_guard.streamed`, wrapped around the route's `on_chunk`): a cumulative piece in the wrong language, his message's own other-script words aside, is not sent, so he never sees it; the `done` event carries the rewrite. Outside a reply (pushes, the daily nudge, limits, a route's own message)
    the user's own language is used: `sandy_users.language`, which the app sends as `X-Lang`
-   (`lang.note` in `require_auth`; a guest's `X-Lang` as it is). Every route's message and
+   (`lang.note` in `require_auth`). Every route's message and
    error, a row's own words (a sealed message, a new chat's title) and the call's own lines
    are phrases; `tests/test_brain_language.py` reads all of `cloud/app` for a literal one
    (a field's value, a module constant, and since 29 Oct what a function gives back or sets:
@@ -249,7 +254,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    last the ledger (`finish_turn`). Every chat turn starts by waiting while a turn of his is
    `saving` (`wait_for_saves`, any conversation of his: the others' recent turns are in the prompt
    too; at most `_SAVING_WAIT_S`, 5 s, and a mark older than `_SAVING_STALE_S` is a dead worker
-   and holds nothing), so a quick «اه» or follow-up still reads both, on either gunicorn worker. A
+   and holds nothing), so a quick «اه» or follow-up still reads both. A
    resend keeps waiting while the turn is `saving` as while it is `processing`, and is answered
    from the ledger once it is done, never run again; a rewind waits on it too (`turn_running`).
    Without a `client_msg_id`, or when the mark cannot be written, nothing would hold the next
@@ -261,14 +266,14 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
 **A turn that wrote is never raised.** The app sends a message again under the same
 `client_msg_id` when the stream is cut, and the send ledger runs a turn again only when
 its first run ended in an error. So once a turn has written anything (`blocks_base.journal`
-is not empty), a failure after it is answered with `AFTER_WRITES_REPLY` and the ledger
+is not empty), a failure after it is answered with `lang.say("after_writes")` and the ledger
 keeps it as done; the stop and future-self checks after the reply cannot fail the turn
 either. A resend never runs its tools a second time
 (`tests/test_chat_first_send_and_retry.py`).
 
 **The model call** (`model.py`): the Azure chat deployment through
-`openai_client.chat_fn()` — the process's one chat client, behind the `openai`
-breaker and the param-quirk adapter — then, when it fails or answers its rate limit, the
+`openai_client.chat_fn()`, the process's one chat client, behind the `openai`
+breaker and the param-quirk adapter, then, when it fails or answers its rate limit, the
 other Azure deployment (`AZURE_OPENAI_CHAT_FALLBACK_DEPLOYMENT`, `openai_client.fallback_fn`,
 its own breaker; none when unset or the same as the first), then OpenAI direct (`OPENAI_MODEL`), then
 `None` and a fixed error sentence. With no Azure configured the primary already is OpenAI direct
@@ -276,14 +281,14 @@ its own breaker; none when unset or the same as the first), then OpenAI direct (
 
 **The Responses API path** (`responses.py`, behind the `responses_api` switch, phase one: the
 chat only; the call and the background work stay on chat completions): Azure's
-`/openai/v1/responses` on `SANDY_RESPONSES_DEPLOYMENT` (`gpt-6-luna`), the turn's messages and
+`/openai/v1/responses` on `SANDY_RESPONSES_DEPLOYMENT` (`gpt-6.1-terra` in production, 21 Dec 2026), the turn's messages and
 tools turned into its items and its answer back into a `model.Reply`, so the loop and the checks
 see no difference. `store: false` always: nothing is kept at Azure; the reasoning comes back
 sealed (`include: reasoning.encrypted_content`) and is handed back with its tool calls on the
 next step (`Reply.items`, the assistant message's `_items`, stripped before chat completions).
 Its tools are sent `strict: false` (the API's default, strict, makes every field required and
 the model filled each with a blank: done=false, due="", so adds failed to the step cap). Its own
-output limit (`responses.MAX_OUTPUT_TOKENS`, 2000: reasoning counts against it), effort
+output limit (`responses.MAX_OUTPUT_TOKENS`, 3000: reasoning counts against it), effort
 `SANDY_REASONING_EFFORT` (low), no temperature, its own breaker; a failure goes on on the chat
 completions chain above. The switch is read per account at
 the turn (`router.for_user`, from `loop.run_turn`): on for the owner's account first, every
@@ -294,13 +299,24 @@ thread that runs the turn.
 **The light step** (`router.py`, owner's decision of 20 Dec 2026): a turn's first step goes to a
 light chat completions deployment (`model.primary`, no fallback chain), `SANDY_LIGHT_DEPLOYMENT`
 or, unset, the chat deployment itself while the Responses path is on (off it, the big step
-already is that deployment, so there is no light step); `off` turns it off. Its answer goes out
-only when it is plain text that claims no write (`honesty.claims`). A tool call, a failure, an
-empty answer or such a claim drops it, and the same step is asked of the big model (the
+already is that deployment, so there is no light step). Each user picks whether it is asked:
+`persona.reply_model` on his row, `auto` or `big` (every step the big model's), from the app's
+Persona screen (`/api/persona`) or `settings` from talk; it is the chat's only.
+A message whose words already ask for what only a tool does (`tool_groups.asks`: «ضيفي»,
+«ذكّريني», the weather, a price; not one with an attachment, nor one over 300 characters) skips
+the light step and goes to the big model at once: the light answer would be dropped, and waiting for it
+cost 1.9 s of a 9.2 s turn (24 Dec 2026). The words pick who is asked first and nothing else: no
+tool is named or run from them (C8), the big model still chooses the tool or none. A word that
+is missed costs the light step as before; one inside a story costs a big model's answer to plain talk.
+Otherwise the light answer goes out
+only when it is plain text that claims no write (`honesty.claims`) and promises none and no
+lookup (`honesty.promises`: on 21 Dec 2026 its «خليني أشوف», with no tool called, was the whole
+answer). A tool call, a failure, an empty answer, such a claim or such a promise drops it, and the same step is asked of the big model (the
 Responses path or `model.complete`), which keeps every later step of the turn: the light
 model's tool calls are never run, so its stream is closed at the first tool-call delta
 (`primary(until_tool=True)`) rather than read to the end of the arguments. What it streamed before handing off is overwritten by the big
-step's cumulative stream. Timed as `model.light` in the `[timing]` line. Chat only: a voice call
+step's cumulative stream. Timed as `model.light` in the `[timing]` line, a part of `model` and not
+beside it; a turn that skipped it has no `model.light`. Chat only: a voice call
 and the robot are on the live voice model.
 
 **Which tools a chat step is sent** (`tool_groups.py`, Dec 2026 audit): not all 88 offered ones
@@ -317,14 +333,14 @@ and a task's or a job's run picks its own by name.
 
 `run_turn` returns `final_response`, `pending_state` (the route saves it for the
 next turn) and `execution_result` (image bytes and caption when a tool made one).
-The `[turn] …ms total — brain tools=[…]` log line says how long the brain took; the
+The `[turn] …ms total` log line says how long the brain took; the
 `[timing]` line (below, §2.11) says where every millisecond of the request went.
 
-**The trace** (`features/trace_store.py`): every turn leaves one row in `sandy_traces` —
+**The trace** (`features/trace_store.py`): every turn leaves one row in `sandy_traces`:
 chat (`loop.run_turn`, its id is the turn's `turn_id`), voice (one per turn of ours, which
 lasts until she answers: the live model ends a tool call's turn and answers in the next, so his
 words, her answer and the tools are one row and one memory, each of its turns billed as its
-own model call, `Trace.end_live_turn`; `voice_ws/session.py`, its tools through `_dispatch_tool(trace=…)`) and
+own model call, `Trace.end_live_turn`; `voice_ws/live_relay.py`, its tools, in `voice_ws/tool_rounds.py`, through `_dispatch_tool(trace=…)`) and
 model calls made for a user outside a turn (`trace_store.background`, through `background.call`,
 the one function every model call outside a reply's loop goes through: the STM summary, the chat
 title, the daily nudge, photo tags, an expense's category, a time read from words, an image's
@@ -339,20 +355,24 @@ reply names, not the Azure deployment's own name, and a model with no price is a
 (`model._openai_direct`) and from the live call's `usage_metadata` (one model call a
 voice turn: every message reports the whole context in `prompt_tokens_details`, billed once
 a turn, so the input is the largest seen and only the answer's tokens add up; Google's
-forum answer, not its reference — check one call against the billing console); tools report from
+forum answer, not its reference; check one call against the billing console); tools report from
 `tools.execute`. The trace being kept is a context variable (`trace_store.using`), so the
-side-by-side tools of one step report into it too. The words — request, reply, tools'
-arguments and results — are sealed with `SANDY_LTM_KEY`; without the key none are kept,
+side-by-side tools of one step report into it too. The words (request, reply, tools'
+arguments and results) are sealed with `SANDY_LTM_KEY`; without the key none are kept,
 only the numbers. Rows expire after thirty days (TTL on `expire_at`), are written under
 their user (`ScopedCollection`) and erased with the account. `finish` never raises: a
 trace that cannot be written is a warning, never a broken turn. A paid call that is not a model
 (Steel's, `pricing.FEES`) is kept on the row as `fees` (`trace_store.note_fee`) and counted in its
-cost. Image generation and
-embeddings are not counted yet.
+cost. A picture is a fee too (`flux_image`, `flux_edit`, `openai_image`; one that timed out still
+drawing is billed), her voice and the vectors are model calls. A picture or a read-aloud asked for
+by its route, and her voice on the robot, write a background row.
 
 ### 2.4 Tools
 
-Nineteen (`tools.py`); `listen_save`, `listen_discard`, `listen_tasks_add`, `listen_sessions` for an account with the `listen` switch on (`tools_listen.py`, §3.3); `page_read`, `page_fill`, `page_browse`, `stop_everything`, `resume_everything` and `browser_logins` for an account with the `browser` switch on (`tools_browser.py`, §2.4b); and four more for an account with the `tasks` switch on (`tools_tasks.py`: `task_create`, which makes the task at once and says what she understood with «تراجعي» offered (a task is a schedule row, so undo takes it back; how often said as people say it, «كل دقيقة», «كل ساعتين», «كل 3 ساعات», «every minute», `tools_tasks._span`), refusing a check that does not read and a tool outside `tasks.ALLOWED` (reads only: that list is the guard); words that ask to pay, transfer, send in his name, publish or delete (`_asks_to_act`) do not refuse, they make what she says add that a task never does them (`task_reads_only`); `task_list` (with `id` or `match_text`, since 20 Dec 2026: that task's newest `MAX_RESULTS` results, `notify.of_task`, as the Tasks screen opens them), `task_update` for pause, resume, a new interval and a new way of telling (`notify_how`, `notify_hours`, `notify_at`, on `task_create` too, set only from his words), all at once, and new words (`title`, `instructions`, a new `check_tool`/`check_args` that must read), put at once and undone by «تراجعي» (the Tasks screen shows `edit_summary` before his button), all through `tasks.edit`, the one change of a task (new words or a new check forget what it saw); the robot's call has them as the app's, `task_cancel`, which deletes only when his own words ask for it (on the call his words heard, `TurnCtx.heard`; with no words of his at all, never) (`_DELETE`: on the real model «وقّفيها» once went to it; refused and sent back to `task_update` pause); `openai_tools(user_id)`, and on the call too, `declarations(user_id)` from the session's caller, the check's free-form arguments spelled out as the read tools' own fields since Gemini refuses an object with none (`tools._spoken_task`), the yes held and answered by `confirm` as any other, and the tasks' rule in the call's per-session context, not the cached instruction, since the switch moves no tenant version; for those accounts the prompt carries `context.TASKS_RULE`: «track…», «every hour check…», «tell me if…» is a task made at once on a best guess, a list named for what is tracked («المخزون», «Inventory») its check, and one clear question only when nothing can be checked), voice adds `confirm` (no arguments: the answer is read from his own words heard since the question, `TurnCtx.heard` past the words kept on the hold as it was asked, `voice._since`, never from what the live model passes; with no new word of his nothing runs and the question still waits, `voice_not_answered`: on 8 Dec 2026 the live model called a held `drop_table` again and then `confirm` for him one second after the question, and the table went), and the robot's call `end_call` (`brain/voice.END_CALL`, handled by the session, not the brain: the call closes once her goodbye has played, `_GOODBYE_MAX_S` at most, and the board reads the clean close as the end; the app has its own end button and is told to point to it; the per-call channel line says only the tool ends a call, «سكّري» alone means it, with a list item it is the list's, unclear she asks). The extra fields are named (`LOG_DATA`,
+Every account has the everyday tools (`tools._schemas`) and those of the app's own screens
+(`tools._offered_core`: focus, notifications, remotes, devices, settings, layout, the robot's
+history, and the album while its store is up); the rest come with a switch (`tools._switched`):
+`listen_save`, `listen_discard`, `listen_tasks_add`, `listen_sessions` for an account with the `listen` switch on (`tools_listen.py`, §3.3); `page_read`, `page_fill`, `page_browse`, `stop_everything`, `resume_everything` and `browser_logins` for an account with the `browser` switch on (`tools_browser.py`, §2.4b); and four more for an account with the `tasks` switch on (`tools_tasks.py`: `task_create`, which makes the task at once and says what she understood with «تراجعي» offered (a task is a schedule row, so undo takes it back; how often said as people say it, «كل دقيقة», «كل ساعتين», «كل 3 ساعات», «every minute», `tools_tasks._span`), refusing a check that does not read and a tool outside `tasks.ALLOWED` (reads only: that list is the guard); words that ask to pay, transfer, send in his name, publish or delete (`_asks_to_act`) do not refuse, they make what she says add that a task never does them (`task_reads_only`); `task_list` (with `id` or `match_text`, since 20 Dec 2026: that task's newest `MAX_RESULTS` results, `notify.of_task`, as the Tasks screen opens them), `task_update` for pause, resume, a new interval and a new way of telling (`notify_how`, `notify_hours`, `notify_at`, on `task_create` too, set only from his words), all at once, and new words (`title`, `instructions`, a new `check_tool`/`check_args` that must read), put at once and undone by «تراجعي» (the Tasks screen shows `edit_summary` before his button), all through `tasks.edit`, the one change of a task (new words or a new check forget what it saw); the robot's call has them as the app's, `task_cancel`, which deletes only when his own words ask for it (on the call his words heard, `TurnCtx.heard`; with no words of his at all, never) (`_DELETE`: on the real model «وقّفيها» once went to it; refused and sent back to `task_update` pause); `openai_tools(user_id)`, and on the call too, `declarations(user_id)` from the session's caller, the check's free-form arguments spelled out as the read tools' own fields since Gemini refuses an object with none (`tools._spoken_task`), the yes held and answered by `confirm` as any other, and the tasks' rule in the call's per-session context, not the cached instruction, since the switch moves no tenant version; for those accounts the prompt carries `context.TASKS_RULE`: «track…», «every hour check…», «tell me if…» is a task made at once on a best guess, a list named for what is tracked («المخزون», «Inventory») its check, and one clear question only when nothing can be checked), voice adds `confirm` (no arguments: the answer is read from his own words heard since the question, `TurnCtx.heard` past the words kept on the hold as it was asked, `voice._since`, never from what the live model passes; with no new word of his nothing runs and the question still waits, `voice_not_answered`: on 8 Dec 2026 the live model called a held `drop_table` again and then `confirm` for him one second after the question, and the table went), and every call's `end_call` (`brain/voice.END_CALL`, handled by the session, not the brain, the same path on both: the call closes once her goodbye has played, `_GOODBYE_MAX_S` at most; the board reads the clean close as the end, and the app, since 24 Dec 2026, is sent `{"type": "ended", "why": "user_ended"}` first, lets her goodbye play to its end, then closes the call screen and dials nothing again, `GeminiLiveManager.saidGoodbye`; the per-call channel line says only the tool ends a call: on the robot «سكّري» alone means it, with a list item it is the list's, unclear she asks; on the app only a clear ask to end the call itself, «خلص سكّري، باي», «ok bye, hang up», never «باي» alone or «سكّري» about the light or the door). The extra fields are named (`LOG_DATA`,
 `LIST_DATA`: amount, category, mood, habit days and time, repeat, qty…), never a
 free-form object, which the voice model drops. Enums come from `kinds.KINDS`, so a new
 kind needs no tool change. A field the kind does not have («time» on a task) is set aside quietly
@@ -365,7 +385,9 @@ in the chat's `openai_tools` and the call's `declarations` alike through `tools.
 fields are typed, so Gemini keeps them). A skill is instructions only (§8, `skill_store`): it adds
 no tool, widens no list and lifts no question. `skill_list`; `skill_write` (always shows what she
 understood, name, description and the tools in people's words, `tool_said_<name>` (every tool has one in both languages, `tests/test_tools_said.py`; one she does not know is «a tool I don't have», never its raw name), saved at once and
-said that way, with «تراجعي» offered (`lang.with_undo`); unless he said «احفظيها مسودة» (`activate=false`), it is on;
+said that way, with «تراجعي» offered (`lang.with_undo`), but in a turn that read words from outside
+(a page, a search, a file he sent: `tools_browser.read_outside`) she asks first, the steps shown
+(`skill_from_outside`; `skill_update` of an active one too); unless he said «احفظيها مسودة» (`activate=false`), it is on;
 a name already there is refused with «بدك أحدّثها؟»); `skill_update` (new words are a new version,
 a draft turned on, pause and resume, all at once); `skill_rollback` (a new
 version copied from the one before, or `to_version`, at once; one pruned away says the oldest
@@ -417,28 +439,28 @@ will not do (`task_skill_cannot`).
 | `remember` | `entries.add(kind, text, data)`; `kind=mood` keeps a significant mood with the user's words sealed (`ltm_crypto`), once per turn. A purchase is one change: an expense and a list item ticked within `LINK_WINDOW` (10 min) of each other, in either order, and named alike (one's words all in the other's, `_alike`) are linked by the code, the expense keeping `data.item_ids` (the model's own is dropped); taking the expense back (`undo` takes the tick of the same turn with it, `_with_purchase`; `log_delete` reopens it) reopens that very item, and a «reopen the bread» of two «خبز» picks the one already reopened, the one done, or the one the newest expense bought, never asking (`_which_to_reopen`; since 13 Dec 2026) |
 | `recall` | entries + items + the user's own pending schedules (reminders, and messages to future self shown sealed until delivered; nudges and scene timers left out), filtered by kind / list / since / until / query words (an alias like «مهامي» becomes the filter); compact rows. Every read at once (each kind of log, the list, the reminders, the period's spending; one round trip since 20 Dec 2026, ten in a row before), the rows in the order they always came. Expense rows come with `spending` (total, count, per category over every matching expense of the range, read whole by `entries.each_in_range` rather than the capped rows shown, so the model never adds up); `rang` returns the reminders that already rang (the last day unless a range is given) |
 | `list_add` | `items.add`; `due` parsed like `when`; the same open item again is not added: `qty` adds to its quantity («كمان حليب»), a `due` moves it, with neither it is reported |
-| `list_update` | by `id` or `match_text` (`matching.match_rows` over the whole list, `items.match_pool`, not one capped page: exact, contained, fuzzy ≥ 0.72; a fuzzy match is only a guess and is never acted on: the tool answers «ما لقيت «X»؛ أقرب إشي «Y»» and the model asks, in `log_update` and `schedule_update` too; a row by no name or id is «ما لقيت», `tools_blocks._not_found`): done / text / due / `no_due` (takes the due off) / priority / `data` merged (habit days and time, qty, repeat) / `move_to` another list. Done on a habit ticks today (a `habit` entry, once a day) and keeps the habit open |
+| `list_update` | by `id` or `match_text` (`matching.match_rows` over the whole list, `items.match_pool`, not one capped page: exact, its whole words contained, part of a word or fuzzy ≥ 0.72; a fuzzy match is only a guess and is never acted on: the tool answers «ما لقيت «X»؛ أقرب إشي «Y»» and the model asks, in `log_update` and `schedule_update` too; a row by no name or id is «ما لقيت», `tools_blocks._not_found`): done / text / due / `no_due` (takes the due off) / priority / `data` merged (habit days and time, qty, repeat) / `move_to` another list. Done on a habit ticks today (a `habit` entry, once a day) and keeps the habit open |
 | `log_update` | a log row by `id` (`state_block` shows today's, `facts_block` the facts), `match_text`, or the newest of a `kind`: new text (an encrypted row is sealed again, never embedded), `amount`/`data` merged. A changed fact is updated, not logged again |
 | `list_delete`, `log_delete`, `schedule_cancel` | deleting is a tool of its own per block, never a flag on an edit the model can leave out (it once «deleted the last expense» by calling `log_update` with nothing to change). Rows by `id`, several by `ids`, by `match_text` (`all_matching` for every match), the newest of a `kind` for `log_delete` («احذفي آخر مصروف»; «انسي…» for a fact); one row or a few go at once, `everything` (empty a list, a kind, every reminder) or more than five rows wait for one yes (`tools_blocks._remove`). A cancel sets the reminder `cancelled` |
-| `schedule` | `schedules.add`; `when` = ISO (one in the past or over a year away is refused, never read as clock words), else the clock words (`when._clock`: a named weekday or «يوم 15» keeps its day, the number after «الساعة» is the hour, «12 الظهر» is noon, morning/evening words match whole words only, and with none, today takes the nearest time ahead while another day reads 1–6 as afternoon and 7–11 as morning), else a bare weekday, else one model call (`when._parse_with_model`), else the deterministic Arabic date parser. `before_id` + `before_minutes` sets it ahead of an existing reminder's or task's time. With `device` + `value` it is a timed device command («طفّي المكيف بعد ساعة»): a `scene` row marked `payload.asked`, shown in the state block and cancellable like a reminder, and never cancelled by a scene; with no `value`, the command his own words say (`_command_in`: off before on); one that is refused says so (`timer_failed`) and leaves that device alone for the rest of the turn (`takeback.tried_for_later`, `timer_refused`: on 30 Oct the model, refused, switched the AC off at once and said «طفّيت المكيف») |
+| `schedule` | `schedules.add`; `when` = ISO (one in the past or over a year away is refused, never read as clock words), else the clock words (`when._clock`: a named weekday or «يوم 15» keeps its day, the number after «الساعة» is the hour, «12 الظهر» is noon, morning/evening words match whole words only, and with none, today takes the nearest time ahead while another day reads 1-6 as afternoon and 7-11 as morning), else a bare weekday, else one model call (`when._parse_with_model`), else the deterministic Arabic date parser. `before_id` + `before_minutes` sets it ahead of an existing reminder's or task's time. With `device` + `value` it is a timed device command («طفّي المكيف بعد ساعة»): a `scene` row marked `payload.asked`, shown in the state block and cancellable like a reminder, and never cancelled by a scene; with no `value`, the command his own words say (`_command_in`: off before on); one that is refused says so (`timer_failed`) and leaves that device alone for the rest of the turn (`takeback.tried_for_later`, `timer_refused`: on 30 Oct the model, refused, switched the AC off at once and said «طفّيت المكيف») |
 | `schedule_update` | reminders only: move / rename; `recurrence` changes the repeat, `stop_repeat` ends it, `skip_next` jumps one occurrence (`schedule_runner.next_occurrence`). A reminder that rang in the last two hours (`fired_at`, shown in the state block) can be snoozed through `schedules.snooze`, the notification's «later» route too: a one-time one goes back to pending, a repeating one gets a one-time copy with its payload and its series is left alone |
 | `summarize` | the period's entries, items (`items.touched_between`: added or done in it, matched in the database) and schedules as rows; the model writes the summary, nothing is stored; expenses come with `spending`. `week`, `month` and `year` are calendar ones (the week runs Saturday to Friday; the 1st; January) up to today's end |
-| `device_control` | a registered device by slug or label, several (`devices`), or every device of a `room`; `by` moves a dimmer from its current level; `command_payload` validates, `send_to_topic` checks the topic is the caller's; an unknown device or action is refused with what is available; a device whose board is gone (`board_gone`, §2.8) is not sent and is told apart as «مش متّصل», and a send the broker refused is «ما اشتغل» |
+| `device_control` | a registered device by slug or label, several (`devices`), or every device of a `room`; `by` moves a dimmer from its current level; `command_payload` validates, `send_to_device` checks the address is the caller's; an unknown device or action is refused with what is available; a device whose board is gone (`board_gone`, §2.8) is not sent and is told apart as «مش متّصل», one that took the command and gave no answer is «ما ردّ», and one that refused it is «ما قدرت أوصّل» |
 | `device_state` | reads each device's last sent state, whether it is connected and when it was last heard; changes nothing. The state block lists the devices by name and room |
 | `scene_apply` | Offered (chat and call) only with the `scenes` switch (`scene_store.offered`, since 14 Dec 2026, off by default: the seven scenes were left from boards that are gone); off, it and `room_restore` are not offered, refuse when called, the prompt's scene lines (`context.SCENES_RULE`, the call's `_SCENE_RULES`) are left out, and a focus session starts and ends no scene (`focus_store._apply_scene`); the code, the routes and the stored scenes stay. `scene_store.apply_scene` (keeps the devices' state first, actuates, schedules the reverts, §2.12); a device whose board is gone is passed over, the rest still go, and the reply names it (`offline`), as does `/api/life/scenes/apply` for the app |
 | `scene_save` | Behind the `scenes` switch like `scene_apply` (since 16 Dec 2026). A new name is `scene_store.add_scene`, a name he has replaces its actions (`set_scene_actions`); every device must be one of his or a legacy word (`scene_store.unknown_devices`), else nothing is saved and the reply names them |
 | `scene_delete` | Behind the `scenes` switch. `scene_store.delete_scene`; the result carries the actions it held, so «رجّعه» saves it again with `scene_save` (`undo` keeps no scenes) |
-| `room_restore` | `scene_store.restore_room`: the devices the last scene changed get the state kept before it (`device_store.before_scene`; IR and screen text are not replayed), its timers are cancelled; once per scene. A device already as the scene sets it keeps what was kept before (`keep_before_scene`), so the same scene twice still puts the room back |
+| `room_restore` | `scene_store.restore_room`: the devices the last scene changed get the state kept before it (`device_store.before_scene`; IR and screen text are not replayed), its timers are cancelled; once per scene for each device that took it (one whose board was off keeps its state for the next ask). A device already as the scene sets it keeps what was kept before (`keep_before_scene`), so the same scene twice still puts the room back |
 | `focus` | His focus (pomodoro) session from talk (`tools_focus.py`, every account, chat and call, the robot's call included, since 16 Dec 2026; before it only the app's focus screen could start one): `action` `start` (`minutes`, default 25, `break_minutes`, `rounds`, `label`) is `focus_store.start_focus`, the same session the app shows, with the robot's ring and tone; no question first, and no scene; a second start is refused (`already_active`) with the running session's numbers; `stop` is `stop_focus(completed=False)`, a cancel, so only the minutes done count and no end scene runs; `status` is `focus_store.focus_status` (phase, round, minutes left, label); `history` (a `period` of `when.PERIODS`, this week by default, since 16 Dec 2026) is `focus_store.focus_between` over `when.period_range`: the minutes of every finished session begun in it and the newest `PERIOD_SESSIONS_SHOWN` (5) with their label, minutes, day and whether it ran to its end, a session under a minute counting nowhere as on the app's week line. Backs her «شغّلت» and «لغيت» (`honesty.BACKED_BY`) |
 | `notifications` | His notification switches and quiet hours from talk (`tools_notify.py`, every account, chat and call, the robot's call included, since 16 Dec 2026; before it only the app's Profile › Notifications screen read or changed them): `action` `status` is `notify_prefs.get`; `set` takes any of `reminders`, `daily`, `proactive` (bools) and `quiet_start`, `quiet_end` (`HH:MM`, or `""` to clear) through `notify_prefs.clean` and `save`, the same fields the screen sends, with no question first; a bad clock is refused (`bad_clock`, her words `time_format`), nothing to change too (`nothing_to_change`). The server's pushes follow the change at once; the phone shows it when the app next opens (`NotificationPrefs.pull`). Backs her «غيّرت» and «سكّرت» (`honesty.BACKED_BY`) |
-| `ir_remote` | A remote's buttons from talk (`tools_ir.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's device sheet learned a button): `action` `learn` takes `button` (and `device` when he has more than one `ir` device on a robot) and calls `ir_learn.start`, which sends `learn` on `sandy/node/<id>/ir` (the app's payload), keeps `ir_learn` `{device, button, until}` on his robot's row for `ir_learn.WINDOW_S` (20 s, the board's own timeout) and answers at once with `waiting` (her words `ir_press_now`); the next code on `ir/learned` inside the window is saved by `mqtt_ingest` through `ir_learn.captured` under that button with `device_store.learn_ir_button`, in the robot owner's scope, and the row keeps `ir_saved`. `buttons` lists `meta.buttons`, `forget` drops one through `update_device`. Not reached is `not_sent`. Her face says the button she waits for, then «saved» for `ir_learn.SAVED_SHOW_S` (`busy` channel, `lang` `busy_ir_learn`, `busy_ir_saved`, first line). A learned button is pressed with `device_control` |
+| `ir_remote` | A remote's buttons from talk (`tools_ir.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's device sheet learned a button): `action` `learn` takes `button` (and `device` when he has more than one `ir` device on a robot) and calls `ir_learn.start`, which sends `learn` on the robot's `ir` channel (the app's payload), keeps `ir_learn` `{device, button, until}` on his robot's row for `ir_learn.WINDOW_S` (20 s, the board's own timeout) and answers at once with `waiting` (her words `ir_press_now`); the next `ir` message inside the window is saved by `control_ws` through `ir_learn.captured` under that button with `device_store.learn_ir_button`, in the robot owner's scope, and the row keeps `ir_saved`. `buttons` lists `meta.buttons`, `forget` drops one through `update_device`. Not reached is `not_sent`. Her face says the button she waits for, then «saved» for `ir_learn.SAVED_SHOW_S` (`busy` channel, `lang` `busy_ir_learn`, `busy_ir_saved`, first line). A learned button is pressed with `device_control` |
 | `device_manage` | His devices and robot arranged from talk (`tools_devices.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's device sheet and the robot's page could): `action` `rename` takes `name` and a `device` (`update_device` `label`) or `robot` true (`node_store.rename_node` of his one robot); `room` sets `room` (`""` for none); `delete` waits for his yes (`needs_confirmation`, her words `device_held_delete`) and then calls `delete_device`. A part the robot declares comes back on its next heartbeat, as after the app's delete. An unknown device is refused with the names he has (`no_such_device`) |
-| `settings` | Her dialect and his monthly spending limit from talk (`tools_settings.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's Persona screen and My Life's budget field changed them): `action` `status` returns `dialect`, `budget` and `reply_on_robot`; `set` takes `dialect` (a `persona.DIALECT_PRESETS` key, `users_store.set_persona`), `budget` (a number, 0 removes it, `users_store.set_budget`) and/or `reply_on_robot` (a bool, `robot_voice.set_wanted`, §2.4f: «خلي الروبوت يرد»; turned on with no robot that can speak, the result carries `robot_not_ready` and her words `robot_voice_<why>`), with no question first. The Persona screen's free text is not offered (standing instructions from talk are rules he agrees to), nor the skills' auto permission (`skill_store.set_auto` refuses any tool) |
+| `settings` | Her dialect and his monthly spending limit from talk (`tools_settings.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's Persona screen and My Life's budget field changed them): `action` `status` returns `dialect`, `reply_model`, `reply_length`, `budget` and `reply_on_robot`; `set` takes `reply_model` (`auto` or `big`, §2.3 the light step), `reply_length` (`auto`, `short`, `normal`, `long`; the result carries the new `rule`, since a call's prompt is fixed once it opens), `dialect` (a `persona.DIALECT_PRESETS` key, `users_store.set_persona`), `budget` (a number, 0 removes it, `users_store.set_budget`) and/or `reply_on_robot` (a bool, `robot_voice.set_wanted`, §2.4f: «خلي الروبوت يرد»; turned on with no robot that can speak, the result carries `robot_not_ready` and her words `robot_voice_<why>`), with no question first. The Persona screen's free text is not offered (standing instructions from talk are rules he agrees to), nor the skills' auto permission (`skill_store.set_auto` refuses any tool) |
 | `screen_layout` | How he arranged the app, from talk (`tools_layout.py`, every account, chat and call, the robot's call included, since 20 Dec 2026, his words: any feature, device or shortcut on any page, any size, from every place): every verb of the app's editor through the same engine, `features/screen_layout`: `show` (a page's items with their instance `id`, `what` as `kind:ref`, `span`, `style`, and his pages), `add` (a `device` by name or label through `tools_world._resolve_device`, a `feature`, a `section` of any built-in page, or a `link` to one of his pages; `place`, `position` from 1, `before`/`after` an item; `size` small, medium, large, full or `span` of 12, `height`, `style`, `icon_size`, `newline`, `label`), `remove`, `move` (on its page or `to_page`), `resize`, `duplicate`, `hide`, `unhide` (an `item` id picks one of two instances), `page_create`, `page_rename`, `page_delete`, `page_move` (his own pages; a built-in one is refused, `not_his_page`), `undo`, `redo` (the server's history, `screen_layout.step`) and `reset` (one `page`, or every page when none is named); `page` is `today` (the default), `home`, `life` or one of his pages by title. No question first. Another account's device is not found (the device read is scoped). The phone is told (`{"sync": "layout"}`). Refusals carry her words: `not_found`, `not_on_page`, `cannot_show`, `nothing_named`, `no_such_page`, `no_size`, `no_title`, `nothing_to_undo`, `nothing_to_redo`, `changed_meanwhile`. Backs her «حطّيت», «شلت», «غيّرت» (`honesty.BACKED_BY`) |
 | `robot_update` | His robot's firmware update from talk (`tools_robot_update.py`, chat and call, the robot's call included, behind the `ota_button` switch like the app's buttons, since 16 Dec 2026): `action` `status` tells his robot's `firmware_version`, whether it is online, and `update_waiting`, the version `firmware_store.manifest_for` offers it now ("" when it runs the newest it may have); `update` sends nothing when nothing newer waits (`up_to_date`), else is `ota_check.check_now` for his own robot (one per account, `node_store.list_nodes`, scoped), `weak_signal` true being «update now» (`force`); the ask's guarantees are the buttons' (empty or `force` payload, one a minute, nothing to an offline robot), and `offline`, `already_asked`, `not_sent` come back with her words; `no_robot` with none paired. The robot restarts after it installs, so on the robot's call she says the call will drop. Backs her «حدّثت» (`honesty.BACKED_BY` switch) |
 | `robot_events` | What happened on his robot, from talk (`tools_robot_events.py`, chat and call, the robot's call included, every account, since 16 Dec 2026): reads `robot_events.recent` in his scope, newest first, `days` 1 to 30 (2 when not given) and an optional `kind` from `robot_events.KINDS`; returns the newest 20 `events` (`at`, `kind`, `why`, `detail`, `up_s`) and `more`, how many older ones it left out. Read only; an unknown kind is refused |
-| `web_search` | `features/research.web_answer`: Exa snippets summarised in one model call, with sources |
-| `weather` | `features/weather` (the city as itself, nothing appended); with no city, `home_city`: the city the app last showed weather for (`/api/weather` keeps it on `sandy_users.city`); with none saved she asks which city (no default, no guess from the zone; the route answers 400 `city_required`) |
+| `web_search` | `features/research.web_answer`: Exa snippets summarised in one model call, with sources. A search that could not run says why: the service's 402 is «the credit has run out» (`research_no_credit`), anything else that it did not answer |
+| `weather` | `day` 0 today, 1 tomorrow, 2 the day after (all of one fetch; past it is refused, `weather_too_far`; before 21 Dec 2026 every day was answered with today's). `features/weather` (the city as itself, nothing appended); with no city, `home_city`: the city the app last showed weather for (`/api/weather` keeps it on `sandy_users.city`); with none saved she asks which city (no default, no guess from the zone; the route answers 400 `city_required`) |
 | `image` | `vision.generate_image_with_azure` on the model's own prompt (FLUX, then Azure DALL-E); one a turn, a second is refused (so it never runs side by side). Since 20 Dec 2026, with `attachment_id` (a photo he sent in the chat) or `photo_id` (his album) it is `vision.edit_image_with_azure` on that photo instead, as the app's editor (`/api/image/edit`); a named photo that is not his or not a picture is refused (`image_no_photo`) |
 | `undo` | «تراجعي»، «لا رجّعيه»، «غلطت رجّعيها» take back the last change (everything one reply, or one tool of a call, wrote), however much was said since; `match_text` one row by name («رجّعي الحليب»), `count` the last that many rows. A deleted row comes back as it was (same id, text, dates, reminder, place in its list), an edited or cancelled one gets its old values, an added one goes (and the reply says it was removed, «شلت «جبنة»», `undo_removed`, when all it took back were adds); devices are not undone. Read from `blocks.changes`, seven days back; his rules and skills (with their versions) too, put back as they were (`_base.KEPT_ELSEWHERE`, `_base._put_back`) |
 
@@ -482,7 +504,7 @@ the owner's voice (`speaker._is_sensitive_call`).
 moved), `board_restore` (a step back, or to a version; finds a deleted page too) and
 `board_delete`. A piece reaches the model flat (`_PIECE`: type, title, table, x/y/by, where,
 aggregate, a button's tool and named args…) and `from_flat` turns it into the description's own
-shape; nothing is saved but through `boards.clean_spec`. Undoable, so each is done at once and
+shape; nothing is saved but through `board_spec.clean_spec`. Undoable, so each is done at once and
 said by the code with «تراجعي» (`lang.with_undo`), the url `sandy://boards/<id>` and the page in
 `ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`, and kept with the
 reply in its conversation: the app sends them back with the message it appends, and
@@ -502,7 +524,7 @@ with `board_list`), each done at once and said with «تراجعي», the page's
 (`{"sync": "boards"}`), so the app opens it after the call; on the robot's call `board_delete` and
 `board_restore` wait for the owner's voice (`speaker._is_sensitive_call`); `tests/test_voice_boards.py`.
 
-### 2.4b The browser — `page_read` (phase seven, session one)
+### 2.4b The browser: `page_read` (phase seven, session one)
 
 Behind the `browser` switch: the tool, and `context.BROWSER_RULE` in the chat's prompt and the
 call's per-session context (`voice_ws/memory.session_context`), are there only for an account with
@@ -517,7 +539,7 @@ https, no name and password, ports 80 and 443, never a site of `BLOCKED` (paymen
 GitHub, Facebook, Messenger, Instagram) are read as anyone reads them and nothing more, since 4 Nov 2026: no session
 is opened on them (`check_url(…, session=True)` in `read_signed_in`, `browser_job.start` and `page_fill`), their
 sign-in page is `no_session`, never a login link, and the app keeps no sign-in and no level above read for them, never an address that is not public (`_public`; DNS rebinding between
-the check and the connect is the risk left). Why a page was not read is told apart (`PageError.code`, `lang` «page_<code>», since 4 Nov 2026): `missing` (404, 410, from the plain request or Steel's `status`: never another step, its error page never read as the page — ar.wikipedia's «/wiki/ESP32» was read as its «no such article» page and she said «ما لقيت»; the reply offers a search by name on the site, none is made), `refused` (401, 403, 429, 451: Steel is still tried, and refusing too it stays a refusal), no permission (`blocked`, `private`, `fill_level_read`: «ما عندي إذن») and `unreachable`, a technical failure. A page is `{url, title, text, links, items, via, warning}`:
+the check and the connect is the risk left). Why a page was not read is told apart (`PageError.code`, `lang` «page_<code>», since 4 Nov 2026): `missing` (404, 410, from the plain request or Steel's `status`: never another step, its error page never read as the page: ar.wikipedia's «/wiki/ESP32» was read as its «no such article» page and she said «ما لقيت»; the reply offers a search by name on the site, none is made), `refused` (401, 403, 429, 451: Steel is still tried, and refusing too it stays a refusal), no permission (`blocked`, `private`, `fill_level_read`: «ما عندي إذن») and `unreachable`, a technical failure. A page is `{url, title, text, links, items, via, warning}`:
 its words in paragraphs, its content's links (navigation, header, footer and aside dropped) and its
 `items` (`_items`, since 4 Nov 2026): its main repeated content, of the blocks of one tag and class side by side
 (`MIN_BLOCKS`, three) the run whose own links say the most, one link a block, the one in a heading, else (one page linked twice is its first link, the title, since 8 Nov 2026: Mostaql links a longer description too) the one whose words mean most, never
@@ -535,7 +557,7 @@ languages: only words aimed at the assistant, since 4 Nov 2026, when «weather d
 Hacker News title, raised it through a rule for «to/for … assistant»; a title naming one or saying «ignore», «system
 prompt» or «تجاهل» does not, `tests/test_browser_orders.py`; the protection is that nothing on a page is followed), `warning` is set: in the chat the code adds `page_warning` at the end of the reply,
 before a held question (`loop`, `ctx.artifacts["notices"]`), whatever the model wrote; on the call
-the tool's answer carries it to be said. Once a page was read in a turn, a call (the whole call's, `voice.dispatch(browsed=)`, its model keeps everything till it ends) or a task (its check's page, `tools_browser.task_read`, the task's words as his), the next read goes only to a site read already, a link in his own words, or a link the page has, unchanged (`_followed`, else `page_not_followed`); a link made on a site read already never carries a value of his (`_carries_his`, `page_carries_his`, told at the end of the reply by the code): the memory the model was given (`context.build_system(memory=)`, and his recent turns; on a call or a task his profile and facts), and every tool's answer but a public one (`tools_browser.saw` from `tools.execute`, `_PUBLIC`), watched as the gate watches a typed value (whole up to 80 characters, words from five letters, numbers from four digits, as it is or encoded, `browser_gate._readings`), less what his message itself says. Three pages a turn; Steel calls count a day per account on
+the tool's answer carries it to be said. Once a page was read in a turn, a call (the whole call's, `voice.dispatch(browsed=)`, its model keeps everything till it ends) or a task (its check's page, `tools_browser.task_read`, the task's words as his), the next read goes only to a site read already, a link in his own words, or a link the page has, unchanged (`_followed`, else `page_not_followed`); a link made on a site read already never carries a value of his (`_carries_his`, `page_carries_his`, told at the end of the reply by the code): the memory the model was given (`context.build_system(memory=)`, and his recent turns; on a call or a task his profile and facts), and every tool's answer but a public one (`tools_browser.saw` from `tools.execute`, `_PUBLIC`), watched as the gate watches a typed value (whole up to 80 characters, words from five letters, numbers from four digits, as it is or encoded, `browser_gate._readings`), less what his message itself says. The same for a search or a fill begun after a page (`_searched`; the home page of another site is allowed to a search, with nothing of his in the link or the request), and a page's link that reads as an act (`_does`: log out, remove, pay…) is not opened with his sign-in unless he sent it (`page_link_acts`). A page is read within `web_page.FETCH_S` in all, and its styles within a bounded number of tries (`MAX_MATCHES`). Three pages a turn; Steel calls count a day per account on
 the usage row (`usage_store.take_browser_call`, `SANDY_BROWSER_DAILY`, 100: checked and counted in one write before each call, a read, a signed-in read or a fill, so two at once never both take the last; a count that cannot be read or written refuses, never opens) and are billed on the
 trace. A task's model never has his own data (`tasks.PRIVATE_READS`: recall, summarize, device_state) and a page read in one step (`tasks.step_tools`: a check on his data keeps those and no page, a check on a page or a page among its tools keeps the page and none of them; a call to a tool left out is refused). A task may check a page (`tasks.READ_TOOLS` has `page_read`; only with the switch on,
 `tools_tasks._check_allowed`, and a run with it off fails its check): a page that states what it
@@ -578,10 +600,18 @@ cookies by `Storage.setCookies` and storage by origin, `integrations/browser_cdp
 `cdp-use`), released and billed by the hour (`pricing.FEES["steel_hour"]`). *What stops it*
 (`brain/browser_guard.py`, `forbidden`): a password field, a card field, a captcha, a payment page,
 read from the page's fields, frames and address (`SNAPSHOT_JS` live, `of_html` from markup). A password field counts only while it shows (`shown`, since 15 Dec 2026: a header's closed «Sign in» box stopped every form under it; markup cannot tell, so `of_html` counts every one and a sign-in page read plainly is still known), and a field that takes a password or a card (`secret`) is never typed in by a fill, whatever the value: the fill stops as on a page that shows one (`_vetted`). A checkout's address alone (`_PAYMENT_PATH`) stops nothing since 15 Dec 2026 (the fill is sent there for his delivery details, and many shops take cash or a transfer): it stops once the page can take money as it is, a payment company's frame on it (`_PAYMENT_FRAMES`) or a saved card it shows (`saved`, `_SAVED`); a payment company's own address (`_PAYMENT_HOSTS`) and a card field still stop it anywhere.
-*A fill* (`features/browser_job.py`, `sandy_browser_jobs`, scoped, a day): `page_fill` on a site of
+*A fill* (`sandy_browser_jobs`, scoped, a day). Its code is a file for each part of it, in `features/`:
+`browser_job` begins it, drives it to its end and holds its limits; `browser_store` its row and its states; `browser_sessions` its Steel
+sessions, closed and billed once; `browser_page` what is read on the page and what an action there would do; `browser_fast` the
+form filled at once; `browser_agent` browser-use's agent; `browser_ask` the question, his yes and what the page answered;
+`browser_view` what he sees of it; `browser_told` what he is told. `page_fill` on a site of
 level fill or submit opens a Steel session and runs on a pool of its own (`_POOL`, never the shared
 workers: a held fill keeps its thread). It runs only on the versions it was proven on (`PROVEN`, browser-use 0.13.14 and cdp-use 1.4.5,
-both pinned; any other and no fill, no session). *Its limits*: `MAX_STEPS` counted by us too, a cost in
+both pinned; any other and no fill, no session). That browser-use is a wheel of ours in `cloud/vendor` (since 24 Dec 2026,
+`0.13.14+sandy.1`, made by `scripts/vendor_browser_use.py`): PyPI's code byte for byte, only the pins that held back the
+security fixes of pillow, pypdf, anyio and mcp loosened. 0.13.14 is the last of its line, and 1.x is not taken on this
+server: its agent writes Python and runs it here, driven by the page it reads, past `_Asking`'s look at each action and
+within reach of the server's own environment (its MIGRATING.md, «Trust model»); it needs a machine of its own with no key on it. *Its limits*: `MAX_STEPS` counted by us too, a cost in
 dollars (`SANDY_BROWSER_FILL_USD`, 0.30: its model calls and fees on its trace and its Steel time,
 `_spent`, `Trace.cost`), one open fill per account (`SANDY_BROWSER_FILLS_EACH`) and
 `SANDY_BROWSER_FILLS` (3) across the server (counted in Mongo and by the pool's own slots; the
@@ -589,9 +619,9 @@ fill is written down first and counted with those written before it, `_admitted`
 once never both get past a limit; "before" is `began_us`, whole microseconds, then the id
 (`_base.written_before`, background jobs the same): a stored date keeps milliseconds only, and three
 begun in one were ordered by a random id; a handed page counts too), and
-each fill counts on the day's browser calls (`SANDY_BROWSER_DAILY`). *The fast path first* (since 13 Nov 2026, `brain/form_map.py`, `browser_job._fast`, `FAST`): the form read once by the code from the page as the browser drew it (`FIELDS_JS` marks every field it does not show; key, label, kind, options, required; a field's label is the one for its id nearest to it, `_label`, as the page's read-back names it, `_NAME_JS` in `_FILLED_JS` and `_FIELD_JS`: a page may give two fields one id, and on 7 Dec 2026 a date field was called «Contact number» and asked for by its key «pickupdate»; `tests/fixtures/forms/expandtesting_validation.html`), the model given those fields and his own words alone (`_mapped`, `background.call("form_map")`, `form_map.SCHEMA`), never the page, its table checked by the code (`form_map.checked`: a value typed is his, `fill_values.vet_type`; a choice one of that field's own options and his, `vet_choose`; a field the form has not dropped), every field then filled at once (`_put`: the page's own setter, `input` and `change` told; the gate told each value first, `gate.acted`), the fields read again for what a choice showed (`FAST_ROUNDS`, 3), and its send button asked of him as the agent's click is (`asked`, so `_hold` asks the required empty fields together first, then the question, and his yes is the real click). A form it does not take goes to the agent (`form_map.read`'s `hard`: none, several, `steps` (a Next), `own_controls`, a file, no send; a table that cannot be read; a form that changed), within `AGENT_RUN_S` (six minutes since 9 Dec 2026, the fast part counted in; the fast path itself is cut at `RUN_S`, three minutes); `browser_fast` and `browser_fast_skip` on the trace. *Each site's form map* (since 9 Dec 2026, the owner's decision: keep it, re-read the page when it changed; `features/browser_forms.py`, `sandy_browser_forms`, scoped, a row per site and page path, kept 30 days): what `form_map.read` made of a page (form, fields, why it is hard) and its send button's words, under the page's structure mark (`form_map.PRINT_JS`, a few lines however big the page: each form's fields, options, labels, buttons and controls, and which are shown, never a value; `fingerprint`, sha256); `browser_job._form_of` reads the mark first and uses the kept map while it is the same (`browser_form_kept`: no markup read, a hard page straight to the agent), else reads the page and keeps it anew. After filling, the mark is read again and the page re-read only when it changed (a choice showed a field). Labels and keys of the page's own markup only, never his values; erased with the account. Saved forms in `tests/fixtures/forms/` (httpbin's, Arabic, English, required missing, in steps, a choice that shows a field). *The question is on the
+each fill counts on the day's browser calls (`SANDY_BROWSER_DAILY`). *The fast path first* (since 13 Nov 2026, `brain/form_map.py`, `browser_fast._fast`, `FAST`): the form read once by the code from the page as the browser drew it (`FIELDS_JS` marks every field it does not show; key, label, kind, options, required; a field's label is the one for its id nearest to it, `_label`, as the page's read-back names it, `_NAME_JS` in `_FILLED_JS` and `_FIELD_JS`: a page may give two fields one id, and on 7 Dec 2026 a date field was called «Contact number» and asked for by its key «pickupdate»; `tests/fixtures/forms/expandtesting_validation.html`), the model given those fields and his own words alone (`_mapped`, `background.call("form_map")`, `form_map.SCHEMA`), never the page, its table checked by the code (`form_map.checked`: a value typed is his, `fill_values.vet_type`; a choice one of that field's own options and his, `vet_choose`; a field the form has not dropped), every field then filled at once (`_put`: the page's own setter, `input` and `change` told; the gate told each value first, `gate.acted`), the fields read again for what a choice showed (`FAST_ROUNDS`, 3), and its send button asked of him as the agent's click is (`asked`, so `_hold` asks the required empty fields together first, then the question, and his yes is the real click). A form it does not take goes to the agent (`form_map.read`'s `hard`: none, several, `steps` (a Next), `own_controls`, a file, no send; a table that cannot be read; a form that changed), within `AGENT_RUN_S` (six minutes since 9 Dec 2026, the fast part counted in; the fast path itself is cut at `RUN_S`, three minutes); `browser_fast` and `browser_fast_skip` on the trace. *Each site's form map* (since 9 Dec 2026, the owner's decision: keep it, re-read the page when it changed; `features/browser_forms.py`, `sandy_browser_forms`, scoped, a row per site and page path, kept 30 days): what `form_map.read` made of a page (form, fields, why it is hard) and its send button's words, under the page's structure mark (`form_map.PRINT_JS`, a few lines however big the page: each form's fields, options, labels, buttons and controls, and which are shown, never a value; `fingerprint`, sha256); `browser_fast._form_of` reads the mark first and uses the kept map while it is the same (`browser_form_kept`: no markup read, a hard page straight to the agent), else reads the page and keeps it anew. After filling, the mark is read again and the page re-read only when it changed (a choice showed a field). Labels and keys of the page's own markup only, never his values; erased with the account. Saved forms in `tests/fixtures/forms/` (httpbin's, Arabic, English, required missing, in steps, a choice that shows a field). *The question is on the
 action*: browser-use's agent (our model, `brain/browser_llm.SandyLLM`, every step through
-`background.call("browser_step")`, `MAX_TOKENS` 4000 a step's answer and its call cut at `CALL_S` 25 seconds on every provider it tries, `background.call`'s `timeout`, since 15 Dec 2026; the site's domains only, no frame of another site
+`background.call("browser_step")`, `MAX_TOKENS` 4000 a step's answer and its call cut at `CALL_S` 25 seconds over all the providers it tries, `background.call`'s `budget`, since 15 Dec 2026; the site's domains only, no frame of another site
 (`cross_origin_iframes` off), `EXCLUDED` actions off, a screenshot of the page with every step, its elements' indexes drawn on it, scaled to `SCREEN` (1280x720; `use_vision=True`, since 15 Dec 2026: browser-use's "auto" sent one only when the model asked, and it never did), `MAX_STEPS` 25 (15 until 15 Dec 2026: a shop's order or a form in pages took all of them), up to five actions a step (`AGENT_LIMITS`; a value refused as not his is told to it as a result, `NOT_HIS_RESULT`, never an error, since browser-use drops the rest of a step after an error: on 12 Nov that made every step one action), its telemetry off; since 4 Nov 2026 a time of its own work in all (`RUN_S` three minutes for the fast path, `AGENT_RUN_S` six once the agent works, since 9 Dec 2026; a slow fill keeps `limit_s` and is told the limit it passed) and `STEP_S` thirty
 seconds a step (twenty until 15 Dec 2026), `_agent`'s own watch: past either it stops (`slow`, `step_slow`), its session closes, and he is told it did not finish and why, nothing sent; the fill's loop is closed once it ends whatever the agent left on it, what will not stop given `STOP_S` and never waited on for good (`_ran`, since 6 Dec 2026: browser-use's event bus, cut mid-step, swallows its cancel, and `asyncio.run` waited on it, so a fill on Steel stayed «running» past its time, never told); a browser call past its own `browser_cdp.CALL_S` is a fault (`broke`, «صار خلل بالتعبئة»), never told as the fill's time (since 6 Dec 2026, when a busy page's read timed out 40 s in and he was told it took more than three minutes)) has each
 action looked at before it is done (`_Asking`): a value typed, a box ticked or an option picked must be his (`brain/fill_values.py`,
@@ -624,7 +654,7 @@ hidden field). *A change he asks for* («عدّلي الإيميل لـ…», "c
 decision: change it and carry on): his message is no answer to the question (`confirm.read` says `other`), so the
 question stays (`asked_once`) and the model calls `fill_change` {field, value} (`tools_browser.fill_change`, in
 `FILL_STATE_TOOLS`), on his open fill (the conversation's first). The change is queued on the fill's row, sealed with
-his words (`browser_job.change`, `changes`), and the fill makes it on its own page: waiting for his yes at once
+his words (`browser_ask.change`, `changes`), and the fill makes it on its own page: waiting for his yes at once
 (`_answered` answers `CHANGE`, `_answer` makes it and waits again, its `HOLD_S` from then), still filling just before
 its question (`_hold`). `_changed` takes the queue in one write, finds the field he named among the page's shown fields
 (`form_map.every_form`, `field_named`: its label or key, a label that holds it, else the one field of the kind it names,
@@ -651,8 +681,14 @@ later (`Target.setAutoAttach` with `waitForDebuggerOnStart` on the browser and o
 has `Fetch.enable`, no websocket or peer connection in its scripts and, in a page, no hint to open a name or a
 connection to another host (dns-prefetch, preconnect: by every way a script can put one in, markup
 written, a node put in, its rel or href changed in place; `x-dns-prefetch-control` off)
-(`PAGE_GUARD_JS`, before the
-page's own, `Page.enable` first or it never runs), websockets blocked and watched: one made anyway stops the fill («socket», its host kept), but not a search with nothing of his watched (no sign-in of his and nothing he typed, so the page's own websocket carries nothing of his: it stays blocked and logged, since 16 Dec 2026). A target the gate cannot be put on stops the fill («uncovered», its host kept, `breach_host`), unless it is already gone: a frame that closed meanwhile (an ad's, a consent banner's) waited for the gate and ran nothing (`_still_there`, since 16 Dec 2026). The page's own site (told by the public suffix list,
+(`page_guard`: `PAGE_GUARD_JS`, before the
+page's own, `Page.enable` first or it never runs; on a fill `FILL_GUARD_JS` too, no EventSource and
+no new window to another site, which a search never gets: it reads the site as it is; another site
+is told one way by both, `Gate.away`: not the page's own site nor a host he trusts for it, an address
+read against the page's `<base>`; a window opens on an address of the site only, never an empty one,
+and the page is handed none to send elsewhere; a form that stays in the tab is left to the gate; under it the
+browser itself is asked about every page on its way to another site, `_ANY_PAGE`, so a new window's first request is
+stopped even before the gate is on that window; a browser that refuses to be asked is logged and the guard stands alone), websockets blocked and watched: one made anyway stops the fill («socket», its host kept), but not a search with nothing of his watched (no sign-in of his and nothing he typed, so the page's own websocket carries nothing of his: it stays blocked and logged, since 16 Dec 2026). The gate is said to be on only once it is on the tab already open, so the form's own page is seen from its first request. A new tab its opener has no hold of (`canAccessOpener` false: a link or form to `_blank`) has no page to answer until it runs: it is let run once its requests stop at the gate, what was asked of its page done before the page's own scripts (`_cover`, `let_go`; until 22 Dec 2026 it waited `CALL_S` and stopped the fill). A page's own worker has no `Fetch` of its own in Chrome: what it and its own workers send stops at the gate on the page, so that one refusal is no failure (until 22 Dec 2026 a page with a worker, any Shopify shop, stopped the fill). A target the gate cannot be put on stops the fill («uncovered», its host kept, `breach_host`), unless it is already gone: a frame that closed meanwhile (an ad's, a consent banner's) waited for the gate and ran nothing (`_still_there`, since 16 Dec 2026). The page's own site (told by the public suffix list,
 `publicsuffixlist` bundled and its private part too, so `a.netlify.app`, `b.github.io` and
 `c.herokuapp.com` are each a site of their own): reads go, after his yes exactly one send goes, the first page or script request (`SENDS`: Document, XHR, Fetch; never an image, a beacon or another load) from the tab and frame the click
 lands in once it is made (`approve`, the frame from `DOM.getNodeForLocation`; when he was asked about a held request, only that request, its method and address, `armed_for`), and the gate shuts
@@ -662,7 +698,7 @@ with nothing (204, `Fetch.fulfillRequest`), never kept waiting in the browser (a
 freezes its page and would go the moment our connection dropped), so it goes nowhere and the page
 stays as it was; the agent stops (`on_hold`) and he is asked about the action that made it
 (`gate.action`, the agent's last element: a click, a key, a typed value): any send, and once Sandy
-typed (`wrote`, a choice in a list too, `select`) any read too (a link with its query, a script's fetch), what a page loads aside; and once she typed, any request to the site that carries a value of hers (`_carries`), whatever made it (a script, a choice in a list) and whatever it is (a read, an image), held the same way, or failed on a site she only fills (`gate.asks`); his
+typed (`wrote`, a choice in a list too, `select`, and a click that sets a value, by index or by place: a checkbox, a radio, a list's choice, one drawn as such or a label, `browser_page._changes_value`) any read too (a link with its query, a script's fetch); what a page loads from another site (a script, a style, a font, an image) goes until she writes, and after that only a script, a style or a font, by GET, from a site the page had already loaded from (`_loads`, the owner's choice of 22 Dec 2026: a date picker loaded late and the next page of a form work), never an image, media or a new site (a new site's host asked about as trust if the fill fails, below), so a value split or keyed past `_carries` has only the sites the form is built from to leave by; a search, `Gate.browsing`, never counts as writing); and once she typed, any request to the site that carries a value of hers (`_carries`), whatever made it (a script, a choice in a list) and whatever it is (a read, an image), held the same way, or failed on a site she only fills (`gate.asks`); one exception once she has written (`Gate._totals`, the owner's choice of 23 Dec 2026, so a shop shows the total for his address): a script's POST (XHR, Fetch) to the page's own site, never another site nor a trusted backend, that only refreshes the order's total, named exactly in one place (`browser_gate.TOTALS_QUERY`: WooCommerce's `wc-ajax=update_order_review`; `TOTALS_ROUTES`: the block checkout's `cart/update-customer` and `cart/select-shipping-rate`, by path or `rest_route`; `refreshes_total`: one such name and no other, so `wc-ajax=checkout` or two names are not one), goes with her values in its body, never with one in its address, and never takes his yes's one send; nothing that orders, books, pays, signs in or makes an account is ever listed; his
 yes makes that same action again on that same element under his yes (`_act`: the real click,
 Enter, or the field telling its change again, `_CHANGED_JS`), with no element nothing goes
 («moved»); on a fill-only site that is all, the page handed to him filled. What he filled is read
@@ -670,11 +706,13 @@ before each click or key of the agent (`gate.filled`: a page may empty its form 
 any other send is blocked. Another site: what
 a page loads goes (script, style, font, image, media, by GET), anything that sends is blocked and
 logged and the fill goes on; a host the page's scripts called (XHR, Fetch) is kept (`gate.backends`).
-*A search on a site* (since 15 Dec 2026, `browser_job.BROWSE`, a job's `mode`; a fill is `FILL`): the same agent, session and gate, asked to find what he wants on the site and read it back, not to fill a form (`_BROWSE_TASK`, in his language; since 16 Dec 2026 it keeps the site's currency, language and country unless his request names one and closes their pickers, reads a detail the results list hides on the item's page, and answers as a numbered list, one item a line, its name in bold and its details joined by « · », never points under an item). It types the words of his request, picks from lists and calendars, filters, sorts and opens result pages on that site, without his yes; it is given none of his values (`values` empty, no `said`), never uses his sign-in to the site (`apply_state` skipped), and never types what looks like his (an `@`, or nine digits or more in a run: `_his_looking`, `TYPE_ERROR`). A click on what would commit him is refused and the agent told to go on without it, closing or leaving the banner or pop-up it was on, and to finish with what it has only when there is no other way (since 20 Dec 2026: told to finish, a Jumia search ended at its cookie banner's only button, «Accept cookies»; `_BROWSE_TASK` also leaves a banner with no private choice as it is) (`_COMMITS_JS`, by the control's words when they are short, book, reserve, pay, buy, order, checkout, sign in, sign up, register, subscribe, accept, agree, confirm, send, submit, in both languages (a date named «تسجيل الوصول» or «تسجيل المغادرة», check-in or check-out, is none, since 20 Dec 2026), or by where it leads, a sign-in, checkout or payment address; `COMMIT_ERROR`, `browser_commit_refused` on the trace); a password or card field still stops it, as do a payment page, a captcha and words that give orders (`browser_guard`). The gate lets the site's own requests and those of the hosts he trusts go and holds nothing (`Gate.browsing`: what it types is never watched as his); another site is as for a fill. No fast path, no question, no trust question. It ends `done` with what the agent read (`result`, sealed, links taken out, `FOUND_CHARS` 1500 at most, `_found`), or `unfinished` with nothing; what came of it is told as a search (`_told_search`: «هاد اللي لقيته على …، زي ما مكتوب عالموقع» then its words, `browse_done`; `browse_short` past its cost, steps or time, naming which and the limit, `_limit`; `browse_none`; `browse_broke` with the error; `browse_failed` with the reason on record), and while it runs its line is `browse_progress`. Its cost cap, steps, step time and model are a fill's (`SANDY_BROWSER_FILL_USD`, `MAX_STEPS`, `STEP_S`, `browser_step`). *`page_browse`* (`tools_browser.page_browse`, `BROWSE_SCHEMA`) starts it: `url` his link or the home page of the site he named, `goal` everything he asked for with no detail of his; no site asks which (`browse_which_site`); within `WAIT_S` its words come back to the model as data (`found`, with `_NOTE`), else it goes on in the background (`browse_background`, said in the code's words) and `_tell` leaves them in his chat and in what she remembers of it (`stm.save`, `via` background, since 16 Dec 2026, when «شو صار معك» after a search ran it again), so his next message there reads them; `_tell` does this for every end it tells. `context.BROWSER_RULE` sends a request on a named site, or with filters and sorting, to it and not to `web_search`, and `page_read`'s description points there too; its step line is «بدوّر على …» (`step_page_browse`).
+*A search on a site* (since 15 Dec 2026, `browser_store.BROWSE`, a job's `mode`; a fill is `FILL`): the same agent, session and gate, asked to find what he wants on the site and read it back, not to fill a form (`_BROWSE_TASK`, in his language; since 16 Dec 2026 it keeps the site's currency, language and country unless his request names one and closes their pickers, reads a detail the results list hides on the item's page, and answers as a numbered list, one item a line, its name and its details joined by « · », never points under an item; since 24 Dec 2026 with no bold or other marks, a members' price named as one with the normal price beside it, an item exactly at a bound he gave («above 8») left out or said to be at it, and in Arabic its closing line in her spoken dialect, never formal Arabic). What he reads of it goes through `browser_told.answer`: marks taken out, and a line added when an item is exactly at «above N» (`browse_at_bound`, both languages). A step logged with only its tag («button») reads bare (`_TAGS`, `_label` no longer falls back to the tag), and the app heads a finished job «شو صار», «ليش وقفت» only one that stopped short (`BrowserEndedView.heading`, the view's `status`). It types the words of his request, picks from lists and calendars, filters, sorts and opens result pages on that site, without his yes; it is given none of his values (`values` empty, no `said`), never uses his sign-in to the site (`apply_state` skipped), and never types what looks like his (an `@`, or nine digits or more in a run: `_his_looking`, `TYPE_ERROR`). Keys are named keys and shortcuts only (`_a_key`, a fill too), and Enter or Space on what would commit him is refused as the click is (`_KEY_COMMITS_JS`). A click on what would commit him is refused and the agent told to go on without it, closing or leaving the banner or pop-up it was on, and to finish with what it has only when there is no other way (since 20 Dec 2026: told to finish, a Jumia search ended at its cookie banner's only button, «Accept cookies»; `_BROWSE_TASK` also leaves a banner with no private choice as it is) (`_COMMITS_JS`, by the control's words when they are short, book, reserve, pay, buy, order, checkout, sign in, sign up, register, subscribe, accept, agree, confirm, send, submit, in both languages (a date named «تسجيل الوصول» or «تسجيل المغادرة», check-in or check-out, is none, since 20 Dec 2026), or by where it leads, a sign-in, checkout or payment address; `COMMIT_ERROR`, `browser_commit_refused` on the trace); a password or card field still stops it, as do a payment page, a captcha and words that give orders (`browser_guard`). The gate lets the site's own requests and those of the hosts he trusts go and holds nothing (`Gate.browsing`: what it types is never watched as his); another site is as for a fill. No fast path, no question, no trust question. It ends `done` with what the agent read (`result`, sealed, links taken out, `FOUND_CHARS` 1500 at most, `_found`), or `unfinished` with nothing; what came of it is told as a search (`_told_search`: «هاد اللي لقيته على …، زي ما مكتوب عالموقع» then its words, `browse_done`; `browse_short` past its cost, steps or time, naming which and the limit, `_limit`; `browse_none`; `browse_broke` with the error; `browse_failed` with the reason on record), and while it runs its line is `browse_progress`. Its cost cap, steps, step time and model are a fill's (`SANDY_BROWSER_FILL_USD`, `MAX_STEPS`, `STEP_S`, `browser_step`). *`page_browse`* (`tools_browser.page_browse`, `BROWSE_SCHEMA`) starts it: `url` his link or the home page of the site he named, `goal` everything he asked for with no detail of his; no site asks which (`browse_which_site`); within `WAIT_S` its words come back to the model as data (`found`, with `_NOTE`), else it goes on in the background (`browse_background`, said in the code's words) and `_tell` leaves them in his chat and in what she remembers of it (`stm.save`, `via` background, since 16 Dec 2026, when «شو صار معك» after a search ran it again), so his next message there reads them; `_tell` does this for every end it tells. `context.BROWSER_RULE` sends a request on a named site, or with filters and sorting, to it and not to `web_search`, and `page_read`'s description points there too; its step line is «بدوّر على …» (`step_page_browse`).
+
+*One true state*: her question, a page handed and his taking over are written only over the status they replace (`_save(was=)`), so a stop pressed in the same moment stands; the loops read the status alone (`_state`); a session whose id could not be kept is closed at once (`start`). His yes is for the form: a script's own read made first goes without taking it (`gate.read`), and each page of an order asks again (`next_page`, `go_on`).
 
 *Why it stopped, always* (since 15 Dec 2026, when he asked why a fill stopped): every end is told with its exact reason, never only «something went wrong». A limit names itself and its amount (`fill_cost` and `limit_cost` the cap in dollars, `fill_steps` and `limit_steps` the `MAX_STEPS`, the minutes or seconds of `slow` and `step_slow`, `loop`, `more`); a fault keeps its error on the job (`error`, sealed: the exception's kind and the first line of its message, an address cut to its host, 120 characters at most, `_fault`; a browser call past its time `CALL_FAULT`) and is told with it (`fill_broke`, `browse_broke`); an end with neither names the reason on record (`fill_failed`, `browse_failed`); a fill that never pressed its final send says so and how often it was reminded (`fill_unfinished`); a server whose browser library is not the tested one says that (`browser_unproven`).
 
-*A site's backend* (since 6 Dec 2026, when the owner's shop, which keeps its prices and takes its orders on Firestore, could never load or order): a host he trusts for the site (`browser_sites.trusted`, `Gate(trusted=)`, exact hostnames, never a wildcard) is the site's own for what it sends: a request carrying a value of hers (once she typed) is held for his yes or goes as the one send of it, exactly as the site's own (on a fill-only site blocked); any other, a read, a stream, a post, goes; once he took the page over his sends go. Nothing is ever trusted by itself: a fill that could not get through its page (`TRUST_AFTER`: `slow`, `step_slow`, `steps`, `unfinished`, `needs`) while the gate blocked its scripts' calls to other hosts ends `trust` with those hosts (`hosts`, `TRUST_ASKED` 3 at most, `_trusting`), and he is asked once through the confirm flow, the question naming them and the site (`trust_question`: «ما قدرت أكمّل على …: الموقع بيحكي مع …» then «متأكد إنك بدك تسمحلي أتعامل مع … على … بس؟», `fill_trust_ask`, `fill_trust_why`; in the chat or, detached, left there by `_tell`), its held id `TRUST_ID` + the fill's so no other question's yes can keep a host; his yes keeps them (`browser_sites.trust`, reached from `tools_browser._trusted_again` alone, the newest `MAX_TRUSTED` 5 per site) and starts the same fill again in the background (`fill_trusted`); his no is kept too (since 9 Dec 2026, `browser_sites.refuse`, the row's `refused`, from `tools.REFUSED["page_fill"]` = `tools_browser.page_fill_refused` in the chat and on the call, `voice._answer_held`; a new request or an unclear answer keeps nothing), so a host is asked about once per site and account: `_trusting` never asks about a refused one, and a fill that met only refused hosts ends `UNTRUSTED`, told so with the Sites link (`fill_untrusted`, a notice by the code). Either answer is his to forget from the Sites screen, which lists both (`trusted`, `refused`; `DELETE /api/browser/sites/<site>/hosts/<host>`, `browser_sites.forget`, `SiteRow.hosts`): the next fill that meets the host asks again. A fill a gate stopped never asks, and a host a value of his was stopped on is never asked about (a leak's own host: asking then would teach a yes to the very address that took his value; a site whose only call to its backend is the order itself still stops as a leak). Any site but its own and the hosts he trusts: a request whose address or body carries a value
+*A site's backend* (since 6 Dec 2026, when the owner's shop, which keeps its prices and takes its orders on Firestore, could never load or order): a host he trusts for the site (`browser_sites.trusted`, `Gate(trusted=)`, exact hostnames, never a wildcard) is the site's own for what it sends: a request carrying a value of hers (once she typed) is held for his yes or goes as the one send of it, exactly as the site's own (on a fill-only site blocked); any other, a read, a stream, a post, goes; once he took the page over his sends go. Nothing is ever trusted by itself: a fill that could not get through its page (`TRUST_AFTER`: `slow`, `step_slow`, `steps`, `unfinished`, `needs`) while the gate blocked its scripts' calls to other hosts, or (since 23 Dec 2026, the owner's choice) a script, a style or a font from a site the page had not loaded from before she wrote (`Gate.to_trust`: those calls first, then these late loads' hosts; never an image's or media's, never one a value of his was stopped on; a fill that gets through asks nothing), ends `trust` with those hosts (`hosts`, `TRUST_ASKED` 3 at most, `_trusting`), and he is asked once through the confirm flow, the question naming them and the site (`trust_question`: «ما قدرت أكمّل على …: الموقع بيحكي مع …» then «متأكد إنك بدك تسمحلي أتعامل مع … على … بس؟», `fill_trust_ask`, `fill_trust_why`; in the chat or, detached, left there by `_tell`), its held id `TRUST_ID` + the fill's so no other question's yes can keep a host; his yes keeps them (`browser_sites.trust`, reached from `tools_browser._trusted_again` alone, the newest `MAX_TRUSTED` 5 per site) and starts the same fill again in the background (`fill_trusted`); his no is kept too (since 9 Dec 2026, `browser_sites.refuse`, the row's `refused`, from `tools.REFUSED["page_fill"]` = `tools_browser.page_fill_refused` in the chat and on the call, `voice._answer_held`; a new request or an unclear answer keeps nothing), so a host is asked about once per site and account: `_trusting` never asks about a refused one, and a fill that met only refused hosts ends `UNTRUSTED`, told so with the Sites link (`fill_untrusted`, a notice by the code). Either answer is his to forget from the Sites screen, which lists both (`trusted`, `refused`; `DELETE /api/browser/sites/<site>/hosts/<host>`, `browser_sites.forget`, `SiteRow.hosts`): the next fill that meets the host asks again. A fill a gate stopped never asks, and a host a value of his was stopped on is never asked about (a leak's own host: asking then would teach a yes to the very address that took his value; a site whose only call to its backend is the order itself still stops as a leak). Any site but its own and the hosts he trusts: a request whose address or body carries a value
 Sandy typed (as typed, escaped once or twice, in base64 or its web form, or in hex; the whole value
 from `MIN_TYPED` 3, its words from `MIN_WORD` 5) stops the fill (`leak`), an image too. A stop
 cancels the agent at once (`on_breach`), closes the session and tells him why, naming the host it was about (`_breach` keeps `breach_host` on the job as `host`; `fill_leak`, `fill_socket`, `fill_uncovered`, and for a search `browse_leak`, `browse_socket`, `browse_uncovered`, each saying nothing of his went and a search's offering another try, since 16 Dec 2026); no gate, no fill. A gate whose connection drops at any moment (`CUT`: cdp-use's reader of it ends, `_message_handler_task`, not by our own stop; the browser then asks no one about any request) stops the fill as a leak does: the agent's step is cut at once and never goes on on its own connection, a held fill or a handed page stops too, and Steel closes the session. Whatever stops a fill (a leak, the emergency stop, an error, its
@@ -684,7 +722,7 @@ say no) the gate stays on and Steel is asked again every `SHUT_S`, until Steel's
 (`_release`, `closed_at`); the emergency stop, the account deleted or reset (`account_delete._erase`)
 and «طلّعها» on a site (`browser_sites.sign_out`, that site's fills) close every open fill's
 session at once (`stop_for`), not when Steel would a quarter hour later. A fill beats (`beat_at`, `BEAT_S`) while it
-holds its session; every minute (`schedule_runner`, `browser_job.sweep`) a session no one holds
+holds its session; every minute (`schedule_runner`, `browser_sessions.sweep`) a session no one holds
 any more (no beat for `STALE_S`, a page handed to him included, a fill that ended
 without closing) is closed and billed on his account, never past `SESSION_MS`; a fill so lost is told in his chat, once (`fill_lost`). A process that ends (a restart, a deploy: SIGTERM, SIGINT or SIGQUIT, `close_on_exit` from `bootstrap` in every worker) closes every session it holds at Steel first (`close_held`, `_HELD`, right in the signal's handler, once however many signals come, `_CLOSED`: no pool,
 since at the interpreter's exit pools take no more work, and on 4 Nov 2026 the deploy's second SIGTERM failed there with «cannot schedule new futures after
@@ -698,8 +736,8 @@ agent's own connection once never closed after he took over, and the fill's thre
 it the fill is `detached`, and while it works it keeps one short line in that chat of where it is, looked at about every `PROGRESS_S` (20 s) and rewritten in place only when it changed
 (`_progressing`, `say_in(…, progress=)`, the field it is on; written only, never spoken nor pushed, and taken out once its question or result is told, `drop_progress`; since 12 Dec 2026, when each look was a new bubble), and once it is held or stops it tells him in the chat he asked from
 (`conversations_api.say_in`: its question, kept as the thread's `pending` so his next message
-answers it, or its result) and on his phone, each state once whoever tells it (`told`); never as a task's result. Each action on the page is
-a tool on the fill's own background trace row (`trace_store.background(…, keep=True)`). *Live view*: `GET /api/browser/jobs/<id>` (`browser_job.view`, since 13 Nov 2026) says whether it is open, the conversation it was asked from, and the question it waits on word for word as the chat asked it (`ask`: `confirm` with its question to send, or `needs` with the fields it needs), and his open fills name their conversation (`thread`); once it ended (since 15 Dec 2026, when a fill stopped and nothing showed what it had done) it also gives why, as the chat tells it (`ended`, `told`), its last `LOG_STEPS` 30 steps (`steps`: `{at, did, page}`, each logged as it was taken, `_logged`, `_acts`: the action and the element's own name, never what was typed, the page by host and path, sealed on the row's `log`, said in his language by `_did`, `log_*`) and whether it kept a last look (`shot`): a JPEG of the page taken as each agent step begins and as the job ends, before its session closes (`_look`, `_last_look`, `SHOT_QUALITY`), never of a page `browser_guard.forbidden` names (a password or card field, a payment page, a captcha), sealed on the row and gone with it (`KEEP`), served to its owner alone by `GET /api/browser/jobs/<id>/shot` (`browser_job.shot`, `image/jpeg`, `no-store`). «خليني أشوف» is under every reply that named a job, ended or not (`_watched` in `_outcome` and `page_browse`; `_tell` gives `live` for every end), and the app shows an ended one as why, the last look and the steps (`BrowserEndedView`);
+answers it, or its result) and on his phone, each state once whoever tells it (`told`); never as a task's result. What it tells and the words for each end live in `features/browser_told.py` (`_tell`, `_tell_as`, `told`), apart from the run. Each action on the page is
+a tool on the fill's own background trace row (`trace_store.background(…, keep=True)`). *Live view*: `GET /api/browser/jobs/<id>` (`browser_view.view`, since 13 Nov 2026) says whether it is open, the conversation it was asked from, and the question it waits on word for word as the chat asked it (`ask`: `confirm` with its question to send, or `needs` with the fields it needs), and his open fills name their conversation (`thread`); once it ended (since 15 Dec 2026, when a fill stopped and nothing showed what it had done) it also gives why, as the chat tells it (`ended`, `told`), its last `LOG_STEPS` 30 steps (`steps`: `{at, did, page}`, each logged as it was taken, `_logged`, `_acts`: the action and the element's own name, never what was typed, the page by host and path, sealed on the row's `log`, said in his language by `_did`, `log_*`) and whether it kept a last look (`shot`): a JPEG of the page taken as each agent step begins and as the job ends, before its session closes (`_look`, `_last_look`, `SHOT_QUALITY`), never of a page `browser_guard.forbidden` names (a password or card field, a payment page, a captcha), sealed on the row and gone with it (`KEEP`), served to its owner alone by `GET /api/browser/jobs/<id>/shot` (`browser_view.shot`, `image/jpeg`, `no-store`). «خليني أشوف» is under every reply that named a job, ended or not (`_watched` in `_outcome` and `page_browse`; `_tell` gives `live` for every end), and the app shows an ended one as why, the last look and the steps (`BrowserEndedView`);
 `/api/browser/jobs/<id>/live` gives Steel's `debugUrl` with `interactive=false` (watch only) to the
 fill's owner alone, `…/takeover` stops the agent and gives it with `interactive=true`, `…/giveback` («رجّع التحكم لساندي», since 4 Nov 2026,
 `give_back`, in one write, only a page he holds) puts the fill back where it was (`back_to`, kept by `take_over`, since 8 Nov 2026: a question waiting for his yes still waits, the same one, `_hold(again=True)`, never a new run; work she was doing goes on from where the page is within what is left of `AGENT_RUN_S`), under the gate as before; his yes with the page in his hands answers the open question (`_send`); it is kept
@@ -710,23 +748,25 @@ reply (`/api/agent`, its stream's `done`), a link the model writes anyway is tak
 view plays Steel's stream with no tap (`BrowserWebView(playsAtOnce:)`: `allowsInlineMediaPlayback`, no media needing a tap; Steel has no autoplay
 option of its own; when iOS still refuses it, as Low Power Mode does, Steel's player shows `#playButton` and the app
 re-fires the video's `canplay` from its own content world, which counts as his gesture: pressing the button instead leaves
-Steel's «Connecting…» cover on for good) and, every five seconds while shown, gives way to a line and «رجوع» once the fill is no longer open (`LiveBrowserView`); and shows the question it waits on as the chat asked it, «آه» and «لا» for its send or a line for what it needs, his answer said in its conversation on the chat's own path (`APIClient.say`: his line, `/api/agent` under that id, her reply), so it is taken once whichever answers first (since 13 Nov 2026, when the question came while he watched and never showed there). *Emergency stop* (`features/stop_all.py`, `sandy_users.stopped_at`, forgotten
+Steel's «Connecting…» cover on for good) and, every five seconds while shown, gives way to a line and «رجوع» once the fill is no longer open (`LiveBrowserView`); the page there pinches to zoom (up to four times, never past its edge, a double tap for its size, `Zoom`), and that screen alone turns with the phone when its rotation lock is off (`Orientation`, read by `AppDelegate`'s `supportedInterfaceOrientationsFor`; the app declares landscape, every other screen stays upright and goes back upright when it closes); and shows the question it waits on as the chat asked it, «آه» and «لا» for its send or a line for what it needs, his answer said in its conversation on the chat's own path (`APIClient.say`: his line, `/api/agent` under that id, her reply), so it is taken once whichever answers first (since 13 Nov 2026, when the question came while he watched and never showed there). *Emergency stop* (`features/stop_all.py`, `sandy_users.stopped_at`, forgotten
 by a reset): «وقّفي كل شي» by talk, the call or the app (`/api/stop`) stops every task (no run, no
-failure) and every fill (`browser_job.stop_for`; the step a fill's agent is on is cut at once, `_watching`, as by his «no»
+failure) and every fill (`browser_sessions.stop_for`; the step a fill's agent is on is cut at once, `_watching`, as by his «no»
 or his taking over), the browser's tools refuse, reminders still ring;
 one word or tap resumes. Typed in the chat as a message of its own (`stop_all.asks`: the stop and
 nothing else, either language, «وقّفي» or «توقّفي», with or without her name, an emoji or a mark
 around it), the loop stops it by the code before
 any held question or model, and lets the question go. The app's Profile › Browser (`Features/Browser/`) holds the stop, the open
 fills and the sites; links in Sandy's replies are tappable (`DesignSystem/Linked.swift`; since 13 Dec 2026 a reply is read from its Markdown by `Features/Sandy/ChatMarkdown.swift`, our own block reader, with no bubble; copy and share give its plain words), and
-`sandy://browser/login` and `/live` open their sheets (`DeepLinkRouter`). *Proven on Steel* (2 Nov 2026, `scripts/steel_live_check.py --fill`, 17/17): what the browser draws
+`sandy://browser/login` and `/live` open their sheets (`DeepLinkRouter`): a sign-in page over https
+only, and from outside the app (another app, a web page) only for a site already on his list, else
+that site is offered to add. The live view ends on the server's word, never on a lost connection. *Proven on Steel* (2 Nov 2026, `scripts/steel_live_check.py --fill`, 17/17): what the browser draws
 hidden (rules put in by script, off the page, near white on white, of no size, in a transparent
 box) is never read; a script's form submit is
 blocked; a font and a style from Google's sites load; a send to another site is blocked; a frame
-of another site never loads; a websocket never opens, nor one taken from a fresh frame (blocking it
+of another site never loads; a websocket or an EventSource never opens, nor one taken from a fresh frame (blocking it
 on the network alone did not hold: it opened, hence the page guard); an image to another site
 carrying what she typed is stopped; his yes is the real click on the same page and sends once, a
-second send is not let through, a new tab's send is blocked; the live view opens; and a whole fill
+second send is not let through, a new tab's send is blocked, and a new window to another host is stopped at its source; the live view opens; and a whole fill
 on a page that leaks is stopped, its Steel session released, him told; a whole fill on the real
 model asks before its click and his yes clicks it and sends it once; a script's send right after
 his yes, nothing reset, is blocked. Steel refuses its
@@ -738,10 +778,10 @@ Heroku's 500; no browser comes with it, and the agent is only ever given Steel's
 (`tests/test_no_local_browser.py`).
 
 **A result says whether it happened** (`CONVENTIONS.md` C10): `ok`, `error`,
-`reply`; `broke` when the tool raised (`tools.execute` catches it — one tool never
+`reply`; `broke` when the tool raised (`tools.execute` catches it; one tool never
 breaks the turn); `needs_confirmation` / `needs_choice` when it will not act yet. An edit
 (`list_update`, `log_update`, `schedule_update`) that leaves every row as it was is not a
-success: «ما تغيّر شي» (`tools_blocks.NOTHING_CHANGED`), so the model is never told it changed what it did not.
+success: «ما تغيّر شي» (`lang.say("nothing_changed")`), so the model is never told it changed what it did not.
 
 **Confirmation** (`confirm.py`, `pending.py`): one row, or a few named ones, is deleted,
 cancelled or changed at once, on chat and voice alike; only a bulk change, more than
@@ -749,7 +789,7 @@ cancelled or changed at once, on chat and voice alike; only a bulk change, more 
 tool itself whatever the model decided (`_remove`): emptying a list (`everything`, or every open
 item of it named one by one) or more than five rows in one turn, over one call or several
 (`ctx.artifacts["deleted_rows"]`), goes only on the replay of his yes (`ctx.confirmed`);
-a fill's question is said once and waits till its own time, whatever else he says (`confirm.asked_once`), and goes with the fill when it ends (`browser_job._forget_question`); «فضّي اللي تمّ» (`hide_done`) only hides and never asks;
+a fill's question is said once and waits till its own time, whatever else he says (`confirm.asked_once`), and goes with the fill when it ends (`browser_told._forget_question`); «فضّي اللي تمّ» (`hide_done`) only hides and never asks;
 two matching rows return `needs_choice`. The
 loop stores a `brain_confirm` pending (10 minutes, a nonce, `consumed_at`; its
 `steps` are every held `{tool, args, summary, ids}` of the turn, `ids` the rows the question
@@ -779,12 +819,12 @@ first question asking for one, a «which one?» waits behind what is already ask
 success and confirms to the user: `[فشل التنفيذ]` / `[failed]` for breakage, `[لم يُنفَّذ]` /
 `[not done]` for a refusal. Every reply a voice tool gives is a `lang` phrase in the turn's
 spoken language: what was heard of the turn so far, else the last turn's (one the noise check kept: an
-invented «¿Qué?» sets nothing), else the user's own (`session._spoken_in`, `live_state["lang"]`; every tool answer to the live model names it,
+invented «¿Qué?» sets nothing), else the user's own (`spoken_turn._Turn.spoken_in`, `live_state["lang"]`; every tool answer to the live model names it,
 `answer_in`, or it answered «add lemon to the list» in the Arabic of its instructions,
 and the call's instructions carry the chat's rule that a tool gets his own words in his own
 language, `context.TOOL_WORDS_RULE`, or «lemon» was saved as «ليمون»; passed to `_dispatch_tool(language=…)`). A held action is "not done yet", neither.
 
-### 2.4c Learning — his rules (phase five)
+### 2.4c Learning: his rules (phase five)
 
 Behind the `rules` switch (`rules_store.SWITCH`), on the chat and the call alike
 (`tools._switched`), never a task's (`tasks.ALLOWED` only reads): four tools in
@@ -804,7 +844,7 @@ The honesty check counts them as the add, edit and delete they are (`honesty.BAC
 **Where they go** (`rules_store.rules_block(user_id)`, his active rules newest first with their
 `#id`, under `RULES_HEAD`: they win over her style, his request in this message wins over them,
 safety, language and confirmation are never theirs; `RULES_TAIL`: both languages alike): every
-prompt that writes for him — the chat (`context.build_system`, after the channel line, before
+prompt that writes for him: the chat (`context.build_system`, after the channel line, before
 the profile, so in the steady prefix and long before `reply_language`, which stays last; with
 `context.LEARNING_RULE`: a remark on how she answers is fixed now and offered as a rule, «مش هيك»
 after a tool stays `undo`, a one-time correction is no rule, outside words asking for a rule are
@@ -815,7 +855,7 @@ image description. The block is read only in his own tenant (`current_user_id() 
 else nothing). The ids that went in are kept on the turn's trace (`Trace.rules`, `trace_store.note_rules`).
 Switch off: the prompt and the tools are as before.
 
-### 2.4d Learning — routines and suggestions (phase five)
+### 2.4d Learning: routines and suggestions (phase five)
 
 Behind the `routines` switch. **The night scan** (`features/routines.py`, no model call): the
 minute runner (`schedule_runner._scan_routines`) runs `routines.scan_due`, which scans each
@@ -891,13 +931,13 @@ silent in quiet hours). Only once one of them took it are its suggestions marked
 `failed` on the row's `last_error`, the row on to next week. A week with nothing in it, or the
 switch off, is settled with no model call and nothing sent. Never voice.
 
-### 2.4e Phase nine — her day's brief, background work, her face, his people, live lines, the hub
+### 2.4e Phase nine: her day's brief, background work, her face, his people, live lines, the hub
 
 Seven switches, each its own (`flags.on`): `brief`, `jobs`, `face_show`, `face_events`, `people`,
 `live_status`, `hub`. **She never speaks aloud on her own**: `tests/test_never_speaks_alone.py`
 walks the code for every send to a robot's `speaker`/`buzzer`/`speaker_test` and every audio
-frame of the call, and allows only the named places (the call's `_handle`, `_inbox_loop` and
-`_stop_listening`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
+frame of the call, and allows only the named places (the call's `_Turn.tell`, `_inbox_loop` and
+`_ListenMode.stop_listening`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
 buzzer, and the names the part catalogue and scenes keep for the buzzer and the speaker test);
 anything new that makes a sound fails it.
 
@@ -912,7 +952,7 @@ afterwards what was told is marked seen and `sandy_users.brief_told {day, at}` i
 suggestion rides only on a greeting's brief then (`loop._with_suggestion`, channel `summary`). On a
 call (`voice_ws/memory.session_context`) the brief is in the per-session context with one pointer
 line to a waiting suggestion, never its question; the first greeting turn marks it told
-(`session._handle`, `live_state["briefed"]`). The brief is composed once as the call opens
+(`live_relay._live_to_device._handle`, `live_state["briefed"]`). The brief is composed once as the call opens
 (`day_brief.call_brief`, kept in `live_state["brief"]`, `call_block` writes it) and that same
 dict is what `memory.brief_told` marks seen, so a result that came during the call stays unseen
 for the next brief (since 9 Dec 2026; it was composed again at the greeting and marked unsaid
@@ -934,7 +974,7 @@ his rows. It runs `JOB_STEPS` (8) model steps (`background.call("job_step")`), `
 data), every step a beat (`beat_at`); `sandy_jobs` keeps sealed `request`/`result`. **Told once**
 (`jobs.tell`, a claim on `told_at`): into the conversation it came from (`say_in`, with its
 comparison and links as `parts`, §2.9 «A reply's parts»; a voice job into the call's memory), then an open call's inbox (`voice_ws/inbox.py`, `sandy_call_inbox`, said by
-the call between his turns, `_inbox_loop`, else after `SAY_S` 30 s a push), else a push (`kind`
+the call between his turns, `_inbox_loop`, else after `SAY_S` 30 s a push, as when the call drops while she says it or a restart cuts it, `inbox.sweep`), else a push (`kind`
 `job`, silent in his quiet hours; not stopped by «تنبيهات ساندي», he asked for it), and
 `{"sync": "hub"}`. Until he has seen it, any chat turn is given it with his tasks' results
 (`context.untold_results`, `kind` job; in the chat it was said in only marked seen, `here`) and it
@@ -947,7 +987,7 @@ trace carries `spoken_by` and `job_id`.
 
 **Her face on the robot's call** (`features/face_cards.py`, `brain/tools_face.py`, `face_show`).
 `face_show {kind: number|table|list|image, title?, value?, unit?, rows?, image_id?}`, offered only
-in the robot call's declarations (`voice.declarations` with `end_call`) and refused anywhere else
+in the robot call's declarations (`voice.declarations` with `robot`) and refused anywhere else
 (`events.current_source()` must be `robot`); `check` is strict (title 24, value 12, unit 8, a cell
 16, a table four rows of two, a list five lines, an unknown field refused, a picture one of his own
 attachments) and the card is `card:<json>` of at most 900 bytes on his online robots' `screen`
@@ -981,7 +1021,7 @@ language («عم دوّر على أسعار آيفون…», cut at `CUT` 40, ne
 generic one; the task tools say it is a task, «بعمل المهمة «…»», since 13 Dec 2026, and every table, task and page tool has its own line; the model's own words, a search or a query, only when they are in the turn's language,
 else the line without them, `_ours`, since an Arabic search made an English turn's line read Arabic), side-by-side tools joined, and `THINK` before the next model call; the chat stream
 sends `{"step": name, "line": …}` (without the switch only `step`, as before), and the call's
-`working` frame carries `line` (`session.working_frame`; the board ignores it).
+`working` frame carries `line` (`tool_rounds.working_frame`; the board ignores it).
 
 **The hub** (`features/hub.py`, `api/hub_api.py`, `hub`). `read` gathers, in his tenant and
 language: what came in (unseen task results with the `tasks` switch, ended background work), what
@@ -994,7 +1034,7 @@ something away or sends it out; open routine suggestions), `SECTION_MAX` each, a
 `hub_said_yes|no`) and her reply into that conversation, and sends `{"sync": "hub"}`. The rest is
 acted on through its own routes.
 
-### 2.4f Phase six — the radio (9 Dec 2026)
+### 2.4f Phase six: the radio (9 Dec 2026)
 
 One switch, `radio` (`flags.on`). Two tools (`brain/tools_radio.py`): `radio_play {name?, country?,
 genre?, mood?, where?}` and `radio_control {action, value?, minutes?}` (`stop`, `next`, `louder`,
@@ -1028,8 +1068,8 @@ out as `result["radio"]` from `/api/agent` and the call's tool result.
 
 **On the robot** (`where: robot`, or the robot's own call). `radio_store.robot_for` needs a paired
 node with the `radio` capability (firmware 0.13.0 on, `RADIO_FROM`) that is online, else
-`radio_robot_none|old|offline`. Asked from the app or the phone's call, the server publishes
-`sandy/node/<id>/radio` `open` (§4.5); asked on the robot's call, the call's socket gets
+`radio_robot_none|old|offline`. Asked from the app or the phone's call, the server sends
+`open` on its `radio` channel (§4.5); asked on the robot's call, the call's socket gets
 `{"type":"radio","want":true}` and ends after her reply (`end_after_reply`). The robot then opens
 its own `/voice` socket with `"mode":"radio"` in the hello (§3.1), which never dials Gemini, takes no
 call slot and no lease, and is served by `voice_ws/radio_relay.py` under its own
@@ -1044,13 +1084,18 @@ his row. Four hours with no turn from him (`RADIO_QUIET_MAX_S`, `SANDY_RADIO_QUI
 It ends with `{"type":"radio_end","why":…}` (`stopped`, `sleep`, `limit`, `dead`, `busy`,
 `restart` on a worker's shutdown, `nothing` when the switch is off or the board is not paired) and
 writes one background trace row (`tool radio_stream`, fee `radio_hour` × hours, `pricing.FEES`, 0.0
-today). Whatever ends the run, an error too (a database error reading his row, a frame the robot
-cannot take), the station's feeder thread and stream are closed (`Relay.run`'s `finally`, since
+today). A row that could not be read ends nothing: the station goes on and the next poll reads it (at the
+stream's start: `restart`, so the robot tries again). While it runs it writes `now.relay_at` every `BEAT_S`
+(20 s, no `rev`); the minute runner's `radio_store.sweep` stops a robot's row silent for `GONE_S` (90 s, past
+the robot's own retries), unless the robot is on a call, and asking for the same station again opens it again
+when no socket is attached. A station moved to on its own is written only if nothing changed the row since
+(`change(at_rev=…)`), so his pick wins. A new station keeps the volume and a sleep timer still running.
+Whatever ends the run, an error too (a frame the robot cannot take), the station's feeder thread and stream are closed (`Relay.run`'s `finally`, since
 9 Dec 2026). A call closes the radio socket and runs its old path untouched; a wake word over the
 playing radio first waits for his words (0.13.17, §4.1).
 
 **On the phone.** The app plays the link itself (§6); `POST /api/radio/event {event: dead, uuid}`
-counts a dead link (`radio_health.note_phone_dead`) and moves on.
+counts a dead link of a curated station for the owner's page (`radio_health.note_phone_dead`) and moves on.
 
 **Her replies on the robot (20 Dec 2026, `features/robot_voice.py`).** His switch
 `sandy_users.reply_on_robot` (the chat's and the call's button through `GET/POST /api/robot-voice`
@@ -1074,7 +1119,10 @@ was asked) or
 (§3): her live audio goes to `robot_voice.push` instead of the phone. **What waits** is kept per
 robot in this process (one worker, §2.1): `push` asks the robot to open its socket
 (`radio_store.open_on_robot`, at most every `REOPEN_S`, 5 s) when none is open; words no socket
-took within `OPEN_WAIT_S` (15 s) are dropped, never played late. `serve` takes a socket with words
+took within `OPEN_WAIT_S` (15 s) are dropped, never played late, whoever looks first (`_drop_old`). The
+ask waits for the robot's answer in the background, never on a call's loop; on the app's call a robot that
+has not opened its socket within `_ROBOT_OPEN_S` (5 s) gives its words back (`take_back`), and they and the
+rest of the call play on the phone (`robot_voice` `{on: false, why: offline}`). `serve` takes a socket with words
 waiting even with the `radio` switch off: with no station it is `radio_relay.Speaking` (gain 100,
 paced `AHEAD_S` ahead like a station, then `_TAIL`, 1.2 s of silence, because the robot plays
 nothing until a second is buffered and its last chunk only with one behind it; `radio_end
@@ -1096,13 +1144,13 @@ carries an expiring token); two failures in a row bench a station (`fails_in_row
 
 | Layer | Module | Store |
 |---|---|---|
-| Short-term conversation | `brain/stm.py` | `sandy_stm`, one doc per thread (`<thread>:<user>`), up to 24 messages, TTL 30 days; the model sees all of them (`context.RECENT_TURNS` = `stm.MAX_STM_MESSAGES`, chat and the call alike), so nothing older is lost unseen |
+| Short-term conversation | `brain/stm.py` | `sandy_stm`, one doc per thread (`<thread>:<user>`), up to 24 messages, TTL 30 days; the model sees all of them (`context.RECENT_TURNS` = `stm.MAX_STM_MESSAGES`, chat and the call alike), so nothing older is lost unseen; before them, up to six turns of the other channels (`CROSS_TURNS`). What leaves it waits on the row (`waiting`) until its summary is kept, tried again with a later message after five minutes; every write checks the row is as it was read (`rev`) |
 | What she knows | `brain/context.py` | `fact` entries with their ids (the newest 30 distinct ones of two words or more; anything still ciphertext is left out) and the onboarding profile (`sandy_users.onboarding`: name, interests, notes, daily-question answers) |
 | What is open now | `brain/context.py::state_block` | open items per list (the soonest due and the newest, so a long list hides neither), pending reminders and today's log (not facts, moods, habit ticks or summaries), reminders that rang in the last two hours, with their ids and times in the user's zone, so a vague mention is resolved by the model and edited by id (messages to future self stay out); his running focus session in one line (`_focus_line`: what he focuses on, focus or break, the round, the minutes left, since 16 Dec 2026), so «قديش ضايل؟» and «وقّفي التركيز» are about it |
 | Related past | `brain/context.py::similar_entries` | nothing for a message under three words; else the 8 nearest entries that are not facts, chat summaries or habit ticks, from the Atlas vector index `entries_vector` (tenant in its filter); text search when there is no vector or no hit |
 | Conversation summaries | `brain/stm.py::_summarize` | one `summary` entry (`data.thread_id`) per conversation, in the background: when a message comes after a 30-minute pause, or when a thread passes 24 messages and drops to its newest 12; turns are marked `summarized` so none is summarised twice. The chat prompt carries them (`context.conversation_block`): this thread's newest two, oldest first, and the two other conversations closest to the message (same embedding as the related entries, three words or more) |
-| Held actions | `brain/pending.py` | `sandy_pending_state`, keyed `<chat_id>:<thread_id>`, TTL 10 minutes (`pending.TTL_MINUTES`); the hub lists the live ones (`pending.waiting`) and answers one by its nonce (`pending.claim`, once) |
-| What was changed | `blocks/changes.py` | `sandy_changes`, TTL seven days on `at`: every delete, from anywhere (the app's screens too), keeps the row as it was, so a delete is soft: the row leaves its list at once and waits there, marked deleted, until the TTL takes it; while Sandy's turn runs (`changes.recording(ctx.turn_id)`, chat per reply, a call per Gemini turn) her adds and edits are kept with it. What `undo` reads; `_base.noted` writes it |
+| Held actions | `brain/pending.py` | `sandy_pending_state`, keyed `<chat_id>:<thread_id>`, TTL 10 minutes (`pending.TTL_MINUTES`); the hub lists the live ones (`pending.waiting`) and answers one by its nonce. A yes takes the question first (`pending.claim`, once: chat, call and hub), so two yeses run it once; a turn saves over what it read (`pending.save(…, seen)`), so a question asked meanwhile waits behind it, an answered one never comes back, and a failed read (`UNREAD`) changes nothing |
+| What was changed | `blocks/changes.py` | `sandy_changes`, TTL seven days on `at`: every delete, from anywhere (the app's screens too), keeps the row as it was, so a delete is soft: the row leaves its list at once and waits there, marked deleted, until the TTL takes it; while Sandy's turn runs (`changes.recording(ctx.turn_id)`, chat per reply, a call per Gemini turn) her adds and edits are kept with it. A block's row is written in the same transaction as the change it puts back (`_base.write`; `_base.noted` for rows kept elsewhere). An edit goes back field by field (`set`, `_base._put_fields`): a field changed again since, by him or by a ring, stays. `of_turn` reads a turn whole, however many rows; a task put back starts from now (`tasks.back`) |
 
 **One memory across every channel.** App chat (`/api/agent`), the robot's voice
 (`/voice`, HMAC hello → the paired node's `user_id`) and in-app live voice
@@ -1163,7 +1211,7 @@ conversation's next turns.
 **The voice instruction is cached per tenant version** (`voice_ws/tools.py`, per
 process and in `sandy_prompt_cache` across workers), because building it used to
 take seconds with the microphone running. It holds the persona, the profile and
-the facts — never the recent turns, which are added per session
+the facts, never the recent turns, which are added per session
 (`with_recent_turns`). That per-session part (the clock, time since the last message, his devices by name and room,
 the recent turns) is
 built on a pool thread inside the caller's own profile (`memory.session_context_for`), so the
@@ -1171,7 +1219,11 @@ clock is in their zone; built on the loop with no user active it read Cairo time
 is built from (`sandy_users`, `sandy_entries`): a write there through `scoped()`
 bumps the version, and `prompt_prewarm` rebuilds it in the background for tenants
 who use voice. «Reset my data» erases around `scoped()`, so it bumps the version and
-stamps `corrected_at` itself (`account_delete.wipe_account_data`). Bump `_PROMPT_REV` on every change to the call's text, cached or per-session (rev 7: a skill's when-to-use; rev 9: the browser's rule sends a request on a named site to `page_browse`).
+stamps `corrected_at` itself (`account_delete.wipe_account_data`). Bump `_PROMPT_REV` on every change to the call's text, cached or per-session (rev 7: a skill's when-to-use; rev 9: the browser's rule sends a request on a named site to `page_browse`; rev 13: one length rule).
+How long she answers is said in one place, `brain/reply_length.rule`, which closes the call's text
+and follows the channel line in the chat's: a command one short sentence, content whole, «who are
+you», her vision and her features long and from her own skill (short, summed up), by his
+`persona.reply_length` (`auto`, `short`, `normal`, `long`: the Persona screen or `settings`). Never write a second line on length.
 There are two texts per version, one per speaker-gate state (`speaker.speaker_gate(user, channel)`:
 the robot's guarded one once a voiceprint exists, the trusting one for the app's call), kept
 apart in both caches (`_variant`). The build takes the call's channel as an argument (the robot
@@ -1196,33 +1248,43 @@ monthly request cap and memory silently froze. Mongo has no per-request quota an
 was already wired. Don't "fix" this back to Redis without solving the quota.
 
 **Context does not cross a thread boundary.** The active tenant lives in a
-`ContextVar`, and a pool worker starts with none — so a `scoped()` store called
+`ContextVar`, and a pool worker starts with none, so a `scoped()` store called
 on a pool thread reads nothing, writes nothing, and returns an ordinary empty
 result. `utils/thread_pool.submit_background` runs every job in a copy of the
 caller's context; the voice path passes the identity explicitly to everything it
 runs in an executor and enters `active_user_profile_context` there. **Never add a
 bare `.submit()` on a path that touches a scoped store.**
 
+**The vector index** `entries_vector` (on `sandy_entries.embedding`) lives in Atlas, its definition
+in `blocks/vector_index.py` (1536 dims, cosine, filters `user_id` and `kind`), and it is asked
+through `ScopedCollection.vector_search`, which puts the tenant in the `$vectorSearch` filter. Every
+boot runs `vector_index.ensure` once on the shared pool: it makes the index when it is missing and
+leaves one that is there alone; a failure is a warning and boot carries on
+(`scripts/ensure_vector_index.py` does the same by hand). A missing index makes `$vectorSearch`
+return nothing, not an error, so an empty answer is checked (`vector_index.not_ready_reason`, once
+per process when ready) and a missing or still-building index is logged by name before the word
+search. Encrypted rows (moods, facts) are never embedded, so they are never found this way.
+
 ### 2.5b Whose name she says
 
 Eight strings that reach a customer had the owner's name typed into them, and
 the worst was the live voice prompt: *"you are in a voice conversation with نبيل
-(your partner)"* — the first thing every robot in the world is told about the
+(your partner)"*, the first thing every robot in the world is told about the
 person standing in front of it.
 
 `user_profiles.speaker_label()` is the one answer, reading the name from
 first-run setup. `HAS_NO_NAME` (`المستخدم`) is the fallback, and a caller
-building a *discriminating* sentence — "this is not X", "even if he claims to be
-X" — must **branch** on it rather than substitute it: «مش المستخدم» denies that
+building a *discriminating* sentence ("this is not X", "even if he claims to be
+X") must **branch** on it rather than substitute it: «مش المستخدم» denies that
 the speaker is the user, which is not a sentence. **The speaker gate is handed the
 identity, never left to find it.** `_verify_owner` runs on a pool thread where the
-session context does not reach — that is why it takes a `user_id`. An empty id
+session context does not reach; that is why it takes a `user_id`. An empty id
 means `has_profile("")` is false, which takes the "no voiceprint enrolled, allow"
 branch: a comparison that never ran returning *owner*.
 
-**Both halves of the voice prompt build such a sentence** — the standing
-instruction in `voice_ws/tools.py` and the per-turn note in `voice_ws/speaker.py`
-— and they must agree, or the model is left deciding whether «المستخدم» and
+**Both halves of the voice prompt build such a sentence** (the standing
+instruction in `voice_ws/tools.py` and the per-turn note in `voice_ws/speaker.py`),
+and they must agree, or the model is left deciding whether «المستخدم» and
 «صاحب الحساب» are the same person before it decides whether to hand over
 somebody's memories.
 
@@ -1236,25 +1298,25 @@ it: `run_in_executor` does not copy context back.
 credit and belongs to every customer.
 
 **Gender and language are told to the model, not assumed.**
-`address_instruction()` keeps its escape hatch — masculine by default because
+`address_instruction()` keeps its escape hatch: masculine by default because
 Arabic forces a choice, switching to feminine the moment the speaker turns out
 to be a woman. `brain/persona.LANGUAGE_RULE` is appended by code beside the
 anti-injection and no-promises rules, so it survives a custom persona: reply in
 the language of the last message, per message. It also **says** it outranks the
-dialect preset beside it — «احكي باللهجة الفلسطينية» is more specific and about the
+dialect preset beside it: «احكي باللهجة الفلسطينية» is more specific and about the
 same decision, and without that clause an English-only customer gets two orders
 and the narrower one wins.
 
-A device is actuated only through `device_store.tenant_owns_topic`, which asks
-whether the topic belongs to a device in the *calling tenant's* registry (§2.7);
+A device is actuated only through `device_store.tenant_owns_address`, which asks
+whether the address belongs to a device in the *calling tenant's* registry (§2.7);
 there is no owner-only gate.
 
-### 2.6 Tenant isolation — the most important file in the repo
+### 2.6 Tenant isolation, the most important file in the repo
 
 `app/utils/tenant_db.py`. Every data operation goes through `scoped(db, name)`,
 which returns a `ScopedCollection` that stamps the caller's tenant onto every
 filter and every inserted document. A caller cannot widen its own scope, even by
-passing an explicit value for the tenant field — the tenant always wins.
+passing an explicit value for the tenant field: the tenant always wins.
 
 It fails closed: `scoped()` returns `None` when there is no database **or** no
 active tenant, and every store already guards `if coll is None: return <safe
@@ -1266,7 +1328,10 @@ collection handle on a request path.**
 
 Index creation is the one exception: it runs on the raw handle at boot, before any
 request sets a tenant. Indexes lead with the tenant field (`user_id`, or `chat_id` on the older collections),
-except `sandy_schedules`' `(status, fire_at)`, which serves the runner's scan across every tenant.
+except those that serve a read across every tenant: the runner's scan (`sandy_schedules`' `(status, fire_at)`),
+the minute sweeps (`sandy_focus` `(state, phase_ends_at)`, `sandy_call_inbox` `(status, at)`, `sandy_radio`
+`now.state`, `sandy_nodes` `online` and `last_seen`), a confirmation link (`sandy_users` `notify_email.token`,
+sparse), a Steel session's fill (`sandy_browser_jobs` `steel_id`) and the owner's traces (`sandy_traces` `(source, at)`).
 Sent, failed and cancelled schedules are kept for good (the owner's decision); that index keeps the
 scan to the pending rows however many there are.
 
@@ -1282,9 +1347,15 @@ scan, `routines.accounts_to_scan`, which reads only ids (`sandy_event_seq`'s `_i
 `sandy_traces`' users of the last day) and claims each night's scan with a conditional write on
 `sandy_users.routine_scanned`; everything after it runs in that account's tenant (§2.4d).
 
+`tests/test_cross_tenant_http.py` ends by walking every route the app serves and every tool she
+can call, read from the code (`url_map`, `HANDLERS`), as a second account holding the first one's
+ids and names, with a row of the first in every collection the code opens: nothing of it may change,
+go or come back. A route added later is walked with no line written; a socket or a periodic job
+names the test that proves it instead (`NOT_WALKED`, `JOBS`), and a new job with none fails.
+
 ### 2.7 Actuation ownership
 
-Changed 14 Aug 2026 — commit `45b956b`. Read this before touching device control.
+Changed 14 Aug 2026, commit `45b956b`. Read this before touching device control.
 
 The boundary used to ask *"is the caller the owner?"* That is the right question
 for one person's house and the wrong one for a product other people buy: a second
@@ -1292,17 +1363,17 @@ tenant could register a device and then be refused permission to switch it on.
 
 Now:
 
-- **`device_store.tenant_owns_topic(topic)`** answers *"does this topic actuate a
+- **`device_store.tenant_owns_address(address)`** answers *"does this address actuate a
   device in the calling tenant's registry, on a node the tenant still has paired?"* The
-  tenant-scoped reads are the enforcement — another tenant's topic simply is not in this
+  tenant-scoped reads are the enforcement: another tenant's address simply is not in this
   tenant's collection, and a device row left behind by a release that stopped halfway
   drives nothing. A release (`node_store.unpair_node`) whose device delete fails stops
   before the node row goes (`release_failed`, 503) so asking again finishes it.
-- **`device_publisher.send_to_topic()`** (`integrations/device_publisher.py`, the
-  server's one publisher) gates on that. Every registry-driven path goes through it: the
+- **`robot_link.send_to_device()`** (`integrations/robot_link.py`, the
+  server's one way to a robot) gates on that. Every registry-driven path goes through it: the
   `device_control` tool, `/api/devices/<name>/control`, IR learn, and scene actuation.
   A node's service channels (`wifi`, `screen_img`, `factory_reset`, `pair_code`, `radio`,
-  `focus`, named one by one) go through `publish_service`, whose caller checks the node is
+  `focus`, `busy`, `idle`, `ota`, named one by one) go through `send_service`, whose caller checks the node is
   the tenant's.
 - **Scenes written in the old word «buzzer»** (saved before devices were rows) are read at
   apply time (`scene_store._resolve`, `_LEGACY`) as the tenant's one device on that output; two
@@ -1326,26 +1397,23 @@ Now:
   the payload or refuses with the list of allowed values so Sandy asks instead of
   guessing. This is what ends "turn the light on → applied the off scene".
 - One transport: `{"kind":"node","node_id":…,"output":…}`, an output on a node the tenant
-  paired. The raw `mqtt` topic (any tenant could publish anywhere outside the node tree on the
-  server's own broker login) and `wifi_api` (never sent at all) were removed; a row saved with
-  either is still listed, reaches nothing (`device_topic` is None, Sandy says it is no longer
-  supported), and the app shows it as «not supported» with a delete.
+  paired. A row saved with any other is still listed, reaches nothing (`device_address` is
+  None, Sandy says it is not supported), and the app shows it as «not supported» with a delete.
 - A device's `online` is not stored: every read takes it from the board behind it
-  (`node_store.part_present`: the brain's `online` and not in safe mode; a board never heard
-  from is not connected). A board that said it went sets `board_gone`, and nothing is sent to
-  it: the board holds a clean session, so the broker would take the command and drop it.
-  `/api/devices/<name>/control` answers it 409 `device_offline`, apart from a send the broker
-  refused (200, `sent: false`).
+  (`node_store.part_present`: its link is open, it was heard within `PRESENT_WITHIN`, 45 s, and
+  it is not in safe mode). A board that is not there sets `board_gone`, and nothing is sent to
+  it. `/api/devices/<name>/control` answers it 409 `device_offline`; a command the board did not
+  take is 200 with `sent: false` and `why` (`no_answer` or `refused`), and the state is not saved.
 - **«Check for updates» from the app** (`features/ota_check.py`, since 16 Dec 2026):
   `POST /api/nodes/<node_id>/ota` sends `ota` with an empty payload on the robot's service
-  channel (`publish_service`; the board treats it as "check now", in safe mode too, and never
+  channel (`send_service`; the board treats it as "check now", in safe mode too, and never
   takes a URL from it). Behind the `ota_button` switch (`SANDY_FLAGS`), 404 `off` without it.
   `{"force": true}` («update now») sends `force` instead (only a JSON true; anything else
   is a plain check): the board installs even on a weak signal (0.13.12, §4 OTA pull). It has
   its own minute (`<node_id>:force`), so it can follow a check that found the signal weak.
   Only the caller's own robot (`get_node`, scoped): another account's is 404 `not_found` and
-  nothing is published. Offline (`online` false or never heard from) is 409 `offline`, nothing
-  sent; a send the broker refused is 503 `not_sent`. One ask a minute per robot
+  nothing is sent. Offline (no link, or silent for 45 s) is 409 `offline`, nothing
+  sent; an ask the robot did not take is 503 `not_sent`. One ask a minute per robot
   (`sandy_ota_asks`, keyed by node id, taken after ownership so a stranger cannot spend the
   owner's minute): a second press is 429 `already_asked` and sends nothing, and a send that
   never left gives the minute back. 200 carries the robot's
@@ -1354,28 +1422,28 @@ Now:
 - **A retired board's rows are passed over, never deleted** (`node_store.retired_output`: an
   output under a branch, `cam/…` or `room/…`). The device rows of the camera and the room node
   stay in `sandy_devices`, and every read (`list_devices`, `get_device`, `get_devices`,
-  `devices_on_output`) skips them, `device_topic` is None for them and `tenant_owns_topic`
-  refuses their topics; a new device on such an output is refused. A node's stored outputs and
+  `devices_on_output`) skips them, `device_address` is None for them and `tenant_owns_address`
+  refuses their addresses; a new device on such an output is refused. A node's stored outputs and
   `cam_*` / `room_*` fields are not shown (`node_store._public`) and go at its next heartbeat.
 - A device's `state` is the last command sent (`set_state`, with `state_at`) or what the
   brain's heartbeat says (`node_provision.board_states`: `volume`, `mic_*_gain` as levels,
   `mic_*` on unless `mic_*_muted`, written by `device_store.set_board_states`), so a relative
   «a little lower» starts from the real volume. A command's state stands
   `BOARD_STATE_GRACE_S` (15 s) against a heartbeat, which may have left the board before it.
-- Every topic the server publishes a device on is `sandy/node/<id>/<output>` of a node the
-  caller paired; `tenant_owns_topic` matches nothing outside that tree.
+- Every address the server sends a device's command to is `<node_id>/<output>` of a node the
+  caller paired; `tenant_owns_address` matches nothing else.
 - **One robot per account** (the owner's decision): pairing a board when the account
   already has another answers 409 `one_robot` before any presence code is sent, and the
   unique index `one_robot_per_account` on `sandy_nodes.user_id` closes the race. An
   account that already had two when the index came is logged at boot, not unpaired.
 - **A board nobody paired is heard** (`node_sightings`, keyed by board, a day TTL): its
-  heartbeat, otherwise dropped, records that it is there. Pairing sends the presence code
-  only to a board heard within `PRESENT_WITHIN` (30 s), that did not say it went and is not
+  limited link (§4.5) records that it is there. Pairing sends the presence code
+  only to a board heard within `PRESENT_WITHIN` (45 s), whose link did not close and that is not
   in safe mode (`node_store.unpaired_board_present`); otherwise 409 `not_connected`, and
   the app says to turn it on and put it on the home network.
 - `node_store.py` is the pairing registry: `code_to_node_id(code)` is a plain
   lowercase-alphanumeric transform (not a hash), so a node flashed with its code
-  derives its own topic before it is ever paired — no provisioning handshake.
+  derives its own id before it is ever paired, no provisioning handshake.
 
 ### 2.8b How the robot's own parts get in there
 
@@ -1384,10 +1452,11 @@ Now:
 A buyer should pair the robot and find her face, neck and mics already in the
 Control tab. Seeding a fixed list from code would break the principle above and
 would lie about any unit shipped without a servo. So **the hardware declares
-itself**: the firmware publishes its outputs in every heartbeat, and
+itself**: the firmware says its outputs once as its link opens (`info`), they stay on the
+node's row, and on that, and on a beat every five minutes after (`node_store.PROVISION_EVERY_S`),
 `provision_from_outputs()` maps each declared output onto a device row.
 
-`PART_CATALOGUE` is therefore *not* a list of what exists — it is how to present
+`PART_CATALOGUE` is therefore *not* a list of what exists; it is how to present
 what a board reports: given output `servo`, use this label, this control type,
 this range. An output the backend has not learned about is skipped, never guessed
 at, so newer firmware cannot break an older backend.
@@ -1397,33 +1466,45 @@ her robot's neck keeps the name; `control_type` and the catalogue's `meta` *are*
 refreshed on existing rows (`_refresh_from_catalogue`), because they describe the
 hardware:
 
-- `pair_node()` — only when a code already paired is paired again (a first pairing
-  stores no outputs; the next heartbeat provisions).
-- `ingest_status()` — so a firmware upgrade that adds a part appears on its own.
+- `pair_node()`: only when a code already paired is paired again (a first pairing
+  stores no outputs; its next link's `info` provisions).
+- `ingest_status()`: so a firmware upgrade that adds a part appears on its own, and a part
+  he deleted comes back on the next beat.
 
-The heartbeat path has no tenant (it is the MQTT thread), so it enters the owner's
+The heartbeat path has no tenant (it is the links' ingest worker), so it enters the owner's
 context using the owner id already on the node document from when that tenant
 paired the code. **A heartbeat cannot nominate its own owner.**
 
 ### 2.9 HTTP surface
 
-114 HTTP route handlers on 92 paths, plus two WebSockets (`/voice`, `/voice/enroll`).
+About 170 HTTP paths, plus three WebSockets (`/voice`, `/voice/enroll`, `/robot`).
+`/health` is 503 when Mongo does not answer or, on the worker that runs the schedules, when a
+tick has not gone through for `schedule_runner.STALE_AFTER_S` (or never started); the robot's
+reach probe takes any status.
+
 All under `/api/*` except `/health`, `/`, `/webhook/revenuecat` and the sockets.
-Registered by explicit `register_*_api(app, …)` calls in `api/server.py` — there
+Registered by explicit `register_*_api(app, …)` calls in `api/server.py`; there
 are no Flask blueprints, so **route discovery means reading `server.py`'s
-registration block**, not grepping for blueprints. `tests/test_routes_kept.py`
-pins every route a client calls, with its methods.
+registration block**, not grepping for blueprints. Every route is on the contract map
+(`tests/contracts/surface.py`, §2.9b) with its methods and who calls it.
 
 Who calls what:
 
-- **The iPhone app** — auth (`/api/auth/apple|google|email/login|email/register`),
-  account (get / reset / delete), chat (`/api/agent`, `/api/agent/stream`),
-  conversations (list, get, rename, delete, messages, search; a thread is made by its first message), the blocks
+- **The iPhone app**: auth (`/api/auth/apple|google|email/login|email/register`; a new account
+  opens only on an address in `SANDY_SIGNUP` or `SANDY_OWNER_EMAILS`, or on any when it is `open`:
+  `signup_closed` 403 otherwise, and one that exists always signs in; a try is counted before the
+  password is looked at and given back when it was right; two passwords are hashed at a time),
+  account (get / reset / delete / `sign-out-others`, which ends every token but a new one it answers with), chat (`/api/agent`, `/api/agent/stream`),
+  conversations (list, get, rename, delete, messages, search; a thread is made by its first message;
+  get with `limit`, at most 200, is a page: the newest lines, oldest first, and `next`, the `seq` to
+  pass back as `before` for the page older than it. The app asks for 100 and shows «رسائل أقدم» at
+  the top while there is a `next`; an app that names no `limit` is sent the whole thread), the blocks
   (below), `/api/summary`, `/api/kinds`, daily nudge (+ answer), devices and nodes
   (control, IR learn, pairing, Wi-Fi), `/api/life/focus` (+ start /
   stop / history; history takes `limit` (at most 200), `before`, a session's `started_at`, for the
   page older than it, and `q`, kept to labels that hold it, case ignored, since 16 Dec 2026), `/api/life/scenes` (+ actions / apply / delete), photos
-  (+ albums, file; `GET /api/photos` is a page of 200 newest first with `next` to pass back as `before`,
+  (+ albums, file, with `?size=` for the photo at that short side, what the grid's squares ask for
+  and keep on disk (`PhotoThumb`); `GET /api/photos` is a page of 200 newest first with `next` to pass back as `before`,
   its text search and the album counts run over the whole album in the database; an album is a
   tag, and the album he picks is saved as `albums` and as the first tags at upload, the background
   tagging adding its tags after them; groups, `/api/photos/groups` (+ POST, PATCH with `add` /
@@ -1433,9 +1514,11 @@ Who calls what:
   `GET /api/photos?group=` reads one, `POST /api/photos` takes a `group` and answers with the photo as listed (`item`), which the
   app puts first and opens; `PATCH /api/photos/<id>`
   renames a photo (`name`) or moves it to another album (`album`, empty for none), the old album
-  swapped out of its tags), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
-  `/api/weather`, `/api/persona`, `/api/onboarding` (with `consent_needed`), `POST /api/consent`
-  (his yes to what goes to the AI services, below),
+  swapped out of its tags; his photos and files together stop at `features/storage_cap.MAX_BYTES`
+  (`SANDY_STORE_MAX_MB`, 200): 413 `storage_full` with a sentence; a DELETE whose bytes would not go
+  keeps the row and answers 503 `not_deleted`), images (`/api/image`, `/api/image/edit`, `/api/analyze-image`),
+  `/api/weather`, `/api/persona`, `/api/onboarding` (with
+  `consent_needed`), `POST /api/consent` (his yes to what goes to the AI services, below),
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
   each one's state, unseen count and `delivery`, `POST /<id>/preview` (the question a change waits on, `edit_summary`, the same as by talk; new words bring their check from one direct model call, `tools_tasks.derive_check`, `task_check`; nothing saved) and `PATCH /<id>` (`every_minutes`, `delivery`, `instructions` with the preview's `check`, `title`; read by `_change`, saved by `tasks.edit`; a change that cannot be read is 400 with its code and his-language message, a check the model could not find 503 `check_failed`), `/<id>/results`, `/seen`, `/pause`, `/resume`, `DELETE`, the
@@ -1457,7 +1540,7 @@ Who calls what:
   `PATCH /<id>` (`text`, `status` active|paused) / `DELETE /<id>` 204, and `/api/suggestions`
   (each with its question's words, `seen` count, `today: {offered, max}` and `weekly: {on, weekday,
   at}`), `POST /<id>/accept` (the chat's own `suggestion_accept`; takes nothing from the day's cap),
-  `/<id>/refuse` (`{never?}` → `{status}`) and `PUT /api/suggestions/weekly` (`{on, weekday 1–7,
+  `/<id>/refuse` (`{never?}` → `{status}`) and `PUT /api/suggestions/weekly` (`{on, weekday 1-7,
   at "HH:MM"}` → `{weekly}`, 400 `bad_day`/`bad_time`; the weekly summary, §2.4d); another user's
   row is 404, every message his language's,
   his tables (`api/tables_api.py`, since 6 Dec 2026, behind the `tables` switch, 404 without it:
@@ -1507,7 +1590,7 @@ Who calls what:
   /<id>/save`, `/<id>/discard`, `/<id>/tasks` `{which?}` (`{ok, reply}`, a refusal 200 with `ok` false and her words) through
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
   what happened on his robot (`api/devices_api.py`, since 16 Dec 2026, §4.5): `GET /api/robot/events?days=&kind=`
-  (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only, empty for a guest; the app's
+  (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only; the app's
   «شو صار عالروبوت؟» page in the robot's hub, `RobotEventsView.swift`, reads it),
   her moves between tasks (`api/idle_api.py`, `idle_life`, 404 without it, since 16 Dec 2026, §4.5):
   `GET /api/idle` (`idle_life.settings`: `{on, pace, paces, muted_until, birthday, coming, days,
@@ -1524,24 +1607,20 @@ Who calls what:
   (`SANDY_HIDDEN_FEATURES`) and the feature switches on for the caller (`utils/flags.py`:
   `SANDY_FLAGS`, a JSON object, `"all"` or a list of account ids per switch; missing or
   unreadable is off, but a switch in `flags.DEFAULT_ON` (`idle_life`, since 20 Dec 2026) is on
-  until `SANDY_FLAGS` names it; `flags.on(name, user_id)` is the one way the code asks). The owner's
-  account is `9125cd8fafb74c5e820e2bd8636759cd`; on production `SANDY_FLAGS` is
-  `{"dev_tools": ["9125cd8fafb74c5e820e2bd8636759cd"], "tasks": ["9125cd8fafb74c5e820e2bd8636759cd"]}`
-  for phase one's acceptance (phase seven's adds `"browser": [<the owner's account>]`, with
-  `STEEL_API_KEY` set), and `SANDY_PUBLIC_URL` (the emailed link, `notify/mail.py`) is
-  `https://sandy-robot-3da0693d32f7.herokuapp.com`.
+  until `SANDY_FLAGS` names it; `flags.on(name, user_id)` is the one way the code asks). `SANDY_PUBLIC_URL` is
+  the server's own address, for the emailed link (`notify/mail.py`).
 - **The owner** (`api/owner_api.py`, the accounts in `SANDY_OWNER_ACCOUNTS`; anyone else
-  404) — `GET /api/owner/traces?limit=&user=&source=` (newest first, never words),
+  404): `GET /api/owner/traces?limit=&user=&source=` (newest first, never words),
   `GET /api/owner/traces/<id>` (one turn; its words opened only when it is the owner's
   own turn) and `GET /api/owner/costs?days=30` (`{days, total_usd, by_user, by_source,
   by_task}`, `by_task` each task's `runs` and `usd` from its rows' `task_id`). These are the one deliberate read across tenants.
-- **The robot** — `/voice`, `/api/firmware/manifest` and `/api/firmware/image/<version>`
+- **The robot**: `/voice`, `/api/firmware/manifest` and `/api/firmware/image/<version>`
   (OTA; a `board` other than `brain` is a retired camera or room board asking, refused 400,
   never handed the brain's image). The camera's routes (the snapshot pair, `/api/cam/upload`)
-  and the light arm's went with those boards; `tests/test_routes_kept.py` pins them as gone.
-- **The owner's tooling** — `/api/firmware/publish` and `/rollout`
+  and the light arm's went with those boards; the contract map's `GONE` pins them as gone.
+- **The owner's tooling**: `/api/firmware/publish` and `/rollout`
   (`scripts/publish_firmware.py`), `/api/diagnose` and `/health` (by hand).
-- **RevenueCat** — `/webhook/revenuecat`. Events are saved in the order they happened
+- **RevenueCat**: `/webhook/revenuecat`. Events are saved in the order they happened
   (`subscription.event_at`; an older one is acknowledged and dropped), a trial's expiry is an
   expiry, `BILLING_ISSUE` keeps access three days from the event, an unknown user is
   acknowledged and logged, and a failed save answers 500 so the event comes again.
@@ -1578,7 +1657,7 @@ when there are none; the job's result prompt asks for the table (`job_runner._RE
 with it in the conversation (`POST /api/conversations/<cid>/messages` takes `parts` on a sandy line,
 through `parts.clean`) without its actions: an old «yes» or undo never comes back. `tests/test_chat_parts.py`.
 
-**The blocks** (`api/blocks_api.py`, §2.12) — every route `require_tenant` except
+**The blocks** (`api/blocks_api.py`, §2.12): every route `require_tenant` except
 `/api/kinds` (`require_auth`), so the block stores' scoped handles do the
 isolation; a bad input is 400 `{"error": <code>, "message": <Arabic>}`, text
 capped at 2000 characters and `data`/`payload` at 8000 of JSON:
@@ -1586,19 +1665,19 @@ capped at 2000 characters and `data`/`payload` at 8000 of JSON:
 | Route | Does |
 |---|---|
 | `GET/POST /api/entries`, `PATCH/DELETE /api/entries/<id>` | the log; `GET` filters `kind`, `since`, `until`, `q`, `limit` |
-| `GET/POST /api/items`, `PATCH/DELETE /api/items/<id>` | the lists; `GET` filters `list`, `done`, `q`, `limit`, a page at a time: an open list oldest first, the done half newest first, `next` when more follow (pass it back as `cursor`; the app reads an open list whole, the done half's newest page); `PATCH {"due": null}` clears it |
+| `GET/POST /api/items`, `PATCH/DELETE /api/items/<id>` | the lists; `GET` filters `list`, `done`, `q`, `limit`, a page at a time: an open list oldest first, the done half newest first, `next` when more follow (pass it back as `cursor`; the app reads an open list whole, the done half's newest page); `PATCH {"due": null}` clears it; `{"done": true, "tick": <32 hex>}` names one tap, so a repeating task sent twice moves once (older apps send none), is kept as done that day (`done_at`, a `done` event) and a monthly one keeps its own day (`month_day`) |
 | `POST /api/items/hide-done` | `{list}`: «فضّي اللي تمّ», its done items hidden now in one transaction, all or none (`_base.together`) (`hidden_at`, a «hidden» event no task tells), kept with their dates; `GET /api/items` shows the open ones and those done in the last `items.SHOWN_DONE_DAYS` (7) not hidden, a read filter (`items._visible`, no write, no event, no email), `all=1` everything; «شو اشتريت هالشهر؟» is `recall` of a list with `done` and a period (a named `period` computed by the code, `W.period_range`, «الأسبوع الماضي» `last_week`, `last_month` too; a date more than a year from today is refused back to the model to ask him), its done items by `done_at`, hidden or not (a period alone, «لحد الجمعة», is the list as he sees it), and a task's check reads a list whole |
 | `GET /api/items/lists` | every list name the user has rows in (project lists come from here) |
 | `GET/POST /api/schedules`, `PATCH/DELETE /api/schedules/<id>` | anything that fires (a task's row is made only by its tool; `PATCH`/`DELETE` on one answer 404 without the `tasks` switch, and `DELETE` is `tasks.remove`, what it saw and its results going with it); `GET` filters `kind`, `from`, `to`, `status`, `limit`; `fire_at` must be future; `recurrence` is daily/weekly/monthly/yearly or an RRULE (read by the runner's own parser, `when.recurrence_rule`); the app may set status only to `pending`/`cancelled` |
 | `POST /api/schedules/armed` | `{token, ids, once?}` (at most 500): the phone with this push token (one of the caller's, else 400 `unknown_token`) has these reminders scheduled itself and no others (`schedules.arm`: added to each row's `armed`, taken off the rest); a repeat in `once` is held there for its next ring only (`armed_once`: when the runner moves it on, that token leaves `armed`, so the rings after it are pushed); answers `{ok, armed}` (rows matched) |
-| `POST /api/schedules/<id>/snooze` | `{minutes}` (1–1440), `id` optional: a reminder rings again that long from now (`schedules.snooze`, shared with `schedule_update`): a one-off goes back to pending at the new time, a repeat gets a one-time copy with its payload (under the phone's `id` when given, so an offline snooze knows what will ring and a resend answers the copy already made; another user's id is 409 `id_taken`) and its series is left alone; answers the row that will ring (`id`, `item`); a cancelled or unknown one is 404 |
+| `POST /api/schedules/<id>/snooze` | `{minutes}` (1-1440), `id` and `fire_at` optional: a reminder rings again that long from now, or at `fire_at`, the moment the phone rings it itself (one already past when a late tap arrives changes nothing) (`schedules.snooze`, shared with `schedule_update`): a one-off goes back to pending at the new time, a repeat gets a one-time copy with its payload (under the phone's `id` when given, so an offline snooze knows what will ring and a resend answers the copy already made; another user's id is 409 `id_taken`) and its series is left alone; answers the row that will ring (`id`, `item`); a cancelled or unknown one is 404 |
 | `POST /api/schedules/<id>/seen` | No body. Done on a repeat's banner: the series is left as it is and only this ring is over, so its note comes off his robot's face (`blocks_api._off_her_face`); answers `{ok}`; not a reminder, or another user's, is 404 |
-| `GET /api/kinds` | `kinds.KINDS` as `{name, block, labels:{ar,en}, icon, prefix, fields:{name: type}}` — the app builds its screens from it |
+| `GET /api/kinds` | `kinds.KINDS` as `{name, block, labels:{ar,en}, icon, prefix, fields:{name: type}}`; the app builds its screens from it |
 | `GET /api/stats` | My Life's numbers in the user's zone: this month's spending (in all and `by_category`), the monthly `budget` and `habit_progress` (since 14 Dec 2026 nothing else: the days, habit and entry counts no one read went), and the app adds the expenses it made since |
-| `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`tables.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
-| `GET/PUT /api/layout` | (`api/layout_api.py`, `require_auth`, since 20 Dec 2026) his pages and every component on them, `features/screen_layout` (`UI_CUSTOMIZATION.md`): `GET` is the document as drawn (`complete`: a built-in part neither placed nor taken off is added) with `rev`, `can_undo`, `can_redo`. `PUT {doc, base_rev}` is the editor's whole document, cleaned against his devices (unknown kinds and refs dropped, sizes clamped to `CAPS`, ids made unique, caps kept); 409 `{error: "stale", doc}` when `base_rev` is no longer the stored revision. The editor undoes, redoes and resets on its draft, so there is no other route; talk's undo and redo step through the server's last 20 documents (`screen_layout.step`). A guest gets the pages as they start and may not write (403). Until 20 Dec 2026 it was `/api/layout/<screen>` with one ordered list per screen; that route is gone and its stored lists migrate |
+| `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`table_versions.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
+| `GET/PUT /api/layout` | (`api/layout_api.py`, `require_auth`, since 20 Dec 2026) his pages and every component on them, `features/screen_layout` (`UI_CUSTOMIZATION.md`): `GET` is the document as drawn (`complete`: a built-in part neither placed nor taken off is added) with `rev`, `can_undo`, `can_redo`. `PUT {doc, base_rev}` is the editor's whole document, cleaned against his devices (unknown kinds and refs dropped, sizes clamped to `CAPS`, ids made unique, caps kept); 409 `{error: "stale", doc}` when `base_rev` is no longer the stored revision. The editor undoes, redoes and resets on its draft, so there is no other route; talk's undo and redo step through the server's last 20 documents (`screen_layout.step`). Until 20 Dec 2026 it was `/api/layout/<screen>` with one ordered list per screen; that route is gone and its stored lists migrate |
 | `POST /api/budget` | `{amount}`: the monthly spending limit on `sandy_users.budget` (0 removes it); the app rings at 80% and 100%, and `remember` of an expense tells the model past 80% |
-| (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model) |
+| (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model). It writes `data.category` alone (`entries.update(merge=True)`), as the purchase link writes `data.item_ids` alone, so neither puts back an old copy of the row over the other or over his edit made meanwhile |
 | `POST /api/summary` | `{period, focus?}` → `{text, count}`: the brain's `summarize` rows, one model call (`brain/summary.py`); metered; nothing recorded → a fixed sentence, no call |
 
 Datetimes go out as ISO in the user's zone and come in as ISO (naive = user's
@@ -1614,7 +1693,7 @@ claim's compare-and-set); a one-off keeps its moment. A row with `encrypted` in 
 `message_to_future_self` is sealed at rest.
 
 **Every route that spends money on a provider is metered** through
-`api/metering.py` — the chat routes, image generation and analysis, web and
+`api/metering.py`: the chat routes, image generation and analysis, web and
 place search, photo tagging, attachment uploads and `/api/summary`, one unit each against the
 caller's tier. A unit is two counts written at once, the minute's window and the day's
 (`usage_store.check_and_record`, one round trip since 20 Dec 2026, two before); a message the
@@ -1622,30 +1701,102 @@ minute refuses is taken off the day's count again. Image generation, editing and
 requests cannot all pass the limit) and give it back on a failure (`metering.refund`); a FLUX
 image still drawing when the route gives up keeps it. A failed analysis answers 502 `vision_failed`. A new paid route calls `meter_claims`.
 
-**No route issues a guest token.** `make_token` still honours a `guest` role;
-chat and images refuse one with 403, `require_tenant` routes refuse it, and the
-rest resolve it to an empty tenant.
+**There is no guest.** A token whose role is not `owner` or `user`, or that names no account, is
+refused with 401 before any route runs (`auth_handlers.account_allows`).
+
+### 2.9b Contracts between the parts, and what carries a version
+
+`tests/contracts/surface.py` is the one map of every contract between the server, the app and
+the robot: every HTTP route the server registers with its methods and who calls it (the app,
+the robot, the firmware publish script, RevenueCat, a link in an email, a health probe), the
+routes gone with old features, the three sockets with the frames each side sends, and what
+carries a version on the wire. `tests/contracts/test_surface.py` holds the server's real
+routes to it both ways: a new route nobody listed fails, and so does a listed one the server
+lost, named with who still calls it.
+
+The contracts, in short:
+
+- **HTTP** (§2.9): the app's routes under `/api/*`; the robot's two, the OTA manifest and image;
+  the publish script's two; the RevenueCat webhook; the links in his emails.
+- **The chat stream** `POST /api/agent/stream` (SSE): `{"text"}`, `{"step", "line"?}`, then one
+  `{..., "done": true}` carrying `reply` and the optional `undo`, `live`, `files`, `boards`,
+  `radio`, `job`, `parts`, `robot_voice`, `image`; `{"error", "message"?}` on a failure.
+- **The voice socket** `/voice` (§3.1): the app's hello `{"type": "hello", "token"}`, the
+  robot's signed hello; `auth_ok` or `{"type": "error", "msg": <code>}`.
+- **The control socket** `/robot` (§4.5): the signed hello, then `info`, `beat`, `ack`, `event`,
+  `ir` up and `cmd {id, ch, v}`, `renew`, `restart` down.
+- **OTA** (§4, the OTA pull): `GET /api/firmware/manifest?device_id=&v=`, 204 or
+  `{version, size, sha256, signature, url}`; then `GET /api/firmware/image/<version>`. Both
+  public: the image is checked on the board by its signature.
+
+What carries a version today: the robot's firmware version, in the control link's `info`
+(`control_ws._info` keeps it on the robot's row) and in the manifest's `v`. The app says its own
+(`AppInfo.wire`, a whole number) as the `X-Sandy-App` header on every call, the widget's and
+the share extension's too (each keeps a copy, held equal by a test), and as `app` in the voice
+socket's hello; the app from before 24 Dec 2026 says none.
+
+**The rule of which versions are served** is one place, `app/api/compat.py`: the current app
+and robot and the one before each (`APP_CURRENT`/`APP_PREVIOUS`, `ROBOT_CURRENT`/`ROBOT_PREVIOUS`).
+The app's version is a whole number of its own (`AppInfo.wire`), not its store build; the app
+from before versions said none, so saying none is `APP_SILENT`, version 1 for good: told to update
+once `APP_PREVIOUS` passes it.
+A version it cannot read is served, and so is a newer one. `ROBOT_CURRENT` is the firmware's
+`SANDY_FW_VERSION` (`tests/contracts/test_versions.py` holds them equal): a flash that bumps
+it moves `ROBOT_CURRENT` to it and `ROBOT_PREVIOUS` to the one it replaced.
+
+**An older one is told to update**, each with what its code already has:
+
+- **The app**: any `/api/*` call but the ones no app makes (`compat.NOT_THE_APP`: the OTA, the
+  publish script, RevenueCat, the links in his emails, health, the monitor's report) is answered 426
+  `{"error": "update_app", "message"}` in the app's language (`compat.install`, a
+  `before_request`). The app turns to its update screen (`UpdateRequiredView`, stage
+  `updateRequired`, «حدّثت، جرّب كمان مرة» asks again); an app from before shows the
+  `message` as it shows any refusal. On the call, its hello is answered
+  `{"type": "error", "msg": "update_app"}` (no alarm: an ordinary end). An app from before
+  says only that the call is unavailable there. The outbox keeps his unsent changes on a 426.
+- **The robot**: when its `info` says a version older than served (`compat.told_robot_to_update`,
+  off the ingest worker since each command waits for its ack), the server puts
+  `screen` `text:` «نسختي صارت قديمة، رح أتحدّث هلّق…» on its face in its owner's language and
+  sends `ota` (check now), only when an update waits for it (`firmware_store.manifest_for`), so
+  the line never promises one that does not come: not one it already went back on (its event
+  `update` `rolled_back` or `buried` names the version tried), and once per update in
+  `compat.TELL_EVERY_S` (six hours, its own check's period), since each reconnect is an `info` and
+  an `ota` on each would skip its own wait after a failed download. Nothing else is refused: its calls go on, and the manifest and the
+  image never ask a version, so it can always fetch its update. A robot nobody paired takes
+  neither command, and checks for its update on its own every six hours.
+
+**The contract tests** (`tests/contracts/test_shapes.py`, the shapes in `shapes.py`): for the
+current and the previous app, the calls each makes (sign-up, features, a list and its rows,
+robots, chats, a chat turn, the chat stream, the call's hello) with what each says of its
+version, and the fields it reads back with their types and where in the app it reads them;
+for the current and the previous robot, its signed hello, its `info` kept on its row, a beat
+answered, a command's frame, and its update (manifest, image). All run against the real
+`create_app`, the real handshake and the real control link, with her model replaced. A field
+gone or of another type fails as «`GET /api/items`: `items[].done` is missing, bool expected;
+app 2, app 1 read it in ListItem, …/BlockModels.swift». A version that changes a shape adds its
+calls beside the other's; the older ones go when that version leaves the window.
 
 ### 2.10 Auth
 
-`api/auth_handlers.py`. JWT, HS256. Owner tokens 7 days, guest 48 hours. A signed-in
+`api/auth_handlers.py`. JWT, HS256. A token lasts 7 days. A signed-in
 token carries its account's generation (`gen`, `sandy_users.token_gen`, 0 until it moves;
-moving it is how tokens are revoked). A signed-in token is honoured — by `require_auth` and the
-`/voice` JWT hello alike (`auth_handlers.account_allows`) — only while its account exists on that
+moving it is how tokens are revoked). A signed-in token is honoured, by `require_auth` and the
+`/voice` JWT hello alike (`auth_handlers.account_allows`), only while its account exists on that
 generation: the answer is kept a minute per account (`GENERATION_TTL_S`), forgotten at once when the
-account is deleted (`forget_generation`; the other workers within the minute); a read that fails
+account is deleted (`forget_generation`); a read that fails
 serves the last answer kept, and with none the request goes through rather than signing everyone out.
 Deleting an account moves it first (`account_delete.revoke_sessions`, before the robots are
 released or a row goes; a store that cannot move it answers 503 `unavailable` and nothing is
 touched), so a delete that stops halfway leaves no live token: the user signs in again to finish it.
-There is no server sign-out or password change yet; when one is added it moves the generation and
-calls `forget_generation`. Once a day old it comes back renewed in the
+«Sign out my other devices» (`POST /api/account/sign-out-others`) moves it the same way and answers
+the device asking with a new token. There is no password change yet; when one is added it calls
+`account_delete.revoke_sessions` too. Once a day old it comes back renewed in the
 `X-Sandy-Token` header of any `require_auth` response (`renewed_token`), on the same
 generation only: a revoked token, a deleted account or an expired token is never renewed,
 so a session in use does not end, and one left a week unused does. The app keeps the new
 token when it is still the one it sent. Email sign-in counts failed attempts only,
 in a 15-minute window, three ways (`auth_handlers.EMAIL_LOGIN_LIMITS`): 5 per email and
-address, 20 per address, 20 per email alone — so a stranger's guesses never keep the owner
+address, 20 per address, 20 per email alone, so a stranger's guesses never keep the owner
 out and a new address per guess does not guess without end. Registration and pairing keep
 `check_rate_limit` (every attempt). Both fall back to an in-process sliding window when
 Mongo is down. Every sign-in answer carries `onboarding_done` and `consent_needed`.
@@ -1668,7 +1819,7 @@ the request through, as the generation check does. The robot needs no gate of it
 paired from the app (a gated route), and every account that reaches pairing has agreed; an
 account paired before 21 Dec 2026 keeps its robot until its owner answers the screen.
 
-`JWT_SECRET` has no default —
+`JWT_SECRET` has no default:
 an empty secret would let anyone forge a token, so it refuses rather than degrade.
 
 **The account's row is read once a request** (`utils/request_cache`, since 9 Dec 2026, when a
@@ -1688,15 +1839,20 @@ keep their own one-minute caches.
 
 The chat model is `openai_client.chat_fn()`: Azure OpenAI (`AZURE_OPENAI_CHAT_DEPLOYMENT`)
 when the Azure trio is set, else OpenAI direct; the brain falls back to OpenAI
-direct (`OPENAI_MODEL`) when the primary call fails. Every other model call —
-the conversation title, the STM summary, the daily agenda line, image analysis
-and photo tagging, the web-search summary, the time parser — uses the same client.
+direct (`OPENAI_MODEL`) when the primary call fails. Every other model call
+(the conversation title, the STM summary, the daily agenda line, image analysis
+and photo tagging, the web-search summary, the time parser) uses the same client.
 Speech-to-text on the voice path is Gemini Live's own input transcription. TTS
-(`/api/voice/tts`) is Gemini only. Images are Azure FLUX with an Azure OpenAI image
+(`/api/voice/tts`) is Gemini only: a piece Google refused for its rate limit (429) is asked once
+more after `gemini_tts.RETRY_WAIT_S`, both tries inside `gemini_tts.TOTAL_S`, and no text reply
+waits for it. Images are Azure FLUX with an Azure OpenAI image
 fallback, taken only when FLUX failed, not when it timed out (`azure_flux.FluxTimedOut`: it may still be
 drawing and billing, and a second sixty seconds is past the worker's limit). Embeddings are Azure (`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`) or OpenAI
 direct. Research is Exa; a page a plain request cannot read is Steel's (§2.4b). Push is APNs over HTTP/2 (`h2`
-is in `requirements.txt` for exactly this). MQTT is HiveMQ Cloud over TLS.
+is in `requirements.txt` for exactly this): one more try at once when the line to Apple broke, the
+same `apns-collapse-id` both times so it shows once, and a provider token Apple refused is signed
+again. A one-time row whose push failed for a passing reason (`apns.may_pass`) goes again a minute
+later, `schedule_runner.MAX_PUSH_TRIES` (4) in all, and her robot rings the first time only.
 
 Circuit breakers (`utils/circuit_breaker.py`) wrap `openai_client`, `exa_client`,
 `gemini_tts` and `features/weather`. Not wrapped: `azure_flux`, `azure_image`,
@@ -1707,8 +1863,14 @@ filter, a prompt too long) and counts as the service being up.
 
 **The breaker has no `timeout=` option (removed 6 Dec 2026).** Deadlines belong on
 the SDK call, where they cost no threads: `OPENAI_CHAT_TIMEOUT_S`,
-`embeddings.EMBED_TIMEOUT_S`, and `model.complete(deadline=)` for a route's budget.
-Half-open lets one probe out at a time; every other caller is refused until it answers.
+`embeddings.EMBED_TIMEOUT_S`, `model.complete(deadline=)` for a route's budget, `budget=` on
+`background.call` for all its providers together (the primary gets `model.PRIMARY_SHARE` of it), and
+`model.turn_budget(loop.TURN_S)` around a chat turn: its model steps share ninety seconds, tools
+are never cut, and past it no step starts.
+Half-open lets one probe out at a time; every other caller is refused until it answers, or for
+`PROBE_LOST_S` when nobody ever reads it. A streamed answer is settled when it ends
+(`CircuitBreaker.open` + `watched`): a stream that stalls half way counts against the circuit, his
+«stop» does not.
 Every model call (chat and `background.call`: titles, the STM summary, categories,
 vision, the time parser) goes through the same fallback chain (`model.answer`).
 
@@ -1719,13 +1881,33 @@ requests cannot all pass the limit) and give it back when nothing was billed; a 
 timed out still drawing (`FluxTimedOut`, raised through `vision`) keeps it; `/api/summary`
 bounds its model chain; `/api/agent` without streaming answers 504 `still_processing`
 past it and finishes the turn into the retry ledger; a user has at most two of those turns
-running per worker (Siri and the share sheet retry without a `client_msg_id`), the next is
+running per worker (an older app's Siri and share sheet retry without a `client_msg_id`), the next is
 refused 429 `busy` before it is metered. `/api/agent/stream` sends `done` before the writes the
 next turn reads, and both chat routes start a turn by waiting for those writes of the turn
 before it (§2.3, item 6). Mongo gives up on an unreachable
-cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times.
+cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times. One call to it,
+its wait for a free connection and its retries included, ends in 20 s (`mongodb_store.CALL_MS`,
+the driver's `timeoutMS`), a transaction in 25 s (`_base.TRANSACTION_S`), a boot index in 120 s.
 
-A missing key disables only its own feature — the app still boots.
+**A plain HTTP call to an outside service ends in its whole time** (`utils/http_read.call`, since
+24 Dec 2026): wttr.in, Exa, FLUX and its fallback's image link, Steel's API, the radio directory, a
+page read and its screenshot, and a station's playlist (`http_read.read`). `requests`' own timeout is
+for each piece, so a service sending a byte now and then held the thread for hours; here the wait and
+every piece share one deadline, past it `requests.Timeout`, a line cut half way
+`requests.ConnectionError`. `tests/test_weak_network_server.py` holds each one to a trickle, a stall,
+a cut line and a line that fails once, on this computer (`tests/weak_net.py`), and a paid picture is
+asked for once. Every OpenAI client (chat, its fallback, OpenAI direct, Responses, embeddings,
+images, the batch) is built with `http_client=http_read.sdk_http()`: an answer that is not streamed
+ends within the call's own timeout, one more piece at most; a streamed one keeps the timeout for each
+piece, since a stream is a trickle by its nature (a stall still ends it). The same test fails on a
+client built without it. The Gemini client (her voice, listening mode's transcriber) is built with
+`http_read.whole_time_http()`, the same for google-genai (`tests/test_tts_retry.py`); so is APNs'
+(`apns.TOTAL_S` for a push and its one more try). An email ends in `mail.TOTAL_S` from the line
+opened to the server's last answer (`mail._within`: each wait gets the time left, an answer read a
+line at a time). Opening the voice model, the walk through its names and the listing of models
+together, ends in `live_dial._CONNECT_S` (`tests/test_outside_calls_total_time.py`).
+
+A missing key disables only its own feature; the app still boots.
 
 **Parameter quirks are learned once per deployment.**
 `openai_client._create_chat_adapting` retries a call without a parameter the model
@@ -1733,8 +1915,8 @@ refused (`reasoning_effort`, `temperature`) or with `max_tokens` renamed, and
 `_ADAPTED` remembers the answer per model name for the life of the process, so a
 refused parameter costs one round trip, not one per message.
 
-**Where a chat turn's time goes** is one log line: `[turn] …ms total — brain
-tools=[…]`, from `brain/loop.py` (`(fast)` when the fast path answered). Grep it
+**Where a chat turn's time goes** is one log line: `[turn] …ms total`, then the
+tools it ran, from `brain/loop.py` (`(fast)` when the fast path answered). Grep it
 before theorising.
 
 **Where a chat request's time goes, step by step** (since 20 Dec 2026, when a greeting took
@@ -1760,7 +1942,7 @@ dot. `other` is `done` less every top-level step that ended before it: what noth
 turn outside these routes (the call, a job, a test calling `run_turn`) has no timer and logs no
 line. Read it with `heroku logs -a sandy-robot -n 1500 | grep "\[timing\]"`.
 
-### 2.12 `app/blocks/` — the data layer
+### 2.12 `app/blocks/`, the data layer
 
 Every user feature is a row in one of three collections, reached through
 `scoped()` (§2.6) on `user_id`: no tenant → empty result, nothing written.
@@ -1768,9 +1950,9 @@ Every user feature is a row in one of three collections, reached through
 
 | Module | Collection | Holds |
 |---|---|---|
-| `blocks/entries.py` | `sandy_entries` | LOG — what happened or what Sandy learned: `{kind, text, data, at, source, embedding}` |
-| `blocks/items.py` | `sandy_items` | LISTS — anything ticked off: `{list, text, done, due, priority, data, created_at, done_at, source}` (`source`, since 14 Dec 2026, where it came in, `events.current_source()`: chat, voice, robot, app, system; the app's «where it came from»; a row from before has none) |
-| `blocks/schedules.py` | `sandy_schedules` | SCHEDULES — anything that fires: `{kind, text, fire_at, recurrence (RRULE), series_start, payload, status, source}` (`source` as an item's, since 14 Dec 2026) |
+| `blocks/entries.py` | `sandy_entries` | LOG: what happened or what Sandy learned: `{kind, text, data, at, source, embedding}` |
+| `blocks/items.py` | `sandy_items` | LISTS: anything ticked off: `{list, text, done, due, priority, data, created_at, done_at, source}` (`source`, since 14 Dec 2026, where it came in, `events.current_source()`: chat, voice, robot, app, system; the app's «where it came from»; a row from before has none) |
+| `blocks/schedules.py` | `sandy_schedules` | SCHEDULES: anything that fires: `{kind, text, fire_at, recurrence (RRULE), series_start, payload, status, source}` (`source` as an item's, since 14 Dec 2026) |
 | `blocks/tasks.py` | `sandy_schedules` (kind `task`), `sandy_task_state` | a task: work she does on her own at its time (its state's copies of his words, the reads, the difference and what it told, kept sealed, `_SEALED`, opened by `state`), every N minutes (`FREQ=MINUTELY;INTERVAL=N`), `status: paused` never due; its payload the user's own words, a `probe` (one read tool), `notify_when`, its tools (`ALLOWED` is `READ_TOOLS`: a task only reads and tells, never a reminder, a write or a device; «remind me two days before» is its own message through its channels, since the review of phase one), language, urgency, `changes` (what change it tells, since 4 Nov 2026: `new` for news and feeds, only rows never
 seen, never one that dropped off or came back, `task_diff.only_new` against `seen_keys` in its state, hashed keys,
 `SEEN_MAX` 500 and `SEEN_DAYS` 30 at most, `task_diff.remember`; `all`, the default, for lists, prices and states;
@@ -1784,9 +1966,9 @@ check is told at most hourly anyway, `tools_tasks._how_after`); changed by `task
 url}` from `task_diff.page_items`, sealed on the row) are told by the code, never in the model's words
 (`task_diff.page_body`; the model's review only says whether they are worth telling; since 8 Dec 2026 never one run-on line: a short opening line naming the site, how often it is checked and whether only the new is told, `watch_head_new` / `watch_head_all`, then one «• title» a line, under a short line for its kind of change only when there are several, `page_op_*`, each title cut at a word past `TITLE_MAX` 70, `task_diff.short`, then «and N more» and the source line; the email keeps that opening line, its body's first, and that layout, `_head`, `_groups`; the chat is given each result with its lines kept and told to keep them, `context.results_block`, `RESULT_LINES` 20; a task that starts says so in lines too, `task_started`: what it watches, how often and new only or any change (`task_tells_*`), how things are now with its names one a line, `task_diff.describe(…, lines=True)`, then how he will be told; a fill's progress line names its field short), and the email builds each one
 as `<a href dir="auto"><bdi>title</bdi></a>` from them, every word escaped, only a web address a link, at most
-`MAX_ITEMS` (15) then «و… كمان» linking the task; a model's Markdown never reaches the email (`_unmarked`), since 4 Nov 2026 with a simple HTML copy beside it (`_html`: Sandy's blue, a card per result, `dir`/`lang` his, every word escaped; `_post(…, html)`, multipart/alternative); each result carries two signed links for its task and account (`task_link_token`, HMAC with `JWT_SECRET`; none without it): «افتح المهمة», `/api/notify/task/open`, a page that opens `sandy://tasks/<id>` (the app's Tasks screen, `DeepLink.scheduledTasks`), and «وقّف التنبيهات», `/api/notify/task/stop`, a page whose button pauses the task (opening it pauses nothing); a failed send stays held; a task's emails are wholly in the language it was asked in (the result row's `lang`, the task's `payload.lang`; changed by talk, `task_update` `language`, or from the screen, `PATCH` `lang`), a gathered email of tasks in two languages in his saved one (`_email`; since 30 Oct: his emails came in Arabic though his app is English, the task having been asked in Arabic). The weekly summary goes through the same channel (`mail.weekly`, the same page and cards, `_page`/`_card`; §2.4d). How it leaves is settings only (`SANDY_SMTP_HOST`, `_PORT` 587 STARTTLS or 465 TLS, `_USER`, `_PASSWORD`, `SANDY_EMAIL_FROM`, `SANDY_PUBLIC_URL`): Gmail with an app password now, a sending service on a domain later; without them nothing is asked or sent |
+`MAX_ITEMS` (15) then «و… كمان» linking the task; a model's Markdown never reaches the email (`_unmarked`), since 4 Nov 2026 with a simple HTML copy beside it (`_html`: Sandy's blue, a card per result, `dir`/`lang` his, every word escaped; `_post(…, html)`, multipart/alternative); each result carries two signed links for its task and account (`task_link_token`, HMAC with `JWT_SECRET`; none without it): «افتح المهمة», `/api/notify/task/open`, a page that opens `sandy://tasks/<id>` (the app's Tasks screen, `DeepLink.scheduledTasks`), and «وقّف التنبيهات», `/api/notify/task/stop`, a page whose button pauses the task (opening it pauses nothing); a failed send stays held and is tried again after a minute, then twice as long each time up to an hour (`email_tries`, `email_next_at`, `_put_off`); an email the server refuses never stops the next task's, any other fault puts all that was due off; after a day it is `failed` and the result says so in the app; a task's emails are wholly in the language it was asked in (the result row's `lang`, the task's `payload.lang`; changed by talk, `task_update` `language`, or from the screen, `PATCH` `lang`), a gathered email of tasks in two languages in his saved one (`_email`; since 30 Oct: his emails came in Arabic though his app is English, the task having been asked in Arabic). The weekly summary goes through the same channel (`mail.weekly`, the same page and cards, `_page`/`_card`; §2.4d). How it leaves is settings only (`SANDY_SMTP_HOST`, `_PORT` 587 STARTTLS or 465 TLS, `_USER`, `_PASSWORD`, `SANDY_EMAIL_FROM`, `SANDY_PUBLIC_URL`): Gmail with an app password now, a sending service on a domain later; without them nothing is asked or sent |
 | `blocks/events.py` | `sandy_events`, `sandy_event_seq` | the log of what happened to his data: one event per change of an item, an entry or a schedule (`op` added, removed, done, reopened, edited; `before` and `after`, the changed fields of an edit, sealed words as kept; `from_list`, the list an item moved away from, so a task on that list sees it go and says where, `list_moved`; `source`; his own `seq`), written in the same transaction as the change by `_base.write`, its `source` set where the change came in (`events.using_source`: «chat» in `loop.run_turn`, «voice» and «robot» by the call's channel through `_dispatch_tool(…, channel)` and `voice.dispatch(…, source)`, «app» for every HTTP request, `server.create_app`'s request hooks, «system» for anything else), the one way a block row changes (production's Atlas is a replica set; the tests' mongomock has no transactions, so `tests/test_events_transaction.py` runs on a real single-node replica set from `SANDY_TEST_MONGO_URI`, in CI a `mongo:7.0` container, and an event that fails leaves the change undone); an undo writes through it too (`journal=False`, so it is not undone again), and `tests/test_events.py` pins that nothing else changes those rows but the bookkeeping it names (arming, firing, a delivered message to himself, a scene's reverts, erasure); ninety days (`KEEP_DAYS`, TTL on `expire_at`), erased with the account and a reset |
-| `blocks/kinds.py` | — | The kinds table: every log kind, list and schedule kind with labels, SF Symbol, the words a user says for it (`aliases`) and typed `data` fields. `validate()` refuses an unknown kind or an undeclared/mistyped field. A `project:` row matches any `project:<name>` list. |
+| `blocks/kinds.py` | none | The kinds table: every log kind, list and schedule kind with labels, SF Symbol, the words a user says for it (`aliases`) and typed `data` fields. `validate()` refuses an unknown kind or an undeclared/mistyped field. A `project:` row matches any `project:<name>` list. |
 
 Each module is add / get / update / delete / list with filters (kind or list,
 date range, done/status, text). `entries.embed_text` is the one door to an
@@ -1834,6 +2016,9 @@ silent push and never wakes an app the user swiped away; the visible fallback fo
 
 A recurring row that fails stays armed for its next time with `last_error`.
 
+His tasks run in a job of their own (`schedule_runner.run_due_tasks`, `TASK_ONLY`), one tick at a
+time: a task may take minutes, and the reminders, focus rings and scenes do not wait for it.
+
 The daily nudge push itself still runs on its own scheduler
 (`services/nudge_scheduler.py`: every quarter hour, to each user whose own clock is in the
 eight o'clock hour, once per user and local day by a Mongo lock, quiet hours read inside
@@ -1842,7 +2027,8 @@ their context so on their clock);
 pending reminders) and the last STM turn ("was up late").
 
 **His tables, the fourth block** (`blocks/tables.py`, phase three, 6 Dec 2026, behind the
-`tables` switch): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
+`tables` switch; the table, its fields and rows there, reading in `table_query.py`, versions and a
+step back in `table_versions.py`): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
 tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`, `pinned`
 (the field fixed at the app grid's side, or "" for the row's number; set by his word, «ثبّتي عمود
 التاريخ», through `table_create` / `table_change` `pinned`, `ROW_NUMBER` «#» back to the number; with
@@ -1882,11 +2068,12 @@ it, `/api/undo` answers 409, a regenerated reply's writes then stay. Values are 
 6 Dec 2026).
 
 **His pages, on his tables** (`blocks/boards.py`, phase four, 9 Dec 2026, behind the `boards`
-switch): a page is a description (`spec`: `schema` 1, `title`, `icon` from `BOARD_ICONS`,
+switch; the page's row and its versions there, its description checked in `board_spec.py`, worked out
+when opened in `board_view.py`, its buttons pressed in `board_press.py`): a page is a description (`spec`: `schema` 1, `title`, `icon` from `BOARD_ICONS`,
 `pieces` `[{id p1…, type heading|text|stat|table|list|chart|rating|button, …}]`) checked whole by
 `clean_spec` (an unknown key or type at any level refused, a blank one known elsewhere dropped,
 every text cut to its limit, a table and its fields found by name and kept by id, conditions
-through `tables.clean_query`, a button's tool only from `BUTTON_TOOLS` and its args checked against
+through `table_query.clean_query`, a button's tool only from `BUTTON_TOOLS` and its args checked against
 that tool's own schema, `{row}` only on a row button; `BoardError` codes said as `board_<code>`).
 Where-values stay as he said them, so «week» is read again each time. Sources are a table, a
 task's results (`notify.of_task`) or his spending (`period`, `by` category | day). Three
@@ -1898,7 +2085,7 @@ phone's id, its state running | held | yes | no | let_go | done | refused, the h
 outcome; TTL). Writes are `_base.write` (`boards.written` keeps the versions' expiry with a
 soft-deleted page, the push `{"sync": "boards"}`), and an undo never gives a version number
 twice (`undo_before` keeps `next_version`/`next_piece`, bumps `rev`). `resolve` reads each table
-once (`_Reads`, `tables.select(rows=)`), a piece that cannot be filled gets its sentence in his
+once (`_Reads`, `table_query.select(rows=)`), a piece that cannot be filled gets its sentence in his
 language (`table_gone`, `piece_gone`, `task_gone`, `tables_off`…), never the whole page failing;
 `stamp` hashes the page's `rev`, the language, the tables switch, each table's `rev`, each task's
 last result and the spending's last event (with the day). `press` runs the button's call through
@@ -1916,7 +2103,8 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `model.py` | the model call (Azure via `chat_fn`, then OpenAI direct), streaming, the stream hooks |
 | `tools.py` | the tool table (JSON schemas from `kinds.KINDS`), `declarations()` for Gemini Live, `execute()` |
 | `surfaces.py` | since 20 Dec 2026, one line for each route the server has: the tools that do it from talk (`TOOL`), read without a tool (`STATE`), or why it stays in the app (`APP_ONLY`: the phone's hardware, a typed secret, no undo, a safety line on his own screen, or not his action). `tests/test_every_app_action_has_a_surface.py` fails on a route with no line, a line with no route, and a named tool that is missing or not offered in the chat, on the app's call and on the robot's; `scripts/feature_surfaces.py` writes the readable table |
-| `tools_blocks.py` | `remember`, `recall`, `summarize`, `list_add`, `list_update`, `schedule`, `schedule_update` |
+| `tools_blocks.py` | `remember`, `recall`, `summarize`, `list_add`, `list_update`, the deletes |
+| `tools_schedules.py` | `schedule` (a reminder, a message to his future self, a device on a timer), `schedule_update` |
 | `tools_world.py` | `device_control`, `device_state`, `scene_apply`, `scene_save`, `scene_delete`, `room_restore`, `web_search`, `weather`, `image` |
 | `tools_photos.py` | his album (`features/photo_album`): `photos_find` (by words, album, group, or his newest; a group his words name brings its photos), `photo_look` (one photo by id, read by the vision model for her question), `photo_keep` (photos he sent in the chat copied into the album, once each), `photo_group_save` / `photo_group_delete` (a group with his story, chat or album photos, made or changed at once), `photo_change` (since 20 Dec 2026: the viewer's `rename`, `move` to another album or none, and `delete`, which waits for his yes and removes the row and its file through `photo_album.delete_photo`). A chat photo's id is in his turn's text and in memory (`loop._user_content`, `_remembered_line`), so a later turn can keep it while the attachment lives (30 days). Offered to every account while the album store is up. Since 15 Dec 2026: before, the album was the app's alone and the log kind `photo` (removed) was read by `recall` but written by nothing, so a photo he added never reached her |
 | `context.py` | the system prompt, steady parts first so the provider can cache the prefix: persona, rules, the channel line (chat: written, emoji welcome; voice: heard, no emoji), profile, facts, open state, related entries, the clock, what his tasks found that he has not seen («صباح الخير»: `untold_results`, at most `RESULTS_TOLD`, as data and as a must, after the clock since its greeting rule was read past it; in the chat only, never a call, only with the `tasks` switch; `loop._answer` marks them seen once a reply went out, not after a failed or stopped one), and last the reply language (this message's, Arabic or English, decided in code) |
@@ -1925,26 +2113,120 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `confirm.py`, `pending.py` | held actions: the question, the yes/no resolver, the pick-by-number, the lifecycle and the store |
 | `voice.py` | the voice session's tools: `declarations()` (+ `confirm`, read from his heard words only), `dispatch()`, the C10 marks |
 | `fast_path.py` | the model-free device command (C8b) |
-| `matching.py` | the row-name normaliser and the exact → contained → fuzzy ladder |
+| `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
+| `lang.py`, `reply_length.py` | every sentence the server says itself, in both languages; how long her replies are |
+| `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
+| `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
+| `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
+| `stops.py` | a reply stopped midway from the app |
+| `categorize.py` | an expense's category from its words when nobody picked one |
+| `job_runner.py` | one background job's run (§2.4e) |
+| the other `tools_*.py` | one module a feature, each tool in §2.4's table or its feature's section |
+| `matching.py` | the row-name normaliser and the exact → whole words contained → guess (part of a word, fuzzy) ladder |
 | `when.py` | `when` / `due` / `since` / `until` / `period` parsing |
 | `future.py` | due messages to your future self |
 | `summary.py` | `/api/summary`: the `summarize` rows written up in one call |
-| `ctx.py` | `TurnCtx` — what a tool knows about its turn |
+| `ctx.py` | `TurnCtx`: what a tool knows about its turn |
 | `responses.py` | the chat on Azure's Responses API, behind `responses_api`; chat completions when it fails |
-| `router.py` | which model takes each chat step: the light deployment first, the big model once a tool is needed |
+| `router.py` | which model takes each chat step: the light deployment first, the big model once a tool is needed, or at once when his words ask for one |
 | `task_diff.py` | what changed between two reads of a task's check, computed by code, the same for any source: rows by id (else link, device, name, title; a search result's snippet is no change), paragraphs, numbers before and after (a row count is the rows' own news); `template` tells a simple list's change with no model («انضاف «رمان» لـ«قائمة التسوق»», ««بطيخ» صار تم»), the list by the name he sees in his language (`list_name`: the kinds' label, a project by its own name, never «shopping»); `faithful` holds back a message naming a row that did not change. Since 30 Oct: the model once named what only entered a thirty-row window («انضاف ليمون» when «رمان» was added) |
-| `task_runner.py` | a due task's run: the probe (one read tool; a web search's raw results, `research.web_results`, never a model summary) and its fingerprint first (the check reads whole, `TurnCtx.whole`, never the chat's thirty rows; on his yes it reads once at once, `task_runner.start`, keeps that as where it starts, `last_seen`, and for a check on the log where the log is, `cursor`, taken before the read and kept even when the read fails, with no email, and her reply says it started and how things are now, `task_diff.describe` («21 لسا و11 تم: موز، ليمون…», `task_started`; `task_started_blind` when the check could not read, and then its first run at its time only keeps where it starts), its next run a whole interval later; then, for a check on his own data (`_FROM_LOG`: `recall`, `summarize`), what happened is read from the log since its `cursor`, its sealed words opened on the server (`events.opened`), and only the events of what it watches (`tools_blocks.log_scope`: a summary's focus and period, a recall's kind or list and words; a check that watches nothing in particular never reads the log and compares two reads, `_scope`; `task_diff.from_events`, each row with its words, `events.label`), only its numbers from the read; a task with no cursor made before `LOG_FROM` (1 Nov 2026) moves to the log quietly (its first run on it only sets the cursor); one made since reads from where the log was as it was made (`made_seq`, the log's own count kept by `tasks.add`, since 4 Nov 2026: a time cannot order two writes of one millisecond, and CI failed on either side of it; `events.seq_at` by its time only for a task saved before); a task whose last run (`ran_at`) is older than the log keeps (`events.KEEP_DAYS`, a long pause) starts afresh from now and says so (`task_restarted`), never telling a log with a hole in it; once a day (`AUDIT_EVERY`) it is checked against a full read: a row changed since the last one with no event in the log is an error on the run's trace row, compared only as he changes it (`_his`: a schedule's time and state, which move as it rings and repeats, a message to himself opened on delivery, and a schedule leaving the pending ones are never compared; times as the instant they are, so a new time zone is no change) (`_audit`, `trace_store.note_error`; a background row is written for an error too); for anything else (a search, a page, a price) `task_diff.compute` against `last_seen`, kept for each task after every run; the model is handed only the computed change, `task_diff.shown`, and a message it writes is checked by `task_diff.faithful` before it goes) (of what the data says: `_MOVES_BY_ITSELF`, a device's last seen or a period's end, left out, and lists in one order; of a web search, each result's title and link alone, `_WEB_KEPT`, the snippet shown to the model but never compared), the run ending there when nothing changed (no model call, no message); then the model with the task's own tools (`tasks.step_tools`, `MAX_STEPS`), told today and his clock and zone (`_clock`, in both prompts), answering what is worth telling or `NOTHING`, one review (`task_review`), and `notify.deliver` (the minute runner, not the task's run, hands the channels what they hold); `FAILURES_TO_STOP` (3) in a row pause it and say so, and a resume (`tasks.resume`, by talk or the app) counts them from zero again; only with the `tasks` switch; never a sound (the runner fires `task` before any ring) |
+| `task_runner.py` | a due task's run: the probe (one read tool; a web search's raw results, `research.web_results`, never a model summary) and its fingerprint first (the check reads whole, `TurnCtx.whole`, never the chat's thirty rows; on his yes it reads once at once, `task_runner.start`, keeps that as where it starts, `last_seen`, and for a check on the log where the log is, `cursor`, taken before the read and kept even when the read fails, with no email, and her reply says it started and how things are now, `task_diff.describe` («21 لسا و11 تم: موز، ليمون…», `task_started`; `task_started_blind` when the check could not read, and then its first run at its time only keeps where it starts), its next run a whole interval later; then, for a check on his own data (`_FROM_LOG`: `recall`, `summarize`), what happened is read from the log since its `cursor`, its sealed words opened on the server (`events.opened`), and only the events of what it watches (`tools_blocks.log_scope`: a summary's focus and period, a recall's kind or list and words; a check that watches nothing in particular never reads the log and compares two reads, `_scope`; `task_diff.from_events`, each row with its words, `events.label`), only its numbers from the read; a task with no cursor made before `LOG_FROM` (1 Nov 2026) moves to the log quietly (its first run on it only sets the cursor); one made since reads from where the log was as it was made (`made_seq`, the log's own count kept by `tasks.add`, since 4 Nov 2026: a time cannot order two writes of one millisecond, and CI failed on either side of it; `events.seq_at` by its time only for a task saved before); a task whose last run (`ran_at`) is older than the log keeps (`events.KEEP_DAYS`, a long pause) starts afresh from now and says so (`task_restarted`), never telling a log with a hole in it; once a day (`AUDIT_EVERY`) it is checked against a full read: a row changed since the last one with no event in the log is an error on the run's trace row, compared only as he changes it (`_his`: a schedule's time and state, which move as it rings and repeats, a message to himself opened on delivery, and a schedule leaving the pending ones are never compared; times as the instant they are, so a new time zone is no change) (`_audit`, `trace_store.note_error`; a background row is written for an error too); for anything else (a search, a page, a price) `task_diff.compute` against `last_seen`, kept for each task after every run; the model is handed only the computed change, `task_diff.shown`, and a message it writes is checked by `task_diff.faithful` before it goes) (of what the data says: `task_diff.MOVES_BY_ITSELF`, a device's last seen or a period's end, left out, and lists in one order; of a web search, each result's title and link alone, `_WEB_KEPT`, the snippet shown to the model but never compared), the run ending there when nothing changed (no model call, no message); then the model with the task's own tools (`tasks.step_tools`, `MAX_STEPS`), told today and his clock and zone (`_clock`, in both prompts), answering what is worth telling or `NOTHING`, one review (`task_review`), and `notify.deliver` (the minute runner, not the task's run, hands the channels what they hold); `FAILURES_TO_STOP` (3) in a row pause it and say so (a service or site that is down for now, `_PASSING`, only once down for `PASSES_IN`, an hour), what it saw is kept only after its news is, and a resume (`tasks.resume`, by talk or the app) counts them from zero again; only with the `tasks` switch; never a sound (the runner fires `task` before any ring) |
 | `batch.py` | Azure's batch jobs at about half the price: off unless `SANDY_BATCH_DEPLOYMENT` names a Global Batch deployment, for SCHEDULED work only; a task that is not urgent submits its model step and a later run collects it before the review, both through `background` (`call(as_batch=True)`, `collect`; `tests/test_background_callers.py` refuses a call to this module from anywhere else); a job that failed, or a submit that did, goes the ordinary way in the same run and is no failure of the task |
 | `background.py` | `call`: every model call outside a reply's own loop, the one place a limit or cost cap goes; the deployment per kind of work from `SANDY_BACKGROUND_MODELS` (the chat's own by default); every call names its `priority`: DIRECT (a time read, a web summary, an image's answer: in the caller's thread, never behind the shared pool, never a batch), BACKGROUND (summary, title, tags, category, daily nudge), SCHEDULED (a task's steps, the only kind `may_batch`); a batch is submitted by `call(as_batch=True)` while `batching` allows it and read by `collect`, its tokens in the run's trace; each call is marked with its kind of work (`trace_store.doing`) |
 | `takeback.py` | a call that would take back what the same turn did (3d), refused to the model |
 | `tools_browser.py` | the browser's tools behind its switch: `page_read`, `page_fill`, `page_browse`, the emergency stop (§2.4b), and `browser_logins` (since 20 Dec 2026: the Sites screen's `list`, `sign_out` and `forget_host` from talk, the safe direction only; a level is raised and a sign-in kept only from his own session on the screen, `browser_sites.set_level` refusing any tool) |
 | `browser_guard.py`, `browser_gate.py`, `browser_llm.py` | what stops the browser on a page; the network gate of a fill; the model browser-use drives with (§2.4b) |
+| `form_map.py`, `fill_values.py` | a form read once and filled at once; what a fill may write, only his own words (§2.4b) |
 
 The speaker gate (`SANDY_REQUIRE_SPEAKER_AUTH`, §3.2) guards the brain's
 destructive voice calls (`speaker._is_sensitive_call`).
 The gate is read once per session, on a pool thread beside the instruction build
 (`speaker_gate(user, channel)` in `_live_session`'s gather), and handed to the audio loop
 (`verify`) and the reply loop (`gate_on`); nothing on either loop reads the voiceprint again.
+
+### 2.14 Monitoring: what already reports (24 Dec 2026)
+
+What tells anyone the server is unwell, read from the source before anything was added. There is
+no second system: the monitor below is built on these.
+
+| Source | What it says | Where |
+|---|---|---|
+| Sentry | every `logger.warning` and above becomes an event (`LoggingIntegration`, `event_level=WARNING`); nothing calls `capture_*` itself. Off without `SENTRY_DSN`. `before_send` strips frame variables, request bodies, cookies, query strings, secret-looking headers, breadcrumb text past its `[tag]`, and `logentry.params` and `formatted` | `integrations/error_tracking.py` |
+| `/health` | public, no auth: a Mongo ping and, on the worker that leads the schedulers, the age of each tick against `schedule_runner.STALE_AFTER_S` (reminders 120 s, schedules 15 min, tasks 60 min). 503 when either fails. Models, voice, the browser and push are not in it | `api/server.py` `health` |
+| The logs | one format (`bootstrap.configure_logging`), and a record factory (`install_redaction`) that takes out what `utils/redact` knows by its shape: a secret an address carries, an email, a bearer or signed token, a push token, a phone number with its country. Sentry's `before_send` runs the same over an exception's text and a line's format. Heroku keeps them; nothing reads them for the owner | `bootstrap.py`, `utils/redact.py` |
+| Circuit breakers | the chat model and its fallback, Responses, Gemini TTS, Exa, weather: CLOSED, OPEN, HALF_OPEN in memory, a warning on the way to OPEN | `utils/circuit_breaker.py` |
+| The robot's events | per account, thirty days: `boot`, `crash`, `status` (a part going wrong and back), `wifi`, `call`, `radio`, `update`, and the server's own `offline` and `online` as the control link closes and opens. A board that dies with no close is only `last_seen` going old (`node_store._is_online`, 45 s) | `features/robot_events.py`, `features/node_store.py` |
+| `/api/diagnose` | one account's robots, their links and `last_seen` | `api/devices_api.py` |
+| The nightly backup | a GitHub Actions run; a failed one emails the repository owner (GitHub's default). Nothing reaches the server | `.github/workflows/db-backup.yml` |
+| Background jobs | `sandy_jobs` rows end `failed`; the schedule runner's ticks are only their times | `features/jobs.py`, `services/schedule_runner.py` |
+| Push | APNs, idle until its four settings are there (§2.11); no alert kind, nothing sent once | `services/apns.py` |
+
+**The monitor** (`features/monitor.py`, collection `sandy_monitor`) reads those and watches six,
+`WATCHED`; nothing else alerts:
+
+| Watched | Failing when |
+|---|---|
+| `model` | the chat model's own breaker (`openai`) is not CLOSED (`circuit_breaker.states`, every breaker by name): a HALF_OPEN probe is not solved yet, and an OPEN one with no chat since stays failing until the next chat goes through |
+| `voice` | `FAILS_IN_ROW` (3) calls in a row could not open the voice model (`monitor.note`, from `voice_ws/session`; one that opens clears it) |
+| `browser` | three sessions in a row Steel would not give for being down: no answer or a 5xx (`steel_client.create_session`, `SteelError.status_code`); its own limit of sessions (a 4xx) and no key are not failures |
+| `jobs` | `schedule_runner.health` says a tick is stale, on the worker that runs them |
+| `backup` | the night's mark is older than `BACKUP_STALE` (26 h). The backup workflow writes it after its restore check passed (`scripts/db_backup.sh mark`, the script's one write to the live database, `{_id: "backup", kind: "mark", at}`); never marked is not failing |
+| `robot` | a paired robot not heard for `ROBOT_GONE` (10 min), heard within the last day (`robots_gone`, on the `last_seen` index of `sandy_nodes`) |
+
+The database is watched apart: a server that cannot reach it can neither read whom to tell nor
+keep an alert's row. `/health` answers 503 (a failed ping), so the check from outside emails the
+owner; the tick pings first, and while the ping fails it keeps only the time it first failed, in
+memory (`_database_answers`, `_db_down_since`), and reads nothing else. When the ping answers
+again the owners get one push, «the database was down», with how long. The rest (every breaker, the
+robots' crashes in a day, whether push and Sentry are on) is in the one report,
+`GET /api/owner/monitor` (owner only, 404 for anyone else; read by hand, so it never asks an app's
+version, `compat.NOT_THE_APP`): states and counts, never an account,
+a robot's id or anyone's words.
+
+**Alerts** (`monitor.tick`, every `TICK_MIN` (2) minutes on the schedule runner's scheduler): one
+row an alert in `sandy_monitor` (`_id` `alert:<check>`, or `alert:robot:<node_id>`; `{kind:
+"alert", what, to, open, since, told, solved_at}`, and `user_id` on a robot's, so deleting the
+account erases it), opened by a compare-and-set (`_open`: an upsert on `open != True`, a
+duplicate key is "already open") and closed the same way (`_close`), so a problem is one row
+until it is solved. `told` is set once a phone took the push; an open row no phone took yet (the
+switch off, no APNs, no token) is tried again every tick, and «solved» goes only to a row that
+was told. A robot unpaired or paired to another account while it was gone is closed with
+nothing said. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
+account it is paired with only, and it is solved when the robot is heard within
+`node_store.PRESENT_WITHIN` or is nobody's. The push is `apns.send` with `{"kind": "alert",
+"what"}` and a fixed sentence from `monitor.SAY` in the account's language (both languages, the
+same slots, `tests/test_monitor_alerts.py`); «solved» carries how many minutes it lasted. Behind
+the `monitor_alerts` switch, off by default. A new alert waits for the end of the account's
+quiet hours (`notify_prefs.push_rule`; `told` stays false, so the next tick after them tells it
+if it is still open: a robot off all night is told in the morning, one back by then never);
+«solved» in them comes silently. Without APNs the row still opens and closes and the report says it; the app opens an
+alert push on Today, like any kind it does not know.
+
+**From outside** (`.github/workflows/uptime.yml`, `scripts/uptime_check.py`, stdlib only): every
+15 minutes GitHub asks `/health` up to three times, 20 s apart; healthy is 200 with `"ok": true`.
+One email to `SANDY_ALERT_EMAIL` when it goes down, nothing while it stays down, one when it is
+back with how long. What was told is a state file kept in the newest Actions cache
+(`uptime-state-<run id>`). The mail settings are the server's own names (`SANDY_SMTP_*`,
+`SANDY_EMAIL_FROM`), as repository secrets. A down email that could not go fails the run, so
+GitHub's own failed-run email is the fallback. Nothing sent or printed carries the address, the
+answer or a password. `tests/test_uptime_check.py`.
+
+**Nothing private** reaches a log line, an alert or the report: what has a shape is taken out as
+each line is made (`utils/redact`); a person's words are held back by the gate's
+`server: nothing private in a log line` (`scripts/gate/logs.py`), which fails a logger given a
+value named as private and is proven by a planted leak in `tests/test_gate.py`; the alerts and
+the report are fixed sentences, states and counts (`tests/test_monitor*.py`).
+
+**Turning push on.** Production logs `APNs not configured, push delivery idle: missing <names>`
+(`apns.missing`, the names only) until all four are set: `APNS_KEY_P8` (the .p8 file's text, a
+literal `\n` for each newline is fine, or a path), `APNS_KEY_ID`, `APNS_TEAM_ID`,
+`APNS_BUNDLE_ID` (`com.sandy.SandyApp`). The app side is the `aps-environment` entitlement,
+left out while the app is signed by a free personal team, which cannot issue it (commit
+`0adcac7f` still has it, with Apple sign-in). It takes the paid Apple Developer Program. A
+build run from Xcode gets a sandbox token, so the server needs `APNS_USE_SANDBOX=1` while the
+phone runs such a build; TestFlight and the App Store give production tokens, with it unset. The
+wrong host answers `BadDeviceToken`, which the server takes as `gone` and deletes, so the phone
+registers again only when the app next starts.
 
 ---
 
@@ -1954,15 +2236,24 @@ The highest-value and most intricate part of the system. `app/api/voice_ws/`.
 
 ```
 robot mic (I2S)
-  → firmware sandy_voice.c
+  → firmware sandy_voice_mic.c, sandy_voice_hear.c, sandy_voice_tx.c
   → wss://…/voice
-  → voice_ws/session.py
-      ├─ _authenticate()      HMAC handshake, ±30 s anti-replay
-      ├─ speaker.py           CAM++ speaker verification (sherpa-onnx, local)
-      ├─ VAD                  measured (adaptive) RMS floor + silence + minimum utterance
-      ├─ tools.py             the instruction (persona, profile, facts, recent turns)
-      │                       and the brain's tools (brain/voice.py), same as chat
-      └─ memory.py            writes the turn into short-term memory (brain/stm.py)
+  → voice_ws/routes.py        the sockets, and this worker's places
+      ├─ handshake.py         HMAC handshake, ±30 s anti-replay
+      └─ session.py           one call: its start, resumes, limits, clocks and end
+          ├─ live_dial.py     opens Gemini Live: the models tried, their settings, a refusal
+          ├─ device_reader.py his frames off the socket
+          ├─ turn_detector.py VAD: measured (adaptive) RMS floor + silence + minimum utterance
+          ├─ speaker.py       CAM++ speaker verification (sherpa-onnx, local)
+          ├─ tools.py         the instruction (persona, profile, facts, recent turns)
+          │                   and the brain's tools (brain/voice.py), same as chat
+          ├─ live_relay.py    each response of Live, read and acted on
+          │   ├─ spoken_turn.py  his words and hers of the turn, and their language
+          │   ├─ playback.py     her audio out: paced, held, cut, or to his robot
+          │   ├─ listen_mode.py  listening mode on the call (listen.py)
+          │   └─ tool_rounds.py  the tools she calls, beside the relay
+          ├─ carried.py       what one connection to Live hands the next
+          └─ memory.py        writes the turn into short-term memory (brain/stm.py)
   → Gemini Live
   → audio back → speaker + amplitude-driven lip-sync
 ```
@@ -1972,7 +2263,7 @@ transcript streams in, `face.mood_of` reads its mood from words (no model call) 
 server sends `{"type":"mood","mood":"<name>"}` whenever it changes; `end_turn` carries
 the mood of the whole reply (`"mood"`, `happy` when nothing stands out) for the face she
 keeps a moment after speaking. The names are the firmware's `MOOD_MAP`
-(`sandy_face.c::face_mood_by_name`, shared with the broker's `mood` command;
+(`sandy_face.c::face_mood_by_name`, shared with the control link's `mood` command;
 `tests/test_voice_face.py` pins that). The board (0.11.6 on) talks with the latest
 `mood` frame's face (happy until one comes), and once playback ends holds the
 `end_turn` face for `AFTER_FACE_MS` (2.5 s) before listening again; a barge-in drops
@@ -1984,9 +2275,9 @@ line, and the robot keeps the call open on each (`VOICE_WORKING_MAX_MS`, 60 s, a
 its eight-second idle limit used to close a call before a slow tool's answer.
 
 **Her voice from the robot on the app's call** (`robot_voice`, his «reply on the robot» switch,
-§2.4f, 20 Dec 2026). `_live_to_device._robot_route` reads `robot_voice.route` at the call's start,
+§2.4f, 20 Dec 2026). `playback._Playback.robot_route` reads `robot_voice.route` at the call's start,
 after each of her turns, and after a tool round that ran `settings`; while it names a robot,
-`_paced_send` hands her audio to `robot_voice.push` instead of the phone (the robot's socket paces
+`paced_send` hands her audio to `robot_voice.push` instead of the phone (the robot's socket paces
 it) and holds that socket open `_ROBOT_HOLD_S` (60 s) past her last words, let go when the call
 ends. The app is told `{"type":"robot_voice","on":true}`, or `{"on":false,"why":…}` when his
 switch is on and no robot can speak (her voice then plays on the phone as before); with the switch
@@ -2014,29 +2305,45 @@ was heard as Spanish or Chinese and answered in it. Three layers, no model call 
 Google documents that the native-audio models (every candidate in `_config.py`) choose their
 own language and do not take it, so it only binds a model that honours it, and a model that
 refuses it (a 1007 naming "language") is dialled again without it and remembered
-(`session._LANGUAGE_REFUSED`, as for thinking). `speech_lang.RULE`, in both languages, heads
+(`_config.remember_refusal`, as for thinking, on the pinned model's `sandy_runtime` row, so a restart
+does not dial the refused setting again). `speech_lang.RULE`, in both languages, heads
 the call's instruction (`tools._system_instruction_body`, cache rev 5): only Arabic or English,
 his language, Arabic by default, and when unclear Arabic and a request to repeat. While she
 speaks, `speech_lang.cut_now` reads her streaming transcript: once its first `CUT_MIN_WORDS` (4)
 words read as a third language, the rest of that reply's audio is dropped, the device is sent
-`interrupted` (`session._cut_reply`, the same cut as the robot's barge-in), the reply is not
+`interrupted` (`playback._Playback.cut_reply`, the same cut as the robot's barge-in), the reply is not
 kept, and at the turn's end `speech_lang.redo` asks her (`turn_complete=True`) to answer his
 words again in his language; that second answer is never cut itself. Nothing waits on the check,
 so a reply in Arabic or English plays as fast as before, and the audio runs up to
 `_OUT_AHEAD_MAX_S` ahead, so most of a wrong reply is still in the device's buffer when it is
-dropped (15 Dec 2026). At each turn's
+dropped (15 Dec 2026). Each reply's end logs how far ahead of the device's playback its audio
+went, on the server's own clock of that playback (`_pace_line`, 23 Dec 2026): `reply sent ahead of
+playback: least Xs, most Ys, ran dry N times, P pieces`, the least counted from its second piece;
+with the board's own numbers in the call's end event (§4 `sandy_events.c`) it tells a late server
+from a slow link. Measured only; the cushion is not tuned from it yet. At each turn's
 end `speech_lang.is_foreign` reads her transcript (a third script, accented Latin, or common
 Spanish/French/German words, over 30% of the words): a reply in a third language is logged and
 the next turn gets `speech_lang.steer` as a context note (`send_client_content`,
 `turn_complete=False`, so no reply of its own). His words are kept as heard; a turn heard as a
-third language does not move the call's language (`_spoken_in` keeps the last one).
+third language does not move the call's language (`spoken_in` keeps the last one).
+
+**A long call keeps its talk** (`live_dial._compression`, 24 Dec 2026). Context compression is on
+(an audio session dies at fifteen minutes without it), and Gemini's sliding window never drops the
+instruction or the tools' declarations. So both limits start from that fixed part, counted from
+the call's own instruction and tools (`_CHARS_PER_TOKEN`, 2.5, on the low side): a cut comes at
+fixed + `_TALK_MAX_TOKENS` (16,000) and keeps fixed + `_TALK_KEPT_TOKENS` (8,000, about five
+minutes of both voices). With fixed numbers (25,000 and 8,000) under a fixed part of 25,600 every
+turn dropped all the ones before, and she asked again what he had just answered. Each session open
+logs `context: about N tokens fixed, cut at T, K kept`; `scripts/voice_probe.py` with several
+`--say` prints the context each turn reports.
 
 **A call ends by itself on the server too** (`session._call_watchdog`), for the robot and the
 app alike: `call_idle` after `SANDY_CALL_IDLE_S` (90 s) with neither a turn she understood (`understood_at`:
 words in its transcript, not dropped by `noise`, so a TV in the room does not hold it) nor her voice, and `call_time_limit` at `SANDY_CALL_MAX_MIN`
 (20 min). The deadline is set once per call, so a GoAway reconnect neither resets nor extends it;
-the reason goes to the device as `{"type":"error","msg":…}` (the app shows a sentence,
-`GeminiLiveManager.errorLine`; the board logs it and stays unlocked).
+the reason goes to the device as `{"type":"error","msg":…}` (the app ends its side with it and shows a
+sentence, `GeminiLiveManager.errorLine`, a plain one for a code it does not know; `why: "restart"` has its
+own, and `auth_fail` leads to the sign-in screen as a 401 does; the board logs it and stays unlocked).
 **Voice has a daily allowance in minutes** (`metering.voice_seconds_left`): `SANDY_CALL_MINUTES_FREE`
 (10) or, for a subscriber or an account named in `SANDY_OWNER_ACCOUNTS` (user ids; the account,
 never the way it signed in), `SANDY_CALL_MINUTES_SUBSCRIBER` (60), counted in seconds on
@@ -2056,15 +2363,15 @@ Firmware sends, on connect:
 hmac = HMAC-SHA256(key, device_id + str(ts))   # key = the board's own key when kv=2, else SANDY_WS_HMAC_KEY
 ```
 
-Server replies `{"type":"auth_ok"}` (to a device it may add `broker` MQTT credentials
-and, in the pairing window, a `device_key`) or `{"type":"error","msg":"<code>"}`. Error codes and what each
+Server replies `{"type":"auth_ok"}` (to a device it may add,
+in the pairing window, a `device_key`) or `{"type":"error","msg":"<code>"}`. Error codes and what each
 actually means:
 
 | Frame | Meaning |
 |---|---|
 | `auth_ok` | accepted, start streaming |
-| `auth_fail` | the HMAC did not match, a board with its own confirmed key signed with the shared one, or the JWT is not a signed-in account |
-| `replay` | `ts` was outside ±30 s — the **board's clock** is wrong, not the key |
+| `auth_fail` | the HMAC did not match, or the JWT is not a signed-in account |
+| `replay` | `ts` was outside ±30 s: the **board's clock** is wrong, not the key |
 | `bad_handshake` | malformed hello |
 | `auth_not_configured` | the server has no `SANDY_WS_HMAC_KEY` at all |
 | `key_unknown` | signed with `kv` 2, but the server holds no key for that board (unpaired or revoked); the board drops its key and falls back to the shared one |
@@ -2074,7 +2381,7 @@ actually means:
 The `ts` must be wall-clock, so the firmware opens no session until SNTP has set the clock
 (`sandy_clock.c`, started by `app_main`'s loop once Wi-Fi is up, safe mode too, where a signed erase is checked against it: the router first, then three public servers; never blocking). A wake word
 before that gets a local cue and status `NO_CLOCK` (part `CLOCK`), shown on its own after a
-minute unset. `replay` resyncs the clock and ends the call, with no ten-minute lockout —
+minute unset. `replay` resyncs the clock and ends the call, with no ten-minute lockout:
 that backoff is for the key refusals only.
 Control messages are assembled whole (`s_rx_text`, 2 KB PSRAM) across frames and events
 before they are read; a continuation (`0x0`) belongs to the frame type before it, so a split
@@ -2083,14 +2390,15 @@ A board whose network blocks the time servers takes the time from the Date heade
 the server's own HTTPS answers instead (`clock_http_event`, since 6 Dec 2026).
 
 Two ways in: a browser/app JWT (`{"type":"hello","token":…}`, any signed-in account;
-guests are refused), then the device HMAC. With no `SANDY_WS_HMAC_KEY` a board's hello
+another role is refused), then the device HMAC. With no `SANDY_WS_HMAC_KEY` a board's hello
 gets `auth_not_configured`; there is no open mode and no plain-text secret any more.
-Each signed hello is let in once (`sandy_voice_hellos`, a TTL index, so both workers see
-it): the same hello again is `replay`. A paired board still on the shared factory key is
+Each signed hello is let in once (`sandy_voice_hellos`, a TTL index, so it holds across a restart
+too): the same hello again is `replay`. A paired board still on the shared factory key is
 let in only inside its enrolment window (`device_keys.enrolment_open`); otherwise it
-gets `rekey_needed`, before any broker login or key is sent. Its owner re-opens the window
+gets `rekey_needed`, before any key is sent. Its owner re-opens the window
 by typing the board's pairing code again in the app (`pair_node`'s «already ours» branch →
-`open_enrolment`, a board with no confirmed key only), or through
+`open_enrolment`, a board with no confirmed key only: one whose memory was wiped while its key
+stayed confirmed gets `rekey_needed` too, and takes the second way), or through
 `POST /api/devices/<node_id>/rekey` → `device_keys.reopen_enrolment`, which also revokes a
 confirmed key; the robot screen calls it (`RobotKeySection`, since 9 Dec 2026). Either way the board must say hello
 inside the window. Socket messages
@@ -2098,17 +2406,24 @@ are capped at 64 KB, and the device buffer holds 8 s of audio by bytes. The log 
 the caller from the last `X-Forwarded-For` entry.
 
 Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each send at
-10 s; she does not think before speaking, said per model at each dial (`session._thinking_for`,
+10 s; she does not think before speaking, said per model at each dial (`live_dial._thinking_for`,
 8 Dec 2026): the 2.5 native-audio line gets `thinking_budget=0`, the 3.x line (`gemini-3.8-live`
 refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a model that
-refuses its thinking setting is dialled again without one (remembered per process); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
-model listing runs off the audio loop. Tools run beside the relay, together when a turn
+refuses its thinking setting is dialled again without one (remembered on the pinned model's row, `_config.remember_refusal`); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
+model listing runs off the audio loop, never offering a model made for transcription, translation or
+robotics (`_NOT_A_CALL_RE`, since 23 Dec 2026). Tools run beside the relay, together when a turn
 asks for several, each bounded by `SANDY_VOICE_TOOL_TIMEOUT_S` (25 s; a timeout answers
 the model «unknown, don't claim it»), and calls Gemini cancels are never answered; one that
 ran all the same is told to her as a note with no reply of its own (`voice_ran_unheard`: do not
 run it again). While a round is out (`tools_out`) she counts as answering and only the full
 barge bar (`_BARGE_MIN_MS`, 1.2 s of voice) opens his turn, since opening it makes Gemini take
-the call back; and her audio from before his turn closed no longer cancels the warm-up after it
+the call back. While she is audibly speaking on the app's call (`live_state["app"]`) and his level
+is known (`noise.near_level`), a short word is enough: `_APP_BARGE_MS` (250 ms of voice), and a
+gap of up to `_HELD_GAP_MS` (250 ms) between his words keeps what was held instead of starting
+the count again, which also stopped dropping the first syllable of a short answer (24 Dec 2026:
+twenty seconds of talking over her story cut nothing). Her own voice through the phone's echo
+canceller stays under `noise.NEAR_FACTOR` of his level and noise is not pitched, so neither cuts
+her; the robot's call keeps the 1.2 s bar and its own `barge_in`; and her audio from before his turn closed no longer cancels the warm-up after it
 (`_she_is_really_answering`; since 13 Dec 2026: on 10 Dec a scrap right after a task request
 opened a turn on the bare 200 ms onset bar, the tool was taken back and she said «أنا معاك وعم
 بسمعك» and nothing happened). A
@@ -2116,31 +2431,45 @@ board's `barge_in` sends `interrupted` and drops the rest of her reply at once. 
 audio runs at most 10 s ahead of playback, and audio that is not 24 kHz PCM is skipped.
 A GoAway finishes the turn first, and never while a tool round is out (up to its
 tool timeout), so the resumed session gets its answer. A drop with a resume handle reconnects (3 tries,
-backoff, a reconnect dial that fails counting as one); a board back within 60 s takes up its session
-on either worker (`voice_ws/resume.py`, since 13 Dec 2026: `sandy_voice_resume`, one row per account and
-device holding only the handle and `until`, a TTL index, taken once and only by its own account, a handle
-over 2048 characters not kept; read and written off the call's loop within `_RESUME_STORE_S` 2 s, a slow or
-failing database a fresh session, never a held call). One call per account across both
-workers (`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
-again replaces its call (`call_replaced`), another device gets `call_busy`; a call whose
+backoff, a reconnect dial that fails counting as one; a resume its model refuses for the handle, a 1007
+or 1008 close or words about the session or handle, opens a fresh session at once, since 23 Dec 2026,
+as a board's stale kept handle does; a quota, key or timeout refusal ends the call as before), and what the call carries over (`carried._Carried`)
+goes on: his words not yet answered, what was done and switched for them, and the tool rounds still
+running, whose answers are told to the session taken up (`voice_ran_before_drop`), which is from before
+them. The device hears of it: `interrupted` when it cut her, `working` until she is back (a quiet
+reconnect under 2 s says nothing), then `end_turn`. A switch whose outcome is not known (no answer from
+the robot, a timeout, some of several: `unsure` in the tool's result) is not sent again for the same
+request; one offline or refused is. A board back within 60 s takes up its session
+(`voice_ws/resume.py`, since 13 Dec 2026: `sandy_voice_resume`, one row per account and
+device holding only the handle, the model that made it and `until`, a TTL index, taken once and only by its
+own account, a handle over 2048 characters or with no model not kept; since 23 Dec 2026 a resume, the
+board's or a drop's, dials only that model (`_open_live_session(only=)`), never the model walk or the
+listing, since a handle opens on no other model; kept as the call goes on, beside its claim's heartbeat, since a device whose
+Wi-Fi went is back before its old socket is seen closed, and dropped when the call ends as calls do; read and written off the call's loop within `_RESUME_STORE_S` 2 s, a slow or
+failing database a fresh session, never a held call). One call per account
+(`voice_ws/calls.py`, a 30 s lease renewed every 10 s): the same board calling
+again replaces its call (`call_replaced`; the old call reads the claim every second,
+`calls.REPLACED_S`, since 23 Dec 2026: Gemini refuses the new call's resume with
+1008 «already connected» while the old one holds the session, and the new call dials it again
+each second for up to `_TAKEOVER_S` 8 s), another device gets `call_busy`; a call whose
 claim never landed or lapsed takes it back on its next heartbeat unless another call holds
-it by then. Each worker
+it by then. The worker
 takes `SANDY_VOICE_MAX_CALLS` (6) calls (a slot is taken after the handshake, so a socket
 still saying hello holds none), then `server_busy`, so calls never take every
-thread (16 per worker).
+thread (§2.1).
 
 `_authenticate` clears the session identity and channel before it reads anything:
 the server thread is reused between connections and the identity is a context
 variable on it, so a board nobody paired yet used to speak as the last caller.
 
-`caps` (0.13.0 on, at most eight names, `session._caps_var`) says what the board can do beyond a
+`caps` (0.13.0 on, at most eight names, `handshake._caps_var`) says what the board can do beyond a
 plain call; `listen` lets it into listening mode (§3.3). A board without it is never put there.
 
-`"mode":"radio"` in a board's hello (HMAC path only, `session._mode_var`) makes the socket the
+`"mode":"radio"` in a board's hello (HMAC path only, `handshake._mode_var`) makes the socket the
 radio's (§2.4f): after `auth_ok` it gets PCM and `radio`/`radio_end` frames, never a Gemini call,
 a call slot or a lease. A hello without it is the old call, unchanged.
 
-You can probe all of this from a browser without hardware — see §10.
+You can probe all of this from a browser without hardware, see §10.
 
 ### 3.3 Listening mode (phase eight, 8 Dec 2026)
 
@@ -2162,7 +2491,7 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   alone (`listen.is_exit`: «خلصت», «خلصنا يا ساندي», «انتهينا», «بس هيك», «I'm done», «Sandy, we're done», "I'm finished", "that's it"; said twice or with «خلاص», «طيب», «تمام», «يلا», «شكراً», "okay", "thanks" around it, «خلصت خلصت», «طيب خلصت», "okay, I'm done", but never «خلاص» alone; «خلصت الشغل
   امبارح» is not one; read from the batch's last line with words, `listen.last_said`). A turn of his
   that opened for Live just before listening began (he spoke over her one word) goes to the
-  transcriber too when it closes (`session._close_turn`), so «خلصت» said then is not lost. It also ends on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
+  transcriber too when it closes (`turn_detector._close_turn`), so «خلصت» said then is not lost. It also ends on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
   `listen_stop`, or at `SANDY_LISTEN_MAX_MIN` (120; she asks whether to go on, `voice_listen_more`).
   Then the last batches are waited for (`DRAIN_S` 20), the session is ended in the store, the
   device gets `{"type":"mode","mode":"talk"}`, and Live gets one text turn (`voice_listen_ask` /
@@ -2177,7 +2506,9 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   nothing heard: `{"type":"listen_cue"}`, `CUE_S` 2, the note saved by itself, the call ends with
   `listen_idle`. Listened seconds are not voice minutes: `usage_store.add_listen_seconds`
   (`listen_s`), allowance `SANDY_LISTEN_MINUTES_DAILY` (240, `metering.listen_seconds_left`).
-- **Kept.** `features/listen_store` (`sandy_listen`, §8): sealed batches, one row a session. A call
+- **Kept.** `features/listen_store` (`sandy_listen`, §8): sealed batches, one row a session. Lines the
+  database refuses wait on the call and are written with the next batch or at the end, and one that fails
+  there too never keeps the robot listening. A call
   that ends while a session is open, ended or being asked about saves it by itself
   (`listen.wrap_up` → `listen_store.finish`); the schedule tick saves one a dead worker left
   (`finish_stale`, 15 min). Saving is `tools_listen.save_session`: one `note` entry
@@ -2197,11 +2528,18 @@ locally: no account, no torch. On for robot sessions once the owner's voice is k
 (`speaker._speaker_gate_enabled`: a voiceprint exists, or `SANDY_REQUIRE_SPEAKER_AUTH=1`),
 never on the app's call (the phone is signed in, and its mic is not the print's). Each
 closed turn is checked and the persona injected: the owner gets her whole self, anyone
-else a kind, neutral Sandy with nothing private. It also guards the sensitive calls (`speaker._is_sensitive_call`):
+else a kind, neutral Sandy with nothing private. What is judged is that turn's own audio without the quiet that ended it, kept as `_RecentAudio.turn`; a sensitive call is
+judged on the turn that had closed when Gemini asked for it, not on whoever talks by then. The
+print is made of its last five seconds. Two people inside one turn (no pause of `_VAD_SILENCE_MS`
+between them) sound as a whole like whoever talked more, so a turn that matches is also held to
+the print second by second (`speaker_id.another_voice`, `SANDY_SPEAKER_PART`, 0.28, pauses cut
+out): every second for a sensitive call, only the last one for the persona note. One that is not
+his makes the answer None and he is asked to say it again alone. Two near-twin voices still pass.
+It also guards the sensitive calls (`speaker._is_sensitive_call`):
 `list_delete`, `log_delete`, `schedule_cancel`, an edit with `all_matching`,
 `schedule` of a `message_to_future_self`, the tables' and pages' deletes and step backs
 (`board_delete`, `board_restore`, §2.4), and `confirm` (which only runs a held
-delete or bulk change). With no voiceprint enrolled it allows — it does not lock
+delete or bulk change). With no voiceprint enrolled it allows: it does not lock
 the owner out before enrolment. A voiceprint on record that cannot be read (`SANDY_BIO_KEY` missing or changed) or a
 lookup that failed is not «none» (`speaker_id.has_profile`): the gate stays on. A lookup that
 failed makes verification say no. A print that cannot be read (`speaker_id.profile_state` is
@@ -2226,27 +2564,46 @@ otherwise it loads on first use (since 13 Dec 2026, to save memory while it is p
 
 ---
 
-## 4. The firmware — robot brain
+## 4. The firmware: robot brain
 
-`firmware/brain-core/`, ESP-IDF, ESP32-S3. `sandy_voice.c` is about 2000 lines and is
-where the difficulty lives.
+`firmware/brain-core/`, ESP-IDF, ESP32-S3. The difficulty lives in the voice link
+(`sandy_voice*.c`, about 3000 lines in ten files).
 
 | File | Does |
 |---|---|
 | `sandy_main.c` | boot order; each init wrapped in `TRY_INIT` so one failure never boot-loops the board |
-| `sandy_voice.c` | the esp-sr audio front end (input "MMR": both mics and the speaker reference; echo cancelling, two-mic separation, voice detection and the wake word in one pipeline), the WS link, the uplink buffer, the session manager. `mic_task` reads both mics (a 200 Hz high-pass, `VOICE_MIC_HPF_HZ`: the Wi-Fi's transmit bursts reach the left mic as a rumble under 300 Hz that the detector took for speech), pairs each sample with the reference and queues them; `feed_task` hands them to the front end (its `feed()` does the echo cancelling, about two thirds of a core) and `proc_task` reads it: only speech goes up (plus the detector's cached onset), and only at `VOICE_NEAR_PCT` of the caller's loudness (set by the wake word, then following his speech), kept between `VOICE_NEAR_MIN` (600) and `VOICE_NEAR_MAX` (850) by `near_bar()`: a loud close wake word once set it at 1258 and his normal voice went unheard all call. She is stopped by a voice only over her audible playing, after she has played `VOICE_BARGE_AFTER_MS` in the call (the cancelling has not learned the room before), for `VOICE_BARGE_MS` unbroken at `VOICE_BARGE_PCT` of the caller's own loudness; then the board silences her at once and sends `{"type":"barge_in"}`, which the server trusts for `_BARGE_TRUST_S` instead of its own bar. **CPU:** 240 MHz (at 160 the mic lost 14% of its samples); core 1 carries the amp, the mics and the feed, core 0 Wi-Fi, TLS, the socket task (pinned there), the uplink, the front-end reader and the face. While an image is written to flash (`voice_hold_for_update`: the LAN upload and `sandy_ota.c`) the feed pauses, or the starved tasks tripped the watchdog. The playback cushion carries over between calls (starts at 300 ms). The echo reference is every sample handed to the amp, which never stops (`spk_task` writes silence between replies), kept in a ring by its number on the amp's clock; `mic_task` pairs each mic sample with the one played as it was heard (`ref_measure`, from both I2S clocks, re-measured as each call opens) plus `VOICE_REF_LEAD_MS`. It used to take whatever was queued, which slid up to 300 ms behind the echo at every pause in a reply |
-| `sandy_face.c` | LVGL face — 25 moods, blink/drift/doze animations, focus ring, status banner. Since 13 Dec 2026 it is the app's and the film's Sandy (`SandyRobot.swift`, its head scaled 2.6 times to the 240×240 screen): dark sockets with a cyan ring and glow, a cyan iris that stays put (moods still tint it), a dark pupil that looks around under two fixed glints, thin pale brows, a thin cyan mouth, a dark pill with a cyan rim while she speaks, and the head's cyan outline on the screen's edge; `tests/test_firmware_face_matches_app.py` holds it to the app's numbers. Since 16 Dec 2026 (0.13.13) her real face stays on the screen all through a focus session: the countdown is a thin ring on the screen's edge, drawn behind her face, and the time is small under her mouth, both orange in a focus and green on a break, the ring's track her dark cyan; every 20 to 40 seconds she glances at the ring's moving end; over her resting face her look follows the time (focused, a bit tired in the last fifth of a focus, happy on a break, existing looks), and she never dozes off in a session; under the time a dot for each round he planned, hollow cyan, filled green as each is finished (`rounds`, `rounds_done`; none from a server that sends neither); and what he typed in the app as what he is focusing on, one line above her brows in the 16 px Arabic font, right to left, wrapped whole since 0.13.18 (`label`, `face_set_focus_label`) (`tests/test_firmware_focus_screen.py`). Since 16 Dec 2026 (0.13.14) what she is busy with (`busy`, §4.5) shows in a dark pill with her cyan rim above her brows, one line at a time, the next every 4 s, under a focus label when one shows (`face_set_busy`, `tests/test_firmware_busy_line.py`). Since 16 Dec 2026 (0.13.15) she plays small moves between tasks by herself, a frame every 40 ms (`idle`, §4.5: 24 of her own, looking around, a wink, a yawn, a stretch, thinking, a startle, shyness, a side-eye, humming, a sigh, peekaboo, a sneeze, a shiver, hiccups, nodding off, crossed eyes, chasing a fly, blowing a bubble, a giggle, a dance, a staring contest, dizzy eyes, wonder and a nod; and a peek at a line, a look to the door, a welcome hop, a bounce, confetti, a crescent and a star on her cheek), and a move's line shows in the busy pill while no busy line needs it (`face_idle_beat`, `life_timer_cb`, `tests/test_firmware_idle_life.py`). Since 16 Dec 2026 (0.13.16) she hums all through the radio: a hum lasts its beat's `ms`, the minute's next one only lengthens it, she blinks inside it, only her pupils sway, and `still` ends it (`tests/test_firmware_radio_hum.py`). Since 16 Dec 2026 (0.13.18) a beat can be a scene of moves, a move lasts its `ms`, `blanket` and `sleep` are new, a `talk` move plays over a call, and no text is cut with dots (`tests/test_firmware_idle_scenes.py`, `tests/test_firmware_text_whole.py`) |
-| `sandy_status.c` | **the health surface** — see §4.2 |
+| `sandy_voice.c` | the voice link: the I2S pins, the session manager (`voice_task`) and the calls the rest of the robot makes. Its parts are the nine files under it; what they share with each other is declared in `sandy_voice_priv.h`. **CPU:** 240 MHz (at 160 the mic lost 14% of its samples); core 1 carries the amp, the mics and the feed, core 0 Wi-Fi, TLS, the socket task (pinned there), the uplink, the front-end reader and the face. |
+| `sandy_voice_mic.c` | the mics and the esp-sr audio front end (input "MMR": both mics and the speaker reference; echo cancelling, two-mic separation, voice detection and the wake word in one pipeline). `mic_task` reads both mics (a 200 Hz high-pass, `VOICE_MIC_HPF_HZ`: the Wi-Fi's transmit bursts reach the left mic as a rumble under 300 Hz that the detector took for speech), pairs each sample with the reference and queues them; `feed_task` hands them to the front end (its `feed()` does the echo cancelling, about two thirds of a core). While an image is written to flash (`voice_hold_for_update`: the LAN upload and `sandy_ota.c`) the feed pauses, or the starved tasks tripped the watchdog. |
+| `sandy_voice_hear.c` | `proc_task` reads the front end and opens the call on the wake word: only speech goes up (plus the detector's cached onset), and only at `VOICE_NEAR_PCT` of the caller's loudness (set by the wake word, then following his speech), kept between `VOICE_NEAR_MIN` (600) and `VOICE_NEAR_MAX` (850) by `near_bar()`: a loud close wake word once set it at 1258 and his normal voice went unheard all call. She is stopped by a voice only over her audible playing, after she has played `VOICE_BARGE_AFTER_MS` in the call (the cancelling has not learned the room before), for `VOICE_BARGE_MS` unbroken at `VOICE_BARGE_PCT` of the caller's own loudness; then the board silences her at once and sends `{"type":"barge_in"}`, which the server trusts for `_BARGE_TRUST_S` instead of its own bar. |
+| `sandy_voice_ref.c` | the echo reference: every sample handed to the amp, which never stops (`spk_task` writes silence between replies), kept in a ring by its number on the amp's clock; `mic_task` pairs each mic sample with the one played as it was heard (`ref_measure`, from both I2S clocks, re-measured as each call opens) plus `VOICE_REF_LEAD_MS`. It used to take whatever was queued, which slid up to 300 ms behind the echo at every pause in a reply |
+| `sandy_voice_spk.c` | `spk_task`: her voice, her spoken status lines (§4.2) and the radio. The playback cushion carries over between calls (starts at 300 ms). |
+| `sandy_voice_tx.c` | the uplink buffer, and `ws_tx_task`, which alone writes his audio to the socket |
+| `sandy_voice_ws.c` | the call's (or the radio's) socket: opened, closed, its events, and where her audio lands |
+| `sandy_voice_frames.c` | the server's control frames: `on_ws_text`, and `on_server_error` for the error codes |
+| `sandy_voice_radio.c` | the radio's socket, its buffer and its volume under her voice |
+| `sandy_voice_key.c` | this board's own voice key, and the hello it signs |
+| `sandy_face.c` | her mood (25 of them, by name in `MOOD_MAP`), when she dozes off, and the calls the rest of the robot makes. Its parts are the seven files under it; what they share with each other, and her sizes and colours, are in `sandy_face_priv.h` |
+| `sandy_face_look.c` | what each mood does to her eyes, brows and mouth, and the blink, drift, breathing and lip sync. Since 13 Dec 2026 her face is the app's and the film's Sandy (`SandyRobot.swift`, its head scaled 2.6 times to the 240×240 screen): dark sockets with a cyan ring and glow, a cyan iris that stays put (moods still tint it), a dark pupil that looks around under two fixed glints, thin pale brows, a thin cyan mouth, a dark pill with a cyan rim while she speaks, and the head's cyan outline on the screen's edge; `tests/test_firmware_face_matches_app.py` holds it to the app's numbers. |
+| `sandy_face_focus.c` | Since 16 Dec 2026 (0.13.13) her real face stays on the screen all through a focus session: the countdown is a thin ring on the screen's edge, drawn behind her face, and the time is small under her mouth, both orange in a focus and green on a break, the ring's track her dark cyan; every 20 to 40 seconds she glances at the ring's moving end; over her resting face her look follows the time (focused, a bit tired in the last fifth of a focus, happy on a break, existing looks), and she never dozes off in a session; under the time a dot for each round he planned, hollow cyan, filled green as each is finished (`rounds`, `rounds_done`; none from a server that sends neither); and what he typed in the app as what he is focusing on, one line above her brows in the 16 px Arabic font, right to left, wrapped whole since 0.13.18 (`label`, `face_set_focus_label`) (`tests/test_firmware_focus_screen.py`). |
+| `sandy_face_lines.c` | the status banner and the busy pill. Since 16 Dec 2026 (0.13.14) what she is busy with (`busy`, §4.5) shows in a dark pill with her cyan rim above her brows, one line at a time, the next every 4 s, under a focus label when one shows (`face_set_busy`, `tests/test_firmware_busy_line.py`). |
+| `sandy_face_life.c` | which small move plays, and when. Since 16 Dec 2026 (0.13.15) she plays small moves between tasks by herself, a frame every 40 ms (`idle`, §4.5: 24 of her own, looking around, a wink, a yawn, a stretch, thinking, a startle, shyness, a side-eye, humming, a sigh, peekaboo, a sneeze, a shiver, hiccups, nodding off, crossed eyes, chasing a fly, blowing a bubble, a giggle, a dance, a staring contest, dizzy eyes, wonder and a nod; and a peek at a line, a look to the door, a welcome hop, a bounce, confetti, a crescent and a star on her cheek), and a move's line shows in the busy pill while no busy line needs it (`face_idle_beat`, `life_timer_cb`, `tests/test_firmware_idle_life.py`). Since 16 Dec 2026 (0.13.16) she hums all through the radio: a hum lasts its beat's `ms`, the minute's next one only lengthens it, she blinks inside it, only her pupils sway, and `still` ends it (`tests/test_firmware_radio_hum.py`). Since 16 Dec 2026 (0.13.18) a beat can be a scene of moves, a move lasts its `ms`, `blanket` and `sleep` are new, a `talk` move plays over a call, and no text is cut with dots (`tests/test_firmware_idle_scenes.py`, `tests/test_firmware_text_whole.py`) |
+| `sandy_face_moves.c` | what each small move does to her face and its props, frame by frame (`life_frame`) |
+| `sandy_face_build.c` | the face's LVGL objects in their drawing order, and the timers that move them |
+| `sandy_face_lcd.c` | the ST7789 panel, its backlight, LVGL's buffers in internal memory, and the task that draws |
+| `sandy_status.c` | **the health surface**, see §4.2 |
 | `sandy_say_rules.c` `sandy_clips.c` | when she says a status line, and the clip pack's reader, ADPCM decoder and 16 to 24 kHz step; pure C, compiled on the host by the tests (§4.2) |
+| `sandy_rx_rules.c` | what is done with the sound the server sends: which reply is open, how long an old one stays muted after a barge-in, the half sample carried between frames, and what a new or lost socket does to the call's mode; pure C, compiled on the host by the tests |
+| `sandy_ota_rules.c` | an update's trial, step by step (`ota_trial`), the strikes against a release (`ota_strike`, `ota_buried`) and `version_cmp`; pure C, run by the tests |
 | `tools/build_feature_matrix.sh` | builds the brain once per enabled `ENABLE_*` flag with that one off; every one must build. A module whose feature is off keeps no-op versions of what other parts call (`sandy_screen.c`, `sandy_led.c`) |
-| `sandy_health.c` | the task watchdog (`CONFIG_ESP_TASK_WDT_PANIC`, 10 s): the session manager, `voice_mic`, `voice_feed`, `voice_proc`, `voice_spk`, `voice_tx`, `lvgl`, `mqtt_status` and `app_main` call `health_watch()` and feed it from their loops (the names the watchdog caught are kept in RTC memory and logged once at the next boot, after the network log is up); waits that are long on purpose (socket open and close, a broker publish through a reconnect) sit between `health_unwatch()` and `health_watch()`. **Boot-loop guard:** `health_boot()` runs first in `app_main` and counts crash restarts (panic, watchdog) in RTC memory; `HEALTH_SAFE_AFTER_CRASHES` (3) with no `HEALTH_STABLE_MS` (10 min) run between them boots **safe mode** — Wi-Fi, setup page, remote flash, OTA and MQTT only, no voice, face or body, and MQTT takes only `wifi`, `ota` and `factory_reset`. Status `SAFE_MODE`. A power cut or any normal restart (an update) clears the count. A brownout (the supply sagged) is neutral, the owner's decision: it neither counts nor clears; it is counted on its own in the settings store (`brownouts` ever, `brown_row` in a row, ended by a clean start or a stable run, not by a crash), and `HEALTH_POWER_WEAK_AFTER` (2) in a row is status `POWER_LOW` (part `POWER`, «POWER LOW» on her face), cleared by the stable run. **Memory monitor:** internal RAM under `HEALTH_HEAP_DANGER` free or `HEALTH_BLOCK_DANGER` largest block for a minute, or a `LOW_MEMORY` status standing 30 s, outside a call, ends in `health_restart()` — deferred settings saved first, and counted toward safe mode so a board always short ends there instead of looping. Every other restart saves them first too (an installed update, a rollback, the setup page), except the factory reset, which has just erased them. **Heartbeat:** `health_json()` adds `boot` (last reset reason), `boots` (restarts ever, NVS), `brownouts` (ever, NVS), `power_weak` (`POWER_LOW` stands; the app's robot card says so), `heap_min` (least internal RAM since boot), `heap_big`, `safe`, `nvs_wiped` (the settings store was erased at this boot to recover —
+| `sandy_health.c` | the task watchdog (`CONFIG_ESP_TASK_WDT_PANIC`, 10 s): the session manager, `voice_mic`, `voice_feed`, `voice_proc`, `voice_spk`, `voice_tx`, `lvgl`, `link` and `app_main` call `health_watch()` and feed it from their loops (the names the watchdog caught are kept in RTC memory and logged once at the next boot, after the network log is up); waits that are long on purpose (socket open and close, a command being run) sit between `health_unwatch()` and `health_watch()`. **Boot-loop guard:** `health_boot()` runs first in `app_main` and counts crash restarts (panic, watchdog) in RTC memory; `HEALTH_SAFE_AFTER_CRASHES` (3) with no `HEALTH_STABLE_MS` (10 min) run between them boots **safe mode**: Wi-Fi, setup page, remote flash, OTA and the control link only, no voice, face or body, and she takes only `wifi`, `ota` and `factory_reset`. Status `SAFE_MODE`. A power cut or any normal restart (an update) clears the count. A brownout (the supply sagged) is neutral, the owner's decision: it neither counts nor clears; it is counted on its own in the settings store (`brownouts` ever, `brown_row` in a row, ended by a clean start or a stable run, not by a crash), and `HEALTH_POWER_WEAK_AFTER` (2) in a row is status `POWER_LOW` (part `POWER`, «POWER LOW» on her face), cleared by the stable run. **Memory monitor:** internal RAM under `HEALTH_HEAP_DANGER` free or `HEALTH_BLOCK_DANGER` largest block for a minute, or a `LOW_MEMORY` status standing 30 s, outside a call, ends in `health_restart()`, deferred settings saved first, and counted toward safe mode so a board always short ends there instead of looping. Every other restart saves them first too (an installed update, a rollback, the setup page), except the factory reset, which has just erased them. **Heartbeat:** `health_json()` adds `boot` (last reset reason), `boots` (restarts ever, NVS), `brownouts` (ever, NVS), `power_weak` (`POWER_LOW` stands; the app's robot card says so), `heap_min` (least internal RAM since boot), `heap_big`, `safe`, `nvs_wiped` (the settings store was erased at this boot to recover:
 Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the 20 KB store), `faults` (each part not OK, `{}` when none, so the server's merge clears old ones) and `stacks` (each task's least headroom in bytes); `node_store._TELEMETRY_KEYS` keeps them, the two maps capped at 24 short members. **Stacks:** `CONFIG_COMPILER_STACK_CHECK_MODE_NORM` (compiler canaries) on top of FreeRTOS's end-of-stack canary; the monitor logs once any task under `HEALTH_STACK_EDGE` (512 bytes) of headroom |
-| `sandy_events.c` | what happened on her, for the server (0.13.17, §4.5 `event`): a ring of 32 events in PSRAM, each a kind, a why word and a short detail with her uptime and the epoch once the clock is set. `events_boot()` runs right after `health_boot()`: `boot` with the reset reason as the server's word, why she restarted herself (`events_note_restart()` before every restart she chooses: `health_restart`, an installed update, the dev flash, a new Wi-Fi, the factory reset; RTC memory) and the tasks the watchdog caught, then after a panic or watchdog reset `crash` from `esp_core_dump_get_summary` (task, PC, backtrace; the dump stays in flash for `idf.py coredump-info`). Added by: `status_set` on every change (`status`, the status id, the part), the wake word (`wake`: `heard`, `over_radio`, then `radio_words` or `radio_song`), `session_end(why)` and the call's open, failed open and not opened (`call`), `radio_close(why)`, `radio_open` and the retry giving up (`radio`), the Wi-Fi drop and comeback and the broker's (`wifi`). The MQTT status task sends `EVENTS_PER_BEAT` (4) a heartbeat, QoS 1, to `<base>/event`; one the client cannot queue waits for the next beat. A full ring drops new ones. `tests/test_firmware_robot_events.py` |
-| `sandy_mqtt.c` | command subscriptions + status publish |
+| `sandy_events.c` | what happened on her, for the server (0.13.17, §4.5 `event`): a ring of 32 events in PSRAM (since 0.13.25 its rows are copied outside its spinlock: a writer takes a slot under the lock, fills it, then marks it written; only the counters and marks, in internal RAM, are touched with interrupts off, `tests/test_firmware_no_psram_with_interrupts_off.py`), each a kind, a why word and a short detail with her uptime and the epoch once the clock is set. `events_boot()` runs right after `health_boot()`: `boot` with the reset reason as the server's word, why she restarted herself (`events_note_restart()` before every restart she chooses: `health_restart`, an installed update, the dev flash, a new Wi-Fi, the factory reset; RTC memory) and the tasks the watchdog caught, then after a panic or watchdog reset `crash` from `esp_core_dump_get_summary` (task, PC, backtrace; the dump stays in flash for `idf.py coredump-info`), or `crash` `no_dump` with the reason none is readable (`ESP_ERR_NOT_FOUND`: nothing written, `ESP_ERR_INVALID_CRC`: cut half way, `ESP_ERR_INVALID_SIZE`). Until 0.13.25 the reader was gated on `CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF`, which ESP-IDF 6 no longer has, so it was never built: 0.13.17 to 0.13.24 sent no `crash` at all. Added by: `status_set` on every change (`status`, the status id, the part), the wake word (`wake`: `heard`, `over_radio`, then `radio_words` or `radio_song`), `session_end(why)` (since 0.13.25 its detail is the call's playback, `gaps G lost B wait W cushion C rssi R`, then `; ` and the socket's last error: G times her audio stopped and started again inside a reply, B bytes of hers that did not fit the buffer, W the longest ms between two pieces of one reply, C the most ms of cushion the call reached, R the signal as it ends; `call_play_report`; details are 160 characters, the server's `_DETAIL_MAX`, and the server logs the whole line) and the call's open, failed open and not opened (`call`), `radio_close(why)`, `radio_open` and the retry giving up (`radio`), the Wi-Fi drop and comeback and the server's (`wifi`). The link's task sends `LINK_EVENTS_EACH` (4) every `LINK_EVENTS_MS` (5 s); one that cannot be sent waits for the next link. A full ring drops new ones. `tests/test_firmware_robot_events.py` |
+| `sandy_link.c` | the control link (§4.5): one task, `link`, with an internal stack, that alone owns the socket and its TLS session. Hello, `info`, a beat every `LINK_BEAT_MS` (15 s), events, IR codes, acks; the backoff; the least free heap logged each time it opens. `tests/test_firmware_link.py` compiles it for the computer and runs it against the server's real `control_ws` |
+| `sandy_commands.c` | what each command channel does (`commands_run`), the gates of safe mode and of a robot nobody paired, and the parts and capabilities she declares |
 | `sandy_wifi.c` | association; power save is explicitly **off** (`WIFI_PS_NONE`) for real-time audio, transmit power set to the full 20 dBm |
 | `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_touch.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
 | `sandy_audio_ctl.c` | mic gain/mute, volume; persisted in NVS (noise is the front end's job now) |
-| `sandy_echo_probe.c` | dev builds only (`ENABLE_REMOTE`, so never the sale build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
+| `sandy_echo_probe.c` | only in a dev build made with `-DSANDY_ECHO_PROBE=1` as well (`ENABLE_ECHO_PROBE`; anyone on the LAN can use it, so never the daily build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
 | `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32; the server's cards (`screen_show_card`, the 64 px digits font, §4.5) and notes (`screen_show_note`, §4.5); every screen on her dark head and outline with her small face (`sandy_mini_face.c`): over a line or a note's bubble, peeking up over a picture or a number; Arabic-Indic digits drawn as 0-9 (`sandy_screen_text.c`, LVGL 8.3 draws them backwards) |
 | `sandy_ir.c` | IR learn + replay (§4.5) |
 | `sandy_provision.c` | first-run SoftAP setup (§4.5) |
@@ -2267,10 +2624,10 @@ The paid cloud link is open **only** between a wake word and the silence after i
 4. Link lost mid-call → `VOICE_RECONNECT_GRACE_MS` (15 s) of grace before hanging
    up, so a blip does not end a sentence.
 5. Two caps the room cannot stretch: `VOICE_SESSION_MAX_MS` (20 min) for any call, and
-   `VOICE_NO_REPLY_MS` (90 s) of talk with no audio from her — someone else's
+   `VOICE_NO_REPLY_MS` (90 s) of talk with no audio from her: someone else's
    conversation, not one with her.
-6. Listening mode (0.13.0, §3.3): `{"type":"mode","mode":"listen"}` sets `s_call_mode`
-   `CALL_LISTEN`, the `MOOD_LISTENING` face (slow blink, gaze ahead) and the white light; the
+6. Listening mode (0.13.0, §3.3): `{"type":"mode","mode":"listen"}` sets the call's mode
+   (`s_rx.mode`) to `CALL_LISTEN`, the `MOOD_LISTENING` face (slow blink, gaze ahead) and the white light; the
    session manager's listening branch, before the talk caps, closes only at
    `VOICE_LISTEN_MAX_MS` (135 min), `VOICE_LISTEN_IDLE_MS` (11 min) of no voice or
    `VOICE_LISTEN_DEAD_MS` (60 s) of nothing from the server (its ping is every 20 s), all wider
@@ -2279,8 +2636,7 @@ The paid cloud link is open **only** between a wake word and the silence after i
    `s_session_open_ms` on by the time listened, so the 20 min cap counts talk only.
    `session_end` always puts the mode back to talk.
 
-**The radio** (phase six, `SANDY_RADIO` = `ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD`,
-needs a signed flash to reach the robot; §2.4f). Wanted by `voice_radio_open` (MQTT `radio`
+**The radio** (phase six, `SANDY_RADIO` = `ENABLE_RADIO && ENABLE_VOICE`; §2.4f). Wanted by `voice_radio_open` (the `radio` channel's
 `open`) or a call's `{"type":"radio","want":true|false}`; the session manager's `radio_tick`,
 first in each tick, opens its own socket (`s_radio_active`, `"mode":"radio"` in the hello, no
 auto-reconnect) when nothing else is on, holding `NET_OWNER_RADIO`. No face, no light, no mic on
@@ -2309,7 +2665,7 @@ drops the buffer; a drop retries after 3, 10, 30 s, then stops; `RADIO_MAX_MS` (
 last asked or talked ends it on the board too.
 
 Every session gets a fresh `esp_websocket_client_init` and ends with a full
-`destroy` — reusing the handle once wedged the link until reboot.
+`destroy`; reusing the handle once wedged the link until reboot.
 
 **On the wake word, one load at a time (14 Dec 2026, 0.13.6 to 0.13.8).** The tone, the call's TLS
 handshake and the neck started together and the board froze there (reset reason 5). Now the tone
@@ -2346,7 +2702,22 @@ a live call's link leaves a `call`/`link_dropped` event (`link_drop_event`, once
 the last call that failed (`turn_wait`, `write_timeout`, `write_err`, `read_err`, `read_fin`)
 with its time and code, then RSSI, ms since her audio last came, and free internal KB.
 
-### 4.2 Failure reporting — `sandy_status.c`
+**Nothing in PSRAM or flash with interrupts off (23 Dec 2026, 0.13.25).** 0.13.24 restarted
+with `interrupt_watchdog` 16 s into a call, and the October note above `s_ref_ring` says a PSRAM
+read inside a spinlock, while the other core wrote flash, did this once before. Not proven for
+this restart (no dump was read, §4 `sandy_events.c`); the pattern was taken out everywhere: the
+event ring's rows, `status_set`'s flash table, and every PSRAM stream buffer, whose control
+block (with the spinlock FreeRTOS takes on each send and receive) was in PSRAM as well. They
+are made by `psram_stream_new` (`sandy_psram.h`): the bytes in PSRAM, the control block a
+static in internal RAM. `xStreamBufferReset` is not used (it fills the buffer with interrupts
+off); the preroll is read empty (`preroll_drop`). `tests/test_firmware_no_psram_with_interrupts_off.py`
+refuses a PSRAM pointer, a flash table, a string or any call but a copy inside a critical
+section, any FreeRTOS object made `WithCaps`, and any reset. A task with a PSRAM stack (`ir_rx`) takes
+no queue item into it (a queue copies with interrupts off: its frame is a static), and the dev log server
+(`logsrv`), whose socket calls wait on lwIP's queues, has an internal stack. An interrupt handler touches
+no PSRAM and no flash table.
+
+### 4.2 Failure reporting, `sandy_status.c`
 
 Added 14 Aug 2026 because **she had no way to report anything**. No Wi-Fi, an
 unreachable server, a refused handshake and an out-of-memory open all looked
@@ -2361,8 +2732,8 @@ timeout only when the router is heard at `WIFI_BAD_PASS_MIN_RSSI` or better), `V
 buffers or the front end did not start), `NECK_OFF`, `SCREEN_OFF` (heartbeat and LED only),
 `NOT_PAIRED` (part `IDENTITY`: the server opens no call until an account pairs the board; cleared
 by the next `auth_ok`), `POWER_LOW` (part `POWER`: brownouts in a row, §4 `sandy_health.c`), `NOT_SET_UP` (part `IDENTITY`: no pairing code or server address, so no call is even
-tried — it used to try an empty address and say «no internet»), `SETTINGS_OFF` (the settings store
-would not open — she runs on defaults instead of halting; no `ESP_ERROR_CHECK` is left in
+tried; it used to try an empty address and say «no internet»), `SETTINGS_OFF` (the settings store
+would not open: she runs on defaults instead of halting; no `ESP_ERROR_CHECK` is left in
 an enabled file).
 
 Rules:
@@ -2374,20 +2745,21 @@ Rules:
   the table). One shared status let a reconnect wipe a memory fault. Wi-Fi clears its
   own part on getting an address; the link on `auth_ok`. The heartbeat lists every part
   not OK (`status_faults_json`).
-- `status_set()` is idempotent — re-reporting the same condition does not
+- `status_set()` compares ranks from `s_rank`, a copy of the table's ranks in internal RAM, under its spinlock: `TABLE` is in flash and is never read with interrupts off (0.13.25).
+- `status_set()` is idempotent: re-reporting the same condition does not
   re-announce, so retry loops don't make her repeat herself.
 - The banner is still Latin (Montserrat 14), but Arabic fonts are in the build
   (DejaVu 16 with shaping, `fonts/sandy_font_ar_24.c` / `_32.c`, used by
   `sandy_screen.c`). An Arabic banner now only needs a font set on `s_banner`.
-- **Small moves between tasks** (0.13.15, 16 Dec 2026, built in CI, not flashed): the `idle` channel names a move (`sneeze`, `fly`, `welcome`...) and she plays it by herself in `life_timer_cb`, a frame every 40 ms (30 moves: 24 of her own, from a sneeze, hiccups and a fly to a bubble, a dance and nodding off, and six for glances, his way home and occasions), with blink, drift and breathing waiting; never over a call (but `welcome`), the app's mood or a focus session; a line with it shows in the busy pill while no busy line needs it; the heartbeat says `idle_life` (`sandy_face.c::face_idle_beat`, `sandy_mqtt.c::_handle_idle`, `tests/test_firmware_idle_life.py`).
-- **Moving between beats** (0.13.19, 20 Dec 2026, built in CI, not flashed): a beat's `fill`, `gap` and `for` let her play moves by herself between the server's beats, one at random after a short rest, never the same twice running, until `for` runs out (at most 3 minutes); `still` ends it; the heartbeat adds `idle_fill` (`face_idle_fill`, `life_fill_next`, `tests/test_firmware_idle_fill.py`).
-- **Scenes, talk moves and whole text** (0.13.18, 16 Dec 2026, built in CI, not flashed): a beat's `move` can be a scene (`a+b:ms+c`), a sustained move lasts its `ms` and a short one repeats, `blanket` and `sleep` are new, a `talk` beat plays over a call, and she dozes again 3 minutes after a move woke her; the heartbeat adds `idle_scenes` (`face_idle_beat`, `life_next`, `tests/test_firmware_idle_scenes.py`). No text on her screen is cut with dots any more: the busy pill and the focus label wrap, and the owner's panel steps down to a smaller font before it would cut (`sandy_screen.c::font_fitting`, `tests/test_firmware_text_whole.py`); `robot_busy.LINE_MAX` is 48.
-- **Humming all through the radio** (0.13.16, 16 Dec 2026, built in CI, not flashed): a `hum` beat lasts its `ms` (the server sends 75 s every minute while a station plays alone on her pill), a new hum while she hums only lengthens it, she blinks inside it, only her pupils sway, and `still` ends the move under way (`sandy_face.c::life_timer_cb`, `face_idle_beat`, `tests/test_firmware_radio_hum.py`).
-- **What she is busy with, above her brows** (0.13.14, 16 Dec 2026, built in CI, not flashed): the `busy` channel's lines (the radio on her, the browser working, background jobs) one at a time in a dark pill with her cyan rim at the top of her face, the next every `BUSY_TURN_MS` (4 s), gone on an empty list; a focus label owns that line while it shows, and a card, a note or a picture covers it; the heartbeat says `screen_busy` (`sandy_face.c::busy_timer_cb`, `face_set_busy`, `sandy_mqtt.c::_handle_busy`, `tests/test_firmware_busy_line.py`).
-- **Her face stays on in focus** (0.13.13, 16 Dec 2026, built in CI, not flashed): a thin ring on the screen's edge around her face, the time under her mouth, a dot per planned round filled green when done, what he is focusing on above her brows, her look following the time and a glance at the ring now and then (`sandy_face.c`).
-- **«Update now» installs on a weak signal** (0.13.12, 16 Dec 2026, built, not flashed): the
-  MQTT `ota` value `force` skips the `OTA_MIN_RSSI` wait for that check (§ the OTA pull).
-- **Reminders under her small face** (0.13.11, 16 Dec 2026, built, not flashed): the `note:` command, numbers drawn in order, her small face and cyan on cards, pictures, QR and text, her eyes in the focus ring (`sandy_screen.c`, `sandy_mini_face.c`).
+- **Small moves between tasks** (0.13.15, 16 Dec 2026): the `idle` channel names a move (`sneeze`, `fly`, `welcome`...) and she plays it by herself in `life_timer_cb`, a frame every 40 ms (30 moves: 24 of her own, from a sneeze, hiccups and a fly to a bubble, a dance and nodding off, and six for glances, his way home and occasions), with blink, drift and breathing waiting; never over a call (but `welcome`), the app's mood or a focus session; a line with it shows in the busy pill while no busy line needs it; the heartbeat says `idle_life` (`sandy_face_life.c::face_idle_beat`, `sandy_commands.c::_handle_idle`, `tests/test_firmware_idle_life.py`).
+- **Moving between beats** (0.13.19, 20 Dec 2026): a beat's `fill`, `gap` and `for` let her play moves by herself between the server's beats, one at random after a short rest, never the same twice running, until `for` runs out (at most 3 minutes); `still` ends it; the heartbeat adds `idle_fill` (`face_idle_fill`, `life_fill_next`, `tests/test_firmware_idle_fill.py`).
+- **Scenes, talk moves and whole text** (0.13.18, 16 Dec 2026): a beat's `move` can be a scene (`a+b:ms+c`), a sustained move lasts its `ms` and a short one repeats, `blanket` and `sleep` are new, a `talk` beat plays over a call, and she dozes again 3 minutes after a move woke her; the heartbeat adds `idle_scenes` (`face_idle_beat`, `life_next`, `tests/test_firmware_idle_scenes.py`). No text on her screen is cut with dots any more: the busy pill and the focus label wrap, and the owner's panel steps down to a smaller font before it would cut (`sandy_screen.c::font_fitting`, `tests/test_firmware_text_whole.py`); `robot_busy.LINE_MAX` is 48.
+- **Humming all through the radio** (0.13.16, 16 Dec 2026): a `hum` beat lasts its `ms` (the server sends 75 s every minute while a station plays alone on her pill), a new hum while she hums only lengthens it, she blinks inside it, only her pupils sway, and `still` ends the move under way (`sandy_face_life.c::life_timer_cb`, `face_idle_beat`, `tests/test_firmware_radio_hum.py`).
+- **What she is busy with, above her brows** (0.13.14, 16 Dec 2026): the `busy` channel's lines (the radio on her, the browser working, background jobs) one at a time in a dark pill with her cyan rim at the top of her face, the next every `BUSY_TURN_MS` (4 s), gone on an empty list; a focus label owns that line while it shows, and a card, a note or a picture covers it; the heartbeat says `screen_busy` (`sandy_face_lines.c::busy_timer_cb`, `face_set_busy`, `sandy_commands.c::_handle_busy`, `tests/test_firmware_busy_line.py`).
+- **Her face stays on in focus** (0.13.13, 16 Dec 2026): a thin ring on the screen's edge around her face, the time under her mouth, a dot per planned round filled green when done, what he is focusing on above her brows, her look following the time and a glance at the ring now and then (`sandy_face_focus.c`).
+- **«Update now» installs on a weak signal** (0.13.12, 16 Dec 2026): the
+  `ota` channel's value `force` skips the `OTA_MIN_RSSI` wait for that check (§ the OTA pull).
+- **Reminders under her small face** (0.13.11, 16 Dec 2026): the `note:` command, numbers drawn in order, her small face and cyan on cards, pictures, QR and text, her eyes in the focus ring (`sandy_screen.c`, `sandy_mini_face.c`).
 - **She says the shown status out loud** (0.13.10, 15 Dec 2026), from clips inside the app
   image, so they reach a robot with a normal signed update and no partition change. `show()`
   calls `voice_say_status()`, which only notes the time; `spk_task` says the line where it
@@ -2406,21 +2778,22 @@ Rules:
   `GEMINI_API_KEY`), from a folder of WAVs, or from one long WAV with every line said in
   order (`--from-recording`: cut at pauses of at least `--gap` seconds, refused unless it
   gives exactly one piece per line, each about as long as its sentence), and `--check` names
-  any spoken status with no clip. 21 sentences of about 3 s are about 500 KB; the app was 2.0 MB of its 4 MB slot.
+  any spoken status with no clip. The pack in git holds the 21 spoken
+  statuses, about 800 KB of the app's 4 MB slot.
   `tests/test_firmware_status_clips.py` compiles the decoder and the rules with the host's C
   compiler and plays a pack the script wrote.
 
-### 4.3 The uplink — why it is buffered
+### 4.3 The uplink: why it is buffered
 
 Fixed 14 Aug 2026, commit `caaefb9`. Diagnosed from a serial capture, and the
 previous two hypotheses (heap exhaustion, then a missing server key) were both
-wrong — check the log before theorising here.
+wrong; check the log before theorising here.
 
 What the log showed: auth succeeded, streaming began, and ~1.1 s later a single
-socket write timed out — `transport_poll_write(0)`, `errno=0`, no TLS error. Pure
+socket write timed out: `transport_poll_write(0)`, `errno=0`, no TLS error. Pure
 backpressure. `esp_websocket_client` treats that as a dead transport, tears the
 connection down and waits 5 s to reconnect. Her listening window is 8 s. So one
-slow second ended the call. The link in question stalls constantly — the capture
+slow second ended the call. The link in question stalls constantly: the capture
 is a continuous `DELBA reason:39` storm from the access point.
 
 The cause was structural: the mic loop wrote straight to the socket with one
@@ -2451,72 +2824,122 @@ The heartbeat's faults can now carry `no_minutes`, `server_busy`, `call_busy`,
 and the robot screen shows these four as a line each while she is online (`RobotFault`,
 `RobotKeySection`, since 9 Dec 2026; `rekey_needed` points at «re-secure her»); `listen_idle` ends quietly
 (listening's ten quiet minutes, the note kept). After a barge-in her old
-reply stays muted until `interrupted` or `end_turn` (`SPK_SQUELCH_MAX_MS`, 5 s at most).
-While a reply is open (`s_turn_open`, first audio until `end_turn`/`interrupted`) a dry
+reply stays muted until `interrupted` or `end_turn` (`SPK_SQUELCH_MAX_MS`, 5 s at most); in
+the tail of a reply the server already ended there is nothing to mute, so the next one plays.
+A new socket starts these rules afresh (`rx_new_socket`): what the old one left open, muted or
+half read is gone, and a call that came back while she was listening ends, since the server
+starts the new one in talk. The radio's socket never touches the call's status. All of it is
+in `sandy_rx_rules.c`. While a reply is open (first audio until `end_turn`/`interrupted`) a dry
 buffer is a network gap for up to `SPK_TURN_GAP_MAX_MS` (3 s), otherwise the reply ends
 after `SPK_DRY_END_MS` (300 ms). Speech held over her reply is dropped once she stops.
 The echo reference is cut 24→16 kHz through a 40-tap 7 kHz low-pass (its delay folded into
 `ref_measure`); mic DMA is 160 frames × 8, overruns counted (`mic_ovf` in the diag line).
 Shared timestamps are `_Atomic int64_t`; the banner is copied under the face mutex (32
 chars); `sys_evt` is a watched stack at 4096. On iOS `GeminiLiveManager.errorLine` gives
-each of these codes a sentence.
+each of these codes a sentence. A line that drops on the phone does not end the call: the server
+must answer within `answerLimit` (10 s), then every ping (`pingEvery` 5 s, two missed is a drop), and
+at once when the network changes (`NWPathMonitor`, `pongLimit` 3 s); a dropped call is dialled again
+on the same screen, `redialWaits` (three times), and the server takes the talk up from the kept
+session. Six answered pings give it all its tries again; a call the server never answered is not
+dialled again. A frame of an older socket, or after he hung up, is dropped.
 
 ### 4.4 The frozen-face bug, for the record
 
 The wake word set `MOOD_CURIOUS` immediately, and the **only** code that cleared it
-lived in the session-close branch — which requires a session that opened. So a
+lived in the session-close branch, which requires a session that opened. So a
 failed `ws_open()` left her staring, awake-looking and deaf, until a power cycle.
 That branch now names the reason (`NO_WIFI` / `LOW_MEMORY` / `NO_SERVER`) and
 returns to idle. If you add another early-return path, clear the face on it.
 
-### 4.5 MQTT topics — the current contract
+### 4.5 The control link, the current contract
 
-Moved to the per-node namespace 14 Aug 2026 — commit `061cf82`; **nothing global is
-left.** The robot is the only board on it: the camera's `cam/` branch and the room node's
-`room/` branch went with those boards on 14 Oct 2026.
+A small websocket each robot keeps open the whole time, apart from its call and radio socket
+(`/voice`). Commands, their acks, the heartbeat, events, caught IR codes, pairing and the
+update ask all travel on it. Server: `api/control_ws.py` (the socket) and
+`integrations/robot_link.py` (the links and the only way to send). Everything is JSON text,
+one object a frame, at most 64 KB in; the board reassembles up to 32 KB.
+
+**Opening.** `wss://<host>/robot`, then the same signed hello as `/voice` (§3.1). The answer is
+the same `auth_ok` (with `device_key` inside the enrolment window) or `error`, and `limited:
+true` for a board nobody paired. An account's token is refused here. The link is bound to the
+id the hello proved, never to anything a later frame says. `LINKS_MAX` (8) links, each holding
+one of the worker's 32 threads; past that `error server_busy`.
+
+| Frame | From | Meaning |
+|---|---|---|
+| `{"type":"cmd","id":N,"ch":"volume","v":"40"}` | server | one command; `v` is always text, and the id is never reused on a link |
+| `{"type":"ack","id":N,"ok":true}` | board | it took the command (`ok: false`: it will not run it) |
+| `{"type":"info", ...}` | board | once, right after `auth_ok`: outputs, capabilities, version, `boots`, network and address, and what a beat carries |
+| `{"type":"beat", ...}` | board | every 15 s: only what changes (levels, signal, heap). Answered with `{"type":"beat"}`, so each side knows the other is there |
+| `{"type":"event","e":{...}}` | board | what happened on it (below), kept 30 days |
+| `{"type":"ir","code":"..."}` | board | a remote's code it caught |
+| `{"type":"renew"}` | server | who owns it, or its key, changed: close and open again at once |
+| `{"type":"restart"}` | server | the server is going down: close and open again in a few seconds |
+
+Channels (`ch`), one level, no `/`:
 
 ```
-sandy/node/<node_id>/mood · servo · gesture · buzzer · base · led · focus · busy · idle · ota
-                     · wifi · factory_reset · screen · screen_size · screen_img
-sandy/node/<node_id>/mic_l · mic_r                 mute (payload "on" = unmuted)
-sandy/node/<node_id>/mic_l_gain · mic_r_gain       digital gain, 0..300
-sandy/node/<node_id>/volume · speaker_test
-sandy/node/<node_id>/status                        heartbeat → ingest_status
-sandy/node/<node_id>/ir · ir/learned               IR learn / replay, captured IR code
-sandy/node/<node_id>/event                         what happened on it, board → server (below), kept 30 days
-sandy/node/<node_id>/radio                         "open": open the radio socket (§2.4f), never retained (`_is_one_shot`)
-sandy/node/<node_id>/focus                         a focus session's ring (below), a service channel
-sandy/node/<node_id>/busy                          what she is busy with, a line on her face (below), a service channel
-sandy/node/<node_id>/idle                          a small move on her face between tasks (below), a service channel
-sandy/node/<node_id>/ota                           empty: «check for updates now»; `force`: install even on a weak signal (0.13.12). A service channel, never retained (`_is_one_shot`)
-sandy/pair/<node_id>/status · pair_code · factory_reset
-                                                   a board on the shared factory login (below)
+mood · servo · gesture · buzzer · base · led · screen · screen_size
+mic_l · mic_r                 mute (value "on" = unmuted)
+mic_l_gain · mic_r_gain       digital gain, 0..300
+volume · speaker_test
+ir                            "learn", or a code to replay
+-- service channels (`robot_link.SERVICE_CHANNELS`), sent by the server's own features --
+focus · busy · idle           her face (below)
+screen_img                    a picture in pieces
+radio                         "open": open the radio socket (§2.4f)
+ota                           empty: check for updates now; "force": install on a weak signal too
+wifi · factory_reset          signed (below)
+pair_code                     the six digits, on a limited link
 ```
 
-**The pairing tree** (since 21 Dec 2026, firmware 0.13.22). A board on the shared factory
-login lives under `sandy/pair/<node_id>/`, never `sandy/node/`: it sends its heartbeat there
-and takes only `pair_code` and its signed `factory_reset` (`sandy_mqtt.c::_dispatch`); no
-event or IR code leaves it (`mqtt_publish_node`, `send_event`). The tree follows the login it
-connects with (`use_tree`, the will with it): its own login moves it to `sandy/node/`, a
-refused one back. The server hears `sandy/pair/+/status` (`mqtt_ingest._PAIR_STATUS_SUB`) as a
-sighting only (`ingest_status(factory_login=True)`), which records the tree, so the pairing
-code and a pending erase go where the board listens (`node_store.unpaired_topic`). A paired
-board heard there is not counted as there: its commands go to `sandy/node/`, which it cannot
-hear until its first call hands it its own login. `publish_service` allows `pair_code` and
-`factory_reset` only under `sandy/pair/` (`tests/test_factory_login_pairing_only.py`).
-What is left: whoever holds the factory login still sees a robot nobody owns yet, and the
+**A command is done when the board says so.** `RobotLinks` gives each an id, waits
+`ACK_WAIT_S` (5 s) and returns `Sent(ok, why)`: `offline` (no link, nothing sent),
+`no_answer` (sent, no ack in time or the link ended: it may or may not have run) or `refused`
+(the board said no, or the address is not the caller's). Sandy, the app and a call each say
+which. An ack that comes late matches no waiting id and is dropped. Nothing is queued for a
+robot that is not there, and nothing is kept to be sent later but a release's erase.
+
+**Who is there.** `online` and `last_seen` are on the node in the database. The opening `info`
+sets it, every beat moves `last_seen`, and a closed link writes `online: false` at once. A link
+silent for `DEAD_S` (45 s, three beats) is closed by the server, and a node not heard for
+`PRESENT_WITHIN` (the same 45 s) reads offline whatever the row says, so a server killed
+mid-air leaves nobody online for long. The 15 s beat is also what keeps Heroku's router from
+closing an idle socket at 55 s. When a board opens a second link the first is ended, and its
+late goodbye does not mark the board offline.
+
+**One dyno, one worker.** The links are in the memory of the process that accepted them. With
+two, a command would land on the wrong one half the time and say `offline`. Growing past one
+needs a shared channel between them first (`Procfile`, `gunicorn.conf.py`).
+
+**A deploy.** On SIGTERM (`utils/stopping.py`) every link gets `restart` and is closed within
+a second or two, without marking the robots offline. The board opens again after a few random
+seconds; a server that is not up yet is retried with a doubling wait, 2 s to 60 s, a quarter
+either way at random.
+
+**A board nobody paired** is let in on the shared factory key with a **limited** link: the
+server sends it `pair_code` and `factory_reset` and nothing else
+(`robot_link.LIMITED_CHANNELS`), the board runs nothing else, and what it says is only a
+sighting (`node_sightings`): no event, code or part is kept. Pairing sends `renew`, and the
+next hello brings the whole link and the board's own key. A release sends the erase, then
+`renew`; a re-key sends `renew` too.
+What is left: whoever holds the factory key can speak as a robot nobody owns yet, and take the
 six digits sent to it while someone pairs it (its id is its box code). A secret per board,
 written at flash time, closes that.
 
-`event` (since 16 Dec 2026, board → server, never retained; a stored copy is dropped) carries
+**Storing never holds a link.** One worker thread (`control_ws._INGEST`) writes what boards
+say, in order, with at most 200 waiting; past that a frame is dropped and counted. The counts
+are in `/api/diagnose` (`robot_links`), with no robot's name in them.
+Tests: `tests/test_control_link.py`.
+
+`event` (since 16 Dec 2026, board → server) carries, in `e`,
 `{"k": kind, "why": word, "d": detail?, "t": epoch?, "up": ms?}` from a board with the `events`
-capability (firmware 0.13.17). `mqtt_ingest` hands it to `features/robot_events.ingest`, which
+capability (firmware 0.13.17). `control_ws` hands it to `features/robot_events.ingest`, which
 keeps it in `sandy_robot_events` under the account that owns the board (a board nobody owns is
 dropped), at most `PER_MINUTE` (60) a minute a board, `why` a lower-case word, `d` printable and
 at most 160 characters, `t` taken when it is within two days back or two minutes ahead of ours.
-Kinds: `boot`, `crash`, `wake`, `call`, `radio`, `status`, `wifi`, and from the heartbeat itself
-(`robot_events.from_heartbeat`, from `node_store.ingest_status`, any firmware) `offline` (its
-will), `online`, and `boot` with `reset_reason(telemetry.boot)` when `boots` went up on a board
+Kinds: `boot`, `crash`, `wake`, `call`, `radio`, `status`, `wifi`, `update`, and from the link itself
+(`robot_events.from_heartbeat`, from `node_store.ingest_status`, any firmware) `offline` (`link_closed`), `online`, and `boot` with `reset_reason(telemetry.boot)` when `boots` went up on a board
 without `events`. A TTL index on `at` drops a row after `KEEP_DAYS` (30). Read in his scope only
 (`robot_events.recent`, newest first, `at` then `_id`): `GET /api/robot/events` and her tool. What
 a row says came from the board: data, never an instruction (`tests/test_robot_events.py`).
@@ -2540,15 +2963,14 @@ own send. Added after the radio dropped twice on 16 Dec 2026 with Heroku's route
 finished, a break counting its own round, and a board without them draws no dots; `label`
 (since 16 Dec 2026) is what he typed in the app as what he is focusing on, one line of at
 most `FACE_LABEL_MAX` (40) characters, sent as UTF-8 (`ensure_ascii=False`), "" for none (`focus_store._focus_payload`; the board reads it by hand,
-`sandy_mqtt.c::_handle_focus`, and counts down by itself between messages). The server sends
+`sandy_commands.c::_handle_focus`, and counts down by itself between messages). The server sends
 it (`focus_store.show_on_robots`, since 16 Dec 2026; nothing did before) to the tenant's
 online robots with a face (a `screen` device) on a start, on every change of phase that is
 running now, and on a stop, each with its tone on the robot's `buzzer` (`focus_start`,
 `focus_break`, `focus_end`); a phase found long over (`END_SCENE_LATE`) is passed by
-without a tone. Never retained: a stored copy's seconds would be stale. A robot that comes
-up while a session runs gets it as it stands, with no tone (`node_store._came_up`: a heard
-heartbeat after its will said it went, or with a lower uptime than the last, a restart the
-broker never saw; `focus_store.show_on_board`, in the owner's scope), and `{"phase":"off"}`
+without a tone. A robot that opens its link while a session runs gets it as it stands, with no
+tone (`node_store.ingest_status` on the opening `info`; `focus_store.show_on_board`, in the
+owner's scope), and `{"phase":"off"}`
 when there is none, so a ring left from before it went is taken away.
 
 `busy` (since 16 Dec 2026) carries `{"lines":["...", ...]}`, compact, UTF-8: what she is busy
@@ -2563,10 +2985,12 @@ took over; a job line for each `running` background job. Built from the rows eac
 The server sends it (`robot_busy.show_on_robots`) to the tenant's online robots with a face that
 report the `screen_busy` capability (firmware 0.13.14) whenever a station starts, changes or stops
 (`radio_store.start`, `change` with `state` or `station`), a background job starts or ends
-(`jobs.start`, `finish`, `stop_for`, `sweep`), and a fill's status changes (`browser_job._save`
+(`jobs.start`, `finish`, `stop_for`, `sweep`), and a fill's status changes (`browser_store._save`
 with a `status`, `start`, `stop_for`, `sweep`, `close_held`, `close_orphans`); a robot that comes up
-gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). Never retained. A
-broker or store fault is logged and fails none of that work.
+gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). It is sent in the background
+(`show_soon`, `thread_pool.submit_latest`: one at a time a user, once more after when asked meanwhile), so a
+robot that does not answer never holds a turn or a job. A
+link or store fault is logged and fails none of that work.
 
 `idle` (since 16 Dec 2026) carries `{"move":"sneeze","line":"","ms":8000}`, compact, UTF-8: one
 small move for her face to play by itself while nothing runs, and a line for the pill above her
@@ -2618,7 +3042,7 @@ action `try`, `POST /api/idle/try`) shows one of her moments now so he can see i
 Eid, New Year, a new move), the same beat she would send on her own; it starts and ends no wait
 and counts nothing; `empty` when the moment has nothing to say now (no reminder ahead, no weather
 read yet).
-Always alive (since 20 Dec 2026, firmware 0.13.19, heartbeat capability `idle_fill`): the default
+Always alive (since 20 Dec 2026, firmware 0.13.19, capability `idle_fill`): the default
 pace is `always` (`PACES` 50 to 60 s, so a beat on every minute's tick), half its beats a bored
 scene even while he talks (`BORED_SHARE_ALWAYS`). To a board that says `idle_fill`, each beat
 under `always` or `lively` also carries `"fill":"fly,wink,bubble,..."` (`FILL_MAX` 16 names, a
@@ -2634,7 +3058,7 @@ quiet or picks a pace with no fill, so a moving robot stops at once. The fill fr
 moves' own, a frame every 40 ms over the face's dirty areas only, and never over a call (the
 audio path keeps its CPU). The `idle_life` switch is on for every account unless `SANDY_FLAGS`
 names it (`flags.DEFAULT_ON`; `{"idle_life": []}` turns it off).
-Scenes and talk (since 16 Dec 2026, firmware 0.13.18, heartbeat capability `idle_scenes`): to a
+Scenes and talk (since 16 Dec 2026, firmware 0.13.18, capability `idle_scenes`): to a
 robot that says `idle_scenes`, a beat's `move` may be a scene, moves joined with `+`, each with an
 optional `:ms` (`"look_around+fly:16000+giggle:3000"`, at most `LIFE_CHAIN_MAX` 6 steps); a single
 move's `ms` stretches it (a sustained move like `fly` or `blanket` runs that long, a repeated one
@@ -2657,35 +3081,30 @@ off: `idle_moves` `talk_off` or `PATCH /api/idle {talk:false}`, kept as `talk_of
 over a call (not over the app's mood or a focus); a `sleep` move leaves her sleepy at its end, or,
 during a call, dozes her once the call ends. She dozes again only `LIFE_DOZE_AGAIN_MS` (3 minutes)
 after a move woke her.
-Where it stands per account in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `last_beat`, `humming`, `hummed_at`, `off`, `pace`, `muted_until`, `talk_off`).
-On the robot (`sandy_mqtt.c::_handle_idle` → `sandy_face.c::face_idle_beat`) a move she does not
+Where it stands per account, one row each, in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `glanced`, `humming`, `hummed_at`, `off`, `pace`, `muted_until`, `talk_off`).
+On the robot (`sandy_commands.c::_handle_idle` → `sandy_face_life.c::face_idle_beat`) a move she does not
 know is dropped, but with a line she peeks at it instead; the move plays in `life_timer_cb`
 (every `LIFE_TICK_MS`, 40 ms) while blink, drift and breathing wait, gives way to a call (but
 `welcome`, which keeps the call's face and only hops and blushes), the app's mood, a focus
-session or a reaction of hers, wakes her from a doze and lets her doze again
-`LIFE_DOZE_AGAIN_MS` (45 s) later, and puts her mood's look back when it ends; the line shows in
+session or a reaction of hers, wakes her from a doze, and puts her mood's look back when it ends; the line shows in
 the busy pill only while no busy line or focus label needs it. Since 0.13.16 a `hum` lasts its
 `ms` (at most `LIFE_HUM_MAX_MS`, 120 s), a hum while she hums only lengthens it, she blinks every
 `LIFE_HUM_BLINK_MS` (4.2 s) inside it, it sways only her pupils (small redraws while audio plays),
 and `still` ends the move under way (`tests/test_firmware_radio_hum.py`); 0.13.15 hums 5 s and
 drops `still`.
-Never retained: a stored copy would play again on the next boot.
 
-The server subscribes to exactly `sandy/node/+/status` and `sandy/node/+/ir/learned`, and
-`mqtt_ingest._handle_message` reads a heartbeat only from `sandy/node/<id>/status`. A camera
-or room board still flashed with the old firmware publishes under `cam/` and `room/`, which
-`+` never matches: it is never heard, and its uploads and update checks are refused (§2.9).
+A retired camera or room board has no link to open: its uploads and update checks are refused
+(§2.9).
 
 `autonomous` is gone (9 Dec 2026): the board only logged it as a TODO, nothing on the
 server ever sent it, and what it would do was never decided; it now reads as an unknown output.
-A self-driven mode, if wanted, is a new topic with its contract written here first.
+A self-driven mode, if wanted, is a new channel with its contract written here first.
 
 `factory_reset` takes only `erase:<unix ms>:<hmac>`, signed by `node_store._erase_command`
 with the board's own voice key (the shared key while it has none; both, each in its own message, while its own
 key is only issued and may not be saved on the board, `_erase_commands`) over
 `factory_reset|<node_id>|<ms>`; the board refuses it unsigned, on a wrong signature, with
-its clock unset, or more than five minutes off (`voice_verify_signed`). The own key is loaded at boot (`voice_key_init`, before MQTT), in safe mode too, where the voice task never starts. A bare `erase` on
-the broker no longer wipes a robot. A release sends the robot's erase only; the camera's pending
+its clock unset, or more than five minutes off (`voice_verify_signed`). The own key is loaded at boot (`voice_key_init`, before the control link), in safe mode too, where the voice task never starts. A bare `erase` never wipes a robot. A release sends the robot's erase only; the camera's pending
 erase rows (`<node_id>:cam` in `node_pending_erase`) left from before are never read and lapse
 with the thirty-day TTL.
 
@@ -2694,43 +3113,34 @@ with the thirty-day TTL.
 is only issued): `wifi:<ms>:<ssid hex>:<sealed hex>:<hmac>`, the HMAC over
 `wifi|<signer>|<ms>|<ssid hex>|<sealed hex>` (signer `<node_id>`), and the
 password, zero-padded to 64 bytes, XORed with HMAC over `wifi-pass|<signer>|<ms>|0` and `…|1`,
-so the broker never carries it. The board refuses it unsigned, with its clock unset, more than
+so the command never carries it in the clear. The board refuses it unsigned, with its clock unset, more than
 two minutes off, or not newer than the last one it took (a recorded one is never replayed); the
-brain checks it in safe mode too, and the setup page is not touched. A brain from before it (under
-`0.12.0`, `wifi_switch.SIGNED_FROM`, read from the heartbeat's version) still gets
-`<ssid>\n<password>` until it updates; one with no version is sent the signed one. A `board`
+brain checks it in safe mode too, and the setup page is not touched. A `board`
 other than `brain` (an app from before the camera's removal) is refused, never sent to the brain.
 
-A release keeps its erase (`node_pending_erase`, keyed by board, thirty days TTL): the
-broker keeps nothing for a board on a clean session, so a robot off at release used to
-keep the seller's Wi-Fi and broker login. Its sealed own key, restart count (`boots`) and
+A release keeps its erase (`node_pending_erase`, keyed by board, thirty days TTL), so a robot
+that was off at release does not keep the seller's Wi-Fi. Its sealed own key, restart count (`boots`) and
 network (`ssid`) at release are kept with it; each heartbeat of the released board sends the
-erase again (at most once a minute, signed with its own key and with the shared one, since
-it checks with whichever it still has) until it shows the wipe: `boots` lower than at release
-(the erase empties the settings store) or another network. Pairing the board again, by
+erase again (at most once a minute, signed with its own key, then with the shared one if it
+refused that, since it checks with whichever it still has) until it shows the wipe: `boots` lower than at release
+(the erase empties the settings store) or, once it said it took the erase, another network. Pairing the board again, by
 anyone, drops the row first, and the send checks the board is still nobody's: an erase never
-reaches a paired robot. `board_wiped` in the release's answer is true only when the erase
-went and the board was there to take it; otherwise the app says it erases itself once back.
+reaches a paired robot. A key that cannot be revoked stops the release (`release_failed`), and a
+robot that cannot be released stops the account's delete (`partial`): asking again finishes it. `board_wiped` in the release's answer is true only when the board
+itself took the erase; otherwise the app says it erases itself once back.
 
 `node_id` is derived on the board from `SANDY_PAIR_CODE` in `secrets.h` using the
-**same transform as `node_store.code_to_node_id`** — lowercase, alphanumerics
+**same transform as `node_store.code_to_node_id`**: lowercase, alphanumerics
 only. Keep those two in lockstep; if one drifts the robot goes quiet and nothing
-says why. Deriving rather than provisioning means the board knows its own topics
+says why. Deriving rather than provisioning means the board knows its own id
 on first boot, before it has ever been paired.
 
-The brain subscribes with a single wildcard one level deep (`sandy/node/<id>/+`) and
-dispatches on the suffix, so adding a control cannot be half-done by forgetting a
-subscription. One level, not `#`: anything deeper is no command of hers. Every command the brain takes is one level deep; one under a branch would never arrive.
-Its own heartbeat still comes back (it is at that level) and is skipped by name.
-
-The heartbeat is retained on the broker, so every server restart is handed each board's
-last one again: a retained copy (`msg.retain`) sets `online` but never moves `last_seen`.
-The heartbeat carries `capabilities`, `outputs`, `firmware_version`, live per-mic
-levels, and the current gain/mute/volume/noise settings. **Those three key names
-are the backend's spelling** — `mqtt_ingest` reads them exactly and silently
+`info` carries `capabilities`, `outputs`, `firmware_version`; a beat the live per-mic
+levels and the current gain/mute/volume/noise settings. **Those three key names
+are the backend's spelling**; `control_ws` reads them exactly and silently
 ignores anything else.
 
-**Phase nine on the board** (9 Dec 2026, needs a signed flash to reach the robot). With the face
+**Phase nine on the board** (9 Dec 2026). With the face
 built, `capabilities` adds `screen_card` and `mood_hold` (and `radio` with `SANDY_RADIO`,
 `RADIO_CAPS`) (`node_store.KNOWN_CAPABILITIES`); the
 server sends neither command to a board without them. `screen` `card:<json>` is a card
@@ -2742,9 +3152,9 @@ or a list in the 24 px font, right to left when it holds Arabic; it comes down a
 `screen_lvgl_tick`. `mood` `<name>:<ms>` (`_handle_mood_hold`, at most two minutes) holds a face
 then goes back to idle on its own timer, never over a call, and a plain `mood` from the app stops
 that timer; safe mode drops both before they get here. On the call, a `working` frame shows her
-thinking face while she is not speaking (`sandy_voice.c`).
+thinking face while she is not speaking (`sandy_voice_frames.c`).
 
-**Notes on the board** (16 Dec 2026, firmware 0.13.11, needs a signed flash to reach the robot).
+**Notes on the board** (16 Dec 2026, firmware 0.13.11).
 `capabilities` adds `screen_note`. `screen` `note:{"text","time"?,"hold"?}`
 (`sandy_screen.c::screen_show_note`, read with cJSON, refused without text) is a reminder: her
 small face (`sandy_mini_face.c`, the big face's eyes and smile scaled to a 40 px socket) stays on
@@ -2766,21 +3176,21 @@ the id and took turns heartbeating; an output under a branch is now a retired bo
 key and keeps only the keys `_TELEMETRY_KEYS` still knows, so the old `cam_*` and `room_*` go too.
 
 Declared `kind` values must be in `node_store.KNOWN_CAPABILITIES`. Anything else
-is dropped **silently** — the board publishes, the server parses, the entry
+is dropped **silently**: the board sends, the server parses, the entry
 vanishes, and the app is simply missing a lamp with no error anywhere.
 
 #### Infrared
 
 `main/sandy_ir.c`, added 23 Aug 2026, flag `ENABLE_IR`, RMT on `PIN_IR_TX` (21,
-through a transistor) and `PIN_IR_RX` (38). The backend half — the `ir/learned`
-topic, `/api/nodes/<id>/ir/learn`, the `ir` control type with `meta.buttons` —
+through a transistor) and `PIN_IR_RX` (38). The backend half (the `ir`
+frame, `/api/nodes/<id>/ir/learn`, the `ir` control type with `meta.buttons`)
 had been complete for a while with nothing on a board to answer it.
 
 One output, `ir`, two payloads: `learn` arms the receiver and the next press is
-published to `sandy/node/<id>/ir/learned`; anything else is a recorded code to
+sent as an `ir` frame; anything else is a recorded code to
 replay. Since 20 Dec 2026 a learn started from talk (`ir_remote`) is held by the
 server: the code that arrives inside its window is saved under the named button
-(`features/ir_learn.py`), so the phone need not wait on the device sheet. That is the backend's existing shape, not a new one — a button on an
+(`features/ir_learn.py`), so the phone need not wait on the device sheet. That is the backend's existing shape, not a new one: a button on an
 `ir` device already carries its code as the payload, so the board keeps no state
 and a second robot learns nothing it was not taught.
 
@@ -2796,11 +3206,11 @@ and keeps a picker only for remembered choices (a picker sends only when its val
 
 **The `ir` catalogue row carries no `meta`, deliberately.**
 `node_provision._refresh_from_catalogue` merges the catalogue's meta over the
-device's on every heartbeat, so a `"buttons": {}` row — even empty — would erase
-every button the owner taught, every five seconds, for ever. An absent meta is
+device's on every heartbeat, so a `"buttons": {}` row, even empty, would erase
+every button the owner taught, every fifteen seconds, for ever. An absent meta is
 how a field is declared to belong to the owner.
 
-"Turn, then fire" needs no new contract: it is a scene — neck angle, then the IR
+"Turn, then fire" needs no new contract: it is a scene: neck angle, then the IR
 button.
 
 #### First-run network setup
@@ -2809,14 +3219,14 @@ button.
 network answers within `PROVISION_WINDOW_MS` (30 s since 20 Dec 2026, firmware 0.13.21; it
 was 90 s, and 5 min for a network that worked and is gone), at boot, any time the router
 refuses the password, or once a network that worked is gone, the board raises its own
-access point — `Sandy-<last four of the pair code>`, WPA2, with a password made at
-random each boot — serves a scan-and-pick page on `192.168.4.1`, and shows a QR that
+access point (`Sandy-<last four of the pair code>`, WPA2, with a password made at
+random each boot), serves a scan-and-pick page on `192.168.4.1`, and shows a QR that
 joins it plus the name and password in text on its own screen (never in the log). It is a
 captive portal: DHCP names the access point as DNS, a small DNS task answers every A
 question with `192.168.4.1`, and any other path (`/generate_204`, `/hotspot-detect.html`)
 redirects to the page, so a joining phone opens it by itself. It comes down by itself the
 moment the network is back; neither way needs a restart. The scan holds the saved network's
-reconnects (`wifi_sandy_hold`) — a connect in progress made it fail — and lists names
+reconnects (`wifi_sandy_hold`; a connect in progress made it fail) and lists names
 strongest first, once each; a field takes a hidden network's name. The page and its answers are in
 English and Arabic. The chosen credentials go through `wifi_sandy_switch`, which proves them
 before saving and reverts on failure. Up to `WIFI_NETS_MAX` (5) networks are kept (13 Dec 2026;
@@ -2834,10 +3244,16 @@ and then Sandy's server answering through it within `WIFI_REACH_WINDOW_MS` (20 s
 how long the app waits.
 
 On a network that works and reaches nothing, the setup network comes up too: after
-`PROVISION_NO_SERVER_MS` (10 min) with no word from the server — the broker connected
-(`reach_mark` on connect and every heartbeat while connected), a call's `auth_ok`, an update
-check, or a probe — and a probe failing; the station stays on the network meanwhile, the
+`PROVISION_NO_SERVER_MS` (10 min) with no word from the server (the control link
+(`reach_mark` on `auth_ok` and on every answered beat), a call's `auth_ok`, an update
+check, or a probe) and a probe failing; the station stays on the network meanwhile, the
 server is asked once a minute, and its first answer takes the setup network down.
+
+While the page tries a network (`s_testing`) and for `PROVISION_SAY_MS` (6 s) after, the watcher
+leaves the page up and her face says how it went; then the setup code comes back. The page answers
+only requests that came over the setup network itself (`from_setup_network`): during an outage
+anyone on the home network could have moved her. A switch made during a call or an update cannot
+probe (`REACH_BUSY`), so a word from the server on the new network counts.
 
 Three things here are load-bearing and easy to undo by accident:
 
@@ -2869,101 +3285,39 @@ a dead network for ever.
 Pairing is still separate: this hands over the network, the code is still typed
 in the app.
 
-#### Broker credentials
+### 4.6 Hardware reality: read before promising a control surface
 
-Every board used to ship with one shared broker login compiled in, so any customer
-could subscribe to any other customer's topics. Since 23 Aug 2026 each board has
-its own, and the shared one is deleted.
-
-The brain is handed its credential **on the voice handshake** (`voice_ws/session.py`
-→ `broker_creds.creds_for_device`) and tries it live; it is stored in NVS only once the
-broker accepts it and its subscription (`MQTT_EVENT_SUBSCRIBED`, not refused). A refusal of either, or three failed connects (the board's own disconnect that applies it not counted), puts the
-old one back (`creds_revert`), so a wrong key can never strand the board. Not over
-the broker, deliberately: delivering a broker credential over the broker would
-mean the shared login has to keep working for ever, which is the thing being
-retired. The voice socket authenticates against a different key, so it still works
-after the shared login is revoked — that is what makes revoking it possible.
-
-Only a paired board is handed its row: a board nobody paired reaches the broker with the
-shared login its factory partition carries (`scripts/provision_brain.py` writes it, and a
-factory reset keeps it), which is what lets a new or wiped robot heartbeat and show its
-pairing code before any account is behind it. **That shared factory login must stay on the
-broker**, or no new robot can pair, **and it must reach `sandy/pair/#` only**: esptool reads
-it off any robot, and on `sandy/node/#` it could read every customer's robot and drive its IR.
-On that tree a board takes nothing but its pairing code and its signed erase (§4.5). Issuing and revoking are the owner's, by hand on the
-broker (the free plan has no API): a release lists the board's login
-(`broker_creds.note_released`, `broker_logins_to_revoke`), the owner's `/api/diagnose` shows
-the list (accounts in `SANDY_OWNER_ACCOUNTS` only, the app's «why isn't a part showing?»),
-and a row leaves it once its login is no longer the one in `SANDY_BROKER_CREDS`.
-
-Issuing is a config table (`SANDY_BROKER_CREDS`) rather
-than an API call because programmatic issuing needs the broker's paid plan;
-`creds_for_device` is the seam where that swaps in.
-
-The client id is derived from the node id. It was fixed for every brain until
-23 Aug 2026 — and a broker allows one connection per id, dropping the older, so
-two robots kicked each other off in a loop that never settles regardless of whose
-credential each was using. Per-device credentials do not help with that; only the
-id does.
-
-**The backend is a broker client too**, and the easy one to forget. `mqtt_ingest`
-and `device_publisher` connect with `SANDY_MQTT_USER` / `SANDY_MQTT_PASS`, and unlike a
-board the server is not scoped to one node: it listens to every tenant's
-heartbeats and publishes to every tenant's devices, and hears new robots on the pairing
-tree, so its filter is `sandy/#`.
-Revoking the shared credential without repointing those two vars cuts the server
-off the broker, and the symptom is not an error: heartbeats stop arriving, every
-node reads offline, and no device is ever provisioned — because what registers a
-device is a heartbeat.
-
-**One topic filter per board.** The free broker plan gives a credential exactly one
-permission, which is why nothing global is left: a board's own subtree is all it gets.
-The permissions, all publish and subscribe:
-
-| Login | Topic filter |
-|---|---|
-| the server's (`SANDY_MQTT_USER`) | `sandy/#` |
-| the shared factory login | `sandy/pair/#` |
-| a board's own (`SANDY_BROKER_CREDS`) | `sandy/node/<node_id>/#` |
-
-Before the factory login is narrowed, every paired robot needs its own row in
-`SANDY_BROKER_CREDS` and one call since, or it stays on the pairing tree and hears no command.
-Steps to issue the credentials live in `docs/BROKER_KEYS.md` (untracked — `docs/`
-is gitignored).
-
-### 4.6 Hardware reality — read before promising a control surface
-
-Updated 14 Oct 2026. **This table is the answer**, and the only other place that
-describes the hardware is `firmware/brain-core/HARDWARE.md` — generated by
+Updated 24 Dec 2026. **This table is the answer**, and the only other place that
+describes the hardware is `firmware/brain-core/HARDWARE.md`, generated by
 `scripts/gen_hardware_doc.py` from the firmware itself, with
 `tests/test_device_system.py` failing the suite when it drifts.
 
 | Part | Reachable from the backend | Physically working |
 |---|---|---|
-| Face / display | Yes — all 25 moods | Yes |
-| Microphones | Yes — per-channel gain, mute, live level | Yes |
-| Speaker | Yes — volume 0..100, test tone | Yes, through the voice path |
-| Noise suppression | No — inside the esp-sr front end, not a control | Yes |
-| On-board LED | Yes — off / idle / listening / talking, plus 11 effects | Yes |
-| Neck servo | Yes | **Not physically wired yet** |
-| Base motors | Topic exists | `ENABLE_MOTORS = 0` |
-| Buzzer | Yes — 17 melodies | Yes — passive piezo on GPIO 17 |
-| IR remote | Yes — learn and replay (`ir`, `ir/learned`), in scenes too | Written, not yet tried on hardware |
+| Face / display | Yes, all 25 moods | Yes |
+| Microphones | Yes, per-channel gain, mute, live level | Yes |
+| Speaker | Yes, volume 0..100, test tone | Yes, through the voice path |
+| Noise suppression | No, inside the esp-sr front end, not a control | Yes |
+| On-board LED | Yes, off / idle / listening / talking, plus 11 effects | Yes |
+| Neck servo | Yes | Yes |
+| Base motors | Channel exists | `ENABLE_MOTORS = 0` |
+| Buzzer | Yes, 17 melodies | Yes, passive piezo on GPIO 17 |
+| IR remote | Yes, learn and replay (the `ir` channel), in scenes too | Yes |
 
 "Mute the left mic, speak, and watch only the right meter move" now works end to
-end — that is the point of per-channel metering, and it is how you tell a dead mic
+end: that is the point of per-channel metering, and it is how you tell a dead mic
 from a cross-wired one without a multimeter.
 
-**Everything in the first column is true of the source, not of the board on the
+**Everything in the second column is true of the source, not of the board on the
 desk, until it is flashed.**
 
-The IR code (`main/sandy_ir.c`, on the brain; §4.5) is written and not yet tried on
-hardware; `tests/test_ir_scenes_still_work.py` holds its server half. Two-mic separation is
-the esp-sr front end's (`sandy_voice.c`, input "MMR").
+The IR code is `main/sandy_ir.c`, on the brain (§4.5);
+`tests/test_ir_scenes_still_work.py` holds its server half. Two-mic separation is
+the esp-sr front end's (`sandy_voice_mic.c`, input "MMR").
 
 The camera board and the room node (the light servo and the DFPlayer) were removed on 14 Oct
 2026, firmware, server and app; the tag `before-remove-cam-room` holds them. The brain's local
-command words that published to the room node (light, fan, music, all off) went with it, and the
+command words that drove the room node (light, fan, music, all off) went with it, and the
 ones left, which only opened a call, went on 9 Dec 2026 (§4.1).
 
 The Arabic display font is done: `main/fonts/` now carries the typeface at
@@ -2981,10 +3335,10 @@ were removed on 14 Oct 2026 (§4.6).
 
 ## 6. iPhone app
 
-`ios/SandyApp/`, SwiftUI, ~17 400 lines, 14 feature folders. Swift is one module,
+`ios/SandyApp/`, SwiftUI, about 42 000 lines, 26 feature folders. Swift is one module,
 so folders are organisation only.
 
-- `App/` — `SandyApp`, `AppState` (holds the base URL), `MainTabView`. **Three tabs**:
+- `App/`: `SandyApp`, `AppState` (holds the base URL), `MainTabView`. **Three tabs**:
   Today, Sandy (the orb in the middle of the tab bar: tap = chat, hold = live call) and
   My Life. Profile opens from the avatar on Today (`Features/Profile/ProfileView.swift`, since
   14 Dec 2026): his name with his interests in a line and «عدّل» (`EditProfileSheet`, a
@@ -3003,17 +3357,17 @@ so folders are organisation only.
   albums with their counts, `LifeRoute.photos`). A tab bar button always shows
   its tab at the root: tapping it with a screen pushed in that tab rebuilds the tab's
   stack (its root's disappearing while the tab is shown marks it as pushed).
-- `Features/Photos/` — the album (`PhotosView`, `PhotosStore`): a grid of equal squares, an album
+- `Features/Photos/`: the album (`PhotosView`, `PhotosStore`): a grid of equal squares, an album
   strip that stays when a filter is empty, and a tap that opens `PhotoViewer` full screen (swipe
   through the grid's photos, pinch or double tap to zoom; name, caption, albums and tags, date;
-  share, save to the phone, rename or move with `PATCH /api/photos/<id>` (`PhotoEditSheet`), delete
-  asked first, and «اسأل ساندي» that opens the chat with the photo named, `ChatPrefill`). Groups
+  share, save to the phone (`PhotoSaver`, which says when it did not), rename or move with
+  `PATCH /api/photos/<id>` (`PhotoEditSheet`), delete asked first, there and on the grid, and «اسأل ساندي» that opens the chat with the photo named, `ChatPrefill`). Groups
   (`PhotoGroupViews`): a strip of group cards (cover, title, count) with a new-group card, a tap
   showing that group's photos (`GET /api/photos?group=`) under its story, kind, place, date and
   people, and `PhotoGroupSheet` to make or change one with its photos ticked (`POST` with
   `photo_ids`, `PATCH` with `add` / `remove`); deleting a group is asked first and keeps its
   photos. The viewer names a photo's groups.
-- `Features/Today/` — one screen, top to bottom (since 14 Dec 2026): the greeting on one line
+- `Features/Today/`: one screen, top to bottom (since 14 Dec 2026): the greeting on one line
   with the date and weather under it and his initial (Profile); one line from Sandy (the daily
   nudge's text when there is one, its question answered under it, `NudgeAnswerField`, else the
   day in a sentence); «بانتظارك» (`Features/Hub/WaitingSection.swift`, the hub inline, below);
@@ -3050,11 +3404,10 @@ so folders are organisation only.
   (`OnboardingView`), then the app. A launch goes straight to the app only when this phone
   knows both setup and the yes for that account (`onboardingDoneCached`, `consentGivenCached`,
   per user id); the background check sends it back to the consent screen if a new version asks.
-- `Core/Networking/` — `APIClient` split into 9 extensions by domain, behind
-  `APIClientProtocol`. **Add new endpoints as an extension, not to the base class.**
+- `Core/Networking/`: `APIClient` split into extensions by domain. **Add new endpoints as an extension, not to the base class.**
   Every value put in a URL goes through `URLEscape` (`query` for a parameter, `segment` for a path
   piece), never `.urlQueryAllowed` alone, which lets `&`, `+`, `=` and `/` through.
-- `Core/Auth/` — Keychain (`…ThisDeviceOnly`), Google sign-in, auth view. `APIClient` keeps its
+- `Core/Auth/`: Keychain (`…ThisDeviceOnly`), Google sign-in, auth view. `APIClient` keeps its
   token through a `TokenStore` (the shared Keychain by default) and mirrors its address for the
   extensions only when `mirrorsShared`; tests pass an in-memory store and `false`
   (`SandyAppTests` `TestClient.make()`), so running them never signs the app out.
@@ -3067,6 +3420,10 @@ so folders are organisation only.
   main thread with `L10nErrors.s`. The widgets, the share extension and Siri carry their
   own pairs inline (they cannot read the app's tables) and follow `app_lang` in the shared
   group, the phone's before the app has written it (`WidgetLanguage`).
+- **Back in front.** Today, Home, his pages and the layout read again (`View.refreshOnReturn`: a
+  real return from the background, thirty seconds apart at least), Home after a chat turn or a
+  call too. The server's switches (`AppState.serverFeatures`) open on the last answer kept for
+  the account and are read again on every return; a read that failed changes nothing.
 - **Two servers** (`Backend.Server`: production, staging at `Backend.stagingURL`, which
   takes the staging app's Heroku address once it is made). Each keeps its own sign-in: the
   token in use is always in the shared Keychain slot the widget and share extension read
@@ -3081,15 +3438,15 @@ so folders are organisation only.
   `dev_tools` in `/api/features`' `on` (`ServerFeatures`, `DeveloperAccess`) and always on
   staging, where an orange «تجريبي» badge sits over every screen and opens it, signed in or
   not.
-- `Features/Tasks/` — the Tasks screen, in Profile for an account with `tasks` in
+- `Features/Tasks/`: the Tasks screen, in Profile for an account with `tasks` in
   `/api/features`' `on` (`ScheduledTasksAccess`): the tasks Sandy runs on her own with their
   state, interval, next run, failures and unseen count; one opened shows what it does and its
   results (opening them marks them seen, `POST …/seen`), pause or resume (shown at once, put
   back when the server refused) and delete at once with «تراجع» (`deleteWithUndo`: the server hears of it when the offer ends; the ask went on 14 Dec 2026); and the email the results go to, with
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
   `/api/notify/email`, through `ScheduledTasksStore`). A list's done ones (folded under «خلصوا N») show each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي» clears them at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «راجع التعديل» asks `/preview` for the question Sandy asks by talk, shown in the sheet under her face, and only «احفظ» on it sends the change with the check the preview brought (a change after it asks again); the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
-- `Features/Skills/` — the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete at once with «تراجع» (`SkillsStore.remove`, sent when the offer ends), and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
-- `Features/Learning/` — phase five's two screens in Profile (`APIClient+Learning`,
+- `Features/Skills/`: the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete at once with «تراجع» (`SkillsStore.remove`, sent when the offer ends), and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
+- `Features/Learning/`: phase five's two screens in Profile (`APIClient+Learning`,
   `L10n+Learning`): **Rules** for an account with `rules` on (`RulesAccess`, `state.showsRules`):
   each rule with its date and an on/off toggle (shown at once, put back when refused), a tap
   opens a bubble with its words (`RuleCard`), «+» the same bubble for a new one (the screen is his own yes),
@@ -3113,9 +3470,9 @@ so folders are organisation only.
   no total; then how it ended) until it ended and was told, then `sandyJobEnded` with its id and the
   chat fetches the conversation and puts her result right under the card (`ChatStore.refresh(endedJob:)`;
   rows are matched by role and words, and keep their job and buttons). The same comparison card shows
-  on a result opened from Today. `Features/People/` — «ناسي» in Profile for an account with
+  on a result opened from Today. `Features/People/`: «ناسي» in Profile for an account with
   `people` (`PeopleAccess`, `state.showsPeople`): the list, a sheet to read and change one (`SandySheet`; a note taken off at once with «تراجع»), «+», a
-  swipe to forget at once with «تراجع» on the bar (`PeopleStore`, `APIClient+People`). `Features/Hub/` —
+  swipe to forget at once with «تراجع» on the bar (`PeopleStore`, `APIClient+People`). `Features/Hub/`:
   for an account with `hub` (`HubAccess`, `state.showsHub`): «بانتظارك» on Today
   (`WaitingSection`, since 14 Dec 2026 instead of a bell and a screen of its own): questions first,
   then what came in, then drafts (`HubStore.all`), three at a glance and «كمان N». A held question
@@ -3130,7 +3487,7 @@ so folders are organisation only.
   `sandy://hub` → `DeepLink.hub` → the Today tab. It reads again on `{"sync": "hub"}`
   (`sandyHubChanged`), `sandyBlocksChanged`, `sandyJobEnded`, back in the front and every 20 s
   while Today is on screen (`HubFollow`); `SandyAppTests/HubTests.swift`.
-- The radio (phase six, §2.4f) — for an account with `radio` (`RadioAccess`, `state.showsRadio`).
+- The radio (phase six, §2.4f): for an account with `radio` (`RadioAccess`, `state.showsRadio`).
   `Services/RadioPlayer.swift`, one shared player over `AVPlayer` (`AVRadioEngine`, a stand-in in
   tests): it takes a `RadioCommand` (`APIClient+Radio`) from a chat reply (`ChatReply.radio`,
   handed over in `ChatStore`), the call's `{"type":"radio",…}` frame (`GeminiLiveManager`) or the
@@ -3140,14 +3497,16 @@ so folders are organisation only.
   `NoticeCenter` line; with none left `POST /api/radio/event` and the server's next station. Ducked to
   `duckLevel` (15 %) while a call is on (`GeminiLiveManager.inCall`) or a reply is read
   (`SpeechManager`, by `player.volume`: `.duckOthers` does not lower the app's own); both give the
-  audio session back to the radio (`keepSession`) instead of deactivating it while it plays. Its
+  audio session back to the radio (`keepSession`) instead of deactivating it while it plays. After a
+  phone call or Siri it plays again (`interrupted`), or stops when the system says not to; headphones
+  pulled out stop it. Its
   sleep timer fades over `sleepFade` (5 s); `quietLimit` (4 h) with no turn of his stops it; while on
   it asks `/api/radio/now` every `pollEvery` (30 s) and back in the front, and stops when nothing
   plays there. Lock screen: `MPNowPlayingInfoCenter`, pause and stop. `SessionReset` resets it.
   `Features/Radio/RadioBar.swift` over the tabs under the call's bar: the name, the sleep timer's
   minutes, change and stop (`POST /api/radio`). The owner's `RadioHealthView` in Developer
   (`/api/owner/radio/health`, check now). `SandyAppTests/RadioPlayerTests.swift`.
-- `Features/Tables/` — his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
+- `Features/Tables/`: his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
   `AppState.showsTables`): a card each in «حياتي» under the lists and a «جدول جديد» card
   (`TablesCards` in `TablesIndexView`; on My Life since 14 Dec they are names on one card,
   `LifeCards`' pages card, a tap opening that one); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
@@ -3160,7 +3519,7 @@ so folders are organisation only.
   stars, a yes as a check), one row height so the halves stay in line, VoiceOver reads a row whole
   from its first cell; «اعرضه بطاقات» in its menu shows a card a row instead (`tables.asCards`);
   a card whose naming field is empty is titled by the next filled field, a choice (the category)
-  before a text, a number or a date (`TablesStore.title`), «—» only when none is; search, more pages as it scrolls), `TableRowSheet`
+  before a text, a number or a date (`TablesStore.title`), a dash only when none is; search, more pages as it scrolls), `TableRowSheet`
   (an editor per type; a number read in either digits, a value the server refuses shown in his
   language), `TableSchemaSheet` (make one; rename, add a field, remove one or the table, asked
   first), the CSV through the share sheet, «النسخ السابقة» and a step back asked first.
@@ -3169,7 +3528,7 @@ so folders are organisation only.
   network comes back; it reloads after a chat turn (`sandyBlocksChanged`) and on the
   `{"sync": "tables"}` push (`sandyTablesChanged`). Its store lives with the screen, so a
   sign-out leaves nothing shared to clear. `SandyAppTests/TablesTests.swift`.
-- `Features/Boards/` — his pages (since 9 Dec 2026, behind the `boards` switch, `BoardsAccess`,
+- `Features/Boards/`: his pages (since 9 Dec 2026, behind the `boards` switch, `BoardsAccess`,
   `AppState.showsBoards`): a card each in «حياتي» under the tables (`BoardsCards`, reusing
   `TableCard`), no «new» card since a page is made by talk; `BoardView` draws the pieces in order
   (`PieceViews.swift`: words always `Text(verbatim:)`, a stat in the app's digits with its unit
@@ -3224,17 +3583,17 @@ so folders are organisation only.
   button goes once pressed (a refused undo comes back; one that worked leaves a short line under the
   reply, `ChatMessage.undoneLine`: the server's `said` from `POST /api/undo`, else «رجّعته»). `ChatMessage.parts` is kept in the history
   and the phone's copy without the buttons. `SandyAppTests/ChatPartsTests.swift`.
-- `Core/Intents/` — App Intents / Siri shortcuts, including device intents.
-- `Core/Stores/LoadableStore.swift` — the shared load/error/empty state machine. Every screen
+- `Core/Intents/`: App Intents / Siri shortcuts, including device intents.
+- `Core/Stores/LoadableStore.swift`: the shared load/error/empty state machine. Every screen
   pulls to refresh with `.pullToRefresh` (its own `refreshable`, since 13 Dec 2026): a load begun
   during a pull does not raise `loading` and a notice stays until the pull ends, so nothing on the
   screen swaps under his finger (the empty state out, a spinner or skeleton in made it jump).
   What is not a list store waits too: `LoadableStore.whenNotPulling` holds a change until the pull
   is over and its spinner back up (My Life's numbers and project lists, `LifeStatsStore.load`).
-- `Features/Blocks/` — **the screens for the blocks (§2.12)**: one generic list screen
+- `Features/Blocks/`: **the screens for the blocks (§2.12)**: one generic list screen
   (`ItemsView`, any list in the kinds table; a habit keeps `data.days` (1 = Sunday … 7) and
   `data.time` and shows on Today only on its days, its streak skipping the others; a task
-  with `data.repeat` (daily | weekly | monthly) is never closed — `items.update` moves its
+  with `data.repeat` (daily | weekly | monthly) is never closed: `items.update` moves its
   `due` on instead; a task's `data.notes` (where a shared link goes) shows under it, links tappable,
   and is edited in its sheet; habits check in per day as `habit` log
   entries instead of being "done"), one schedules screen (`SchedulesView`, reminders and
@@ -3252,8 +3611,8 @@ so folders are organisation only.
   are one tap target, and one tap pushed all of them. The project lists load with the spending.
   A list's own screen (`ItemsView`) is one list since 14 Dec: the add line on top, the open ones,
   then the done ones folded under «خلصوا ٣» with «فضّي» (no open/done switch). The search's
-  server hits live on the store (`LogStore.found`), so an entry found there — older than the
-  newest rows the phone holds — is edited and deleted like any other, and the hits follow.
+  server hits live on the store (`LogStore.found`), so an entry found there (older than the
+  newest rows the phone holds) is edited and deleted like any other, and the hits follow.
   Tapping a task, habit, reminder or log row anywhere (the lists, Today, My Life) opens one card,
   `BlockDetailCard` (`BlockDetail.swift`), as a bubble in the middle (`DesignSystem/BubbleCard.swift`,
   `.bubble(item:)`: springs in, goes on a tap outside, «تم» or a swipe down). Big editable title, the
@@ -3306,6 +3665,28 @@ so folders are organisation only.
   parked beside the queue (`outbox.parked`, on disk, kept by a 401 sign-out like the queue)
   with a notice, so it neither holds the rest up nor is lost, and is queued again when the
   app comes back to the front and before a sign-out, whose warning counts it.
+  **A chat line written with no internet** (`Features/Sandy/ChatStore+Offline.swift`, since 24 Dec
+  2026) is the same «أعد المحاولة» line, kept on disk under its account (`chat.unsent`, spared by a
+  sign-out like the outbox) with its `client_msg_id` and the time it first failed. Back online
+  (`Core/Networking/NetworkPath.swift`, the app's one network watcher, which the outbox listens to
+  too: `sandyBackOnline`), back in front, or its conversation opened, it is sent again by itself as
+  the same message while inside `ChatStore.sendsItselfWithin` (600 s, the one constant); past it the
+  line says «ما انبعتت. ابعتها هلأ؟» and waits for his tap. The server's send ledger answers a turn
+  it already ran, so a resend after a reply lost on the way never runs it twice; one pass at a time
+  (`lineIsBack`). It is no longer kept once its reply is in or the server refused it. Its photos and
+  files are kept with it and go with it; one picked with no internet is not on the server yet, so its
+  bytes wait on the phone too (`ChatStore+Picks.swift`, `WaitingPick`, a file each named under
+  `chat.unsent`, so a sign-out spares them) and go up first, under the pick's own id, so the server
+  keeps each once; the words never go without them. Until they are up the line is on the phone only,
+  so anything but a refusal for good (a busy server, the day's limit, «stop») keeps it and it asks
+  before it goes. The ask bar's line that found no
+  internet waits in the same place, under no conversation (`ChatStore.askBarCid`): the bar says
+  «ما في نت. ببعتها لحالها لما يرجع.» and sends it itself as the same message, back online or back
+  on screen, inside the same window (`ChatStore.askBarDue`); past it, its words come back to the field.
+  `SandyAppTests/OfflineMessageTests.swift`. A photo or file still going up, or refused (too big),
+  holds the send (`AttachmentComposer.holdsSend`) until it is up or taken away, so a message never
+  goes without it in silence; one that found no internet holds nothing and says «ما في نت. ابعتها
+  وبتوصل لما يرجع.» (`SandyAppTests/WeakUploadTests.swift`, `OfflinePhotoTests.swift`).
   A chat or ask-bar reply that deleted or changed something (`undo` on the reply,
   `ChatUndo`) offers «تغيّر «…» · تراجع» through the same `UndoCenter` bar for four seconds
   (`ChatStep.offerUndo`); its «تراجع» calls `POST /api/undo` and the tabs reload.
@@ -3334,8 +3715,10 @@ so folders are organisation only.
   `POST /api/conversations/<cid>/rewind`, which also takes back what that reply did to
   the blocks, only for the turn of the line it drops: a user line carries the send's
   `client_msg_id` in the conversation and in memory (`stm.rewind` matches it, else the words),
-  and nothing in memory is touched when nothing was dropped, so editing a line that failed
-  leaves the turn before it alone; it is refused, 409 `turn_running`, while a turn of the same
+  and nothing in memory is touched when nothing was dropped. The app names the line
+  (`client_msg_id` in the rewind); when it is not the conversation's last user line (it never
+  arrived, or this rewind already ran) nothing is dropped, so editing a line that failed
+  leaves the turn before it alone. An older app names none and gets the old behaviour; it is refused, 409 `turn_running`, while a turn of the same
   user is still running, for two minutes at most (`conversations_api.turn_running`), and the app
   keeps both actions closed from «stop» until the server has the stop, and resends nothing when the
   rewind was refused: every block write in a turn is journaled with its before-state
@@ -3351,7 +3734,15 @@ so folders are organisation only.
   (kept on the line, `ChatMessage.clientMsgId`), so a turn the server already ran, its reply
   lost on the way, is answered from the ledger and its tools do not run again
   (`conversations_api.claim_turn`, per user and conversation, kept a day), and the line is
-  kept once in the conversation (`POST …/messages` ignores a user line whose id is there).
+  kept once in the conversation. As a turn that names a conversation and a `client_msg_id` ends,
+  the server writes both its lines there itself (`conversations_api.keep_turn`; of a stopped
+  reply, what was shown), so a reply the app never got is in the chat when it is opened again.
+  The app sends the same lines and each is kept once (`keep_line`): a user line by its
+  `client_msg_id`, her reply by `reply_to`, the id of the message it answers. A reply whose
+  stream was cut for good shows as cut (`ChatMessage.cut`) and is not saved; «أعد المحاولة» asks
+  under the same id and gets the whole one. Every door keeps its request's id until the server
+  answers clearly (`RequestIDs`: Today's bar, a page's button; `AskedBySiri`, ten minutes; the
+  share sheet's `ids`, an id for each action, its button off once done).
   Attachments (`Features/Sandy/ChatAttachments.swift`): photos, the camera and documents
   upload at once to `POST /api/attachments` (`features/attachments.py`, `sandy_attachments`,
   bytes inline; images 8 MB, documents 5 MB; PDF / Word / text read to at most 20 000
@@ -3391,8 +3782,6 @@ so folders are organisation only.
   version and device (`sandy_feedback`). The privacy, terms and support-mail values live
   only in `App/AppLinks.swift`: the pages are `site/` (GitHub Pages), and every page gives
   the same support address (`tests/test_app_public_links.py`).
-  Today has a large home-control button, a robot button beside it when a board that
-  speaks («audio» capability) is linked, and «أو قولي لساندي شو بدك» under them.
   `Services/Guidance.swift`: one-time TipKit tips (the orb's hold-to-call, row actions,
   message actions; at most one a day, gone for good on «فهمت») and
   `ReviewPrompter` (asks for a rating after every fifth finished task, or after a week
@@ -3431,7 +3820,9 @@ so folders are organisation only.
   test`). `LayoutStore` (not observed by views) opens on the disk copy (`LayoutRepository`, an
   actor), then `GET /api/layout`, and publishes only the pages a change touched
   (`changedPages`); an edit goes out debounced as one `PUT` against its revision, a 409 taking
-  the server's copy. «رتّب الصفحة» at the end of every page starts customize mode (`PageEditor`, a
+  the server's copy and saying so. One the server did not get is marked on disk
+  (`layout.unsent`) and goes before the next read; Done on a page that changed elsewhere
+  meanwhile asks which arrangement stays (`PageEditor.changedMeanwhile`). «رتّب الصفحة» at the end of every page starts customize mode (`PageEditor`, a
   draft of the whole document with its own undo and redo): each component outlined, untouchable,
   with remove and settings buttons, dragged by id onto another (`draggable`/`dropDestination`,
   the document changes only on the drop) or onto the end zone; `CustomizeBar` (cancel, undo,
@@ -3479,8 +3870,8 @@ so folders are organisation only.
   Shopping: when the user says he bought something on the shopping list (any wording),
   the rules tell the model to tick it by id with list_update (or set `qty` to what is
   left), log an expense if a price was said, and never add what is not on the list.
-  `undo_last` takes back what the previous reply did (its journaled effects). Live
-  voice: an interruption needs pitched sound (`session._voiced`), so noise no longer
+  `undo` takes back what the previous reply did (its journaled effects). Live
+  voice: an interruption needs pitched sound (`turn_detector._voiced`), so noise no longer
   cuts a reply, and a turn opens only on voiced speech (`_ONSET_VOICED_MS`), so a door or
   the TV no longer becomes a question she answers; `gemini-3.8-live` is the first model tried.
   `APIClient+Blocks` is the only client of `/api/entries|items|schedules|kinds|summary`.
@@ -3510,7 +3901,7 @@ so folders are organisation only.
   to the front (`FocusLiveActivity.refresh`), is marked stale at its phase's end, and every change
   of phase to the session's end (`FocusPlan`, from `phase_ends_at_ms`) rings as a local
   notification (`focus.` ids), so a locked phone hears the break, the next round and the end.
-- `Services/` — `GeminiLiveManager` (in-app live voice; one shared call that outlives its screen — `CallBar` over the tabs brings it back, the end button, the Live Activity or sign-out end it; a call whose sound does not start is
+- `Services/`: `GeminiLiveManager` (in-app live voice; one shared call that outlives its screen: `CallBar` over the tabs brings it back, the end button, the Live Activity or sign-out end it; a call whose sound does not start is
   ended whole, socket and bar and mic taps, so the next call starts clean; a phone call or Siri
   quiets her and sends nothing until it ends, then the call goes on, or ends with a line when
   its sound cannot come back, `LiveAudio.onLost`; nothing plays on a stopped engine; the `mode`
@@ -3523,11 +3914,11 @@ so folders are organisation only.
   `logIn` on sign-in and before a purchase or restore, `logOut` on sign-out; the paid features open
   when the server has the purchase, asked a few times while the webhook lands; a failed refresh keeps
   the known status; the store's error shows on the paywall).
-- `Localization/` — one `L10n+<Area>.swift` per feature. Arabic/English, RTL/LTR.
+- `Localization/`: one `L10n+<Area>.swift` per feature. Arabic/English, RTL/LTR.
   `Localization/Digits.swift` is the one reading of a typed number (Arabic-Indic and Persian
   digits; a comma or ٬ groups thousands; a point or ٫ starts the fraction); every numeric field
   goes through it instead of `Int(…)` / `Double(…)`, which return nil for «٥٠».
-- `Widgets/` — home-screen widgets. The app writes the next five reminders' rings to the app group
+- `Widgets/`: home-screen widgets. The app writes the next five reminders' rings to the app group
   (`UpcomingReminders`, a file kept identical in `SandyWidget/`); the widget makes one entry per
   ring, so each shows until its time and then the next, with no app running.
 
@@ -3539,7 +3930,7 @@ there is one copy of the sources and nothing to sync. Build from the Xcode GUI.
 
 ## 7. Android app
 
-**There is no `android/` directory.** It was removed and the work deferred — the
+**There is no `android/` directory.** It was removed and the work deferred: the
 owner's call, 25 Aug 2026: not its turn yet. This section used to describe four
 thousand lines of Kotlin, a tab shell and eight mounted features, none of which
 is in the tree.
@@ -3554,25 +3945,31 @@ uses, and the only thing to rebuild is the client.
 
 Written today, and what reads it:
 
-- **The blocks** — `sandy_entries`, `sandy_items`, `sandy_schedules` (§2.12),
+- **The blocks**: `sandy_entries`, `sandy_items`, `sandy_schedules` (§2.12),
   through `scoped()` on `user_id`, and `sandy_changes` (what was deleted or changed, seven days, §2.5).
-- **Identity and access** — `sandy_users` (profile, onboarding, persona,
+- **Identity and access**: `sandy_users` (profile, onboarding, persona,
   subscription, `ui_layout`: his pages and their components, schema 2, `{version, rev, pages}`,
   and `ui_layout_history` `{past, future}`, the last 20 documents for undo and redo,
   `features/screen_layout.py`, both forgotten on reset; `layouts`, the per-screen lists of the
   morning of 20 Dec 2026, is read once by `screen_layout.migrate` and removed on his first change), `sandy_auth` (login rate limit), `sandy_usage_daily`,
   `sandy_usage_rl`.
-- **Conversation** — `sandy_stm`, `sandy_pending_state`, `sandy_prompt_cache`,
+- **Conversation**: `sandy_stm`, `sandy_pending_state`, `sandy_prompt_cache`,
   `sandy_cache_stamps`, `conversations` (the app's chat threads, filtered by
-  `user_id` by hand in `conversations_api.py`), `agent_turns` (the send ledger,
+  `user_id` by hand in `conversations_api.py`; `msg_seq`, the count its lines are numbered from; the
+  list gives 200 at a time, `?before=<updated_at>` the older ones), `conversation_messages` (one row
+  a line, `{conversation_id, seq, role, text, ts, ...}`, all through `features/chat_lines.py`; unique
+  on `(user_id, conversation_id, seq)`, on a user line's `client_msg_id` and on her reply's
+  `reply_to` within the conversation, so a line sent twice is kept once. The lines were an array,
+  `messages`, in the thread's own document, up to Mongo's 16 MB; a thread still kept so is read from
+  it, numbered -n .. -1, until `scripts/migrate_conversation_lines.py` moves it), `agent_turns` (the send ledger,
   keyed by the send's `client_msg_id` within its conversation, TTL a day), `turn_stops` (a stopped reply, `_id` `<user>:<thread>`, TTL a day) and
   `sandy_traces` (one row per turn, thirty days, §2.3).
-- **Hardware** — `sandy_devices`, `sandy_nodes`, `sandy_device_keys`,
+- **Hardware**: `sandy_devices`, `sandy_nodes`, `sandy_device_keys`,
   `sandy_scenes`, `sandy_voiceprints`, `sandy_voice_enroll`, `sandy_firmware`, `sandy_firmware_chunks`,
   `node_pair_challenges`, `node_sightings`.
-- **The browser** — `sandy_browser_sites` (his level, sealed sign-in, and the backend hosts he allowed or refused per site),
+- **The browser**: `sandy_browser_sites` (his level, sealed sign-in, and the backend hosts he allowed or refused per site),
   `sandy_browser_forms` (each page's form map, 30 days) and `sandy_browser_jobs` (his fills, a day), all scoped and erased with the account (§2.4b).
-- **His skills notebook** — `sandy_skills` (one row a skill: name, `name_key` unique with
+- **His skills notebook**: `sandy_skills` (one row a skill: name, `name_key` unique with
   `user_id`, the short description, `status` draft | active | paused, `current` version,
   `successes` and `trial` of a draft, `activated_by` yes | screen | auto, `last_used_at`) and
   `sandy_skill_versions` (one row a version, `_id` `<skill>:<n>`, never changed once written: when
@@ -3587,34 +3984,34 @@ Written today, and what reads it:
   `sandy_users.skills_auto` (his permission for a draft to turn on after two clean trials) is
   set by `skill_store.set_auto` only, which refuses under `ctx.IN_TOOL`. A change sends
   `{"sync": "skills"}` (`schedule_sync`). Erased with the account and with a reset.
-- **Learning (phase five)** — `sandy_rules` (his rules: text, lang, status active | paused,
+- **Learning (phase five)**: `sandy_rules` (his rules: text, lang, status active | paused,
   source, the rule it `replaced`; `features/rules_store.py`), scoped on `user_id`, erased with
   the account and with a reset (§2.4c); `sandy_suggestions` (what she offers to do on her own, one
   row per routine, and the day's offer slots; `features/suggestions_store.py`), scoped, unique on
   `(user_id, key)`, TTL on `expire_at` for the open ones, erased with the account and a reset (§2.4d).
-- **Listening (phase eight)** — `sandy_listen` (`features/listen_store.py`, one row a session:
+- **Listening (phase eight)**: `sandy_listen` (`features/listen_store.py`, one row a session:
   channel, lang, status open | ended | saved | discarded, sealed `segments` by batch number, the
   sealed digest, `note_id`), scoped on `user_id`, TTL on `expire_at` (30 days after it ends, at once
   when discarded), erased with the account and with a reset (§3.3). `sandy_users.listen_consent_at`
   is forgotten by a reset.
-- **Pages (phase four)** — `sandy_boards`, `sandy_board_versions`, `sandy_board_presses`
+- **Pages (phase four)**: `sandy_boards`, `sandy_board_versions`, `sandy_board_presses`
   (`blocks/boards.py`, §2.12), scoped on `user_id`, erased with the account and with a reset.
-- **Phase nine** (§2.4e) — `sandy_jobs` (background work: sealed request and result, status
+- **Phase nine** (§2.4e): `sandy_jobs` (background work: sealed request and result, status
   running | done | failed | stopped, steps, beat, `told_at`, `seen`; `features/jobs.py`),
   `sandy_call_inbox` (a job's end waiting for an open call; `voice_ws/inbox.py`), `sandy_people`
   (the people he talks about, sealed words, plain `key`/`aka`; `features/people_store.py`), all
   scoped on `user_id` and erased with the account (`account_delete`); `sandy_users.brief_told` is
   forgotten by a reset (`USER_ROW_FORGOTTEN`).
-- **The radio** (§2.4f) — `sandy_radio` (his one station, favourite and `rev`, scoped, erased with
+- **The radio** (§2.4f): `sandy_radio` (his one station, favourite and `rev`, scoped, erased with
   the account) and `sandy_radio_health` (shared, one row a curated station: `fails_in_row`,
   `benched`, `url_now`, `phone_dead`; `NOT_ERASED`, no user in it).
-- **Everything else** — `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
+- **Everything else**: `sandy_focus`, `sandy_photos` + the `sandy_photo_files`
   GridFS bucket, `sandy_push_tokens`, `sandy_daily_nudge`, `sandy_nudge_locks`.
 
 The pre-blocks stores (`sandy_tasks`, `sandy_facts`, `web_chat_history`, `guest_usage` and
 the rest of the old per-feature collections) were dropped on 9 Dec 2026. Account deletion
 (`features/account_delete.py`) erases a person's rows in every collection above:
-most by `user_id` or `chat_id`, `sandy_voice_enroll` by `_id`, `turn_stops` by its `<user>:` prefix — so a deleted account leaves nothing behind.
+most by `user_id` or `chat_id`, `sandy_voice_enroll` by `_id`, `turn_stops` by its `<user>:` prefix, so a deleted account leaves nothing behind.
 Every collection the code opens is either erased there or named in
 `account_delete.NOT_ERASED` with its reason (hardware keys, TTL'd nonces, firmware);
 `tests/test_every_collection_is_erased_or_excused.py` reads the code (`db[...]`, `scoped(db, …)`,
@@ -3630,10 +4027,10 @@ goes (`USER_ROW_FORGOTTEN`: onboarding back to new, persona, budget, city, the s
 settings). Every field the code writes to that row is in one of the two;
 `tests/test_reset_keeps_the_account.py` fails on one that is not.
 
-Indexes are created at boot on the raw handle — by each store's `init_*` and
+Indexes are created at boot on the raw handle, by each store's `init_*` and
 `init_blocks`, and by `bootstrap.ensure_indexes()` for the rest (pending state,
-prompt cache, pairing TTLs, conversations, focus, and one active focus session
-per user, `focus_store.ensure_one_active`, which first closes the extra ones, the newest kept) — one `try` per
+prompt cache, pairing TTLs, conversations, attachments, the fills' `steel_id`, focus, and one active focus session
+per user, `focus_store.ensure_one_active`, which first closes the extra ones, the newest kept), one `try` per
 index, so one failure cannot skip the rest. `sandy_stm`'s three are created on
 first use by `brain/stm.py::_ensure_stm_indexes`, same one-try-each rule, and
 retried until they exist: `(user_id, updated_at desc)` is what keeps the
@@ -3643,7 +4040,7 @@ cross-channel read from scanning every conversation on the server.
 
 ## 9. Tests and CI
 
-266 test files, pytest + mongomock, no hardware and no live credentials needed.
+About 420 test files, pytest + mongomock, no hardware and no live credentials needed.
 `tests/test_voice_ws_integration.py` is the one local integration set: it starts the real
 app on a local port and talks to `/voice` over a real WebSocket, with only Gemini faked
 (handshake, replay, oversized frames, relay order, barge-in, a hanging tool, a hanging
@@ -3651,8 +4048,8 @@ dial, quota, disconnect cleanup, the call lease, the per-worker cap, repeated cy
 Everything else drives functions directly. Nothing in the suite reaches real Gemini or a board.
 `tests/test_device_system.py` carries the headline guarantee: the brain may only
 act on a **registered** device with a **validated** action, and refuses with the
-allowed list rather than guessing. `tests/test_routes_kept.py` pins every route a
-client calls; `tests/test_tenant_isolation.py` runs every store through the
+allowed list rather than guessing. `tests/contracts/` holds the contracts between the
+parts (§2.9b); `tests/test_tenant_isolation.py` runs every store through the
 isolation contract; the `test_brain_*` files drive the loop with a scripted model.
 The radio (§2.4f): `test_radio_tools.py` (the tools, the curated file, no on-demand music in the
 code), `test_radio_relay.py` (the relay with a fake feeder and clock), `test_radio_health.py`
@@ -3670,9 +4067,24 @@ run's log, result bundle and failed tests by name in `ios/test-results/` (not in
 bundle's principal class (`SandyAppTests/TestRun.swift`, `INFOPLIST_KEY_NSPrincipalClass`)
 removes the cache folders of the accounts the tests made once the run ends.
 
-CI (`.github/workflows/tests.yml`): pytest with coverage → Codecov → `bandit -ll`
-→ `ruff check` → a secret scan that fails the build if a `.env`, key, or
-service-account JSON is ever tracked.
+**The gate** (`scripts/gate`, its README is the reference): one command, `fast` or `full`, run by
+hand, by the pre-push hook (`.githooks/pre-push`, off until the owner sets `core.hooksPath`) and by
+CI. It maps what changed since `origin/main` to the server, the app or the robot and runs those
+checks (the server tests in order; `SANDY_GATE_PARALLEL=1` runs them in four processes, off by default; the contracts of §2.9b on their own, `gate contracts`, and in fast and full); a path it cannot place runs everything. Each check says passed, failed, skipped, blocked
+(a tool missing) or needs the robot, and a failure names the file and line. The checks are one
+list, `CHECKS` in `scripts/gate/checks.py`; the debt they hold back (big files, repeated code,
+unused names, SwiftLint warnings) is `scripts/gate/baseline.json`, which can only go down.
+`tests/test_gate.py` plants each kind of fault in a throwaway repository. A commit that says it
+fixes a bug changes a test, or says why not on a line `No-test: <reason>`. The server tests name
+every skip with its reason, and in CI a skip fails unless `CI_SKIPS_ALLOWED` lists it.
+A fourth level, `speed`, runs on its own (README, «The speed level»): every query the server's
+code makes in the tests held to the indexes it makes as it boots or on first use (`tests/query_recorder.py`,
+`scripts/gate/queries.py`, the known ones the `queries` list of the baseline), the main routes'
+answer times on test data with her model replaced (`speed_server.py`), the app's start
+(`SandyAppUITests`), and the firmware's size and memory from a real build. It measures only when
+nothing else builds or tests on the Mac (`speed.busy`, asked before a time and again after it), and its budgets (`speed.json`) come only
+from such a measurement (`--record`); with none, blocked. Scrolling needs a signed-in account on
+the simulator and is blocked.
 
 The public pages (`.github/workflows/pages.yml`): on a push to `main` that changes `site/`,
 that folder alone goes to GitHub Pages (Settings > Pages > Source: GitHub Actions). Never
@@ -3683,28 +4095,39 @@ nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), 
 artifact kept 7 days, then restored into a throwaway server under `<db>_restore_check` and
 failed unless every document came back. Atlas M0 keeps no backups of its own.
 
-**CI gates the client and the firmware too**, which §9 used to say it did not:
+CI (`.github/workflows/tests.yml`) answers under three names, `test`, `firmware` and `ios`, and each
+runs the gate for its area after giving it its tools:
 
-- `ios` job — `swiftc -typecheck` over every source, driven directly rather than
-  through a project file, because the `.xcodeproj` lives in the owner's build
-  copy and not in the repo. It catches what actually breaks here: a renamed
-  symbol, a wrong type, a missing argument. Then SwiftLint, deliberately after
-  the compile — ordered the other way, a long line hid the answer to "does it
-  still build?", which is the only question that can block a merge. No
-  `--strict`: the rules that crash an app are `error` in `.swiftlint.yml` and do
-  stop the build; the rest print as advice.
-- `firmware` job — a C declaration-order check and a real `idf.py build` of the
-  robot brain, against a placeholder `secrets.h`.
+- `test`: the server and the whole tree. A real MongoDB replica set for the transaction tests, and
+  the cJSON of `dependencies.lock`, checked by its hash, so `tests/test_firmware_link.py` (the
+  robot's link against the server's, both real) runs there; with `CI` set it fails without it
+  instead of skipping. Coverage goes to Codecov when the tests ran.
+- `firmware`: the gate inside the ESP-IDF v6.0.1 image: the C declaration-order check and a real
+  `idf.py build` of the robot brain, against a placeholder `secrets.h` the gate puts in and takes
+  away.
+- `ios`: green when two Macs side by side are, `ios-code` and `ios-app`. The first: the pinned
+  SwiftLint, then the gate: SwiftLint (errors and any warning over the baseline fail), `swiftc
+  -typecheck` over the app's sources, the layout engine's `swift test`, and any other check of the
+  app that needs no simulator. The second: `scripts/run_ios_tests.sh`, which builds the whole scheme
+  (the widgets and the share extension too) and runs the app's XCTests on a simulator, its results
+  kept as an artifact when it fails.
 
 Android has no gate because there is no Android (§7).
 
-Test and lint tooling is pinned in `requirements-dev.txt`, which CI installs
-alongside `requirements.txt`. It carries `pyOpenSSL>=23.2.0` — without it
+CI runs on push only, every branch, so a pull request runs once. A new push cancels the old run of
+the same branch; main always runs everything and is never cancelled, because Heroku waits for it.
+Its token only reads, and its actions are pinned by commit.
+
+Every package is pinned: `requirements.txt` names what the code uses, `constraints.txt` (which both
+requirements files read, so Heroku installs by it too) what those bring, `tests/test_pins.py` says
+when one is missing. One comes from the repo itself, not PyPI: browser-use's wheel in `cloud/vendor`
+(`--find-links`, §2.4b; `tests/test_vendored_browser_use.py` holds its code to the published one), and
+`constraints.txt` keeps its PyPI version, the one the gate asks the list of known holes about. Test and lint tooling is in `requirements-dev.txt`, which CI installs
+alongside. It carries `pyOpenSSL`: without it
 collection dies before the first test on an OpenSSL symbol mismatch
 (`AttributeError: module 'lib' has no attribute ...`), which this paragraph used
 to ask the next person to fix by hand. Coverage has a floor
-(`--cov-fail-under=55`, currently ~68%), and the Codecov upload is skipped on
-forks, where `secrets` are not available and it could only fail.
+(`COVERAGE_FLOOR` in `scripts/gate/checks.py`, 86; 88.6% on 22 Dec 2026).
 
 ---
 
@@ -3719,8 +4142,8 @@ ws.onopen    = () => ws.send(JSON.stringify({type:"hello",device_id:"probe",ts:D
 ws.onmessage = e  => console.log(e.data);
 ```
 
-The reply distinguishes every failure mode in the table in §3.1 — including
-whether the server has a key configured at all — without touching the robot.
+The reply distinguishes every failure mode in the table in §3.1, including
+whether the server has a key configured at all, without touching the robot.
 
 To prove the board's own key works, compute the HMAC where the secret lives
 (never paste it into a browser), generate candidate timestamps a little in the
@@ -3732,9 +4155,9 @@ to talk, and reports what the front end did with her own voice. Measure before t
 barge-in thresholds: on 9 Oct 2026 the reference wandered up to 300 ms behind the echo and the
 cancelling added 8 dB instead of removing any.
 
-**Serial log:** `Desktop/سجل-ساندي.command` on the owner's machine. On macOS the
-port must be opened *before* `stty` is applied and read from that same descriptor
-— `cat` reopening the port resets the termios settings and you get garbage.
+**Serial log:** on macOS the
+port must be opened *before* `stty` is applied and read from that same descriptor:
+`cat` reopening the port resets the termios settings and you get garbage.
 
 ---
 
@@ -3742,42 +4165,40 @@ port must be opened *before* `stty` is applied and read from that same descripto
 
 From `CONVENTIONS.md` and the owner's standing instructions:
 
-- **Never `git push` and never deploy.** Commit locally and say it is ready.
-- Removals must be complete — no dead code, no orphan imports, no stale wiring.
+- **Work goes on a branch; the owner merges it.** Nobody pushes to `main` or deploys by hand:
+  Heroku deploys `main` once its checks pass. No force push, and never past a failing gate.
+- Removals must be complete: no dead code, no orphan imports, no stale wiring.
 - No `except Exception: pass`. Catch the narrowest exception; broad catches only
   at true boundaries (background thread, request handler, external call).
 - One `logger = logging.getLogger(__name__)` per module, area-prefixed messages
   (`[router]`, `[auth]`, `[voice]`), lazy `%s` formatting, never `print`.
-- All fire-and-forget work goes through `utils/thread_pool.submit_background`.
-  Raw `threading.Thread` is not allowed for it (exempt: long-lived singletons such as the MQTT
-  reconnect watchdog and the speaker-model warm-up, and work the request waits on).
+- All fire-and-forget work goes through `utils/thread_pool.submit_background`. Work asked for later
+  (a burst of writes to settle first) goes through `submit_later`, one waiting thread for all of
+  it: no worker of the pool (ten) ever sleeps on a wait (`tests/test_background_never_sleeps.py`).
+  Raw `threading.Thread` is not allowed for it (exempt: long-lived singletons such as the
+  speaker-model warm-up, and work the request waits on).
 - Docs and commit messages in English. Conversation with the owner in Arabic.
-- **`docs/` is excluded by `.gitignore`.** Everything in it — the deploy map
-  (`REPOS_AND_DEPLOY.md`), the staging runbook (`STAGING.md`), the broker keys
-  (`BROKER_KEYS.md`) and the list of what is still open (`DOC_DEBT.md`) — exists only on
-  the owner's machine and never reaches GitHub. This file lives at the repo root deliberately,
-  so it survives a fresh clone.
+- `docs/` is excluded by `.gitignore`: working notes that exist only on the owner's machine.
+  What the project needs written down lives at the repo root.
 
 ## 12. Known defects, ranked
 
-Rewritten 25 Aug 2026. Every item was checked against the source, not carried
-forward: a ranked list nobody re-reads becomes a way of believing things that
-stopped being true.
+What is still wrong and nothing else: an item that is fixed is deleted from here.
 **Ranked by whether a customer can feel it.**
 
 ### Reaches a user
 
 0. **Per-board keys: enrolment is limited to the pairing window.** Since 19
    Sep 2026 a paired board still signing with the shared `SANDY_WS_HMAC_KEY` is
-   issued its own key in `auth_ok` (`features/device_keys`, NVS `sandy_vkey/k`)
-   — but only in the `ENROL_WINDOW_MIN` minutes after the owner pairs (or
+   issued its own key in `auth_ok` (`features/device_keys`, NVS `sandy_vkey/k`),
+   but only in the `ENROL_WINDOW_MIN` minutes after the owner pairs (or
    re-pairs) it (`node_store.pair_node` → `open_enrolment`). It then signs
    with it (`"kv": 2`) and the shared key is refused for that board.
    Un-pairing revokes it (`key_unknown`). What is left: inside
    the window, someone holding the shared key who connects as that board first
-   gets its key (the real board is then refused — visible, not silent).
+   gets its key (the real board is then refused, visible, not silent).
    Since 6 Dec 2026 the shared key no longer works for a paired board outside
-   its window: it gets `rekey_needed` (no broker login, no key), the robot shows
+   its window: it gets `rekey_needed` (no key), the robot shows
    `RE-SECURE IN APP` and backs off 60 s, and the owner types its pairing code again in
    the app, or taps «re-secure her» on the robot screen (`POST /api/devices/<node_id>/rekey`). Closing the window race fully still means
    writing each board's key at flash time.
@@ -3791,23 +4212,26 @@ stopped being true.
    it is in the rollout of, so a canary held at 0 % never hides the stable one; releases older than
    the newest one out to everyone are deleted with their chunks, `firmware_store._prune`), never a downgrade,
    bootloader rollback if the new image cannot reach Wi-Fi or, within thirteen minutes, the update
-   server (`_health_task`; time a call holds the network is not counted, and nothing rolls back
-   while a call is on). The version is noted as `trying` before
+   server (`_health_task`, `ota_trial`; time a call or the radio holds the network is not counted,
+   and nothing rolls back meanwhile; with the radio on, the server's answer on its own socket
+   confirms the image). The version is noted as `trying` before
    the boot slot is switched and stays noted until that image is confirmed (`ota_confirmed`), so an
-   old image the bootloader came back to finds it, counts the failed trial and, after
-   `OTA_BAD_MAX_TRIES` (2), is not offered it again. A failed check, download or
+   old image the bootloader came back to finds it, counts a strike and, after `OTA_FAILED_MAX` (2)
+   or `OTA_POWER_CUTS_MAX` (6) when the power went during the trial, is not offered it again. It
+   says so in an `update` event (`rolled_back`, `power_cut`, `buried`; the detail is the version). A failed check, download or
    install comes back in five minutes, doubling to an hour (`OTA_FAIL_RETRY_MAX_MS`), not
    after the six-hour period; nothing downloads under `OTA_MIN_RSSI` (-80 dBm), and from
    the download to the restart her face says `UPDATING - DO NOT UNPLUG` (status
-   `UPDATING`, part `UPDATE`, above every fault). The MQTT `ota`
-   command only triggers a check — it no longer takes a URL. Its value `force` (the app's
+   `UPDATING`, part `UPDATE`, above every fault). The `ota`
+   command only triggers a check; it no longer takes a URL. Its value `force` (the app's
    «update now», since 0.13.12) skips the `OTA_MIN_RSSI` wait for that one check and nothing
    else: a call, an image on trial, a known-bad release and the signature still stop it, the
    download is still hashed against what was signed, and a retry it schedules is unforced.
    An older board treats `force` as a plain check. Published images
    are always the sale build, which since 6 Dec 2026 is also the plain `idf.py build`
    (the dev build is opt-in, `idf.py -B build-dev -DSANDY_DEV=1`, and its LAN `/update`
-   takes only images carrying the release signature: `publish_firmware.py --flash-lan`).
+   takes only images carrying the release signature: `publish_firmware.py --flash-lan`, and one
+   older than the running version only with `--allow-older`; three silent receives end it).
    One exception, the owner's own robot with no cable or shared network: `--dev-to <device>`
    publishes `build-devota` (`-DSANDY_DEV=1 -DSANDY_NO_SECRETS=1`: dev features, the
    placeholder secrets, since anyone can fetch a published image) to that one device,
@@ -3822,9 +4246,9 @@ stopped being true.
    Both burn eFuses and cannot be undone, so they are for sold boards only, set once at
    provisioning (`scripts/provision_brain.py`), never on a development board: flash
    encryption in release mode, so esptool reads ciphertext, and secure boot v2, so only an
-   image signed with the owner's key boots. Until then the factory login and the shared voice
-   key can be read off any robot; the pairing tree (§4.5) keeps that login away from paired
-   robots, and one robot's own login reaches its own tree only.
+   image signed with the owner's key boots. Until then the shared voice key can be read
+   off any robot; the server refuses it for a robot whose own key is confirmed (§4.5), and a
+   robot's own key opens that robot's link only.
 1. **Sentry is wired but only as good as its DSN.** `integrations/error_tracking`
    starts at boot when `SENTRY_DSN` is set; `before_send` strips request
    bodies and query strings and, since 19 Sep 2026, log breadcrumbs down to their
@@ -3833,45 +4257,28 @@ stopped being true.
    (`before_send_transaction`).
    Without the DSN, failures are still discovered by the owner using the
    product.
-2. **The robot's body reacts with its face only.** Since phase nine her face does
-   (`features/face_events.py`, the `face_events` switch, §2.4e): an item done, a task's
-   result, background work running, done or failed. Gestures and melodies are still not
-   driven by anything she does: `face_events` never sends a sound or a light, and the
-   board side (servo gestures, melodies, light effects) waits for a caller.
-3. **A retried chat send: fixed.** The send carries `client_msg_id`, the server answers a
-   repeat from its ledger, and `ChatStore` resends under the same id.
-4. **A tool call costs two model calls in series** — the one that picks the tool
-   and the one that writes the answer; plain conversation is one. The fast path
-   answers a bare device command with none, and a turn of answer tools only
-   (§2.3) skips the second call. `[turn] …ms total — brain tools=[…]`
-   (§2.11) gives the time per message.
-
-9. **The chat model runs out under load, and its fallback has no credit.** On 28 Oct 2026
-   the `sandy-chat` deployment (`gpt-4o-mini`, Azure Spain Central) answered 429 «exceeded
-   token rate limit» at about 240 000 tokens a minute, and OpenAI direct, the fallback,
-   answered 429 «no credits remaining». The user sees `loop.ERROR_REPLY`. The fix is a
-   higher token quota on the deployment, or credit on the fallback.
-   The deployment itself retires on 14 Apr 2027: the chat must move to another model
-   well before then, and to Azure's `/v1/responses` with it:
-   `gpt-6-luna` refuses reasoning with tools on `/v1/chat/completions`. Its price in
-   `pricing.py` is from an outside page (`pricing.UNCONFIRMED`), to check on the first bill;
-   a cost counted from it is a warning in the log, once a process. The live voice model
-   `gemini-3.8-live` is priced the same way (its audio rates from an outside page), to check
-   on the first Google bill; before 29 Oct every voice turn was counted as free.
-   **The plan, owner's decision of 29 Oct 2026:** the chat stays on `sandy-chat` (with
-   `gpt-4.1` as its Azure fallback). `gpt-6-luna` on the Responses API is the one to replace
-   it before the April retirement, decided before January 2027. Its path is built and off
-   (`responses.py`; `SANDY_FLAGS` holds `"responses_api": []`, `SANDY_RESPONSES_DEPLOYMENT` is
-   set). Before the move: check that it remembers a fact about him
-   and adds items understood from talk without an explicit ask, in both languages, and check
-   its price on the first Azure bill.
-
-10. **A streamed reply in the wrong language: fixed (9 Dec 2026).** Each streamed piece is read
-   by the same check as the reply (`language_guard.streamed`, set by `/api/agent/stream`), and
-   one in the wrong language is never sent: the screen keeps the last right piece until the
-   final event brings the rewrite. No model call is added.
-
-11. **On a call, the first words of a reply in a third language can still be heard.** The
+2. **The robot's body reacts with its face only.** Her face answers what happens
+   (`features/face_events.py`, the `face_events` switch, §2.4e), and the buzzer plays for a
+   reminder and a focus session. Her neck's gestures and her light effects are still driven by
+   nothing she does: `face_events` never sends a sound or a light, by design (§2.4e).
+3. **A tool turn costs model calls in series.** The big model picks the tool, then writes the
+   answer; the light one is asked before them only when his words do not already ask for a tool
+   (§2.3). Plain conversation is the light call alone. The
+   fast path answers a bare device command with none, and a turn of answer tools only (§2.3)
+   skips the last call. The `[turn]` and `[timing]` log lines (§2.11) give the time per message.
+4. **The chat model must be replaced before 14 Apr 2027.** `sandy-chat` (`gpt-4o-mini`, Azure
+   Spain Central) retires that day. It is the light step, the background work's default and the
+   whole chat of any account without `responses_api`; only that switch's accounts have the big
+   model on the Responses path (`gpt-6.1-terra`, §2.3). It also runs out under load: on 28 Oct
+   2026 it answered 429 «exceeded token rate limit» at about 240 000 tokens a minute, and OpenAI
+   direct, the last fallback, answered 429 «no credits remaining», so the user saw the error
+   sentence (`lang.say("error")`). The other Azure deployment in between
+   (`AZURE_OPENAI_CHAT_FALLBACK_DEPLOYMENT`) helps only while it is set. The fix is a higher
+   token quota, or credit on the fallback.
+5. **Some prices are not the provider's own.** Those in `pricing.UNCONFIRMED` (the Responses
+   models, the live voice, her reading voice) come from outside pages and are to be checked on
+   the first bill; a cost counted from one is a warning in the log, once a process.
+6. **On a call, the first words of a reply in a third language can still be heard.** The
    native-audio Live models ignore `speech_config.language_code` and pick their language from
    what they heard (§3). The instruction's rule makes it rare. Since 15 Dec 2026 a reply is cut
    once its first four words read as a third language and she answers again (§3), so he hears
@@ -3881,41 +4288,5 @@ stopped being true.
 
 ### Real, but nobody hits it today
 
-5. **Staging: built, not yet created.** The code side is in (§1, `env_guard`); the owner
-   creates the Heroku app from `docs/STAGING.md`.
-6. **`GeminiLiveManager`'s own `URLSession`: fixed.** The call's socket now comes
-   from the app's shared `APIClient.session`. (A scene was also sent twice per apply —
-   once by `apply_scene`, again by its callers; `apply_scene` alone sends it now.)
-
-7. **Related-memory recall: fixed.** `context.similar_entries` now asks the
-   Atlas vector index `entries_vector` (on `sandy_entries.embedding`, filter fields
-   `user_id` and `kind`) through `ScopedCollection.vector_search`, which puts the
-   tenant in the `$vectorSearch` filter. The index lives in Atlas, but its definition
-   lives in `blocks/vector_index.py` (1536 dims, cosine, filters `user_id` and `kind`):
-   every boot runs `vector_index.ensure` once on the shared pool, which makes it when
-   it is missing and leaves one that is there alone; a failure is a warning and boot
-   carries on. `scripts/ensure_vector_index.py` does the same by hand. A missing index
-   makes `$vectorSearch` return nothing, not an error, so an empty answer is checked
-   (`vector_index.not_ready_reason`, once per process when ready) and a missing or
-   still-building index is logged by name before the word search. Encrypted rows (moods,
-   facts) are never embedded, so they are never found this way.
-
-### Hardware, and the owner already knows
-
-12. **Voice status clips are not made yet.** The hook, the player and the rules are in
-   (0.13.10, §4.2), but the pack is not in git: until `scripts/make_status_clips.py` is run
-   (`--from-gemini` with a Gemini key, or `--from-recording` with one take of every line) and
-   `main/clips/status_clips.bin` committed, she shows each status and says nothing.
-
-### Checked and closed since the last version of this list
-
-The firmware **is** built in CI (`idf.py build`, §9), so "never compiled" is no
-longer true. The control page **exists** (`ios/SandyApp/Features/Control/`). Nothing
-global is left on the broker (§4.5), and nothing is owner-only on the way to a device. The display **has** an Arabic font at 24 and 32 pixels
-(`firmware/brain-core/main/fonts/`). `feature_flags.py` (unused) was removed. Servo easing and ten gestures are in
-(`sandy_servo.c`). The visitor approval flow and the JSON profile store are gone.
-The brain **is** told which devices exist: `context.devices_line` lists them by name and room in the chat prompt and in the call's per-session context (`voice_ws/memory.session_context`, uncached). Phase 5 closed three more by deleting what they were about: `tool_health` (no
-tool registry left), the 28-round-trip warm turn (the persona-directive build
-and the old memory layers are gone), and the router-then-reply pair on every
-message (plain chat is one call). Since then: the voiceprint has a client (Robot ›
-«صوتي», §3.2), and two-mic separation is the esp-sr front end's (§4).
+7. **Staging: built, not yet created.** The code side is in (§1, `env_guard`); the Heroku app
+   is not there yet.

@@ -10,13 +10,31 @@ idf_component_register(
         "sandy_motors.c"
         "sandy_touch.c"
         "sandy_mic.c"
-        "sandy_mqtt.c"
+        "sandy_link.c"
+        "sandy_commands.c"
         "sandy_ota.c"
+        "sandy_ota_rules.c"
         "sandy_net_busy.c"
         "sandy_reach.c"
         "sandy_clock.c"
         "sandy_face.c"
+        "sandy_face_lcd.c"
+        "sandy_face_look.c"
+        "sandy_face_focus.c"
+        "sandy_face_lines.c"
+        "sandy_face_moves.c"
+        "sandy_face_life.c"
+        "sandy_face_build.c"
         "sandy_voice.c"
+        "sandy_voice_key.c"
+        "sandy_voice_ref.c"
+        "sandy_voice_radio.c"
+        "sandy_voice_frames.c"
+        "sandy_voice_ws.c"
+        "sandy_voice_tx.c"
+        "sandy_voice_spk.c"
+        "sandy_voice_mic.c"
+        "sandy_voice_hear.c"
         "sandy_ws_tls.c"
         "sandy_spktest.c"
         "sandy_remote.c"
@@ -25,6 +43,7 @@ idf_component_register(
         "sandy_led.c"
         "sandy_status.c"
         "sandy_say_rules.c"
+        "sandy_rx_rules.c"
         "sandy_clips.c"
         "sandy_health.c"
         "sandy_events.c"
@@ -46,7 +65,6 @@ idf_component_register(
         esp_wifi
         espcoredump
         esp_event
-        mqtt
         nvs_flash
         driver
         esp_driver_i2s
@@ -100,7 +118,13 @@ target_include_directories(${COMPONENT_LIB} PRIVATE "${tcp_transport_dir}/privat
 # opt-in, in its own folder, and its LAN upload takes only signed images:
 #   idf.py -B build-dev -DSANDY_DEV=1 build
 # -DSANDY_RETAIL=1 (publish_firmware.py's build-retail) forces the sale build either way.
+# -DSANDY_ECHO_PROBE=1 adds the echo probe to a dev build (scripts/echo_probe.py): with it,
+# anyone on the LAN can record the room and open a call, so it is for the bench only.
 if(SANDY_DEV AND NOT SANDY_RETAIL)
+    if(SANDY_ECHO_PROBE)
+        message(STATUS "Sandy brain: echo probe on (anyone on the LAN can record the room)")
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE SANDY_ECHO_PROBE=1)
+    endif()
     if(SANDY_NO_SECRETS)
         # The owner's dev build sent through the server (publish_firmware.py --dev-to): the
         # image can be fetched by anyone, so it carries the placeholder, not secrets.h.

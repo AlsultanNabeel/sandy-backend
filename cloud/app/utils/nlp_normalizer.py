@@ -2,8 +2,8 @@
 
 import re
 
-_ARABIC_INDIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-_EASTERN_ARABIC_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
+# «٠١٢» and «۰۱۲» as 012, for whoever reads a number he wrote.
+LATIN_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
 def normalize_user_message(text: str) -> str:
@@ -11,6 +11,6 @@ def normalize_user_message(text: str) -> str:
     if not text:
         return ""
 
-    normalized = text.translate(_ARABIC_INDIC_DIGITS).translate(_EASTERN_ARABIC_DIGITS)
+    normalized = text.translate(LATIN_DIGITS)
     normalized = normalized.replace("،", ",").replace("؟", "?").replace("ـ", "")
     return re.sub(r"\s+", " ", normalized).strip()

@@ -14,7 +14,7 @@ import mongomock
 import pytest
 
 from app import db as appdb
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import handshake
 from app.api.voice_ws.memory import get_voice_channel, get_voice_identity
 
 SHARED = b"shared-test-key"
@@ -42,7 +42,7 @@ def _hello(device_id, key=SHARED):
 def db(monkeypatch):
     d = mongomock.MongoClient().db
     appdb.configure(d)
-    monkeypatch.setattr(sess, "_HMAC_KEY", SHARED)
+    monkeypatch.setattr(handshake, "_HMAC_KEY", SHARED)
     d["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "owner-1"})
     from app.features.device_keys import open_enrolment
     open_enrolment("8421")          # just paired: the shared key is still its way in
@@ -51,19 +51,19 @@ def db(monkeypatch):
 
 
 def test_an_unpaired_board_does_not_inherit_the_last_caller(db):
-    assert sess._authenticate(_WS(_hello("8421")), "t")
+    assert handshake._authenticate(_WS(_hello("8421")), "t")
     assert get_voice_identity() == "owner-1"
 
     # Same thread, next connection: a board its owner has not paired yet.
-    assert sess._authenticate(_WS(_hello("9999")), "t")
+    assert handshake._authenticate(_WS(_hello("9999")), "t")
     assert get_voice_identity() == "", "an unpaired robot spoke as the previous customer"
 
 
 def test_a_refused_handshake_leaves_no_identity_behind(db):
-    assert sess._authenticate(_WS(_hello("8421")), "t")
+    assert handshake._authenticate(_WS(_hello("8421")), "t")
     bad = _hello("9999")
     bad["hmac"] = "00"
-    assert not sess._authenticate(_WS(bad), "t")
+    assert not handshake._authenticate(_WS(bad), "t")
     assert get_voice_identity() == ""
     assert get_voice_channel() == "الصوت"
 
@@ -88,7 +88,7 @@ def voiceprint_owner(db, monkeypatch):
 def test_the_app_call_is_not_handed_the_robot_s_guarded_instruction(voiceprint_owner):
     """Built on a pool thread, where the session's channel never arrives."""
     from app.api.voice_ws.memory import set_voice_channel
-    from app.api.voice_ws.session import _APP_CHANNEL, _ROBOT_CHANNEL
+    from app.api.voice_ws._config import _APP_CHANNEL, _ROBOT_CHANNEL
 
     vt = voiceprint_owner
     set_voice_channel("")                     # what a pool thread has
@@ -104,10 +104,11 @@ def test_the_app_call_is_not_handed_the_robot_s_guarded_instruction(voiceprint_o
 def test_the_gate_is_read_once_per_session_off_the_audio_loop():
     """No voiceprint lookup on the loop that relays audio, per sentence or per reply."""
     import inspect
-    from app.api.voice_ws import session, speaker
+    from app.api.voice_ws import listen_mode, live_relay, playback, speaker, spoken_turn, tool_rounds
 
     assert "has_profile" not in inspect.getsource(speaker._verify_and_inject)
-    assert "speaker_gate(" not in inspect.getsource(session._live_to_device)
+    for relay in (live_relay._live_to_device, listen_mode, playback, spoken_turn, tool_rounds):
+        assert "speaker_gate(" not in inspect.getsource(relay)
     assert not hasattr(speaker, "_speaker_gate_enabled")
 
 
@@ -116,7 +117,7 @@ def test_the_call_s_clock_is_in_the_caller_s_own_zone(db):
     block was built with no user active, so the zone fell back to the default."""
     import inspect
     from app.api.voice_ws import memory, session
-    from app.api.voice_ws.session import _ROBOT_CHANNEL
+    from app.api.voice_ws._config import _ROBOT_CHANNEL
     from app.utils import time as utime
 
     db["sandy_users"].insert_one({"_id": "u-toronto", "timezone": "America/Toronto"})

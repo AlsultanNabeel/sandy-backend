@@ -20,6 +20,7 @@ import functools
 
 from flask import jsonify, request
 
+from app.api._common import switched
 from app.api.auth_handlers import require_tenant
 from app.api.metering import is_owner_account
 from app.blocks import events
@@ -33,13 +34,7 @@ _BAR = ("stop", "next", "louder", "quieter", "volume", "sleep", "sleep_cancel", 
         "favorite_play")
 
 
-def _switched(view):
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        if not R.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
+_switched = switched(lambda user_id: R.offered(user_id))
 
 
 def _owner(view):

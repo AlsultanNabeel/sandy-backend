@@ -8,11 +8,20 @@ struct ChatMessage: Identifiable {
     var text: String
     /// A line of the user's that did not go through; its bubble offers «أعد المحاولة».
     var failed = false
+    /// A reply whose connection dropped for good before its end: what arrived of it.
+    var cut = false
     /// Photos and documents sent with it, or the picture Sandy drew.
     var attachments: [ChatAttachment] = []
+    /// Those of them not on the server yet: the line's next send takes them up first.
+    var picks: [WaitingPick] = []
     /// A line of the user's: the id its send went under, so «أعد المحاولة» sends it again as
     /// the same message (the server answers a turn it already ran from its ledger).
     var clientMsgId: String?
+    /// The id of its send that failed, when it was answered again under another one.
+    var failedSend: String?
+    /// A line of the user's that found no internet: when. Back within
+    /// `ChatStore.sendsItselfWithin` it goes by itself, later it asks first.
+    var offlineSince: Date?
     /// The fill a reply of Sandy's named: «خليني أشوف» under it, from the reply's `live`, never
     /// a link in its words.
     var liveJob: String?
@@ -27,6 +36,8 @@ struct ChatMessage: Identifiable {
     var undoneLine: String?
     /// With his «reply on the robot» switch on: the robot said it, or why it could not.
     var robotVoice: RobotVoiceHeard?
+    /// Its place in the thread as the server keeps it; nil until a line sent here is read back.
+    var seq: Int?
 }
 
 /// What a reply deleted or changed, for the «تراجع» shown after it (`POST /api/undo`).
@@ -79,6 +90,8 @@ struct DialectOption: Identifiable {
 struct PersonaData {
     var dialect: String = "palestinian"
     var customInstructions: String = ""
+    var replyModel: String = "auto"   // "auto" | "big": which model writes chat replies
+    var replyLength: String = "auto"  // "auto" | "short" | "normal" | "long"
     var availableDialects: [DialectOption] = []
 }
 
@@ -86,15 +99,7 @@ struct PersonaData {
 struct TaskItem: Identifiable {
     let id: String
     let text: String
-    var done: Bool
-    let dueAt: String       // ISO أو فاضي
-    var note: String = ""    // ملاحظة اختيارية
     var priority: String = "normal"   // "low" | "normal" | "high"
-}
-
-struct ListResult<T> {
-    let items: [T]
-    let demo: Bool
 }
 
 // ── الفوكس + المشاهد ──
@@ -110,9 +115,8 @@ struct FocusStatus {
     var breakMin: Int = 0
     var remainingSec: Int = 0
     var totalSec: Int = 0
-    var demo: Bool = false
     /// When the phase now ends, from the server's clock (`phase_ends_at_ms`).
-    var phaseEndsAt: Date? = nil
+    var phaseEndsAt: Date?
     var isBreak: Bool { phase == "break" }
 }
 
@@ -140,22 +144,17 @@ struct FocusSession: Identifiable {
 
 // ── الأجهزة والوحدات — /api/devices و /api/nodes ──
 
-/// مخرج على وحدة ساندي مربوطة — الطريقة الوحيدة اللي بيوصل فيها جهاز. جهاز انحفظ قبل
-/// بموضوع MQTT خام أو عنوان ويب بيوصل بنوعه، وما بيوصله أمر (`isSupported`).
+/// مخرج على وحدة ساندي مربوطة — الطريقة الوحيدة اللي بيوصل فيها جهاز.
 struct DeviceTransport: Equatable {
-    let kind: String
     let nodeId: String
     let output: String
-
-    var isSupported: Bool { kind == "node" }
 
     var asDict: [String: Any] {
         ["kind": "node", "node_id": nodeId, "output": output]
     }
 
     static func from(_ raw: [String: Any]) -> DeviceTransport {
-        DeviceTransport(kind: raw["kind"] as? String ?? "",
-                        nodeId: raw["node_id"] as? String ?? "",
+        DeviceTransport(nodeId: raw["node_id"] as? String ?? "",
                         output: raw["output"] as? String ?? "")
     }
 }
@@ -287,17 +286,18 @@ struct SubscriptionStatus {
     let isSubscriber: Bool
 }
 
-enum APIErrorKind { case connection, unauthorized, server, decoding, unknown }
+/// `updateRequired`: the server no longer serves this version of the app.
+enum APIErrorKind { case connection, unauthorized, server, updateRequired, unknown }
 
 struct APIError: LocalizedError {
     let message: String
     /// رمز الخطأ الآلي (`error`) للتفريع بالكود؛ `message` للعرض.
-    var code: String? = nil
+    var code: String?
     var kind: APIErrorKind = .unknown
     /// The HTTP status when the server answered (nil for no connection or a bad reply).
-    var status: Int? = nil
+    var status: Int?
     /// How long the server asked to wait before trying again (a 429's `Retry-After`).
-    var retryAfter: TimeInterval? = nil
+    var retryAfter: TimeInterval?
     var errorDescription: String? { message }
 }
 

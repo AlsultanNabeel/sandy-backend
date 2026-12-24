@@ -24,23 +24,52 @@ boundary of whichever frame it is inside.
 """
 from __future__ import annotations
 
+from call_source import call_source
+
 
 def test_the_session_is_told_to_compress_instead_of_dying():
     """Without this an audio session is over at fifteen minutes, full stop."""
+
+
+    src = call_source()
+    assert "context_window_compression=_compression(" in src
+    assert "session_resumption" in src
+
+
+def test_the_window_keeps_the_talk_whatever_the_instruction_size():
+    """24 Dec 2026: every turn of a real call reported the same context, about 25,600
+    tokens, and she asked again what he had just answered. The instruction and the tools
+    alone were over the fixed trigger (25,000) and the window (8,000); the sliding window
+    never drops them (Google: system instructions «always stay at the beginning»), so each
+    cut threw away every turn before. Both numbers now start from the call's own fixed part."""
+    from google.genai import types
+
+    from app.api.voice_ws._config import _TALK_KEPT_TOKENS, _TALK_MAX_TOKENS
+    from app.api.voice_ws.live_dial import _compression
+
+    tool = types.Tool(function_declarations=[types.FunctionDeclaration(
+        name="recall", description="ابحثي بذاكرته " * 2000)])
+    for chars in (2_000, 60_000, 200_000):
+        instruction = "ساندي " * (chars // 6)
+        bare = _compression(types, instruction, [])
+        fixed = len(instruction) / 3.2       # fewer tokens than this many characters
+        kept = bare.sliding_window.target_tokens
+        assert kept >= fixed + _TALK_KEPT_TOKENS, (chars, kept)
+        assert bare.trigger_tokens >= fixed + _TALK_MAX_TOKENS
+        assert bare.trigger_tokens > kept
+        with_tools = _compression(types, instruction, [tool])
+        assert with_tools.sliding_window.target_tokens >= kept + 24_000 / 3.2, \
+            "the tools' declarations are part of what is never dropped"
+    # Five minutes of both voices at Google's twenty-five tokens a second.
+    assert _TALK_KEPT_TOKENS >= 5 * 60 * 25
+    assert _TALK_MAX_TOKENS > _TALK_KEPT_TOKENS
+
+
+def test_the_probe_dials_with_the_calls_own_window():
     import pathlib
 
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws._config import (
-        _COMPRESS_TRIGGER_TOKENS,
-        _COMPRESS_WINDOW_TOKENS,
-    )
-
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
-    assert "context_window_compression" in src
-    assert "session_resumption" in src
-    # Google's numbers: audio accumulates about twenty-five tokens a second.
-    assert _COMPRESS_TRIGGER_TOKENS >= 20_000
-    assert 0 < _COMPRESS_WINDOW_TOKENS < _COMPRESS_TRIGGER_TOKENS
+    probe = (pathlib.Path(__file__).resolve().parent.parent / "scripts" / "voice_probe.py")
+    assert "_compression(types, instruction, live_tools" in probe.read_text(encoding="utf-8")
 
 
 def test_the_chunk_sent_to_gemini_is_the_size_google_asks_for():
@@ -55,11 +84,9 @@ def test_the_chunk_sent_to_gemini_is_the_size_google_asks_for():
 def test_a_goaway_is_heard_and_the_handle_is_kept():
     """The two together are the whole reconnect. Either alone is useless: a
     handle nobody uses, or a reconnect that has forgotten the conversation."""
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert 'live_state["goaway"] = True' in src, "the warning is still ignored"
     assert 'live_state["resume"] = handle' in src, "the handle is thrown away"
     assert "reconnecting to the same session" in src
@@ -85,14 +112,14 @@ def test_the_reader_reports_when_the_robot_is_gone():
     still waiting would be abandoned."""
     import asyncio
 
-    import app.api.voice_ws.session as session_mod
+    import app.api.voice_ws.device_reader as device_reader
 
     class _ClosedSocket:
         def receive(self, timeout=None):
             raise ConnectionError("the robot is gone")
 
     async def _run() -> None:
-        reader = session_mod._DeviceReader(_ClosedSocket())
+        reader = device_reader._DeviceReader(_ClosedSocket())
         assert reader.finished is False, "a fresh reader claims the device left"
         reader.start()
         # The bridge ends when `frames()` returns; that is the same moment.
@@ -114,13 +141,11 @@ def test_a_finished_turn_reports_audio_and_not_only_characters():
     identically to one that produced silence — two entirely different faults
     wearing the same line, and a week spent chasing the wrong one.
     """
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert "bytes of audio" in src, "the one line that matters still counts text"
-    assert '_turn_audio["n"] = 0' in src, \
+    assert 'play.turn_audio["n"] = 0' in src, \
         "the counter is never reset, so every turn reports the whole call"
 
 
@@ -137,11 +162,9 @@ def test_the_voice_path_does_not_think_before_it_speaks():
     conversation waits three extra seconds for a slightly better sentence —
     thinking belongs to the chat path, not to speech.
     """
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert "thinking_budget=0" in src, "the voice path is thinking again"
     assert "include_thoughts=False" in src, \
         "the model's reasoning would be read aloud as if it were the answer"

@@ -3,8 +3,9 @@ import Foundation
 
 enum DeepLink: Equatable {
     case call, chat, quickAdd, scheduledTasks, suggestions, hub
-    /// A page to sign in to by hand (`sandy://browser/login?url=…`).
-    case browserLogin(URL)
+    /// A page to sign in to by hand (`sandy://browser/login?url=…`); `outside` when another app
+    /// or a web page opened it: only for a site already on his list.
+    case browserLogin(URL, outside: Bool)
     /// «Sandy's browser» for a fill (`sandy://browser/live?job=…`).
     case browserLive(String)
     /// The Sites screen on one site, from a refusal for its level (`sandy://browser/site?site=…`).
@@ -47,9 +48,10 @@ final class DeepLinkRouter: ObservableObject {
 
     let endCall = PassthroughSubject<Void, Never>()
 
-    /// Returns false for URLs that are not ours (e.g. Google sign-in).
+    /// Returns false for URLs that are not ours (e.g. Google sign-in). `outside` is false only
+    /// for a link tapped in the app itself (her reply).
     @discardableResult
-    func handle(_ url: URL) -> Bool {
+    func handle(_ url: URL, outside: Bool = true) -> Bool {
         guard url.scheme?.lowercased() == "sandy" else { return false }
         let host = (url.host ?? "").lowercased()
         let path = url.path.lowercased()
@@ -61,38 +63,45 @@ final class DeepLinkRouter: ObservableObject {
             } else if !CallLiveActivity.shared.isCallRunning {
                 ask(.call)
             }
-        case "chat":
-            ask(.chat)
-        case "quickadd":
-            ask(.quickAdd)
-        case "tasks":
-            ask(.scheduledTasks)
-        case "suggestions":
-            ask(.suggestions)
-        case "hub":
-            ask(.hub)
         case "browser":
-            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            let value = { (name: String) in query.first { $0.name == name }?.value }
-            if path == "/login", let raw = value("url"), let page = URL(string: raw),
-               ["http", "https"].contains(page.scheme?.lowercased() ?? "") {
-                ask(.browserLogin(page))
-            } else if path == "/live", let job = value("job"), !job.isEmpty {
-                ask(.browserLive(job))
-            } else if path == "/site", let site = value("site").map(BrowserSite.name(of:)), !site.isEmpty {
-                ask(.browserSite(site))
-            }
+            if let link = Self.browserLink(url, path: path, outside: outside) { ask(link) }
         case "boards":
-            let id = String(url.path.dropFirst())
-            if !id.isEmpty, id.count <= 64, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
-                ask(.board(id))
-            }
+            if let id = Self.boardID(url) { ask(.board(id)) }
         case "focus":
             if path == "/stop" { FocusLiveActivity.shared.stopFromLink() }
         default:
-            break
+            if let link = Self.screens[host] { ask(link) }
         }
         return true
+    }
+
+    /// The links that only open a screen, by their host.
+    private static let screens: [String: DeepLink] = [
+        "chat": .chat, "quickadd": .quickAdd, "tasks": .scheduledTasks, "suggestions": .suggestions, "hub": .hub,
+    ]
+
+    /// A `sandy://browser/...` link: a sign-in page (https only), a fill to watch, or a site.
+    private static func browserLink(_ url: URL, path: String, outside: Bool) -> DeepLink? {
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let value = { (name: String) in query.first { $0.name == name }?.value }
+        if path == "/login", let raw = value("url"), let page = URL(string: raw),
+           page.scheme?.lowercased() == "https", page.host != nil {
+            return .browserLogin(page, outside: outside)
+        } else if path == "/live", let job = value("job"), !job.isEmpty {
+            return .browserLive(job)
+        } else if path == "/site", let site = value("site").map(BrowserSite.name(of:)), !site.isEmpty {
+            return .browserSite(site)
+        }
+        return nil
+    }
+
+    /// A page's id from `sandy://boards/<id>`: letters and digits only, at most 64.
+    private static func boardID(_ url: URL) -> String? {
+        let id = String(url.path.dropFirst())
+        guard !id.isEmpty, id.count <= 64, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else {
+            return nil
+        }
+        return id
     }
 
     /// Link left by the Control Center intent; ignored if stale so it can't start a call days later.

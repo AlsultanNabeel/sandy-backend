@@ -10,7 +10,8 @@ APP = Path(__file__).resolve().parent.parent / "ios" / "SandyApp"
 
 SCREENS = [
     "Features/Life/LifeView.swift",
-    "Features/Blocks/BlockDetail.swift",
+    # The detail card: its fields in BlockDetailCard, the draft that reads them in BlockDetail.
+    "Features/Blocks/BlockDetailCard.swift+Features/Blocks/BlockDetail.swift",
     "Features/Tables/TableRowSheet.swift",
     "Features/Control/DeviceSheet.swift",
     "Features/Control/NodeSheets.swift",
@@ -19,7 +20,7 @@ SCREENS = [
 
 @pytest.mark.parametrize("screen", SCREENS)
 def test_a_number_field_reads_arabic_digits(screen):
-    src = (APP / screen).read_text(encoding="utf-8")
+    src = "\n".join((APP / part).read_text(encoding="utf-8") for part in screen.split("+"))
     assert ".keyboardType(.numberPad)" in src or ".keyboardType(.decimalPad)" in src
     assert "Digits." in src, f"{screen} parses a typed number without Digits"
     for raw in ("Int(focusMin)", "Int(breakMin)", "Int(cycles)",

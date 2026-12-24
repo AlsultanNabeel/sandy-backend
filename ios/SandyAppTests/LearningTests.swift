@@ -90,7 +90,8 @@ final class LearningTests: XCTestCase {
         XCTAssertEqual(store.open.map(\.id), ["s1"])
         XCTAssertEqual(store.unwanted.map(\.id), ["s2"])
         XCTAssertEqual(store.today, SuggestionsToday(offered: 1, max: 2))
-        StubNetwork.install(json: #"{"ok": true, "id": "s1", "made": {"kind": "task_create", "id": "t1"}, "reply": "تمام"}"#)
+        StubNetwork.install(json: #"{"ok": true, "id": "s1", "made": {"kind": "task_create", "id": "t1"}, "# +
+            #""reply": "تمام"}"#)
         await store.accept(id: "s1", api: api)
         XCTAssertEqual(store.accepted.map(\.id), ["s1"])
         XCTAssertEqual(store.done, "تمام")
@@ -126,6 +127,27 @@ final class LearningTests: XCTestCase {
         StubNetwork.install(json: #"{"weekly": {"on": false, "weekday": null, "at": null}}"#)
         await store.setWeekly(WeeklySummary(on: false, weekday: nil, at: nil), api: api)
         XCTAssertFalse(store.weekly.on)
+    }
+
+    /// A wheel changes at every step: one request, with where he stopped.
+    func testFiveQuickStepsAreOneRequestWithTheLast() async throws {
+        let store = SuggestionsStore()
+        let api = TestClient.make()
+        StubNetwork.install(json: #"{"weekly": {"on": true, "weekday": 6, "at": "18:05"}}"#)
+        await withTaskGroup(of: Void.self) { group in
+            for minute in 1...5 {
+                group.addTask { @MainActor in
+                    await store.setWeekly(WeeklySummary(on: true, weekday: 6, at: "18:0\(minute)"), api: api,
+                                          after: .milliseconds(150))
+                }
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                XCTAssertEqual(store.weekly.at, "18:0\(minute)", "the wheel jumped back")
+            }
+        }
+        XCTAssertEqual(StubNetwork.requests.count, 1)
+        let sent = StubNetwork.body(of: StubNetwork.requests[0])
+        let body = try JSONSerialization.jsonObject(with: sent) as? [String: Any]
+        XCTAssertEqual(body?["at"] as? String, "18:05")
     }
 
     /// A server without the weekly summary reads as off.

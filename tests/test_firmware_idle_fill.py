@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import face_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 
@@ -38,17 +40,17 @@ def test_the_header_offers_the_fill():
     assert "void      face_idle_fill(const char *moves, int gap_ms, int for_ms);" in head
 
 
-def test_the_mqtt_handler_reads_fill_gap_and_for_and_says_idle_fill():
-    mqtt = _src("sandy_mqtt.c")
-    handler = _fn(mqtt, "static void _handle_idle(")
+def test_the_handler_reads_fill_gap_and_for_and_says_idle_fill():
+    commands = _src("sandy_commands.c")
+    handler = _fn(commands, "static void _handle_idle(")
     for key in ('"fill"', '"gap"', '"for"'):
         assert key in handler
     assert "face_idle_fill(" in handler
-    assert re.search(r'#define FACE_CAPS .*\\"idle_fill\\"', mqtt)
+    assert re.search(r'#define FACE_CAPS .*\\"idle_fill\\"', commands)
 
 
 def test_the_fill_is_bounded_and_ends():
-    face = _src("sandy_face.c")
+    face = face_source()
     assert re.search(r"#define LIFE_FILL_MAX\s+\d+", face)
     assert re.search(r"#define LIFE_FILL_GAP_MIN_MS\s+\d+", face)
     assert re.search(r"#define LIFE_FILL_FOR_MAX_MS\s+\d+", face)
@@ -61,8 +63,8 @@ def test_the_fill_is_bounded_and_ends():
 
 
 def test_between_moves_she_rests_a_little_then_plays_a_fill_move():
-    face = _src("sandy_face.c")
-    tick = _fn(face, "static void life_timer_cb(")
+    face = face_source()
+    tick = _fn(face, "void life_timer_cb(")
     assert "life_fill_next(" in tick
     nxt = _fn(face, "static void life_fill_next(")
     assert "s_fill_until_ms" in nxt and "s_fill_next_ms" in nxt

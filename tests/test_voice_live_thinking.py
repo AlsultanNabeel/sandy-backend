@@ -65,12 +65,19 @@ def loop():
 
 
 @pytest.fixture(autouse=True)
-def _fresh():
-    import app.api.voice_ws.session as session_mod
+def _fresh(monkeypatch):
+    import mongomock
 
-    session_mod._THINKING_REFUSED.clear()
+    import app.api.voice_ws._config as cfg
+    import app.db as appdb
+    import app.utils.thread_pool as tp
+
+    monkeypatch.setattr(tp, "submit_background", lambda fn, *a, _label=None, **k: fn(*a, **k))
+    appdb.configure(mongomock.MongoClient()["t"])
+    cfg._reset_live_model_cache()
     yield
-    session_mod._THINKING_REFUSED.clear()
+    cfg._reset_live_model_cache()
+    appdb.reset()
 
 
 def _config():
@@ -78,16 +85,16 @@ def _config():
 
 
 def _dial(monkeypatch, loop, live, names, cfg=None):
-    import app.api.voice_ws.session as session_mod
+    import app.api.voice_ws.live_dial as live_dial
 
-    monkeypatch.setattr(session_mod, "live_model_candidates", lambda: tuple(names))
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: names[0])
+    monkeypatch.setattr(live_dial, "live_model_candidates", lambda: tuple(names))
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: names[0])
     return loop.run_until_complete(
-        session_mod._open_live_session(_Client(live), cfg or _config()))
+        live_dial._open_live_session(_Client(live), cfg or _config()))
 
 
 def test_the_3x_line_gets_a_thinking_level_never_a_budget():
-    from app.api.voice_ws.session import _thinking_for
+    from app.api.voice_ws.live_dial import _thinking_for
 
     for name in ("gemini-3.8-live", "gemini-3.1-flash-live-preview"):
         t = _thinking_for(name)
@@ -97,7 +104,7 @@ def test_the_3x_line_gets_a_thinking_level_never_a_budget():
 
 
 def test_the_2_5_line_keeps_its_zero_budget():
-    from app.api.voice_ws.session import _thinking_for
+    from app.api.voice_ws.live_dial import _thinking_for
 
     t = _thinking_for("gemini-2.5-flash-native-audio-latest")
     assert t.thinking_budget == 0 and t.thinking_level is None
@@ -105,7 +112,7 @@ def test_the_2_5_line_keeps_its_zero_budget():
 
 
 def test_a_model_of_no_known_line_is_sent_no_thinking_setting():
-    from app.api.voice_ws.session import _thinking_for
+    from app.api.voice_ws.live_dial import _thinking_for
 
     assert _thinking_for("some-live-model-google-adds") is None
 
@@ -119,7 +126,7 @@ def test_the_primary_model_opens_with_no_budget_sent(monkeypatch, loop):
 
 
 def test_a_model_that_refuses_any_thinking_is_dialled_again_without_it(monkeypatch, loop):
-    import app.api.voice_ws.session as session_mod
+    import app.api.voice_ws.live_dial as live_dial
 
     live = _Live(refuse_any={"gemini-3.8-live"})
     _cm, _s, name, err = _dial(monkeypatch, loop, live,
@@ -127,8 +134,28 @@ def test_a_model_that_refuses_any_thinking_is_dialled_again_without_it(monkeypat
     assert name == "gemini-3.8-live", err
     assert live.dials[0][1] is not None
     assert live.dials[1] == ("gemini-3.8-live", None)
-    # Remembered for this process: the next call does not pay the refused dial again.
-    assert session_mod._thinking_for("gemini-3.8-live") is None
+    # Remembered: the next call does not pay the refused dial again.
+    assert live_dial._thinking_for("gemini-3.8-live") is None
+
+
+def test_a_refusal_outlives_the_process(monkeypatch, loop):
+    """24 Dec 2026: the first call after each restart dialled with a thinking level the model
+    refuses (1007) and then again. The refusal is kept with the pinned model, so a new
+    process dials once."""
+    import app.api.voice_ws._config as cfg
+
+    names = ["gemini-3.8-live"]
+    _dial(monkeypatch, loop, _Live(refuse_any=set(names)), names)
+    from app.db import get_db
+
+    row = get_db()[cfg._LIVE_MODEL_COLL].find_one({"_id": cfg._LIVE_MODEL_ID}) or {}
+    assert (row.get("refused") or {}).get("thinking") == names, row
+    cfg._reset_live_model_cache()          # the dyno restarted; the database is the same
+
+    live = _Live(refuse_any=set(names))
+    _cm, _s, name, err = _dial(monkeypatch, loop, live, names)
+    assert name == "gemini-3.8-live", err
+    assert live.dials == [("gemini-3.8-live", None)], "the refused dial was paid again"
 
 
 def test_a_refusal_about_something_else_still_walks_on(monkeypatch, loop):

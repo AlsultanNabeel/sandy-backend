@@ -12,16 +12,17 @@ from app.blocks import items
 from app.brain import lang, loop
 from app.brain.model import Reply, clear_stream_hooks, set_stream_hooks
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 
 def _turn(model, message="ضيفي حليب", pending=None):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              pending_state=pending, complete=model)
 
 
 def test_tool_call_then_result_then_answer(brain_db):  # noqa: F811
-    model = ScriptedModel(tools_reply(call("list_add", list="shopping", text="حليب")),
+    model = ScriptedModel(tools_reply(call("list_add", list="shopping", text="حليب", qty=2)),
                           text_reply("ضفت الحليب لقائمة التسوق"))
     state = _turn(model)
     assert state["final_response"] == "ضفت الحليب لقائمة التسوق"
@@ -94,16 +95,16 @@ def test_fast_path_still_wins_with_no_model_call(brain_db, monkeypatch):  # noqa
     sent = {}
 
     class _Client:
-        def send_to_topic(self, topic, payload):
-            sent[topic] = payload
-            return True
+        def send_to_device(self, address, payload):
+            sent[address] = payload
+            return Sent(True)
 
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher", lambda: _Client())
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: _Client())
     with active_user_profile_context(A):
         device_store.add_device("living_light", "الضو", "switch", on_node("light"))
     model = ScriptedModel()
     state = _turn(model, "شغل الضو")
-    assert model.seen == [] and sent == {"sandy/node/n1/light": "on"}
+    assert model.seen == [] and sent == {"n1/light": "on"}
     assert state["routed_by"] == "fast_path" and "شغّلت" in state["final_response"]
 
 
@@ -142,18 +143,10 @@ def test_she_knows_it_is_a_chat_and_answers_in_the_messages_language(brain_db): 
     model = ScriptedModel(text_reply("hi"))
     _turn(model, "how are you today?")
     system = system_of(model.seen[0])
-    assert context.CHAT_CHANNEL in system and context.SPOKEN_CHANNEL not in system
+    assert context.CHAT_CHANNEL in system
     assert system.endswith(context.reply_language("how are you today?"))
     assert "English" in context.reply_language("ok remind me at 5 please")
     assert "بالعربي" in context.reply_language("ذكريني بالـ meeting")
-
-
-def test_a_spoken_turn_is_told_it_is_heard(brain_db):  # noqa: F811
-    from app.brain import context
-    model = ScriptedModel(text_reply("أهلين"))
-    with active_user_profile_context(A):
-        loop.run_turn("مرحبا", user_id="userA", chat_id="userA", source="voice", complete=model)
-    assert context.SPOKEN_CHANNEL in system_of(model.seen[0])
 
 
 def test_a_rewound_turn_takes_back_what_it_did(brain_db):  # noqa: F811

@@ -142,28 +142,10 @@ def test_a_skills_delete_waits_for_his_voice():
     assert _is_sensitive_call("skill_delete")
 
 
-def test_on_the_call_a_skill_and_her_own_story_are_not_cut_to_two_sentences():
-    """«احكيلي عنك» on the robot came back in two sentences: the call's brevity rule won."""
-    from pathlib import Path
-    tools = (Path(__file__).resolve().parent.parent / "cloud" / "app" / "api" / "voice_ws"
-             / "tools.py").read_text(encoding="utf-8")
-    exception = tools[tools.index("استثناء مهم من قاعدة"):tools.index("لا تختصري المحتوى نفسه")]
-    assert "مهارة فتحتيها" in exception and "تحكي عن حالك" in exception
-
-
 def test_a_skill_is_matched_by_meaning():
     """He asked in words other than the skill's, and she never opened it (14 Dec 2026)."""
     from app.brain.context import SKILLS_RULE
     assert "Match a skill by meaning" in SKILLS_RULE
-
-
-@pytest.mark.parametrize("gate_on", [True, False])
-def test_on_the_call_the_long_answer_exception_comes_after_the_two_sentence_rule(gate_on):
-    """15 Dec 2026: the skill opened on the robot and she still said two sentences. The «one or
-    two sentences at most» line sat after the exception, so it won."""
-    from app.api.voice_ws.tools import _system_instruction_body
-    body = _system_instruction_body("", gate_on)
-    assert body.rindex("جملة أو جملتين كحد أقصى") < body.index("استثناء مهم من قاعدة")
 
 
 def test_an_opened_skill_tells_her_not_to_shorten_it():
@@ -174,4 +156,4 @@ def test_an_opened_skill_tells_her_not_to_shorten_it():
 def test_the_shared_call_instruction_is_rebuilt_after_this_change():
     """The robot read the instruction kept in the database; without a new rev it kept the old one."""
     from app.api.voice_ws import tools
-    assert tools._PROMPT_REV >= 6
+    assert tools._PROMPT_REV >= 13

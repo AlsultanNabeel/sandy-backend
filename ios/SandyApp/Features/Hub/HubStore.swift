@@ -13,6 +13,9 @@ enum HubAccess {
 final class HubStore: LoadableStore {
     @Published var page = HubPage.empty
 
+    /// Counts the items taken off: a read that left before one still has it, so it is not shown.
+    private var dropped = 0
+
     var count: Int { page.count }
     var isEmpty: Bool { page.results.isEmpty && page.drafts.isEmpty && page.waiting.isEmpty }
     /// Everything in the order Today shows it: what waits for his answer, what came in, the drafts.
@@ -22,9 +25,10 @@ final class HubStore: LoadableStore {
         let gen = beginLoad()
         defer { endLoad(gen) }
         clearNotice()
+        let at = dropped
         do {
             let read = try await api.hub()
-            guard isCurrentLoad(gen) else { return }
+            guard isCurrentLoad(gen), at == dropped else { return }
             page = read
         } catch {
             if !error.isCancellation, isCurrentLoad(gen) { notify("hub.loadFailed") }
@@ -33,7 +37,8 @@ final class HubStore: LoadableStore {
 
     /// The hub again, quietly (`HubFollow`): no spinner, no notice; a failed try waits for the next.
     func refresh(api: APIClient) async {
-        guard !loading, let read = try? await api.hub() else { return }
+        let at = dropped
+        guard !loading, let read = try? await api.hub(), at == dropped else { return }
         page = read
     }
 
@@ -47,7 +52,7 @@ final class HubStore: LoadableStore {
     static func timeLeft(_ item: HubItem, now: Date = Date(), lang: LanguageManager) -> String? {
         guard let end = item.expires, end > now else { return nil }
         let minutes = Int((end.timeIntervalSince(now) / 60).rounded(.up))
-        return String(format: lang.s("hub.timeLeft"), minutes.formatted(.number.locale(AppLocale.current)))
+        return lang.n("hub.timeLeft", minutes)
     }
 
     /// Does `action` (not «open», which the screen does) and takes the item off; Sandy's reply to
@@ -100,6 +105,7 @@ final class HubStore: LoadableStore {
     }
 
     func drop(_ item: HubItem) {
+        dropped += 1
         let before = page.results.count + page.drafts.count + page.waiting.count
         page.results.removeAll { $0.id == item.id && $0.kind == item.kind }
         page.drafts.removeAll { $0.id == item.id && $0.kind == item.kind }

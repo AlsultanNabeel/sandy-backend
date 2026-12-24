@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import voice_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 
@@ -47,9 +49,9 @@ def test_the_window_and_its_bars():
 
 
 def test_a_wake_over_the_playing_radio_waits_instead_of_asking_for_a_call():
-    v = _src("sandy_voice.c")
-    assert "static _Atomic int64_t s_radio_confirm_at;" in v
-    task = _fn(v, "static void proc_task(")
+    v = voice_source()
+    assert "_Atomic int64_t s_radio_confirm_at;" in v
+    task = _fn(v, "void proc_task(")
     woke = task[task.index('ESP_LOGI(TAG, "wake word detected");'):]
     woke = woke[:woke.index("} else {")]
     # Only over a radio that plays: its socket up and past its own hold.
@@ -63,7 +65,7 @@ def test_a_wake_over_the_playing_radio_waits_instead_of_asking_for_a_call():
 
 
 def test_his_words_open_the_call_and_silence_puts_the_radio_back():
-    task = _fn(_src("sandy_voice.c"), "static void proc_task(")
+    task = _fn(voice_source(), "void proc_task(")
     c = task[task.index("if (s_radio_confirm_at && !s_wake_req) {"):]
     c = c[:c.index("#endif")]
     assert "since >= RADIO_CONFIRM_SETTLE_MS && vad && avg >= VOICE_NEAR_MIN" in c
@@ -74,20 +76,20 @@ def test_his_words_open_the_call_and_silence_puts_the_radio_back():
     no = c[c.index("since >= RADIO_WAKE_CONFIRM_MS"):]
     assert "s_radio_confirm_at = 0;" in no
     assert "s_wake_req" not in no                       # no call, the radio stays open
-    assert "xStreamBufferReset(s_preroll)" in no         # the song is not his question
+    assert "preroll_drop();" in no                       # the song is not his question
     assert "VOICE_FACE(MOOD_IDLE);" in no                # never left staring (§4.4)
     # A call asked for some other way ends the wait.
     assert "if (s_wake_req) s_radio_confirm_at = 0;" in task
 
 
 def test_the_radio_is_silent_while_it_waits_and_comes_back_after():
-    chunk = _fn(_src("sandy_voice.c"), "static bool radio_chunk(")
+    chunk = _fn(voice_source(), "bool radio_chunk(")
     assert ("s_radio_fading ? 0 : s_radio_confirm_at ? 0 : "
             "(s_session_active || s_wake_req) ? RADIO_DUCK_PCT : 100") in chunk
 
 
 def test_the_radio_closes_only_for_a_call():
-    tick = _fn(_src("sandy_voice.c"), "static void radio_tick(")
+    tick = _fn(voice_source(), "void radio_tick(")
     assert "if (s_wake_req) {" in tick
     assert "s_radio_confirm_at" not in tick
 

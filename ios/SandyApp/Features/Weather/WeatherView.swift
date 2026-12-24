@@ -98,6 +98,7 @@ struct WeatherView: View {
         if let snap = store.snapshot {
             ScrollView {
                 VStack(spacing: Theme.Spacing.lg) {
+                    if store.offline { OfflineBanner() }
                     Text(lang.s("weather.intro"))
                         .font(Theme.Typography.subheadline)
                         .foregroundColor(Theme.Colors.secondaryText)

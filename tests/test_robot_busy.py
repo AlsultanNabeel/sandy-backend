@@ -2,7 +2,7 @@
 
 The robot's screen showed a focus session, a reminder and the call's cards, but nothing of a
 radio playing on her, a job running in the background or the browser working on a site. The
-server now sends his robots a short list of lines on `sandy/node/<id>/busy` (`robot_busy`), in
+server now sends his robots a short list of lines on `<id>/busy` (`robot_busy`), in
 his language, each time one of those starts or ends, and the list as it stands to a robot that
 has just come up. An empty list takes the line away. Only his own online robots that say they
 draw it (`screen_busy`) are sent to.
@@ -14,9 +14,11 @@ from datetime import datetime, timezone
 
 import pytest
 from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
+from robot_fakes import says
 
-from app.features import browser_job, jobs, radio_store, robot_busy
-from app.integrations import device_publisher, mqtt_ingest
+from app.integrations.robot_link import Sent
+from app.features import browser_store, jobs, radio_store, robot_busy
+from app.integrations import robot_link
 from app.utils.user_profiles import active_user_profile_context
 
 MINE, OLD, THEIRS = "8421", "8422", "9001"
@@ -28,15 +30,18 @@ STATION = {"uuid": "s1", "name": "Monte Carlo", "name_ar": "مونت كارلو"
 def beat(node: str, caps=("screen_busy",), uptime: int = 100, online: bool = True) -> None:
     body = ({"online": True, "uptime": uptime, "outputs": FACE, "capabilities": list(caps)}
             if online else {"online": False})
-    mqtt_ingest._handle_message(f"sandy/node/{node}/status", json.dumps(body).encode())
+    says(node, body)
 
 
 @pytest.fixture
 def sent(brain_db, monkeypatch):  # noqa: F811
-    """What went to the broker, through the real ownership checks."""
+    """What went to the robots, through the real ownership checks."""
+    # Sent in the background (`show_soon`): here, at once.
+    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+                        lambda fn, *a, _label=None, **k: fn(*a, **k))
     out = []
-    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish",
-                        lambda self, topic, payload: out.append((topic, payload)) or True)
+    monkeypatch.setattr(robot_link.RobotLinks, "_command",
+                        lambda self, address, payload: out.append((address, payload)) or Sent(True))
     jobs.init_jobs(brain_db)
     for node, uid, caps in ((MINE, "userA", ("screen_busy",)), (OLD, "userA", ()),
                             (THEIRS, "userB", ("screen_busy",))):
@@ -48,7 +53,7 @@ def sent(brain_db, monkeypatch):  # noqa: F811
 
 
 def busy(sent, node=MINE):
-    return [json.loads(p)["lines"] for t, p in sent if t == f"sandy/node/{node}/busy"]
+    return [json.loads(p)["lines"] for t, p in sent if t == f"{node}/busy"]
 
 
 def test_a_station_on_her_shows_and_its_stop_clears(sent):
@@ -94,20 +99,20 @@ def test_his_emergency_stop_clears_his_jobs(sent, brain_db):  # noqa: F811
 
 def test_the_browser_shows_while_it_works_and_clears_when_it_ends(sent, brain_db):  # noqa: F811
     now = datetime.now(timezone.utc)
-    brain_db[browser_job.COLLECTION].insert_one({"_id": "f1", "user_id": "userA", "site": "booking.com",
-                                                 "status": browser_job.RUNNING, "created_at": now})
+    brain_db[browser_store.COLLECTION].insert_one({"_id": "f1", "user_id": "userA", "site": "booking.com",
+                                                 "status": browser_store.RUNNING, "created_at": now})
     with active_user_profile_context(A):
-        browser_job._save("f1", status=browser_job.APPROVED)
+        browser_store._save("f1", status=browser_store.APPROVED)
         assert busy(sent)[-1] == ["بتصفّح booking.com"]
-        browser_job._save("f1", status=browser_job.DONE)
+        browser_store._save("f1", status=browser_store.DONE)
     assert busy(sent)[-1] == []
 
 
 def test_a_beat_of_the_browser_sends_nothing(sent, brain_db):  # noqa: F811
-    brain_db[browser_job.COLLECTION].insert_one({"_id": "f1", "user_id": "userA", "site": "booking.com",
-                                                 "status": browser_job.RUNNING})
+    brain_db[browser_store.COLLECTION].insert_one({"_id": "f1", "user_id": "userA", "site": "booking.com",
+                                                 "status": browser_store.RUNNING})
     with active_user_profile_context(A):
-        browser_job._save("f1", beat_at=datetime.now(timezone.utc))
+        browser_store._save("f1", beat_at=datetime.now(timezone.utc))
     assert busy(sent) == []
 
 
@@ -145,19 +150,19 @@ def test_a_robot_that_comes_up_gets_what_runs_now(sent):
     assert busy(sent) == [["راديو: مونت كارلو"]]
 
 
-def test_a_broker_that_fails_never_fails_the_radio(sent, monkeypatch):
-    def boom(self, topic, payload):
-        raise OSError("broker down")
-    monkeypatch.setattr(device_publisher.DevicePublisher, "_publish", boom)
+def test_a_link_that_fails_never_fails_the_radio(sent, monkeypatch):
+    def boom(self, address, payload):
+        raise OSError("link down")
+    monkeypatch.setattr(robot_link.RobotLinks, "_command", boom)
     with active_user_profile_context(A):
         assert radio_store.start(STATION, "robot", node_id=MINE)
         assert radio_store.stop()
 
 
 def test_the_busy_channel_is_a_service_channel_only_for_that_name():
-    p = device_publisher.DevicePublisher()
-    assert "busy" in p._SERVICE_CHANNELS
-    assert not p.publish_service(f"sandy/node/{MINE}/busy/extra", "{}")
+    p = robot_link.RobotLinks()
+    assert "busy" in robot_link.SERVICE_CHANNELS
+    assert not p.send_service(f"{MINE}/busy/extra", "{}")
 
 
 def test_a_line_of_forty_letters_shows_whole():

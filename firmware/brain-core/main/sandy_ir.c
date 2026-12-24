@@ -2,7 +2,7 @@
 #if ENABLE_IR
 
 #include "sandy_ir.h"
-#include "sandy_mqtt.h"
+#include "sandy_link.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -85,7 +85,9 @@ static void frame_to_text(const ir_frame_t *f, char *out, size_t cap) {
 
 static void ir_rx_task(void *arg) {
     (void)arg;
-    ir_frame_t f;
+    // Not on this task's stack, which is in PSRAM: a queue copies its item out with
+    // interrupts off (sandy_psram.h says why that is not for PSRAM).
+    static ir_frame_t f;
     for (;;) {
         if (xQueueReceive(s_rx_q, &f, pdMS_TO_TICKS(1000)) != pdTRUE) {
             if (s_learning && esp_timer_get_time() / 1000 > s_learn_until_ms) {
@@ -107,7 +109,7 @@ static void ir_rx_task(void *arg) {
             continue;
         }
 
-        // PSRAM, just for this publish.
+        // PSRAM, just for this send.
         const size_t text_cap = IR_MAX_DURATIONS * 7;
         char *text = heap_caps_malloc(text_cap, MALLOC_CAP_SPIRAM);
         s_learning = false;
@@ -119,8 +121,7 @@ static void ir_rx_task(void *arg) {
 
         ESP_LOGW(TAG, "learned %u symbols (%u chars)", (unsigned)f.n,
                  (unsigned)strlen(text));
-        // Its own subtopic: a learned code is a report, not a command.
-        mqtt_publish_node("ir/learned", text);   // the client copies it
+        if (!link_send_ir(text)) ESP_LOGW(TAG, "the link is down — press learn again");
         free(text);
     }
 }

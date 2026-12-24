@@ -5,16 +5,16 @@ saved (`ir_learn`, 20 Dec 2026).
 Her screen showed a focus session, a reminder and the call's cards, and nothing of these three,
 so a radio playing on her or a job running for minutes left her face as if nothing happened.
 Each time one of them starts or ends (`radio_store.start`/`change`, `jobs.start`/`finish`/
-`stop_for`/`sweep`, `browser_job._save` with a status and its own direct ends), his online robots
+`stop_for`/`sweep`, `browser_store._save` with a status and its own direct ends), his online robots
 that draw it (`CAPABILITY`, firmware 0.13.14) get the list as it stands on their `busy` service
 channel: ``{"lines": ["راديو: مونت كارلو", "بشتغل على: أسعار الطيران"]}``, in his language, at
 most `LINES_MAX` lines of at most `LINE_MAX` characters, an empty list when nothing runs. The
 board shows one line at a time in a pill above her brows and takes it away on an empty list
-(`sandy_mqtt.c::_handle_busy`). A robot that comes up gets the list as it stands
+(`sandy_commands.c::_handle_busy`). A robot that comes up gets the list as it stands
 (`show_on_board`, from `node_store.ingest_status`), so a line left from before it went goes.
 
 The list is read from the rows each time, never kept: a late or repeated message only says again
-what is true now. Never retained: a stored copy would outlive what it says.
+what is true now.
 """
 
 from __future__ import annotations
@@ -58,13 +58,13 @@ def _job_lines() -> List[str]:
 
 def _browser_lines() -> List[str]:
     from app.brain import lang
-    from app.features import browser_job
-    coll = browser_job._coll()
+    from app.features import browser_store
+    coll = browser_store._coll()
     if coll is None:
         return []
     # Working: running, or sending on his yes. A fill held for his yes waits on him, his phone
     # asks; a page he took over is his.
-    rows = coll.find({"status": {"$in": [browser_job.RUNNING, browser_job.APPROVED]}},
+    rows = coll.find({"status": {"$in": [browser_store.RUNNING, browser_store.APPROVED]}},
                      {"site": 1}).sort("created_at", -1).limit(LINES_MAX)
     return [lang.say("busy_browser", site=r.get("site") or "…") for r in rows]
 
@@ -91,30 +91,39 @@ def show_on_robots(node_id: str = "") -> int:
     ``node_id``: only that board. Only boards he has paired (`node_store.get_node`, scoped) are
     sent to. Never fails what called it: how many faces took it."""
     from app.features import device_store, node_store
-    from app.integrations import device_publisher
+    from app.integrations import robot_link
     shown = 0
     try:
         faces = {str((d.get("transport") or {}).get("node_id") or "")
                  for d in device_store.devices_on_output("screen") if d.get("online")}
-        client = device_publisher.get_device_publisher()
+        client = robot_link.get_robot_link()
         for nid in sorted(n for n in faces if n and (not node_id or n == node_id)):
             node = node_store.get_node(nid)
             if node is None or CAPABILITY not in (node.get("capabilities") or []):
                 continue
-            shown += bool(client.publish_service(f"sandy/node/{nid}/{CHANNEL}", _payload(lines_for(nid))))
+            shown += bool(client.send_service(f"{nid}/{CHANNEL}", _payload(lines_for(nid))))
     except (PyMongoError, OSError, RuntimeError, KeyError) as exc:  # her face never fails the work
         logger.warning("[RobotBusy] the robot was not told: %s", exc)
     return shown
 
 
+def show_soon(user_id: str = "") -> None:
+    """`show_on_robots` in the background: a robot that does not answer never holds the turn, or
+    the work, that changed what she is busy with. ``user_id`` where his scope is not open."""
+    from app.utils.thread_pool import submit_latest
+    from app.utils.user_profiles import current_user_id
+    who = user_id or current_user_id() or ""
+    if who:
+        submit_latest(("busy", who), lambda: show_for(who), "robot_busy")
+
+
 def show_for(user_id: str, node_id: str = "") -> int:
     """`show_on_robots` for ``user_id``, from where his scope is not open (a sweep, a stop by
     his id, a board that came up)."""
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     if not user_id:
         return 0
-    with active_user_profile_context({"chat_id": user_id, "user_id": user_id,
-                                      "permissions": "all", "relation": "user"}):
+    with active_user_profile_context(as_user(user_id)):
         return show_on_robots(node_id=node_id)
 
 

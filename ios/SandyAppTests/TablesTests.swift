@@ -104,6 +104,67 @@ final class TablesTests: XCTestCase {
         XCTAssertEqual(TablesStore.title(row, in: dayFirst).field, "cat")
     }
 
+    private func page(_ from: Int, _ to: Int, next: String?) -> Data {
+        let rows = (from..<to).map { #"{"id":"r\#($0)","text":"صف \#($0)","values":{}}"# }.joined(separator: ",")
+        let tail = next.map { #","next":"\#($0)""# } ?? ""
+        return Data(#"{"rows":[\#(rows)],"count":250\#(tail)}"#.utf8)
+    }
+
+    /// I2-18: a second table that did not load showed the first one's rows.
+    func testAnotherTableNeverShowsTheRowsOfTheOneBefore() async {
+        let store = TablesStore()
+        let api = TestClient.make()
+        StubNetwork.install { [page] _ in (200, page(0, 3, nil)) }
+        await store.open("a", api: api)
+        XCTAssertEqual(store.rows.count, 3)
+        StubNetwork.install(status: 500, json: "{}")
+        await store.open("b", api: api)
+        XCTAssertEqual(store.rows.count, 0)
+    }
+
+    /// I2-19: a page that failed ended the list, and a search saw only the first hundred.
+    func testAFailedPageIsOfferedAgainAndASearchReadsThemAll() async {
+        let store = TablesStore()
+        let api = TestClient.make()
+        var broken = true
+        StubNetwork.install { [page] req in
+            let at = req.url?.query?.components(separatedBy: "cursor=").dropFirst().first ?? "0"
+            switch at {
+            case "0": return (200, page(0, 100, "100"))
+            case "100": return broken ? (400, Data("{}".utf8)) : (200, page(100, 200, "200"))
+            default: return (200, page(200, 250, nil))
+            }
+        }
+        await store.open("a", api: api)
+        await store.more(api: api)
+        XCTAssertTrue(store.moreFailed)
+        XCTAssertTrue(store.hasMore, "the list ended at a page that failed")
+        broken = false
+        await store.more(api: api)
+        XCTAssertFalse(store.moreFailed)
+        XCTAssertEqual(store.rows.count, 200)
+        await store.all(api: api)
+        XCTAssertEqual(store.rows.count, 250)
+        XCTAssertFalse(store.hasMore)
+    }
+
+    /// I2-20, I2-21: a new row's day is the one shown, and an edit sends only what he changed.
+    func testARowSendsTheDayShownAndOnlyWhatChanged() {
+        let today = TablesStore.isoDay.string(from: Date())
+        var new = RowDraft(table: expenses, row: nil)
+        XCTAssertEqual(new.changes(), ["day": .string(today)])
+        new.days["day"] = nil
+        XCTAssertEqual(new.changes(), [:])
+        let row = TableRow(id: "r", text: "x", values: ["note": .string("x"), "amount": .number(50),
+                                                        "day": .string("2026-12-01")])
+        var draft = RowDraft(table: expenses, row: row)
+        XCTAssertEqual(draft.changes(), [:])
+        draft.texts["note"] = "y"
+        XCTAssertEqual(draft.changes(), ["note": .string("y")])
+        draft.days["day"] = nil
+        XCTAssertEqual(draft.changes()["day"], .null)
+    }
+
     /// 9 Dec: the grid's fixed column is the row's number unless the server pinned a field the
     /// table has.
     func testTheFixedColumnIsTheRowNumberUnlessAFieldIsPinned() throws {
@@ -115,7 +176,8 @@ final class TablesTests: XCTestCase {
         XCTAssertNil(TablesStore.pinned(in: pinned))
         pinned.pinned = ""
         XCTAssertNil(TablesStore.pinned(in: pinned))
-        let data = Data(#"{"id": "t", "name": "n", "fields": [], "key_field": "f1", "pinned": "f1", "rows": 0, "rev": 1, "version": 1}"#.utf8)
+        let data = Data((#"{"id": "t", "name": "n", "fields": [], "key_field": "f1", "pinned": "f1", "rows": 0, "# +
+            #""rev": 1, "version": 1}"#).utf8)
         XCTAssertEqual(try JSONDecoder().decode(SandyTable.self, from: data).pinned, "f1")
     }
 
@@ -124,8 +186,10 @@ final class TablesTests: XCTestCase {
     /// either way.
     func testAColumnSortsByItsType() {
         let rows = [
-            TableRow(id: "a", text: "", values: ["amount": .number(75), "day": .string("2026-12-01"), "note": .string("ب")]),
-            TableRow(id: "b", text: "", values: ["amount": .number(9), "day": .string("2026-11-30"), "note": .string("أ")]),
+            TableRow(id: "a", text: "",
+                     values: ["amount": .number(75), "day": .string("2026-12-01"), "note": .string("ب")]),
+            TableRow(id: "b", text: "",
+                     values: ["amount": .number(9), "day": .string("2026-11-30"), "note": .string("أ")]),
             TableRow(id: "c", text: "", values: ["day": .string("2026-12-08"), "note": .string("ت")]),
         ]
         let amount = expenses.fields[2], day = expenses.fields[3], note = expenses.fields[0]

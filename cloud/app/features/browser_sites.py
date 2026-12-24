@@ -128,7 +128,7 @@ class Hand:
     """His own signed-in session, from the app's route: the only way a level is changed."""
 
     def __init__(self, claims: Dict[str, Any]):
-        if claims.get("role") == "guest" or not claims.get("user_id"):
+        if not claims.get("user_id"):
             raise PermissionError("a level is changed only from his own signed-in session")
         self.user_id = str(claims["user_id"])
 
@@ -295,11 +295,11 @@ def session(site: str) -> Optional[Dict[str, Any]]:
 def sign_out(site: str) -> bool:
     """«طلّعها»: the sign-in forgotten, the level kept, and every fill open on the site closed
     with its session (it holds the sign-in in its browser)."""
-    from app.features import browser_job
+    from app.features import browser_sessions
     name = site_of(site)
     coll = _coll()
     if coll is not None:
-        browser_job.stop_for(coll.tenant, name)
+        browser_sessions.stop_for(coll.tenant, name)
     return _write(name, drop={"session": "", "session_at": ""})
 
 

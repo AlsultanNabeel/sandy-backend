@@ -21,6 +21,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from firmware_source import face_source, voice_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -228,8 +230,8 @@ def test_a_change_of_the_shown_status_asks_her_to_say_it():
 
 
 def test_the_speaker_says_a_line_only_where_silence_would_go():
-    voice = _src("sandy_voice.c")
-    spk = _fn(voice, "static void spk_task(")
+    voice = voice_source()
+    spk = _fn(voice, "void spk_task(")
     assert "if (!say_chunk(&spk_fails)) spk_quiet(&spk_fails);" in spk
     say = _fn(voice, "static bool say_chunk(")
     free = say.index("say_rules_speaker_free(")
@@ -246,7 +248,7 @@ def test_the_build_works_without_a_pack_and_embeds_one_when_it_is_there():
         assert f'"{f}"' in cmake
     assert "if(status_clips_size GREATER 0)" in cmake
     assert "SANDY_STATUS_CLIPS=1" in cmake
-    voice = _src("sandy_voice.c")
+    voice = voice_source()
     assert "#define SANDY_STATUS_CLIPS 0" in voice
     assert "_binary_status_clips_bin_start" in voice
 
@@ -347,3 +349,14 @@ def test_a_recording_with_lines_out_of_order_is_refused(tmp_path):
     with pytest.raises(SystemExit) as e:
         mk.main(["--from-recording", str(rec), "--out", str(tmp_path / "p.bin")])
     assert "order" in str(e.value)
+
+
+def test_every_status_banner_fits_the_screens_buffer():
+    """The face copies a banner into a fixed buffer and cuts what does not fit: at 24 bytes,
+    UPDATING - DO NOT UNPLUG came out as UNPLU (8379fd60)."""
+    room = int(re.search(r"static char\s+s_banner_text\[(\d+)\]", face_source()).group(1))
+    banners = re.findall(r'\[SANDY_ST_\w+\] = \{\s*\w+, \w+, "([^"]*)"', _src("sandy_status.c"))
+    assert len(banners) == len(ST) - 1, banners             # every status but SANDY_ST_COUNT
+    assert "UPDATING - DO NOT UNPLUG" in banners
+    too_long = [b for b in banners if len(b.encode()) + 1 > room]
+    assert not too_long, f"over the {room} bytes of s_banner_text: {too_long}"

@@ -38,7 +38,6 @@ SWITCH = "jobs"
 COLLECTION = "sandy_jobs"
 KEEP = timedelta(days=7)
 RUNNING, DONE, FAILED, STOPPED = "running", "done", "failed", "stopped"
-ENDED = (DONE, FAILED, STOPPED)
 # One job's own limits: model steps, seconds, tokens.
 JOB_STEPS = 8
 JOB_RUN_S = 4 * 60
@@ -179,10 +178,7 @@ def _on_her_face(user_id: str = "") -> None:
     """A job that starts or ends shows on his robots' faces (`robot_busy`); ``user_id`` where
     his scope is not open."""
     from app.features import robot_busy
-    if user_id:
-        robot_busy.show_for(user_id)
-    else:
-        robot_busy.show_on_robots()
+    robot_busy.show_soon(user_id)
 
 
 # Jobs run on a pool of their own, never on the shared workers.
@@ -234,7 +230,8 @@ def start(request: str, title: str, *, user_id: str, thread_id: str, source: str
     if same:
         return same
     if not _SLOTS.acquire(blocking=False):
-        raise Busy("too_many")
+        # Full with his own, or with everyone's: only the first is said to be his.
+        raise Busy("too_many" if len(open_jobs()) >= EACH else "busy")
     job_id = _base.new_id()
     try:
         from app.utils.ltm_crypto import encrypt_field
@@ -331,7 +328,7 @@ def tell(row: Dict[str, Any]) -> None:
     with lang.using(row.get("lang") or lang.AR):
         body = told_text(row)
         where = [_in_chat(uid, row, body, parts_of(uid, row))]
-        where.append("call" if _on_call(uid, job_id, body) else "push" if _push(uid, body) else "")
+        where.append("call" if _on_call(uid, job_id, body) else "push" if push(uid, body) else "")
     _save(job_id, told=[w for w in where if w])
     schedule_sync.changed("hub")
     logger.info("[jobs] job %s ended %s, told by %s", job_id, row.get("status"), [w for w in where if w])
@@ -372,10 +369,10 @@ def _on_call(uid: str, job_id: str, body: str) -> bool:
     from app.api.voice_ws import calls, inbox
     if not calls.live(uid):
         return False
-    return inbox.put(uid, job_id, body, then=lambda: _push(uid, body))
+    return inbox.put(uid, job_id, body)
 
 
-def _push(uid: str, body: str) -> bool:
+def push(uid: str, body: str) -> bool:
     """On his phone, quiet in his quiet hours; False with no push keys or no phone."""
     from app.brain import lang
     from app.features import notify_prefs, push_tokens_store
@@ -397,10 +394,10 @@ def _push(uid: str, body: str) -> bool:
 
 def _tell_as(user_id: str, job_id: str) -> None:
     """A job that ended away from its runner (a restart) told as he is."""
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
     if not user_id:
         return
-    with active_user_profile_context({"chat_id": user_id, "permissions": "all", "relation": "user"}):
+    with active_user_profile_context(as_user(user_id)):
         row = get(job_id)
         if row:
             try:

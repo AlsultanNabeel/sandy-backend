@@ -51,8 +51,7 @@ def _make(profile=A, **kw):
 
 def _turn(message, pending=None, profile=A, reply="أهلين!"):
     with active_user_profile_context(profile):
-        return loop.run_turn(message, user_id=profile["chat_id"], chat_id=profile["chat_id"],
-                             source="web", pending_state=pending,
+        return loop.run_turn(message, user_id=profile["chat_id"], chat_id=profile["chat_id"], pending_state=pending,
                              complete=ScriptedModel(text_reply(reply)))
 
 
@@ -234,7 +233,7 @@ def test_one_suggestion_a_turn_only_when_nothing_else_waits(db):
             items.add("shopping", t)
         db["sandy_suggestions"].delete_many({"kind": "slot"})
         # A turn whose own question waits: no offer behind it.
-        busy = loop.run_turn("مرحبا، فضّيلي قائمة التسوق", user_id="userA", chat_id="userA2", source="web",
+        busy = loop.run_turn("مرحبا، فضّيلي قائمة التسوق", user_id="userA", chat_id="userA2",
                              complete=ScriptedModel(tools_reply(call("list_delete", list="shopping", everything=True)),
                                                     text_reply("ok")))
     assert busy["pending_state"]["steps"][0]["tool"] == "list_delete"
@@ -243,14 +242,6 @@ def test_one_suggestion_a_turn_only_when_nothing_else_waits(db):
     db["sandy_suggestions"].delete_many({"kind": "slot"})
     _turn("كيفك؟", reply="منيحة")
     assert _turn("شو رأيك بالفيلم؟")["pending_state"] is None
-
-
-def test_none_on_the_call(db):
-    _make()
-    with active_user_profile_context(A):
-        state = loop.run_turn("مرحبا", user_id="userA", chat_id="userA", source="voice",
-                              complete=ScriptedModel(text_reply("أهلين")))
-    assert state["pending_state"] is None
 
 
 def test_phase_nine_reads_ready_and_offer_under_the_same_cap(db):
@@ -279,7 +270,7 @@ def test_the_model_calling_suggestion_accept_on_its_own_runs_nothing(db):
     from brain_fakes import call, tools_reply
     row = _make()
     with active_user_profile_context(A):
-        loop.run_turn("شو الأخبار؟", user_id="userA", chat_id="userA", source="web",
+        loop.run_turn("شو الأخبار؟", user_id="userA", chat_id="userA",
                       complete=ScriptedModel(tools_reply(call("suggestion_accept", id=row["id"])),
                                              text_reply("تمام")))
     assert _row(row["id"])["status"] != S.ACCEPTED

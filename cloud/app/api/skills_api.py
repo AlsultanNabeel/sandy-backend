@@ -18,36 +18,19 @@ talk only for now (an on-screen editor is later). Every change tells his phones 
 
 from __future__ import annotations
 
-import functools
 import logging
-from datetime import datetime, timezone
 from typing import Any, Dict
 
 from flask import jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import iso, switched
 from app.brain import lang, tools_skills
 from app.features import skill_store as S
 
 logger = logging.getLogger(__name__)
 
 
-def _iso(value: Any) -> str:
-    if not isinstance(value, datetime):
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat()
-
-
-def _switched(view):
-    """Runs in the caller's tenant, only for an account with the switch on."""
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        if not tools_skills.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
+_switched = switched(lambda user_id: tools_skills.offered(user_id))
 
 
 def _missing():
@@ -59,7 +42,7 @@ def _words(words: Dict[str, Any], allowed) -> Dict[str, Any]:
     stop = tools_skills.blocked(steps, allowed)
     return {"version": words.get("version"), "description": words.get("description", ""),
             "when_to_use": words.get("when_to_use", ""), "pitfalls": words.get("pitfalls") or [],
-            "check": words.get("check", ""), "at": _iso(words.get("at")),
+            "check": words.get("check", ""), "at": iso(words.get("at")),
             "steps": [{"text": s["text"], "tool": s.get("tool"),
                        "tool_said": tools_skills.tool_said(s["tool"]) if s.get("tool") else "",
                        "blocked": i in stop} for i, s in enumerate(steps)]}
@@ -69,7 +52,7 @@ def _row(r: Dict[str, Any], allowed) -> Dict[str, Any]:
     words = S.version(r["_id"]) or {}
     return {"id": r["_id"], "name": r.get("name", ""), "description": r.get("description", ""),
             "status": r.get("status"), "version": r.get("current"), "successes": r.get("successes", 0),
-            "last_used_at": _iso(r.get("last_used_at")), "activated_by": r.get("activated_by"),
+            "last_used_at": iso(r.get("last_used_at")), "activated_by": r.get("activated_by"),
             "tools": [tools_skills.tool_said(t) for t in r.get("tools") or []],
             "blocked": len(tools_skills.blocked(words.get("steps") or [], allowed))}
 
@@ -97,7 +80,7 @@ def register_skills_api(app):
         allowed = tools_skills.allowed_here(claims["user_id"])
         return jsonify({**_row(row, allowed), **_words(S.version(skill_id) or {}, allowed),
                         "version": row.get("current"),
-                        "versions": [{**v, "at": _iso(v.get("at"))} for v in S.versions(skill_id)]}), 200
+                        "versions": [{**v, "at": iso(v.get("at"))} for v in S.versions(skill_id)]}), 200
 
     @app.route("/api/skills/<skill_id>/versions/<int:n>", methods=["GET"])
     @_switched

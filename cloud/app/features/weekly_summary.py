@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from app.blocks import items, schedules
 from app.brain import lang
-from app.utils.time import USER_TZ
+from app.utils.time import USER_TZ, as_utc
 from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
@@ -67,16 +67,12 @@ def weekday_of(local: datetime) -> int:
     return local.isoweekday() % 7 + 1
 
 
-def _aware(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
-
-
 def setting() -> Dict[str, Any]:
     """{on, weekday, at}: what he chose, read from the row's time on his clock."""
     row = schedules.get(_id()) if current_user_id() else None
     if not row:
         return {"on": False, "weekday": None, "at": None}
-    local = _aware(row["fire_at"]).astimezone(USER_TZ)
+    local = as_utc(row["fire_at"]).astimezone(USER_TZ)
     return {"on": True, "weekday": weekday_of(local), "at": local.strftime("%H:%M")}
 
 
@@ -122,7 +118,7 @@ def turn_off() -> Dict[str, Any]:
 # ── his week told ──────────────────────────────────────────────────────────
 
 def _local_day(value: Any) -> str:
-    return _aware(value).astimezone(USER_TZ).date().isoformat() if isinstance(value, datetime) else ""
+    return as_utc(value).astimezone(USER_TZ).date().isoformat() if isinstance(value, datetime) else ""
 
 
 def _week(now: datetime) -> Dict[str, List[Dict[str, Any]]]:
@@ -131,7 +127,7 @@ def _week(now: datetime) -> Dict[str, List[Dict[str, Any]]]:
     start = now - timedelta(days=DAYS)
     done = [{"list": r.get("list"), "text": r.get("text")}
             for r in items.touched_between(start, now, limit=ROWS * 2)
-            if r.get("done") and isinstance(r.get("done_at"), datetime) and _aware(r["done_at"]) >= start][:ROWS]
+            if isinstance(r.get("done_at"), datetime) and as_utc(r["done_at"]) >= start][:ROWS]
     late = [{"list": r.get("list"), "text": r.get("text"), "due": _local_day(r.get("due"))}
             for r in items.list_items(done=False, due_before=now, limit=ROWS)]
     late += [{"reminder": r.get("text"), "at": _local_day(r.get("fire_at"))}

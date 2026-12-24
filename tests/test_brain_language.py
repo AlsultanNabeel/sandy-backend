@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
+from app.integrations.robot_link import Sent
 from app.brain import lang, loop
 from app.utils.user_profiles import active_user_profile_context
 
 
 def _turn(model, message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              complete=model)
 
 
@@ -166,8 +167,8 @@ def test_a_device_reply_comes_in_english(brain_db, monkeypatch):  # noqa: F811
     from brain_fakes import on_node
 
     from app.features import device_store
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
-                        lambda: NS(send_to_topic=lambda topic, payload: True))
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
+                        lambda: NS(send_to_device=lambda address, payload: Sent(True)))
     with active_user_profile_context(A):
         device_store.add_device("lamp", "Lamp", "switch", on_node("lamp"))
     with lang.using("en"):
@@ -243,8 +244,9 @@ def test_nothing_the_server_says_is_written_in_one_language_only():
 # The model reads these, never the user (`lang`: what the model reads stays in one language).
 _PROMPTS = {
     "api/daily_nudge_api.py": {"_AGENDA_INSTRUCTION"},
+    "api/voice_ws/_config.py": {"_APP_CHANNEL", "_ROBOT_CHANNEL"},
     "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP"},
-    "api/voice_ws/session.py": {"_APP_CHANNEL", "_ROBOT_CHANNEL", "_UNHEARD_QUESTION", "_JOB_DONE_NOTE"},
+    "api/voice_ws/live_relay.py": {"_UNHEARD_QUESTION", "_JOB_DONE_NOTE"},
     "api/voice_ws/speech_lang.py": {"RULE"},
     "api/voice_ws/tools.py": {"_PAST_RECORD_NOTE", "_DEVICE_RULES", "_SCENE_RULES"},
     "brain/context.py": {"_RULES", "CHAT_CHANNEL", "SPOKEN_CHANNEL", "LOOKUP_LINE_RULE", "TOOL_WORDS_RULE",
@@ -252,13 +254,14 @@ _PROMPTS = {
                          "TABLES_RULE", "LISTEN_RULE", "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE",
                          "RADIO_RULE", "SCENES_RULE", "COMPARE_RULE"},
     "brain/job_runner.py": {"_RESULT_COMPARE"},
-    "brain/loop.py": {"HELD_NOTE"},
+    "brain/loop.py": {"PROMISE_NOTE", "HELD_NOTE"},
     "brain/persona.py": {"_ANTI_INJECTION", "LANGUAGE_RULE", "NO_PROMISES_RULE"},
+    "brain/reply_length.py": {"TITLE", "_COMMAND", "_CHOICE", "_HERSELF", "_HERSELF_SHORT", "_NOW"},
     "brain/stm.py": {"_SUMMARY_PROMPT"},
     "brain/stops.py": {"CUT_NOTE"},
-    "brain/tools_blocks.py": {"_ASK_TIME"},
+    "brain/tools_schedules.py": {"_ASK_TIME"},
     # Not said at all: the words a page's send button may carry, matched in the page.
-    "features/browser_job.py": {"_SENDS_JS", "_COMMITS_JS"},
+    "features/browser_page.py": {"_SENDS_JS", "_COMMITS_JS"},
     # Not said at all: the letters a group's word may carry in front, matched in his message.
     "brain/tool_groups.py": {"_PREFIX"},
     "features/day_brief.py": {"_BRIEF", "_BRIEF_CALL"},
@@ -479,8 +482,8 @@ def test_a_device_named_in_the_other_language_is_not_rewritten(brain_db, monkeyp
     from brain_fakes import on_node
 
     from app.features import device_store
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher",
-                        lambda: NS(send_to_topic=lambda topic, payload: True))
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link",
+                        lambda: NS(send_to_device=lambda address, payload: Sent(True)))
     with active_user_profile_context(A):
         device_store.add_device("lamp", label, "switch", on_node("lamp"))
     model = ScriptedModel(tools_reply(call("device_control", device="lamp", action="on")))

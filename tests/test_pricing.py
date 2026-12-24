@@ -44,6 +44,12 @@ def test_gpt_6_luna_is_priced_and_marked_unconfirmed():
     assert "gpt-6-luna" in pricing.UNCONFIRMED
 
 
+def test_the_big_model_in_production_is_priced_and_marked_unconfirmed():
+    # gpt-6.1-terra answers the tool turns and was counted as free.
+    assert _a_million_each("gpt-6.1-terra-2026-10-26") == 1.00 + 5.00
+    assert "gpt-6.1-terra" in pricing.UNCONFIRMED
+
+
 def test_a_cost_from_an_unconfirmed_price_is_a_warning_once(caplog, monkeypatch):
     # Nothing read UNCONFIRMED but this file's test (review of 29 Oct 2026): a cost from a
     # price that waits on the bill now says so in the log, once a process, not every call.

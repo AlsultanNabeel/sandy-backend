@@ -16,13 +16,13 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
 
 import pytest
-from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from brain_fakes import A, ScriptedModel, brain_db, call, chat_lines, text_reply, tools_reply  # noqa: F401
 from cdp_fake import FakeCDP
 
 from app import notify
 from app.brain import browser_guard, lang, loop, pending, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_sites, stop_all, usage_store
+from app.features import browser_agent, browser_ask, browser_fast, browser_job, browser_page, browser_sessions, browser_sites, browser_store, browser_told, browser_view, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 from accounts import agreed
@@ -52,7 +52,7 @@ def world(monkeypatch, brain_db):  # noqa: F811
                 value = "complete"
             elif e == browser_guard.SNAPSHOT_JS:
                 value = json.dumps(w.snapshot)
-            elif e == browser_job._FILLED_JS:
+            elif e == browser_page._FILLED_JS:
                 value = w.filled
             elif "outerHTML" in e:
                 value = w.result
@@ -92,7 +92,7 @@ def world(monkeypatch, brain_db):  # noqa: F811
         return answer
 
     def spot(params, session):
-        if params["functionDeclaration"] == browser_job._IS_JS:
+        if params["functionDeclaration"] == browser_page._IS_JS:
             return {"result": {"value": w.here}}
         return {"result": {"value": True}}
 
@@ -119,15 +119,15 @@ def world(monkeypatch, brain_db):  # noqa: F811
     async def agent(row, gate, client, tab, user_id, asked):
         deadline = time.monotonic() + (3 if w.mode == "slow" else 0)
         while time.monotonic() < deadline:
-            now = browser_job.get(row["_id"]) or {}
-            if now.get("status") in (browser_job.STOPPED, browser_job.HANDED):
+            now = browser_store.get(row["_id"]) or {}
+            if now.get("status") in (browser_store.STOPPED, browser_store.HANDED):
                 return {"status": now["status"]}
             await asyncio.sleep(0.05)
         gate.acted("type", "Nabeel")
         gate.decide("POST", "https://forms.example.com/validate", "XHR")
         # The agent is about to click send: it is stopped and he is asked.
         asked.update(kind="click", target="t1", node=7, label="send")
-        return {"status": browser_job.DONE, "result": ""}
+        return {"status": browser_store.DONE, "result": ""}
 
     monkeypatch.setattr(browser_cdp, "connect", connect)
     monkeypatch.setattr(browser_job, "AGENT", agent)
@@ -167,8 +167,8 @@ def world(monkeypatch, brain_db):  # noqa: F811
     # A fill still held waits for an answer: it is let go, and gone before the next test. One
     # that outlives its test runs on into the next with that test's fakes (its Steel, its slot):
     # it failed `…pools_are_shut_closes_its_session…` in the full suite, never alone. Said here.
-    brain_db[browser_job.COLLECTION].update_many({"status": {"$in": list(browser_job.OPEN)}},
-                                                 {"$set": {"status": browser_job.STOPPED}})
+    brain_db[browser_store.COLLECTION].update_many({"status": {"$in": list(browser_store.OPEN)}},
+                                                 {"$set": {"status": browser_store.STOPPED}})
     deadline = time.monotonic() + 15
     while running and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -190,7 +190,7 @@ def _fill(language="ar", confirmed_job=None, thread="t1"):
 
 def _job(job_id):
     with active_user_profile_context(A):
-        return browser_job.get(job_id)
+        return browser_store.get(job_id)
 
 
 @pytest.mark.parametrize("language, words", [("ar", "مسموحلي أقرا بس"), ("en", "may only read")])
@@ -205,7 +205,7 @@ def test_the_send_waits_for_his_yes_and_then_goes_once(world, language):
     asked = _fill(language)
     assert asked["needs_confirmation"] and "Name: Nabeel" in asked["summary"]
     [job] = asked["ids"]
-    assert _job(job)["status"] == browser_job.HELD and world.released == []
+    assert _job(job)["status"] == browser_store.HELD and world.released == []
     done = _fill(language, confirmed_job=job)
     assert done["ok"] and "accepted it" in done["reply"] or "استلمه" in done["reply"]
     # His yes is the real click on the same element of the same page, on the one connection.
@@ -215,7 +215,7 @@ def test_the_send_waits_for_his_yes_and_then_goes_once(world, language):
     assert {"requestId": "r10"} in holder.of("Fetch.continueRequest")
     assert {"requestId": "r11", "errorReason": "BlockedByClient"} in holder.of("Fetch.failRequest")
     assert not [p for p in holder.of("Runtime.evaluate") if "submit()" in p["expression"] or "fetch(" in p["expression"]]
-    assert _job(job)["status"] == browser_job.DONE and world.released == ["st1"]
+    assert _job(job)["status"] == browser_store.DONE and world.released == ["st1"]
 
 
 def test_a_button_that_is_no_longer_where_he_said_yes_is_never_clicked(world):
@@ -252,7 +252,7 @@ def test_a_fill_only_site_hands_him_the_page_and_never_sends(world, language, wo
     out = _fill(language)
     # The page to send it from is the app's button, never a link in the words.
     assert out["ok"] and words in out["reply"] and "sandy://" not in out["reply"]
-    assert _job(out["job"])["status"] == browser_job.HANDED
+    assert _job(out["job"])["status"] == browser_store.HANDED
 
 
 @pytest.mark.parametrize("why", ["password", "card", "captcha", "payment"])
@@ -297,16 +297,17 @@ def test_a_slow_fill_goes_on_in_the_background_and_asks_in_his_chat(world, monke
     brain_db["sandy_push_tokens"].insert_one({"_id": "tok-1", "user_id": "userA", "token": "tok-1"})
     _level("submit")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill("en", thread=C9)
     assert out["ok"] and "in the background" in out["reply"] and "sandy://" not in out["reply"]
     _wait_for(lambda: pending.load(C9, "userA", brain_db))
     held = pending.load(C9, "userA", brain_db)
     assert held["steps"][0]["tool"] == "page_fill" and held["steps"][0]["ids"] == [out["job"]]
-    chat = brain_db["conversations"].find_one({"_id": C9, "user_id": "userA"})
+    chat = {"messages": chat_lines(brain_db, C9)}
     assert chat["messages"][-1]["role"] == "sandy"
     assert "Are you sure you want to send the form" in chat["messages"][-1]["text"]
-    assert pushed and "send the form" in pushed[0]
+    _wait_for(lambda: pushed)                  # the push goes after the question is kept
+    assert "send the form" in pushed[0]
     assert brain_db["sandy_task_results"].count_documents({}) == 0 and world.sent_notes == []
 
 
@@ -314,10 +315,10 @@ def test_a_slow_fill_that_ends_tells_its_result_in_his_chat(world, monkeypatch, 
     _level("submit")
     world.mode = "slow"
     world.snapshot = {**FORM, "fields": [{"type": "password"}]}
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.0)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.0)
     out = _fill("en", thread=C8)
-    _wait_for(lambda: (brain_db["conversations"].find_one({"_id": C8}) or {}).get("messages"))
-    chat = brain_db["conversations"].find_one({"_id": C8, "user_id": "userA"})
+    _wait_for(lambda: chat_lines(brain_db, C8))
+    chat = {"messages": chat_lines(brain_db, C8)}
     assert "asks for a password" in chat["messages"][-1]["text"] and out["ok"]
     assert brain_db["sandy_task_results"].count_documents({}) == 0
 
@@ -325,14 +326,14 @@ def test_a_slow_fill_that_ends_tells_its_result_in_his_chat(world, monkeypatch, 
 def test_the_emergency_stop_stops_a_running_fill(world, monkeypatch):
     _level("submit")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill("en")
     with active_user_profile_context(A):
         stop_all.stop("userA")
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline and "st1" not in world.released:
         time.sleep(0.1)
-    assert _job(out["job"])["status"] == browser_job.STOPPED and world.released == ["st1"]
+    assert _job(out["job"])["status"] == browser_store.STOPPED and world.released == ["st1"]
     with active_user_profile_context(A):
         stop_all.resume("userA")
 
@@ -343,9 +344,9 @@ def test_in_a_turn_the_yes_sends_it(world, language, said, yes):
     _level("submit")
     model = ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("..."))
     with active_user_profile_context(A):
-        first = loop.run_turn(said, user_id="userA", chat_id="userA", source="web", complete=model)
+        first = loop.run_turn(said, user_id="userA", chat_id="userA", complete=model)
         assert first["pending_state"] and "Nabeel" in first["final_response"]
-        second = loop.run_turn(yes, user_id="userA", chat_id="userA", source="web",
+        second = loop.run_turn(yes, user_id="userA", chat_id="userA",
                                pending_state=first["pending_state"], complete=ScriptedModel(text_reply("ok")))
     assert ("accepted it" in second["final_response"] or "استلمه" in second["final_response"])
 
@@ -375,7 +376,7 @@ def test_the_live_view_is_watch_only_and_his_alone_until_he_takes_over(world, cl
     assert client.get(f"/api/browser/jobs/{job}/live", headers=_h("userB")).status_code == 404
     took = client.post(f"/api/browser/jobs/{job}/takeover", headers=_h()).get_json()
     assert took["url"].endswith("?interactive=true&showControls=true")
-    assert _job(job)["status"] == browser_job.HANDED
+    assert _job(job)["status"] == browser_store.HANDED
 
 
 def test_what_she_did_on_the_page_is_on_the_runs_trace(world, brain_db):  # noqa: F811
@@ -417,19 +418,19 @@ def test_the_real_agent_is_built_on_our_model_the_sites_domains_and_the_gate(mon
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "apply", "args": {"details": "Name: N"}}
     gate = browser_gate.Gate("forms.example.com")
-    out = asyncio.run(browser_job._agent(row, gate, FakeCDP(), "s1", "userA", {}))
-    assert out == {"status": browser_job.DONE} and built["stopped"]
+    out = asyncio.run(browser_agent._agent(row, gate, FakeCDP(), "s1", "userA", {}))
+    assert out == {"status": browser_store.DONE} and built["stopped"]
     assert built["session"]["allowed_domains"] == ["forms.example.com", "*.forms.example.com"]
     assert built["session"]["cross_origin_iframes"] is False
     agent = built["agent"]
-    assert isinstance(agent["llm"], SandyLLM) and agent["use_judge"] is False and built["steps"] == browser_job.MAX_STEPS
+    assert isinstance(agent["llm"], SandyLLM) and agent["use_judge"] is False and built["steps"] == browser_agent.MAX_STEPS
     excluded = set(agent["tools"].registry.registry.actions)
     assert not excluded & {"evaluate", "navigate", "search", "upload_file"} and {"click", "input"} <= excluded
     # Every way it acts on the page is the gate's to know, a click by place too (`test_browser_point`).
     assert {k for k, _ in handlers} == {events.ClickElementEvent, events.ClickCoordinateEvent, events.TypeTextEvent,
                                         events.SendKeysEvent, events.SelectDropdownOptionEvent}
     # A click the agent is about to make is the gate's to know.
-    dict(handlers)[events.ClickElementEvent](NS(node=NS(xpath="//button[1]", attributes={"name": "go"},
+    dict(handlers)[events.ClickElementEvent](NS(node=NS(xpath="//button[1]", tag_name="button", attributes={"name": "go"},
                                                         target_id="t1", backend_node_id=7)))
     # ...and the element it is made on, what his yes would click again.
     assert gate.last == "click" and gate.action == {"kind": "click", "target": "t1", "node": 7}
@@ -442,20 +443,20 @@ def test_his_no_closes_the_fills_session_at_once(world, language, no):
     _level("submit")
     model = ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("..."))
     with active_user_profile_context(A):
-        first = loop.run_turn("fill " + URL, user_id="userA", chat_id="userA", source="web", complete=model)
+        first = loop.run_turn("fill " + URL, user_id="userA", chat_id="userA", complete=model)
         job = first["pending_state"]["steps"][0]["ids"][0]
         assert world.released == []
-        loop.run_turn(no, user_id="userA", chat_id="userA", source="web",
+        loop.run_turn(no, user_id="userA", chat_id="userA",
                       pending_state=first["pending_state"], complete=ScriptedModel(text_reply("ok")))
-    assert world.released == ["st1"] and _job(job)["status"] == browser_job.STOPPED
+    assert world.released == ["st1"] and _job(job)["status"] == browser_store.STOPPED
 
 
 def test_a_new_request_instead_of_an_answer_closes_it_too(world):
     _level("submit")
     model = ScriptedModel(tools_reply(call("page_fill", **ARGS)), text_reply("..."))
     with active_user_profile_context(A):
-        first = loop.run_turn("fill " + URL, user_id="userA", chat_id="userA", source="web", complete=model)
-        loop.run_turn("اعملي تذكير بكرا الساعة تسعة", user_id="userA", chat_id="userA", source="web",
+        first = loop.run_turn("fill " + URL, user_id="userA", chat_id="userA", complete=model)
+        loop.run_turn("اعملي تذكير بكرا الساعة تسعة", user_id="userA", chat_id="userA",
                       pending_state=first["pending_state"], complete=ScriptedModel(text_reply("ok")))
     assert world.released == ["st1"]
 
@@ -475,8 +476,8 @@ def test_closing_a_fill_that_already_went_does_nothing(world):
     _fill("en", confirmed_job=asked["ids"][0])
     released = list(world.released)
     with active_user_profile_context(A):
-        browser_job.let_go(asked["ids"][0])
-    assert world.released == released and _job(asked["ids"][0])["status"] == browser_job.DONE
+        browser_ask.let_go(asked["ids"][0])
+    assert world.released == released and _job(asked["ids"][0])["status"] == browser_store.DONE
 
 
 # ── The question is on the action ──
@@ -517,7 +518,7 @@ def _tools(monkeypatch, sends, field=None, said=(), name=""):
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     client = FakeCDP({"DOM.resolveNode": {"object": {"objectId": "o7"}},
                       "Runtime.callFunctionOn": lambda params, session: {"result": {"value": (
-                          field or BUTTON) if params["functionDeclaration"] == browser_job._FIELD_JS else sends}},
+                          field or BUTTON) if params["functionDeclaration"] == browser_page._FIELD_JS else sends}},
                       "Runtime.evaluate": {"result": {"objectId": "o8"}},
                       "DOM.describeNode": {"node": {"backendNodeId": 8, "nodeName": "INPUT",
                                                     "attributes": ["name", "email"]}}})
@@ -526,7 +527,7 @@ def _tools(monkeypatch, sends, field=None, said=(), name=""):
     asked = {}
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "apply", "args": {},
            "values": json.dumps(fill_values.his_values(list(said), name), ensure_ascii=False)}
-    asyncio.run(browser_job._agent(row, gate, client, "s1", "userA", asked))
+    asyncio.run(browser_agent._agent(row, gate, client, "s1", "userA", asked))
     client.gate = gate
     page = NS(agent_focus_target_id="t1")
 
@@ -543,7 +544,7 @@ def test_a_click_that_sends_is_not_made_and_he_is_asked(monkeypatch):
     run, asked, done, client = _tools(monkeypatch, sends=True)
     result = run(click={"index": 3})
     assert result.is_done and done == [] and asked == {"kind": "click", "target": "t1", "node": 7, "label": "go"}
-    [call] = [c for c in client.of("Runtime.callFunctionOn") if c["functionDeclaration"] == browser_job._SENDS_JS]
+    [call] = [c for c in client.of("Runtime.callFunctionOn") if c["functionDeclaration"] == browser_page._SENDS_JS]
     assert call["objectId"] == "o7"
 
 
@@ -584,7 +585,7 @@ def test_what_he_gave_is_written_and_picked(monkeypatch, said, action, field):
 def test_what_he_filled_is_read_before_each_click_while_the_page_can_be(monkeypatch):
     run, asked, done, client = _tools(monkeypatch, sends=False)
     client.answers["Runtime.evaluate"] = lambda params, session: {"result": {
-        "value": [{"field": "Name", "value": "Nabeel"}] if params["expression"] == browser_job._FILLED_JS else None,
+        "value": [{"field": "Name", "value": "Nabeel"}] if params["expression"] == browser_page._FILLED_JS else None,
         "objectId": "o8"}}
     run(click={"index": 3})
     assert client.gate.filled == [{"field": "Name", "value": "Nabeel"}]
@@ -608,7 +609,7 @@ def test_a_line_break_typed_or_a_click_by_place_is_refused(monkeypatch, action):
 
 
 def test_the_sends_check_knows_a_forms_submit_and_a_button_that_names_a_send():
-    js = browser_job._SENDS_JS
+    js = browser_page._SENDS_JS
     assert '["submit", "image"]' in js and "c.form" in js and "إرسال" in js and "submit" in js
 
 
@@ -622,7 +623,7 @@ def test_the_words_of_a_send_are_known_in_both_languages(words):
 def _said_by(words):
     """What `_SENDS_JS` makes of a button's words alone, read with its own patterns."""
     import re
-    js = browser_job._SENDS_JS
+    js = browser_page._SENDS_JS
     send = re.search(r'if \(/(.+?)/\.test\(words\)\) return "send"', js).group(1)
     step = re.search(r'if \(/(.+?)/\.test\(words\)\) return "step"', js).group(1)
     words = words.lower().strip()
@@ -653,7 +654,7 @@ def _clicked(tag, text="", value="", in_form=False, **attrs):
     if node is None:
         pytest.skip("node is not installed")
     element = {"tag": tag.upper(), "text": text, "value": value, "in_form": in_form, "attrs": attrs}
-    out = subprocess.run([node, "-e", _ELEMENT_JS], input=json.dumps([browser_job._SENDS_JS, element]),  # nosec B603
+    out = subprocess.run([node, "-e", _ELEMENT_JS], input=json.dumps([browser_page._SENDS_JS, element]),  # nosec B603
                          capture_output=True, text=True, check=True, timeout=20)
     return json.loads(out.stdout)
 
@@ -697,7 +698,7 @@ def test_the_question_shows_what_he_filled_on_every_page():
     from app.brain import browser_gate
     gate = browser_gate.Gate("forms.example.com")
     gate.step("s1", [{"field": "Name", "value": "Nabeel"}, {"field": "Email", "value": "n@example.com"}])
-    shown = browser_job._every_page(gate, [{"field": "Email", "value": "x@example.com"},
+    shown = browser_ask._every_page(gate, [{"field": "Email", "value": "x@example.com"},
                                            {"field": "City", "value": "Gaza", "required": True}])
     assert shown == [{"field": "Name", "value": "Nabeel"}, {"field": "Email", "value": "x@example.com"},
                      {"field": "City", "value": "Gaza", "required": True}]
@@ -726,10 +727,10 @@ def test_two_yeses_at_once_click_once_and_the_second_says_so(world):
 def test_the_yes_is_taken_once_whoever_asks(world, monkeypatch):
     _level("submit")
     job = _fill("en")["ids"][0]
-    monkeypatch.setattr(browser_job, "wait", lambda job_id, seconds, waiting=(): {"status": "approved"})
+    monkeypatch.setattr(browser_store, "wait", lambda job_id, seconds, waiting=(): {"status": "approved"})
     with active_user_profile_context(A):
-        assert browser_job.submit(job) == {"status": "approved"}
-        assert browser_job.submit(job) is None
+        assert browser_store.submit(job) == {"status": "approved"}
+        assert browser_store.submit(job) is None
 
 
 def test_a_form_page_with_hidden_orders_is_never_filled(world, monkeypatch):
@@ -754,8 +755,8 @@ def test_one_fill_open_at_a_time_for_him(world):
 def test_the_server_runs_as_many_as_it_may_across_every_account(world, brain_db, monkeypatch):  # noqa: F811
     _level("submit")
     monkeypatch.setattr(browser_job.config, "SANDY_BROWSER_FILLS", 1)
-    brain_db[browser_job.COLLECTION].insert_one({"_id": "other", "user_id": "userB", "status": browser_job.HELD,
-                                                 "closed_at": None, "created_at": browser_job._now()})
+    brain_db[browser_store.COLLECTION].insert_one({"_id": "other", "user_id": "userB", "status": browser_store.HELD,
+                                                 "closed_at": None, "created_at": browser_store._now()})
     out = _fill("en")
     assert out["ok"] is False and "busy" in out["reply"] and world.opened == []
 
@@ -766,7 +767,7 @@ def test_a_fill_counts_on_the_days_browser_calls_and_stops_at_its_limit(world, m
     assert _calls("userA") == 1
     monkeypatch.setattr(browser_job.config, "SANDY_BROWSER_DAILY", 1)
     with active_user_profile_context(A):
-        browser_job.let_go(browser_job.open_jobs()[0]["id"])
+        browser_ask.let_go(browser_store.open_jobs()[0]["id"])
     out = _fill("en")
     assert out["ok"] is False and "limit" in out["reply"] and world.opened == [1]
 
@@ -778,7 +779,7 @@ def test_fills_run_on_their_own_pool_never_the_shared_workers(world, monkeypatch
 
     async def agent(row, gate, client, tab, user_id, asked):
         names.append(threading.current_thread().name)
-        return {"status": browser_job.DONE, "result": "ok"}
+        return {"status": browser_store.DONE, "result": "ok"}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     _fill("en")
     assert names and names[0].startswith("SandyFill")
@@ -816,23 +817,23 @@ def _stops(monkeypatch, cost=0.0, steps=1):
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     client = FakeCDP({"Runtime.evaluate": {"result": {"value": json.dumps(FORM)}}})
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "args": {},
-           "created_at": browser_job._now()}
+           "created_at": browser_store._now()}
     with trace_store.background("userA", "browser_fill") as trace:
         trace.add_fee("x", cost)
-        out = asyncio.run(browser_job._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
+        out = asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
     return out, built["stopped"]
 
 
 def test_a_fill_that_reaches_its_cost_stops(world, monkeypatch):
     out, stopped = _stops(monkeypatch, cost=browser_job.config.SANDY_BROWSER_FILL_USD)
-    assert stopped and out == {"status": browser_job.FAILED, "reason": "cost"}
-    assert "الكلفة" in browser_job.told({"status": browser_job.FAILED, "reason": "cost", "site": "x"})
+    assert stopped and out == {"status": browser_store.FAILED, "reason": "cost"}
+    assert "الكلفة" in browser_told.told({"status": browser_store.FAILED, "reason": "cost", "site": "x"})
 
 
 def test_a_fill_takes_no_more_steps_than_its_own(world, monkeypatch):
-    out, stopped = _stops(monkeypatch, steps=browser_job.MAX_STEPS + 1)
-    assert stopped and out == {"status": browser_job.FAILED, "reason": "steps"}
-    _, stopped = _stops(monkeypatch, steps=browser_job.MAX_STEPS)
+    out, stopped = _stops(monkeypatch, steps=browser_agent.MAX_STEPS + 1)
+    assert stopped and out == {"status": browser_store.FAILED, "reason": "steps"}
+    _, stopped = _stops(monkeypatch, steps=browser_agent.MAX_STEPS)
     assert not stopped
 
 
@@ -854,12 +855,12 @@ def test_deleting_the_account_or_a_reset_closes_its_open_sessions(world, how):
 def test_signing_out_of_a_site_closes_its_open_fills_and_no_other(world, brain_db):  # noqa: F811
     _level("submit")
     job = _fill("en")["ids"][0]
-    brain_db[browser_job.COLLECTION].insert_one({"_id": "elsewhere", "user_id": "userA", "site": "shop.example",
-                                                 "status": browser_job.HELD, "steel_id": "st9", "closed_at": None})
+    brain_db[browser_store.COLLECTION].insert_one({"_id": "elsewhere", "user_id": "userA", "site": "shop.example",
+                                                 "status": browser_store.HELD, "steel_id": "st9", "closed_at": None})
     with active_user_profile_context(A):
         assert browser_sites.sign_out("forms.example.com")
-    assert world.released == ["st1"] and _job(job)["status"] == browser_job.STOPPED
-    assert _job("elsewhere")["status"] == browser_job.HELD
+    assert world.released == ["st1"] and _job(job)["status"] == browser_store.STOPPED
+    assert _job("elsewhere")["status"] == browser_store.HELD
 
 
 def test_the_emergency_stop_closes_a_held_fills_session_at_once(world):
@@ -868,7 +869,7 @@ def test_the_emergency_stop_closes_a_held_fills_session_at_once(world):
     with active_user_profile_context(A):
         stop_all.stop("userA")
         stop_all.resume("userA")
-    assert world.released == ["st1"] and _job(job)["status"] == browser_job.STOPPED
+    assert world.released == ["st1"] and _job(job)["status"] == browser_store.STOPPED
 
 
 # ── A session no one holds is closed and billed ──
@@ -879,18 +880,18 @@ def test_a_fill_whose_holder_is_gone_is_closed_and_billed(world, brain_db, monke
     from app.features import trace_store
     monkeypatch.setattr(steel_client, "release", lambda sid, seconds=0: (
         world.released.append(sid), billed.append(seconds), trace_store.note_fee("steel_hour", seconds / 3600)))
-    now = browser_job._now()
+    now = browser_store._now()
     old = now - timedelta(minutes=5)
-    rows = [{"_id": "lost", "status": browser_job.HELD, "steel_id": "st7", "beat_at": old, "created_at": old},
-            {"_id": "alive", "status": browser_job.HELD, "steel_id": "st8", "beat_at": now, "created_at": old},
-            {"_id": "his", "status": browser_job.HANDED, "steel_id": "st9", "beat_at": old,
+    rows = [{"_id": "lost", "status": browser_store.HELD, "steel_id": "st7", "beat_at": old, "created_at": old},
+            {"_id": "alive", "status": browser_store.HELD, "steel_id": "st8", "beat_at": now, "created_at": old},
+            {"_id": "his", "status": browser_store.HANDED, "steel_id": "st9", "beat_at": old,
              "created_at": now - timedelta(hours=2)}]
     for r in rows:
-        brain_db[browser_job.COLLECTION].insert_one({**r, "user_id": "userA", "site": "forms.example.com",
+        brain_db[browser_store.COLLECTION].insert_one({**r, "user_id": "userA", "site": "forms.example.com",
                                                      "closed_at": None})
-    browser_job.sweep()
-    assert sorted(world.released) == ["st7", "st9"] and _job("lost")["status"] == browser_job.FAILED
-    assert _job("alive")["status"] == browser_job.HELD
+    browser_sessions.sweep()
+    assert sorted(world.released) == ["st7", "st9"] and _job("lost")["status"] == browser_store.FAILED
+    assert _job("alive")["status"] == browser_store.HELD
     # Billed from when it opened, never past the time Steel itself closes a session.
     assert 290 < billed[world.released.index("st7")] < 320
     assert billed[world.released.index("st9")] == steel_client.SESSION_MS / 1000
@@ -899,7 +900,7 @@ def test_a_fill_whose_holder_is_gone_is_closed_and_billed(world, brain_db, monke
 
 
 def test_a_fill_beats_while_it_holds_its_page(world, monkeypatch):
-    monkeypatch.setattr(browser_job, "BEAT_S", 0.1)
+    monkeypatch.setattr(browser_sessions, "BEAT_S", 0.1)
     _level("submit")
     job = _fill("en")["ids"][0]
     first = _job(job)["beat_at"]
@@ -910,21 +911,21 @@ def test_a_fill_beats_while_it_holds_its_page(world, monkeypatch):
 def test_the_sweep_runs_every_minute():
     from app.services import schedule_runner
     import inspect
-    assert "browser_job.sweep" in inspect.getsource(schedule_runner.start_schedule_runner)
+    assert "browser_sessions.sweep" in inspect.getsource(schedule_runner.start_schedule_runner)
 
 
 def test_a_fill_only_site_never_asks_a_question_its_yes_cannot_answer(world, monkeypatch, brain_db):  # noqa: F811
     """In the background too: the page is his, no «are you sure», nothing waits for a yes."""
     _level("fill")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill("en", thread=C9)
-    _wait_for(lambda: (brain_db["conversations"].find_one({"_id": C9}) or {}).get("messages"))
-    chat = brain_db["conversations"].find_one({"_id": C9, "user_id": "userA"})
+    _wait_for(lambda: chat_lines(brain_db, C9))
+    chat = {"messages": chat_lines(brain_db, C9)}
     said = chat["messages"][-1]["text"]
     assert "didn't send it" in said and "sandy://" not in said and "Are you sure" not in said
     assert chat["messages"][-1]["live"] == {"job": out["job"]}
-    assert pending.load(C9, "userA", brain_db) is None and _job(out["job"])["status"] == browser_job.HANDED
+    assert pending.load(C9, "userA", brain_db) is None and _job(out["job"])["status"] == browser_store.HANDED
 
 
 def test_what_came_of_a_fill_is_told_once_whoever_tells_it(world, monkeypatch, brain_db):  # noqa: F811
@@ -939,15 +940,15 @@ def test_what_came_of_a_fill_is_told_once_whoever_tells_it(world, monkeypatch, b
     with active_user_profile_context(A):
         browser_job.detach(job)
         browser_job.detach(job)
-        browser_job._tell(browser_job.get(job))
-    chat = brain_db["conversations"].find_one({"_id": C8, "user_id": "userA"})
+        browser_told._tell(browser_store.get(job))
+    chat = {"messages": chat_lines(brain_db, C8)}
     assert len([m for m in chat["messages"] if m["role"] == "sandy"]) == 1 and len(pushed) == 1
 
 
 def test_nothing_of_the_held_request_resend_is_left():
     from app.brain import browser_gate
     for name in ("_resend_js", "_from_send", "_FORM_TYPES", "_send"):
-        assert not hasattr(browser_job, name)
+        assert not any(hasattr(m, name) for m in (browser_job, browser_ask, browser_agent, browser_page, browser_fast))
     for name in ("replay", "allow_one", "held"):
         assert not hasattr(browser_gate.Gate("x.com"), name)
 
@@ -1011,7 +1012,7 @@ def test_whatever_stops_a_fill_steel_closes_it_before_the_gate_comes_off(world, 
 def test_a_session_steel_does_not_close_keeps_its_gate_until_it_does(world, monkeypatch):
     _level("submit")
     monkeypatch.setattr(browser_job, "AGENT", _leaks)
-    monkeypatch.setattr(browser_job, "SHUT_S", 0.05)
+    monkeypatch.setattr(browser_sessions, "SHUT_S", 0.05)
     world.refuse = 2
     _fill("en")
     assert world.order == ["release", "release", "release", "stop"], world.order
@@ -1088,11 +1089,11 @@ def test_a_handed_page_stays_under_the_gate_and_once_his_his_sends_go(world, mon
     assert not out.get("needs_confirmation")
     [holder], [gate] = world.clients, gates
     job = _job_open()
-    assert job["status"] == browser_job.HANDED and not holder.stopped and world.released == []
+    assert job["status"] == browser_store.HANDED and not holder.stopped and world.released == []
     assert gate.decide("POST", URL, "XHR") == G.BLOCK                       # the site's own: not his yet
     assert gate.decide("POST", "https://cdn.other.net/collect", "XHR") == G.BLOCK
     with active_user_profile_context(A):
-        assert browser_job.take_over(job["id"])
+        assert browser_view.take_over(job["id"])
     _wait_for(lambda: gate.his)
     assert gate.decide("POST", URL, "Document") == G.GO                     # his now: it goes
     assert gate.decide("POST", "https://cdn.other.net/collect", "XHR") == G.BLOCK
@@ -1108,13 +1109,13 @@ def test_a_handed_page_is_closed_once_its_time_is_up(world, monkeypatch):
     _wait_for(lambda: "stop" in world.order)
     assert world.order == ["release", "stop"]
     with active_user_profile_context(A):
-        assert browser_job.open_jobs() == []
+        assert browser_store.open_jobs() == []
 
 
 def _job_open():
     with active_user_profile_context(A):
-        [row] = browser_job.open_jobs()
-        return browser_job.get(row["id"])
+        [row] = browser_store.open_jobs()
+        return browser_store.get(row["id"])
 
 
 # ── A click inside a frame of the site ──
@@ -1168,14 +1169,14 @@ def test_a_no_that_comes_as_the_yes_is_taken_changes_nothing(world, monkeypatch,
     _level("submit")
     job = _fill("en")["ids"][0]
     seen = _job(job)                                    # the no read it waiting...
-    brain_db[browser_job.COLLECTION].update_one({"_id": job}, {"$set": {"status": browser_job.APPROVED}})
+    brain_db[browser_store.COLLECTION].update_one({"_id": job}, {"$set": {"status": browser_store.APPROVED}})
     # Only for this test's own reads: left on, the fill's thread read the held row for ever and
     # ran on into the tests after it.
     with monkeypatch.context() as m:
-        m.setattr(browser_job, "get", lambda job_id: seen)   # ...and the yes took it meanwhile
+        m.setattr(browser_ask, "get", lambda job_id: seen)     # ...and the yes took it meanwhile
         with active_user_profile_context(A):
-            browser_job.let_go(job)
-        assert brain_db[browser_job.COLLECTION].find_one({"_id": job})["status"] == browser_job.APPROVED
+            browser_ask.let_go(job)
+        assert brain_db[browser_store.COLLECTION].find_one({"_id": job})["status"] == browser_store.APPROVED
         assert world.released == []
 
 
@@ -1183,9 +1184,9 @@ def test_a_yes_that_comes_after_the_no_took_it_is_none(world):
     _level("submit")
     job = _fill("en")["ids"][0]
     with active_user_profile_context(A):
-        browser_job.let_go(job)
-        assert browser_job.submit(job) is None
-    assert _job(job)["status"] == browser_job.STOPPED
+        browser_ask.let_go(job)
+        assert browser_store.submit(job) is None
+    assert _job(job)["status"] == browser_store.STOPPED
 
 
 def test_the_emergency_stop_cuts_the_step_the_agent_is_on(world, monkeypatch):
@@ -1199,7 +1200,7 @@ def test_the_emergency_stop_cuts_the_step_the_agent_is_on(world, monkeypatch):
         except asyncio.CancelledError:
             cut.append(time.monotonic())
             raise
-        return {"status": browser_job.DONE, "result": ""}
+        return {"status": browser_store.DONE, "result": ""}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     threading.Thread(target=_fill, args=("en",)).start()
     _wait_for(lambda: bool(world.clients))
@@ -1222,7 +1223,7 @@ def test_a_gate_whose_connection_drops_while_he_is_asked_is_closed_at_steel_at_o
     _wait_for(lambda: "stop" in world.order)
     assert world.order == ["release", "stop"]
     job = _job(asked["ids"][0])
-    assert job["status"] == browser_job.FAILED and job["reason"] == "cut"
+    assert job["status"] == browser_store.FAILED and job["reason"] == "cut"
 
 
 def test_a_gate_whose_connection_drops_cuts_the_agent_at_once(world, monkeypatch):
@@ -1236,7 +1237,7 @@ def test_a_gate_whose_connection_drops_cuts_the_agent_at_once(world, monkeypatch
         except asyncio.CancelledError:
             cut.append(time.monotonic())
             raise
-        return {"status": browser_job.DONE, "result": ""}
+        return {"status": browser_store.DONE, "result": ""}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     threading.Thread(target=_fill, args=("en",)).start()
     _wait_for(lambda: bool(world.clients))
@@ -1264,12 +1265,12 @@ def test_a_process_that_ends_closes_every_session_it_holds_first(world, signals)
     assert asked.get("needs_confirmation") and world.released == []
     seen = []
     signals.signal(signals.SIGTERM, lambda signum, frame: seen.append(("before", list(world.released))))
-    browser_job.close_on_exit()
+    browser_sessions.close_on_exit()
     signals.raise_signal(signals.SIGTERM)       # a restart or a deploy
     # Closed at Steel before what the signal did before (the server's own stop) ran.
     assert seen == [("before", ["st1"])]
     job = _job(asked["ids"][0])
-    assert job["status"] == browser_job.FAILED and job["reason"] == "restart" and job["closed_at"]
+    assert job["status"] == browser_store.FAILED and job["reason"] == "restart" and job["closed_at"]
     _wait_for(lambda: "stop" in world.order)
     assert world.released == ["st1"]           # once: the fill found it closed already
 
@@ -1283,10 +1284,10 @@ def test_a_stop_that_comes_once_the_pools_are_shut_still_closes_the_session_firs
     asked = _fill("en")
     seen = []
     signals.signal(signals.SIGTERM, lambda signum, frame: seen.append(list(world.released)))
-    browser_job.close_on_exit()
+    browser_sessions.close_on_exit()
     monkeypatch.setattr(pools, "_shutdown", True)          # as at the interpreter's exit
     signals.raise_signal(signals.SIGTERM)
-    assert seen == [["st1"]] and world.timeouts[0] == browser_job.CLOSE_S
+    assert seen == [["st1"]] and world.timeouts[0] == browser_sessions.CLOSE_S
     assert _job(asked["ids"][0])["closed_at"]
 
 
@@ -1299,7 +1300,7 @@ def test_a_fill_begun_once_the_pools_are_shut_closes_its_session_and_says_restar
     out = _fill("en")
     assert out["ok"] is False and "restart" in out["reply"].lower(), out
     job = _job(_last_job())
-    assert job["status"] == browser_job.FAILED and job["reason"] == "restart" and job["closed_at"]
+    assert job["status"] == browser_store.FAILED and job["reason"] == "restart" and job["closed_at"]
     assert world.released == ["st1"]
     assert browser_job._SLOTS._value == max(1, browser_job.config.SANDY_BROWSER_FILLS)
 
@@ -1311,7 +1312,7 @@ def test_the_sites_answer_read_once_the_pools_are_shut_never_raises(monkeypatch)
     monkeypatch.setattr(pools, "_shutdown", True)
     gate = NS(breach=None, sent=True, sent_status=200)
     page = "<html><body><p>Thanks, received.</p></body></html>"
-    assert asyncio.run(browser_job._answered_page(gate, page, URL, "userA")) == {"status": browser_job.DONE}
+    assert asyncio.run(browser_ask._answered_page(gate, page, URL, "userA")) == {"status": browser_store.DONE}
 
 
 def test_a_second_stop_closes_nothing_twice_and_still_does_what_it_did(world, signals):
@@ -1319,7 +1320,7 @@ def test_a_second_stop_closes_nothing_twice_and_still_does_what_it_did(world, si
     _fill("en")
     seen = []
     signals.signal(signals.SIGTERM, lambda signum, frame: seen.append(1))
-    browser_job.close_on_exit()
+    browser_sessions.close_on_exit()
     signals.raise_signal(signals.SIGTERM)
     signals.raise_signal(signals.SIGTERM)
     assert world.released.count("st1") == 1 and seen == [1, 1]
@@ -1330,7 +1331,7 @@ def test_a_session_that_does_not_close_in_time_is_logged_by_its_id(world, signal
     _fill("en")
     world.refuse = 1                                         # Steel does not take this release
     signals.signal(signals.SIGTERM, lambda signum, frame: None)
-    browser_job.close_on_exit()
+    browser_sessions.close_on_exit()
     with caplog.at_level("WARNING"):
         signals.raise_signal(signals.SIGTERM)
     assert any("st1" in r.getMessage() for r in caplog.records)
@@ -1352,14 +1353,14 @@ def _ours(sid, seconds=600):
 
 def _held_row(brain_db, steel_id, holder, beat_s=1):  # noqa: F811
     now = datetime.now(timezone.utc)
-    brain_db[browser_job.COLLECTION].insert_one({
-        "_id": f"job-{steel_id}", "user_id": "userA", "steel_id": steel_id, "status": browser_job.HELD,
+    brain_db[browser_store.COLLECTION].insert_one({
+        "_id": f"job-{steel_id}", "user_id": "userA", "steel_id": steel_id, "status": browser_store.HELD,
         "closed_at": None, "created_at": now - timedelta(minutes=3), "beat_at": now - timedelta(seconds=beat_s),
         "updated_at": now, "holder": holder})
 
 
 def test_on_boot_a_session_no_live_process_holds_is_closed_at_once(world, brain_db, monkeypatch):  # noqa: F811
-    me = browser_job.HOLDER
+    me = browser_sessions.HOLDER
     sibling = {**me, "pid": os.getppid()}                    # alive, under the same master
     dead_master = {**me, "master": me["master"] + "-before", "pid": 9}
     other_dyno = {**me, "dyno": "web.2", "pid": 9}
@@ -1370,46 +1371,46 @@ def test_on_boot_a_session_no_live_process_holds_is_closed_at_once(world, brain_
     _held_row(brain_db, "dead", dead_master)
     _held_row(brain_db, "sib", sibling)
     _held_row(brain_db, "far", other_dyno)
-    _held_row(brain_db, "far-stale", other_dyno, beat_s=browser_job.STALE_S + 5)
-    assert browser_job.close_orphans() == 3
+    _held_row(brain_db, "far-stale", other_dyno, beat_s=browser_sessions.STALE_S + 5)
+    assert browser_sessions.close_orphans() == 3
     assert sorted(world.released) == ["dead", "far-stale", "orphan"]
-    dead = brain_db[browser_job.COLLECTION].find_one({"_id": "job-dead"})
-    assert dead["closed_at"] and dead["status"] == browser_job.FAILED and dead["reason"] == "restart"
+    dead = brain_db[browser_store.COLLECTION].find_one({"_id": "job-dead"})
+    assert dead["closed_at"] and dead["status"] == browser_store.FAILED and dead["reason"] == "restart"
 
 
 def test_on_boot_a_session_another_environment_opened_is_never_closed(world, brain_db, monkeypatch):  # noqa: F811
     """A laptop booting on the same Steel account must not close production's fills, which have
     no row in the laptop's database; a session whose mark cannot be read is left to Steel too."""
-    dead_master = {**browser_job.HOLDER, "master": browser_job.HOLDER["master"] + "-before", "pid": 9}
+    dead_master = {**browser_sessions.HOLDER, "master": browser_sessions.HOLDER["master"] + "-before", "pid": 9}
     _steel_sessions(monkeypatch, [
         {"id": "prod", "created_at": _old(), "mark": "prod@heroku"},
         {"id": "unmarked", "created_at": _old(), "mark": ""},
         {"id": "prod-row", "created_at": _old(), "mark": "prod@heroku"}])
     _held_row(brain_db, "prod-row", dead_master)
-    assert browser_job.close_orphans() == 0
+    assert browser_sessions.close_orphans() == 0
     assert world.released == []
 
 
 def test_a_fill_this_process_runs_is_held_under_it(world):
     _level("submit")
     asked = _fill("en")
-    assert _job(asked["ids"][0])["holder"] == browser_job.HOLDER
+    assert _job(asked["ids"][0])["holder"] == browser_sessions.HOLDER
 
 
 def test_steel_lists_the_live_sessions_and_a_close_has_a_short_timeout(monkeypatch):
     got = []
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
-    monkeypatch.setattr(steel_client.requests, "get", lambda url, **kw: got.append((url, kw)) or NS(
+    monkeypatch.setattr(steel_client.http_read, "call", lambda method, url, **kw: got.append((url, kw)) or NS(
         ok=True, status_code=200, json=lambda: {"sessions": [
             {"id": "a", "createdAt": "2026-11-04T10:00:00Z", "metadata": {steel_client.MARK_KEY: "dev@mac"}},
             {"id": "b", "createdAt": "2026-11-04T10:00:00Z", "metadata": None}]}))
     assert steel_client.live_sessions() == [{"id": "a", "created_at": "2026-11-04T10:00:00Z", "mark": "dev@mac"},
                                             {"id": "b", "created_at": "2026-11-04T10:00:00Z", "mark": ""}]
     assert "status=live" in got[0][0] or got[0][1].get("params") == {"status": "live"}
-    monkeypatch.setattr(steel_client.requests, "post", lambda url, **kw: got.append((url, kw)) or NS(
+    monkeypatch.setattr(steel_client.http_read, "call", lambda method, url, **kw: got.append((url, kw)) or NS(
         status_code=200, json=lambda: {}))
     monkeypatch.setattr(steel_client.trace_store, "note_fee", lambda *a: None)
-    assert steel_client.release("a", timeout=3) and got[-1][1]["timeout"] == 3
+    assert steel_client.release("a", timeout=3) and got[-1][1]["within"] == 3
 
 
 def test_every_worker_closes_orphans_as_it_boots():
@@ -1436,7 +1437,7 @@ def _script_sends_her_value(row, gate, client, tab, user_id, asked):
         client.handlers["Fetch.requestPaused"]({"requestId": "r30", "resourceType": "Fetch", "frameId": "f1",
                                                 "request": {"method": "GET", "url": URL + "/check?n=Nabeel"}}, "s1")
         await asyncio.sleep(0.5)
-        return {"status": browser_job.DONE, "result": "went on"}
+        return {"status": browser_store.DONE, "result": "went on"}
     return run()
 
 
@@ -1450,7 +1451,7 @@ def test_a_scripts_read_carrying_her_value_is_held_and_his_yes_tells_the_change_
     again, answer = [], holder.answers["Runtime.callFunctionOn"]
 
     def change(params, session):
-        if params["functionDeclaration"] == browser_job._CHANGED_JS:
+        if params["functionDeclaration"] == browser_page._CHANGED_JS:
             # The field tells its change again: the page's script reads it again, under his yes.
             again.append(params["objectId"])
             holder.handlers["Fetch.requestPaused"]({"requestId": "r31", "networkId": "n31", "resourceType": "Fetch", "frameId": "f1",
@@ -1477,7 +1478,7 @@ def test_the_emergency_stop_pressed_after_his_yes_stops_the_click_before_it_is_m
     _level("submit")
     asked = _fill("en")
     [job] = asked["ids"]
-    real = browser_job._spot
+    real = browser_page._spot
 
     async def spot(*args):
         found = await real(*args)
@@ -1485,14 +1486,14 @@ def test_the_emergency_stop_pressed_after_his_yes_stops_the_click_before_it_is_m
         with active_user_profile_context(A):
             stop_all.stop("userA")
         return found
-    monkeypatch.setattr(browser_job, "_spot", spot)
+    monkeypatch.setattr(browser_ask, "_spot", spot)
     try:
         _fill("en", confirmed_job=job)
         _wait_for(lambda: world.released == ["st1"])
         [holder] = world.clients
         assert world.pressed == [] and holder.of("Input.dispatchKeyEvent") == []
         assert not [p for p in holder.of("Fetch.continueRequest") if p["requestId"] == "r10"]
-        assert _job(job)["status"] in (browser_job.STOPPED, browser_job.FAILED)
+        assert _job(job)["status"] in (browser_store.STOPPED, browser_store.FAILED)
     finally:
         with active_user_profile_context(A):
             stop_all.resume("userA")
@@ -1509,7 +1510,7 @@ import concurrent.futures.thread as pools, os, signal, sys
 sys.path[:0] = [sys.argv[1]]
 import mongomock
 from app import db as appdb
-from app.features import browser_job
+from app.features import browser_sessions, browser_store
 from app.integrations import steel_client
 appdb.configure(mongomock.MongoClient().db)
 steel_client.config.STEEL_API_KEY = "k"
@@ -1519,10 +1520,10 @@ def release(sid, seconds=0, timeout=None):
     out.flush()                              # the signal ends the process: nothing buffered
     return True
 steel_client.release = release
-appdb.get_db()[browser_job.COLLECTION].insert_one({"_id": "j1", "steel_id": "st-live", "status": browser_job.HELD,
-                                                   "closed_at": None, "user_id": "userA"})
-browser_job._HELD["j1"] = {"row": {"_id": "j1", "steel_id": "st-live"}, "user_id": "userA"}
-browser_job.close_on_exit()
+appdb.get_db()[browser_store.COLLECTION].insert_one({"_id": "j1", "steel_id": "st-live", "status": browser_store.HELD,
+                                                     "closed_at": None, "user_id": "userA"})
+browser_sessions._HELD["j1"] = {"row": {"_id": "j1", "steel_id": "st-live"}, "user_id": "userA"}
+browser_sessions.close_on_exit()
 pools._shutdown = True                       # the interpreter is ending: its pools take no work
 os.kill(os.getpid(), signal.SIGTERM)
 out.write("still running\n")
@@ -1536,7 +1537,7 @@ def test_a_process_stopped_with_a_session_open_closes_it_before_it_exits(tmp_pat
     cloud = str(next(p for p in __import__("pathlib").Path(__file__).resolve().parents if (p / "cloud").is_dir()) / "cloud")
     done = subprocess.run([sys.executable, "-c", CHILD, cloud, str(log)], capture_output=True, timeout=60)
     assert done.returncode == -15, done.stderr.decode()[-800:]              # it ended by the signal
-    assert log.read_text() == f"closed st-live {browser_job.CLOSE_S}\n"         # after closing, not before
+    assert log.read_text() == f"closed st-live {browser_sessions.CLOSE_S}\n"         # after closing, not before
     assert b"cannot schedule new futures" not in done.stderr
 
 
@@ -1546,7 +1547,7 @@ def test_a_fill_takes_its_values_from_his_words_and_his_name_never_from_the_mode
     with active_user_profile_context(A), lang.using("ar"):
         ctx = TurnCtx(user_id="userA", thread_id="t1", message="حطي اسمي ولارج")
         asked = tools.execute("page_fill", {**ARGS, "details": "الاسم: نبيل، اللقب: لارج، الهاتف: 123-456-7890"}, ctx)
-        values = json.loads(browser_job.get(asked["ids"][0])["values"])
+        values = json.loads(browser_store.get(asked["ids"][0])["values"])
     said = {v["text"] for v in values}
     assert {"نبيل", "لارج"} <= said and not any("123" in v or "اللقب" in v for v in said)
 
@@ -1555,9 +1556,9 @@ def test_a_fill_takes_its_values_from_his_words_and_his_name_never_from_the_mode
 def test_a_fill_that_stopped_for_what_he_never_gave_asks_him_for_it(language, words):
     from app.brain import fill_values
     with lang.using(language):
-        row = {"status": browser_job.FAILED, "reason": "needs", "site": "httpbin.org",
+        row = {"status": browser_store.FAILED, "reason": "needs", "site": "httpbin.org",
                "asked": fill_values.asked([{"field": "Telephone", "why": fill_values.NOT_HIS}])}
-        assert words in browser_job.told(row)
+        assert words in browser_told.told(row)
 
 
 # ── Time limits: three minutes for the fast path, six once the agent works, twenty seconds a
@@ -1572,7 +1573,7 @@ def test_a_fill_past_its_time_is_closed_and_says_plainly_it_did_not_finish(world
     out = _fill(language)
     assert out["ok"] is False and words in out["reply"] and ("ما انبعت شي" in out["reply"] or "Nothing was sent" in out["reply"])
     job = _job(_last_job())
-    assert job["status"] == browser_job.FAILED and job["reason"] == "slow" and world.released == ["st1"]
+    assert job["status"] == browser_store.FAILED and job["reason"] == "slow" and world.released == ["st1"]
     assert job["limit_s"] == 0.5                           # the agent's limit, not the fast path's
 
 
@@ -1582,7 +1583,7 @@ def test_a_fill_past_its_time_ends_though_the_agent_leaves_work_that_will_not_st
     _level("submit")
     monkeypatch.setattr(browser_job, "AGENT_RUN_S", 0.5)
     monkeypatch.setattr(browser_job, "STOP_S", 0.5)
-    monkeypatch.setattr(browser_job, "WAIT_S", 4)
+    monkeypatch.setattr(browser_store, "WAIT_S", 4)
     until = time.monotonic() + 8
 
     async def stubborn():
@@ -1595,23 +1596,23 @@ def test_a_fill_past_its_time_ends_though_the_agent_leaves_work_that_will_not_st
     async def agent(row, gate, client, tab, user_id, asked):
         asyncio.ensure_future(stubborn())
         await asyncio.sleep(5)
-        return {"status": browser_job.DONE}
+        return {"status": browser_store.DONE}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     began = time.monotonic()
     out = _fill("en")
     assert out["ok"] is False and "I didn't finish the form" in out["reply"] and time.monotonic() - began < 4
     job = _job(_last_job())
-    assert job["status"] == browser_job.FAILED and job["reason"] == "slow" and world.released == ["st1"]
+    assert job["status"] == browser_store.FAILED and job["reason"] == "slow" and world.released == ["st1"]
 
 
 def _last_job():
     with active_user_profile_context(A):
-        return browser_job._coll().find_one(sort=[("created_at", -1)])["_id"]
+        return browser_store._coll().find_one(sort=[("created_at", -1)])["_id"]
 
 
 def test_the_fills_limits_are_three_minutes_fast_six_for_the_agent_and_thirty_seconds_a_step():
-    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_job.STEP_S == 30
-    assert browser_job.HOLD_S == 5 * 60
+    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_agent.STEP_S == 30
+    assert browser_ask.HOLD_S == 5 * 60
 
 
 def test_the_fast_path_keeps_its_own_three_minutes_and_the_agent_never_runs_after_it(world, monkeypatch):
@@ -1624,7 +1625,7 @@ def test_the_fast_path_keeps_its_own_three_minutes_and_the_agent_never_runs_afte
 
     async def agent(row, gate, client, tab, user_id, asked):
         ran.append(1)
-        return {"status": browser_job.DONE}
+        return {"status": browser_store.DONE}
     monkeypatch.setattr(browser_job, "FAST", fast)
     monkeypatch.setattr(browser_job, "AGENT", agent)
     out = _fill("en")
@@ -1645,11 +1646,11 @@ def test_the_agent_has_longer_than_the_fast_path(world, monkeypatch):
 
 @pytest.mark.parametrize("limit, minutes", [(None, "3"), (browser_job.RUN_S, "3"), (browser_job.AGENT_RUN_S, "6")])
 def test_a_slow_fill_says_the_limit_it_passed(limit, minutes):
-    row = {"status": browser_job.FAILED, "reason": "slow", "site": "forms.example.com"}
+    row = {"status": browser_store.FAILED, "reason": "slow", "site": "forms.example.com"}
     if limit is not None:
         row["limit_s"] = limit
     with lang.using("en"):
-        assert f"longer than {minutes} minutes" in browser_job.told(row)
+        assert f"longer than {minutes} minutes" in browser_told.told(row)
 
 
 def test_a_step_that_hangs_stops_the_fill_and_says_why(monkeypatch):
@@ -1657,7 +1658,7 @@ def test_a_step_that_hangs_stops_the_fill_and_says_why(monkeypatch):
     from browser_use.tools.service import Tools
 
     from app.brain import browser_gate
-    monkeypatch.setattr(browser_job, "STEP_S", 0.3)
+    monkeypatch.setattr(browser_agent, "STEP_S", 0.3)
     built = {}
 
     class Session:
@@ -1678,19 +1679,19 @@ def test_a_step_that_hangs_stops_the_fill_and_says_why(monkeypatch):
     monkeypatch.setattr(browser_use, "BrowserSession", Session)
     monkeypatch.setattr(Tools, "act", lambda *a, **kw: None)
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
-    monkeypatch.setattr(browser_job, "get", lambda job: {})
+    monkeypatch.setattr(browser_agent, "get", lambda job: {})
     client = FakeCDP({"Runtime.evaluate": {"result": {"value": "{}"}}})
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "x", "args": {}, "values": "[]"}
     began = time.monotonic()
-    out = asyncio.run(browser_job._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
-    assert out == {"status": browser_job.FAILED, "reason": "step_slow"} and time.monotonic() - began < 3
-    assert built["step_timeout"] >= browser_job.STEP_S
+    out = asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
+    assert out == {"status": browser_store.FAILED, "reason": "step_slow"} and time.monotonic() - began < 3
+    assert built["step_timeout"] >= browser_agent.STEP_S
 
 
 @pytest.mark.parametrize("language, words", [("ar", "خطوة علقت"), ("en", "a step got stuck")])
 def test_a_stuck_step_is_told_in_his_language(language, words):
     with lang.using(language):
-        said = browser_job.told({"status": browser_job.FAILED, "reason": "step_slow", "site": "forms.example.com"})
+        said = browser_told.told({"status": browser_store.FAILED, "reason": "step_slow", "site": "forms.example.com"})
     assert words in said
 
 
@@ -1699,34 +1700,33 @@ def test_a_fill_in_the_background_writes_where_it_is_in_his_chat_and_never_pushe
     _level("submit")
     world.mode = "slow"
     pushed = []
-    monkeypatch.setattr(browser_job, "_push", lambda uid, body: pushed.append(body))
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
-    monkeypatch.setattr(browser_job, "PROGRESS_S", 0.5)
+    monkeypatch.setattr(browser_told, "_push", lambda uid, body: pushed.append(body))
+    for at, name, seconds in ((browser_store, "WAIT_S", 0.3), (browser_job, "WAIT_S", 0.3), (browser_job, "PROGRESS_S", 0.5)):
+        monkeypatch.setattr(at, name, seconds)
     _fill(language, thread=C9)
-    _wait_for(lambda: any(words in m["text"] for m in (brain_db["conversations"].find_one({"_id": C9}) or {})
-                          .get("messages") or []), seconds=5)
-    said = [m["text"] for m in brain_db["conversations"].find_one({"_id": C9})["messages"]]
+    _wait_for(lambda: any(words in m["text"] for m in chat_lines(brain_db, C9)), seconds=5)
+    said = [m["text"] for m in chat_lines(brain_db, C9)]
     assert any(words in t for t in said) and not any(words in p for p in pushed)
 
 
 # ── His yes has five minutes of its own, not counted in the fill's time; then it is let go politely ──
 
 def test_his_yes_has_five_minutes():
-    assert browser_job.HOLD_S == 5 * 60
+    assert browser_ask.HOLD_S == 5 * 60
 
 
 @pytest.mark.parametrize("language, words", [("ar", "ما وصلني جوابك"), ("en", "I didn't hear back from you")])
 def test_a_question_left_unanswered_is_let_go_politely_and_its_page_closed(world, monkeypatch, brain_db, language, words):  # noqa: F811
     _level("submit")
-    monkeypatch.setattr(browser_job, "HOLD_S", 0.5)
+    monkeypatch.setattr(browser_ask, "HOLD_S", 0.5)
     asked = _fill(language, thread=C9)
     assert asked.get("needs_confirmation")
     job = asked["ids"][0]
-    _wait_for(lambda: (_job(job) or {}).get("status") == browser_job.STOPPED and "release" in world.order)
+    _wait_for(lambda: (_job(job) or {}).get("status") == browser_store.STOPPED and "release" in world.order)
     row = _job(job)
     assert row["reason"] == "expired" and world.released == ["st1"]
-    _wait_for(lambda: (brain_db["conversations"].find_one({"_id": C9}) or {}).get("messages"))
-    said = brain_db["conversations"].find_one({"_id": C9})["messages"][-1]["text"]
+    _wait_for(lambda: chat_lines(brain_db, C9))
+    said = chat_lines(brain_db, C9)[-1]["text"]
     assert words in said and ("ما انبعت شي" in said or "Nothing was sent" in said)
 
 
@@ -1736,8 +1736,8 @@ def test_a_yes_that_comes_as_the_time_runs_out_is_never_lost_to_it(world, monkey
     asked = _fill("en")
     job = asked["ids"][0]
     with active_user_profile_context(A):
-        assert browser_job.submit(job)["status"] in (browser_job.APPROVED, browser_job.DONE)
-        assert browser_job._expired(job) is None
+        assert browser_store.submit(job)["status"] in (browser_store.APPROVED, browser_store.DONE)
+        assert browser_ask._expired(job) is None
 
 
 # ── A fill always ends, and leaves its trace: no close of a connection may hang it ──
@@ -1749,7 +1749,7 @@ def test_a_connection_that_never_closes_never_hangs_the_fill(monkeypatch):
     from browser_use.tools.service import Tools
 
     from app.brain import browser_gate
-    monkeypatch.setattr(browser_job, "STOP_S", 0.3)
+    monkeypatch.setattr(browser_agent, "STOP_S", 0.3)
 
     class Session:
         def __init__(self, **kw):
@@ -1770,23 +1770,23 @@ def test_a_connection_that_never_closes_never_hangs_the_fill(monkeypatch):
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "x", "args": {}, "values": "[]"}
     began = time.monotonic()
-    out = asyncio.run(browser_job._agent(row, browser_gate.Gate("forms.example.com"), FakeCDP({}), "s1", "userA", {}))
-    assert out["status"] == browser_job.DONE and time.monotonic() - began < 3
+    out = asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), FakeCDP({}), "s1", "userA", {}))
+    assert out["status"] == browser_store.DONE and time.monotonic() - began < 3
 
 
 def test_a_fill_he_took_over_leaves_its_trace_and_tells_him_when_its_page_closes(world, monkeypatch, brain_db):  # noqa: F811
     _level("submit")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill("ar", thread=C9)
     with active_user_profile_context(A):
-        assert browser_job.take_over(out["job"])
-    _wait_for(lambda: _job(out["job"])["status"] == browser_job.HANDED)
+        assert browser_view.take_over(out["job"])
+    _wait_for(lambda: _job(out["job"])["status"] == browser_store.HANDED)
     with active_user_profile_context(A):
-        browser_job.stop_for("userA")                          # its page closes while it is his
+        browser_sessions.stop_for("userA")                          # its page closes while it is his
     _wait_for(lambda: any("كانت معك" in m["text"] for m in
-                          (brain_db["conversations"].find_one({"_id": C9}) or {}).get("messages") or []))
-    said = [m["text"] for m in brain_db["conversations"].find_one({"_id": C9})["messages"]]
+                          chat_lines(brain_db, C9) or []))
+    said = [m["text"] for m in chat_lines(brain_db, C9)]
     assert any("كانت معك" in t for t in said)
     _wait_for(lambda: brain_db["sandy_traces"].find_one({"routed_by": "browser_fill"}) is not None)
     assert brain_db["sandy_traces"].find_one({"routed_by": "browser_fill"}) is not None
@@ -1806,16 +1806,16 @@ def test_a_page_he_took_over_is_given_back_and_sandy_goes_on_from_it(world, monk
         ended.append(out["status"])
         return out
     monkeypatch.setattr(browser_job, "AGENT", counted)
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill("en", thread=C9)
     with active_user_profile_context(A):
-        assert browser_job.take_over(out["job"])
-    _wait_for(lambda: ended == [browser_job.HANDED])      # Sandy let go of it
+        assert browser_view.take_over(out["job"])
+    _wait_for(lambda: ended == [browser_store.HANDED])      # Sandy let go of it
     world.mode = "fast"
     with active_user_profile_context(A):
-        assert browser_job.give_back(out["job"])
-        assert not browser_job.give_back(out["job"])          # once: it is hers again
-    _wait_for(lambda: _job(out["job"])["status"] == browser_job.HELD)
+        assert browser_view.give_back(out["job"])
+        assert not browser_view.give_back(out["job"])          # once: it is hers again
+    _wait_for(lambda: _job(out["job"])["status"] == browser_store.HELD)
     job = _job(out["job"])
     assert len(runs) == 2 and job["his"] is False and world.released == []
 
@@ -1824,7 +1824,7 @@ def test_only_a_page_he_holds_can_be_given_back(world):
     _level("submit")
     asked = _fill("en")
     with active_user_profile_context(A):
-        assert not browser_job.give_back(asked["ids"][0])     # held for his yes, never taken over
+        assert not browser_view.give_back(asked["ids"][0])     # held for his yes, never taken over
 
 
 def test_the_app_gives_a_page_back_by_its_route(world, monkeypatch, brain_db):  # noqa: F811
@@ -1833,7 +1833,7 @@ def test_the_app_gives_a_page_back_by_its_route(world, monkeypatch, brain_db):  
     from app.api.server import create_app
     client = create_app(mongo_db=brain_db).test_client()
     h = {"Authorization": f"Bearer {make_token('user', user_id='userA')}"}
-    monkeypatch.setattr(browser_job, "give_back", lambda job: job == "j-his")
+    monkeypatch.setattr(browser_view, "give_back", lambda job: job == "j-his")
     assert client.post("/api/browser/jobs/j-his/giveback", headers=h).status_code == 200
     assert client.post("/api/browser/jobs/j-other/giveback", headers=h).status_code == 404
 
@@ -1841,10 +1841,12 @@ def test_the_app_gives_a_page_back_by_its_route(world, monkeypatch, brain_db):  
 def _as_the_route(message, thread, model, db):
     """One turn as `/api/agent` makes it, the chat's and the live view's alike: the thread's held
     question loaded, the turn, the question kept."""
+    held = pending.load(thread, "userA", db)
     with active_user_profile_context(A):
-        state = loop.run_turn(message, user_id="userA", chat_id="userA", source="web", conversation_id=thread,
-                              pending_state=pending.load(thread, "userA", db), complete=model)
-    pending.save(thread, "userA", db, state.get("pending_state"))
+        state = loop.run_turn(message, user_id="userA", chat_id="userA", conversation_id=thread,
+                              pending_state=held, complete=model,
+                              claim=lambda nonce: pending.claim(thread, "userA", db, nonce) is not None)
+    pending.save(thread, "userA", db, state.get("pending_state"), held)
     return state
 
 
@@ -1855,10 +1857,10 @@ def test_the_live_view_shows_the_question_word_for_word_as_the_chat_asked_it(wor
     monkeypatch.setenv("JWT_SECRET", "x" * 32)
     _level("submit")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill(language, thread=C9)
     _wait_for(lambda: pending.load(C9, "userA", brain_db))
-    asked = brain_db["conversations"].find_one({"_id": C9})["messages"][-1]["text"]
+    asked = chat_lines(brain_db, C9)[-1]["text"]
     client = create_app(mongo_db=brain_db).test_client()
     shown = client.get(f"/api/browser/jobs/{out['job']}",
                        headers={"Authorization": f"Bearer {make_token('user', user_id='userA')}"}).get_json()
@@ -1870,26 +1872,26 @@ def test_the_live_view_shows_the_question_word_for_word_as_the_chat_asked_it(wor
 def test_a_yes_from_the_live_view_then_one_in_the_chat_sends_once(world, monkeypatch, brain_db, language, yes):  # noqa: F811
     _level("submit")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     out = _fill(language, thread=C9)
     _wait_for(lambda: pending.load(C9, "userA", brain_db))
-    monkeypatch.setattr(browser_job, "WAIT_S", 20)                                   # his yes waits for the answer
+    monkeypatch.setattr(browser_store, "WAIT_S", 20)                                   # his yes waits for the answer
     with lang.using(language):
         first = _as_the_route(yes, C9, ScriptedModel(text_reply("ok")), brain_db)    # the live view's «آه»
-        _wait_for(lambda: _job(out["job"])["status"] == browser_job.DONE)
+        _wait_for(lambda: _job(out["job"])["status"] == browser_store.DONE)
         _as_the_route(yes, C9, ScriptedModel(text_reply("ok")), brain_db)            # then «آه» in the chat
     assert "✅" in first["final_response"]
     assert [kind for kind, _ in world.pressed] == ["mouseMoved", "mousePressed", "mouseReleased"]
-    assert _job(out["job"])["status"] == browser_job.DONE
+    assert _job(out["job"])["status"] == browser_store.DONE
 
 
 def test_his_open_fills_name_the_conversation_they_were_asked_from(world, monkeypatch, brain_db):  # noqa: F811
     _level("submit")
     world.mode = "slow"
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
+    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
     _fill("en", thread=C9)
     with active_user_profile_context(A):
-        assert [j["thread"] for j in browser_job.open_jobs()] == [C9]
+        assert [j["thread"] for j in browser_store.open_jobs()] == [C9]
 
 
 @pytest.mark.parametrize("where", ["agent", "page"])

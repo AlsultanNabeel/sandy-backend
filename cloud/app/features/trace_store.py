@@ -50,7 +50,8 @@ def init_trace_store(mongo_db) -> None:
         return
     for keys, extra in (([("expire_at", 1)], {"expireAfterSeconds": 0}),
                         ([("user_id", 1), ("at", -1)], {}),
-                        ([("at", -1)], {})):
+                        ([("at", -1)], {}),
+                        ([("source", 1), ("at", -1)], {})):
         try:
             mongo_db[COLLECTION].create_index(keys, background=True, **extra)
         except PyMongoError as exc:  # one index never stops the boot
@@ -333,12 +334,12 @@ def note_error(error: str) -> None:
 def background(user_id: str, what: str, task_id: Optional[str] = None,
                keep: bool = False) -> Iterator[Trace]:
     """Model calls made for a user outside a turn (a summary, a title, a task's run, which
-    names its task): a row of numbers, written when a model call was made or an error noted,
+    names its task): a row of numbers, written when a model call or a paid one was made or an error noted,
     or always with ``keep`` (a fill, whose every action on a page is on it)."""
     trace = Trace(user_id, "background", task_id=task_id)
     with using(trace):
         yield trace
-    if keep or trace.model_calls or trace.error:
+    if keep or trace.model_calls or trace.fees or trace.error:
         trace.finish(routed_by=what, error=trace.error)
 
 

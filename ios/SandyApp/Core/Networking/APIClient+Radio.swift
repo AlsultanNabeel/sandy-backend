@@ -70,7 +70,7 @@ struct RadioCommand: Decodable, Equatable {
         let station = try c.decodeIfPresent(RadioStation.self, forKey: .station)
         self.station = (station?.url.isEmpty ?? true) ? nil : station
         gain = try c.decodeIfPresent(Int.self, forKey: .gain) ?? 50
-        stopAt = radioDate(try c.decodeIfPresent(String.self, forKey: .stopAt))
+        stopAt = NotificationManager.parseISO(try c.decodeIfPresent(String.self, forKey: .stopAt))
     }
 
     /// From the loose JSON of a chat reply or a call's frame.
@@ -79,13 +79,6 @@ struct RadioCommand: Decodable, Equatable {
               let data = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
         return try? JSONDecoder().decode(RadioCommand.self, from: data)
     }
-}
-
-/// The server's ISO time (microseconds and all) as a date.
-func radioDate(_ iso: String?) -> Date? {
-    guard let iso, !iso.isEmpty else { return nil }
-    let plain = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-    return ISO8601DateFormatter().date(from: plain)
 }
 
 struct RadioNow: Decodable {

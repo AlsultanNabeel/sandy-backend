@@ -168,6 +168,19 @@ static const status_face_t TABLE[SANDY_ST_COUNT] = {
     },
 };
 
+// Each status's rank in internal RAM: status_set compares them under s_lock, with interrupts
+// off, and TABLE is in flash, read through the same cache a flash write on the other core
+// turns off. Filled from TABLE before the first lock (the same values whoever fills them).
+static int s_rank[SANDY_ST_COUNT];
+static volatile bool s_rank_set;
+
+static void rank_fill(void)
+{
+    if (s_rank_set) return;
+    for (int i = 0; i < SANDY_ST_COUNT; i++) s_rank[i] = TABLE[i].rank;
+    s_rank_set = true;
+}
+
 static const char *const PART_NAME[SANDY_PART_COUNT] = {
     [SANDY_PART_SYSTEM] = "system",
     [SANDY_PART_NET]    = "net",
@@ -250,6 +263,7 @@ void status_init(void)
 void status_set(sandy_part_t part, sandy_status_t st)
 {
     if (part < 0 || part >= SANDY_PART_COUNT || st < 0 || st >= SANDY_ST_COUNT) return;
+    rank_fill();
 
     portENTER_CRITICAL(&s_lock);
     // Same status as before: stay quiet (subsystems report on every retry).
@@ -260,7 +274,7 @@ void status_set(sandy_part_t part, sandy_status_t st)
     s_part[part] = (int)st;
     int worst = SANDY_ST_OK;
     for (int i = 0; i < SANDY_PART_COUNT; i++) {
-        if (TABLE[s_part[i]].rank > TABLE[worst].rank) worst = s_part[i];
+        if (s_rank[s_part[i]] > s_rank[worst]) worst = s_part[i];
     }
     const int prev = s_shown;
     s_shown = worst;

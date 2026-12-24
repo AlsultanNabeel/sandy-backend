@@ -61,6 +61,30 @@ def test_metering_a_message_waits_on_one_trip(brain_db, monkeypatch):  # noqa: F
     assert brain_db["sandy_usage_daily"].find_one()["count"] == 1
 
 
+def test_trips_in_a_row_are_counted_from_the_trips_not_the_clock(brain_db, monkeypatch):  # noqa: F811
+    # The block's own work between its trips is no trip: a loaded machine (four test processes,
+    # with coverage) made a recall that waits on one trip read as three and a half.
+    import time
+
+    from round_trips import LATENCY, Trips
+    one = brain_db["sandy_entries"]
+    with slow_db(monkeypatch) as trips:
+        assert in_a_row(trips, lambda: (time.sleep(3 * LATENCY), one.find_one({}))) == 1
+        assert in_a_row(trips, lambda: (one.find_one({}), one.find_one({}))) == 2
+        # Work an earlier test left running is not the block's: its reads are not counted.
+        import threading
+        go, left_over = threading.Event(), threading.Thread(
+            target=lambda: (go.wait(5), one.find_one({}), one.find_one({})))
+        left_over.start()
+        assert in_a_row(trips, lambda: (go.set(), time.sleep(3 * LATENCY), one.find_one({}))) == 1
+        left_over.join()
+    # Waits that overlap are side by side, one; each begun after the last ended is one more.
+    waits = Trips()
+    for began, ended in ((0.0, 1.0), (0.5, 1.5), (1.6, 2.6), (1.7, 2.7), (2.8, 3.8)):
+        waits.waited(began, ended)
+    assert waits.in_a_row() == 3
+
+
 def test_a_message_over_the_minute_is_not_counted_for_the_day(brain_db):  # noqa: F811
     # The minute's window and the day's count go together now; a message the minute refuses
     # is still not one of the day's, as when the day was counted only after the minute passed.
@@ -75,7 +99,6 @@ def test_the_turns_steps_wait_on_no_read_of_the_stop(brain_db, monkeypatch):  # 
     import time
 
     from brain_fakes import ScriptedModel, call, text_reply, tools_reply
-    from round_trips import LATENCY
 
     from app.brain import loop
     with slow_db(monkeypatch) as trips:
@@ -88,11 +111,11 @@ def test_the_turns_steps_wait_on_no_read_of_the_stop(brain_db, monkeypatch):  # 
             trips.on = True  # from the first model call to the last: the steps between them
             return model(messages, tools, on_text=on_text)
         monkeypatch.setattr("app.brain.tools.execute", lambda name, args, ctx: {"ok": True})
-        with active_user_profile_context(A):
-            loop.run_turn("دوري", user_id="userA", chat_id="userA", source="web",
+        with active_user_profile_context(A), trips.measured():
+            loop.run_turn("دوري", user_id="userA", chat_id="userA",
                           pending_state=None, complete=timed)
     # Two tools and a second model step: before, a read of the stop before each of the three.
-    assert (seen[1] - seen[0]) / LATENCY < 0.5, [c for c in trips.calls if c[0] == "turn_stops"]
+    assert trips.in_a_row(seen[0], seen[1]) == 0, [c for c in trips.calls if c[0] == "turn_stops"]
 
 
 def test_a_stop_another_worker_took_is_seen_within_a_poll(brain_db, monkeypatch):  # noqa: F811
@@ -113,7 +136,7 @@ def test_a_stop_another_worker_took_is_seen_within_a_poll(brain_db, monkeypatch)
         time.sleep(0.3)  # the model writes for a while after it
         return scripted(messages, tools, on_text=on_text)
     with active_user_profile_context(A):
-        loop.run_turn("ضيفي حليب", user_id="userA", chat_id="userA", source="web",
+        loop.run_turn("ضيفي حليب", user_id="userA", chat_id="userA",
                       pending_state=None, complete=model)
         assert items.list_items("shopping") == []
 

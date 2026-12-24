@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import face_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 
@@ -39,10 +41,10 @@ def _hex(src: str, name: str) -> str:
 
 
 def test_the_board_says_it_draws_a_note_and_routes_it():
-    mqtt = _src("sandy_mqtt.c")
-    caps = re.search(r'#define FACE_CAPS "(.*)"', mqtt).group(1)
+    commands = _src("sandy_commands.c")
+    caps = re.search(r'#define FACE_CAPS "(.*)"', commands).group(1)
     assert '\\"screen_note\\"' in caps
-    screen = _fn(mqtt, "static void _handle_screen(")
+    screen = _fn(commands, "static void _handle_screen(")
     assert 'strncmp(val, "note:", 5)' in screen and "screen_show_note(val + 5)" in screen
     assert "bool screen_show_note(const char *json);" in _src("include/sandy_screen.h")
 
@@ -102,7 +104,7 @@ def test_every_screen_keeps_her():
 
 
 def test_the_small_face_is_the_big_one_in_her_colours():
-    face, mini, screen = _src("sandy_face.c"), _src("sandy_mini_face.c"), _src("sandy_screen.c")
+    face, mini, screen = face_source(), _src("sandy_mini_face.c"), _src("sandy_screen.c")
     assert _hex(mini, "MF_CYAN") == _hex(face, "C_CYAN") == _hex(screen, "C_CYAN")
     assert _hex(mini, "MF_SOCKET") == _hex(face, "C_SOCKET")
     assert _hex(mini, "MF_PUPIL") == _hex(face, "C_PUPIL")

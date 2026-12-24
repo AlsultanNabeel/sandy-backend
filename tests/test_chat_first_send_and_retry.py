@@ -14,6 +14,7 @@ import uuid
 
 import mongomock
 import pytest
+from brain_fakes import chat_lines
 
 
 @pytest.fixture()
@@ -110,7 +111,7 @@ def test_another_users_conversation_id_is_refused(env):
     assert calls == []
 
     doc = db.conversations.find_one({"_id": cid})
-    assert doc["user_id"] == "u1" and [m["text"] for m in doc["messages"]] == ["سر"]
+    assert doc["user_id"] == "u1" and [m["text"] for m in chat_lines(db, cid)] == ["سر"]
     assert db.conversations.count_documents({}) == 1
 
 

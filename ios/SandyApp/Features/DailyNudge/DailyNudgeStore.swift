@@ -17,8 +17,10 @@ final class DailyNudgeStore: ObservableObject {
     /// The last answer did not reach the server; the card says so and keeps it to resend.
     @Published var sendFailed = false
 
-    /// Fetched this session; a failed fetch leaves it false so the next ask tries again.
-    private var loaded = false
+    /// The day the line shown is of; a failed fetch leaves it nil so the next ask tries again.
+    private var loadedDay: String?
+    /// The clock; tests move it.
+    var now: () -> Date = { Date() }
     private var fetching = false
 
     /// Which account the stored day below belongs to.
@@ -47,7 +49,7 @@ final class DailyNudgeStore: ObservableObject {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.calendar = Calendar(identifier: .gregorian)
         f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
+        return f.string(from: now())
     }
 
     /// يجلب تنبيه اليوم مرّة (بصمت — التنبيه ميزة لطيفة مش حرجة). A failed fetch is not
@@ -57,17 +59,25 @@ final class DailyNudgeStore: ObservableObject {
         let uid = api.currentUserId ?? ""
         if uid != userScope {
             userScope = uid
-            loaded = false
+            loadedDay = nil
             nudge = nil
             answer = ""
         }
-        guard !loaded, !fetching else { return }
+        // Kept open since yesterday: today has its own line.
+        let day = todayKey
+        if let loadedDay, loadedDay != day {
+            self.loadedDay = nil
+            nudge = nil
+            answer = ""
+            sendFailed = false
+        }
+        guard loadedDay == nil, !fetching else { return }
         fetching = true
         defer { fetching = false }
         answered = UserDefaults.standard.string(forKey: Self.answerKey) == scopedToday
         guard let fetched = try? await api.getDailyNudge(), uid == userScope else { return }
         nudge = fetched
-        loaded = true
+        loadedDay = day
     }
 
     /// يرسل جواب سؤال التعارف ويخفي البطاقة (اليوم خلص).

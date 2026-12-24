@@ -1,5 +1,4 @@
 import Foundation
-import Network
 
 /// Changes the server has not confirmed yet, kept on disk in the order they were made.
 ///
@@ -19,7 +18,7 @@ import Network
 final class Outbox {
     static let shared = Outbox()
 
-    struct Op: Codable {
+    struct QueuedWrite: Codable {
         let id: UUID
         let method: String
         let path: String
@@ -29,10 +28,11 @@ final class Outbox {
         var firstFailedAt: Date?
     }
 
-    private var ops: [Op] = []
+    private var held = false
+    private var ops: [QueuedWrite] = []
     /// Writes that kept failing: out of the queue's way, kept on disk, queued again when
     /// the app comes back to the front or before a sign-out.
-    private var parked: [Op] = []
+    private var parked: [QueuedWrite] = []
     private var userId: String?
     private var api: APIClient?
     private var pass: Task<Void, Never>?
@@ -44,7 +44,6 @@ final class Outbox {
     private var retry: Task<Void, Never>?
     /// The clock, so tests can age a write by a day.
     var now: () -> Date = Date.init
-    private let monitor = NWPathMonitor()
 
     static let fileKey = "outbox"
     static let parkedKey = "outbox.parked"
@@ -56,14 +55,13 @@ final class Outbox {
     static let maxPause: TimeInterval = 600
 
     private init() {
-        monitor.pathUpdateHandler = { path in
-            guard path.status == .satisfied else { return }
+        NotificationCenter.default.addObserver(forName: .sandyBackOnline, object: nil, queue: .main) { _ in
             Task { @MainActor in
                 let box = Outbox.shared
                 if let api = box.api { await box.drain(api) }
             }
         }
-        monitor.start(queue: DispatchQueue(label: "sandy.outbox.path"))
+        NetworkPath.watch()
     }
 
     /// Nothing waits in the queue (what is parked does not hold a screen's reload up).
@@ -74,9 +72,17 @@ final class Outbox {
     /// Anything this account would lose by signing out.
     var hasUnsent: Bool { !ops.isEmpty || !parked.isEmpty }
 
+    /// Runs `work` with nothing sent meanwhile («reset my data»: a change sent during it would
+    /// bring back a row it removed); one already on its way ends first.
+    func paused(_ work: () async throws -> Void) async rethrows {
+        held = true
+        defer { held = false }
+        if let running = pass { await running.value }
+        try await work()
+    }
+
     /// Drops this account's unsent changes: a sign-out the user chose after the warning, a
-    /// deleted account, or before «reset my data» (sent after it, they would bring back
-    /// rows the reset removed).
+    /// deleted account, or once «reset my data» went through.
     func discard() {
         ops = []
         parked = []
@@ -92,7 +98,7 @@ final class Outbox {
             throw APIError(message: L10nErrors.s("sessionEnded"), kind: .unauthorized)
         }
         bind(api)
-        let op = Op(id: UUID(), method: method, path: path,
+        let op = QueuedWrite(id: UUID(), method: method, path: path,
                     body: try body.map { try JSONEncoder().encode($0) })
         ops.append(op)
         save()
@@ -121,7 +127,7 @@ final class Outbox {
         guard api.currentUserId != nil else { return }
         bind(api)
         if !parked.isEmpty {
-            ops += parked.map { Op(id: $0.id, method: $0.method, path: $0.path, body: $0.body) }
+            ops += parked.map { QueuedWrite(id: $0.id, method: $0.method, path: $0.path, body: $0.body) }
             parked = []
             save()
         }
@@ -130,13 +136,15 @@ final class Outbox {
 
     private func sendAll(_ api: APIClient) async {
         while let op = ops.first {
+            if held { return }
             if let wait = notBefore, wait > now() { return }
             do {
                 try await api.sendData(op.path, method: op.method, body: op.body)
             } catch {
                 if LoadableStore.isConnectionError(error) || error.isCancellation { return }
-                // Signed out: keep it for when the session is back.
-                if (error as? APIError)?.kind == .unauthorized { return }
+                // Signed out, or an app too old for the server: keep it for when it is back.
+                let kind = (error as? APIError)?.kind
+                if kind == .unauthorized || kind == .updateRequired { return }
                 let status = (error as? APIError)?.status ?? 0
                 if Self.isNotNow(status) {
                     guard ops.first?.id == op.id else { return }
@@ -156,7 +164,7 @@ final class Outbox {
     /// The server refused it for good. Its caller, still waiting, undoes it; one queued
     /// earlier has no caller left, so the user is told and the screens reload the server's
     /// copy.
-    private func refuse(_ op: Op, _ error: Error) {
+    private func refuse(_ op: QueuedWrite, _ error: Error) {
         if awaited.contains(op.id) {
             refused[op.id] = error
             return
@@ -219,8 +227,8 @@ final class Outbox {
         guard uid != userId else { return }
         userId = uid
         stopWaiting()
-        ops = DiskCache.load([Op].self, key: Self.fileKey, userId: uid) ?? []
-        parked = DiskCache.load([Op].self, key: Self.parkedKey, userId: uid) ?? []
+        ops = DiskCache.load([QueuedWrite].self, key: Self.fileKey, userId: uid) ?? []
+        parked = DiskCache.load([QueuedWrite].self, key: Self.parkedKey, userId: uid) ?? []
     }
 
     private func save() {
@@ -233,5 +241,26 @@ final class Outbox {
 enum ClientID {
     static func make() -> String {
         UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    }
+}
+
+/// The id each request goes under, kept until the server clearly answered it: the same one asked
+/// again after a lost reply is the same request there, never a second one.
+struct RequestIDs {
+    private var open: [String: String] = [:]
+
+    mutating func id(for request: String) -> String {
+        if let id = open[request] { return id }
+        let id = ClientID.make()
+        open[request] = id
+        return id
+    }
+
+    mutating func answered(_ request: String) { open[request] = nil }
+
+    /// Failed: a refusal (a 4xx) was an answer too; no connection and a 5xx were not.
+    mutating func failed(_ request: String, _ error: Error) {
+        guard let error = error as? APIError, let status = error.status, status < 500 else { return }
+        answered(request)
     }
 }

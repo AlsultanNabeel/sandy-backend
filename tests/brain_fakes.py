@@ -26,6 +26,11 @@ def brain_db(monkeypatch):
     appdb.reset()
 
 
+def chat_lines(db, cid: str) -> List[Dict[str, Any]]:
+    """A conversation's lines as kept (`conversation_messages`), oldest first."""
+    return list(db["conversation_messages"].find({"conversation_id": cid}).sort("seq", 1))
+
+
 def call(name: str, cid: str = "c1", **args: Any) -> ToolCall:
     return ToolCall(id=cid, name=name, args=args)
 
@@ -64,7 +69,7 @@ def text_reply(text: str) -> Reply:
 
 def on_node(output: str, node_id: str = "n1") -> Dict[str, Any]:
     """A device transport: ``output`` on a node the active tenant paired, paired here if it
-    is not yet. A raw MQTT topic is no transport any more; every device is a node output."""
+    is not yet. Every device is a node output."""
     from app.utils.user_profiles import current_user_id
 
     appdb.get_db()["sandy_nodes"].update_one(

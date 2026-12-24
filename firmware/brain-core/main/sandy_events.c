@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "esp_attr.h"
+#include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -15,7 +16,10 @@
 
 #include "sandy_clock.h"
 #include "sandy_health.h"
-#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH && CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF
+// ESP-IDF 6 writes the dump only as ELF and has no format option any more: a test on
+// CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF here was always false, so 0.13.17 to 0.13.24 never
+// read a dump and an interrupt watchdog restart came with no "crash" event.
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
 #include "esp_core_dump.h"
 #define EVENTS_COREDUMP 1
 #else
@@ -26,7 +30,9 @@ static const char *TAG = "events";
 
 #define EVENTS_RING 32
 #define EVENT_WORD 25
-#define EVENT_DETAIL 96
+// The server keeps 160 (robot_events._DETAIL_MAX): a call's end carries its playback and the
+// socket's last error.
+#define EVENT_DETAIL 160
 
 typedef struct {
     int64_t up_ms;
@@ -36,9 +42,15 @@ typedef struct {
     char detail[EVENT_DETAIL];
 } event_t;
 
-// PSRAM: internal RAM is the scarce one. Taken once at boot, before any task adds.
+// The rows in PSRAM: internal RAM is the scarce one. Taken once at boot, before any task adds.
+// Never touched under s_lock: with interrupts off on one core while the other writes flash,
+// a PSRAM access stalls and the interrupt watchdog restarts her (sandy_voice_ref.c, s_ref_ring).
+// Only the counters and each slot's "written" mark are, all in internal RAM: a writer takes a
+// slot under the lock, fills it outside, then marks it; the reader copies the oldest marked
+// one outside the lock and frees it under the lock.
 static event_t *s_ring;
-static int s_head, s_count;
+static bool s_written[EVENTS_RING];
+static int s_head, s_count;   // s_count: slots taken, written or being written
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
 // Why she restarted herself, for the next boot. Its own magic: health's guard keeps its layout.
@@ -78,14 +90,21 @@ void events_add(const char *kind, const char *why, const char *detail) {
     copy_word(e.kind, sizeof(e.kind), kind);
     copy_word(e.why, sizeof(e.why), why);
     if (detail) snprintf(e.detail, sizeof(e.detail), "%s", detail);
-    bool kept = false;
+    int slot = -1;
     portENTER_CRITICAL(&s_lock);
     if (s_count < EVENTS_RING) {
-        s_ring[(s_head + s_count) % EVENTS_RING] = e;
+        slot = (s_head + s_count) % EVENTS_RING;
+        s_written[slot] = false;
         s_count++;
-        kept = true;
     }
     portEXIT_CRITICAL(&s_lock);
+    const bool kept = slot >= 0;
+    if (kept) {
+        s_ring[slot] = e;   // the slot is this writer's until it is marked
+        portENTER_CRITICAL(&s_lock);
+        s_written[slot] = true;
+        portEXIT_CRITICAL(&s_lock);
+    }
     ESP_LOGI(TAG, "%s %s %s%s", e.kind, e.why, e.detail, kept ? "" : " (ring full, dropped)");
 }
 
@@ -96,11 +115,24 @@ void events_note_restart(const char *why) {
 
 #if EVENTS_COREDUMP
 // The dump stays in flash, for `idf.py coredump-info` over a cable too.
+// A crash with no readable dump says why there is none: ESP_ERR_NOT_FOUND (nothing was
+// written), ESP_ERR_INVALID_CRC (the write stopped half way), ESP_ERR_INVALID_SIZE (it did
+// not fit the partition or is not a dump).
 static void add_crash(void) {
-    if (esp_core_dump_image_check() != ESP_OK) return;
+    const esp_err_t ok = esp_core_dump_image_check();
+    if (ok != ESP_OK) {
+        events_add("crash", "no_dump", esp_err_to_name(ok));
+        return;
+    }
     esp_core_dump_summary_t *s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM);
-    if (!s) return;
-    if (esp_core_dump_get_summary(s) == ESP_OK) {
+    if (!s) {
+        events_add("crash", "no_memory", NULL);
+        return;
+    }
+    const esp_err_t got = esp_core_dump_get_summary(s);
+    if (got != ESP_OK) {
+        events_add("crash", "no_summary", esp_err_to_name(got));
+    } else {
         char d[EVENT_DETAIL];
         int k = snprintf(d, sizeof(d), "%.16s pc=0x%08lx bt=", s->exc_task,
                          (unsigned long)s->exc_pc);
@@ -152,15 +184,15 @@ static void put_escaped(char *out, size_t cap, const char *in) {
 void events_flush(bool (*send)(const char *json), int max) {
     if (!s_ring || !send) return;
     for (int i = 0; i < max; i++) {
-        event_t e = { 0 };
         portENTER_CRITICAL(&s_lock);
-        bool any = s_count > 0;
-        if (any) e = s_ring[s_head];
+        const int slot = s_head;
+        const bool ready = s_count > 0 && s_written[slot];
         portEXIT_CRITICAL(&s_lock);
-        if (!any) return;
+        if (!ready) return;   // none, or the oldest still being written: the next flush
+        const event_t e = s_ring[slot];   // only this reader frees it
         char d[2 * EVENT_DETAIL + 1];
         put_escaped(d, sizeof(d), e.detail);
-        char json[384];
+        char json[512];
         int n = e.t ? snprintf(json, sizeof(json),
                                "{\"k\":\"%s\",\"why\":\"%s\",\"d\":\"%s\",\"t\":%lld,\"up\":%lld}",
                                e.kind, e.why, d, (long long)e.t, (long long)e.up_ms)
@@ -169,6 +201,7 @@ void events_flush(bool (*send)(const char *json), int max) {
                                e.kind, e.why, d, (long long)e.up_ms);
         if (n > 0 && n < (int)sizeof(json) && !send(json)) return;   // kept for the next try
         portENTER_CRITICAL(&s_lock);
+        s_written[slot] = false;
         s_head = (s_head + 1) % EVENTS_RING;
         s_count--;
         portEXIT_CRITICAL(&s_lock);

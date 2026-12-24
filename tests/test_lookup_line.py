@@ -12,9 +12,9 @@ LINE = "ثانية، بشوفلك شو صرفت عالأكل هالشهر 🧾"
 ANSWER = "صرفت ٤٠٠ عالأكل هالشهر."
 
 
-def _turn(model, message, source="web"):
+def _turn(model, message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source=source,
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              pending_state=None, complete=model)
 
 
@@ -41,7 +41,7 @@ def test_the_line_before_a_lookup_stays_above_the_answer(brain_db):  # noqa: F81
 
 
 def test_no_line_is_kept_before_a_change(brain_db):  # noqa: F811
-    model = ScriptedModel(Reply(text="هلأ بضيفه", tool_calls=[call("list_add", list="shopping", text="حليب")]),
+    model = ScriptedModel(Reply(text="هلأ بضيفه", tool_calls=[call("list_add", list="shopping", text="حليب", qty=2)]),
                           text_reply("ضفت الحليب"))
     state, chunks = _streamed(model, "ضيفي حليب")
     assert state["final_response"] == "ضفت الحليب" and chunks[-1] == "ضفت الحليب"
@@ -53,10 +53,7 @@ def test_no_line_without_a_stream(brain_db):  # noqa: F811
     assert _turn(model, "قديش صرفت عالأكل؟")["final_response"] == ANSWER
 
 
-def test_the_rule_is_the_chats_only(brain_db):  # noqa: F811
+def test_the_rule_is_in_the_steady_part(brain_db):  # noqa: F811
     chat = ScriptedModel(text_reply("أهلين"))
     _turn(chat, "مرحبا")
     assert context.LOOKUP_LINE_RULE.strip() in chat.seen[0][0]["content"]  # the steady part, cached
-    spoken = ScriptedModel(text_reply("أهلين"))
-    _turn(spoken, "مرحبا", source="voice")
-    assert context.LOOKUP_LINE_RULE.strip() not in system_of(spoken.seen[0])

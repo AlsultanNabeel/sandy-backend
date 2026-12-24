@@ -106,7 +106,7 @@ def test_every_open_route_exists(env):
 def test_the_app_s_call_waits_for_it(env):
     import json
 
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import handshake
     _, _, uid = env
 
     class _WS:
@@ -120,10 +120,10 @@ def test_the_app_s_call_waits_for_it(env):
             self.sent.append(json.loads(data))
 
     ws = _WS()
-    assert not sess._authenticate(ws, "t")
+    assert not handshake._authenticate(ws, "t")
     assert ws.sent[-1] == {"type": "error", "msg": "consent_needed"}
     users_store.set_ai_consent(uid)
-    assert sess._authenticate(_WS(), "t")
+    assert handshake._authenticate(_WS(), "t")
 
 
 def test_a_row_that_cannot_be_read_lets_the_request_through(env, monkeypatch):

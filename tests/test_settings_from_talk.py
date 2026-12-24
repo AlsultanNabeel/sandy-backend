@@ -23,6 +23,24 @@ def users(brain_db):  # noqa: F811
     return brain_db
 
 
+@pytest.fixture()
+def client_for():
+    from app.api.server import create_app
+    from app.api.auth_handlers import make_token
+    http = create_app().test_client()
+
+    class Client:
+        def __init__(self, uid):
+            self._headers = {"Authorization": f"Bearer {make_token('user', user_id=uid)}"}
+
+        def get(self, path):
+            return http.get(path, headers=self._headers)
+
+        def post(self, path, json):
+            return http.post(path, json=json, headers=self._headers)
+    return Client
+
+
 def run(user=A, **args):
     with active_user_profile_context(user):
         return tools.execute("settings", args, TurnCtx(user_id=user["chat_id"], message="x"))
@@ -40,6 +58,18 @@ def test_dialect_and_budget_set_and_read_like_the_app(users):
     r = run(action="status")
     assert r["dialect"] == "egyptian" and r["budget"] == 3000
     assert run(action="set", budget=0)["ok"] and users_store.get_budget("userA") == 0
+
+
+def test_which_model_replies_set_and_read_from_talk_and_the_app(users, client_for):
+    assert run(action="status")["reply_model"] == "auto"
+    assert run(action="set", reply_model="big")["reply_model"] == "big"
+    app = client_for("userA")
+    assert app.get("/api/persona").get_json()["reply_model"] == "big"
+    assert app.post("/api/persona", json={"reply_model": "auto"}).status_code == 200
+    assert run(action="status")["reply_model"] == "auto"
+    assert app.post("/api/persona", json={"reply_model": "huge"}).status_code == 400
+    assert not run(action="set", reply_model="huge")["ok"]
+    assert users_store.get_persona("userB")["reply_model"] == "auto"
 
 
 def test_a_bad_dialect_or_amount_or_nothing_is_refused(users):

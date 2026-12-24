@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 _JWT_ALGO = "HS256"
 AUTH_TOKEN_HOURS = 24 * 7    # any signed-in user
-GUEST_TOKEN_HOURS = 48
+ROLES = ("owner", "user")  # a token of any other is refused
 # A signed-in token this old comes back renewed (`RENEWED_HEADER`), so a session in use
 # never reaches its end; one left unused for AUTH_TOKEN_HOURS does.
 RENEW_AFTER_HOURS = 24
@@ -59,20 +59,37 @@ def _jwt_secret() -> str:
     return secret
 
 
+def _listed(email: str, addresses: str) -> bool:
+    """Whether ``email`` is one of the comma-separated ``addresses``, whatever its case."""
+    email = (email or "").strip().lower()
+    return bool(email) and email in {a.strip().lower() for a in addresses.split(",")}
+
+
 def role_for_email(email: str) -> str:
     """``owner`` for addresses in SANDY_OWNER_EMAILS (comma-separated, case-insensitive), else ``user``."""
     from app.config import SANDY_OWNER_EMAILS
+    return "owner" if _listed(email, SANDY_OWNER_EMAILS) else "user"
 
-    wanted = {e.strip().lower() for e in SANDY_OWNER_EMAILS.split(",") if e.strip()}
-    return "owner" if wanted and (email or "").strip().lower() in wanted else "user"
+
+def may_sign_up(email: str) -> bool:
+    """Whether a new account may open on this address (`SANDY_SIGNUP`): what one account may
+    store and spend is the whole server's, so who has one is the owner's to say."""
+    from app.config import SANDY_OWNER_EMAILS, SANDY_SIGNUP
+    return SANDY_SIGNUP.strip().lower() == "open" or _listed(email, f"{SANDY_SIGNUP},{SANDY_OWNER_EMAILS}")
+
+
+def auth_refused(code: str, status: int, phrase: str):
+    """A sign-in route's refusal with its sentence, in the language the app says."""
+    from app.brain import lang
+    with lang.using(str(request.headers.get("X-Lang") or "").strip().lower()[:2]):
+        return jsonify({"error": code, "message": lang.say(phrase)}), status
 
 
 def make_token(role: str, user_id: Optional[str] = None, gen: int = 0) -> str:
     """``gen`` is the account's token generation (`users_store.token_generation`)."""
-    hours = GUEST_TOKEN_HOURS if role == "guest" else AUTH_TOKEN_HOURS
     payload = {
         "role": role,
-        "exp": datetime.now(timezone.utc) + timedelta(hours=hours),
+        "exp": datetime.now(timezone.utc) + timedelta(hours=AUTH_TOKEN_HOURS),
         "iat": datetime.now(timezone.utc),
         "jti": str(uuid.uuid4()),
     }
@@ -118,10 +135,11 @@ def forget_generation(user_id: str) -> None:
 
 
 def account_allows(claims: dict) -> bool:
-    """False when a signed-in token's account is gone or moved to another generation."""
+    """False when a token is not a signed-in account's, or the account is gone or moved to
+    another generation."""
     user_id = claims.get("user_id")
-    if claims.get("role") == "guest" or not user_id:
-        return True
+    if claims.get("role") not in ROLES or not user_id:
+        return False
     from app.features.users_store import GenerationUnreadable
     try:
         gen = account_generation(str(user_id))
@@ -131,17 +149,28 @@ def account_allows(claims: dict) -> bool:
     return gen is not None and gen == int(claims.get("gen") or 0)
 
 
+def _role_now(claims: dict) -> str:
+    """The token's role as it stands today: an owner whose address left the list is a user. An
+    account that cannot be read keeps what it had."""
+    role = str(claims.get("role"))
+    if role != "owner":
+        return role
+    from app.features import users_store
+    try:
+        email = (users_store.get_user(str(claims.get("user_id"))) or {}).get("email")
+    except PyMongoError:
+        return role
+    return role_for_email(email) if email else role
+
+
 def renewed_token(claims: dict) -> Optional[str]:
     """A new token for a signed-in account whose token is RENEW_AFTER_HOURS old, on the
-    same generation. None for a guest or a fresh token; a revoked, orphaned or expired one
+    same generation. None for a fresh token; a revoked, orphaned or expired one
     never gets here (`require_auth` refused it)."""
-    user_id = claims.get("user_id")
-    if claims.get("role") == "guest" or not user_id:
-        return None
     if time.time() - float(claims.get("iat") or 0) < RENEW_AFTER_HOURS * 3600:
         return None
     try:
-        return make_token(str(claims.get("role")), user_id=str(user_id),
+        return make_token(_role_now(claims), user_id=str(claims["user_id"]),
                           gen=int(claims.get("gen") or 0))
     except RuntimeError:
         return None
@@ -159,12 +188,9 @@ def verify_token(token: str) -> Optional[dict]:
 
 
 def _claims_from_request() -> Optional[dict]:
-    """Verified claims from the Authorization header, else a ``token`` field in the JSON body."""
+    """Verified claims from the Authorization header."""
     auth_header = request.headers.get("Authorization", "")
     token_str = auth_header.removeprefix("Bearer ").strip()
-    if not token_str:
-        body = request.get_json(silent=True) or {}
-        token_str = (body.get("token") or "").strip()
     if not token_str:
         return None
     return verify_token(token_str)
@@ -210,21 +236,19 @@ def require_auth(view):
             claims = _claims_from_request()
             if not claims or not account_allows(claims):
                 return jsonify({"error": "unauthorized"}), 401
-            if claims.get("role") != "guest" and request.headers.get("X-Timezone"):
+            if request.headers.get("X-Timezone"):
                 # The phone says where it is on every call; kept only when it changed.
                 from app.utils.time import note_zone
                 note_zone(claims.get("user_id"), request.headers["X-Timezone"])
             from app.brain import lang
-            uid = str(claims.get("user_id") or "")
+            uid = str(claims["user_id"])
             if _waits_for_consent(uid):
                 return jsonify({"error": "consent_needed"}), 403
-            if claims.get("role") != "guest" and request.headers.get("X-Lang"):
+            if request.headers.get("X-Lang"):
                 # The app's language setting (the phone's at first); kept only when it changed.
                 lang.note(uid, request.headers["X-Lang"])
             # A route's own message is in the user's language; a chat reply sets its message's.
-            # A guest keeps no language: the one the app sends is used as it is.
-            guest = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
-            with lang.using(lang.for_user(uid) if claims.get("role") != "guest" else guest):
+            with lang.using(lang.for_user(uid)):
                 response = view(*args, claims=claims, **kwargs)
             renewed = renewed_token(claims)
             if renewed is None:
@@ -237,12 +261,10 @@ def require_auth(view):
 
 
 def require_tenant(view):
-    """Auth for a mutating endpoint: 401 without a token, 403 for guests, then runs in the caller's tenant context."""
+    """Auth for a mutating endpoint: 401 without a token, then runs in the caller's tenant context."""
 
     @functools.wraps(view)
     def _inner(*args, claims, **kwargs):
-        if claims.get("role") == "guest":
-            return jsonify({"error": "forbidden"}), 403
         from app.utils.user_profiles import (
             active_user_profile_context,
             build_user_profile,
@@ -283,19 +305,21 @@ def _auth_coll():
 EMAIL_LOGIN_LIMITS = {"email_login": 20, "email_login_pair": 5, "email_login_acct": 20}
 
 
-def _memory_failures(key: str, add: bool) -> int:
+def _memory_failures(key: str, add: int) -> int:
     now = time.monotonic()
     with _ip_hits_lock:
         dq = _ip_hits.setdefault(f"fail:{key}", deque())
         while dq and dq[0] <= now - _RATE_WINDOW:
             dq.popleft()
-        if add:
+        if add > 0:
             dq.append(now)
+        elif add and dq:
+            dq.pop()
         return len(dq)
 
 
-def _failures(key: str, add: bool) -> int:
-    """Failures of ``key`` in the window, after adding one when ``add``."""
+def _failures(key: str, add: int) -> int:
+    """Failures of ``key`` in the window, after adding ``add`` (1, or -1 for one taken back)."""
     coll = _auth_coll()
     if coll is None:
         logger.warning("[auth] Mongo unavailable; using in-memory failure count")
@@ -307,27 +331,34 @@ def _failures(key: str, add: bool) -> int:
         now = datetime.now(timezone.utc)
         doc = coll.find_one_and_update(
             {"_id": f"fail:{key}"},
-            {"$inc": {"count": 1},
+            {"$inc": {"count": add},
              "$setOnInsert": {"expire_at": now + timedelta(seconds=_RATE_WINDOW)}},
-            upsert=True,
+            upsert=add > 0,
             return_document=ReturnDocument.AFTER,
         )
-        return int((doc or {}).get("count", 1))
+        return int((doc or {}).get("count", 0))
     except PyMongoError as exc:
         logger.warning("[auth] Mongo unavailable; using in-memory failure count (%s)", exc)
         return _memory_failures(key, add)
 
 
-def failures_over_limit(checks) -> bool:
-    """True when any ``(key, scope)`` has used up its scope's failures in this window."""
-    return any(_failures(f"{scope}:{key}", add=False) >= EMAIL_LOGIN_LIMITS[scope]
-               for key, scope in checks)
+def take_try(checks) -> bool:
+    """A try counted on every ``(key, scope)`` before the password is looked at, so many at once
+    pass no limit that one after another would not; False, with nothing counted, when a scope has
+    used up its failures in this window."""
+    if any(_failures(f"{scope}:{key}", add=0) >= EMAIL_LOGIN_LIMITS[scope] for key, scope in checks):
+        return False
+    counts = [_failures(f"{scope}:{key}", add=1) > EMAIL_LOGIN_LIMITS[scope] for key, scope in checks]
+    if any(counts):
+        give_back(checks)
+        return False
+    return True
 
 
-def note_failures(checks) -> None:
-    """One more failure on every ``(key, scope)``."""
+def give_back(checks) -> None:
+    """The try was no failure (the right password, or a password never looked at)."""
     for key, scope in checks:
-        _failures(f"{scope}:{key}", add=True)
+        _failures(f"{scope}:{key}", add=-1)
 
 
 def check_rate_limit(ip: str, scope: str = "login") -> Tuple[bool, int]:

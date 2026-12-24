@@ -18,6 +18,8 @@ final class AttachmentComposer: ObservableObject {
         var progress: Double = 0
         var uploaded: ChatAttachment?
         var error: String?
+        /// Its bytes, once it found no internet: it can be sent, and goes up when there is one.
+        var waiting: WaitingPick.Bytes?
     }
 
     @Published private(set) var items: [Pending] = []
@@ -25,8 +27,25 @@ final class AttachmentComposer: ObservableObject {
 
     /// Uploaded and ready to go with the message.
     var ready: [ChatAttachment] { items.compactMap(\.uploaded) }
-    /// Still going up: the send waits.
-    var busy: Bool { items.contains { $0.uploaded == nil && $0.error == nil } }
+    /// Still going up, or refused (too big): the send waits until it is up or taken away, so a
+    /// message never goes without what he picked for it, in silence. One that only found no
+    /// internet holds nothing: it goes with the message, when there is one.
+    var holdsSend: Bool { items.contains { $0.uploaded == nil && $0.waiting == nil } }
+
+    /// What goes with the message, in the order picked: each as the server has it, or as it will
+    /// show until it is up.
+    var outgoing: [ChatAttachment] {
+        items.compactMap { item in item.uploaded ?? item.waiting.map { $0.pick.shown } }
+    }
+
+    /// Those of `outgoing` still to go up, their bytes kept on the phone from here on.
+    func keepWaiting(_ api: APIClient) -> [WaitingPick] {
+        items.compactMap { item in
+            guard item.uploaded == nil, let waiting = item.waiting else { return nil }
+            waiting.pick.keep(waiting.data, api)
+            return waiting.pick
+        }
+    }
     var isFull: Bool { items.count >= Self.maxItems }
 
     static let maxItems = 4
@@ -59,26 +78,52 @@ final class AttachmentComposer: ObservableObject {
 
     func addFile(at url: URL, api: APIClient) {
         guard !isFull else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        start(Pending(name: url.lastPathComponent, isImage: false, preview: nil), data: data, mime: mime, api: api)
+        let item = Pending(name: url.lastPathComponent, isImage: false, preview: nil)
+        items.append(item)
+        // Off the main thread: a big file, or one iCloud has yet to bring down, takes its time.
+        uploads[item.id] = Task {
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: url)
+            }.value
+            guard !Task.isCancelled else { return }
+            if let data {
+                upload(item, data: data, mime: mime, api: api)
+            } else {
+                let line = LanguageManager.shared.s("chat.fileUnreadable")
+                update(item.id) { $0.error = line }
+                Announce.say(line)
+            }
+        }
     }
 
     private func start(_ item: Pending, data: Data, mime: String, api: APIClient) {
         items.append(item)
+        upload(item, data: data, mime: mime, api: api)
+    }
+
+    private func upload(_ item: Pending, data: Data, mime: String, api: APIClient) {
         let id = item.id
         uploads[id] = Task { @MainActor [weak self] in
             do {
-                let saved = try await api.uploadAttachment(data, name: item.name, mime: mime) { share in
+                let saved = try await api.uploadAttachment(data, id: id.uuidString, name: item.name,
+                                                           mime: mime) { share in
                     Task { @MainActor in self?.update(id) { $0.progress = share } }
                 }
                 self?.update(id) { $0.uploaded = saved; $0.progress = 1 }
             } catch {
                 guard !error.isCancellation else { return }
-                let line = (error as? APIError)?.message ?? LanguageManager.shared.s("chat.uploadFailed")
-                self?.update(id) { $0.error = line }
+                // The server's reason when it refused; with no line, it waits for one.
+                let offline = LoadableStore.isConnectionError(error)
+                let line = offline ? LanguageManager.shared.s("chat.pickWaits")
+                    : (error as? APIError)?.message ?? LanguageManager.shared.s("chat.uploadFailed")
+                let pick = WaitingPick(id: id.uuidString, name: item.name, mime: mime, isImage: item.isImage)
+                self?.update(id) {
+                    $0.error = line
+                    if offline { $0.waiting = WaitingPick.Bytes(pick: pick, data: data) }
+                }
                 Announce.say(line)
             }
         }
@@ -139,7 +184,8 @@ struct AttachButton: View {
 
     var body: some View {
         Menu {
-            Button { showPhotos = true } label: { Label(lang.s("chat.attachPhotos"), systemImage: "photo.on.rectangle") }
+            Button { showPhotos = true } label: { Label(lang.s("chat.attachPhotos"),
+                                                        systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { showCamera = true } label: { Label(lang.s("chat.attachCamera"), systemImage: "camera") }
             }
@@ -262,335 +308,5 @@ struct AttachmentStrip: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(item.isImage ? lang.s("chat.photo") : item.name)
         .accessibilityValue(item.error ?? (item.uploaded == nil ? lang.s("chat.uploading") : ""))
-    }
-}
-
-// MARK: - In the thread
-
-/// An attachment's picture, or why there is none. The server deletes attachments thirty
-/// days after they are saved, so an old chat gets `expired` (404), not a placeholder for ever.
-enum AttachmentImage: Equatable {
-    case image(UIImage)
-    case expired
-    case failed
-}
-
-/// Bytes of attachments seen this session, so scrolling never fetches twice.
-@MainActor
-final class AttachmentImages {
-    static let shared = AttachmentImages()
-    private let cache = NSCache<NSString, UIImage>()
-
-    func load(_ id: String, api: APIClient) async -> AttachmentImage {
-        if let hit = cache.object(forKey: id as NSString) { return .image(hit) }
-        let data: Data
-        do {
-            data = try await api.attachmentData(id: id)
-        } catch let error as APIError where error.code == "not_found" {
-            return .expired
-        } catch {
-            return .failed
-        }
-        guard let image = UIImage(data: data) else { return .failed }
-        cache.setObject(image, forKey: id as NSString)
-        return .image(image)
-    }
-}
-
-/// A photo or a drawn image in a bubble; a tap opens it to zoom, save or share.
-struct AttachmentPicture: View {
-    @EnvironmentObject var state: AppState
-    @EnvironmentObject var lang: LanguageManager
-    let attachment: ChatAttachment
-    @State private var loaded: AttachmentImage?
-    @State private var open = false
-
-    private var image: UIImage? {
-        if case .image(let image) = loaded { return image }
-        return nil
-    }
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else if loaded == .expired {
-                VStack(spacing: Theme.Spacing.sm) {
-                    Image(systemName: "clock.badge.xmark").scaledFont(28)
-                    Text(lang.s("chat.photoExpired")).font(Theme.Typography.caption)
-                        .multilineTextAlignment(.center)
-                }
-                .foregroundColor(Theme.Colors.secondaryText)
-                .padding(Theme.Spacing.md)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.Colors.surface)
-            } else {
-                SkeletonBlock()
-            }
-        }
-        .frame(width: 220, height: 220)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-        .contentShape(Rectangle())
-        .onTapGesture { if image != nil { open = true } }
-        .task(id: attachment.id) { loaded = await AttachmentImages.shared.load(attachment.id, api: state.api) }
-        .fullScreenCover(isPresented: $open) {
-            if let image { ImageViewer(image: image).environmentObject(state).environmentObject(lang) }
-        }
-        .accessibilityElement()
-        .accessibilityLabel(lang.s(loaded == .expired ? "chat.photoExpired" : "chat.photo"))
-        .accessibilityHint(image == nil ? "" : lang.s("chat.photoHint"))
-        .accessibilityAddTraits(.isImage)
-    }
-}
-
-/// A document in a bubble: its icon and name. A tap fetches it (his own, or one Sandy made,
-/// such as a table's CSV) and opens the share sheet to save or send it.
-struct AttachmentFileChip: View {
-    @EnvironmentObject var state: AppState
-    @EnvironmentObject var lang: LanguageManager
-    let attachment: ChatAttachment
-    @State private var file: SharedFile?
-    @State private var loading = false
-    @State private var notice: String?
-
-    var body: some View {
-        Button {
-            Task { await open() }
-        } label: {
-            HStack(spacing: Theme.Spacing.xs) {
-                Label(attachment.name, systemImage: "doc.text.fill").lineLimit(1)
-                if loading { ProgressView().controlSize(.small) }
-            }
-            .font(Theme.Typography.callout)
-            .foregroundColor(Theme.Colors.primaryText)
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .background(Capsule().fill(Theme.Colors.surface))
-        }
-        .buttonStyle(.plain)
-        .disabled(loading)
-        .accessibilityHint(lang.s("chat.fileHint"))
-        .sheet(item: $file) { ShareSheet(items: [$0.url]) }
-        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button(lang.s("common.done"), role: .cancel) {}
-        }
-    }
-
-    private func open() async {
-        loading = true
-        defer { loading = false }
-        do {
-            let data = try await state.api.attachmentData(id: attachment.id)
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(attachment.id, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = attachment.name.isEmpty ? "file" : attachment.name.replacingOccurrences(of: "/", with: "-")
-            let url = folder.appendingPathComponent(name)
-            try data.write(to: url, options: .atomic)
-            file = SharedFile(url: url)
-        } catch let error as APIError where error.code == "not_found" {
-            notice = lang.s("chat.fileExpired")
-        } catch {
-            notice = lang.s("chat.fileFailed")
-        }
-    }
-}
-
-/// A file written for the share sheet.
-struct SharedFile: Identifiable {
-    let url: URL
-    var id: URL { url }
-}
-
-/// The system share sheet for files already on the phone.
-struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-/// Full screen: pinch to zoom, double-tap to fit; keep it in his album with Sandy (My Life's
-/// photos), save it to the phone, share it, or have her change it by his words (what the
-/// images screen did before search and pictures became requests in the chat).
-struct ImageViewer: View {
-    @EnvironmentObject var state: AppState
-    @EnvironmentObject var lang: LanguageManager
-    @Environment(\.dismiss) private var dismiss
-    @State var image: UIImage
-    @State private var scale: CGFloat = 1
-    @State private var lastScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var lastOffset: CGSize = .zero
-    @State private var saved = false
-    @State private var kept = false
-    @State private var keeping = false
-    @State private var editing = false
-    @State private var words = ""
-    @State private var working = false
-    @State private var failed: String?
-    @FocusState private var wordsFocused: Bool
-
-    var body: some View {
-        NavigationStack {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(scale)
-                .offset(offset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black)
-                .overlay { if working { SandyWaiting(compact: true) } }
-                .gesture(MagnificationGesture()
-                    .onChanged { scale = max(1, lastScale * $0) }
-                    .onEnded { _ in lastScale = scale })
-                .simultaneousGesture(DragGesture()
-                    .onChanged { v in
-                        guard scale > 1 else { return }
-                        offset = CGSize(width: lastOffset.width + v.translation.width,
-                                        height: lastOffset.height + v.translation.height)
-                    }
-                    .onEnded { _ in lastOffset = offset })
-                .onTapGesture(count: 2) {
-                    withAnimation(Animation.spring(response: 0.3).reduced) {
-                        scale = scale > 1 ? 1 : 2.5
-                        lastScale = scale
-                        offset = .zero
-                        lastOffset = .zero
-                    }
-                }
-                .accessibilityLabel(lang.s("chat.photo"))
-                .safeAreaInset(edge: .bottom) { bar }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { dismiss() } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel(lang.s("a11y.close"))
-                    }
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button {
-                            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                            saved = true
-                            Haptics.play(.success)
-                            Announce.say(lang.s("chat.saved"))
-                        } label: {
-                            Image(systemName: saved ? "checkmark" : "square.and.arrow.down")
-                        }
-                        .accessibilityLabel(lang.s(saved ? "chat.saved" : "chat.save"))
-                        ShareLink(item: Image(uiImage: image),
-                                  preview: SharePreview(lang.s("chat.photo"), image: Image(uiImage: image))) {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        .accessibilityLabel(lang.s("chat.share"))
-                    }
-                }
-                .toolbarBackground(.visible, for: .navigationBar)
-        }
-        .tint(Theme.Colors.onFill)
-    }
-
-    /// Under the picture: keep it in his album, or tell her what to change in it.
-    private var bar: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            if let failed {
-                Text(failed)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.warn)
-            }
-            if editing {
-                HStack(spacing: Theme.Spacing.sm) {
-                    TextField(lang.s("chat.editImagePrompt"), text: $words, axis: .vertical)
-                        .lineLimit(1...3)
-                        .focused($wordsFocused)
-                        .submitLabel(.send)
-                        .onSubmit(edit)
-                        .foregroundColor(Theme.Colors.onFill)
-                        .padding(.horizontal, Theme.Spacing.md)
-                        .frame(minHeight: 44)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
-                    Button(action: edit) {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .scaledFont(30)
-                            .foregroundColor(Theme.Colors.accent)
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(PressScale())
-                    .disabled(working || words.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityLabel(lang.s("a11y.send"))
-                }
-            } else {
-                HStack(spacing: Theme.Spacing.sm) {
-                    viewerButton(kept ? "chat.keptInAlbum" : "chat.keepInAlbum",
-                                 kept ? "checkmark" : "photo.stack", busy: keeping || kept) {
-                        Task { await keep() }
-                    }
-                    viewerButton("chat.editImage", "wand.and.stars", busy: working) {
-                        withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.85).reduced) { editing = true }
-                        wordsFocused = true
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.bottom, Theme.Spacing.sm)
-    }
-
-    private func viewerButton(_ key: String, _ icon: String, busy: Bool,
-                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(lang.s(key), systemImage: icon)
-                .font(Theme.Typography.button)
-                .foregroundColor(Theme.Colors.onFill)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
-        }
-        .buttonStyle(PressScale())
-        .disabled(busy)
-    }
-
-    /// Into his album with Sandy (the photos in My Life).
-    private func keep() async {
-        guard let data = image.jpegData(compressionQuality: 0.9) else { return }
-        keeping = true
-        defer { keeping = false }
-        failed = nil
-        do {
-            try await state.api.photosAdd(image: data, name: "", album: "")
-            kept = true
-            Haptics.play(.success)
-            Announce.say(lang.s("chat.keptInAlbum"))
-        } catch {
-            failed = lang.s("chat.keepFailed")
-        }
-    }
-
-    private func edit() {
-        let prompt = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty, !working, let data = image.jpegData(compressionQuality: 0.9) else { return }
-        wordsFocused = false
-        working = true
-        failed = nil
-        Task {
-            defer { working = false }
-            do {
-                let out = try await state.api.editImage(image: data, prompt: prompt)
-                guard let changed = UIImage(data: out) else { throw APIError(message: "") }
-                withAnimation(Animation.easeInOut(duration: 0.3).reduced) {
-                    image = changed
-                    editing = false
-                    words = ""
-                    saved = false
-                    kept = false
-                    scale = 1
-                    lastScale = 1
-                    offset = .zero
-                    lastOffset = .zero
-                }
-                Haptics.play(.success)
-            } catch {
-                failed = L10nErrors.s("imageEditFailed")
-            }
-        }
     }
 }

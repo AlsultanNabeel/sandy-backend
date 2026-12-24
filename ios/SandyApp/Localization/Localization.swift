@@ -146,6 +146,7 @@ let L10nRegistry: [String: L10nTable] = [
     L10nRadio.ns:         L10nRadio.table,
     L10nLayout.ns:        L10nLayout.table,
     L10nErrors.ns:        L10nErrors.table,
+    L10nUpdate.ns:        L10nUpdate.table,
 ]
 
 // MARK: - translate (mirrors web translate(lang, key))
@@ -158,6 +159,19 @@ func translate(_ lang: AppLang, _ key: String) -> String {
     if case let .text(value)? = table.map(for: lang)[flatKey] { return value }
     if case let .text(value)? = table.ar[flatKey] { return value }   // fall back to ar
     return key                                                       // fall back to raw key
+}
+
+/// A count with its noun as the language counts it. The key's text holds the forms with «|»
+/// between: Arabic one | two | three to ten | the rest, English one | the rest; `%@` is the number.
+func counted(_ lang: AppLang, _ key: String, _ n: Int) -> String {
+    let forms = translate(lang, key).components(separatedBy: "|")
+    let form: Int
+    if lang == .ar, forms.count == 4 {
+        form = n == 1 ? 0 : n == 2 ? 1 : (n == 0 || (3...10).contains(n % 100)) ? 2 : 3
+    } else {
+        form = n == 1 ? 0 : forms.count - 1
+    }
+    return String(format: forms[form], AppLocale.number(n))
 }
 
 /// Array variant of `translate`. Same lookup + fallback chain, but for [String]
@@ -227,6 +241,9 @@ final class LanguageManager: ObservableObject {
     }
 
     /// String lookup for the current language (web `t`).
+    /// A count with its noun (`counted`).
+    func n(_ key: String, _ count: Int) -> String { counted(lang, key, count) }
+
     func s(_ key: String) -> String {
         translate(lang, key)
     }

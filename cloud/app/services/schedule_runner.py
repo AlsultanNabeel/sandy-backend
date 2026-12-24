@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -47,8 +48,8 @@ from app.blocks import _base, schedules
 from app.features import notify_prefs, push_tokens_store
 from app.brain import lang
 from app.services import apns
-from app.utils.time import USER_TZ, zone_for
-from app.utils.user_profiles import active_user_profile_context
+from app.utils.time import USER_TZ, as_utc, zone_for
+from app.utils.user_profiles import active_user_profile_context, as_user
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,8 @@ MAX_FIRE_TRIES = 3
 # few seconds and fires reminders only, so the rest of the minute's work is not read as often.
 REMINDER_TICK_S = 5
 REMINDER_ONLY = ("reminder",)
+TASK_ONLY = ("task",)
+QUICK = tuple(k for k in RUNNABLE if k not in TASK_ONLY)
 # How long a reminder stays on her face. A `text:` line has no expiry on the board, so the
 # server takes it down; only if it is still the last thing put on that screen.
 FACE_HOLD_S = 30
@@ -78,20 +81,15 @@ NOTE_GRACE_S = 5
 
 _started = False
 _scheduler = None
+# When each tick last went through whole (`time.monotonic`), and how old it may be before the
+# reminders count as dead (`health`). A tick of tasks runs their model calls, so it gets longest.
+_ticked: Dict[str, float] = {}
+STALE_AFTER_S = {"reminders": 120, "schedules": 15 * 60, "tasks": 60 * 60}
 
 
 def _due_query(now: datetime, kinds: Tuple[str, ...] = RUNNABLE) -> Dict[str, Any]:
     return {"status": "pending", "kind": {"$in": list(kinds)}, "fire_at": {"$lte": now},
             "$or": [{"claimed_until": None}, {"claimed_until": {"$lte": now}}]}
-
-
-def _aware(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
-
-
-def _profile_for(uid: str) -> dict:
-    return {"chat_id": uid, "user_id": uid, "name": "", "relation": "user",
-            "tone": "casual", "permissions": "all"}
 
 
 def users_with_due(mongo_db, now: Optional[datetime] = None,
@@ -131,7 +129,7 @@ def _next_time(doc: Dict[str, Any], now: datetime) -> Optional[datetime]:
     try:
         if any(f in rule for f in _ELAPSED):
             # Counted on from its own time, not a wall time that a clock change makes ambiguous.
-            return next_occurrence(rule, _aware(doc["fire_at"]), now, zone=timezone.utc)
+            return next_occurrence(rule, as_utc(doc["fire_at"]), now, zone=timezone.utc)
         return next_occurrence(rule, schedules.series_anchor(doc), now)
     except (ValueError, TypeError) as exc:
         logger.warning("[schedules] bad recurrence on %s: %s", doc.get("_id"), exc)
@@ -185,13 +183,13 @@ def follow_zone(uid: str, old_zone: tzinfo, now: Optional[datetime] = None) -> i
     now = now or datetime.now(timezone.utc)
     moved = 0
     try:
-        with active_user_profile_context(_profile_for(uid)):
+        with active_user_profile_context(as_user(uid)):
             coll = _base.coll(_base.SCHEDULES)
             if coll is None:
                 return 0
             for doc in list(coll.find({"status": "pending", "recurrence": {"$nin": ["", None]},
                                        "fire_at": {"$gt": now}})):
-                start = doc.get("series_start") or _aware(doc["fire_at"]).astimezone(
+                start = doc.get("series_start") or as_utc(doc["fire_at"]).astimezone(
                     old_zone).replace(tzinfo=None).isoformat(timespec="seconds")
                 nxt = _next_time({**doc, "series_start": start}, now)
                 if nxt is None:
@@ -205,10 +203,20 @@ def follow_zone(uid: str, old_zone: tzinfo, now: Optional[datetime] = None) -> i
     return moved
 
 
+# A push Apple did not take for a passing reason is sent again a minute later, this many times.
+PUSH_LATER = "the push did not go out"
+MAX_PUSH_TRIES = 4
+
+
+def _tries(doc: Dict[str, Any]) -> int:
+    return int((doc.get("payload") or {}).get("tries") or 0)
+
+
 def _push(tokens: List[str], text: str, data: Dict[str, Any], silent: bool = False,
-          category: Optional[str] = None) -> Tuple[int, int]:
-    """(devices tried, devices that took it)."""
+          category: Optional[str] = None) -> Tuple[int, int, bool]:
+    """(devices tried, devices that took it, whether trying again may deliver it)."""
     tried = took = 0
+    later = False
     for token in tokens:
         tried += 1
         ok, status = apns.send(token, lang.say("push_title"), text, data=data, silent=silent,
@@ -217,28 +225,30 @@ def _push(tokens: List[str], text: str, data: Dict[str, Any], silent: bool = Fal
             took += 1
         elif status == "gone":
             push_tokens_store.unregister_token(token)
-    return tried, took
+        else:
+            later = later or apns.may_pass(status)
+    return tried, took, later
 
 
 def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
     """(ok, error). Raises only on a bug; the caller marks that "failed"."""
     kind, text = doc["kind"], str(doc.get("text") or "")
     data = {"kind": kind, "schedule_id": doc["_id"]}
-    late = _aware(doc["fire_at"]) < now - timedelta(minutes=LOOKBACK_MIN)
+    late = as_utc(doc["fire_at"]) < now - timedelta(minutes=LOOKBACK_MIN)
     if kind == "task":
         # Its own work, and its own failures (`brain/task_runner.py`): the row moves on.
         from app.brain import task_runner
         task_runner.run(doc, uid)
         return True, ""
     if kind == "scene":
-        # Import here: scene_store pulls in the device/MQTT stack (C9).
+        # Import here: scene_store pulls in the device stack (C9).
         from app.features.scene_store import _actuate
         payload = doc.get("payload") or {}
         r = _actuate([{"device": payload.get("device", ""), "value": payload.get("value", "")}])
         return (True, "") if r["sent"] else (False, "device missed")
     if kind == "weekly_summary":
         return _weekly(doc, uid, now)
-    if kind == "reminder" and not late:
+    if kind == "reminder" and not late and not _tries(doc):   # a push tried again rings once
         _ring_robot(uid, text, now, doc)
     if not apns.is_configured():
         # A reminder still rings on the phone; a push-only nudge reached no one.
@@ -260,10 +270,10 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
                      "alarm": "1" if payload.get("important") else "0",
                      "alarm_focus": "1" if payload.get("break_focus") else "0"})
         category = REMINDER_CATEGORY
-    tried, took = _push(tokens, text, data, silent=silent, category=category)
+    tried, took, later = _push(tokens, text, data, silent=silent, category=category)
     if took or (kind == "reminder" and not tried):
         return True, ""
-    return False, "no device took the push"
+    return False, PUSH_LATER if later else "no device took the push"
 
 
 def _weekly(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
@@ -294,21 +304,21 @@ def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]
     if not wanted:
         return
     try:
-        # Import here: the device stack pulls in MQTT (C9).
+        # Import here: the device stack pulls in the robot's link (C9).
         from app.features import device_store
-        from app.integrations import device_publisher
+        from app.integrations import robot_link
         sends = []
         if not silent:
             sends += [(d, "alert") for d in device_store.devices_on_output("buzzer") if d.get("online")]
         note = _face_note(doc, uid, text) if doc else ""
         sends += [(d, _screen_payload(d, text, note))
                   for d in device_store.devices_on_output("screen") if d.get("online")]
-        sends = [(d, device_store.device_topic(d), payload) for d, payload in sends]
-        sends = [(d, topic, payload) for d, topic, payload in sends if topic]
+        sends = [(d, device_store.device_address(d), payload) for d, payload in sends]
+        sends = [(d, address, payload) for d, address, payload in sends if address]
         if sends:
-            client = device_publisher.get_device_publisher()
-            for d, topic, payload in sends:
-                if client.send_to_topic(topic, payload) and payload.startswith(("text:", "note:")):
+            client = robot_link.get_robot_link()
+            for d, address, payload in sends:
+                if client.send_to_device(address, payload) and payload.startswith(("text:", "note:")):
                     # Kept as the screen's state, as any line put up is, so a later one
                     # is seen and not taken down with it.
                     device_store.set_state(d["name"], payload)
@@ -319,7 +329,7 @@ def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]
 
 
 def _screen_payload(d: Dict[str, Any], text: str, note: str) -> str:
-    """The board shows a line only as «text:…», a note as «note:{…}» (`sandy_mqtt.c`)."""
+    """The board shows a line only as «text:…», a note as «note:{…}» (`sandy_commands.c`)."""
     if note:
         from app.features import node_store
         node_id = str((d.get("transport") or {}).get("node_id") or "")
@@ -331,7 +341,7 @@ def _screen_payload(d: Dict[str, Any], text: str, note: str) -> str:
 def _face_note(doc: Dict[str, Any], uid: str, text: str) -> str:
     """The note's JSON: the reminder, the time it was set for on his clock in his words, how
     long it stays, and its row's id, so done on the phone takes it down (`take_off_face`)."""
-    at = _aware(doc["fire_at"]).astimezone(zone_for(uid))
+    at = as_utc(doc["fire_at"]).astimezone(zone_for(uid))
     return json.dumps({"text": _face_text(text), "time": lang.clock(at.hour, at.minute),
                        "hold": FACE_HOLD_S, "id": str(doc["_id"])},
                       ensure_ascii=False, separators=(",", ":"))
@@ -349,13 +359,13 @@ def take_off_face(schedule_id: str) -> None:
     (done, snoozed, deleted), if its note is still what a screen shows. Best effort."""
     try:
         from app.features import device_store
-        from app.integrations import device_publisher
+        from app.integrations import robot_link
         for d in device_store.devices_on_output("screen"):
             state = str((device_store.get_device(d["name"]) or {}).get("state") or "")
             if not state.startswith("note:") or _note_id(state) != schedule_id:
                 continue
-            topic = device_store.device_topic(d)
-            if topic and device_publisher.get_device_publisher().send_to_topic(topic, "dismiss"):
+            address = device_store.device_address(d)
+            if address and robot_link.get_robot_link().send_to_device(address, "dismiss"):
                 device_store.set_state(d["name"], "dismiss")
     except (PyMongoError, OSError, RuntimeError) as exc:  # a note left up fails nothing
         logger.warning("[schedules] taking reminder %s off her face failed: %s", schedule_id, exc)
@@ -373,14 +383,14 @@ def _later(when: datetime, fn, *args: Any) -> None:
 def _face_done(uid: str, name: str, payload: str) -> None:
     """The reminder comes off her face, if it is still what that screen shows."""
     try:
-        with active_user_profile_context(_profile_for(uid)):
+        with active_user_profile_context(as_user(uid)):
             from app.features import device_store
-            from app.integrations import device_publisher
+            from app.integrations import robot_link
             d = device_store.get_device(name)
             if not d or d.get("state") != payload:
                 return
-            topic = device_store.device_topic(d)
-            if topic and device_publisher.get_device_publisher().send_to_topic(topic, "dismiss"):
+            address = device_store.device_address(d)
+            if address and robot_link.get_robot_link().send_to_device(address, "dismiss"):
                 device_store.set_state(name, "dismiss")
     except (PyMongoError, OSError, RuntimeError) as exc:  # a line left up fails nothing
         logger.warning("[schedules] taking the reminder off %s failed: %s", uid, exc)
@@ -398,11 +408,13 @@ def _face_text(text: str, limit: int = 250) -> str:
 
 def _settle_failure(coll, doc: Dict[str, Any], lease: datetime, nxt: Optional[datetime],
                     error: str, now: datetime) -> None:
-    if doc["kind"] == "scene":
-        # Import here for the same reason as in _fire.
-        from app.features.scene_store import MAX_TIMER_TRIES
-        tries = int((doc.get("payload") or {}).get("tries") or 0) + 1
-        if tries < MAX_TIMER_TRIES:
+    # Import here for the same reason as in _fire.
+    from app.features.scene_store import MAX_TIMER_TRIES
+    most = (MAX_TIMER_TRIES if doc["kind"] == "scene"
+            else MAX_PUSH_TRIES if error == PUSH_LATER and nxt is None else 0)
+    if most:
+        tries = _tries(doc) + 1
+        if tries < most:
             _settle(coll, doc, lease, {"fire_at": now + timedelta(minutes=1), "fired_at": now,
                                        "payload.tries": tries, "last_error": error})
             return
@@ -446,16 +458,26 @@ def _run_due(uid: str, now: Optional[datetime], kinds: Tuple[str, ...]) -> Dict[
     return counts
 
 
+def run_due_tasks(mongo_db) -> int:
+    """The tasks' tick, a job of its own: each one asks the model and the web and can take
+    minutes, and behind it the focus rings, the scenes and the held mail of everyone waited."""
+    fired = _fire_tenants(mongo_db, None, TASK_ONLY)
+    _ticked["tasks"] = time.monotonic()
+    return fired
+
+
 def run_all_due(mongo_db) -> int:
-    """One tick over every tenant with something due; returns how many fired. Then what the
-    channels hold for a task's results goes, for each account it may (`notify.flush`)."""
-    total = _fire_tenants(mongo_db, None, RUNNABLE)
+    """One tick over every tenant with something due but its tasks (`run_due_tasks`); returns how
+    many fired. Then what the channels hold for a task's results goes, for each account it may
+    (`notify.flush`)."""
+    total = _fire_tenants(mongo_db, None, QUICK)
     _flush_held(mongo_db)
     _scan_routines(mongo_db)
     _finish_listening(mongo_db)
     _sweep_jobs()
     _move_focus(mongo_db)
     _idle_life(mongo_db)
+    _ticked["schedules"] = time.monotonic()
     return total
 
 
@@ -464,7 +486,7 @@ def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> 
     total = 0
     for uid in users_with_due(mongo_db, now, kinds):
         try:
-            with active_user_profile_context(_profile_for(uid)):
+            with active_user_profile_context(as_user(uid)):
                 total += run_due(uid, now, kinds)["fired"]
         except Exception as exc:  # noqa: BLE001 — one tenant never stops the tick
             logger.warning("[schedules] user %s failed: %s", uid, exc)
@@ -474,7 +496,21 @@ def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> 
 def run_due_reminders(mongo_db, now: Optional[datetime] = None) -> int:
     """The reminders' tick: only due reminders, fired by the same claim as the minute tick's,
     so the two never ring one twice. Returns how many fired."""
-    return _fire_tenants(mongo_db, now, REMINDER_ONLY)
+    fired = _fire_tenants(mongo_db, now, REMINDER_ONLY)
+    _ticked["reminders"] = time.monotonic()
+    return fired
+
+
+def health() -> Dict[str, Any]:
+    """Whether this process still rings his reminders: ``{"ok", "age_s"}``, the seconds since each
+    tick last went through. Empty where another worker holds the job."""
+    from app.utils.process_leader import leads
+    if not leads("schedulers"):
+        return {}
+    now = time.monotonic()
+    age = {name: int(now - at) for name, at in _ticked.items()}
+    return {"ok": _started and all(age.get(n, STALE_AFTER_S[n] + 1) <= STALE_AFTER_S[n] for n in STALE_AFTER_S),
+            "age_s": age}
 
 
 def _move_focus(mongo_db) -> None:
@@ -500,10 +536,14 @@ def _idle_life(mongo_db) -> None:
 
 
 def _sweep_jobs() -> None:
-    """Background jobs a restart cut off, ended and told (`features/jobs.sweep`)."""
-    from app.features import jobs
+    """Background jobs a restart cut off, ended and told (`features/jobs.sweep`), what waited to
+    be said on a call it cut (`inbox.sweep`), and a radio its robot dropped (`radio_store.sweep`)."""
+    from app.api.voice_ws import inbox
+    from app.features import jobs, radio_store
     try:
         jobs.sweep()
+        inbox.sweep()
+        radio_store.sweep()
     except PyMongoError as exc:  # the sweep never stops the tick
         logger.warning("[schedules] the jobs sweep failed: %s", exc)
 
@@ -531,7 +571,7 @@ def _flush_held(mongo_db) -> None:
         if not flags.on(tasks.SWITCH, uid):
             continue
         try:
-            with active_user_profile_context(_profile_for(uid)):
+            with active_user_profile_context(as_user(uid)):
                 notify.flush()
         except PyMongoError as exc:  # one account never stops the tick
             logger.warning("[schedules] held results for %s failed: %s", uid, exc)
@@ -552,14 +592,25 @@ def start_schedule_runner(mongo_db) -> bool:
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
         _scheduler.add_job(
+            run_due_tasks, "interval", minutes=1, args=[mongo_db],
+            id="tasks", replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=120,
+        )
+        _scheduler.add_job(
             run_due_reminders, "interval", seconds=REMINDER_TICK_S, args=[mongo_db],
             id="reminders_on_time", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=30,
         )
         # The browser's sessions no one holds any more, closed and billed.
-        from app.features import browser_job
+        from app.features import browser_sessions
         _scheduler.add_job(
-            browser_job.sweep, "interval", minutes=1, id="browser_sweep", replace_existing=True,
+            browser_sessions.sweep, "interval", minutes=1, id="browser_sweep", replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=120,
+        )
+        # What is failing, told once to whoever it is for (`features/monitor`).
+        from app.features import monitor
+        _scheduler.add_job(
+            monitor.tick, "interval", minutes=monitor.TICK_MIN, id="monitor", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
         # Whether each curated radio station still plays (`features/radio_health`).
@@ -570,6 +621,7 @@ def start_schedule_runner(mongo_db) -> bool:
         )
         _scheduler.start()
         _started = True
+        _ticked.update(dict.fromkeys(STALE_AFTER_S, time.monotonic()))
         logger.info("[schedules] started — checking sandy_schedules every minute")
         return True
     except Exception as exc:  # noqa: BLE001

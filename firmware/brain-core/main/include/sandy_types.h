@@ -43,7 +43,7 @@ typedef enum {
     MELODY_FOCUS_START,
     MELODY_FOCUS_BREAK,
     MELODY_FOCUS_END,
-    // الجرس سلبي: كل نغمة قائمة نوتات. إضافة وحدة = سطر هون + مصفوفة بـ sandy_buzzer.c + اسم بجدول MQTT.
+    // الجرس سلبي: كل نغمة قائمة نوتات. إضافة وحدة = سطر هون + مصفوفة بـ sandy_buzzer.c + اسم بجدول الأوامر.
     MELODY_HELLO,       // ترحيب قصير لما تناديها
     MELODY_BYE,         // وداع هابط
     MELODY_YES,         // تأكيد صاعد نوتتين
@@ -63,5 +63,5 @@ typedef enum {
     MOTOR_RIGHT
 } motor_cmd_t;
 
-// Written by MQTT/touch/mic, read by face/buzzer.
+// Written by commands/touch/mic, read by face/buzzer.
 extern volatile sandy_mood_t g_current_mood;

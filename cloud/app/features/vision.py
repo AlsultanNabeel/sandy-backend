@@ -23,9 +23,11 @@ def _build_sandy_vision_system(user_id: Optional[str] = None) -> str:
 
 
 def analyze_image_with_azure(image_bytes: bytes, prompt: str, *,
-                             user_id: Optional[str] = None) -> Optional[str]:
+                             user_id: Optional[str] = None,
+                             budget_s: Optional[float] = None) -> Optional[str]:
     """Analyze image bytes via Azure GPT-4o-mini Vision, in Sandy's voice; None when it did
-    not work (the caller says so: an error line here was shown, and saved, as the answer)."""
+    not work (the caller says so: an error line here was shown, and saved, as the answer).
+    ``budget_s`` bounds all its providers together (a route under Heroku's 30 s)."""
     if not image_bytes:
         return None
 
@@ -41,7 +43,7 @@ def analyze_image_with_azure(image_bytes: bytes, prompt: str, *,
                 {"type": "image_url", "image_url": {"url": data_url}},
             ]},
         ], priority=background.DIRECT, user_id=user_id, temperature=0.95,
-            max_tokens=120)
+            max_tokens=120, budget=budget_s)
         return (response.choices[0].message.content or "").strip() or None
     except Exception as e:
         logger.warning(f"[Azure Vision] analysis failed: {e}")

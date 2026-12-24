@@ -6,6 +6,11 @@ import UniformTypeIdentifiers
 /// what the smaller size needs (a full decode of a 48 MP photo is ~190 MB), and the
 /// photo's orientation is applied.
 enum ImageDownscale {
+    /// `jpeg`, off the main thread: a big photo takes long enough to freeze the screen.
+    static func smaller(_ data: Data, maxPixel: Int) async -> Data? {
+        await Task.detached(priority: .userInitiated) { jpeg(from: data, maxPixel: maxPixel) }.value
+    }
+
     /// JPEG at most `maxPixel` on its long side (never enlarged), or nil when `data` is not
     /// an image.
     static func jpeg(from data: Data, maxPixel: Int, quality: Double = 0.85) -> Data? {

@@ -60,8 +60,8 @@ _SECRET_NAME = re.compile(r"PASS|KEY|PAIR|USER|SSID|TOKEN|HOST", re.I)
 
 
 def _secret_values(sketch: pathlib.Path) -> list:
-    """The identity values in the real secrets.h: pairing code, broker login and
-    host, Wi-Fi, keys. Anything that belongs to one robot and not to all."""
+    """The identity values in the real secrets.h: pairing code, hosts,
+    Wi-Fi, keys. Anything that belongs to one robot and not to all."""
     f = sketch / "secrets.h"
     if not f.exists():
         return []
@@ -102,6 +102,23 @@ def brain_image_refused(image: bytes, version: str, secrets: list, dev_ok: bool 
             return ("it contains a value from main/secrets.h — it would be public and "
                     "every robot would take this one's identity. Rebuild build-retail clean.")
     return ""
+
+
+def stale_options(defaults: str, built: str) -> list:
+    """Options sdkconfig.defaults asks for and the build (its config/sdkconfig.cmake) does not
+    have: the generated sdkconfig is shared by the build folders and in no repo, so one made
+    before a change of the defaults keeps the old options with nothing said."""
+    have = dict(re.findall(r'^set\((CONFIG_\w+) "(.*)"\)$', built, re.M))
+    asked = (line.split("=", 1) for line in defaults.splitlines() if line.startswith("CONFIG_"))
+    return [name for name, value in asked if (have.get(name) or "n") != value.strip().strip('"')]
+
+
+def _refuse_stale(path: pathlib.Path) -> None:
+    stale = stale_options((FW / "sdkconfig.defaults").read_text(),
+                          (path.parent / "config" / "sdkconfig.cmake").read_text())
+    if stale:
+        sys.exit(f"{path}: built without {', '.join(stale)} from sdkconfig.defaults. "
+                 "Delete firmware/brain-core/sdkconfig and build again")
 
 
 def dev_publish_refused(a) -> str:
@@ -160,6 +177,8 @@ def main() -> int:
                     help="run every refusal on build-retail, then stop (no key, no upload)")
     ap.add_argument("--flash-lan", metavar="ROBOT_IP",
                     help="sign build-dev (or --image) and flash it to the robot on the LAN")
+    ap.add_argument("--allow-older", action="store_true",
+                    help="with --flash-lan: put back a version older than the one she runs")
     ap.add_argument("--image", help=f"the image for --flash-lan (default {DEV_IMAGE})")
     ap.add_argument("--dev-to", metavar="DEVICE_ID",
                     help=f"publish {DEVOTA_IMAGE.parent.name} (dev, no secrets) to this one robot")
@@ -169,6 +188,7 @@ def main() -> int:
         return _flash_lan(a)
 
     if a.check:
+        _refuse_stale(IMAGE)
         image = IMAGE.read_bytes()
         refused = brain_image_refused(image, _version(), _secret_values(FW / "main"))
         if refused:
@@ -196,6 +216,7 @@ def main() -> int:
             sys.exit(refused)
         path, dev_ok, a.canary = DEVOTA_IMAGE, True, a.dev_to
         a.notes = f"DEV build for {a.dev_to} only, never widen. {a.notes}".strip()
+    _refuse_stale(path)
     image = path.read_bytes()
     refused = brain_image_refused(image, version, _secret_values(FW / "main"), dev_ok)
     if refused:
@@ -258,7 +279,8 @@ def _flash_lan(a) -> int:
     sha, signature = _sign(a, version, image)
     req = urllib.request.Request(url + "/update", data=image, method="POST", headers={
         "Content-Type": "application/octet-stream",
-        "X-Sandy-Version": version, "X-Sandy-Signature": signature.hex()})
+        "X-Sandy-Version": version, "X-Sandy-Signature": signature.hex(),
+        **({"X-Sandy-Allow-Older": "1"} if a.allow_older else {})})
     try:
         with urllib.request.urlopen(req, timeout=180) as r:
             print(r.read().decode("utf-8", "replace").strip())

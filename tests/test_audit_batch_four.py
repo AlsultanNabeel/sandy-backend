@@ -127,9 +127,9 @@ def test_a_voice_caller_is_a_user_not_the_owner():
     """`permissions: "all"` is right — the caller authenticated and `chat_id`
     scopes everything they touch. `relation: "owner"` was not: it said "this is
     tenant #1" and was handed to every customer who spoke to a robot."""
-    import app.api.voice_ws.tools as vt
 
-    profile = vt._voice_profile("anyone")
+    from app.utils.user_profiles import as_user
+    profile = as_user("anyone")
     assert profile["relation"] == "user"
     assert profile["permissions"] == "all"
 
@@ -314,13 +314,17 @@ def test_no_route_still_follows_the_interface_language():
     import re
     from pathlib import Path
 
-    src = (Path(__file__).resolve().parent.parent
-           / "cloud/app/api/server.py").read_text(encoding="utf-8")
-    for match in re.finditer(r'lang.{0,40}==\s*"en"', src):
-        window = src[match.end():match.end() + 400]
-        assert "English" not in window, (
-            "a route still tells her to reply in English because the site is "
-            f"in English: ...{window[:120]}")
+    def told_english(src: str) -> list[str]:
+        return [src[m.end():m.end() + 120] for m in re.finditer(r'lang.{0,40}==\s*"en"', src)
+                if "English" in src[m.end():m.end() + 400]]
+
+    # The shape is caught where it is written; this read only server.py once the routes left it.
+    assert told_english('if lang == "en":\n    note = "Reply in English."')
+    app = Path(__file__).resolve().parent.parent / "cloud/app"
+    found = {str(p.relative_to(app)): told_english(p.read_text(encoding="utf-8"))
+             for p in sorted(app.rglob("*.py"))}
+    assert not {p: w for p, w in found.items() if w}, (
+        "a route still tells her to reply in English because the site is in English")
 
 
 def test_the_speaker_gate_is_told_who_it_is_verifying(db):
@@ -341,7 +345,7 @@ def test_the_speaker_gate_is_told_who_it_is_verifying(db):
     src = inspect.getsource(vs._verify_and_inject)
     assert "get_voice_identity()" in src, \
         "the gate runs without an identity — on a fresh pool thread it fails open"
-    assert "_verify_owner, pcm, get_voice_identity()" in src
+    assert "_verify_owner, pcm, get_voice_identity(), False)" in src
 
 
 def test_the_dialect_preset_does_not_outrank_the_language_rule(db):

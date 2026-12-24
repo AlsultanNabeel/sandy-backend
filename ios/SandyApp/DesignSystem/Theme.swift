@@ -13,8 +13,6 @@ enum Theme {
         /// A quieter cyan for a few secondary signals, so it never competes with the accent.
         static let secondary = Color(light: 0x16869E, dark: 0x39C6E2)
 
-        static let spark = accent
-
         static let background = Color(light: 0xF4F7FB, dark: 0x020508)
         static let card = Color(light: 0xFFFFFF, dark: 0x0A1422)
         static let surface = Color(light: 0xE6EDF4, dark: 0x0E1A2A)
@@ -106,9 +104,6 @@ enum Theme {
     }
 
     enum Shadow {
-        static let cardColor = Color(light: 0x0B1A26, lightAlpha: 0.10, dark: 0x000000, darkAlpha: 0.45)
-        static let cardRadius: CGFloat = 9
-        static let cardY: CGFloat = 4
 
         static let liftColor = Color(light: 0x0B1A26, lightAlpha: 0.16, dark: 0x000000, darkAlpha: 0.6)
         static let liftRadius: CGFloat = 18
@@ -169,7 +164,6 @@ struct SandyBackground: View {
     }
 }
 
-
 /// مستوى أهمية البطاقة، لتراتب بصري واضح بكل شاشة.
 enum CardEmphasis {
     /// العنصر المهيمن (واحد بالشاشة).
@@ -220,29 +214,6 @@ struct SectionHeader: View {
             .accessibilityAddTraits(.isHeader)
     }
 }
-
-/// شريط يبيّن إن البيانات تجريبية.
-struct DemoBanner: View {
-    @EnvironmentObject var lang: LanguageManager
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "info.circle.fill")
-                .accessibilityHidden(true)
-            Text(lang.s("common.demoData"))
-                .font(.caption).bold()
-            Spacer(minLength: 0)
-        }
-        .foregroundColor(Theme.Colors.accent)
-        .padding(.vertical, Theme.Spacing.sm)
-        .padding(.horizontal, Theme.Spacing.md)
-        .background(Theme.Colors.accent.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.top, Theme.Spacing.sm)
-    }
-}
-
 
 // MARK: - ألوان بوضعين
 

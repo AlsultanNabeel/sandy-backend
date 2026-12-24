@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional
 from pymongo.errors import PyMongoError
 
 from app.utils import flags
-from app.utils.time import USER_TZ
+from app.utils.time import USER_TZ, as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,9 @@ Say this only when he greets you or asks about his day; never start with it."""
 
 
 # A greeting, in either language: it opens a conversation, and his day's brief with it.
-GREETING = re.compile(r"^\W*(مرحبا|مرحبتين|هلا|اهلا|أهلا|صباح|مسا|السلام|hi\b|hello|hey\b|good (morning|afternoon|evening))",
+# The word whole: «مسافر», «مساعدة», «هلال» and «السلامة» open with the letters of one and are not.
+GREETING = re.compile(r"^\W*(مرحبا|مرحبتين|هلا|اهلا|أهلا|اهلين|أهلين|صباح|صباحو|مسا|مساء|السلام|سلام|hi|hello|hey|"
+                      r"good (morning|afternoon|evening))(?!\w)",
                       re.IGNORECASE)
 
 
@@ -71,17 +73,11 @@ def _end_of_day(now: datetime) -> datetime:
     return (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
-def _aware(dt: Any) -> Optional[datetime]:
-    if not isinstance(dt, datetime):
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
-
-
 def _told(user_id: str) -> Optional[datetime]:
     """When his brief was last given today, on his clock; None when not yet today."""
     from app.features import users_store
     row = users_store.brief_told(user_id)
-    at = _aware(row.get("at"))
+    at = as_utc(row.get("at"))
     return at if at is not None and row.get("day") == _day(datetime.now(timezone.utc)) else None
 
 
@@ -94,16 +90,16 @@ def told(user_id: str, now: Optional[datetime] = None) -> None:
 
 def _due_reminders(now: datetime) -> List[Dict[str, Any]]:
     from app.blocks import schedules
-    return [{"at": _aware(r["fire_at"]), "text": r.get("text") or "", "kind": "reminder",
-             "created_at": _aware(r.get("created_at"))}
+    return [{"at": as_utc(r["fire_at"]), "text": r.get("text") or "", "kind": "reminder",
+             "created_at": as_utc(r.get("created_at"))}
             for r in schedules.list_schedules("reminder", status="pending", since=now,
                                               until=_end_of_day(now), limit=TODAY_MAX * 2)]
 
 
 def _due_items(now: datetime) -> List[Dict[str, Any]]:
     from app.blocks import items
-    return [{"at": _aware(r["due"]), "text": r.get("text") or "", "kind": "item",
-             "created_at": _aware(r.get("created_at"))}
+    return [{"at": as_utc(r["due"]), "text": r.get("text") or "", "kind": "item",
+             "created_at": as_utc(r.get("created_at"))}
             for r in items.list_items(done=False, due_after=now, due_before=_end_of_day(now),
                                       order="due", limit=TODAY_MAX * 2)]
 
@@ -118,13 +114,13 @@ def _today_of(rows: List[Dict[str, Any]], since: Optional[datetime]) -> List[Dic
 
 def _late_items(now: datetime) -> List[Dict[str, Any]]:
     from app.blocks import items
-    return [{"at": _aware(r["due"]), "text": r.get("text") or "", "kind": "item"}
+    return [{"at": as_utc(r["due"]), "text": r.get("text") or "", "kind": "item"}
             for r in items.list_items(done=False, due_before=now, order="due", limit=FORGOTTEN_MAX)]
 
 
 def _failed_reminders(now: datetime) -> List[Dict[str, Any]]:
     from app.blocks import schedules
-    return [{"at": _aware(r["fire_at"]), "text": r.get("text") or "", "kind": "reminder"}
+    return [{"at": as_utc(r["fire_at"]), "text": r.get("text") or "", "kind": "reminder"}
             for r in schedules.list_schedules("reminder", status="failed",
                                               since=now - timedelta(hours=24), until=now,
                                               limit=FORGOTTEN_MAX)]
@@ -178,7 +174,7 @@ def load() -> Dict[str, Any]:
     from app.blocks import items, schedules
     now = datetime.now(timezone.utc)
     tasks = items.list_items("tasks", done=False)
-    overdue = [t for t in tasks if t.get("due") and _aware(t["due"]) < now]
+    overdue = [t for t in tasks if t.get("due") and as_utc(t["due"]) < now]
     reminders = schedules.list_schedules("reminder", status="pending",
                                          since=now - timedelta(minutes=15), limit=20)
     titles = [str(t.get("text", "")).strip() for t in (overdue[:2] + tasks[:3])

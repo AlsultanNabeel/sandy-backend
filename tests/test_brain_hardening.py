@@ -1,5 +1,5 @@
 """The brain's second pass: identity out of the image, updates on trial, a
-broker link that says when it is gone, and a voice link that fails closed.
+control link that comes back gently, and a voice link that fails closed.
 
 Structural on purpose — the firmware builds with ESP-IDF, not here — so each
 test pins the one line whose absence was the bug.
@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+
+from firmware_source import face_source, voice_source
 
 MAIN = Path(__file__).resolve().parent.parent / "firmware" / "brain-core" / "main"
 FW = MAIN.parent
@@ -50,23 +52,16 @@ def test_an_update_stays_on_trial_until_the_server_answers():
     assert "if (!s_confirmed)" in ota, "an image on trial must not install another"
 
 
-def test_the_broker_link_has_a_will_a_backoff_and_ignores_stale_commands():
-    mq = _src("sandy_mqtt.c")
-    assert ".last_will" in mq and '"{\\"online\\":false}"' in mq
-    assert ".disable_auto_reconnect = true" in mq and "esp_random()" in mq
-    assert "retained && _is_one_shot(out)" in mq
-    for one_shot in ("factory_reset", "wifi", "ota"):
-        assert f'!strcmp(out, "{one_shot}")' in mq
+def test_the_control_link_backs_off_at_random():
+    """Every robot loses the server at once when it restarts; in step, they all come back at once."""
+    link = _src("sandy_link.c")
+    assert "backoff * 2" in link and "esp_random()" in link
     # The boot chime is app_main's; a reconnect is not a boot.
-    connected = mq[mq.index("case MQTT_EVENT_CONNECTED"):mq.index("case MQTT_EVENT_SUBSCRIBED")]
-    assert "MELODY_BOOT" not in connected
-    # A new credential waits for the call to end (two TLS handshakes at once
-    # rebooted the board).
-    assert "s_creds_pending = true;" in mq and "voice_is_connected()" in mq
+    assert "MELODY_BOOT" not in link
 
 
 def test_voice_fails_closed_and_writes_the_speaker_one_at_a_time():
-    v = _src("sandy_voice.c")
+    v = voice_source()
     assert "voice stays always-on" not in v, "no wake word must not mean an open microphone"
     assert "s_spk_wr_lock" in v and v.count("xSemaphoreTake(s_spk_wr_lock") == 2
     assert "esp_websocket_client_close(" in v, "the server should hear the call end"
@@ -75,7 +70,8 @@ def test_voice_fails_closed_and_writes_the_speaker_one_at_a_time():
     assert "s_auth_refused" in v and "VOICE_AUTH_BACKOFF_MS" in v
     # Both mics and the speaker reference go into the front end, and only its output goes up.
     assert 'afe_config_init("MMR"' in v
-    proc = v[v.index("static void proc_task("):v.index("// Fresh WS client per session")]
+    at = v.index("void proc_task(")
+    proc = v[at:v.index("\n}\n", at)]
     assert "s_afe->fetch(" in proc and "mic_send(out" in proc and "raw[" not in proc
 
 
@@ -86,7 +82,7 @@ def test_local_sounds_play_at_her_rate():
 
 def test_wifi_says_wrong_password_and_setup_keeps_trying_home():
     w = _src("sandy_wifi.c")
-    assert "WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT" in w and "SANDY_ST_WIFI_BAD_PASS" in _src("sandy_voice.c")
+    assert "WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT" in w and "SANDY_ST_WIFI_BAD_PASS" in voice_source()
     assert "xEventGroupClearBits(s_eg, WIFI_CONNECTED_BIT);\n    s_ip[0]" in w, (
         "the switch saw the OLD link's connected bit and saved an untested password")
     prov = _src("sandy_provision.c")
@@ -107,7 +103,7 @@ def test_the_privacy_light_follows_the_microphone_not_the_last_request():
     assert "voice_session_is_active()" in led
     assert "if (s_state_owns || session_live())" in led
     # A colour-less effect keeps the owner's colour; gestures no longer paint black.
-    assert "LED_RGB_KEEP" in led and "led_set_effect(s->fx, LED_RGB_KEEP, 5)" in _src("sandy_mqtt.c")
+    assert "LED_RGB_KEEP" in led and "led_set_effect(s->fx, LED_RGB_KEEP, 5)" in _src("sandy_commands.c")
     assert "t * t / steps / steps" not in led, "the sunrise's blue was integer zero"
 
 
@@ -118,10 +114,10 @@ def test_ir_learning_ends_and_long_codes_fit():
 
 
 def test_the_face_survives_a_failed_flush_and_keeps_the_banner_on_top():
-    face = _src("sandy_face.c")
+    face = face_source()
     assert "lv_disp_flush_ready(drv);" in face[face.index("static void _flush_cb"):]
     assert "lv_obj_move_foreground(s_banner)" in face
-    assert "face_set_mood_from_app(" in _src("sandy_mqtt.c")
+    assert "face_set_mood_from_app(" in _src("sandy_commands.c")
     for touch in ("breathe_timer_cb", "lipsync_timer_cb", "backlight_step", "MOOD_THINKING"):
         assert touch in face, touch
 
@@ -136,7 +132,7 @@ def test_a_picture_is_swapped_in_whole():
 def test_a_robot_waiting_for_its_rekey_tries_again_inside_the_enrolment_window():
     """The owner re-keys in the app and the server takes the shared key for 15 min: a robot
     holding wake words off for 10 min after `rekey_needed` could miss most of that window."""
-    v = _src("sandy_voice.c")
+    v = voice_source()
     m = re.search(r"#define VOICE_REKEY_BACKOFF_MS\s+\((\d+) \* 1000\)", v)
     assert m and int(m.group(1)) <= 60
     assert "#define VOICE_AUTH_BACKOFF_MS  (10 * 60 * 1000)" in v, "a refused key keeps its 10 min"

@@ -11,16 +11,19 @@ cap and memory silently froze.
 A conversation is summarised once, into one ``summary`` log entry (`blocks.entries`),
 in the background: when the next message comes after a pause of ``SESSION_GAP``, or
 when a long one fills the thread and its older half is let go. Summarised turns are
-marked ``summarized`` so no turn is summarised twice.
+marked ``summarized`` so no turn is summarised twice, and stay on the row (``waiting``)
+until their summary is kept: one that failed, or that a restart cut, is tried again with a
+later message.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.utils.thread_pool import submit_background
 
@@ -30,10 +33,20 @@ STM_TTL = 60 * 60 * 24 * 30  # drives the Mongo TTL index on STM docs
 # Exactly what the prompt shows (context.RECENT_TURNS), so nothing older is lost unseen:
 # it lives on as the thread's summary, which the prompt shows above the turns.
 MAX_STM_MESSAGES = 24
+# The other channels' turns the prompt shows before the thread's own, besides those.
+CROSS_TURNS = 6
 # A long thread drops to this many when it fills, so it is summarised in one go.
 KEEP_AFTER_TRIM = 12
 # A pause this long ends a conversation; the next message starts a new one.
 SESSION_GAP = timedelta(minutes=30)
+# Turns waiting for their summary: tried again this long after a try that never ended, this many
+# times, and never more than this many turns.
+SUMMARY_AGAIN = timedelta(minutes=5)
+SUMMARY_TRIES = 6
+MAX_WAITING = 96
+_KEPT = ("role", "content", "timestamp")
+# A row someone else wrote in between is read again and written again, this many times.
+WRITE_TRIES = 8
 _STM_COLL = "sandy_stm"
 _stm_index_ready = False
 
@@ -76,6 +89,34 @@ def _stm_collection():
     if not _stm_index_ready:
         _stm_index_ready = _ensure_stm_indexes(coll)
     return coll
+
+
+def _change(coll, key: str, change: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]]) -> None:
+    """The thread's row with what ``change(row)`` returns set on it (None changes nothing). Two
+    writers at once (a reply, a background job's result, the call) both stay: the row is written
+    only as it was read (``rev``), else read again."""
+    for n in range(WRITE_TRIES):
+        doc = coll.find_one({"key": key}) or {}
+        new = change(doc)
+        if new is None:
+            return
+        rev = doc.get("rev")
+        try:
+            done = coll.update_one({"key": key, "rev": rev}, {"$set": {**new, "rev": int(rev or 0) + 1}},
+                                   upsert=not doc)
+            if done.matched_count or done.upserted_id is not None:
+                return
+        except DuplicateKeyError:       # its first row, written by the other one
+            pass
+        time.sleep(0.01 * (n + 1))
+    logger.warning("[stm] a row kept changing under a write, which was dropped")
+
+
+def _summarizing(doc: Dict[str, Any], now: datetime) -> bool:
+    at = doc.get("summarizing_at")
+    if not isinstance(at, datetime):
+        return False
+    return now - (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) < SUMMARY_AGAIN
 
 
 def load(thread_id: str, user_id: str) -> List[Dict[str, Any]]:
@@ -121,7 +162,7 @@ def history(thread_id: str, user_id: str) -> Tuple[List[Dict[str, Any]], List[Di
     """(this thread's turns, what the prompt sees): the other channels' recent
     turns go before the thread's own, without repeating a line."""
     threads: Dict[str, List[Dict[str, Any]]] = {}
-    cross = recent_turns_for_user(user_id, limit=6, threads_out=threads)
+    cross = recent_turns_for_user(user_id, limit=CROSS_TURNS, threads_out=threads)
     key = f"{thread_id}:{user_id}"
     own = threads[key] if key in threads else load(thread_id, user_id)
     seen = {(m.get("role"), m.get("content")) for m in own}
@@ -131,7 +172,8 @@ def history(thread_id: str, user_id: str) -> Tuple[List[Dict[str, Any]], List[Di
 
 def _summarize(thread_id: str, user_id: str, messages: List[Dict[str, Any]],
                source: str) -> None:
-    """The overflowing turns as one ``summary`` entry (runs on the background pool)."""
+    """The overflowing turns as one ``summary`` entry (runs on the background pool), then off
+    the row. One that fails leaves them there, for a later message to try again."""
     from app.blocks import entries
     from app.brain import background
     from app.utils.user_profiles import resolve_display_name
@@ -145,12 +187,18 @@ def _summarize(thread_id: str, user_id: str, messages: List[Dict[str, Any]],
                                priority=background.BACKGROUND, user_id=user_id,
                                max_tokens=200)
         summary = (resp.choices[0].message.content or "").strip()
-    except Exception as exc:  # noqa: BLE001 — provider boundary; a lost summary costs no reply
+    except Exception as exc:  # noqa: BLE001 — provider boundary; the turns wait for the next try
         logger.warning("[stm] summary failed: %s", exc)
         return
-    if summary:
-        entries.add("summary", summary, {"thread_id": str(thread_id),
-                                         "source_turns": len(messages)}, source=source)
+    if not summary or not entries.add("summary", summary, {"thread_id": str(thread_id),
+                                                           "source_turns": len(messages)}, source=source):
+        return
+    done = {tuple(m.get(k) for k in _KEPT) for m in messages}
+    coll = _stm_collection()
+    if coll is not None:
+        _change(coll, f"{thread_id}:{user_id}", lambda doc: {
+            "waiting": [m for m in doc.get("waiting") or [] if tuple(m.get(k) for k in _KEPT) not in done],
+            "summarizing_at": None, "summary_tries": 0} if doc else None)
 
 
 def _ended(turns: List[Dict[str, Any]], now: datetime) -> List[Dict[str, Any]]:
@@ -190,17 +238,20 @@ def rewind(thread_id: str, user_id: str, *, msg_id: str = "",
         return []
     key = f"{thread_id}:{user_id}"
     effects: List[Dict[str, Any]] = []
-    try:
-        doc = coll.find_one({"key": key}, {"_id": 0, "history": 1})
-        turns = list((doc or {}).get("history") or [])
+
+    def without_the_last(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        effects.clear()
+        turns = list(doc.get("history") or [])
         end = len(turns)
         while end and turns[end - 1].get("role") == "assistant":
             end -= 1
         if not end or turns[end - 1].get("role") != "user" or not _is_line(turns[end - 1], msg_id, text):
-            return []
+            return None
         for turn in turns[end:]:
-            effects += list(turn.get("effects") or [])
-        coll.update_one({"key": key}, {"$set": {"history": turns[:end - 1]}})
+            effects.extend(turn.get("effects") or [])
+        return {"history": turns[:end - 1]}
+    try:
+        _change(coll, key, without_the_last)
     except PyMongoError as exc:  # memory is never worth a failed reply
         logger.warning("[stm] rewind failed: %s", exc)
     return effects
@@ -212,12 +263,15 @@ def cut_last(thread_id: str, user_id: str, text: str) -> None:
     if coll is None:
         return
     key = f"{thread_id}:{user_id}"
+
+    def as_he_saw_it(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        turns = list(doc.get("history") or [])
+        if not turns or turns[-1].get("role") != "assistant":
+            return None
+        turns[-1] = {**turns[-1], "content": text}
+        return {"history": turns}
     try:
-        doc = coll.find_one({"key": key}, {"_id": 0, "history": 1})
-        turns = list((doc or {}).get("history") or [])
-        if turns and turns[-1].get("role") == "assistant":
-            turns[-1] = {**turns[-1], "content": text}
-            coll.update_one({"key": key}, {"$set": {"history": turns}})
+        _change(coll, key, as_he_saw_it)
     except PyMongoError as exc:  # memory is never worth a failed reply
         logger.warning("[stm] cut failed: %s", exc)
 
@@ -231,32 +285,41 @@ def save(thread_id: str, user_id: str, user_msg: str, reply: str, *,
     coll = _stm_collection()
     if coll is None:
         return
-    try:
-        key = f"{thread_id}:{user_id}"
-        now = datetime.now(timezone.utc)
-        ts = now.isoformat()
-        doc = coll.find_one({"key": key}, {"_id": 0, "history": 1})
-        turns = (doc or {}).get("history", []) or []
-        to_summarize = _ended(turns, now)
-        # `via` is where it was said, so «when did I tell you that?» has an answer.
-        # `msg_id` is the app's client_msg_id: a rewind takes back only the line it names.
-        turns.append({"role": "user", "content": user_msg, "timestamp": ts, "via": via,
-                      **({"msg_id": msg_id} if msg_id else {})})
-        if reply:
-            # What the reply did to the blocks, so a regenerate or an edit can take it back.
-            turns.append({"role": "assistant", "content": reply, "timestamp": ts, "via": via,
-                          **({"effects": effects} if effects else {})})
+    now = datetime.now(timezone.utc)
+    ts = now.isoformat()
+    # `via` is where it was said, so «when did I tell you that?» has an answer.
+    # `msg_id` is the app's client_msg_id: a rewind takes back only the line it names.
+    turn = [{"role": "user", "content": user_msg, "timestamp": ts, "via": via,
+             **({"msg_id": msg_id} if msg_id else {})}]
+    if reply:
+        # What the reply did to the blocks, so a regenerate or an edit can take it back.
+        turn.append({"role": "assistant", "content": reply, "timestamp": ts, "via": via,
+                     **({"effects": effects} if effects else {})})
+    batch: List[Dict[str, Any]] = []
+
+    def with_the_turn(doc: Dict[str, Any]) -> Dict[str, Any]:
+        batch.clear()
+        turns = list(doc.get("history") or [])
+        leaving = _ended(turns, now)
+        turns += turn
         if len(turns) > MAX_STM_MESSAGES:
             dropped, turns = turns[:-KEEP_AFTER_TRIM], turns[-KEEP_AFTER_TRIM:]
-            to_summarize += [m for m in dropped if not m.get("summarized") and m not in to_summarize]
-        if to_summarize:
-            for m in to_summarize:
-                m["summarized"] = True
-            submit_background(_summarize, thread_id, user_id, to_summarize,
-                              source, _label="stm_summarize")
-        coll.update_one({"key": key}, {"$set": {"history": turns,
-                                                "updated_at": now, "user_id": str(user_id)}},
-                        upsert=True)
+            leaving += [m for m in dropped if not m.get("summarized") and m not in leaving]
+        for m in leaving:
+            m["summarized"] = True
+        new = {"history": turns, "updated_at": now, "user_id": str(user_id)}
+        waiting, tries = list(doc.get("waiting") or []), int(doc.get("summary_tries") or 0)
+        if waiting and tries >= SUMMARY_TRIES and not _summarizing(doc, now):
+            waiting, tries = [], 0          # what no try could summarise holds back what follows no more
+        waiting = [*waiting, *({k: m.get(k) for k in _KEPT} for m in leaving)][-MAX_WAITING:]
+        if waiting and not _summarizing(doc, now):
+            batch.extend(waiting)
+            new.update(summarizing_at=now, summary_tries=tries + 1)
+        return {**new, "waiting": waiting}
+    try:
+        _change(coll, f"{thread_id}:{user_id}", with_the_turn)
+        if batch:
+            submit_background(_summarize, thread_id, user_id, batch, source, _label="stm_summarize")
     except Exception as exc:  # noqa: BLE001 — memory is never worth a failed reply
         logger.warning("[stm] save failed: %s", exc)
     if (user_msg or "").strip():

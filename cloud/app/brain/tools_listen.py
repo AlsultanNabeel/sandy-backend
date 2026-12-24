@@ -275,7 +275,9 @@ def _which(args: Dict[str, Any], count: int) -> List[int]:
 def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("listening is not on for this account")
-    row = _session(args, (LS.ENDED, LS.SAVED))
+    # On his yes: the session and the tasks he was shown, whatever ended or was added since.
+    shown = [i.rpartition(":") for i in ctx.held_ids or []] if ctx.confirmed else []
+    row = _session({"listen_id": shown[0][0]} if shown else args, (LS.ENDED, LS.SAVED))
     if row is None:
         return refused("no session", reply=lang.say("listen_none"))
     said = LS.lines(row)
@@ -285,7 +287,8 @@ def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if d is None:
         return refused("no summary", reply=lang.say("listen_summary_failed"))
     done = set(row.get("tasks_added") or [])
-    picked = [n for n in _which(args, len(d["tasks"])) if n not in done]
+    wanted = [int(n) for *_, n in shown] or _which(args, len(d["tasks"]))
+    picked = [n for n in wanted if n not in done]
     if not picked:
         return refused("no suggested task left to add", reply=lang.say("listen_tasks_none"))
     chosen = [d["tasks"][n - 1] for n in picked]
@@ -293,14 +296,19 @@ def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return needs_confirmation(lang.say("listen_tasks_confirm", n=lang.number(len(chosen)),
                                            tasks="، ".join(t["text"] for t in chosen)
                                            if lang.current() == lang.AR else
-                                           ", ".join(t["text"] for t in chosen)))
+                                           ", ".join(t["text"] for t in chosen)),
+                                  [f"{row['_id']}:{n}" for n in picked], destructive=False)
     from app.blocks import items
     origin = lang.say("listen_task_from", title=d.get("title") or lang.say("listen_note_title"))
-    ids = [items.add("tasks", t["text"], {"notes": origin, "due_date": t.get("due") or ""})
-           for t in chosen]
-    LS.mark_tasks_added(row["_id"], picked)
-    return {"ok": True, "ids": [i for i in ids if i],
-            "reply": lang.say("listen_tasks_added", n=lang.number(len(chosen)))}
+    ids = []
+    for n, t in zip(picked, chosen):
+        new = items.add("tasks", t["text"], {"notes": origin, "due_date": t.get("due") or ""})
+        if new:
+            ids.append(new)
+            LS.mark_tasks_added(row["_id"], [n])   # each once it is there: a failure after it is not added twice
+    if not ids:
+        return refused("not saved", reply=lang.say("listen_tasks_not_added"))
+    return {"ok": True, "ids": ids, "reply": lang.say("listen_tasks_added", n=lang.number(len(ids)))}
 
 
 HANDLERS = {"listen_save": listen_save, "listen_discard": listen_discard,

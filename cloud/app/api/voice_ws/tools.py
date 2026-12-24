@@ -22,26 +22,12 @@ from app.api.voice_ws.speaker import (
 from app.api.voice_ws.speech_lang import RULE as LANGUAGE_RULE
 
 
-def _voice_profile(chat_id: str) -> Dict[str, Any]:
-    """The tenant profile a voice session works under (one definition for instruction and dispatch).
-
-    ``relation`` is ``user``: the caller authenticated, and chat_id scopes everything.
-    """
-    return {
-        "chat_id": chat_id,
-        "relation": "user",
-        "tone": "casual",
-        "permissions": "all",
-        "name": "",
-    }
-
-
 def _build_system_instruction(user_id: str = "", channel: Optional[str] = None) -> str:
     """Sandy's personality + durable memory + recent turns, built in the user's tenant context.
 
     `user_id` is passed in because this runs on a pool thread without the session context.
     """
-    from app.api.voice_ws.session import _ROBOT_CHANNEL
+    from app.api.voice_ws._config import _ROBOT_CHANNEL
 
     base = _build_cached_instruction(user_id, channel)
     history = _load_stm_history()
@@ -57,13 +43,13 @@ def _build_cached_instruction(user_id: str, channel: Optional[str] = None) -> st
     a pool thread has no session channel. Identity is always written, even empty: pool
     threads keep context between jobs.
     """
-    from app.api.voice_ws.session import _ROBOT_CHANNEL
-    from app.utils.user_profiles import active_user_profile_context
+    from app.api.voice_ws._config import _ROBOT_CHANNEL
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     set_voice_identity(user_id)
     chat_id = _stm_chat_id()
     gate_on = speaker_gate(chat_id, channel or _ROBOT_CHANNEL)
-    with active_user_profile_context(_voice_profile(chat_id) if chat_id else None):
+    with active_user_profile_context(as_user(chat_id) if chat_id else None):
         return _cached_system_instruction(chat_id, gate_on)
 
 
@@ -97,14 +83,15 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 3: facts come from the blocks and the rules name the brain's tools.
 # Rev 4: one text per speaker-gate state (the robot's guarded one, the trusting one).
 # Rev 5: the call's language rule (`speech_lang.RULE`) heads the text.
-# Rev 6: the long-answer exception (skills, her own story) closes the text, after the brevity rule.
 # Rev 7: a skill's when-to-use reaches the call, and the skills rule matches by it.
 # Rev 8: a reply that starts in a third language is cut and asked again (`speech_lang.redo`).
 # Rev 9: the browser's rule sends a request on a named site to `page_browse`.
 # Rev 10: `page_browse`'s goal holds no currency or language he did not ask for.
 # Rev 11: `screen_layout` arranges every page with every verb of the app's editor.
 # Rev 12: `settings` turns his «reply on the robot» switch on and off.
-_PROMPT_REV = 12
+# Rev 13: one rule on how long she answers (`reply_length`) closes the text, in place of the
+# brevity lines and the exception to them (rev 6).
+_PROMPT_REV = 15
 
 
 def _variant(gate_on: bool) -> str:
@@ -263,10 +250,10 @@ def _shared_latest(key: str, gate_on: bool) -> Optional[str]:
 
 def _refresh_instruction(chat_id: str, version: int, gate_on: bool) -> None:
     """Build this version's instruction off the call path, for the next call."""
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     key = str(chat_id or "")
-    with active_user_profile_context(_voice_profile(chat_id)):
+    with active_user_profile_context(as_user(chat_id)):
         text = _system_instruction_body(chat_id, gate_on)
     if text:
         with _INSTRUCTION_LOCK:
@@ -303,6 +290,7 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         logger.info("[voice_ws] seed %s: %.0fms", what,
                     (_t.perf_counter() - _t0) * 1000)
 
+    from app.brain import reply_length
     from app.brain.context import TOOL_WORDS_RULE, facts_block, profile_block
     from app.brain.persona import build_effective_persona
 
@@ -336,16 +324,16 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         "إيقاع تنفيذ أي أمر (أي أداة) — التزمي فيه بالضبط:\n"
         "• قبل التنفيذ مباشرةً: إقرار فوري قصير جداً (كلمتين-ثلاث) بصيغة المضارع، "
         "زي «ماشي، هلأ بطفّي» أو «تمام، عم نوّر». بتطلع فوراً عشان يحسّ إنك سمعتِه.\n"
-        "• بعد ما ترجع نتيجة الأداة: تأكيد قصير جداً بصيغة الماضي، زي «هيني طفّيت» "
+        "• بعد ما ترجع نتيجة أداة بتغيّر إشي: تأكيد قصير جداً بصيغة الماضي، زي «هيني طفّيت» "
         "أو «نوّرت الغرفة». لازم يعكس النجاح أو الفشل الحقيقي اللي رجعتك الأداة.\n"
+        "• أداة بتجيب محتوى (skill_open، recall، summarize، web_search): جوابك هو المحتوى نفسه، بطول قاعدة الطول تحت.\n"
         "• **الإقرار الأول مش تأكيد تنفيذ.** «هلأ بطفّي» معناها إنك سمعتِ وبتحاولي، "
         "مش إنه صار. إذا رجعت النتيجة تقول [فشل التنفيذ] أو [failed] أو [لم يُنفَّذ] أو [not done] أو أي خطأ، قولي إنه ما زبط "
         "بصراحة — «ما قدرت أطفّيها» — وما تحكي أبداً إنك نفّذتِ. "
         "**ممنوع منعاً باتاً تقولي إنك عملتِ إشي ما رجعت الأداة إنه نجح.** "
         "المستخدم بيصدّقك وبيمشي، وبيكتشف بعد ساعة إنه ما صار — وهاد أسوأ من "
         "إنك تقولي ما قدرت.\n"
-        "• كل جملة سطر واحد قصير وواضح — ممنوع تطويل ولا حشو أحرف ولا تكرار نفس "
-        "الجملة. نفس الإيقاع لكل الأدوات (إضاءة، مروحة، موسيقى، تركيز، تذكير...)."
+        "• الإقرار والتأكيد بلا حشو أحرف ولا تكرار نفس الجملة. نفس الإيقاع لكل أدوات التغيير (إضاءة، مروحة، موسيقى، تركيز، تذكير...)."
     )
 
     # اسم صاحب الجهاز من ملفّه، مش مكتوب بالكود.
@@ -362,8 +350,7 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         parts.append(
             "\n"
             "أنتِ في محادثة صوتية مباشرة، وممكن أكثر من شخص يحكي معك.\n"
-            "ردودك قصيرة ومباشرة — جملة أو جملتين كحد أقصى. نفّذي وأكّدي بدون شرح. "
-            "وباللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
+            "ردّي باللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
             "\n"
             "مهم — مع مين بتحكي:\n"
             "• الافتراضي: عاملي أي حدا بلطف وأدب بشخصية عامة محايدة — بدون كلمة 'شريكي' "
@@ -381,39 +368,22 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         parts.append(
             "\n"
             f"أنتِ في محادثة صوتية مباشرة مع {owner_name} (شريكك).\n"
-            "ردودك قصيرة ومباشرة — جملة أو جملتين كحد أقصى. نفّذي وأكّدي بدون شرح. "
-            "وباللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
+            "ردّي باللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
             "تعاملي معه بشخصيتك الكاملة الدافئة (شريكي وكل تفاصيلكم) من أول جملة. "
             + address_instruction()
         )
-    # الأوامر جوابها تأكيد؛ طلبات المحتوى (تلخيص، عصف ذهني، قراءة) جوابها المحتوى.
-    # آخر إشي بالتعليمات، بعد «جملة أو جملتين»، وإلا القاعدة بتغلبه (١٥ ديسمبر).
-    parts.append(
-        "\n"
-        "استثناء مهم من قاعدة «جملة أو جملتين»:\n"
-        "القاعدة دي للأوامر — «طفّي الضو» جوابه «طفّيت» وبس.\n"
-        "\n"
-        "لكن لما يكون **المحتوى نفسه هو الجواب**، احكي بالطول اللي بده ياه:\n"
-        "• جلسة عصف ذهني — اطرحي أفكار، وعدّديها وحدة وحدة.\n"
-        "• تلخيص أو نقاط — أعطي التلخيص والنقاط فعليًا.\n"
-        "• قراءة قائمة أو يوميات أو مصاريف — اقري المحتوى.\n"
-        "• شرح أو رأي أو استشارة — اشرحي.\n"
-        "• لما يطلب تحكي عن حالك، قصتك، أو رؤيتك — احكي براحتك.\n"
-        "• مهارة فتحتيها — الطول اللي بتطلبه خطواتها، مش جملتين.\n"
-        "\n"
-        "بهالحالات، «نفّذي وأكّدي بدون شرح» ما بتنطبق: التنفيذ بدون المحتوى معناه "
-        "إنك ما جاوبتِ. ضلّي طبيعية بالحكي — مقاطع قصيرة متتابعة مش خطبة — بس "
-        "لا تختصري المحتوى نفسه."
-    )
+    # Last: how long she answers, the one place that says it.
+    parts.append("\n" + reply_length.rule(chat_id))
     return "\n".join(parts)
 
 
-def _build_live_tools(types, end_call: bool = False, user_id: str = "",
+def _build_live_tools(types, robot: bool = False, user_id: str = "",
                       listen: bool = False) -> List:
     """The brain's tools (the task tools for an account with their switch on, `confirm`,
-    `end_call` on the robot, listening mode's where the call can hold it) for LiveConnectConfig."""
+    `end_call`, the face on the robot, listening mode's where the call can hold it) for
+    LiveConnectConfig."""
     from app.brain.voice import declarations
-    return [types.Tool(function_declarations=declarations(end_call, user_id, listen))]
+    return [types.Tool(function_declarations=declarations(robot, user_id, listen))]
 
 
 def _dispatch_tool(name: str, args: Dict[str, Any], user_id: str = "",
@@ -433,14 +403,14 @@ def _dispatch_tool(name: str, args: Dict[str, Any], user_id: str = "",
     from app.brain import lang
     from app.brain.voice import dispatch
     from app.features import trace_store
-    from app.utils.user_profiles import active_user_profile_context
+    from app.utils.user_profiles import active_user_profile_context, as_user
 
     # Always, even when empty: a pool thread keeps its context between jobs.
     set_voice_identity(user_id)
     chat_id = _stm_chat_id() or user_id
     with lang.using(language or lang.AR):
         try:
-            with active_user_profile_context(_voice_profile(chat_id)), trace_store.using(trace):
+            with active_user_profile_context(as_user(chat_id)), trace_store.using(trace):
                 return dispatch(name, args, chat_id, turn,
                                 source="robot" if channel == "robot" else "voice", browsed=browsed,
                                 heard=heard)

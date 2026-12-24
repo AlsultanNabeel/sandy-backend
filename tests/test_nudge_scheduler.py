@@ -64,3 +64,18 @@ def test_nobody_outside_their_morning(world):
     d, sent = world
     assert N.run_daily_send(d, datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)) == 0
     assert sent == []
+
+
+def test_idle_push_names_what_is_missing_and_never_a_value(monkeypatch, caplog):
+    """«APNs not configured, push delivery idle» says which of Apple's settings are not set."""
+    for name in ("APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID", "APNS_BUNDLE_ID", "APP_ENV"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("APNS_KEY_ID", "KEYID-PLANTED")  # gate: not a secret
+    monkeypatch.setattr(N, "_started", False)
+    with caplog.at_level("INFO", logger=N.logger.name):
+        assert N.start_nudge_scheduler(None) is False
+    line = caplog.text
+    assert "APNS_KEY_P8" in line and "APNS_TEAM_ID" in line and "APNS_BUNDLE_ID" in line
+    assert "APNS_KEY_ID" not in line and "KEYID-PLANTED" not in line
+    monkeypatch.setenv("APP_ENV", "staging")
+    assert apns.missing() == ["not on staging"]

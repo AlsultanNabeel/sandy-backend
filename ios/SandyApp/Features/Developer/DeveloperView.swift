@@ -20,7 +20,8 @@ struct DeveloperView: View {
                                 row(icon: "list.bullet.rectangle", titleKey: "developer.traces") { TracesView() }
                                 row(icon: "dollarsign.circle", titleKey: "developer.costs") { CostsView() }
                                 if state.showsRadio {
-                                    row(icon: "dot.radiowaves.left.and.right", titleKey: "radio.health") { RadioHealthView() }
+                                    row(icon: "dot.radiowaves.left.and.right",
+                                        titleKey: "radio.health") { RadioHealthView() }
                                 }
                             }
                         }

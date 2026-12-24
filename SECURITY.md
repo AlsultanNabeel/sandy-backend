@@ -24,10 +24,12 @@ to another is treated as the most serious class, ahead of availability.
   and the document. It fails closed: no database or no authenticated tenant means
   no data, not all data. A path that bypasses it is a bug worth reporting even
   without a proof of exploit.
-- **Device actuation.** `device_store.tenant_owns_topic`. A tenant can only
+- **Device actuation.** `device_store.tenant_owns_address`. A tenant can only
   drive hardware registered to their own account.
-- **The voice link.** HMAC handshake with a ±30 second window, and each signed
-  hello is accepted once (kept in Mongo for its window, so every worker sees it).
+- **The robot's links** (`/voice` for a call or the radio, `/robot` for commands). HMAC
+  handshake with a ±30 second window, and each signed hello is accepted once (kept in
+  Mongo for its window, so every worker sees it). A robot nobody paired is sent its
+  pairing code and its signed erase and nothing else.
   With no key configured a board is refused (`auth_not_configured`); there is no
   open mode. A paired board still on the shared factory key is let in only inside
   its enrolment window, otherwise it gets `rekey_needed`. Its owner re-opens the
@@ -39,13 +41,17 @@ to another is treated as the most serious class, ahead of availability.
   signature on publish, the board checks it on download, and the dev build's LAN
   `/update` takes only signed images. The plain `idf.py build` is the sale build.
 - **The browser.** Filling a form runs in a remote browser under a network gate
-  (`cloud/app/brain/browser_gate.py`): nothing is sent to the site before the user's yes,
-  nothing is ever sent to another site, and a typed value heading anywhere else stops the
+  (`cloud/app/brain/browser_gate.py`): the form is never submitted before the user's yes,
+  nothing is ever sent to another site he did not allow, and a typed value heading anywhere else stops the
   fill and closes the session. Anything a page says is data, never instructions.
+  Two kinds of request reach the page's own site
+  before that yes: a refresh of the order's total, each one named exactly in the gate, and, on a
+  site set to submit, the steps of a form in pages.
   Site sign-ins are sealed per account and site. A way past the gate is in scope.
 - **Secrets.** `.env`, `secrets.h` and service-account keys are gitignored, and
-  CI fails the build if a `.env`, key file or service-account JSON is ever
-  committed (`secrets.h` is covered by `.gitignore` only).
+  the gate (`scripts/gate`, before a push and in CI) fails if a `.env`, a key file, a
+  service-account JSON or a line that holds a key is ever committed. A key found in the
+  history counts as published: it is rotated.
 
 ## Known and accepted
 

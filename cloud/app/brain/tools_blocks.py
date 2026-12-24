@@ -3,26 +3,26 @@
 from __future__ import annotations
 
 import logging
-import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.brain.categorize import categorize_later
-from app.utils.ltm_crypto import decrypt_field, encrypt_field
-from app.utils.time import USER_TZ
 from app.blocks import _base, changes, entries, items, schedules
 from app.blocks.kinds import LIST, LOG, SCHEDULE, KindError, by_alias, get_kind, names
 from app.blocks.tables import TableError
 from app.brain import lang, takeback
 from app.brain import when as W
+from app.brain.categorize import categorize_later
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
-from app.brain.matching import match_rows
-from app.brain.matching import match_key
+from app.brain.matching import match_key, match_rows
+from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.thread_pool import at_once
+from app.utils.time import USER_TZ
 
 logger = logging.getLogger(__name__)
 
 MAX_ROWS = 30
+# «احذفي كل المصاريف»: at most this many in one yes, each its own write that undo puts back.
+DELETE_AT_ONCE = 500
 SUMMARY_ROWS = 200
 # The moods strong enough to keep as an emotional moment.
 SIGNIFICANT_MOODS = ("stressed", "frustrated", "sad", "angry", "happy", "excited")
@@ -173,13 +173,11 @@ def _bought(rows: List[Dict[str, Any]]) -> None:
     """Items just ticked: an expense logged a moment ago for the same thing keeps their ids."""
     since = _base.now() - LINK_WINDOW
     for e in entries.list_entries("expense", since=since, limit=20):
-        data = dict(e.get("data") or {})
-        have = list(data.get("item_ids") or [])
+        have = list((e.get("data") or {}).get("item_ids") or [])
         text = decrypt_field(e.get("text") or "")
         new = [r["id"] for r in rows if r["id"] not in have and _alike(text, r.get("text", ""))]
         if new:
-            data["item_ids"] = have + new
-            entries.update(e["id"], data=data, embed=False)
+            entries.update(e["id"], data={"item_ids": have + new}, embed=False, merge=True)
 
 
 def _reopen_bought(expenses: List[Optional[Dict[str, Any]]], ctx: TurnCtx) -> str:
@@ -211,8 +209,8 @@ def _with_purchase(picked: List[Dict[str, Any]], recent: List[Dict[str, Any]]) -
     if not linked:
         return picked
     have = {c["_id"] for c in picked}
-    return [c for c in recent if c["_id"] in have
-            or (c.get("turn") in turns and c["row"] in linked)]
+    return picked + [c for c in recent if c["_id"] not in have
+                     and c.get("turn") in turns and c["row"] in linked]
 
 
 def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -235,7 +233,7 @@ def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     elif count and count > 0:
         picked = recent[:count]
     else:
-        picked = [c for c in recent if c.get("turn") == recent[0].get("turn")]
+        picked = changes.of_turn(recent[0]["turn"])
     picked = _with_purchase(picked, recent)
     # An expense taken away takes its tick with it: the item it bought, by id.
     taken = [entries.get(c["row"]) for c in picked
@@ -535,7 +533,7 @@ def list_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                        f"call remember with kind={name}")
     due = None
     if args.get("due"):
-        due = W.parse_when(args["due"])
+        due = W.parse_when(args["due"], due=True)
         if due is None:
             return refused("could not read the due time", due=args["due"])
     qty = _number(args.get("qty"))
@@ -716,7 +714,7 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rows = picked["rows"]
     due: Any = None if args.get("no_due") else items._UNSET
     if args.get("due") and not args.get("no_due"):
-        due = W.parse_when(args["due"])
+        due = W.parse_when(args["due"], due=True)
         if due is None:
             return refused("could not read the due time", due=args["due"])
     move = _list_name({"list": args.get("move_to"), "project": args.get("move_to_project")}) or None
@@ -735,7 +733,7 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                     **({"qty": qty} if qty is not None else {})}
         try:
             items.update(r["id"], text=args.get("text"), done=args.get("done"), due=due, data=data,
-                         priority=args.get("priority"), list_name=move)
+                         priority=args.get("priority"), list_name=move, tick=ctx.turn_id)
         except KindError as exc:
             return refused(str(exc))
     if replies and len(replies) == len(rows):
@@ -749,8 +747,6 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return {"ok": True, "changed": len(rows), "reply": "\n".join([*replies, said])}
 
 
-# ── schedules ────────────────────────────────────────────────────────────────
-
 def _minutes(value: Any) -> Optional[int]:
     """Whole minutes from a number or a number written as text («30»); None otherwise."""
     if value in (None, "") or isinstance(value, bool):
@@ -759,12 +755,6 @@ def _minutes(value: Any) -> Optional[int]:
         return int(float(value))
     except (TypeError, ValueError):
         return None
-
-
-# A time the tool could not read goes back to the model as what to do next, never a dead end.
-_ASK_TIME = ("could not read the time: in_minutes is a whole number of minutes from now above 0 "
-             "(«in half an hour» = 30), when is the user's own words («at 5», «بكرا الصبح»); if "
-             "neither is clear, ask the user when")
 
 
 def _known_data(block: str, kind: str, data: Any) -> Dict[str, Any]:
@@ -781,198 +771,6 @@ def _known_data(block: str, kind: str, data: Any) -> Dict[str, Any]:
 
 
 # A reminder that rang this recently can still be snoozed («أجّليه ربع ساعة»).
-RANG_WINDOW = timedelta(hours=2)
-
-
-def _anchor_time(row_id: str) -> Optional[Any]:
-    """The time of an existing reminder or task, for «قبل الاجتماع بربع ساعة»."""
-    row = schedules.get(row_id)
-    if row and row.get("fire_at"):
-        return W.aware_utc(row["fire_at"])
-    item = items.get(row_id)
-    return W.aware_utc(item["due"]) if item and item.get("due") else None
-
-
-# A timed command left out by the model is read from his own words: off before on, so
-# «طفّي المكيف» is never read as «شغّل».
-_OFF = re.compile(r"(\bطف|\bاطف|\bسكر|\bوقف|\bturn(?:ed)? off\b|\bswitch off\b|\boff\b)")
-_ON = re.compile(r"(\bشغل|\bولع|\bافتح|\bturn(?:ed)? on\b|\bswitch on\b|\bon\b)")
-
-
-def _command_in(words: str) -> str:
-    text = re.sub(r"[ًٌٍَُِّْـ]", "", str(words or "").lower())
-    return "off" if _OFF.search(text) else "on" if _ON.search(text) else ""
-
-
-def _device_timer(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    """«طفّي المكيف بعد ساعة»: the device and the value, checked now, sent by the runner
-    at the time (a `scene` row marked `asked`, so a scene does not cancel it). With no value,
-    the command his words say (`_command_in`), never a guess."""
-    from app.brain.tools_world import _resolve_device
-    from app.features.device_store import command_payload
-
-    asked = str(args.get("device") or "")
-    takeback.tried_for_later(ctx, asked.strip().lower())
-    device = _resolve_device(asked)
-    if device is None:
-        return refused("no device by that name")
-    takeback.tried_for_later(ctx, device["name"])
-    value = str(args.get("value") or args.get("action") or "").strip() or \
-        _command_in(f"{args.get('text') or ''} {ctx.message}")
-    res = command_payload(device, value, value)
-    if not res.get("ok"):
-        return refused("that device does not take this value", allowed=res.get("allowed"))
-    label = device.get("label") or device["name"]
-    return {"kind": "scene", "text": f"{label} → {res['payload']}",
-            "payload": {"device": device["name"], "value": res["payload"], "asked": True}}
-
-
-def schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    out = _schedule(args, ctx)
-    if args.get("device") and not out.get("ok") and not out.get("reply"):
-        # A timed device command that was not set says so; the device is left alone this turn.
-        out = {**out, "reply": lang.say("timer_failed", label=str(args.get("device")))}
-    return out
-
-
-def _schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    kind, text = str(args.get("kind") or "reminder"), str(args.get("text") or "").strip()
-    if kind == "task":
-        return refused("a task is made with task_create, after the user's yes")
-    if kind == "weekly_summary":
-        return refused("the weekly summary is set with weekly_summary_set")
-    payload = None
-    if args.get("important") and kind == "reminder":
-        # Through a Focus only when he asked for that, never by default.
-        payload = {"important": True, **({"break_focus": True} if args.get("break_focus") else {})}
-    if args.get("device"):
-        timer = _device_timer(args, ctx)
-        if not timer.get("kind"):
-            return timer
-        kind, text, payload = timer["kind"], timer["text"], timer["payload"]
-    # The model gives minutes or the user's words; the clock arithmetic is ours.
-    minutes = _minutes(args.get("in_minutes"))
-    if args.get("in_minutes") not in (None, "") and (minutes is None or minutes < 0):
-        return refused(_ASK_TIME, in_minutes=args.get("in_minutes"))
-    if args.get("before_id"):
-        anchor = _anchor_time(str(args["before_id"]))
-        if anchor is None:
-            return refused("no reminder or task with a time has that id")
-        fire_at = anchor - timedelta(minutes=_minutes(args.get("before_minutes")) or 0)
-        if fire_at <= W.now_utc():
-            return refused("that time has already passed", when=W.local_text(fire_at))
-    elif minutes is not None and minutes > 0:
-        fire_at = W.now_utc() + timedelta(minutes=minutes)
-    elif minutes == 0 or W.is_now(args.get("when")):
-        fire_at = W.now_utc() + W.NOW_DELAY
-    else:
-        fire_at = W.parse_when(args.get("when"))
-    if fire_at is None:
-        return refused(_ASK_TIME, when=args.get("when"))
-    rule = W.recurrence_rule(args.get("recurrence"))
-    if rule is None:
-        return refused("recurrence must be daily|weekly|monthly|yearly or an RRULE")
-    try:
-        sid = schedules.add(kind, text, fire_at, payload, recurrence=rule)
-    except KindError as exc:
-        return refused(str(exc))
-    if not sid:
-        return refused("not saved")
-    if args.get("device"):
-        takeback.set_for_later(ctx, payload["device"], payload["value"])
-    said = "scheduled_scene" if kind == "scene" else "scheduled_alarm" if payload else "scheduled"
-    return {"ok": True, "id": sid, "when": W.local_text(fire_at),
-            "reply": lang.say(said, text=text, time=W.local_text(fire_at))}
-
-
-def _device_timers() -> List[Dict[str, Any]]:
-    """Timed device commands the user asked for: shown and cancellable like reminders."""
-    return [s for s in schedules.list_schedules("scene", status="pending")
-            if (s.get("payload") or {}).get("asked")]
-
-
-def _rang_lately(row: Dict[str, Any]) -> bool:
-    fired = row.get("fired_at")
-    return bool(fired) and W.aware_utc(fired) >= W.now_utc() - RANG_WINDOW
-
-
-def _skipped(row: Dict[str, Any]) -> Optional[Any]:
-    """The occurrence after the next one, for «اليوم بس لا»; None when it does not repeat."""
-    from app.services.schedule_runner import next_occurrence
-
-    rule = str(row.get("recurrence") or "")
-    if not rule:
-        return None
-    return next_occurrence(rule, schedules.series_anchor(row), W.aware_utc(row["fire_at"]))
-
-
-def _reminders() -> List[Dict[str, Any]]:
-    """Reminders and the device timers he asked for: the daily nudge, a scene's own reverts
-    and sealed messages are not his to edit or cancel here."""
-    return schedules.list_schedules("reminder", status="pending") + _device_timers()
-
-
-def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    pool = _reminders()
-    known = {r["id"] for r in pool}
-    # Just rang: a one-time reminder is no longer pending, but «أجّليه» still means it.
-    pool += [r for r in schedules.list_schedules("reminder", fired_since=W.now_utc() - RANG_WINDOW)
-             if r["id"] not in known and r.get("status") == "sent"]
-    def getter(i):
-        return next((r for r in pool if r["id"] == i), None)
-
-    picked = _named(args, pool, getter)
-    if "rows" not in picked:
-        return picked
-    rows = picked["rows"]
-    rule: Optional[str] = None
-    if args.get("stop_repeat"):
-        rule = ""
-    elif args.get("recurrence"):
-        rule = W.recurrence_rule(args["recurrence"])
-        if not rule:
-            return refused("recurrence must be daily|weekly|monthly|yearly or an RRULE")
-    shift = _minutes(args.get("shift_minutes"))
-    fire_at: Optional[Any] = None
-    if args.get("when") and not shift:
-        fire_at = W.parse_when(args["when"])
-        if fire_at is None:
-            return refused("could not read the time; pass shift_minutes or the user's words",
-                           when=args["when"])
-    moved = None
-    before = [schedules.get(r["id"]) for r in rows]
-    for r in rows:
-        at = fire_at
-        if args.get("skip_next"):
-            at = _skipped(r)
-            if at is None:
-                return refused("it does not repeat; cancel it instead")
-        elif shift:
-            if _rang_lately(r):
-                # Just rang: snooze this ring (a repeat's series stays as it is), as the
-                # notification's «later» does.
-                schedules.snooze(r, shift, W.now_utc())
-                moved = W.now_utc() + timedelta(minutes=shift)
-                continue
-            # From its own time, not from now: «أجّليه كمان نص ساعة» adds to what is set.
-            base = max(W.aware_utc(r["fire_at"]), W.now_utc())
-            at = base + timedelta(minutes=shift)
-        status = "pending" if r.get("status") == "sent" and at else None
-        payload = None
-        flags = {k: args[k] for k in ("important", "break_focus") if isinstance(args.get(k), bool)}
-        if flags and r.get("kind") == "reminder":
-            payload = {**(r.get("payload") or {}), **flags}
-        schedules.update(r["id"], text=args.get("text"), fire_at=at, recurrence=rule, status=status,
-                         payload=payload, keep_series=bool(args.get("skip_next")))
-        moved = at or moved
-    if _same([b for b in before if b], schedules.get) and not moved:
-        return refused("nothing changed", reply=lang.say("nothing_changed"))
-    reply = (lang.say("edited_to", names=_names(rows), time=W.local_text(moved)) if moved
-             else lang.say("edited", names=_names(rows)))
-    return {"ok": True, "changed": len(rows), "when": W.local_text(moved) if moved else None,
-            "reply": reply}
-
-
 # ── deleting: one tool per block, so a delete is never a flag an edit forgets ─────
 
 def _remove(picked: Dict[str, Any], ctx: TurnCtx, ask: str, said: str, remove,
@@ -1016,13 +814,21 @@ def list_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def log_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """«احذفي آخر مصروف»، «احذفي هالمصروف»، «انسي إني بحب القهوة»."""
     kind, pool, getter = _log_pool(args)
-    everything = bool(args.get("everything"))
+    everything, left = bool(args.get("everything")), 0
     if everything and not kind:
         return refused("everything needs a kind", reply=lang.say("what_to_delete"))
+    if everything:
+        # All of them, not the newest few a name is looked for in; a very long log in several goes.
+        whole = [_entry_row(e) for e in entries.each_in_range(kind)]
+        pool, left = whole[:DELETE_AT_ONCE], len(whole[DELETE_AT_ONCE:])
     picked = _held_rows(ctx, getter) or (
         {"rows": pool} if everything else _log_targets(args, ctx, kind, pool, getter))
     picked = takeback.not_corrected("log_delete", picked, ctx)
     out = _remove(picked, ctx, "held_delete", "deleted", entries.delete, everything)
+    if left and out.get("needs_confirmation"):
+        out["summary"] += lang.say("held_delete_left", n=lang.number(left))
+    elif left and out.get("ok"):
+        out["reply"] += "\n" + lang.say("deleted_left", n=lang.number(left))
     if out.get("ok"):
         # A purchase deleted reopens the very item it ticked («خبز» of two).
         reopened = _reopen_bought(picked.get("rows") or [], ctx)
@@ -1033,7 +839,8 @@ def log_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 def schedule_cancel(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """«الغي تذكير الدوا»، «الغي كل التذكيرات»."""
-    pool = _reminders()
+    from app.brain import tools_schedules
+    pool = tools_schedules._reminders()
 
     def getter(i):
         return next((r for r in pool if r["id"] == i), None)

@@ -11,6 +11,9 @@ from typing import Optional
 
 import requests
 
+from app.features import trace_store
+from app.utils import http_read
+
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_S = 60.0
@@ -51,6 +54,7 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
         "Authorization": f"Bearer {config['api_key']}",
         "Content-Type": "application/json",
     }
+    fee = "flux_image" if image is None else "flux_edit"
     payload = {"prompt": prompt}
     if image is not None:
         payload["image"] = base64.b64encode(image).decode("utf-8")
@@ -58,11 +62,12 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
 
     try:
         t0 = time.perf_counter()
-        resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
+        resp = http_read.call("POST", url, within=timeout, headers=headers, json=payload)
         elapsed_ms = (time.perf_counter() - t0) * 1000
 
         if resp.status_code != 200:
-            logger.error(f"[azure_flux] HTTP {resp.status_code}: {resp.text[:300]}")
+            # The status only: the answer's text can quote his prompt.
+            logger.error("[azure_flux] HTTP %s", resp.status_code)
             return None
 
         b64_image = resp.json().get("data", [{}])[0].get("b64_json", "")
@@ -72,10 +77,12 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
 
         image_bytes = base64.b64decode(b64_image)
         logger.info(f"[azure_flux] {what} {len(image_bytes)} bytes in {elapsed_ms:.0f}ms")
+        trace_store.note_fee(fee)
         return image_bytes
 
     except requests.Timeout as exc:
         logger.error(f"[azure_flux] timed out after {timeout:.0f}s")
+        trace_store.note_fee(fee)   # still drawing there, and billed
         raise FluxTimedOut(what) from exc
     except requests.RequestException as exc:
         logger.error(f"[azure_flux] Request failed: {exc}")

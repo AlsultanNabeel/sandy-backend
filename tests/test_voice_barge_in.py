@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from app.api.voice_ws.session import _voiced
+from app.api.voice_ws.turn_detector import _voiced
 
 RATE = 16000
 FRAME = 640  # 40 ms, what the board and the app send
