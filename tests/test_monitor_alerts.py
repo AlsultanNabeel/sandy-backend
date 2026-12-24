@@ -1,0 +1,123 @@
+"""The monitor's alerts (`monitor.tick`): a push to the owner only, once until it is solved and
+once when it is; a robot's goes to the account it is paired with, and to nobody else."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import mongomock
+import pytest
+
+from app.features import monitor
+
+NOW = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+OWNER, OTHER = "owner1", "u2"
+
+
+@pytest.fixture()
+def world(monkeypatch):
+    db = mongomock.MongoClient().db
+    monkeypatch.setattr(monitor, "get_db", lambda: db)
+    monkeypatch.setattr(monitor, "_in_row", {})
+    from app import config
+    from app.brain import lang
+    from app.features import notify_prefs, push_tokens_store
+    from app.services import apns, schedule_runner
+    monkeypatch.setattr(config, "SANDY_OWNER_ACCOUNTS", OWNER)
+    monkeypatch.setenv("SANDY_FLAGS", '{"monitor_alerts": "all"}')
+    monkeypatch.setattr(schedule_runner, "health", lambda: {})
+    monkeypatch.setattr(lang, "for_user", lambda uid: "en" if uid == OTHER else "ar")
+    monkeypatch.setattr(notify_prefs, "push_rule", lambda uid, kind, at=None: (True, False))
+    monkeypatch.setattr(push_tokens_store, "tokens_for_user", lambda uid: [f"tok-{uid}"])
+    sent = []
+    monkeypatch.setattr(apns, "send", lambda token, title, body, data=None, silent=False, category=None:
+                        sent.append((token, title, body, data)) or (True, "ok"))
+    return db, sent
+
+
+def _fail_voice():
+    for _ in range(monitor.FAILS_IN_ROW):
+        monitor.note("voice", False)
+
+
+def test_a_failure_is_told_once_to_the_owner_and_once_when_solved(world):
+    db, sent = world
+    _fail_voice()
+    monitor.tick(db, NOW)
+    monitor.tick(db, NOW + timedelta(minutes=2))
+    assert [(t, d["what"]) for t, _, _, d in sent] == [("tok-owner1", "voice")]
+    assert sent[0][1] == monitor.SAY["voice"]["ar"][0]
+    monitor.note("voice", True)
+    monitor.tick(db, NOW + timedelta(minutes=30))
+    monitor.tick(db, NOW + timedelta(minutes=32))
+    assert len(sent) == 2
+    token, title, body, data = sent[1]
+    assert token == "tok-owner1" and data == {"kind": "alert", "what": "voice"}
+    assert monitor.SAY["voice"]["ar"][0] in title and "٣٠" in body
+
+
+def test_the_same_problem_after_it_was_solved_is_told_again(world):
+    db, sent = world
+    _fail_voice()
+    monitor.tick(db, NOW)
+    monitor.note("voice", True)
+    monitor.tick(db, NOW + timedelta(minutes=5))
+    _fail_voice()
+    monitor.tick(db, NOW + timedelta(minutes=10))
+    assert len(sent) == 3
+
+
+def test_two_ticks_at_once_tell_it_once(world):
+    db, sent = world
+    assert monitor._open(db, "voice", "voice", [OWNER], NOW)
+    assert not monitor._open(db, "voice", "voice", [OWNER], NOW)
+    assert monitor._close(db, "voice", NOW) and not monitor._close(db, "voice", NOW)
+
+
+def test_a_robot_goes_to_its_own_account_only_and_says_when_it_is_back(world):
+    db, sent = world
+    db["sandy_nodes"].insert_one({"node_id": "n1", "user_id": OTHER,
+                                  "last_seen": NOW - timedelta(minutes=12)})
+    monitor.tick(db, NOW)
+    monitor.tick(db, NOW + timedelta(minutes=2))
+    assert [(t, d["what"]) for t, _, _, d in sent] == [("tok-u2", "robot")]
+    assert sent[0][1] == monitor.SAY["robot"]["en"][0]
+    db["sandy_nodes"].update_one({"node_id": "n1"},
+                                 {"$set": {"last_seen": NOW + timedelta(minutes=20)}})
+    monitor.tick(db, NOW + timedelta(minutes=20, seconds=10))
+    assert [t for t, *_ in sent] == ["tok-u2", "tok-u2"]
+    assert sent[1][1].startswith("Solved") and "20" in sent[1][2]
+
+
+def test_nobody_else_hears_of_the_servers_failures(world, monkeypatch):
+    db, sent = world
+    monkeypatch.setattr(monitor, "_owners", lambda: [])
+    _fail_voice()
+    monitor.tick(db, NOW)
+    assert sent == []
+
+
+def test_off_by_default(world, monkeypatch):
+    db, sent = world
+    monkeypatch.delenv("SANDY_FLAGS")
+    _fail_voice()
+    monitor.tick(db, NOW)
+    assert sent == [] and db[monitor.COLL].find_one({"_id": "voice"})["open"] is True
+
+
+def test_every_alert_has_both_languages_with_the_same_slots():
+    import string
+    for key, versions in monitor.SAY.items():
+        assert set(versions) == {"ar", "en"}, key
+        slots = [{f for _, f, _, _ in string.Formatter().parse(" ".join(v)) if f}
+                 for v in versions.values()]
+        assert slots[0] == slots[1], key
+
+
+def test_a_row_and_a_push_carry_no_words_of_anyone(world):
+    db, sent = world
+    db["sandy_nodes"].insert_one({"node_id": "n1", "user_id": OTHER, "name": "private name",
+                                  "last_seen": NOW - timedelta(minutes=12)})
+    monitor.tick(db, NOW)
+    row = db[monitor.COLL].find_one({"_id": "robot:n1"})
+    assert set(row) == {"_id", "kind", "what", "to", "open", "since"}
+    assert "private name" not in repr(sent)

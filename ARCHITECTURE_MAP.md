@@ -2045,6 +2045,19 @@ robots' crashes in a day, whether push and Sentry are on) is in the one report,
 `GET /api/owner/monitor` (owner only, 404 for anyone else): states and counts, never an account,
 a robot's id or anyone's words.
 
+**Alerts** (`monitor.tick`, every `TICK_MIN` (2) minutes on the schedule runner's scheduler): one
+row an alert in `sandy_monitor` (`_id` the check's name, or `robot:<node_id>`; `{kind: "alert",
+what, to, open, since, solved_at}`), opened by a compare-and-set (`_open`: an upsert on `open !=
+True`, a duplicate key is "already open") and closed the same way (`_close`), so only the tick
+that changed it pushes. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
+account it is paired with only, and it is solved when the robot is heard within
+`node_store.PRESENT_WITHIN` or is nobody's. The push is `apns.send` with `{"kind": "alert",
+"what"}` and a fixed sentence from `monitor.SAY` in the account's language (both languages, the
+same slots, `tests/test_monitor_alerts.py`); «solved» carries how many minutes it lasted. Behind
+the `monitor_alerts` switch, off by default; `notify_prefs.push_rule` makes it silent in quiet
+hours. Without APNs the row still opens and closes and the report says it; the app opens an
+alert push on Today, like any kind it does not know.
+
 ---
 
 ## 3. The voice path

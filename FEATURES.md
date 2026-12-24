@@ -435,6 +435,27 @@ In the map: §4 `sandy_events.c`, §4.5 `event`, §2.4 `robot_events`.
 
 ---
 
+## Alerts when something breaks
+
+When something that matters stops working, a push from the app says so, once, and once more
+when it works again, with how long it lasted.
+
+- The owner hears about the server: her chat model down, calls failing to open her voice, the
+  browser not opening, reminders and tasks not running on time, and the nightly backup more
+  than a day old.
+- Anyone hears about their own robot only: offline for ten minutes, and back.
+- A push in his quiet hours comes silently. Nothing is pushed until the app has Apple's push
+  settings; the owner's report still shows it.
+- The owner's report (`GET /api/owner/monitor`) has the rest: every outside service's state,
+  robot crashes in the last day, and whether push and error reporting are on. Counts only.
+- When the server itself is down it can't send anything: a check from outside it, every 15
+  minutes, emails the owner once when it goes down and once when it's back.
+- No message, token or anyone's words is in an alert, the report or the logs about it.
+
+In the map: §2.14.
+
+---
+
 ## Devices and scenes
 
 **Devices.** Your devices are rows in a registry, never code. The robot's own parts (face,
@@ -568,6 +589,7 @@ missing is off. With it off, the feature's tools, rules and screens aren't there
 | `live_status` | the "what she's doing" line while she works |
 | `responses_api` | the chat on Azure's Responses API (the next chat model) |
 | `dev_tools` | the developer screen in the app |
+| `monitor_alerts` | the alerts when something breaks (pushes; the report is always there for the owner) |
 
 Two other settings: `SANDY_FAST_PATH=0` turns off the no-model device command, and
 `SANDY_HIDDEN_FEATURES` hides app screens for everyone.

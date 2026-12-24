@@ -9,8 +9,15 @@ nightly backup, and a robot. Everything else goes into `report` and never alerts
 is not among them: a server that cannot reach it cannot read whom to tell either, so `/health`
 answers 503 and the outside check (`scripts/uptime_check.py`) emails the owner.
 
+An alert is a push from the app (`tick`, every `TICK_MIN` minutes on the schedule runner): the
+server's own to the owner's accounts only (`SANDY_OWNER_ACCOUNTS`), a robot's to the account it
+is paired with only. One row an alert (`_id` the check, or `robot:<node>`), opened by a
+compare-and-set, so the same problem is told once until it is solved, and once more when it is,
+with how long it lasted. Behind `SWITCH`, off by default; quiet hours make it silent
+(`notify_prefs.push_rule`). Without APNs nothing is pushed and the row and the report still say it.
+
 Nothing here keeps or says a person's words: a row is a word for what is wrong, the accounts
-it goes to and its times; the report is states and counts.
+it goes to and its times; the report is states and counts; a push is a fixed sentence (`SAY`).
 """
 
 from __future__ import annotations
@@ -20,7 +27,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db import get_db
 
@@ -38,6 +45,27 @@ ROBOT_GONE = timedelta(minutes=10)
 ROBOT_RECENT = timedelta(hours=24)
 # The chat model's own breaker: when it is open she answers from the fallback or not at all.
 MODEL_BREAKER = "openai"
+
+SWITCH = "monitor_alerts"
+TICK_MIN = 2
+
+# What each alert says, in both languages: (title, body). `back` is said when it is solved.
+SAY = {
+    "model": {"ar": ("نموذج المحادثة واقف", "ساندي ما عم توصل لنموذج المحادثة. رح أحكيلك لما يرجع."),
+              "en": ("The chat model is down", "Sandy can't reach her chat model. You'll hear when it's back.")},
+    "voice": {"ar": ("المكالمات واقفة", "آخر مكالمات ما قدرت تفتح صوت ساندي. رح أحكيلك لما ترجع."),
+              "en": ("Calls are failing", "The last calls couldn't open Sandy's voice. You'll hear when they work.")},
+    "browser": {"ar": ("المتصفح واقف", "المتصفح ما عم يفتح جلسات. رح أحكيلك لما يرجع."),
+                "en": ("The browser is down", "The browser won't open sessions. You'll hear when it's back.")},
+    "jobs": {"ar": ("الشغل بالخلفية واقف", "التذكيرات والمهام ما عم تمشي على وقتها. رح أحكيلك لما ترجع."),
+             "en": ("Background jobs stopped", "Reminders and tasks aren't running on time. You'll hear when they do.")},
+    "backup": {"ar": ("النسخة الاحتياطية ما انعملت", "آخر نسخة احتياطية سليمة صار عمرها أكتر من يوم."),
+               "en": ("The backup didn't run", "The last good backup is more than a day old.")},
+    "robot": {"ar": ("روبوتك مش متصل", "روبوتك مش متصل من عشر دقايق. شوف الكهربا والواي فاي."),
+              "en": ("Your robot is offline", "Your robot has been offline for ten minutes. Check its power and Wi-Fi.")},
+    "back": {"ar": ("انحلّت: {title}", "رجع كل شي تمام بعد {minutes} دقيقة."),
+             "en": ("Solved: {title}", "All good again after {minutes} min.")},
+}
 
 _lock = threading.Lock()
 _in_row: Dict[str, int] = {}
@@ -142,3 +170,105 @@ def report(db=None, now: Optional[datetime] = None) -> Dict[str, Any]:
         "push_ready": apns.is_configured(),
         "sentry": error_tracking.is_enabled(),
     }
+
+
+def _owners() -> List[str]:
+    from app import config
+    return [u.strip() for u in config.SANDY_OWNER_ACCOUNTS.split(",") if u.strip()]
+
+
+def _words(what: str, minutes: Optional[int]) -> tuple:
+    from app.brain import lang
+    language = lang.current()
+    title, body = SAY[what][language]
+    if minutes is None:
+        return title, body
+    back_title, back_body = SAY["back"][language]
+    return back_title.format(title=title), back_body.format(minutes=lang.number(minutes))
+
+
+def _tell(users: List[str], what: str, minutes: Optional[int] = None) -> int:
+    """Push it to each of these accounts that has the switch on; how many phones took it."""
+    from app.brain import lang
+    from app.features import notify_prefs, push_tokens_store
+    from app.services import apns
+    from app.utils import flags
+
+    took = 0
+    for uid in users:
+        if not flags.on(SWITCH, uid):
+            continue
+        wanted, silent = notify_prefs.push_rule(uid, "alert")
+        if not wanted:
+            continue
+        with lang.using(lang.for_user(uid)):
+            title, body = _words(what, minutes)
+        for token in push_tokens_store.tokens_for_user(uid):
+            ok, status = apns.send(token, title, body, data={"kind": "alert", "what": what},
+                                   silent=silent)
+            took += int(ok)
+            if status == "gone":
+                push_tokens_store.unregister_token(token, uid)
+    return took
+
+
+def _open(db, key: str, what: str, to: List[str], now: datetime) -> bool:
+    """True only for the tick that opened it: an alert already open is not told again."""
+    try:
+        done = db[COLL].update_one(
+            {"_id": key, "open": {"$ne": True}},
+            {"$set": {"kind": "alert", "what": what, "to": list(to), "open": True, "since": now},
+             "$unset": {"solved_at": ""}},
+            upsert=True)
+    except DuplicateKeyError:   # it is open: another tick got there first
+        return False
+    return bool(done.modified_count or done.upserted_id is not None)
+
+
+def _close(db, key: str, now: datetime) -> Optional[Dict[str, Any]]:
+    """The row as it was open, only for the tick that closed it."""
+    return db[COLL].find_one_and_update({"_id": key, "open": True},
+                                        {"$set": {"open": False, "solved_at": now}})
+
+
+def _lasted(row: Dict[str, Any], now: datetime) -> int:
+    since = _utc(row.get("since")) or now
+    return max(1, int((now - since).total_seconds() // 60))
+
+
+def _robot_back(db, node_id: str, now: datetime) -> bool:
+    """Heard again within `node_store.PRESENT_WITHIN`, or no longer anyone's robot."""
+    from app.features.node_store import PRESENT_WITHIN
+    node = db["sandy_nodes"].find_one({"node_id": node_id}, {"user_id": 1, "last_seen": 1})
+    if not node or not node.get("user_id"):
+        return True
+    seen = _utc(node.get("last_seen"))
+    return seen is not None and now - seen <= PRESENT_WITHIN
+
+
+def tick(db=None, now: Optional[datetime] = None) -> None:
+    """Open what is failing and tell it once; close what is solved and say so. Never raises."""
+    db = db if db is not None else get_db()
+    if db is None:
+        return
+    now = now or _now()
+    try:
+        owners = _owners()
+        for what, bad in failing(db, now).items():
+            if bad and _open(db, what, what, owners, now):
+                _tell(owners, what)
+                logger.warning("[monitor] %s is failing", what)
+            elif not bad and (row := _close(db, what, now)):
+                _tell(row.get("to") or [], what, _lasted(row, now))
+                logger.info("[monitor] %s is solved", what)
+        gone = {f"robot:{r['node_id']}": r for r in robots_gone(db, now)}
+        for key, r in gone.items():
+            if _open(db, key, "robot", [r["user_id"]], now):
+                _tell([r["user_id"]], "robot")
+        for row in list(db[COLL].find({"kind": "alert", "open": True, "what": "robot"})):
+            node_id = str(row["_id"]).split(":", 1)[-1]
+            if row["_id"] not in gone and _robot_back(db, node_id, now):
+                if _close(db, row["_id"], now):
+                    _tell(row.get("to") or [], "robot", _lasted(row, now))
+    except PyMongoError as e:  # the next tick tries again
+        logger.warning("[monitor] tick failed: %s", type(e).__name__)
