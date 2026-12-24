@@ -137,7 +137,7 @@ def record(node_id: str, user_id: str, kind: str, why: str = "", detail: str = "
     except (PyMongoError, InvalidDocument) as e:  # one lost row never breaks the ingest
         logger.debug("[robot_events] insert failed: %s", e)
         return False
-    logger.info("[robot_events] %s %s %s %s", node_id, kind, row["why"], row["detail"][:60])
+    logger.info("[robot_events] %s %s %s %s", node_id, kind, row["why"], row["detail"])
     return True
 
 

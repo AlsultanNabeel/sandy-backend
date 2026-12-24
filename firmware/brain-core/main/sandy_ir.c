@@ -85,7 +85,9 @@ static void frame_to_text(const ir_frame_t *f, char *out, size_t cap) {
 
 static void ir_rx_task(void *arg) {
     (void)arg;
-    ir_frame_t f;
+    // Not on this task's stack, which is in PSRAM: a queue copies its item out with
+    // interrupts off (sandy_psram.h says why that is not for PSRAM).
+    static ir_frame_t f;
     for (;;) {
         if (xQueueReceive(s_rx_q, &f, pdMS_TO_TICKS(1000)) != pdTRUE) {
             if (s_learning && esp_timer_get_time() / 1000 > s_learn_until_ms) {

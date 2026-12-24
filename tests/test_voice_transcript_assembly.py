@@ -68,7 +68,7 @@ def test_the_transcript_is_what_reaches_memory():
     """
     src = _SESSION.read_text(encoding="utf-8")
     i_join = src.index('user_text = "".join(_user_buf)')
-    after = src[i_join:i_join + 5000]
+    after = src[i_join:i_join + 6000]
     assert "_save_voice_turn" in after, (
         "the assembled transcript no longer reaches memory — check this test")
     # His words wait in `_heard` until she answers (one turn of ours can span two of the

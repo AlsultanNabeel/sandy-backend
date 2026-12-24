@@ -11,6 +11,7 @@
 // the two mics separated into one voice, voice detection, the wake word); only speech goes up.
 
 #include "sandy_events.h"
+#include "sandy_psram.h"
 #include "sandy_clock.h"
 #include "sandy_reach.h"
 #include "sandy_voice.h"
@@ -109,6 +110,14 @@ static volatile uint32_t s_spk_rx_bytes;     // audio received from the cloud
 static volatile uint32_t s_spk_drop_bytes;   // received but didn't fit the buffer
 static uint32_t s_spk_play_bytes;            // actually written to the amp
 static int s_spk_gaps;                       // playback restarts within 2s
+// This call's playback, for the event that ends it (call_play_report): the counters as the
+// call opened, the largest cushion it reached, and the longest wait between two pieces of
+// her audio inside one reply (the socket task's; 0 until a reply's second piece).
+static int      s_call_gaps0;
+static uint32_t s_call_drop0;
+static size_t   s_call_cushion_max;
+static volatile int32_t s_call_wait_max_ms;
+static int64_t  s_rx_piece_ms;               // the socket task's: when the last piece came
 
 // Barge-in: the buffer is dumped.
 static volatile bool s_spk_flush;
@@ -929,10 +938,13 @@ static void ws_err_keep(const esp_websocket_event_data_t *ev) {
 }
 
 static void ws_err_take(char *out, size_t cap) {
+    char d[sizeof(s_ws_err)];
     portENTER_CRITICAL(&s_ws_err_mux);
-    snprintf(out, cap, "%s", s_ws_err);
+    memcpy(d, s_ws_err, sizeof(d));
     s_ws_err[0] = '\0';
     portEXIT_CRITICAL(&s_ws_err_mux);
+    d[sizeof(d) - 1] = '\0';
+    snprintf(out, cap, "%s", d);   // formatted with interrupts on
 }
 
 // A live call's link just dropped: kept as an event (sandy_events.h) with what the socket was
@@ -1004,7 +1016,13 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
 #endif
             if (ev->data_len > 0 && !rx_muted(&s_rx, now_ms()) &&
                 xSemaphoreTake(s_spk_wr_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
-                s_last_rx_audio_ms = now_ms();
+                const int64_t t_piece = now_ms();
+                // Inside a reply, the time since its last piece: a long one is a gap she plays.
+                if (s_rx.turn_open && s_rx_piece_ms && t_piece - s_rx_piece_ms > s_call_wait_max_ms) {
+                    s_call_wait_max_ms = (int32_t)(t_piece - s_rx_piece_ms);
+                }
+                s_rx_piece_ms = t_piece;
+                s_last_rx_audio_ms = t_piece;
                 s_rx.turn_open = true;
                 s_working_since = 0;   // her answer is here: the tool is done
                 s_spk_rx_bytes += (uint32_t)ev->data_len;
@@ -1405,6 +1423,7 @@ static void spk_task(void *arg) {
                     if (s_prebuf < SPK_PREBUF_MAX) {
                         s_prebuf += SPK_PREBUF_STEP;
                         if (s_prebuf > SPK_PREBUF_MAX) s_prebuf = SPK_PREBUF_MAX;
+                        if (s_prebuf > s_call_cushion_max) s_call_cushion_max = s_prebuf;
                         ESP_LOGI(TAG, "jitter buffer up to %u ms",
                                  (unsigned)(s_prebuf / 48));
                     }
@@ -1763,6 +1782,14 @@ static void session_heap_report(void) {
 
 static _Atomic int64_t s_tx_open_until;   // proc_task reads, the session manager clears
 
+// proc_task, its only reader and writer: the held audio dropped, read empty rather than reset
+// (sandy_psram.h).
+static void preroll_drop(void) {
+    if (!s_preroll) return;
+    uint8_t tmp[512];
+    while (xStreamBufferReceive(s_preroll, tmp, sizeof(tmp), 0) > 0) {}
+}
+
 // Send audio captured while connecting before the live frame.
 static void preroll_flush(void) {
     if (!s_preroll) return;
@@ -2096,7 +2123,7 @@ static void proc_task(void *arg) {
 #else
                 const bool over_radio = false;
 #endif
-                if (s_preroll) xStreamBufferReset(s_preroll);  // fresh capture
+                preroll_drop();  // fresh capture
                 // Local "heard you" cue, independent of the network.
 #if ENABLE_BUZZER
                 s_wake_tone_until = now_ms() + VOICE_WAKE_TONE_MS;
@@ -2150,7 +2177,7 @@ static void proc_task(void *arg) {
                     ESP_LOGI(TAG, "no words after the wake word: the radio plays on");
                     events_add("wake", "radio_song", NULL);
                     s_radio_confirm_at = 0;
-                    if (s_preroll) xStreamBufferReset(s_preroll);
+                    preroll_drop();
                     VOICE_FACE(MOOD_IDLE);
                 }
             }
@@ -2181,7 +2208,7 @@ static void proc_task(void *arg) {
             // She stopped with speech held that never became a barge-in: it was said over
             // her, so it must not go up as the start of the next thing said.
             if (s_authed && was_talking && !sandy_talking && !barged && s_preroll) {
-                xStreamBufferReset(s_preroll);
+                preroll_drop();
             }
             was_talking = sandy_talking;
             if (!s_authed) {
@@ -2195,7 +2222,7 @@ static void proc_task(void *arg) {
                 // Held until it is clearly a person (VOICE_BARGE_MS), then she stops here and
                 // what was held goes up first, so the start of the interruption isn't lost.
                 if (!speech) {
-                    if (s_preroll) xStreamBufferReset(s_preroll);
+                    preroll_drop();
                 } else {
                     if (s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
                     if (speech_ms >= VOICE_BARGE_MS) {
@@ -2336,12 +2363,40 @@ bool voice_play_local_pcm(const int16_t *pcm, size_t bytes) {
     return ok;
 }
 
+// A call opens: its playback is counted from here (call_play_report).
+static void call_play_start(void) {
+    s_call_gaps0 = s_spk_gaps;
+    s_call_drop0 = s_spk_drop_bytes;
+    s_call_cushion_max = s_prebuf;
+    s_call_wait_max_ms = 0;
+    s_rx_piece_ms = 0;
+}
+
+// What the call's playback was, for the event that ends it (23 Dec 2026: her sound came choppy
+// with the server sending it with no error, and these numbers were only on the cable).
+// "gaps": her audio stopped and started again inside a reply; "lost": bytes of hers that did not
+// fit the buffer; "wait": the longest ms between two pieces of one reply; "cushion": the most
+// ms the buffer filled before playing; "rssi": the Wi-Fi's signal as the call ends.
+static void call_play_report(char *out, size_t cap) {
+    snprintf(out, cap, "gaps %d lost %u wait %d cushion %u rssi %d",
+             s_spk_gaps - s_call_gaps0, (unsigned)(s_spk_drop_bytes - s_call_drop0),
+             (int)s_call_wait_max_ms, (unsigned)(s_call_cushion_max / (VOICE_OUT_RATE * 2 / 1000)),
+             wifi_sandy_rssi());
+}
+
 // The one way a session ends. Releases, in order: socket, network claim,
-// command model, face. `why` is kept as the call's end event (sandy_events.h).
+// command model, face. `why` is kept as the call's end event (sandy_events.h), with the
+// call's playback and the socket's last error.
 static void session_end(const char *why) {
     char err[96];
     ws_err_take(err, sizeof(err));
-    events_add("call", why, err[0] ? err : NULL);
+    char d[160];
+    call_play_report(d, sizeof(d));
+    if (err[0]) {
+        const size_t n = strlen(d);
+        snprintf(d + n, sizeof(d) - n, "; %s", err);
+    }
+    events_add("call", why, d);
     s_session_active = false;
     VOICE_SESSION(false);
     s_link_lost_ms = 0;
@@ -2556,19 +2611,22 @@ static void voice_task(void *arg) {
     }
 
     // 1 MB PSRAM ≈ 21 s at 24 kHz: Gemini streams faster than realtime (192 KB overflowed).
-    s_spk_stream = xStreamBufferCreateWithCaps(1024 * 1024, 1, MALLOC_CAP_SPIRAM);
-    s_tx_stream  = xStreamBufferCreateWithCaps(TX_STREAM_BYTES, 1, MALLOC_CAP_SPIRAM);
-    s_preroll = xStreamBufferCreateWithCaps(PREROLL_BYTES, 1, MALLOC_CAP_SPIRAM);
+    // Their bytes in PSRAM, their control blocks here (sandy_psram.h).
+    static StaticStreamBuffer_t spk_ctl, tx_ctl, preroll_ctl;
+    s_spk_stream = psram_stream_new(1024 * 1024, &spk_ctl);
+    s_tx_stream  = psram_stream_new(TX_STREAM_BYTES, &tx_ctl);
+    s_preroll = psram_stream_new(PREROLL_BYTES, &preroll_ctl);
     s_ws_mutex = xSemaphoreCreateMutex();
     s_spk_wr_lock = xSemaphoreCreateMutex();
     s_rx_text = heap_caps_malloc(RX_TEXT_MAX, MALLOC_CAP_SPIRAM);
 #if SANDY_RADIO
     // Without them there is no radio, and the voice goes on (radio_tick, spk_quiet check).
-    s_radio_stream = xStreamBufferCreateWithCaps(RADIO_STREAM_BYTES, 1, MALLOC_CAP_SPIRAM);
+    static StaticStreamBuffer_t radio_ctl;
+    s_radio_stream = psram_stream_new(RADIO_STREAM_BYTES, &radio_ctl);
     s_radio_mix = heap_caps_malloc(SPK_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
     if (!s_radio_stream || !s_radio_mix) {
         ESP_LOGE(TAG, "radio buffers could not be allocated — no radio");
-        if (s_radio_stream) vStreamBufferDeleteWithCaps(s_radio_stream);
+        psram_stream_free(s_radio_stream);
         heap_caps_free(s_radio_mix);
         s_radio_stream = NULL;
         s_radio_mix = NULL;
@@ -2592,7 +2650,8 @@ static void voice_task(void *arg) {
 
     // The reference the front end cancels against (spk_task writes, mic_task reads).
     s_ref_ring = heap_caps_calloc(REF_RING_SAMPLES, sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    s_mic_q = xStreamBufferCreateWithCaps(MIC_Q_BYTES, 1, MALLOC_CAP_SPIRAM);
+    static StaticStreamBuffer_t mic_ctl;
+    s_mic_q = psram_stream_new(MIC_Q_BYTES, &mic_ctl);
     // BEFORE the audio tasks: they read the front end's handle and chunk size.
     if (!s_ref_ring || !s_mic_q || !afe_init()) {
         ESP_LOGE(TAG, "audio front end unavailable — voice disabled");
@@ -2787,6 +2846,7 @@ static void voice_task(void *arg) {
                 if (opened) {
                     s_session_voice_ms = now_ms();
                     s_session_open_ms = now_ms();
+                    call_play_start();
                     s_link_lost_ms = 0;
                     s_session_active = true;
 #if SANDY_RADIO

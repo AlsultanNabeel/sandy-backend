@@ -74,7 +74,7 @@ def test_his_words_open_the_call_and_silence_puts_the_radio_back():
     no = c[c.index("since >= RADIO_WAKE_CONFIRM_MS"):]
     assert "s_radio_confirm_at = 0;" in no
     assert "s_wake_req" not in no                       # no call, the radio stays open
-    assert "xStreamBufferReset(s_preroll)" in no         # the song is not his question
+    assert "preroll_drop();" in no                       # the song is not his question
     assert "VOICE_FACE(MOOD_IDLE);" in no                # never left staring (§4.4)
     # A call asked for some other way ends the wait.
     assert "if (s_wake_req) s_radio_confirm_at = 0;" in task

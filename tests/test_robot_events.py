@@ -67,6 +67,17 @@ def test_the_detail_is_printable_and_short(db):
     assert "\x00" not in d and len(d) == 160 and d.startswith("task voice pc 0x4200abcd")
 
 
+def test_the_whole_line_is_logged(db, caplog):
+    """A call's end carries its playback (gaps, lost bytes, the longest wait, the cushion, the
+    signal) and the socket's error: the log line keeps all of it, not its first 60."""
+    line = ("gaps 3 lost 9600 wait 1830 cushion 480 rssi -71; "
+            "type 1 tls 0x8001 mbedtls -0x7180 errno 113")
+    with caplog.at_level("INFO", logger=RE.logger.name):
+        event(MINE, k="call", why="idle", d=line)
+    assert mine()[0]["detail"] == line
+    assert any(line in r.getMessage() for r in caplog.records)
+
+
 def test_the_boards_own_time_is_taken_when_it_is_believable(db):
     when = datetime.now(timezone.utc) - timedelta(minutes=5)
     event(MINE, k="status", why="link_lost", t=int(when.timestamp()))

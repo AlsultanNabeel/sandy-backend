@@ -1912,6 +1912,31 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                 consumed, heard_ms / 1000, loudest, threshold)
 
 
+def _pace_stats() -> Dict[str, Any]:
+    """One reply's pacing (`_paced_send`): how far ahead of the device's playback its audio
+    went, the least after its first piece and the most, and how often the device would have
+    run out of it, all on the server's own clock of the device's playback."""
+    return {"least": None, "most": 0.0, "dry": 0, "n": 0}
+
+
+def _pace_note(stats: Dict[str, Any], ahead: float, ran_dry: bool) -> None:
+    """A piece of the reply, as it leaves, `ahead` seconds before the device plays it."""
+    if stats["n"]:   # the first piece of a reply has nothing queued before it
+        stats["least"] = ahead if stats["least"] is None else min(stats["least"], ahead)
+    stats["most"] = max(stats["most"], ahead)
+    stats["dry"] += int(ran_dry)
+    stats["n"] += 1
+
+
+def _pace_line(stats: Dict[str, Any]) -> Optional[str]:
+    """The reply's pacing as one log line; None for a reply that sent no audio."""
+    if not stats["n"]:
+        return None
+    least = stats["least"] if stats["least"] is not None else 0.0
+    return (f"reply sent ahead of playback: least {least:.2f}s, most {stats['most']:.2f}s, "
+            f"ran dry {stats['dry']} times, {stats['n']} pieces")
+
+
 async def _live_to_device(ws, session, recent: "_RecentAudio",
                           live_state: Dict[str, Any], gate_on: bool = False,
                           reader: Optional["_DeviceReader"] = None) -> None:
@@ -2026,6 +2051,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     # The board's playback clock (`_paced_send`): when its buffer last started, and how many
     # seconds of her audio went since; and when it will have played all of it.
     _pace: Dict[str, Any] = {"t0": None, "sent": 0.0, "plays_until": 0.0}
+    # This reply's pacing, logged with its end (`_pace_line`).
+    _paced = _pace_stats()
     # The robot heard someone over her: the rest of this reply is dropped, never resumed.
     _drop = {"on": False}
     # This reply was cut for its language (`speech_lang.cut_now`): asked again at its end.
@@ -2105,7 +2132,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 _robot["watch"] = asyncio.ensure_future(_robot_or_phone(_robot["node"]))
             return
         now = time.monotonic()
-        if _pace["t0"] is None or _pace["sent"] < now - _pace["t0"]:
+        ran_dry = _pace["t0"] is not None and _pace["sent"] < now - _pace["t0"]
+        if _pace["t0"] is None or ran_dry:
             # Its buffer ran dry since: playback starts again with this chunk.
             _pace["t0"], _pace["sent"] = now, 0.0
         ahead = _pace["sent"] - (now - _pace["t0"])
@@ -2113,6 +2141,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             await asyncio.sleep(ahead - _OUT_AHEAD_MAX_S)
             if _drop["on"]:
                 return
+            ahead = _pace["sent"] - (time.monotonic() - _pace["t0"])
+        _pace_note(_paced, max(ahead, 0.0), ran_dry)
         _pace["sent"] += len(data) / _OUT_BYTES_PER_S
         _pace["plays_until"] = _pace["t0"] + _pace["sent"]
         await send_bytes(data)
@@ -2558,6 +2588,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                         "%d bytes of audio (%.1fs)",
                         len(user_text), len(sandy_text), _turn_audio["n"],
                         _turn_audio["n"] / 2 / 24000)
+            paced = _pace_line(_paced)
+            if paced:
+                logger.info("[voice_ws] %s", paced)
+            _paced.update(_pace_stats())
             goodbye_s = _turn_audio["n"] / _OUT_BYTES_PER_S
             goodbye_from = _turn_audio["first"]
             _turn_audio["n"] = 0
