@@ -11,7 +11,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-pytest.importorskip("google.genai")
 
 from test_voice_device_once import FAN, _Again, brain_db, fan  # noqa: E402,F401
 from test_brain_honesty import _call  # noqa: E402

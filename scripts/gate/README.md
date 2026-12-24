@@ -6,6 +6,7 @@ One command says whether Sandy is healthy. The laptop, the pre-push hook and CI 
 python3 scripts/gate fast     # what your change touches, for every push
 python3 scripts/gate full     # every check on what your change touches
 python3 scripts/gate full --all   # everything, whatever changed (CI on main)
+python3 scripts/gate security   # the slow and the online security checks
 python3 scripts/gate speed --all  # the speed level, on a free Mac (below)
 ```
 
@@ -29,19 +30,22 @@ test helper; when no test names it, or a conftest or a pin changed, all of them 
 
 ## Levels and checks
 
-| check | fast | full |
-|---|---|---|
-| no secrets in the tree, the baseline only shrinks | yes | yes |
-| no file grows too big, no new repeated code, no new unused code | yes | yes |
-| ruff, bandit, server tests | yes | yes, all tests with the coverage floor |
-| C declaration order | yes | yes |
-| firmware build (ESP-IDF v6.0.1) | | yes |
-| on the board | | needs the robot |
-| SwiftLint 0.65.1 | yes | yes |
-| Swift type check, layout engine tests, app build and tests on a simulator | | yes |
+| check | fast | full | security |
+|---|---|---|---|
+| no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | |
+| a commit that says it fixes a bug changes a test | yes | yes | |
+| no file grows too big, no new repeated code, no new unused code | yes | yes | |
+| ruff, bandit, server tests | yes | yes, all tests with the coverage floor | |
+| C declaration order | yes | yes | |
+| firmware build (ESP-IDF v6.0.1) | | yes | |
+| on the board | | needs the robot | |
+| SwiftLint 0.65.1 | yes | yes | |
+| Swift type check, layout engine tests, app build and tests on a simulator | | yes | |
+| no secrets in the history, on every branch | | | yes |
+| no known holes in the server's, the app's and the robot's libraries | | | yes |
 
 A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
-level (security, contracts) is one more name in `core.LEVELS`.
+level (contracts) is one more name in `core.LEVELS`.
 
 ## The speed level
 
@@ -69,6 +73,44 @@ yet a check says blocked, never passed. The queries no index serves today are th
 of `baseline.json`; it only comes down, and `--record` takes off the ones gone. Mongomock is not
 Atlas: its times hold the server's own code to its pace, and the index check is what speaks for
 a real account's data.
+
+## Secrets
+
+A secret is found by the file's name (`.env`, a key file) and by its words (a private key, a
+cloud, GitHub, model, Slack or Stripe key, a bot token, a database address with its password, a
+signed token, a long value given to a name that says secret). A finding is the file, the line and
+the kind, never the value. `security` reads every commit on every branch once more: a key once
+pushed is published, and the fix is to rotate it. A line the history scan found and a person read
+is kept in `leaks.REVIEWED` with why it is no secret; a test's fake value carries
+`# gate: not a secret` on its line.
+
+## Libraries with known holes
+
+`security` asks the public OSV list (api.osv.dev) about every pin in `constraints.txt`, every
+package in the app's `Package.resolved` and the robot's framework and components in
+`dependencies.lock`. Critical or high with a fixed version fails. High with no fix fails until
+`vuln_exceptions.json` holds it, `{"<id>": {"until": "YYYY-MM-DD", "why": "..."}}`, and is then a
+warning until that date. Medium and low are said, never failed. A list that cannot be reached, or
+answers something else, is blocked, never passed. A hole the list says nothing of counts as high.
+
+## A fix carries its test
+
+A commit whose message says it fixes something (fix, bug, regression, إصلاح and the like) and
+changes code must change a test too, one that fails without the fix. When no test can show it
+(only the robot or a phone shows it, or it is a setting), the message says so on a line of its
+own:
+
+```
+No-test: only the robot shows it; it is on the board check list
+```
+
+A commit that changes only docs needs nothing.
+
+## Skips
+
+The server tests say every skip with its reason, on every run. In CI a skip fails, except the
+few in `CI_SKIPS_ALLOWED` in `checks.py`, each with the job that does have the tool. A test that
+needs a package from `requirements.txt` imports it; it never skips when it is missing.
 
 ## The baseline
 

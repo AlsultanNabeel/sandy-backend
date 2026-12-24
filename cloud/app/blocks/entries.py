@@ -76,8 +76,10 @@ def get(entry_id: str) -> Optional[Dict[str, Any]]:
 
 def update(entry_id: str, *, text: Optional[str] = None,
            data: Optional[Mapping[str, Any]] = None,
-           at: Optional[datetime] = None, embed: bool = True) -> bool:
-    """Change text / data (replaced whole) / at; True when the entry exists."""
+           at: Optional[datetime] = None, embed: bool = True, merge: bool = False) -> bool:
+    """Change text / data / at; True when the entry exists. ``data`` replaces the whole of it,
+    as the app sends it; with ``merge`` only the keys given change, so a writer that read the row
+    a while ago (the category asked of the model) never puts back what changed since."""
     coll = _base.coll(_base.ENTRIES)
     if coll is None or not entry_id:
         return False
@@ -89,7 +91,9 @@ def update(entry_id: str, *, text: Optional[str] = None,
         changes["text"] = str(text).strip()
         # A stale vector would keep matching the old wording.
         changes["embedding"] = embed_text(changes["text"]) if embed else None
-    if data is not None:
+    if data is not None and merge:
+        changes.update({f"data.{k}": v for k, v in validate(LOG, current["kind"], data).items()})
+    elif data is not None:
         changes["data"] = validate(LOG, current["kind"], data)
     if at is not None:
         changes["at"] = at

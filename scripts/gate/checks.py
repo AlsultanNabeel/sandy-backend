@@ -15,14 +15,17 @@ from pathlib import Path
 
 import c_order
 import debt
+import leaks
 import queries
 import speed
 import tools
+import vulns
 from core import (BLOCKED, FAILED, NEEDS_ROBOT, PASSED, SKIPPED, Check, Context, Finding,
                   Result, git, run_tool, tracked_files)
 
 FAST_FULL = frozenset({"fast", "full"})
 FULL = frozenset({"full"})
+SECURITY = frozenset({"security"})
 SPEED = frozenset({"speed"})
 
 # Coverage of cloud/app may not fall under this. 86 sits under the 88.6 of 22 Dec 2026: close
@@ -40,23 +43,50 @@ def _rel(ctx: Context, path: str) -> str:
 
 # ── The whole tree ───────────────────────────────────────────────────────────
 
-_SECRET = re.compile(r"(^|/)\.env($|\.)|.*(gcloud|service[-_]account).*key.*\.json$"
-                     r"|.*\.(pem|p12|pfx|key)$", re.I)
-
-
 def secret_scan(ctx: Context) -> Result:
-    found = []
-    for path in tracked_files(ctx.root):
-        if not _SECRET.match(path) or path.endswith(".env.example"):
-            continue
-        # The firmware's public signing key ships in the firmware; it passes while it holds no
-        # private key.
-        if path.endswith("fw_pubkey.pem"):
-            if "PRIVATE KEY" not in (ctx.root / path).read_text(errors="replace"):
-                continue
-        found.append(Finding(path, None, "a file that looks like a secret is in the tree",
-                             "remove it from git and rotate the key it holds"))
+    """Secrets in the tree, by a file's name and by its words: the file, the line and the kind,
+    never the value."""
+    found = [Finding(path, line, f"{kind} is in the tree",
+                     "take it out of git, rotate it, and keep it in the host's settings")
+             for path, line, kind in leaks.in_tree(ctx.root, tracked_files(ctx.root))]
     return Result(FAILED if found else PASSED, findings=found)
+
+
+def secret_history(ctx: Context) -> Result:
+    """Secrets any commit ever added, on every branch: a key once pushed is a key published,
+    whatever came after it."""
+    found = [Finding(f"{path} ({sha})", line, f"{kind} was committed",
+                     "rotate it: taking it out of the history does not take it back")
+             for sha, path, line, kind in leaks.in_history(ctx.root)]
+    return Result(FAILED if found else PASSED, findings=found)
+
+
+_LISTS = {"server": "constraints.txt", "robot": "firmware/brain-core/dependencies.lock",
+          "app": "ios/SandyApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"}
+
+
+def vulnerable_libraries(ctx: Context) -> Result:
+    """Known holes in the server's, the app's and the robot's libraries (`vulns`)."""
+    pkgs = vulns.packages(ctx.root)
+    if not pkgs:
+        return Result(BLOCKED, "no library list found", [Finding("constraints.txt", None,
+                      "the pins are not where the check reads them", "look at vulns.packages")])
+    try:
+        found = vulns.ask(pkgs)
+    except LookupError as exc:
+        return Result(BLOCKED, str(exc), [Finding("api.osv.dev", None, str(exc),
+                                                  "run it again where the list can be reached")])
+    blocking, warnings, reported = vulns.judged(found, vulns.exceptions(ctx.root))
+
+    def said(hole: dict, why: str) -> str:
+        return f"{hole['id']} in {hole['name']} {hole['version']}: {why}"
+    findings = [Finding(_LISTS[h["part"]], None, said(h, why), "raise it to a fixed version, or "
+                        "for one with no fix add it to scripts/gate/vuln_exceptions.json")
+                for h, why in blocking]
+    findings += [Finding(_LISTS[h["part"]], None, said(h, why)) for h, why in warnings + reported]
+    detail = (f"{len(pkgs)} libraries: {len(blocking)} blocking, {len(warnings)} allowed until "
+              f"their date, {len(reported)} medium or low")
+    return Result(FAILED if blocking else PASSED, detail, findings)
 
 
 def _baseline_at_base(ctx: Context) -> dict | None:
@@ -132,6 +162,41 @@ def unused_code(ctx: Context) -> Result:
     return _against_baseline(ctx, "unused", now, say)
 
 
+# A commit that says it fixes a bug carries a test that would have caught it. The one way out is
+# a line of its own in the message, "No-test: " and the reason (a doc, a setting, the robot).
+# "fixed" only opening a line: inside a sentence it is as often "a fixed 1.5 s".
+_SAYS_FIX = re.compile(r"\b(fix(es|ing)?|bug(s|fix)?|hotfix|regression)\b|^fixed\b"
+                       r"|إصلاح|تصليح|تصحيح|صلّحت|صلحت|خلل|غلط", re.I | re.M)
+NO_TEST = re.compile(r"^No-test: \S.{3,}$", re.M)
+_CODE = ("cloud/", "firmware/", "ios/", "scripts/")
+_TEST_PATHS = ("tests/", "ios/SandyAppTests/", "ios/SandyLayoutEngineTests/")
+
+
+def fixes_carry_a_test(ctx: Context) -> Result:
+    if ctx.base is None:
+        return Result(SKIPPED, "no base branch to list this change's commits")
+    since = git(ctx.root, "merge-base", ctx.base, "HEAD")
+    log = since and git(ctx.root, "log", "--no-merges", "--format=%H%x00%B%x01",
+                        f"{since.strip()}..HEAD")
+    if log is None:
+        return Result(BLOCKED, f"git could not list the commits since {ctx.base}")
+    findings, seen = [], 0
+    for entry in filter(str.strip, log.split("\x01")):
+        sha, _, message = entry.strip().partition("\x00")
+        if not _SAYS_FIX.search(message) or NO_TEST.search(message):
+            continue
+        paths = (git(ctx.root, "show", "--name-only", "--format=", sha) or "").split()
+        if not any(p.startswith(_CODE) for p in paths):
+            continue                         # a doc or a setting: no code to test
+        seen += 1
+        if not any(p.startswith(_TEST_PATHS) for p in paths):
+            findings.append(Finding(sha[:8], None, f"says it fixes a bug and changes no test: "
+                                    f"{message.strip().splitlines()[0][:80]}",
+                                    "add a test that fails without the fix, or a line "
+                                    "'No-test: <the reason>' in the message"))
+    return Result(FAILED if findings else PASSED, f"{seen} fix commits", findings)
+
+
 # ── The server ───────────────────────────────────────────────────────────────
 
 def ruff(ctx: Context) -> Result:
@@ -164,6 +229,31 @@ def bandit(ctx: Context) -> Result:
     if code and not findings:
         findings.append(Finding("cloud/", None, out.strip()[-300:], "run bandit by hand"))
     return Result(FAILED if code else PASSED, findings=findings)
+
+
+# A skip is said with its reason on every run. In CI a skip fails, but for these: each names what
+# that job has not got on purpose, and the job that has it.
+CI_SKIPS_ALLOWED = (
+    "no ESP-IDF here",                    # the test job has no ESP-IDF; the firmware job builds
+    "app: SwiftLint is blocked here",     # the test job has no SwiftLint; the ios job runs it
+)
+_SKIP_LINE = re.compile(r"^SKIPPED \[(\d+)\] (\S+?):(\d+): (.*)$", re.M)
+
+
+def _skips(ctx: Context, out: str) -> tuple[str, list[Finding]]:
+    """The skips by reason, and in CI a finding for each one not allowed there."""
+    by_reason: dict[str, int] = {}
+    findings = []
+    for m in _SKIP_LINE.finditer(out):
+        n, path, line, why = int(m.group(1)), m.group(2), int(m.group(3)), m.group(4).strip()
+        short = why.split(": gate ")[0][:60]       # the gate's own tests add the gate's output
+        by_reason[short] = by_reason.get(short, 0) + n
+        if ctx.ci and not any(a in why for a in CI_SKIPS_ALLOWED):
+            findings.append(Finding(path, line, f"skipped in CI: {why[:200]}",
+                                    "give the CI job what the test needs, or say why in "
+                                    "CI_SKIPS_ALLOWED"))
+    said = "; ".join(f"{n} {why}" for why, n in sorted(by_reason.items(), key=lambda x: -x[1]))
+    return (f"skipped: {said}" if said else ""), findings
 
 
 _TESTS_FOR_ALL = ("tests/conftest.py", "conftest.py", "pytest.ini", "requirements",
@@ -246,7 +336,7 @@ def server_tests(ctx: Context) -> Result:
     selected = tests_for(ctx)
     if selected == []:
         return Result(SKIPPED, "no server test reads what changed")
-    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfE"]
+    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs"]
     if selected is None:
         cmd += ["tests/"]
         if ctx.level == "full":
@@ -258,6 +348,9 @@ def server_tests(ctx: Context) -> Result:
     scope = "all" if selected is None else f"{len(selected)} files"
     detail = f"{scope}: " + ", ".join(f"{n} {k}" for k, n in counts.items()) if counts else scope
     findings = _test_findings(ctx, out)
+    skipped, skip_findings = _skips(ctx, out)
+    findings += skip_findings
+    detail += f" ({skipped})" if skipped else ""
     cov = re.search(r"FAIL Required test coverage of \S+ not reached\. Total coverage: (\S+)", out)
     if cov:
         findings.append(Finding("cloud/app", None, f"coverage {cov.group(1)}, the floor is "
@@ -268,7 +361,7 @@ def server_tests(ctx: Context) -> Result:
         findings.append(Finding("tests/", None, out.strip()[-400:], "run pytest by hand"))
     if code == 5 and not counts:
         return Result(FAILED, "pytest collected no tests", findings)
-    return Result(FAILED if code else PASSED, detail, findings)
+    return Result(FAILED if code or skip_findings else PASSED, detail, findings)
 
 
 # ── The robot ────────────────────────────────────────────────────────────────
@@ -591,10 +684,14 @@ def _check(name: str, areas: set[str], levels: frozenset[str], run) -> Check:
 
 CHECKS: list[Check] = [
     _check("repo: no secrets in the tree", {"repo"}, FAST_FULL, secret_scan),
+    _check("repo: no secrets in the history", {"repo"}, SECURITY, secret_history),
+    _check("repo: no known holes in the libraries", {"server", "app", "robot"}, SECURITY,
+           vulnerable_libraries),
     _check("repo: the baseline only shrinks", {"repo"}, FAST_FULL, baseline_only_shrinks),
     _check("repo: no file grows too big", {"repo"}, FAST_FULL, file_size),
     _check("repo: no new repeated code", {"repo"}, FAST_FULL, duplicate_code),
     _check("repo: no new unused code", {"repo"}, FAST_FULL, unused_code),
+    _check("repo: a fix carries its test", {"repo"}, FAST_FULL, fixes_carry_a_test),
     _check("server: ruff", {"server"}, FAST_FULL, ruff),
     _check("server: bandit", {"server"}, FAST_FULL, bandit),
     _check("server: tests", {"server"}, FAST_FULL, server_tests),

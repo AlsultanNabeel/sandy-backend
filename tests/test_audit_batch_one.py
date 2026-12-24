@@ -151,7 +151,6 @@ def test_live_session_stops_the_reader_when_setup_fails(monkeypatch):
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
     monkeypatch.setattr(sess, "_send_json", lambda ws, payload: None)
 
-    pytest.importorskip("google.genai")
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
 
     class _WS:

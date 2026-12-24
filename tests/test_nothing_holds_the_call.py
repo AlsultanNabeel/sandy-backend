@@ -10,7 +10,6 @@ import time
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
-pytest.importorskip("google.genai")
 
 from test_voice_relay import _audio, _content, _Gemini, _Ws, alone  # noqa: E402
 

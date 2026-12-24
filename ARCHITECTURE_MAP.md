@@ -1316,6 +1316,12 @@ scan, `routines.accounts_to_scan`, which reads only ids (`sandy_event_seq`'s `_i
 `sandy_traces`' users of the last day) and claims each night's scan with a conditional write on
 `sandy_users.routine_scanned`; everything after it runs in that account's tenant (§2.4d).
 
+`tests/test_cross_tenant_http.py` ends by walking every route the app serves and every tool she
+can call, read from the code (`url_map`, `HANDLERS`), as a second account holding the first one's
+ids and names, with a row of the first in every collection the code opens: nothing of it may change,
+go or come back. A route added later is walked with no line written; a socket or a periodic job
+names the test that proves it instead (`NOT_WALKED`, `JOBS`), and a new job with none fails.
+
 ### 2.7 Actuation ownership
 
 Changed 14 Aug 2026 — commit `45b956b`. Read this before touching device control.
@@ -1640,7 +1646,7 @@ capped at 2000 characters and `data`/`payload` at 8000 of JSON:
 | `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`table_versions.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
 | `GET/PUT /api/layout` | (`api/layout_api.py`, `require_auth`, since 20 Dec 2026) his pages and every component on them, `features/screen_layout` (`UI_CUSTOMIZATION.md`): `GET` is the document as drawn (`complete`: a built-in part neither placed nor taken off is added) with `rev`, `can_undo`, `can_redo`. `PUT {doc, base_rev}` is the editor's whole document, cleaned against his devices (unknown kinds and refs dropped, sizes clamped to `CAPS`, ids made unique, caps kept); 409 `{error: "stale", doc}` when `base_rev` is no longer the stored revision. The editor undoes, redoes and resets on its draft, so there is no other route; talk's undo and redo step through the server's last 20 documents (`screen_layout.step`). Until 20 Dec 2026 it was `/api/layout/<screen>` with one ordered list per screen; that route is gone and its stored lists migrate |
 | `POST /api/budget` | `{amount}`: the monthly spending limit on `sandy_users.budget` (0 removes it); the app rings at 80% and 100%, and `remember` of an expense tells the model past 80% |
-| (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model) |
+| (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model). It writes `data.category` alone (`entries.update(merge=True)`), as the purchase link writes `data.item_ids` alone, so neither puts back an old copy of the row over the other or over his edit made meanwhile |
 | `POST /api/summary` | `{period, focus?}` → `{text, count}`: the brain's `summarize` rows, one model call (`brain/summary.py`); metered; nothing recorded → a fixed sentence, no call |
 
 Datetimes go out as ISO in the user's zone and come in as ISO (naive = user's
@@ -3787,8 +3793,10 @@ checks; a path it cannot place runs everything. Each check says passed, failed, 
 (a tool missing) or needs the robot, and a failure names the file and line. The checks are one
 list, `CHECKS` in `scripts/gate/checks.py`; the debt they hold back (big files, repeated code,
 unused names, SwiftLint warnings) is `scripts/gate/baseline.json`, which can only go down.
-`tests/test_gate.py` plants each kind of fault in a throwaway repository.
-A third level, `speed`, runs on its own (README, «The speed level»): every query the server's
+`tests/test_gate.py` plants each kind of fault in a throwaway repository. A commit that says it
+fixes a bug changes a test, or says why not on a line `No-test: <reason>`. The server tests name
+every skip with its reason, and in CI a skip fails unless `CI_SKIPS_ALLOWED` lists it.
+A fourth level, `speed`, runs on its own (README, «The speed level»): every query the server's
 code makes in the tests held to the indexes it makes as it boots or on first use (`tests/query_recorder.py`,
 `scripts/gate/queries.py`, the known ones the `queries` list of the baseline), the main routes'
 answer times on test data with her model replaced (`speed_server.py`), the app's start

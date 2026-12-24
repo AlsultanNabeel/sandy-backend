@@ -19,7 +19,7 @@ from app.api.voice_ws import session as sess
 from app.features import radio_store as R
 from app.utils.user_profiles import active_user_profile_context
 
-simple_websocket = pytest.importorskip("simple_websocket")
+import simple_websocket
 CHUNK = b"\x02\x00" * 960
 
 

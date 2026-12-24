@@ -17,7 +17,6 @@ import numpy as np
 import pytest
 from brain_fakes import brain_db  # noqa: F401
 
-pytest.importorskip("google.genai")
 
 _FRAME_S = 0.04
 

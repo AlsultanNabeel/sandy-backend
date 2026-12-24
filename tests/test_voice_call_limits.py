@@ -14,7 +14,6 @@ import time
 
 import pytest
 
-pytest.importorskip("google.genai")
 
 
 def _silence() -> bytes:

@@ -16,7 +16,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-pytest.importorskip("google.genai")
 
 
 def _voice() -> bytes:

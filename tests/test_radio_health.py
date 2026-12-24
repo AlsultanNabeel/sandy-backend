@@ -129,7 +129,6 @@ def _wav(seconds=1.0, rate=16000, channels=2):
 
 
 def test_the_decoder_hands_the_robot_24k_mono_in_40ms_chunks():
-    pytest.importorskip("av")
     info = {}
     chunks = list(S.pcm_chunks(_wav(), info=info))
     assert chunks and all(len(c) == S.CHUNK_BYTES for c in chunks)
@@ -138,7 +137,6 @@ def test_the_decoder_hands_the_robot_24k_mono_in_40ms_chunks():
 
 
 def test_garbage_is_a_decode_error():
-    pytest.importorskip("av")
     with pytest.raises(S.StreamError) as caught:
         list(S.pcm_chunks(io.BytesIO(b"\x00not audio at all" * 100)))
     assert caught.value.code == "decode"

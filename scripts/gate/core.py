@@ -21,9 +21,9 @@ SKIPPED = "skipped"
 BLOCKED = "blocked"
 NEEDS_ROBOT = "needs the robot"
 
-# The levels, cheapest first. A later stage adds one here (security, contracts) and tags its
-# checks with it; nothing else changes. Speed measures, so it runs on its own, never inside full.
-LEVELS = ("fast", "full", "speed")
+# The levels, cheapest first. A later stage adds one here (contracts) and tags its checks with it;
+# nothing else changes. Security and speed run on their own, never inside full.
+LEVELS = ("fast", "full", "security", "speed")
 
 # The parts of Sandy a change can touch. "repo" is the whole tree: checks on it run for any change.
 AREAS = ("server", "app", "robot", "repo")
