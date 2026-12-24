@@ -129,7 +129,7 @@ def test_live_session_stops_the_reader_when_setup_fails(monkeypatch):
     connection attempt leaked one of each — and a robot retries."""
     import asyncio
 
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import memory, session as sess
 
     stopped = {"n": 0}
 
@@ -160,11 +160,11 @@ def test_live_session_stops_the_reader_when_setup_fails(monkeypatch):
             pass
 
     # A paired board: one nobody paired is turned away before the reader starts.
-    sess.set_voice_identity("u1")
+    memory.set_voice_identity("u1")
     try:
         asyncio.run(sess._live_session(_WS(), "test"))
     finally:
-        sess.set_voice_identity("")
+        memory.set_voice_identity("")
     assert stopped["n"] == 1, "a session that fails during setup must stop its reader"
 
 

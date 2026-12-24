@@ -104,10 +104,10 @@ class _WS:
 
 @pytest.mark.parametrize("version", [shapes.APP_NOW, shapes.APP_BEFORE])
 def test_the_call_each_app_opens(server, version):
-    from app.api.voice_ws import session
+    from app.api.voice_ws import handshake
     ws = _WS({"type": "hello", "token": auth_handlers.make_token("user", "u1"),
               **shapes.APP_HELLO[version]})
-    assert session._authenticate(ws, "test"), ws.sent
+    assert handshake._authenticate(ws, "test"), ws.sent
     problems = broken(ws.sent[-1], shapes.VOICE_APP, "the call's auth_ok", [version])
     assert not problems and ws.sent[-1]["type"] == "auth_ok", "\n".join(problems)
 
@@ -123,11 +123,11 @@ def test_the_robots_signed_hello_is_answered(server, monkeypatch, version):
     """Both versions sign the same hello today; each keeps its own run so a change to one
     version's hello is added here beside the other's."""
     from app.api.voice_ws import _config
-    from app.api.voice_ws import session
+    from app.api.voice_ws import handshake
     monkeypatch.setattr(_config, "_HMAC_KEY", SHARED)
-    monkeypatch.setattr(session, "_HMAC_KEY", SHARED)
+    monkeypatch.setattr(handshake, "_HMAC_KEY", SHARED)
     ws = _WS(_signed())
-    assert session._authenticate(ws, "test"), ws.sent
+    assert handshake._authenticate(ws, "test"), ws.sent
     problems = broken(ws.sent[-1], shapes.VOICE_ROBOT, "the robot's auth_ok", [version])
     assert not problems and ws.sent[-1]["type"] == "auth_ok", "\n".join(problems)
 

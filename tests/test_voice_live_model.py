@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 
 import pytest
+from call_source import call_source
 
 
 class _FakeSession:
@@ -137,12 +138,10 @@ def test_every_candidate_refusing_reports_instead_of_pretending(monkeypatch, loo
 
 def test_the_session_never_re_enters_the_manager():
     """`_live_session` owns the manager and exits it once, in a `finally`."""
-    import pathlib
     import re
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert not re.search(r"^\s*async with cm\b", src, re.M), \
         "the double-enter crash is back"
     assert "await cm.__aexit__(None, None, None)" in src, \
@@ -353,11 +352,9 @@ def test_closing_a_refused_probe_does_not_invent_a_second_failure(monkeypatch, l
     generator, which then does not stop, and `contextlib` raises
     `RuntimeError: generator didn't stop after athrow()` — a second, invented
     error printed with a traceback pointing at the cleanup, not the cause."""
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert "await probe.__aexit__(type(exc), exc, exc.__traceback__)" not in src
     assert "await probe.__aexit__(None, None, None)" in src
 
@@ -414,11 +411,9 @@ def test_the_robot_s_turn_is_always_closed_by_us():
     interrupting her work the way it does in Gemini's own app. What must never
     happen is that detector reaching the robot's path again.
     """
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert ("auto_turns = _APP_TURNS_BY_GEMINI and "
             "get_voice_channel() == _APP_CHANNEL") in src, \
         "automatic detection is no longer confined to the app"

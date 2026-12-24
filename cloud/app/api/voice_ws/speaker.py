@@ -19,7 +19,7 @@ def speaker_gate(user_id: str, channel: str) -> bool:
 
     Both come in as arguments: this runs on pool threads, where the session's context
     does not reach. A Mongo read — never on the audio loop."""
-    from app.api.voice_ws.session import _APP_CHANNEL
+    from app.api.voice_ws._config import _APP_CHANNEL
 
     if channel == _APP_CHANNEL:
         return False
@@ -180,7 +180,7 @@ async def _learn_voice(session, pcm: bytes) -> None:
     when the last one is in she says so in her reply."""
     from google.genai import types
     from app.api.voice_ws.memory import get_voice_channel, get_voice_identity
-    from app.api.voice_ws.session import _APP_CHANNEL
+    from app.api.voice_ws._config import _APP_CHANNEL
 
     user = get_voice_identity()
     if not user or get_voice_channel() == _APP_CHANNEL:

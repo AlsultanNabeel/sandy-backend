@@ -1,101 +1,49 @@
 """voice_ws session."""
 from __future__ import annotations
-import logging
-
 import asyncio
-import hashlib
-import hmac as _hmac
 import json
+import logging
 import re
 import threading
 import time
 import uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pymongo.errors import PyMongoError
 from websockets.exceptions import WebSocketException
-from app.api.voice_ws._config import (
-    logger,
-    _HMAC_KEY,
-    discover_live_models,
-    forget_live_model,
-    live_model_candidates,
-    pinned_live_model,
-    refused,
-    remember_refusal,
-    remember_live_model,
-    _ANTI_REPLAY_MS,
-    _APP_BARGE_MS,
-    _APP_DUPLEX,
-    _APP_PREFIX_MS,
-    _APP_SILENCE_MS,
-    _APP_TURNS_BY_GEMINI,
-    _CALL_IDLE_S,
-    _CALL_MAX_S,
-    TOOL_TIMEOUT_S,
-    _VAD_SILENCE_MS,
-    _BACKLOG_FRAMES,
-    _BARGE_MIN_MS,
-    _VOICED_MIN,
-    _CONTINUE_MIN_MS,
-    _ONSET_VOICED_MS,
-    _CHUNK_BYTES,
-    _HELD_GAP_MS,
-    _HELD_MS_MAX,
-    _JUDGED_MAX_BYTES,
-    _SILENCE_GAP_S,
-    _CHARS_PER_TOKEN,
-    _TALK_KEPT_TOKENS,
-    _TALK_MAX_TOKENS,
-    _VAD_FLOOR_FACTOR,
-    _VAD_FLOOR_MIN_FRAMES,
-    _VAD_FLOOR_MS,
-    _VAD_MAX_UTTER_MS,
-    _VAD_ROOM_MAX,
-    _VAD_ROOM_MS,
-    _VAD_RMS_FLOOR,
-    _VAD_STUCK_MS,
-    _VAD_MIN_UTTER_MS,
-)
-from app.api.voice_ws import calls, face, inbox, listen, noise, resume, speech_lang
-from app.api.voice_ws.speaker import (
-    _RecentAudio,
-    _is_sensitive_call,
-    speaker_gate,
-    _learn_voice,
-    _print_unreadable,
-    _verify_and_inject,
-    _verify_owner,
-)
-from app.api.voice_ws.memory import (
-    brief_told,
-    session_context_for,
-    _save_voice_turn,
-    _stm_chat_id,
-    get_voice_channel,
-    get_voice_identity,
-    load_recent_turns,
-    resolve_speaker_label,
-    set_voice_speaker_label,
-    set_voice_channel,
-    set_voice_identity,
-)
+
 from app.api.metering import listen_seconds_left, voice_seconds_left
+from app.api.voice_ws import calls, face, inbox, listen, noise, resume, speech_lang
+from app.api.voice_ws._config import (
+    TOOL_TIMEOUT_S, _APP_BARGE_MS, _APP_CHANNEL, _APP_PREFIX_MS, _APP_SILENCE_MS, _APP_TURNS_BY_GEMINI,
+    _BACKLOG_FRAMES, _BARGE_MIN_MS, _CALL_IDLE_S, _CALL_MAX_S, _CHARS_PER_TOKEN, _CHUNK_BYTES,
+    _CONTINUE_MIN_MS, _HELD_GAP_MS, _HELD_MS_MAX, _JUDGED_MAX_BYTES, _ONSET_VOICED_MS, _ROBOT_CHANNEL,
+    _SILENCE_GAP_S, _TALK_KEPT_TOKENS, _TALK_MAX_TOKENS, _VAD_FLOOR_FACTOR, _VAD_FLOOR_MIN_FRAMES,
+    _VAD_FLOOR_MS, _VAD_MAX_UTTER_MS, _VAD_MIN_UTTER_MS, _VAD_RMS_FLOOR, _VAD_ROOM_MAX, _VAD_ROOM_MS,
+    _VAD_SILENCE_MS, _VAD_STUCK_MS, _VOICED_MIN, discover_live_models, forget_live_model,
+    live_model_candidates, logger, pinned_live_model, refused, remember_live_model, remember_refusal,
+)
+from app.api.voice_ws.device_reader import _DeviceReader, _send_json
+from app.api.voice_ws.handshake import _authenticate, _caps_var, _client_addr, _device_var, _mode_var
+from app.api.voice_ws.memory import (
+    _save_voice_turn, _stm_chat_id, brief_told, get_voice_channel, get_voice_identity, load_recent_turns,
+    resolve_speaker_label, session_context_for, set_voice_speaker_label,
+)
+from app.api.voice_ws.speaker import (
+    _RecentAudio, _is_sensitive_call, _learn_voice, _print_unreadable, _verify_and_inject, _verify_owner,
+    speaker_gate,
+)
+from app.api.voice_ws.tools import (
+    _build_cached_instruction, _build_live_tools, _dispatch_tool, with_recent_turns,
+)
 from app.brain import honesty, lang
 from app.brain.voice import END_CALL, LISTEN_START, LISTEN_STOP
 from app.features import monitor, robot_voice, trace_store
-from app.utils.stopping import STOPPING
 from app.features.day_brief import greets as greeting
 from app.features.usage_store import add_listen_seconds, add_voice_seconds
-from app.api.voice_ws.tools import (
-    _build_cached_instruction,
-    _build_live_tools,
-    _dispatch_tool,
-    with_recent_turns,
-)
+from app.utils.stopping import STOPPING
 
 
 # After `end_call`: her goodbye still playing on the board, waited for at most this long.
@@ -234,14 +182,6 @@ def _voice_enroll(ws) -> None:
         logger.info("[voice_ws] enroll disconnected from %s", remote)
 
 
-def _client_addr(ws) -> str:
-    """Who connected: behind Heroku's router REMOTE_ADDR is the router, and the router
-    appends the address it saw to X-Forwarded-For, so its last entry is the caller's."""
-    environ = getattr(ws, "environ", None) or {}
-    forwarded = str(environ.get("HTTP_X_FORWARDED_FOR") or "").split(",")[-1].strip()
-    return forwarded or str(environ.get("REMOTE_ADDR") or "?")
-
-
 def _enroll_session(ws, remote: str) -> None:
     """يجمع مقاطع PCM من العميل ويبني بصمة المالك.
 
@@ -307,216 +247,6 @@ def _enroll_session(ws, remote: str) -> None:
 
 # Auth
 
-# The board this connection authenticated as ("" for the app): its call is kept by it.
-_device_var: ContextVar[str] = ContextVar("voice_device", default="")
-# What the board says it can do in its hello (`"caps": ["listen"]`), outside the signature: a
-# board that does not say so is never offered listening mode (its own limits would end the call).
-_caps_var: ContextVar[tuple] = ContextVar("voice_caps", default=())
-# What a board's socket is for (`"mode"` in its hello, outside the signature): ``radio`` is its
-# radio (`radio_relay`), anything else, or none, the call as it always was.
-_mode_var: ContextVar[str] = ContextVar("voice_mode", default="")
-
-
-def _authenticate(ws, remote: str) -> bool:
-    # This server thread served other connections before: whoever it spoke for
-    # then must not carry over to a board nobody has paired yet.
-    set_voice_identity("")
-    set_voice_channel("")
-    _device_var.set("")
-    _caps_var.set(())
-    _mode_var.set("")
-    try:
-        raw = ws.receive(timeout=5)
-    except Exception:
-        logger.warning("[voice_ws] handshake timeout from %s", remote)
-        return False
-
-    if raw is None:
-        return False
-
-    # Browser/app handshake via JWT: {"type":"hello","token":"<jwt>"}; guests are refused.
-    if isinstance(raw, str) and raw.lstrip().startswith("{"):
-        try:
-            _m = json.loads(raw)
-        except Exception:  # noqa: BLE001
-            _m = None
-        if isinstance(_m, dict) and _m.get("type") == "hello" and _m.get("token"):
-            from app.api.auth_handlers import account_allows, verify_token
-            claims = verify_token(str(_m.get("token")))
-            # أي حساب مسجّل (مش «المالك» بس)؛ الهوية بتقيّد كل قراءة وكتابة بالجلسة.
-            if claims and claims.get("role") in ("owner", "user") and account_allows(claims):
-                uid = str(claims.get("user_id") or "")
-                if not uid:
-                    ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
-                    return False
-                from app.api import compat
-                if not compat.app_supported(_m.get(compat.APP_HELLO_FIELD)):
-                    ws.send(json.dumps({"type": "error", "msg": "update_app"}))
-                    return False
-                set_voice_identity(uid)
-                set_voice_channel(_APP_CHANNEL)
-                # `duplex`: افتح المايك وهي بتحكي؛ القرار بالسيرفر عشان التراجع يكون بلا بناء.
-                ws.send(json.dumps({"type": "auth_ok",
-                                    "duplex": _APP_DUPLEX}))
-                logger.info("[voice_ws] app voice OK user=%s remote=%s", uid, remote)
-                return True
-            ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
-            return False
-
-    # HMAC handshake
-    if _HMAC_KEY and isinstance(raw, str):
-        try:
-            msg = json.loads(raw)
-            if msg.get("type") != "hello":
-                raise ValueError("not hello")
-            device_id = str(msg["device_id"])
-            ts = int(msg["ts"])
-            token = str(msg["hmac"])
-            kv = int(msg.get("kv") or 1)
-
-            now_ms = int(time.time() * 1000)
-            if abs(now_ms - ts) > _ANTI_REPLAY_MS:
-                logger.warning("[voice_ws] replay rejected from %s (delta=%d ms)", remote, abs(now_ms - ts))
-                ws.send(json.dumps({"type": "error", "msg": "replay"}))
-                return False
-
-            # A board with its own key says so (`kv` 2) and is checked against it
-            # alone; the shared key is refused once its own key is confirmed.
-            from app.features.device_keys import (
-                KEY_VERSION, KeyUnreadable, confirm_key, enrolment_open, get_key, issue_key,
-            )
-            try:
-                record = get_key(device_id)
-            except KeyUnreadable:
-                # Our fault (the storage key), not the board's: no lockout, key kept.
-                logger.error("[voice_ws] key record of %s cannot be read — check "
-                             "SANDY_LTM_KEY", device_id)
-                ws.send(json.dumps({"type": "error", "msg": "server_error"}))
-                return False
-            if kv == KEY_VERSION:
-                if not record:
-                    # Revoked or never issued: the board re-enrols with the shared key.
-                    logger.warning("[voice_ws] %s signed with a key we do not hold",
-                                   device_id)
-                    ws.send(json.dumps({"type": "error", "msg": "key_unknown"}))
-                    return False
-                sign_key = record["key"]
-            else:
-                sign_key = _HMAC_KEY
-
-            expected = _hmac.new(
-                sign_key,
-                f"{device_id}{ts}".encode(),
-                hashlib.sha256,
-            ).hexdigest()
-            if not _hmac.compare_digest(expected, token):
-                logger.warning("[voice_ws] HMAC invalid from %s", remote)
-                ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
-                return False
-            if _hello_seen_before(device_id, ts, token):
-                # The same signed hello again inside its window: a recording, not the board.
-                logger.warning("[voice_ws] hello from %s replayed (remote=%s)", device_id, remote)
-                ws.send(json.dumps({"type": "error", "msg": "replay"}))
-                return False
-            if kv == KEY_VERSION and record["state"] == "issued":
-                confirm_key(device_id)
-
-            # الروبوت بيحكي باسم صاحبه المسجّل بالوحدة؛ لوح غير مربوط بيحكي بلا ذاكرة شخص.
-            from app.features.node_store import get_node_any_tenant
-            node = get_node_any_tenant(device_id) or {}
-            owner = str(node.get("user_id") or "")
-            own_key = bool(record) and record["state"] == "confirmed"
-            if kv != KEY_VERSION and owner and (own_key or not enrolment_open(device_id)):
-                # Paired and on the shared key though it has its own (its memory was wiped), or
-                # past its window without taking one: the shared key would speak for it for
-                # ever. Its owner re-keys it, and it is told so.
-                logger.warning("[voice_ws] shared key refused for %s, it needs its own "
-                               "— re-key needed (remote=%s)",
-                               device_id, remote)
-                ws.send(json.dumps({"type": "error", "msg": "rekey_needed"}))
-                return False
-            if owner:
-                set_voice_identity(owner)
-            else:
-                logger.warning("[voice_ws] device %s is not paired to anyone", device_id)
-            set_voice_channel(_ROBOT_CHANNEL)
-            _device_var.set(device_id)
-            caps = msg.get("caps")
-            _caps_var.set(tuple(str(c) for c in caps[:8]) if isinstance(caps, list) else ())
-            _mode_var.set("radio" if msg.get("mode") == "radio" else "")
-
-            reply: Dict[str, Any] = {"type": "auth_ok"}
-            if not owner:
-                # Nobody's yet: its control link takes the pairing code and its erase only.
-                reply["limited"] = True
-
-            # A paired board still on the shared key gets its own key in this reply.
-            if kv != KEY_VERSION and owner:
-                try:
-                    own = issue_key(device_id)
-                    if own:
-                        reply["device_key"] = own
-                except Exception as exc:  # noqa: BLE001 — enrolment is extra, not a gate
-                    logger.warning("[voice_ws] device key issue failed for %s: %s",
-                                   device_id, exc)
-
-            ws.send(json.dumps(reply))
-            logger.info("[voice_ws] auth OK device=%s owner=%s remote=%s key=%s",
-                        device_id, owner or "—", remote,
-                        "own" if kv == KEY_VERSION else
-                        ("issued" if "device_key" in reply else "shared"))
-            return True
-        except (KeyError, TypeError, ValueError) as exc:
-            # The hello itself is malformed: the board's doing, and it backs off.
-            logger.warning("[voice_ws] handshake error from %s: %s", remote, exc)
-            ws.send(json.dumps({"type": "error", "msg": "bad_handshake"}))
-            return False
-        except Exception as exc:  # noqa: BLE001 — anything else is ours (a database read)
-            logger.error("[voice_ws] handshake failed on our side for %s: %s", remote, exc)
-            ws.send(json.dumps({"type": "error", "msg": "server_error"}))
-            return False
-
-    # No device key configured: a board's hello is refused, never let in open.
-    if not _HMAC_KEY:
-        logger.error("[voice_ws] SANDY_WS_HMAC_KEY is not set, refusing %s", remote)
-        ws.send(json.dumps({"type": "error", "msg": "auth_not_configured"}))
-        return False
-
-    ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
-    return False
-
-
-# Each signed hello is let in once, across workers: kept past its ±30 s window, then the
-# database drops it by itself.
-_HELLOS = "sandy_voice_hellos"
-_HELLO_KEPT_S = 2 * _ANTI_REPLAY_MS // 1000 + 60
-_hello_index_on: Any = None   # the database its TTL index was made on
-
-
-def _hello_seen_before(device_id: str, ts: int, token: str) -> bool:
-    """Record this hello; True when it was already used. Raises on a database failure
-    (the handshake answers that as our fault)."""
-    global _hello_index_on
-    from datetime import datetime, timezone
-
-    from pymongo.errors import DuplicateKeyError
-
-    from app.db import get_db
-
-    db = get_db()
-    if db is None:
-        return False
-    coll = db[_HELLOS]
-    if _hello_index_on is not db:
-        coll.create_index("at", expireAfterSeconds=_HELLO_KEPT_S)
-        _hello_index_on = db
-    seen = hashlib.sha256(f"{device_id}|{ts}|{token}".encode()).hexdigest()
-    try:
-        coll.insert_one({"_id": seen, "at": datetime.now(timezone.utc)})
-    except DuplicateKeyError:
-        return True
-    return False
-
 
 # Gemini Live session
 
@@ -547,123 +277,6 @@ class _BoundedSession:
         async def bounded(*args, **kwargs):
             return await asyncio.wait_for(attr(*args, **kwargs), _SEND_TIMEOUT_S)
         return bounded
-
-
-class _DeviceReader:
-    """Drain the device socket from the moment the session starts.
-
-    Opening Live takes seconds; unread frames would block the robot's writes and it
-    would hang up. The buffer is bounded in bytes (frames are 40 ms from the app and
-    128 ms from the board, so a frame count meant nothing) and drops the oldest frames
-    when full.
-    """
-
-    # Eight seconds of 16 kHz 16-bit mono.
-    _MAX_BYTES = 8 * 16000 * 2
-
-    # Each blocking read waits at most this long, so a stopped reader exits
-    # promptly: a parked executor thread stalls asyncio.run() shutdown and holds
-    # one of gunicorn's 16 threads.
-    _POLL_S = 0.25
-
-    # Returned on close, so a real close isn't confused with a quiet poll.
-    _CLOSED = object()
-
-    def __init__(self, ws, max_bytes: int = _MAX_BYTES):
-        self._ws = ws
-        self._q: asyncio.Queue = asyncio.Queue()
-        self._max_bytes = max_bytes
-        self._bytes = 0
-        self._task: Optional[asyncio.Task] = None
-        self._stop = False
-        # True once the device's socket is gone ("robot hung up" vs "Gemini did").
-        self.finished = False
-        # Own single-thread pool: asyncio.run() only waits on the default executor,
-        # and outbound audio shouldn't queue behind parked readers.
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-rx")
-        self.dropped = 0
-        # When the robot last said someone talked over her (its own voice detector), and
-        # who is told at once (the relay, which stops her reply there).
-        self.barged_at: Optional[float] = None
-        self.on_barge: Optional[Callable[[], None]] = None
-        self.on_talk_over: Optional[Callable[[], None]] = None
-        # When the device last said he is done listening ({"type":"listen_end","by":…}): the
-        # robot's wake word or the app's button.
-        self.listen_end_at: Optional[float] = None
-        self.listen_end_by = ""
-
-    def start(self) -> "_DeviceReader":
-        self._task = asyncio.create_task(self._run())
-        return self
-
-    def _receive_once(self):
-        """One bounded blocking read. `_CLOSED` when the socket is finished."""
-        try:
-            return self._ws.receive(timeout=self._POLL_S)
-        except Exception:      # ConnectionClosed, or the socket died under us
-            return self._CLOSED
-
-    async def _run(self) -> None:
-        loop = asyncio.get_event_loop()
-        while not self._stop:
-            try:
-                chunk = await loop.run_in_executor(self._pool, self._receive_once)
-            except Exception:  # noqa: BLE001 — pool shut down under us; we are done
-                break
-            if chunk is self._CLOSED:
-                break
-            if chunk is None:
-                continue       # quiet quarter second — the device is just silent
-            if isinstance(chunk, str):
-                if "barge_in" in chunk:
-                    # The robot heard someone talk over her and already silenced her.
-                    self.barged_at = time.monotonic()
-                    if self.on_barge is not None:
-                        self.on_barge()
-                elif "listen_end" in chunk:
-                    self.listen_end_by = "wake" if '"wake"' in chunk else "button"
-                    self.listen_end_at = time.monotonic()
-                continue
-            if not isinstance(chunk, (bytes, bytearray)):
-                continue
-            data = bytes(chunk)
-            while self._bytes + len(data) > self._max_bytes and not self._q.empty():
-                self._bytes -= len(self._q.get_nowait() or b"")
-                self.dropped += 1
-            self._q.put_nowait(data)
-            self._bytes += len(data)
-        self.finished = True
-        # Wake whoever is waiting so the bridge ends instead of hanging.
-        self._q.put_nowait(None)
-
-    def pending(self) -> int:
-        """Frames waiting to be read: empty means live, anything else is stored speech."""
-        return self._q.qsize()
-
-    async def frames(self):
-        """Yield PCM frames, oldest buffered first, until the device goes away.
-
-        Every frame is whole 16-bit samples: a socket message can end mid-sample (an odd
-        length), and decoding that one crashed the call. The stray byte waits for the next.
-        """
-        carry = b""
-        while True:
-            chunk = await self._q.get()
-            if chunk is None:
-                return
-            self._bytes -= len(chunk)
-            chunk = carry + chunk
-            cut = len(chunk) - len(chunk) % 2
-            chunk, carry = chunk[:cut], chunk[cut:]
-            if chunk:
-                yield chunk
-
-    def stop(self) -> None:
-        self._stop = True
-        if self._task:
-            self._task.cancel()
-        # wait=False: the reader notices `_stop` within _POLL_S and exits by itself.
-        self._pool.shutdown(wait=False)
 
 
 # How long a refusal (a close frame arriving later) gets before a candidate counts as good.
@@ -1416,10 +1029,6 @@ _BARGE_TRUST_S = 3.0
 # من سكوت المستخدم لأول صوت منها، بنعتبرها «عم ترد» حتى لو ما وصل بايت.
 _REPLY_WARMUP_S = 8.0
 
-
-# اسم القناة لمكالمة التطبيق: بينحفظ مع كل جملة وبيفرّق مسار التطبيق عن الروبوت.
-_APP_CHANNEL = "مكالمة التطبيق"
-_ROBOT_CHANNEL = "الروبوت"
 
 # سؤال ردّت عليه بس تفريغه رجع فاضي: بينحفظ هيك بدل النقط.
 _UNHEARD_QUESTION = "(سؤال صوتي ما انكتب نصّه)"
@@ -2958,8 +2567,3 @@ def _is_her_audio(mime: str) -> bool:
     return m.startswith("audio/pcm") and ("rate=" not in m or "rate=24000" in m)
 
 
-def _send_json(ws, payload: Dict[str, Any]) -> None:
-    try:
-        ws.send(json.dumps(payload, ensure_ascii=False))
-    except Exception:
-        logging.getLogger(__name__).debug("ignoring non-critical error", exc_info=True)

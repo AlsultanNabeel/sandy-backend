@@ -22,6 +22,7 @@ import asyncio
 
 import numpy as np
 import pytest
+from call_source import call_source
 
 
 def _tone(n: int, level: float):
@@ -30,7 +31,6 @@ def _tone(n: int, level: float):
 
     t = np.arange(int(n)) / 16000
     return (level * np.sqrt(2) * np.sin(2 * np.pi * 160 * t)).astype("<i2")
-
 
 
 class _Session:
@@ -312,7 +312,7 @@ def test_a_bang_while_she_is_quiet_does_not_open_a_turn(loop):
 def test_a_frame_cut_mid_sample_does_not_end_the_call(loop):
     """Live log: «buffer size must be a multiple of element size» and the call dropped. A
     message can end mid-sample; the stray byte now waits for the next one."""
-    from app.api.voice_ws.session import _DeviceReader
+    from app.api.voice_ws.device_reader import _DeviceReader
 
     reader = _DeviceReader(ws=None)
     for part in (b"\x01\x00\x02", b"\x00\x03\x00", b"\x04", None):
@@ -486,11 +486,9 @@ def test_with_his_level_unknown_the_app_keeps_the_long_bar():
 
 
 def test_the_app_call_is_marked_as_the_apps():
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert 'live_state["app"] = _channel == _APP_CHANNEL' in src
 
 

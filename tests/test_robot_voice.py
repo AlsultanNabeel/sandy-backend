@@ -350,7 +350,7 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
     from test_voice_relay import _Gemini, _Ws
 
     from app.api.voice_ws import memory
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import _config
     from test_voice_relay import alone
     pushed, cuts, holds = [], [], []
     monkeypatch.setattr(V, "route", lambda uid: route)
@@ -358,7 +358,7 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
     monkeypatch.setattr(V, "cut", lambda node: cuts.append(node))
     monkeypatch.setattr(V, "hold", lambda node, s: holds.append((node, s)))
     ws, state = _Ws(), {}
-    channel = memory._channel_name.set(sess._APP_CHANNEL)
+    channel = memory._channel_name.set(_config._APP_CHANNEL)
     try:
         asyncio.run(alone(ws, _Gemini(script), state))
     finally:

@@ -1,8 +1,7 @@
 """A call's waiting time has to be measurable from the log, not guessed."""
-import pathlib
+from call_source import call_source
 
-SRC = (pathlib.Path(__file__).resolve().parents[1]
-       / "cloud/app/api/voice_ws/session.py").read_text(encoding="utf-8")
+SRC = call_source()
 
 
 def test_session_open_reports_where_the_time_went():

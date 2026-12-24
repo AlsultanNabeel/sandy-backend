@@ -15,7 +15,7 @@ from test_voice_ws_integration import (  # noqa: F401
 )
 
 from app.api.voice_ws import calls, radio_relay
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import _config, session as sess
 from app.features import radio_store as R
 from app.utils.user_profiles import active_user_profile_context
 
@@ -142,7 +142,7 @@ def test_stop_in_a_robot_call_sends_want_false(radio, monkeypatch):
 
 def test_the_apps_call_hands_the_player_the_change(radio, monkeypatch):
     radio_change = {"action": "play", "where": "phone", "rev": 3, "station": {"name": "One", "url": "u"}}
-    monkeypatch.setattr(sess, "get_voice_channel", lambda: sess._APP_CHANNEL)
+    monkeypatch.setattr(sess, "get_voice_channel", lambda: _config._APP_CHANNEL)
     monkeypatch.setattr(sess, "_dispatch_tool", lambda *a: {"ok": True, "reply": "ok", "radio": radio_change})
     ws = _call(radio)
     radio.gemini.push(_msg(tool_call=NS(function_calls=[NS(id="t1", name="radio_play", args={})])))

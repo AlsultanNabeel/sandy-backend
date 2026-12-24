@@ -8,7 +8,7 @@ import mongomock
 import pytest
 
 from app import db as appdb
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import handshake
 
 SHARED = b"shared-test-key"
 
@@ -42,9 +42,9 @@ def _hello(device_id, key, kv=None):
 def db(monkeypatch):
     d = mongomock.MongoClient().db
     appdb.configure(d)
-    monkeypatch.setattr(sess, "_HMAC_KEY", SHARED)
-    monkeypatch.setattr(sess, "set_voice_identity", lambda *_: None)
-    monkeypatch.setattr(sess, "set_voice_channel", lambda *_: None)
+    monkeypatch.setattr(handshake, "_HMAC_KEY", SHARED)
+    monkeypatch.setattr(handshake, "set_voice_identity", lambda *_: None)
+    monkeypatch.setattr(handshake, "set_voice_channel", lambda *_: None)
     d["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "owner-1"})
     from app.features.device_keys import open_enrolment
     open_enrolment("8421")          # the owner just paired it
@@ -54,7 +54,7 @@ def db(monkeypatch):
 
 def _auth(hello):
     ws = _WS(hello)
-    return sess._authenticate(ws, "test"), ws.sent[-1]
+    return handshake._authenticate(ws, "test"), ws.sent[-1]
 
 
 def test_enrol_then_only_the_own_key_works(db):

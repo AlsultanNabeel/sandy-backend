@@ -272,3 +272,8 @@ def discover_live_models(client) -> tuple[str, ...]:
     else:
         logger.warning("[voice_ws] the API listed no live-capable model")
     return tuple(found)
+
+
+# اسم القناة لمكالمة التطبيق: بينحفظ مع كل جملة وبيفرّق مسار التطبيق عن الروبوت.
+_APP_CHANNEL = "مكالمة التطبيق"
+_ROBOT_CHANNEL = "الروبوت"

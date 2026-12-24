@@ -18,7 +18,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cloud"))
 
-from app.api.voice_ws.session import _DeviceReader  # noqa: E402
+from call_source import call_source
+
+from app.api.voice_ws.device_reader import _DeviceReader
 
 
 class _SilentSocket:
@@ -127,7 +129,7 @@ def test_a_device_that_hung_up_mid_reply_ends_the_bridge_at_once(monkeypatch):
     twenty seconds on it, writing into a dead socket and holding a gunicorn thread."""
     from types import SimpleNamespace as NS
 
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import memory, session as sess
 
     class _HangsUp:
         environ: dict = {}
@@ -179,13 +181,13 @@ def test_a_device_that_hung_up_mid_reply_ends_the_bridge_at_once(monkeypatch):
                        ("add_voice_seconds", lambda who, s: None),
                        ("_open_live_session", _open)):
         monkeypatch.setattr(sess, name, fake)
-    sess.set_voice_identity("u1")
+    memory.set_voice_identity("u1")
     try:
         started = time.monotonic()
         asyncio.run(asyncio.wait_for(sess._live_session(_HangsUp(), "test"), 10))
         assert time.monotonic() - started < 3, "waited on a reply nobody can hear"
     finally:
-        sess.set_voice_identity("")
+        memory.set_voice_identity("")
 
 
 def test_a_quiet_session_is_kept_alive():
@@ -202,8 +204,7 @@ def test_a_quiet_session_is_kept_alive():
     "the tools don't work" — two symptoms, one closed socket, and neither of them
     the actual event.
     """
-    src = (Path(__file__).resolve().parent.parent
-           / "cloud/app/api/voice_ws/session.py").read_text(encoding="utf-8")
+    src = call_source()
 
     assert "_KEEPALIVE_S" in src, "nothing keeps the voice socket open when quiet"
     assert "_keepalive()" in src, "the keepalive is defined but never started"
@@ -228,8 +229,7 @@ def test_outbound_writes_have_their_own_thread():
     overtake each other, and out-of-order audio does not sound like a bug, it
     sounds like a bad line.
     """
-    src = (Path(__file__).resolve().parent.parent
-           / "cloud/app/api/voice_ws/session.py").read_text(encoding="utf-8")
+    src = call_source()
 
     assert 'thread_name_prefix="voice-tx"' in src, "no dedicated send thread"
     assert "tx.shutdown(wait=False)" in src, (
@@ -246,8 +246,7 @@ def test_saving_the_turn_does_not_stall_the_audio():
     the critical path: losing it costs a log line, delaying it costs the owner a
     gap at the end of every sentence.
     """
-    src = (Path(__file__).resolve().parent.parent
-           / "cloud/app/api/voice_ws/session.py").read_text(encoding="utf-8")
+    src = call_source()
 
     assert "await loop.run_in_executor(None, _save_voice_turn" not in src, (
         "the turn save is awaited inside the reply loop again")
@@ -262,8 +261,7 @@ def test_voice_does_not_stop_to_ask_are_you_sure():
     owner asked why, and there was no good answer: most of what was gated was
     never destructive. A lamp is un-turned-on by saying the opposite.
     """
-    src = (Path(__file__).resolve().parent.parent
-           / "cloud/app/api/voice_ws/session.py").read_text(encoding="utf-8")
+    src = call_source()
 
     assert "تأكيد صوتي" not in src, "the spoken confirmation step is back"
     assert "awaited_confirm" not in src
@@ -290,8 +288,7 @@ def test_tools_do_not_run_on_the_shared_thread_pool():
     internet. Both used the shared executor, so every tool call queued next to
     the socket reads and writes and the slowest one held up her voice.
     """
-    src = (Path(__file__).resolve().parent.parent
-           / "cloud/app/api/voice_ws/session.py").read_text(encoding="utf-8")
+    src = call_source()
 
     assert 'thread_name_prefix="voice-tool"' in src
     assert "run_in_executor(\n                    None, _dispatch_tool" not in src

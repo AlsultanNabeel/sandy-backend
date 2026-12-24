@@ -27,7 +27,7 @@ import simple_websocket
 
 from app import db as appdb  # noqa: E402
 from app.api.voice_ws import calls  # noqa: E402
-from app.api.voice_ws import session as sess  # noqa: E402
+from app.api.voice_ws import handshake, session as sess  # noqa: E402
 
 SHARED = b"integration-shared-key"
 PCM = "audio/pcm;rate=24000"
@@ -139,7 +139,7 @@ def server(monkeypatch):
 
     monkeypatch.setattr(genai, "Client", _Client)
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
-    monkeypatch.setattr(sess, "_HMAC_KEY", SHARED)
+    monkeypatch.setattr(handshake, "_HMAC_KEY", SHARED)
 
     async def _nothing(*a, **k):
         return None

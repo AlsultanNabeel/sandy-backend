@@ -12,7 +12,7 @@ import pytest
 
 from app import db as appdb
 from app.api.voice_ws import calls
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import handshake, memory, session as sess
 
 
 @pytest.fixture
@@ -134,13 +134,13 @@ def live(db, monkeypatch):
 
     def call(ws, device, within=10):
         async def main():
-            sess.set_voice_identity("u1")
-            sess._device_var.set(device)
+            memory.set_voice_identity("u1")
+            handshake._device_var.set(device)
             await asyncio.wait_for(sess._live_session(ws, "test"), within)
         asyncio.run(main())
     call.opened = opened
     yield call
-    sess.set_voice_identity("")
+    memory.set_voice_identity("")
 
 
 def test_a_second_device_is_refused_and_the_claim_goes_when_the_call_ends(live, db):

@@ -18,7 +18,7 @@ import pytest
 import mongomock  # noqa: E402
 
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import session as sess  # noqa: E402
+from app.api.voice_ws import handshake, memory, session as sess  # noqa: E402
 from app.api.voice_ws.speaker import _RecentAudio  # noqa: E402
 
 PCM = "audio/pcm;rate=24000"
@@ -415,7 +415,7 @@ def bridge(monkeypatch):
     appdb.configure(mongomock.MongoClient().db)
     forgotten = []
     monkeypatch.setattr(sess, "forget_live_model", forgotten.append)
-    sess.set_voice_identity("u1")
+    memory.set_voice_identity("u1")
 
     def run(sessions, ws=None, device=""):
         handles = []
@@ -430,12 +430,12 @@ def bridge(monkeypatch):
         ws = ws or _Socket()
 
         async def main():
-            sess._device_var.set(device)
+            handshake._device_var.set(device)
             await asyncio.wait_for(sess._live_session(ws, "test"), 10)
         asyncio.run(main())
         return ws, handles, forgotten
     yield run
-    sess.set_voice_identity("")
+    memory.set_voice_identity("")
     appdb.reset()
 
 
@@ -512,7 +512,7 @@ def test_a_stale_kept_handle_falls_back_to_a_fresh_session(bridge, monkeypatch):
     monkeypatch.setattr(sess, "_open_live_session", _open)
 
     async def main():
-        sess._device_var.set("8421")
+        handshake._device_var.set("8421")
         await asyncio.wait_for(sess._live_session(_Socket(), "test"), 10)
     asyncio.run(main())
     assert handles == ["old", None]
@@ -577,7 +577,7 @@ def test_a_resume_dials_the_model_its_handle_was_made_on(bridge, monkeypatch):
     monkeypatch.setattr(sess, "_open_live_session", _open)
 
     async def main():
-        sess._device_var.set("8421")
+        handshake._device_var.set("8421")
         await asyncio.wait_for(sess._live_session(_Socket(), "test"), 10)
     asyncio.run(main())
     assert dials == [("kept", "m-made-it"), ("h2", "m-made-it")]
@@ -626,7 +626,7 @@ def _held_call(monkeypatch, live, device="8421"):
     ws = _Socket()
 
     async def main():
-        sess._device_var.set(device)
+        handshake._device_var.set(device)
         await asyncio.wait_for(sess._live_session(ws, "test"), 10)
     asyncio.run(main())
     return ws

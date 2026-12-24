@@ -62,13 +62,13 @@ def register_control_ws(app) -> None:
 
 
 def _control_stream(ws) -> None:
-    from app.api.voice_ws import session
+    from app.api.voice_ws import handshake
     from app.api.voice_ws.memory import get_voice_identity
 
-    remote = session._client_addr(ws)
-    if not session._authenticate(ws, remote):
+    remote = handshake._client_addr(ws)
+    if not handshake._authenticate(ws, remote):
         return
-    node_id = session._device_var.get()
+    node_id = handshake._device_var.get()
     if not node_id:
         # An account's token opens a call, never a robot's link.
         _refuse(ws, "auth_fail")

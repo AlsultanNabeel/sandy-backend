@@ -9,7 +9,7 @@ import mongomock
 import pytest
 
 from app import db as appdb
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import handshake
 
 SHARED = b"shared-test-key"
 
@@ -45,16 +45,16 @@ def _hello(device_id, key, kv=None, ts=None):
 def db(monkeypatch):
     d = mongomock.MongoClient().db
     appdb.configure(d)
-    monkeypatch.setattr(sess, "_HMAC_KEY", SHARED)
-    monkeypatch.setattr(sess, "set_voice_identity", lambda *_: None)
-    monkeypatch.setattr(sess, "set_voice_channel", lambda *_: None)
+    monkeypatch.setattr(handshake, "_HMAC_KEY", SHARED)
+    monkeypatch.setattr(handshake, "set_voice_identity", lambda *_: None)
+    monkeypatch.setattr(handshake, "set_voice_channel", lambda *_: None)
     yield d
     appdb.reset()
 
 
 def _auth(hello, environ=None):
     ws = _WS(hello, environ)
-    return sess._authenticate(ws, "test"), (ws.sent[-1] if ws.sent else None)
+    return handshake._authenticate(ws, "test"), (ws.sent[-1] if ws.sent else None)
 
 
 def test_a_plain_text_secret_is_no_way_in(db, monkeypatch):
@@ -64,7 +64,7 @@ def test_a_plain_text_secret_is_no_way_in(db, monkeypatch):
 
 
 def test_no_device_key_means_closed_even_with_the_old_open_flag(db, monkeypatch):
-    monkeypatch.setattr(sess, "_HMAC_KEY", b"")
+    monkeypatch.setattr(handshake, "_HMAC_KEY", b"")
     monkeypatch.setenv("SANDY_WS_ALLOW_OPEN", "1")
     ok, reply = _auth(_hello("7001", SHARED))
     assert not ok and reply["msg"] == "auth_not_configured"
@@ -73,9 +73,9 @@ def test_no_device_key_means_closed_even_with_the_old_open_flag(db, monkeypatch)
 def test_the_logged_address_is_the_caller_not_heroku_s_router():
     ws = _WS("", {"REMOTE_ADDR": "10.1.2.3",
                   "HTTP_X_FORWARDED_FOR": "6.6.6.6, 203.0.113.9"})
-    assert sess._client_addr(ws) == "203.0.113.9", "a client-written first entry was trusted"
-    assert sess._client_addr(_WS("", {"REMOTE_ADDR": "10.1.2.3"})) == "10.1.2.3"
-    assert sess._client_addr(_WS("")) == "?"
+    assert handshake._client_addr(ws) == "203.0.113.9", "a client-written first entry was trusted"
+    assert handshake._client_addr(_WS("", {"REMOTE_ADDR": "10.1.2.3"})) == "10.1.2.3"
+    assert handshake._client_addr(_WS("")) == "?"
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ def test_the_same_signed_hello_is_let_in_once(db):
     assert not ok and reply["msg"] == "replay", "a recorded hello opened a second call"
     ok, _ = _auth(_hello("5555", SHARED, ts=hello["ts"] + 1))
     assert ok, "a fresh hello from the same board was refused"
-    idx = db[sess._HELLOS].index_information()
+    idx = db[handshake._HELLOS].index_information()
     assert any(v.get("expireAfterSeconds") for v in idx.values()), "kept for ever"
 
 

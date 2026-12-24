@@ -17,7 +17,7 @@ from simple_websocket import ConnectionClosed
 from app import db as appdb
 from app.api import control_ws
 from app.api.voice_ws import _config
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import handshake
 from app.features import device_keys, device_store, node_store
 from app.integrations import robot_link
 from app.utils import stopping
@@ -104,7 +104,7 @@ def server(monkeypatch):
     monkeypatch.setattr(robot_link, "ACK_WAIT_S", 0.3)
     monkeypatch.setattr(control_ws, "POLL_S", 0.02)
     monkeypatch.setattr(_config, "_HMAC_KEY", SHARED)
-    monkeypatch.setattr(sess, "_HMAC_KEY", SHARED)
+    monkeypatch.setattr(handshake, "_HMAC_KEY", SHARED)
     stopping.STOPPING.clear()
     yield d
     stopping.STOPPING.set()          # every link of the test ends

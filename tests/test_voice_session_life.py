@@ -24,14 +24,14 @@ boundary of whichever frame it is inside.
 """
 from __future__ import annotations
 
+from call_source import call_source
+
 
 def test_the_session_is_told_to_compress_instead_of_dying():
     """Without this an audio session is over at fifteen minutes, full stop."""
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert "context_window_compression=_compression(" in src
     assert "session_resumption" in src
 
@@ -84,11 +84,9 @@ def test_the_chunk_sent_to_gemini_is_the_size_google_asks_for():
 def test_a_goaway_is_heard_and_the_handle_is_kept():
     """The two together are the whole reconnect. Either alone is useless: a
     handle nobody uses, or a reconnect that has forgotten the conversation."""
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert 'live_state["goaway"] = True' in src, "the warning is still ignored"
     assert 'live_state["resume"] = handle' in src, "the handle is thrown away"
     assert "reconnecting to the same session" in src
@@ -114,14 +112,14 @@ def test_the_reader_reports_when_the_robot_is_gone():
     still waiting would be abandoned."""
     import asyncio
 
-    import app.api.voice_ws.session as session_mod
+    import app.api.voice_ws.device_reader as device_reader
 
     class _ClosedSocket:
         def receive(self, timeout=None):
             raise ConnectionError("the robot is gone")
 
     async def _run() -> None:
-        reader = session_mod._DeviceReader(_ClosedSocket())
+        reader = device_reader._DeviceReader(_ClosedSocket())
         assert reader.finished is False, "a fresh reader claims the device left"
         reader.start()
         # The bridge ends when `frames()` returns; that is the same moment.
@@ -143,11 +141,9 @@ def test_a_finished_turn_reports_audio_and_not_only_characters():
     identically to one that produced silence — two entirely different faults
     wearing the same line, and a week spent chasing the wrong one.
     """
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert "bytes of audio" in src, "the one line that matters still counts text"
     assert '_turn_audio["n"] = 0' in src, \
         "the counter is never reset, so every turn reports the whole call"
@@ -166,11 +162,9 @@ def test_the_voice_path_does_not_think_before_it_speaks():
     conversation waits three extra seconds for a slightly better sentence —
     thinking belongs to the chat path, not to speech.
     """
-    import pathlib
 
-    import app.api.voice_ws.session as session_mod
 
-    src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
+    src = call_source()
     assert "thinking_budget=0" in src, "the voice path is thinking again"
     assert "include_thoughts=False" in src, \
         "the model's reasoning would be read aloud as if it were the answer"

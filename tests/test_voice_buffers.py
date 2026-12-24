@@ -3,7 +3,7 @@ import asyncio
 
 from flask import Flask
 
-from app.api.voice_ws import session as sess
+from app.api.voice_ws import device_reader, session as sess
 
 
 def test_a_message_over_64_kb_is_refused_by_the_socket_itself():
@@ -26,7 +26,7 @@ class _Burst:
 
 def _buffered(n, size):
     async def main():
-        reader = sess._DeviceReader(_Burst(n, size)).start()
+        reader = device_reader._DeviceReader(_Burst(n, size)).start()
         while not reader.finished:
             await asyncio.sleep(0.01)
         held = reader._bytes

@@ -145,7 +145,7 @@ class _Manager:
 @pytest.fixture()
 def call(monkeypatch, brain_db):  # noqa: F811
     from app.api.voice_ws import listen
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import _config, handshake, memory, session as sess
     from app.brain import tools_listen
 
     monkeypatch.setenv("SANDY_FLAGS", '{"listen": ["u1"]}')
@@ -179,9 +179,9 @@ def call(monkeypatch, brain_db):  # noqa: F811
         return await real_watchdog(state)
     monkeypatch.setattr(sess, "_call_watchdog", _watchdog)
 
-    sess.set_voice_identity("u1")
-    sess.set_voice_channel(sess._ROBOT_CHANNEL)
-    sess._caps_var.set(("listen",))
+    memory.set_voice_identity("u1")
+    memory.set_voice_channel(_config._ROBOT_CHANNEL)
+    handshake._caps_var.set(("listen",))
 
     def run(room, gemini, limit=20.0):
         async def _open(client, config, only=""):
@@ -199,9 +199,9 @@ def call(monkeypatch, brain_db):  # noqa: F811
         return states[-1]
 
     yield NS(sess=sess, run=run, heard=heard, seconds=seconds, listen=listen, db=brain_db)
-    sess.set_voice_identity("")
-    sess.set_voice_channel("")
-    sess._caps_var.set(())
+    memory.set_voice_identity("")
+    memory.set_voice_channel("")
+    handshake._caps_var.set(())
 
 
 def _between(gemini, start, end):
@@ -347,20 +347,20 @@ def test_the_minutes_listened_are_not_the_calls(call):
 
 
 def test_no_switch_no_caps_no_tool(call, monkeypatch):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import _config, handshake, session as sess
     from app.api.voice_ws.tools import _build_live_tools
     from google.genai import types
 
     def names(**kw):
         return [d.name for t in _build_live_tools(types, user_id="u1", **kw) for d in t.function_declarations]
     assert "listen_start" in names(listen=True) and "listen_start" not in names()
-    assert sess._listen_allowed("u1", sess._ROBOT_CHANNEL)
-    sess._caps_var.set(())
-    assert not sess._listen_allowed("u1", sess._ROBOT_CHANNEL), "an old board was offered it"
-    assert sess._listen_allowed("u1", sess._APP_CHANNEL)
+    assert sess._listen_allowed("u1", _config._ROBOT_CHANNEL)
+    handshake._caps_var.set(())
+    assert not sess._listen_allowed("u1", _config._ROBOT_CHANNEL), "an old board was offered it"
+    assert sess._listen_allowed("u1", _config._APP_CHANNEL)
     monkeypatch.setenv("SANDY_FLAGS", "{}")
-    assert not sess._listen_allowed("u1", sess._APP_CHANNEL)
-    sess._caps_var.set(("listen",))
+    assert not sess._listen_allowed("u1", _config._APP_CHANNEL)
+    handshake._caps_var.set(("listen",))
 
 
 def test_a_stranger_cannot_start_it_when_the_voice_gate_is_on(call, monkeypatch):

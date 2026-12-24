@@ -220,7 +220,7 @@ class _Manager:
 
 
 def _call(monkeypatch, gemini, save=None):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import memory, session as sess
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
     monkeypatch.setattr(sess, "_build_cached_instruction", lambda who, channel=None: "تعليمات")
@@ -236,8 +236,8 @@ def _call(monkeypatch, gemini, save=None):
     async def _open(client, config, only=""):
         return _Manager(), gemini, "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
-    sess.set_voice_identity("userA")
-    sess.set_voice_channel("مكالمة التطبيق")
+    memory.set_voice_identity("userA")
+    memory.set_voice_channel("مكالمة التطبيق")
 
     async def run():
         task = asyncio.ensure_future(sess._live_session(_Socket(), "test"))
@@ -250,8 +250,8 @@ def _call(monkeypatch, gemini, save=None):
     try:
         asyncio.run(run())
     finally:
-        sess.set_voice_identity("")
-        sess.set_voice_channel("")
+        memory.set_voice_identity("")
+        memory.set_voice_channel("")
     return [n for n in gemini.notes if n.get("turn_complete")]
 
 

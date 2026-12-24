@@ -73,7 +73,7 @@ class _Manager:
 
 @pytest.fixture()
 def live(monkeypatch):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import memory, session as sess
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
     monkeypatch.setattr(sess, "_build_cached_instruction", lambda who, channel=None: "تعليمات")
@@ -85,7 +85,7 @@ def live(monkeypatch):
     # A paired account with the day's minutes ahead of it; `minutes` below narrows them.
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: None)
-    sess.set_voice_identity("u1")
+    memory.set_voice_identity("u1")
 
     async def _open(client, config, only=""):
         return _Manager(), _Gemini(), "fake-live", None
@@ -98,14 +98,14 @@ def live(monkeypatch):
         asyncio.run(asyncio.wait_for(sess._live_session(ws, "test"), within_s))
         return time.monotonic() - started
     yield run
-    sess.set_voice_identity("")
+    memory.set_voice_identity("")
 
 
 def test_a_board_nobody_paired_gets_no_call(live, monkeypatch):
     """No account to count against: refused before Gemini opens, and the board says so."""
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import memory, session as sess
 
-    sess.set_voice_identity("")
+    memory.set_voice_identity("")
     opened = []
 
     async def _never(client, config):
