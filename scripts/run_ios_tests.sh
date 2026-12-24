@@ -7,9 +7,26 @@
 #
 #   scripts/run_ios_tests.sh                                      every SandyAppTests test
 #   scripts/run_ios_tests.sh -only-testing:SandyAppTests/OutboxTests   just some
+#   scripts/run_ios_tests.sh --boot                               only starts the simulator
 # SANDY_SIM picks the simulator (default: iPhone 16 Pro).
 set -u
 root=${0:A:h:h}
+
+# A cold simulator takes minutes to start, so CI starts it first and builds meanwhile; both ask
+# here for the same one, the newest iOS, which is what xcodebuild picks by a bare name.
+simulator_id() {
+  xcrun simctl list devices available --json | python3 -c '
+import json, re, sys
+found = [([int(n) for n in re.findall(r"\d+", runtime.rsplit(".", 1)[-1])], device["udid"])
+         for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime
+         for device in devices if device["name"] == sys.argv[1]]
+print(max(found)[1] if found else "")' "${SANDY_SIM:-iPhone 16 Pro}"
+}
+if [[ ${1:-} == --boot ]]; then
+  xcrun simctl boot "$(simulator_id)"
+  exit
+fi
+
 results=$root/ios/test-results
 out=$results/$(date +%Y-%m-%d_%H-%M-%S)
 mkdir -p $out
@@ -18,15 +35,22 @@ mkdir -p $out
 app=(-project $root/ios/SandyApp.xcodeproj -scheme SandyApp
      -destination "platform=iOS Simulator,name=${SANDY_SIM:-iPhone 16 Pro}")
 # CI throws the build away: no index for an editor. A laptop keeps it, Xcode shares the build.
-[[ -n ${CI:-} ]] && app+=(COMPILER_INDEX_STORE_ENABLE=NO)
+if [[ -n ${CI:-} ]]; then
+  sim=$(simulator_id)
+  app=(-project $root/ios/SandyApp.xcodeproj -scheme SandyApp
+       -destination "platform=iOS Simulator,id=$sim" COMPILER_INDEX_STORE_ENABLE=NO)
+fi
 xcodebuild build-for-testing $app "$@" > $out/log.txt 2>&1
 code=$?
 built=$SECONDS
 if (( code == 0 )); then
+  # Started already or not, the tests wait for it to be ready.
+  [[ -n ${CI:-} ]] && xcrun simctl bootstatus $sim -b >> $out/log.txt 2>&1
+  booted=$SECONDS
   xcodebuild test-without-building $app -resultBundlePath $out/result.xcresult "$@" >> $out/log.txt 2>&1
   code=$?
 fi
-echo "took: build ${built} s, tests $(( SECONDS - built )) s"
+echo "took: build ${built} s, simulator $(( ${booted:-SECONDS} - built )) s more, tests $(( SECONDS - ${booted:-SECONDS} )) s"
 ln -sfn $out $results/latest
 
 # Failures by name from the result bundle: it also names a failure outside a test case's own
