@@ -6,16 +6,18 @@ kept them (`note`: a voice call that could not open its model, a browser Steel w
 
 `WATCHED` are the few that alert: her chat model, voice, the browser, the background jobs, the
 nightly backup, and a robot. Everything else goes into `report` and never alerts. The database
-is not among them: a server that cannot reach it cannot read whom to tell either, so `/health`
-answers 503 and the outside check (`scripts/uptime_check.py`) emails the owner.
+is watched apart: a server that cannot reach it cannot read whom to tell, nor keep an alert's
+row, so `/health` answers 503 and the outside check (`scripts/uptime_check.py`) emails the owner;
+the tick only remembers in memory when it first failed (`_db_down_since`), does nothing else
+while it is down, and once it answers again tells the owners how long it was gone.
 
 An alert is a push from the app (`tick`, every `TICK_MIN` minutes on the schedule runner): the
 server's own to the owner's accounts only (`SANDY_OWNER_ACCOUNTS`), a robot's to the account it
 is paired with only. One row an alert (`_id` `alert:<check>`, or `alert:robot:<node>`), opened
 by a compare-and-set, so the same problem is told once until it is solved, and once more when
 it is, with how long it lasted. A row no phone took yet (`told` false: the switch off, no APNs,
-no token) is tried again each tick; «solved» goes only to an alert that was told. Behind `SWITCH`, off by default; quiet hours make it silent
-(`notify_prefs.push_rule`). Without APNs nothing is pushed and the row and the report still say it.
+no token, his quiet hours) is tried again each tick; «solved» goes only to an alert that was
+told. Quiet hours make it silent. Behind `SWITCH`, off by default. Without APNs nothing is pushed and the row and the report still say it.
 
 Nothing here keeps or says a person's words: a row is a word for what is wrong, the accounts
 it goes to and its times; the report is states and counts; a push is a fixed sentence (`SAY`).
@@ -35,7 +37,7 @@ from app.db import get_db
 logger = logging.getLogger(__name__)
 
 COLL = "sandy_monitor"
-WATCHED = ("model", "voice", "browser", "jobs", "backup", "robot")
+WATCHED = ("database", "model", "voice", "browser", "jobs", "backup", "robot")
 # This many tries in a row that failed is an outage, not one bad call.
 FAILS_IN_ROW = 3
 # The nightly backup runs every 24 hours: past this, the last one failed or never ran.
@@ -66,11 +68,15 @@ SAY = {
                "en": ("The backup didn't run", "The last good backup is more than a day old.")},
     "robot": {"ar": ("روبوتك مش متصل", "روبوتك مش متصل من عشر دقايق. شوف الكهربا والواي فاي."),
               "en": ("Your robot is offline", "Your robot has been offline for ten minutes. Check its power and Wi-Fi.")},
+    "database": {"ar": ("قاعدة البيانات وقفت", "قاعدة البيانات وقفت."),
+                 "en": ("The database was down", "The database was down.")},
     "back": {"ar": ("انحلّت: {title}", "رجع كل شي تمام بعد {minutes} دقيقة."),
              "en": ("Solved: {title}", "All good again after {minutes} min.")},
 }
 
 _lock = threading.Lock()
+# When the tick first found the database not answering; None while it answers (this process).
+_db_down_since: Optional[datetime] = None
 _in_row: Dict[str, int] = {}
 
 
@@ -191,8 +197,10 @@ def _words(what: str, minutes: Optional[int]) -> tuple:
     return back_title.format(title=title), back_body.format(minutes=lang.number(minutes))
 
 
-def _tell(users: List[str], what: str, minutes: Optional[int] = None) -> int:
-    """Push it to each of these accounts that has the switch on; how many phones took it."""
+def _tell(users: List[str], what: str, minutes: Optional[int] = None,
+          at: Optional[datetime] = None) -> int:
+    """Push it to each of these accounts that has the switch on; how many phones took it. A new
+    alert waits for the end of the account's quiet hours; «solved» (`minutes`) comes silently."""
     from app.brain import lang
     from app.features import notify_prefs, push_tokens_store
     from app.services import apns
@@ -202,7 +210,7 @@ def _tell(users: List[str], what: str, minutes: Optional[int] = None) -> int:
     for uid in users:
         if not flags.on(SWITCH, uid):
             continue
-        wanted, silent = notify_prefs.push_rule(uid, "alert")
+        wanted, silent = notify_prefs.push_rule(uid, "alert", at)
         if not wanted:
             continue
         with lang.using(lang.for_user(uid)):
@@ -232,10 +240,10 @@ def _open(db, key: str, what: str, to: List[str], now: datetime,
     return bool(done.modified_count or done.upserted_id is not None)
 
 
-def _told_now(db, row: Dict[str, Any]) -> None:
-    """An open alert no phone has taken yet (the switch was off, no APNs, no token): told now
-    if one takes it, else tried again on the next tick."""
-    if _tell(row.get("to") or [], row["what"]):
+def _told_now(db, row: Dict[str, Any], now: datetime) -> None:
+    """An open alert no phone has taken yet (the switch was off, no APNs, no token, his quiet
+    hours): told now if one takes it, else tried again on the next tick."""
+    if _tell(row.get("to") or [], row["what"], at=now):
         db[COLL].update_one({"_id": row["_id"], "open": True}, {"$set": {"told": True}})
 
 
@@ -248,7 +256,7 @@ def _close(db, key: str, now: datetime) -> Optional[Dict[str, Any]]:
 def _solved(row: Dict[str, Any], now: datetime) -> None:
     """Say it is solved, only to whoever was told it was failing."""
     if row.get("told"):
-        _tell(row.get("to") or [], row["what"], _lasted(row, now))
+        _tell(row.get("to") or [], row["what"], _lasted(row, now), at=now)
 
 
 def _lasted(row: Dict[str, Any], now: datetime) -> int:
@@ -267,12 +275,33 @@ def _robot_state(db, node_id: str, user_id: str, now: datetime) -> str:
     return "back" if seen is not None and now - seen <= PRESENT_WITHIN else "gone"
 
 
+def _database_answers(db, now: datetime) -> bool:
+    """False while the database does not answer: nothing can be read or kept, so only the time it
+    first failed is remembered here. When it answers again the owners hear how long it was gone
+    (the outside check emailed when it went)."""
+    global _db_down_since
+    try:
+        db.command("ping")
+    except PyMongoError as e:
+        if _db_down_since is None:
+            _db_down_since = now
+            logger.warning("[monitor] the database does not answer: %s", type(e).__name__)
+        return False
+    since, _db_down_since = _db_down_since, None
+    if since is not None:
+        logger.info("[monitor] the database answers again")
+        _tell(_owners(), "database", _lasted({"since": since}, now), at=now)
+    return True
+
+
 def tick(db=None, now: Optional[datetime] = None) -> None:
     """Open what is failing and tell it; close what is solved and say so. Never raises."""
     db = db if db is not None else get_db()
     if db is None:
         return
     now = now or _now()
+    if not _database_answers(db, now):
+        return
     try:
         owners = _owners()
         for what, bad in failing(db, now).items():
@@ -294,6 +323,6 @@ def tick(db=None, now: Optional[datetime] = None) -> None:
                         _solved(closed, now)
                     continue
             if not row.get("told"):
-                _told_now(db, row)
+                _told_now(db, row, now)
     except PyMongoError as e:  # the next tick tries again
         logger.warning("[monitor] tick failed: %s", type(e).__name__)

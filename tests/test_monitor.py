@@ -110,7 +110,7 @@ def test_the_report_has_counts_and_no_account(db):
     out = monitor.report(db, NOW)
     assert out["database"] is True
     assert out["robots_gone"] == 1 and out["robot_crashes_24h"] == 1
-    assert set(out["failing"]) == set(monitor.WATCHED) - {"robot"}
+    assert set(out["failing"]) == set(monitor.WATCHED) - {"robot", "database"}
     text = repr(out)
     assert "u-private" not in text and "n-gone" not in text and "private words" not in text
 

@@ -159,3 +159,34 @@ def test_a_row_and_a_push_carry_no_words_of_anyone(world):
     row = db[monitor.COLL].find_one({"_id": "alert:robot:n1"})
     assert set(row) == {"_id", "kind", "what", "to", "open", "since", "told", "user_id"}
     assert "private name" not in repr(sent)
+
+
+class _Down:
+    """A database that does not answer, as the driver says it."""
+
+    def command(self, *a, **k):
+        from pymongo.errors import ServerSelectionTimeoutError
+        raise ServerSelectionTimeoutError("no server")
+
+    def __getitem__(self, name):
+        raise AssertionError("nothing is read from a database that does not answer")
+
+
+def test_the_database_down_is_kept_in_memory_and_its_end_told_with_how_long(world, monkeypatch):
+    db, sent = world
+    monkeypatch.setattr(monitor, "_db_down_since", None)
+    monitor.tick(_Down(), NOW)
+    monitor.tick(_Down(), NOW + timedelta(minutes=2))
+    assert sent == []
+    monitor.tick(db, NOW + timedelta(minutes=30))
+    monitor.tick(db, NOW + timedelta(minutes=32))
+    assert [(t, d["what"]) for t, _, _, d in sent] == [("tok-owner1", "database")]
+    assert monitor.SAY["database"]["ar"][0] in sent[0][1] and "٣٠" in sent[0][2]
+
+
+def test_health_says_the_database_is_down_so_the_outside_check_mails(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    from app.api.server import create_app
+    got = create_app(mongo_db=_Down()).test_client().get("/health")
+    assert got.status_code == 503 and got.get_json()["mongo"]["ok"] is False
+

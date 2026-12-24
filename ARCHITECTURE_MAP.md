@@ -2039,8 +2039,11 @@ no second system: the monitor below is built on these.
 | `backup` | the night's mark is older than `BACKUP_STALE` (26 h). The backup workflow writes it after its restore check passed (`scripts/db_backup.sh mark`, the script's one write to the live database, `{_id: "backup", kind: "mark", at}`); never marked is not failing |
 | `robot` | a paired robot not heard for `ROBOT_GONE` (10 min), heard within the last day (`robots_gone`, on the `last_seen` index of `sandy_nodes`) |
 
-The database is not watched here: a server that cannot reach it cannot read whom to tell, so
-`/health` answers 503 and the check from outside emails the owner. The rest (every breaker, the
+The database is watched apart: a server that cannot reach it can neither read whom to tell nor
+keep an alert's row. `/health` answers 503 (a failed ping), so the check from outside emails the
+owner; the tick pings first, and while the ping fails it keeps only the time it first failed, in
+memory (`_database_answers`, `_db_down_since`), and reads nothing else. When the ping answers
+again the owners get one push, «the database was down», with how long. The rest (every breaker, the
 robots' crashes in a day, whether push and Sentry are on) is in the one report,
 `GET /api/owner/monitor` (owner only, 404 for anyone else): states and counts, never an account,
 a robot's id or anyone's words.
