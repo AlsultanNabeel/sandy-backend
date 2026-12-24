@@ -35,7 +35,8 @@ final class SameRequestTests: XCTestCase {
     }
 
     func testATurnThatOutlastsSiriIsStillWorking() {
-        XCTAssertTrue(AskedBySiri.stillWorking(APIError(message: "", code: "still_processing", kind: .server, status: 504)))
+        XCTAssertTrue(AskedBySiri.stillWorking(APIError(message: "", code: "still_processing", kind: .server,
+                                                        status: 504)))
         XCTAssertTrue(AskedBySiri.stillWorking(APIError(message: "", code: "timed_out", kind: .connection)))
         XCTAssertFalse(AskedBySiri.stillWorking(APIError(message: "", kind: .connection)))
     }

@@ -90,7 +90,8 @@ final class LearningTests: XCTestCase {
         XCTAssertEqual(store.open.map(\.id), ["s1"])
         XCTAssertEqual(store.unwanted.map(\.id), ["s2"])
         XCTAssertEqual(store.today, SuggestionsToday(offered: 1, max: 2))
-        StubNetwork.install(json: #"{"ok": true, "id": "s1", "made": {"kind": "task_create", "id": "t1"}, "reply": "تمام"}"#)
+        StubNetwork.install(json: #"{"ok": true, "id": "s1", "made": {"kind": "task_create", "id": "t1"}, "# +
+            #""reply": "تمام"}"#)
         await store.accept(id: "s1", api: api)
         XCTAssertEqual(store.accepted.map(\.id), ["s1"])
         XCTAssertEqual(store.done, "تمام")
@@ -144,7 +145,8 @@ final class LearningTests: XCTestCase {
             }
         }
         XCTAssertEqual(StubNetwork.requests.count, 1)
-        let body = try JSONSerialization.jsonObject(with: StubNetwork.body(of: StubNetwork.requests[0])) as? [String: Any]
+        let sent = StubNetwork.body(of: StubNetwork.requests[0])
+        let body = try JSONSerialization.jsonObject(with: sent) as? [String: Any]
         XCTAssertEqual(body?["at"] as? String, "18:05")
     }
 

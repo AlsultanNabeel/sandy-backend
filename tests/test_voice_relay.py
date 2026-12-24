@@ -14,7 +14,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-pytest.importorskip("google.genai")
 
 import mongomock  # noqa: E402
 

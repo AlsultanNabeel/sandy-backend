@@ -44,7 +44,8 @@ final class LifeSearchTests: XCTestCase {
         StubNetwork.install { req in
             let path = req.url?.path ?? ""
             if path.hasSuffix("/api/schedules") {
-                return (200, Data(#"{"items":[{"id":"r1","kind":"reminder","text":"موعد الدكتور","fire_at":"2026-12-30T10:00:00Z"}]}"#.utf8))
+                return (200, Data((#"{"items":[{"id":"r1","kind":"reminder","text":"موعد الدكتور","# +
+                    #""fire_at":"2026-12-30T10:00:00Z"}]}"#).utf8))
             }
             if path.hasSuffix("/api/people") { return (404, Data("{}".utf8)) }
             return (200, Data(#"{"items":[],"tables":[],"lists":[]}"#.utf8))
@@ -69,7 +70,8 @@ final class LifeSearchTests: XCTestCase {
         let store = LifeSearchStore()
         let api = TestClient.make()
         await store.search(api: api, "موعد", lists: [])
-        StubNetwork.install(json: #"{"items":[{"id":"r1","kind":"reminder","text":"موعد","fire_at":"2026-12-30T10:00:00Z"}],"people":[],"max":9,"tables":[],"lists":[]}"#)
+        StubNetwork.install(json: #"{"items":[{"id":"r1","kind":"reminder","text":"موعد","# +
+            #""fire_at":"2026-12-30T10:00:00Z"}],"people":[],"max":9,"tables":[],"lists":[]}"#)
         await store.search(api: api, "موعد", lists: [])
         XCTAssertEqual(store.found.reminders.map(\.id), ["r1"])
     }

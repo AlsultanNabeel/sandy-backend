@@ -295,7 +295,7 @@ def register_blocks_api(app):
     def api_undo(claims):
         """{turn}: the «تراجع» under a reply puts back what that reply deleted or changed
         (`blocks.changes`); 404 when nothing of it is left to put back, 409 when it would
-        pass his tables' limits (`tables.undo_room`)."""
+        pass his tables' limits (`table_versions.undo_room`)."""
         turn = str(_body().get("turn") or "")
         if not turn:
             raise _Invalid("invalid_turn")

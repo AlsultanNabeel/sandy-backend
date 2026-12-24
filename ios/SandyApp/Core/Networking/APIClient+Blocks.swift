@@ -175,8 +175,11 @@ extension APIClient {
             try c.encodeIfPresent(data, forKey: .data)
             try c.encodeIfPresent(tick, forKey: .tick)
             if let due {
-                if let date = due { try c.encode(APIClient.iso.string(from: date), forKey: .due) }
-                else { try c.encodeNil(forKey: .due) }
+                if let date = due {
+                    try c.encode(APIClient.iso.string(from: date), forKey: .due)
+                } else {
+                    try c.encodeNil(forKey: .due)
+                }
             }
         }
 

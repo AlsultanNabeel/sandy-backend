@@ -91,7 +91,8 @@ struct TableRowSheet: View {
                     } label: {
                         Image(systemName: n <= (draft.stars[f.id] ?? 0) ? "star.fill" : "star")
                             .scaledFont(22)
-                            .foregroundColor(n <= (draft.stars[f.id] ?? 0) ? Theme.Kinds.shopping : Theme.Colors.tertiaryText)
+                            .foregroundColor(n <= (draft.stars[f.id] ?? 0)
+                                             ? Theme.Kinds.shopping : Theme.Colors.tertiaryText)
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(PressScale())
@@ -327,7 +328,8 @@ struct TableSchemaSheet: View {
 
     private func newFields() -> [NewTableField] {
         fields.filter { $0.fieldID == nil && !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
-            .map { NewTableField(name: $0.name, type: $0.type, options: $0.type == "choice" ? options($0.options) : nil) }
+            .map { NewTableField(name: $0.name, type: $0.type,
+                                 options: $0.type == "choice" ? options($0.options) : nil) }
     }
 
     private func save() async {

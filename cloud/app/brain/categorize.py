@@ -49,9 +49,7 @@ def _fill(entry_id: str, text: str) -> None:
     row = entries.get(entry_id)
     if not row or (row.get("data") or {}).get("category"):
         return  # gone, or picked meanwhile
-    data: Dict[str, Any] = dict(row.get("data") or {})
-    data["category"] = classify(text)
-    entries.update(entry_id, data=data, embed=False)
+    entries.update(entry_id, data={"category": classify(text)}, embed=False, merge=True)
 
 
 def categorize_later(entry_id: str, kind: str, text: str,

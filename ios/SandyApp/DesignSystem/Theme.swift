@@ -13,7 +13,6 @@ enum Theme {
         /// A quieter cyan for a few secondary signals, so it never competes with the accent.
         static let secondary = Color(light: 0x16869E, dark: 0x39C6E2)
 
-
         static let background = Color(light: 0xF4F7FB, dark: 0x020508)
         static let card = Color(light: 0xFFFFFF, dark: 0x0A1422)
         static let surface = Color(light: 0xE6EDF4, dark: 0x0E1A2A)
@@ -164,7 +163,6 @@ struct SandyBackground: View {
         Theme.Colors.background.ignoresSafeArea()
     }
 }
-
 
 /// مستوى أهمية البطاقة، لتراتب بصري واضح بكل شاشة.
 enum CardEmphasis {

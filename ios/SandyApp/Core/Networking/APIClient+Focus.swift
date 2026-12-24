@@ -31,7 +31,8 @@ extension APIClient {
             phaseEndsAt: r.phase_ends_at_ms.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil })
     }
 
-    private struct FocusStart: Encodable {
+    /// A focus session to start, in the server's words (`/api/life/focus/start`).
+    struct FocusStart: Encodable {
         let focus_min: Int
         let break_min: Int
         let cycles: Int
@@ -41,11 +42,8 @@ extension APIClient {
     }
 
     // (للمالك فقط)
-    func startFocus(focusMin: Int, breakMin: Int, cycles: Int,
-                    scene: String, endScene: String, label: String) async throws {
-        try await send("/api/life/focus/start", method: "POST",
-                       body: FocusStart(focus_min: focusMin, break_min: breakMin, cycles: cycles,
-                                        scene: scene, end_scene: endScene, label: label))
+    func startFocus(_ session: FocusStart) async throws {
+        try await send("/api/life/focus/start", method: "POST", body: session)
     }
 
     private struct FocusStop: Encodable {

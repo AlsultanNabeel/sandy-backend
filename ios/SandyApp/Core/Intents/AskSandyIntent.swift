@@ -74,7 +74,8 @@ struct AskSandyIntent: AppIntent {
             .replacingOccurrences(of: "__", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let text = reply.isEmpty
-            ? (IntentAPI.isArabic ? "ما وصلني رد هلّق، جرّب كمان شوي." : "I didn't get an answer just now, try again in a bit.")
+            ? (IntentAPI.isArabic ? "ما وصلني رد هلّق، جرّب كمان شوي."
+                                  : "I didn't get an answer just now, try again in a bit.")
             : reply
         return .result(value: text, dialog: IntentDialog(stringLiteral: text))
     }

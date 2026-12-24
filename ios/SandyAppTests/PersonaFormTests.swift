@@ -20,7 +20,8 @@ final class PersonaFormTests: XCTestCase {
         XCTAssertFalse(StubNetwork.requests.contains { $0.httpMethod == "POST" },
                        "the defaults were written over the saved persona")
 
-        StubNetwork.install(json: #"{"dialect":"egyptian","custom_instructions":"اختصري","reply_model":"big","reply_length":"long","dialects":[]}"#)
+        StubNetwork.install(json: #"{"dialect":"egyptian","custom_instructions":"اختصري","reply_model":"big","# +
+            #""reply_length":"long","dialects":[]}"#)
         await form.load(api: api)
         XCTAssertTrue(form.canSave)
         XCTAssertFalse(form.loadFailed)

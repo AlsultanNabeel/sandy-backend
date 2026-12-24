@@ -22,7 +22,7 @@ from cdp_fake import FakeCDP
 from app import notify
 from app.brain import browser_guard, lang, loop, pending, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_sites, stop_all, usage_store
+from app.features import browser_job, browser_sites, browser_told, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -826,7 +826,7 @@ def _stops(monkeypatch, cost=0.0, steps=1):
 def test_a_fill_that_reaches_its_cost_stops(world, monkeypatch):
     out, stopped = _stops(monkeypatch, cost=browser_job.config.SANDY_BROWSER_FILL_USD)
     assert stopped and out == {"status": browser_job.FAILED, "reason": "cost"}
-    assert "الكلفة" in browser_job.told({"status": browser_job.FAILED, "reason": "cost", "site": "x"})
+    assert "الكلفة" in browser_told.told({"status": browser_job.FAILED, "reason": "cost", "site": "x"})
 
 
 def test_a_fill_takes_no_more_steps_than_its_own(world, monkeypatch):
@@ -939,7 +939,7 @@ def test_what_came_of_a_fill_is_told_once_whoever_tells_it(world, monkeypatch, b
     with active_user_profile_context(A):
         browser_job.detach(job)
         browser_job.detach(job)
-        browser_job._tell(browser_job.get(job))
+        browser_told._tell(browser_job.get(job))
     chat = brain_db["conversations"].find_one({"_id": C8, "user_id": "userA"})
     assert len([m for m in chat["messages"] if m["role"] == "sandy"]) == 1 and len(pushed) == 1
 
@@ -1399,17 +1399,17 @@ def test_a_fill_this_process_runs_is_held_under_it(world):
 def test_steel_lists_the_live_sessions_and_a_close_has_a_short_timeout(monkeypatch):
     got = []
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
-    monkeypatch.setattr(steel_client.requests, "get", lambda url, **kw: got.append((url, kw)) or NS(
+    monkeypatch.setattr(steel_client.http_read, "call", lambda method, url, **kw: got.append((url, kw)) or NS(
         ok=True, status_code=200, json=lambda: {"sessions": [
             {"id": "a", "createdAt": "2026-11-04T10:00:00Z", "metadata": {steel_client.MARK_KEY: "dev@mac"}},
             {"id": "b", "createdAt": "2026-11-04T10:00:00Z", "metadata": None}]}))
     assert steel_client.live_sessions() == [{"id": "a", "created_at": "2026-11-04T10:00:00Z", "mark": "dev@mac"},
                                             {"id": "b", "created_at": "2026-11-04T10:00:00Z", "mark": ""}]
     assert "status=live" in got[0][0] or got[0][1].get("params") == {"status": "live"}
-    monkeypatch.setattr(steel_client.requests, "post", lambda url, **kw: got.append((url, kw)) or NS(
+    monkeypatch.setattr(steel_client.http_read, "call", lambda method, url, **kw: got.append((url, kw)) or NS(
         status_code=200, json=lambda: {}))
     monkeypatch.setattr(steel_client.trace_store, "note_fee", lambda *a: None)
-    assert steel_client.release("a", timeout=3) and got[-1][1]["timeout"] == 3
+    assert steel_client.release("a", timeout=3) and got[-1][1]["within"] == 3
 
 
 def test_every_worker_closes_orphans_as_it_boots():
@@ -1557,7 +1557,7 @@ def test_a_fill_that_stopped_for_what_he_never_gave_asks_him_for_it(language, wo
     with lang.using(language):
         row = {"status": browser_job.FAILED, "reason": "needs", "site": "httpbin.org",
                "asked": fill_values.asked([{"field": "Telephone", "why": fill_values.NOT_HIS}])}
-        assert words in browser_job.told(row)
+        assert words in browser_told.told(row)
 
 
 # ── Time limits: three minutes for the fast path, six once the agent works, twenty seconds a
@@ -1649,7 +1649,7 @@ def test_a_slow_fill_says_the_limit_it_passed(limit, minutes):
     if limit is not None:
         row["limit_s"] = limit
     with lang.using("en"):
-        assert f"longer than {minutes} minutes" in browser_job.told(row)
+        assert f"longer than {minutes} minutes" in browser_told.told(row)
 
 
 def test_a_step_that_hangs_stops_the_fill_and_says_why(monkeypatch):
@@ -1690,7 +1690,7 @@ def test_a_step_that_hangs_stops_the_fill_and_says_why(monkeypatch):
 @pytest.mark.parametrize("language, words", [("ar", "خطوة علقت"), ("en", "a step got stuck")])
 def test_a_stuck_step_is_told_in_his_language(language, words):
     with lang.using(language):
-        said = browser_job.told({"status": browser_job.FAILED, "reason": "step_slow", "site": "forms.example.com"})
+        said = browser_told.told({"status": browser_job.FAILED, "reason": "step_slow", "site": "forms.example.com"})
     assert words in said
 
 
@@ -1699,7 +1699,7 @@ def test_a_fill_in_the_background_writes_where_it_is_in_his_chat_and_never_pushe
     _level("submit")
     world.mode = "slow"
     pushed = []
-    monkeypatch.setattr(browser_job, "_push", lambda uid, body: pushed.append(body))
+    monkeypatch.setattr(browser_told, "_push", lambda uid, body: pushed.append(body))
     monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
     monkeypatch.setattr(browser_job, "PROGRESS_S", 0.5)
     _fill(language, thread=C9)

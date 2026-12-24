@@ -32,6 +32,7 @@ from app.brain import tools_listen as LI
 from app.brain import tools_people as PE
 from app.brain import tools_photos as PH
 from app.brain import tools_radio as RA
+from app.brain import tools_schedules as SC
 from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
@@ -234,7 +235,7 @@ def _schemas() -> List[Dict[str, Any]]:
 HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "remember": B.remember, "recall": B.recall, "summarize": B.summarize,
     "list_add": B.list_add, "list_update": B.list_update, "list_delete": B.list_delete,
-    "schedule": B.schedule, "schedule_update": B.schedule_update,
+    "schedule": SC.schedule, "schedule_update": SC.schedule_update,
     "schedule_cancel": B.schedule_cancel, "log_delete": B.log_delete,
     "device_control": X.device_control, "device_state": X.device_state, "scene_apply": X.scene_apply,
     "scene_save": X.scene_save, "scene_delete": X.scene_delete,

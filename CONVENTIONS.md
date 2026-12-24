@@ -61,7 +61,8 @@ C3 bans raw `threading.Thread` for fire-and-forget work. Three shapes are outsid
 it and must say so where they sit:
 
 - **A long-lived singleton** started once for the life of the process: the
-  one-shot speaker-model warm-up.
+  one-shot speaker-model warm-up, and the pool's own waiting thread for work asked for
+  later (`thread_pool.submit_later`), which only waits and hands each job to the pool.
 - **Work the request waits on.** `/api/agent/stream` runs the turn on a
   thread and streams what it produces; the request ends when that thread ends.
   It starts through `utils/stopping.in_a_turn`, so the worker's end waits for it.

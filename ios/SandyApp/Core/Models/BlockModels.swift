@@ -10,12 +10,19 @@ enum JSONValue: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
-        if c.decodeNil() { self = .null }
-        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
-        else if let n = try? c.decode(Double.self) { self = .number(n) }
-        else if let s = try? c.decode(String.self) { self = .string(s) }
-        else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
-        else { self = .object(try c.decode([String: JSONValue].self)) }
+        if c.decodeNil() {
+            self = .null
+        } else if let b = try? c.decode(Bool.self) {
+            self = .bool(b)
+        } else if let n = try? c.decode(Double.self) {
+            self = .number(n)
+        } else if let s = try? c.decode(String.self) {
+            self = .string(s)
+        } else if let a = try? c.decode([JSONValue].self) {
+            self = .array(a)
+        } else {
+            self = .object(try c.decode([String: JSONValue].self))
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -105,7 +112,7 @@ struct LogEntry: Codable, Identifiable, Hashable {
     var at: String?
     var data: [String: JSONValue]?
     /// Where it came in (chat, voice, robot, app, system); rows from before have none.
-    var source: String? = nil
+    var source: String?
 
     var amount: Double? { data?["amount"]?.number }
 
@@ -127,8 +134,8 @@ struct ListItem: Codable, Identifiable, Hashable {
     /// When it was done (ISO); a done item stays in its list with it.
     var doneAt: String?
     /// When and where it came in, for the detail card's «where it came from».
-    var createdAt: String? = nil
-    var source: String? = nil
+    var createdAt: String?
+    var source: String?
 
     enum CodingKeys: String, CodingKey {
         case id, list, text, done, due, priority, data, source
@@ -214,10 +221,10 @@ struct ScheduleItem: Codable, Identifiable, Hashable {
     var fireAt: String
     var recurrence: String?
     var status: String?
-    var payload: [String: JSONValue]? = nil
+    var payload: [String: JSONValue]?
     /// When and where it came in, for the detail card's «where it came from».
-    var createdAt: String? = nil
-    var source: String? = nil
+    var createdAt: String?
+    var source: String?
 
     /// Rings like an alarm (`payload.important`), not a quiet banner.
     var isAlarm: Bool { flag("important") }

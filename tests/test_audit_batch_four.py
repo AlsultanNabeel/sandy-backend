@@ -314,13 +314,17 @@ def test_no_route_still_follows_the_interface_language():
     import re
     from pathlib import Path
 
-    src = (Path(__file__).resolve().parent.parent
-           / "cloud/app/api/server.py").read_text(encoding="utf-8")
-    for match in re.finditer(r'lang.{0,40}==\s*"en"', src):
-        window = src[match.end():match.end() + 400]
-        assert "English" not in window, (
-            "a route still tells her to reply in English because the site is "
-            f"in English: ...{window[:120]}")
+    def told_english(src: str) -> list[str]:
+        return [src[m.end():m.end() + 120] for m in re.finditer(r'lang.{0,40}==\s*"en"', src)
+                if "English" in src[m.end():m.end() + 400]]
+
+    # The shape is caught where it is written; this read only server.py once the routes left it.
+    assert told_english('if lang == "en":\n    note = "Reply in English."')
+    app = Path(__file__).resolve().parent.parent / "cloud/app"
+    found = {str(p.relative_to(app)): told_english(p.read_text(encoding="utf-8"))
+             for p in sorted(app.rglob("*.py"))}
+    assert not {p: w for p, w in found.items() if w}, (
+        "a route still tells her to reply in English because the site is in English")
 
 
 def test_the_speaker_gate_is_told_who_it_is_verifying(db):

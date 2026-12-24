@@ -77,7 +77,7 @@ def test_each_built_in_page_draws_all_its_parts_through_the_canvas():
         assert f'LayoutStore.shared.model("{page}")' in src
         assert f'PageEditor(pageID: "{page}")' in src
         assert f'family: "{page}"' in src
-    assert "LifePageCanvas()" in (APP / "Features" / "Blocks" / "BlockViews.swift").read_text(encoding="utf-8")
+    assert "LifePageCanvas()" in (APP / "Features" / "Blocks" / "LogView.swift").read_text(encoding="utf-8")
 
 
 def test_a_part_of_one_page_is_drawn_on_another_by_its_own_page():
@@ -112,8 +112,12 @@ def test_the_devices_part_leaves_out_the_devices_he_placed_on_its_page():
 
 
 def test_the_engine_tests_run_in_ci():
+    # CI's ios job runs the gate for the app, and the gate runs the engine's package tests.
     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
-    assert "cd ios && swift test" in workflow
+    assert "scripts/gate full --area app" in workflow
+    gate = (ROOT / "scripts" / "gate" / "checks.py").read_text(encoding="utf-8")
+    assert '["swift", "test"], cwd=ctx.root / "ios"' in gate
+    assert '"app: layout engine tests", {"app"}, FULL, layout_engine_tests' in gate
     package = (ROOT / "ios" / "Package.swift").read_text(encoding="utf-8")
     assert 'path: "SandyApp/Features/Layout/Engine"' in package
     # Foundation only: the package compiles with no UI framework.

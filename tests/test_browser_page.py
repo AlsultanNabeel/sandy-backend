@@ -45,6 +45,7 @@ def web(monkeypatch):
             raise web_page.socket.gaierror("unknown")
         return [(2, 1, 6, "", (hosts[host], 0))]
     monkeypatch.setattr(web_page.requests, "get", get)
+    monkeypatch.setattr(web_page.http_read, "call", lambda method, url, **kw: get(url, **kw))
     monkeypatch.setattr(web_page.socket, "getaddrinfo", resolve)
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "")
     return NS(pages=pages, hosts=hosts, opened=opened)
@@ -306,7 +307,7 @@ def test_each_steel_call_is_billed_on_the_trace(monkeypatch):
         return NS(status_code=200, json=lambda: {"content": {"html": BUILT}, "metadata": {"title": "T"},
                                                 "links": [{"url": "https://a.example/1", "text": "One"}]})
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
-    monkeypatch.setattr(steel_client.requests, "post", post)
+    monkeypatch.setattr(steel_client.http_read, "call", lambda method, url, **kw: post(url, **kw))
     trace = trace_store.Trace("userA", "chat")
     with trace_store.using(trace):
         got = steel_client.scrape("https://a.example/")
@@ -318,14 +319,14 @@ def test_each_steel_call_is_billed_on_the_trace(monkeypatch):
 
 def test_steel_refusing_is_an_error_not_a_page(monkeypatch):
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
-    monkeypatch.setattr(steel_client.requests, "post", lambda url, **kw: NS(status_code=429))
+    monkeypatch.setattr(steel_client.http_read, "call", lambda method, url, **kw: NS(status_code=429))
     with pytest.raises(steel_client.SteelError):
         steel_client.scrape("https://a.example/")
 
 
 def test_no_key_sends_nothing(monkeypatch):
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "")
-    monkeypatch.setattr(steel_client.requests, "post", lambda *a, **kw: pytest.fail("sent"))
+    monkeypatch.setattr(steel_client.http_read, "call", lambda *a, **kw: pytest.fail("sent"))
     with pytest.raises(steel_client.SteelError):
         steel_client.scrape("https://a.example/")
 

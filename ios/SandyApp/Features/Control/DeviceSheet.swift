@@ -37,7 +37,8 @@ struct DeviceSheet: View {
         self.onSave = onSave
         _label = State(initialValue: existing?.label ?? "")
         _room = State(initialValue: existing?.room ?? "")
-        _controlType = State(initialValue: ControlType(rawValue: existing?.controlType ?? startType.rawValue) ?? startType)
+        _controlType = State(initialValue: ControlType(rawValue: existing?.controlType ?? startType.rawValue)
+                                 ?? startType)
         let t = existing?.transport
         // المخرج/الوحدة الافتراضيان: قيم الجهاز القائم، وإلا أول وحدة/مخرج متاح.
         _selectedNodeId = State(initialValue: t?.nodeId ?? nodes.first?.nodeId ?? "")

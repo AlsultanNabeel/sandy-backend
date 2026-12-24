@@ -1,0 +1,34 @@
+#!/bin/sh
+# Runs the fast gate before a push and stops the push when it fails.
+# Turned on once, for every worktree of this clone (scripts/gate/README.md):
+#   git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
+# A branch from before the gate has no scripts/gate: the push goes on, and this says so.
+
+root=$(git rev-parse --show-toplevel)
+if [ ! -f "$root/scripts/gate/__main__.py" ]; then
+  echo "gate: this branch has no gate, the push goes on unchecked"
+  exit 0
+fi
+
+# What the remote has already is the base: only what this push adds is checked.
+zero=0000000000000000000000000000000000000000
+base=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue          # deleting a branch checks nothing
+  if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha" 2>/dev/null; then
+    base=origin/main                              # a new branch: all it holds beyond main
+  else
+    base=$remote_sha
+  fi
+done
+[ -n "$base" ] || exit 0
+
+# The project's venv when there is one (README.md), so the pinned test tools are found.
+python=${SANDY_PYTHON:-}
+[ -n "$python" ] || { [ -x "$HOME/sandy_app_venv/bin/python" ] && python="$HOME/sandy_app_venv/bin/python"; }
+[ -n "$python" ] || python=python3
+
+"$python" "$root/scripts/gate" fast --base "$base" || {
+  echo "gate: the push is stopped; fix what failed above, or push with --no-verify to override"
+  exit 1
+}

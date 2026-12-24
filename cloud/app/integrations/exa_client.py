@@ -3,19 +3,19 @@
 import logging
 from typing import Any, Dict, List
 
-import requests
 
+from app.utils import http_read
 from app.utils.circuit_breaker import CircuitBreaker
 
 logger = logging.getLogger(__name__)
 
+URL = "https://api.exa.ai/search"
 _cb = CircuitBreaker(name="exa", failure_threshold=5, recovery_timeout=60.0)
 
 
 def _do_search(
     query: str, exa_api_key: str, num_results: int, timeout: int
 ) -> List[Dict[str, Any]]:
-    url = "https://api.exa.ai/search"
     headers = {"x-api-key": exa_api_key, "Content-Type": "application/json"}
     payload = {
         "query": query,
@@ -23,7 +23,7 @@ def _do_search(
         "type": "auto",
         "contents": {"text": True},
     }
-    response = requests.post(url, headers=headers, json=payload, timeout=timeout)
+    response = http_read.call("POST", URL, within=timeout, headers=headers, json=payload)
     response.raise_for_status()
     data = response.json()
     results = []

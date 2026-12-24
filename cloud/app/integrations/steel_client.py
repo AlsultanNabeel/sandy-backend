@@ -26,6 +26,7 @@ import requests
 
 from app import config
 from app.features import trace_store
+from app.utils import http_read
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ def _post(path: str, body: Dict[str, Any], timeout: float = TIMEOUT_S) -> Dict[s
     if not configured():
         raise SteelError("no Steel key")
     try:
-        resp = requests.post(f"{API}{path}", json=body, timeout=timeout,
+        resp = http_read.call("POST", f"{API}{path}", within=timeout, json=body,
                              headers={"steel-api-key": config.STEEL_API_KEY})
     except requests.RequestException as exc:
         raise SteelError(f"Steel did not answer: {type(exc).__name__}") from exc
@@ -95,7 +96,7 @@ def live_sessions() -> List[Dict[str, str]]:
     if not configured():
         return []
     try:
-        resp = requests.get(f"{API}/sessions", params={"status": "live"}, timeout=TIMEOUT_S,
+        resp = http_read.call("GET", f"{API}/sessions", within=TIMEOUT_S, params={"status": "live"},
                             headers={"steel-api-key": config.STEEL_API_KEY})
         data = resp.json() if resp.ok else None
     except (requests.RequestException, ValueError) as exc:
@@ -113,7 +114,7 @@ def closed(session_id: str, timeout: float = TIMEOUT_S) -> bool:
     if not configured() or not session_id:
         return False
     try:
-        resp = requests.get(f"{API}/sessions/{session_id}", timeout=timeout,
+        resp = http_read.call("GET", f"{API}/sessions/{session_id}", within=timeout,
                             headers={"steel-api-key": config.STEEL_API_KEY})
         return resp.ok and str((resp.json() or {}).get("status") or "") == "released"
     except (requests.RequestException, ValueError, AttributeError):

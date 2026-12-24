@@ -31,7 +31,8 @@ final class BoardsTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        return try files.map { ($0.lastPathComponent, try JSONDecoder().decode(SandyBoard.self, from: Data(contentsOf: $0))) }
+        return try files.map { ($0.lastPathComponent,
+                                try JSONDecoder().decode(SandyBoard.self, from: Data(contentsOf: $0))) }
     }
 
     func testTheTenPagesDecodeWithNoUnknownPiece() throws {
@@ -54,7 +55,8 @@ final class BoardsTests: XCTestCase {
     }
 
     func testAnUnknownPieceDecodesAsUnknown() throws {
-        let json = #"{"id": "b", "title": "x", "schema": 1, "version": 1, "pieces": [{"id": "p1", "type": "map", "data": {"zoom": 3}}, {"id": "p2", "type": "heading", "text": "Hi"}], "stamp": "s"}"#
+        let json = #"{"id": "b", "title": "x", "schema": 1, "version": 1, "pieces": [{"id": "p1", "type": "map", "# +
+            #""data": {"zoom": 3}}, {"id": "p2", "type": "heading", "text": "Hi"}], "stamp": "s"}"#
         let board = try JSONDecoder().decode(SandyBoard.self, from: Data(json.utf8))
         XCTAssertEqual(board.pieces.map(\.type), [.unknown, .heading])
     }
@@ -120,7 +122,8 @@ final class BoardsTests: XCTestCase {
         let api = TestClient.make()
         StubNetwork.install { req in
             if req.httpMethod == "POST" {
-                return (200, Data(#"{"done": true, "reply": "تم", "board": {"id": "b1", "title": "صار", "version": 2, "stamp": "s2", "pieces": []}}"#.utf8))
+                return (200, Data((#"{"done": true, "reply": "تم", "board": {"id": "b1", "title": "صار", "# +
+                    #""version": 2, "stamp": "s2", "pieces": []}}"#).utf8))
             }
             return (200, Data(Self.page.utf8))
         }

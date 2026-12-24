@@ -10,6 +10,7 @@ from brain_fakes import brain_db  # noqa: F401
 
 from app.brain import lang
 from app.features import browser_job
+from app.features import browser_told
 
 MODEL = "The form could not be completed because the user did not provide all required information."
 NOT_SENT = {"ar": "ما انبعت", "en": "wasn't sent"}
@@ -93,7 +94,7 @@ def test_an_error_before_the_send_was_pressed_is_still_not_sent(world, monkeypat
 @pytest.mark.parametrize("language, words", [("ar", ("ما انبعت", "ما بعت")), ("en", ("wasn't sent", "was sent", "sent nothing"))])
 def test_every_other_end_says_it_was_not_sent(reason, language, words):
     with lang.using(language):
-        said = browser_job.told({"status": browser_job.FAILED, "reason": reason, "site": "x.example"})
+        said = browser_told.told({"status": browser_job.FAILED, "reason": reason, "site": "x.example"})
     assert any(w in said for w in words) and "✅" not in said
 
 

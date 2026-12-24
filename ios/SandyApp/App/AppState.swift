@@ -254,7 +254,7 @@ final class AppState: ObservableObject {
     /// notifications don't check the session, so they go too.
     private func clearLocal() {
         AccountSession.next()
-        DiskCache.clearAll(except: Outbox.fileKey, Outbox.parkedKey)
+        DiskCache.clearAll(except: Outbox.fileKey, Outbox.parkedKey, ChatStore.unsentKey)
         SessionReset.clearShared()
         SpotlightIndexer.deleteAll()
         NotificationManager.shared.clearForSignOut()

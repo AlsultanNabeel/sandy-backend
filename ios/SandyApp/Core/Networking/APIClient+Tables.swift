@@ -70,7 +70,8 @@ struct TableChange: Encodable {
 
 private struct TablesResponse: Decodable { let tables: [SandyTable] }
 private struct TableResponse: Decodable { let table: SandyTable }
-private struct TableRowsResponse: Decodable { let rows: [TableRow]; let count: Int; let next: String? }
+/// One page of a table's rows, the count of all of them, and the cursor of the next page.
+struct TableRowsPage: Decodable { let rows: [TableRow]; let count: Int; let next: String? }
 private struct TableVersionsResponse: Decodable { let fields: [TableVersion] }
 private struct NewTable: Encodable { let id: String; let name: String; let fields: [NewTableField] }
 private struct NewRow: Encodable { let id: String; let values: [String: JSONValue] }
@@ -101,11 +102,10 @@ extension APIClient {
     }
 
     /// One page of rows (`cursor` from the page before), and the count of all of them.
-    func tableRows(id: String, cursor: String? = nil) async throws -> (rows: [TableRow], count: Int, next: String?) {
+    func tableRows(id: String, cursor: String? = nil) async throws -> TableRowsPage {
         var path = tablePath(id) + "/rows?limit=100"
         if let cursor { path += "&cursor=\(URLEscape.query(cursor))" }
-        let r: TableRowsResponse = try await fetch(path)
-        return (r.rows, r.count, r.next)
+        return try await fetch(path)
     }
 
     /// A new row with the phone's own id: sent again, the server gives back the one it made.

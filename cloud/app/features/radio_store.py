@@ -42,7 +42,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
 
 from app.db import get_db
-from app.utils import flags
+from app.utils import flags, http_read
 from app.utils.tenant_db import scoped
 from app.utils.time import as_utc
 
@@ -232,7 +232,8 @@ def mood_stations(mood: str, language: str) -> List[Dict[str, Any]]:
 # ── The directory ──
 
 _DIRECTORY = "https://all.api.radio-browser.info/json/servers"
-_DIR_TIMEOUT = (3, 4)
+# One directory call, its whole answer included (`http_read`).
+_DIR_TIMEOUT = 7
 _SEARCH_KEPT_S = 3600.0
 _servers: List[str] = []
 _servers_at = 0.0
@@ -264,7 +265,7 @@ def _server_list() -> List[str]:
         if _servers and time.monotonic() - _servers_at < _SEARCH_KEPT_S:
             return list(_servers)
     try:
-        resp = requests.get(_DIRECTORY, headers={"User-Agent": "SandyRadio/1.0"}, timeout=_DIR_TIMEOUT)
+        resp = http_read.call("GET", _DIRECTORY, within=_DIR_TIMEOUT, headers={"User-Agent": "SandyRadio/1.0"})
         names = sorted({str(s.get("name") or "") for s in resp.json() if isinstance(s, dict)} - {""})
     except (requests.RequestException, ValueError, AttributeError):
         names = []
@@ -279,8 +280,8 @@ def directory(path: str, params: Optional[Dict[str, Any]] = None) -> Any:
     """One directory call, on one server then the next. DirectoryDown when none answered."""
     for name in _server_list()[:3]:
         try:
-            resp = requests.get(f"https://{name}{path}", params=params or {},
-                                headers={"User-Agent": "SandyRadio/1.0"}, timeout=_DIR_TIMEOUT)
+            resp = http_read.call("GET", f"https://{name}{path}", within=_DIR_TIMEOUT, params=params or {},
+                                  headers={"User-Agent": "SandyRadio/1.0"})
             if resp.status_code < 400:
                 return resp.json()
         except (requests.RequestException, ValueError):

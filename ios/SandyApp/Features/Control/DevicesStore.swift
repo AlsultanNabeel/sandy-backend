@@ -19,6 +19,8 @@ final class DevicesStore: LoadableStore {
     /// ذيل طابور أوامر التحكّم التسلسلي — كل أمر ينتظره قبل ما ينفّذ، فالأوامر
     /// المتتابعة توصل العتاد بالترتيب بلا تسابق ولا إلغاء.
     private var commandChain: Task<Void, Never>?
+    /// The reload after the last command of a burst (`control`).
+    private var reconcile: Task<Void, Never>?
     /// What each device was last set to while its command is on the way, and which command.
     private var pending: [String: (state: String, generation: Int)] = [:]
     /// The state before the commands on their way, moved on by each one that went: what a
@@ -97,6 +99,17 @@ final class DevicesStore: LoadableStore {
         await task.value
     }
 
+    /// What a device shows the moment it is pressed, before the server answers.
+    static func shownState(_ state: String, action: String, value: String?) -> String {
+        switch action {
+        case "on", "off":     return action
+        case "set":           return value ?? state
+        case "open":          return "open"
+        case "close":         return "close"
+        default:              return state
+        }
+    }
+
     // ── التحكّم (متفائل: نعكس الحالة فورًا ثم نصالح بإعادة الجلب) ──
     // الأوامر تُنفَّذ بطابور تسلسلي (FIFO): كل ضغطة تنتظر اللي قبلها تخلص، فعشر
     // ضغطات سريعة توصل العتاد بالترتيب بلا تسابق — ولا يُلغى أي أمر.
@@ -107,13 +120,7 @@ final class DevicesStore: LoadableStore {
         var asked: String?
         if let idx = devices.firstIndex(where: { $0.id == device.id }) {
             if pending[device.name] == nil { known[device.name] = devices[idx].state }
-            switch action {
-            case "on", "off":     devices[idx].state = action
-            case "set":           devices[idx].state = value ?? devices[idx].state
-            case "open":          devices[idx].state = "open"
-            case "close":         devices[idx].state = "close"
-            default:              break
-            }
+            devices[idx].state = Self.shownState(devices[idx].state, action: action, value: value)
             asked = devices[idx].state
             pending[device.name] = (devices[idx].state, myGeneration)
         }
@@ -145,11 +152,20 @@ final class DevicesStore: LoadableStore {
         }
         commandChain = command
         // مصالحة واحدة للدفعة كلها: آخر ضغطة بس تعيد الجلب بعد ما يفضى الطابور.
-        Task { @MainActor in
+        reconcile = Task { @MainActor in
             await command.value
             guard myGeneration == controlGeneration else { return }
             await load(api: api)
         }
+    }
+
+    /// Returns once nothing this store sent is still on its way: the commands, the reload after
+    /// them and a load, with every retry the client makes for them. A test ends on it, so none of
+    /// its requests lands in the next one.
+    func settled() async {
+        await commandChain?.value
+        await reconcile?.value
+        await loadTask?.value
     }
 
     /// The command did not go: the tile shows what it was, unless he pressed again since.

@@ -219,3 +219,19 @@ def test_a_purchase_never_links_another_accounts_item(tenant):
         _turn("b", "remember", kind="expense", text="خبز", data={"amount": 5})
         assert "item_ids" not in (entries.list_entries("expense")[0].get("data") or {})
 
+
+
+def test_a_purchase_linked_while_the_category_lands_keeps_both(tenant, monkeypatch):
+    """The tick that links an expense to its item wrote back the whole row it read, so a
+    category that landed in between was lost."""
+    from app.brain import tools_blocks
+    eid = entries.add("expense", "خبز", {"amount": 5}, embed=False)
+    bread = items.add("shopping", "خبز")
+    alike = tools_blocks._alike
+
+    def category_lands(a, b):
+        entries.update(eid, data={"category": "food"}, embed=False, merge=True)
+        return alike(a, b)
+    monkeypatch.setattr(tools_blocks, "_alike", category_lands)
+    assert _turn("buy", "list_update", id=bread, done=True)[0]["ok"]
+    assert entries.get(eid)["data"] == {"amount": 5, "category": "food", "item_ids": [bread]}

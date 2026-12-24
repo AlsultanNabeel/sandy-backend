@@ -163,7 +163,8 @@ struct PhotoGroupSheet: View {
     var body: some View {
         SandySheet(title: lang.s(group == nil ? "photos.groupNew" : "photos.groupEdit"),
                    action: SheetAction(title: lang.s("photos.save"),
-                                       enabled: !fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !saving,
+                                       enabled: !fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                           && !saving,
                                        busy: saving, run: save),
                    detents: [.large]) {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {

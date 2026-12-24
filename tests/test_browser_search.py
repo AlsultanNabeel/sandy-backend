@@ -18,6 +18,7 @@ from test_browser_fill import world  # noqa: F401
 
 from app.brain import browser_gate, lang
 from app.features import browser_job
+from app.features import browser_told
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -211,7 +212,7 @@ def test_what_would_commit_him_is_known_by_its_words_or_where_it_leads():
 def test_what_a_search_read_is_told_as_the_sites_words(language, words):
     row = {"status": browser_job.DONE, "site": SITE, "mode": browser_job.BROWSE, "result": "Hotel Sol, 95 EUR"}
     with lang.using(language):
-        said = browser_job.told(row)
+        said = browser_told.told(row)
     assert words in said and said.endswith("Hotel Sol, 95 EUR")
 
 
@@ -219,7 +220,7 @@ def test_a_search_that_found_nothing_is_said_as_a_search():
     # Its other ends, each with its exact reason: test_browser_stop_reason.
     row = {"status": browser_job.FAILED, "reason": "unfinished", "site": SITE, "mode": browser_job.BROWSE}
     with lang.using("en"):
-        assert browser_job.told(row) == lang.say("browse_none", site=SITE)
+        assert browser_told.told(row) == lang.say("browse_none", site=SITE)
 
 
 def _wait(job, seconds=8):
@@ -262,17 +263,17 @@ def test_a_search_the_gate_stopped_says_why_names_the_host_and_offers_another_tr
     row = {"status": browser_job.FAILED, "reason": reason, "host": "chat.other.net", "site": SITE,
            "mode": browser_job.BROWSE}
     with lang.using("en"):
-        said = browser_job.told(row)
+        said = browser_told.told(row)
     assert "chat.other.net" in said and "Nothing of yours went" in said and said.endswith("?")
     assert "tried to send your details" not in said
     with lang.using("ar"):
-        assert "chat.other.net" in browser_job.told(row)
+        assert "chat.other.net" in browser_told.told(row)
 
 
 def test_a_search_the_gate_stopped_with_no_host_still_reads_whole():
     row = {"status": browser_job.FAILED, "reason": "socket", "site": SITE, "mode": browser_job.BROWSE}
     with lang.using("en"):
-        said = browser_job.told(row)
+        said = browser_told.told(row)
     assert "another site" in said and "{" not in said
 
 
@@ -281,7 +282,7 @@ def test_a_search_the_gate_stopped_with_no_host_still_reads_whole():
 def test_a_fill_the_gate_stopped_names_the_host_and_its_own_reason(reason, words):
     row = {"status": browser_job.FAILED, "reason": reason, "host": "ads.other.net", "site": SITE}
     with lang.using("en"):
-        said = browser_job.told(row)
+        said = browser_told.told(row)
     assert "ads.other.net" in said and words in said
 
 

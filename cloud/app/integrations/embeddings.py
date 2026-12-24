@@ -10,6 +10,8 @@ import logging
 import threading
 from typing import Any, List, Optional
 
+from app.utils import http_read
+
 logger = logging.getLogger(__name__)
 
 EMBEDDING_MODEL = "text-embedding-3-small"
@@ -37,11 +39,12 @@ def _get_client() -> Any:
         if AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY and AZURE_OPENAI_EMBEDDING_DEPLOYMENT:
             from openai import AzureOpenAI
             _client = AzureOpenAI(api_key=AZURE_OPENAI_API_KEY, api_version=AZURE_OPENAI_API_VERSION,
-                                  azure_endpoint=AZURE_OPENAI_ENDPOINT, max_retries=0)
+                                  azure_endpoint=AZURE_OPENAI_ENDPOINT, max_retries=0,
+                                  http_client=http_read.sdk_http())
             _model = AZURE_OPENAI_EMBEDDING_DEPLOYMENT
         elif OPENAI_API_KEY:
             from openai import OpenAI
-            _client = OpenAI(api_key=OPENAI_API_KEY, max_retries=0)
+            _client = OpenAI(api_key=OPENAI_API_KEY, max_retries=0, http_client=http_read.sdk_http())
             _model = EMBEDDING_MODEL
         _built = True
         return _client

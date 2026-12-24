@@ -29,7 +29,8 @@ struct WaitingSection: View {
                     }
                     if hidden > 0 {
                         Button {
-                            withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { showAll = true }
+                            withAnimation(Animation.spring(response: 0.4,
+                                                           dampingFraction: 0.85).reduced) { showAll = true }
                         } label: {
                             Text(String(format: lang.s("hub.more"), AppLocale.number(hidden)))
                                 .font(Theme.Typography.callout)
@@ -45,7 +46,8 @@ struct WaitingSection: View {
         .bubble(item: $opened) { open, close in
             HubResultCard(item: open.item, dismiss: close)
                 .onDisappear {
-                    withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { store.drop(open.item) }
+                    withAnimation(Animation.spring(response: 0.4,
+                                                   dampingFraction: 0.85).reduced) { store.drop(open.item) }
                 }
         }
         .bubble(item: $asking) { ask, close in

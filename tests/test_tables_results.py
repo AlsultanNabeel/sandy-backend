@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
-from app.blocks import tables
+from app.blocks import table_query, tables
 from app.utils.time import USER_TZ
 from app.utils.user_profiles import active_user_profile_context
 
@@ -53,7 +53,7 @@ def test_twenty_cases_give_their_known_results(brain_db):  # noqa: F811
         assert tables.row(t, rami["id"])["values"]["f2"] == 250
 
         def q(**spec):
-            return tables.select(t, spec)
+            return table_query.select(t, spec)
 
         # 9–14: every kind of search.
         assert _names(q(where=[{"field": "المبلغ", "op": "gt", "value": "200"}])) == ["رامي", "سارة"]
@@ -91,4 +91,4 @@ def test_a_bad_query_is_refused_before_reading(brain_db):  # noqa: F811
                      {"where": [{"field": "المبلغ", "op": "gt", "value": "كتير"}]},
                      {"aggregate": {"op": "sum", "field": "الاسم"}}):
             with pytest.raises(tables.TableError):
-                tables.clean_query(t, spec)
+                table_query.clean_query(t, spec)

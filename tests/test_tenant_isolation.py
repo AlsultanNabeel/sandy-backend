@@ -71,7 +71,7 @@ STORE_CASES = []
 def _register():
     from datetime import datetime, timezone
 
-    from app.blocks import boards, entries, init_blocks, items, schedules, tables
+    from app.blocks import boards, entries, init_blocks, items, schedules, table_query, tables
     from app.features import radio_store, scene_store
 
     far = datetime(2099, 1, 1, 10, tzinfo=timezone.utc)
@@ -89,7 +89,7 @@ def _register():
             # A table and its rows (phase three).
             ("tables", lambda db: None,
              _table_with_row,
-             lambda: [(t, tables.select(t, {})) for t in tables.all_tables()]),
+             lambda: [(t, table_query.select(t, {})) for t in tables.all_tables()]),
             # A page and its versions (phase four).
             ("boards", lambda db: None,
              _board_with_text,

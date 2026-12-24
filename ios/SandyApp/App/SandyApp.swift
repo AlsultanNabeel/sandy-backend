@@ -11,8 +11,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// A session is kept on this phone; a test answers for it.
     var hasSession: () -> Bool = { APIClient(baseURL: Backend.currentURL).token != nil }
 
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
         // A banner button or a silent push can launch the app with no screen: the notification
         // delegate and the buttons' category are set before this returns, and a kept session
         // lets what they schedule go through.

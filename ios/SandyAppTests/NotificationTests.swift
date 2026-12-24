@@ -76,8 +76,11 @@ final class NotificationTests: XCTestCase {
     override func tearDown() async throws {
         notes.clearForSignOut()
         if let original { notes.center = original }
-        if let savedPrefs { UserDefaults.standard.set(savedPrefs, forKey: "notifications.prefs") }
-        else { UserDefaults.standard.removeObject(forKey: "notifications.prefs") }
+        if let savedPrefs {
+            UserDefaults.standard.set(savedPrefs, forKey: "notifications.prefs")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "notifications.prefs")
+        }
         Outbox.shared.discard()
         StubNetwork.uninstall()
         try await super.tearDown()
@@ -166,7 +169,8 @@ final class NotificationTests: XCTestCase {
         XCTAssertNil(fake.pending["reminder.r29"], "the farthest went past the cap")
         await waitFor { !sent("/api/schedules/armed").isEmpty }
         let armed = try XCTUnwrap(sent("/api/schedules/armed").last?["ids"] as? [String])
-        XCTAssertEqual(Set(armed), Set(items.filter { !$0.contains(".again") }.map { String($0.dropFirst("reminder.".count)) }),
+        XCTAssertEqual(Set(armed),
+                       Set(items.filter { !$0.contains(".again") }.map { String($0.dropFirst("reminder.".count)) }),
                        "a reminder not scheduled was told to the server")
     }
 
@@ -206,7 +210,7 @@ final class NotificationTests: XCTestCase {
 
     /// A reminders store holding `rows`, as loaded from the server.
     private func loaded(_ rows: [ScheduleItem]) async throws -> SchedulesStore {
-        let json = String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)
+        let json = String(bytes: try JSONEncoder().encode(rows), encoding: .utf8) ?? ""
         StubNetwork.install { req in
             req.httpMethod == "GET" ? (200, Data("{\"items\":\(json)}".utf8)) : (200, Data("{}".utf8))
         }
@@ -238,9 +242,8 @@ final class NotificationTests: XCTestCase {
         let store = try await loaded([row])
         let at = try XCTUnwrap(NotificationManager.parseISO(row.fireAt))
         func save(_ text: String, _ rule: String?) async {
-            _ = await store.update(api: api, row, text: text,
-                                   at: at, recurrence: rule,
-                                   alarm: ReminderAlarm(row))
+            _ = await store.update(api: api, row,
+                                   SchedulesStore.Edit(text: text, at: at, recurrence: rule, alarm: ReminderAlarm(row)))
         }
         await save("الدوا الجديد", EditTimes.repeatName(row.recurrence))
         await waitFor { sent("/api/schedules/s1").count == 1 }
@@ -330,7 +333,7 @@ final class NotificationTests: XCTestCase {
     /// app was opened in time; the server's silent push now reloads and schedules it.
     func testASilentPushSchedulesTheRemindersMadeElsewhere() async throws {
         let row = Self.row("robot1", recurrence: "", in: 3600)
-        let json = String(decoding: try JSONEncoder().encode([row]), as: UTF8.self)
+        let json = String(bytes: try JSONEncoder().encode([row]), encoding: .utf8) ?? ""
         StubNetwork.install { req in
             req.httpMethod == "GET" ? (200, Data("{\"items\":\(json)}".utf8)) : (200, Data("{}".utf8))
         }

@@ -7,6 +7,7 @@ tests live with their own subjects (`test_memory_is_one_memory`,
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 
 import mongomock
 import pytest
@@ -180,11 +181,25 @@ def test_a_failed_stm_index_is_retried_rather_than_given_up_on(monkeypatch):
 
 # ── AUD-BOOT-001 — one worker per machine runs the periodic jobs ────────────
 
-def test_only_one_process_on_this_machine_claims_a_job():
-    from app.utils.process_leader import _held, claim_leadership
+def test_only_one_process_on_this_machine_claims_a_job(monkeypatch, tmp_path):
+    import subprocess
+    import sys
+    import tempfile
 
-    _held.pop("pytest-job", None)
-    assert claim_leadership("pytest-job") is True
+    from app.utils import process_leader
+
+    # Its own lock folder: the machine's temp folder is shared with every other run on it, so a
+    # second suite running anywhere here held the lock and failed this test.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(process_leader, "_held", {})
+    assert process_leader.claim_leadership("pytest-job") is True
     # The same process asking twice is the same holder, not a second one.
-    assert claim_leadership("pytest-job") is True
-    assert "pytest-job" in _held
+    assert process_leader.claim_leadership("pytest-job") is True
+    other = subprocess.run(
+        [sys.executable, "-c", "import sys, tempfile; tempfile.tempdir = sys.argv[1]; "
+         "from app.utils.process_leader import claim_leadership; "
+         "print(claim_leadership('pytest-job'))", str(tmp_path)],
+        cwd=Path(__file__).resolve().parents[1] / "cloud", capture_output=True, text=True,
+        timeout=60)
+    assert other.stdout.strip() == "False", other.stdout + other.stderr
+    process_leader._held["pytest-job"].close()

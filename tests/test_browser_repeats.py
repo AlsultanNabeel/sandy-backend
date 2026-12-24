@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.brain import lang
 from app.features import browser_job
+from app.features import browser_told
 
 
 def test_twice_is_let_through_then_refused_then_stopped():
@@ -30,5 +31,5 @@ def test_the_stop_is_told_in_both_languages():
     row = {"status": browser_job.FAILED, "reason": "loop", "site": "shop.example"}
     for language in (lang.AR, lang.EN):
         with lang.using(language):
-            line = browser_job.told(row)
+            line = browser_told.told(row)
             assert "shop.example" in line and line != lang.say("fill_failed", site="shop.example", reason="loop")

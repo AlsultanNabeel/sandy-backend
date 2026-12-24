@@ -72,7 +72,10 @@ def waiting(chat_id: str, mongo_db, limit: int = 20) -> List[Tuple[str, Dict[str
     if mongo_db is None or not chat_id:
         return []
     prefix = _key(chat_id, "")
-    rows = mongo_db[_COLL].find({"chat_id": chat_id}).sort("updated_at", -1).limit(limit * 2)
+    # By the key each row has (`chat_id:` then the thread, and `;` is the next sign after `:`):
+    # the `_id` index serves it, no other is needed.
+    mine = {"_id": {"$gte": prefix, "$lt": f"{chat_id};"}, "chat_id": chat_id}
+    rows = mongo_db[_COLL].find(mine).sort("updated_at", -1).limit(limit * 2)
     return [(str(r["_id"])[len(prefix):], r["pending"]) for r in rows
             if str(r["_id"]).startswith(prefix) and live(r.get("pending"))][:limit]
 

@@ -25,6 +25,7 @@ def test_fire_and_forget_work_uses_the_shared_pool():
         "utils/stopping.py",            # /api/agent's turns — the request waits (moved from api/server.py)
         "api/voice_ws/radio_relay.py",  # a robot's radio decoder — its socket waits, RADIO_MAX bounds it
         "brain/stops.py",               # a running turn's stop watch — one per turn, ends with it
+        "utils/thread_pool.py",         # the pool's one waiting thread for `submit_later`
     }
     offenders = []
     for path in sorted(CLOUD.rglob("*.py")):

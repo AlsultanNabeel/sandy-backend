@@ -73,7 +73,6 @@ def test_a_failing_database_is_a_fresh_session_not_an_error(db, monkeypatch):
 
 
 def test_a_slow_database_never_holds_the_call(monkeypatch):
-    pytest.importorskip("google.genai")
     from app.api.voice_ws import session as sess
     monkeypatch.setattr(sess, "_RESUME_STORE_S", 0.05)
 

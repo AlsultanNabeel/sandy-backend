@@ -114,7 +114,7 @@ struct SandyRobot: View {
             startRadius: 0, endRadius: 34))
 
         // ── الذراعان (مستطيلات مدوّرة) ────────────────────────────────
-        drawRoundedRect(&ctx, in: CGRect(x: 2,  y: 108, width: 16, height: 35),
+        drawRoundedRect(&ctx, in: CGRect(x: 2, y: 108, width: 16, height: 35),
                         radius: 8, fill: cyan(0.04), edge: Edge(color: cyan(0.36)))
         drawRoundedRect(&ctx, in: CGRect(x: 92, y: 108, width: 16, height: 35),
                         radius: 8, fill: cyan(0.04), edge: Edge(color: cyan(0.36)))
@@ -139,6 +139,26 @@ struct SandyRobot: View {
                         fill: Color(red: 0, green: 8/255, blue: 20/255).opacity(0.55),
                         edge: Edge(color: cyan(0.5)))
 
+        drawBrows(&ctx)
+
+        // ── محجرا العينين ─────────────────────────────────────────────
+        drawEyeSocket(&ctx, cx: LX, cy: LY)
+        drawEyeSocket(&ctx, cx: RX, cy: RY)
+
+        // ── العينان (بؤبؤ أو جفن مغلق) ────────────────────────────────
+        if blinking {
+            drawClosedEye(&ctx, x: LX, y: LY)
+            drawClosedEye(&ctx, x: RX, y: RY)
+        } else {
+            drawPupil(&ctx, cx: LX, cy: LY, gx: gx, gy: gy)
+            drawPupil(&ctx, cx: RX, cy: RY, gx: gx, gy: gy)
+        }
+
+        drawMouth(&ctx)
+        drawBody(&ctx)
+    }
+
+    private func drawBrows(_ ctx: inout GraphicsContext) {
         // ── حاجبان ────────────────────────────────────────────────────
         let brow = Color(red: 200/255, green: 240/255, blue: 1.0).opacity(0.65)
         if expr.browTilt == 0 && expr.browLift == 0 {
@@ -157,20 +177,9 @@ struct SandyRobot: View {
             ctx.stroke(browPath, with: .color(brow),
                        style: StrokeStyle(lineWidth: 3, lineCap: .round))
         }
+    }
 
-        // ── محجرا العينين ─────────────────────────────────────────────
-        drawEyeSocket(&ctx, cx: LX, cy: LY)
-        drawEyeSocket(&ctx, cx: RX, cy: RY)
-
-        // ── العينان (بؤبؤ أو جفن مغلق) ────────────────────────────────
-        if blinking {
-            drawClosedEye(&ctx, x: LX, y: LY)
-            drawClosedEye(&ctx, x: RX, y: RY)
-        } else {
-            drawPupil(&ctx, cx: LX, cy: LY, gx: gx, gy: gy)
-            drawPupil(&ctx, cx: RX, cy: RY, gx: gx, gy: gy)
-        }
-
+    private func drawMouth(_ ctx: inout GraphicsContext) {
         // ── الفم ──────────────────────────────────────────────────────
         // وهي تحكي (mouthOpen > 0) ينفتح الفم كبيضوي يكبر/يصغر على الموجة؛
         // وإلا ابتسامة (happy) أو خط هادئ.
@@ -199,7 +208,9 @@ struct SandyRobot: View {
             drawRoundedRect(&ctx, in: CGRect(x: 40, y: 88, width: 30, height: 3),
                             radius: 1.5, fill: cyan(0.35), edge: nil)
         }
+    }
 
+    private func drawBody(_ ctx: inout GraphicsContext) {
         // ── الجسم ─────────────────────────────────────────────────────
         var body = Path()
         body.move(to: CGPoint(x: 25, y: 106))
@@ -333,34 +344,36 @@ struct SandyMoodExpression {
     var gaze: CGSize = .zero
 
     init(mood: String) {
-        switch mood {
-        case "happy":        happy = true
-        case "curious":      gaze = CGSize(width: 4, height: -3); browLift = -2
-        case "sad":          frown = true; browTilt = -4; gaze = CGSize(width: 0, height: 3)
-        case "alert":        open = 0.3; browLift = -3
-        case "surprised":    open = 0.7; browLift = -4
-        case "big_happy":    happy = true; open = 0.45; browLift = -2
-        case "focused":      browTilt = 2
-        case "bored":        gaze = CGSize(width: 0, height: 4); browLift = 1.5
-        case "excited":      happy = true; open = 0.5; browLift = -3
-        case "love":         happy = true; browLift = -1
-        case "angry":        frown = true; browTilt = 4
-        case "confused":     gaze = CGSize(width: -4, height: -2); browTilt = -2
-        case "thinking":     gaze = CGSize(width: -5, height: -5)
-        case "sleepy":       closed = true; browLift = 1
-        case "shy":          happy = true; gaze = CGSize(width: -5, height: 4)
-        case "proud":        happy = true; browLift = -1; gaze = CGSize(width: 0, height: -3)
-        case "worried":      browTilt = -4; gaze = CGSize(width: 2, height: 2)
-        case "playful":      happy = true; gaze = CGSize(width: 5, height: 0)
-        case "calm":         happy = true; closed = true
-        case "grumpy":       frown = true; browTilt = 3
-        case "hopeful":      happy = true; browTilt = -2; gaze = CGSize(width: 0, height: -5)
-        case "grateful":     happy = true; closed = true; browLift = -1
-        case "disappointed": frown = true; browTilt = -2; gaze = CGSize(width: 0, height: 4)
-        case "silly":        open = 0.4; gaze = CGSize(width: 6, height: -4)
-        default:             break   // idle وأي قيمة مش معروفة = الوجه العادي
-        }
+        // idle وأي قيمة مش معروفة = الوجه العادي
+        Self.moods[mood]?(&self)
     }
+
+    private static let moods: [String: (inout SandyMoodExpression) -> Void] = [
+        "happy": { $0.happy = true },
+        "curious": { $0.gaze = CGSize(width: 4, height: -3); $0.browLift = -2 },
+        "sad": { $0.frown = true; $0.browTilt = -4; $0.gaze = CGSize(width: 0, height: 3) },
+        "alert": { $0.open = 0.3; $0.browLift = -3 },
+        "surprised": { $0.open = 0.7; $0.browLift = -4 },
+        "big_happy": { $0.happy = true; $0.open = 0.45; $0.browLift = -2 },
+        "focused": { $0.browTilt = 2 },
+        "bored": { $0.gaze = CGSize(width: 0, height: 4); $0.browLift = 1.5 },
+        "excited": { $0.happy = true; $0.open = 0.5; $0.browLift = -3 },
+        "love": { $0.happy = true; $0.browLift = -1 },
+        "angry": { $0.frown = true; $0.browTilt = 4 },
+        "confused": { $0.gaze = CGSize(width: -4, height: -2); $0.browTilt = -2 },
+        "thinking": { $0.gaze = CGSize(width: -5, height: -5) },
+        "sleepy": { $0.closed = true; $0.browLift = 1 },
+        "shy": { $0.happy = true; $0.gaze = CGSize(width: -5, height: 4) },
+        "proud": { $0.happy = true; $0.browLift = -1; $0.gaze = CGSize(width: 0, height: -3) },
+        "worried": { $0.browTilt = -4; $0.gaze = CGSize(width: 2, height: 2) },
+        "playful": { $0.happy = true; $0.gaze = CGSize(width: 5, height: 0) },
+        "calm": { $0.happy = true; $0.closed = true },
+        "grumpy": { $0.frown = true; $0.browTilt = 3 },
+        "hopeful": { $0.happy = true; $0.browTilt = -2; $0.gaze = CGSize(width: 0, height: -5) },
+        "grateful": { $0.happy = true; $0.closed = true; $0.browLift = -1 },
+        "disappointed": { $0.frown = true; $0.browTilt = -2; $0.gaze = CGSize(width: 0, height: 4) },
+        "silly": { $0.open = 0.4; $0.gaze = CGSize(width: 6, height: -4) },
+    ]
 }
 
 #if DEBUG

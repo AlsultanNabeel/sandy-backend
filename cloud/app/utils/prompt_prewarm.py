@@ -62,9 +62,9 @@ def schedule(tenant: str) -> None:
             return
         _pending.add(key)
     try:
-        from app.utils.thread_pool import submit_background
+        from app.utils.thread_pool import submit_later
 
-        submit_background(_warm, key, _label="prompt-prewarm")
+        submit_later(_DELAY_S, _warm, key, _label="prompt-prewarm")
     except Exception:  # noqa: BLE001 — التسخين رفاهية، ما بيوقف كتابة
         with _lock:
             _pending.discard(key)
@@ -72,12 +72,9 @@ def schedule(tenant: str) -> None:
 
 
 def _warm(tenant: str) -> None:
-    try:
-        time.sleep(_DELAY_S)
-    finally:
-        # قبل البناء: كتابة بتيجي خلاله لازم تجدوِل بناءً جديد.
-        with _lock:
-            _pending.discard(tenant)
+    # قبل البناء: كتابة بتيجي خلاله لازم تجدوِل بناءً جديد.
+    with _lock:
+        _pending.discard(tenant)
 
     from app.api.voice_ws.tools import (
         _build_cached_instruction,

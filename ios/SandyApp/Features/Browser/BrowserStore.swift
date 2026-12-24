@@ -50,7 +50,11 @@ final class BrowserStore: LoadableStore {
     func addSite(_ typed: String, level: String, api: APIClient) async -> String? {
         do {
             let saved = try await api.setBrowserLevel(site: BrowserSite.name(of: typed), level: level)
-            if let i = sites.firstIndex(where: { $0.site == saved.site }) { sites[i] = saved } else { sites.append(saved) }
+            if let i = sites.firstIndex(where: { $0.site == saved.site }) {
+                sites[i] = saved
+            } else {
+                sites.append(saved)
+            }
             return nil
         } catch {
             return (error as? APIError)?.message ?? LanguageManager.shared.s("browser.saveFailed")

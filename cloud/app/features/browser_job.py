@@ -542,10 +542,11 @@ def wait(job_id: str, seconds: float, waiting=(RUNNING,)) -> Optional[Dict[str, 
 
 def detach(job_id: str) -> None:
     """Its caller stopped waiting: once it stops, it tells him itself."""
+    from app.features import browser_told
     _save(job_id, detached=True)
     row = get(job_id)
     if row and row.get("status") not in (RUNNING, APPROVED):
-        _tell(row)
+        browser_told._tell(row)
 
 
 def _release(row: Dict[str, Any], timeout: Optional[float] = None) -> bool:
@@ -616,6 +617,7 @@ def sweep() -> int:
     """Every session no one holds any more, closed and billed on its account (every minute,
     `schedule_runner`): a fill or a handed page whose holder stopped beating, a fill that ended
     without closing. How many were closed."""
+    from app.features import browser_told
     from app.features import trace_store
     db = get_db()
     if db is None:
@@ -635,7 +637,7 @@ def sweep() -> int:
             _release(r)
         if lost:
             # Its holder died with it: no one else tells him.
-            _tell_as(str(r.get("user_id") or ""), r["_id"])
+            browser_told._tell_as(str(r.get("user_id") or ""), r["_id"])
             _on_her_face(str(r.get("user_id") or ""))
     return len(rows)
 
@@ -679,6 +681,7 @@ def close_held() -> int:
     """Before this process ends (a restart, a deploy): every session it holds is closed at Steel
     now, in the caller's own thread (no pool: at the interpreter's exit they take no more work),
     `CLOSE_S` for each and `EXIT_S` for all; its fill failed. How many were closed."""
+    from app.features import browser_told
     from app.features import trace_store
     db = get_db()
     held = list(_HELD.values())
@@ -701,7 +704,7 @@ def close_held() -> int:
                 logger.warning("[browser] session %s did not close before the process ended", steel_id)
         if time.monotonic() < ends:
             # The fill dies with the process: told where he asked, before it goes.
-            _tell_as(h["user_id"], row["_id"])
+            browser_told._tell_as(h["user_id"], row["_id"])
             _on_her_face(h["user_id"])
     if held:
         logger.info("[browser] %d of %d open session(s) closed before the process ended", done, len(held))
@@ -776,6 +779,7 @@ def close_orphans() -> int:
     ended without closing it). Another environment's session, or one whose mark cannot be read,
     is never touched: the Steel account is shared, and Steel closes it itself after
     `SESSION_MS`. How many were closed."""
+    from app.features import browser_told
     from app.features import trace_store
     from app.integrations import steel_client
     db = get_db()
@@ -812,7 +816,7 @@ def close_orphans() -> int:
                 closed = _release(row, timeout=CLOSE_S)
             if cut:
                 # The process that ran it died with no word: he is told here, where he asked.
-                _tell_as(str(row.get("user_id") or ""), row["_id"])
+                browser_told._tell_as(str(row.get("user_id") or ""), row["_id"])
             _on_her_face(str(row.get("user_id") or ""))
         if closed:
             done += 1
@@ -836,6 +840,7 @@ def _run(job_id: str, user_id: str) -> None:
 
 
 def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
+    from app.features import browser_told
     from app.brain import browser_gate
     from app.features import trace_store
     from app.integrations.steel_client import SteelError
@@ -852,11 +857,11 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
             outcome = {"status": FAILED, "reason": "broke", "error": _fault(exc)}
         _save(job_id, **_ending(job_id, outcome))
         final = get(job_id)
-        _forget_question(final)
+        browser_told._forget_question(final)
         if final and (final.get("detached") or final.get("reason") == "expired" or final.get("his")):
             # A question let go, or a page he took over that closed, is told where he asked,
             # whoever waited for it.
-            _tell(final)
+            browser_told._tell(final)
 
 
 def _logged(job_id: str, act: str, what: str = "", page: str = "") -> None:
@@ -1228,6 +1233,7 @@ def _where(row: Dict[str, Any]) -> str:
 
 def state_line(row: Dict[str, Any]) -> str:
     """A fill's real state, in a line of his language, as its row says it."""
+    from app.features import browser_told
     from app.brain import lang
     status, site = row.get("status"), row.get("site", "")
     if row.get("mode") == BROWSE and status == RUNNING:
@@ -1238,7 +1244,7 @@ def state_line(row: Dict[str, Any]) -> str:
         return lang.say("fill_state_held", site=site)
     if status == HANDED:
         return lang.say("fill_state_handed", site=site)
-    return told(row)
+    return browser_told.told(row)
 
 
 async def _handing(row: Dict[str, Any], gate, stopped: asyncio.Event, user_id: str) -> Dict[str, Any]:
@@ -1268,6 +1274,7 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
     """The page held as it is, the gate on it, until his answer; on his yes, the action.
     ``again``: the question he was already asked, waiting once more after he gave the page back
     (never said twice, and a yes that came meanwhile stands)."""
+    from app.features import browser_told
     from app.integrations import browser_cdp
     session = asked.get("session") or gate.sessions.get(asked.get("target")) or tab
     if again:
@@ -1294,7 +1301,7 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
             return {"status": _state(row["_id"]).get("status") or STOPPED}
         now = get(row["_id"]) or {}
         if now.get("detached"):
-            _tell(now)
+            browser_told._tell(now)
         return {"status": HANDED}
     from app.brain import fill_values, lang
     missing = fill_values.required_empty(filled)
@@ -1309,7 +1316,7 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
     now = get(row["_id"]) or {}
     if now.get("detached"):
         # No one waits for it: its question goes to his chat now.
-        _tell(now)
+        browser_told._tell(now)
     return await _answer(row, gate, client, session, asked, stopped, user_id)
 
 
@@ -2422,6 +2429,7 @@ def view(job_id: str) -> Optional[Dict[str, Any]]:
     """A fill as the live view shows it: whether it is open, the conversation it was asked from,
     and the question it waits on, word for word as the chat asked it (``ask``: its question to
     send, or the fields it needs), in his language; None when it is not his."""
+    from app.features import browser_told
     from app.brain import confirm, lang
     row = get(job_id)
     if not row:
@@ -2435,7 +2443,7 @@ def view(job_id: str) -> Optional[Dict[str, Any]]:
             ask = {"kind": "needs", "text": row["asked"]}
         is_open = row.get("status") in OPEN and not row.get("closed_at")
         # What he sees of it after: why it ended, in its own words, its steps and its last look.
-        ended = None if is_open else told(row)
+        ended = None if is_open else browser_told.told(row)
         steps = [{"at": s.get("at", ""), "did": _did(s), "page": s.get("page", "")} for s in _log_of(row)]
     return {"id": row["_id"], "site": row.get("site", ""), "status": row.get("status"),
             "open": is_open, "thread": row.get("thread_id") or "", "ask": ask,
@@ -2526,216 +2534,3 @@ def stop_for(user_id: str, site: str = "") -> None:
         _release(r)
     if rows:
         _on_her_face(str(user_id))
-
-
-def _forget_question(row: Optional[Dict[str, Any]]) -> None:
-    """A fill that ended takes its question with it: an old yes answers nothing, and the
-    question is not asked again of a fill that is gone."""
-    from app.brain import confirm, pending
-    thread, uid = str((row or {}).get("thread_id") or ""), str((row or {}).get("user_id") or "")
-    if not row or not thread or not uid:
-        return
-    held = pending.load(thread, uid, get_db())
-    if held and any(str(row["_id"]) in (s.get("ids") or []) for s in held.get("steps") or []):
-        pending.save(thread, uid, get_db(), confirm.following(held), held)
-
-
-def _tell_as(user_id: str, job_id: str) -> None:
-    """A fill that ended away from his request (a restart, a holder gone) told in his chat, as
-    he is: from a thread or a signal handler that has no tenant of its own."""
-    from app.utils.user_profiles import active_user_profile_context, as_user
-    if not user_id:
-        return
-    with active_user_profile_context(as_user(user_id)):
-        row = get(job_id)
-        if row and row.get("thread_id"):
-            try:
-                _tell(row)
-            except (PyMongoError, RuntimeError, OSError):
-                logger.warning("[browser] a fill's end was not told", exc_info=True)
-
-
-def _tell(row: Dict[str, Any]) -> None:
-    """A detached fill tells him what came of it in the chat he asked from (its question there,
-    which his next message answers, or its result), in what she remembers of that chat, and on
-    his phone; never as a task's result."""
-    from app.api.conversations_api import drop_progress, say_in
-    from app.brain import confirm, lang, pending, stm
-    uid, thread = str(row.get("user_id") or ""), str(row.get("thread_id") or "")
-    coll = _coll()
-    try:
-        # Each state is told once, whoever gets there first (the caller giving up, the fill itself).
-        claimed = coll is not None and coll.find_one_and_update(
-            {"_id": str(row.get("_id") or row.get("id")), "told": {"$ne": row.get("status")}},
-            {"$set": {"told": row.get("status")}}) is not None
-    except PyMongoError:
-        logger.warning("[browser] could not mark a fill told", exc_info=True)
-        claimed = False
-    if not claimed:
-        return
-    with lang.using(row.get("lang") or lang.AR):
-        if row["status"] == HELD:
-            summary = lang.say("fill_summary", site=row["site"], fields=row.get("summary") or "")
-            held = confirm.with_step(None, "page_fill", row.get("args") or {}, summary, ids=[row["id"]])
-            pending.save(thread, uid, get_db(), held, None)
-            body = confirm.ask(held)
-        elif row.get("reason") == TRUST and row.get("hosts"):
-            held = confirm.with_step(None, "page_fill", row.get("args") or {}, trust_question(row),
-                                     ids=[TRUST_ID + str(row["id"])], destructive=False)
-            pending.save(thread, uid, get_db(), held, None)
-            body = confirm.ask(held)
-        else:
-            body = told(row)
-        if thread:
-            # A page still open is his to watch: the app's button under her message.
-            job = str(row.get("_id") or row.get("id"))
-            # An ended one too: «خليني أشوف» shows why it ended, its steps and its last look.
-            watch = {"job": job}
-            say_in(get_db(), uid, thread, body, live=watch)
-            # Its progress line has said all it could: what came of it stands in its place.
-            drop_progress(get_db(), uid, thread, job)
-            # And in what she remembers of that chat (`stm`), so his next message there reads it:
-            # on 16 Dec 2026 a search's hotels were only on his screen, and «شو صار معك» ran the
-            # whole search again.
-            stm.save(thread, uid, "", body, via="background")
-        _push(uid, body)
-
-
-def _push(uid: str, body: str) -> None:
-    from app.brain import lang
-    from app.features import push_tokens_store
-    from app.services import apns
-    if not apns.is_configured():
-        return
-    for token in push_tokens_store.tokens_for_user(uid):
-        ok, status = apns.send(token, lang.say("push_title"), body[:180], data={"kind": "browser"})
-        if not ok and status == "gone":
-            push_tokens_store.unregister_token(token)
-
-
-# Why a fill stopped, by the gate or at his yes, as told to him.
-_TOLD = {"moved": "fill_moved", "unsent": "fill_unsent", "orders": "fill_orders", "cost": "fill_cost",
-         "steps": "fill_steps", "loop": "fill_loop", "more": "fill_more", "no_answer": "fill_no_answer"}
-
-
-# Why the gate stopped a job (`browser_gate`): each told as itself, with the host it was about.
-_GATE_STOPS = ("leak", "socket", "uncovered")
-
-
-# Why a search ended short of an answer, as told to him.
-_SEARCH_SHORT = ("cost", "steps", "slow", "step_slow", "loop", "more")
-
-
-def _told_search(row: Dict[str, Any]) -> str:
-    """What came of a search on a site: what it read there, or why there is nothing."""
-    from app.brain import browser_guard, lang
-    status, site, reason = row.get("status"), row.get("site", ""), row.get("reason") or ""
-    if status == DONE and row.get("result"):
-        return lang.say("browse_done", site=site, body=row["result"])
-    if status == STOPPED:
-        return lang.say("browse_stopped", site=site)
-    if status == HANDED:
-        return lang.say("fill_handed", site=site)
-    if reason in (browser_guard.PASSWORD, browser_guard.CARD, browser_guard.CAPTCHA, browser_guard.PAYMENT):
-        return browser_guard.told(reason, site)
-    if reason in _GATE_STOPS:
-        return lang.say(f"browse_{reason}", site=site, host=row.get("host") or lang.say("another_site"))
-    if reason == "orders":
-        return lang.say("browse_orders", site=site)
-    if reason in _SEARCH_SHORT:
-        return lang.say("browse_short", site=site, why=_limit(row))
-    if reason == "unfinished":
-        return lang.say("browse_none", site=site)
-    if reason in ("restart", "lost"):
-        return lang.say(f"fill_{reason}", site=site)
-    if row.get("error"):
-        return lang.say("browse_broke", site=site, error=row["error"])
-    return lang.say("browse_failed", site=site, reason=reason or status or "?")
-
-
-def _limit(row: Dict[str, Any]) -> str:
-    """Which of its limits a job reached, with the limit itself, in his language."""
-    from app.brain import lang
-    reason = row.get("reason") or ""
-    if reason == "cost":
-        return lang.say("limit_cost", usd=_usd(config.SANDY_BROWSER_FILL_USD))
-    if reason == "steps":
-        return lang.say("limit_steps", steps=lang.number(MAX_STEPS))
-    if reason == "slow":
-        return lang.say("limit_slow", minutes=lang.number(int(row.get("limit_s") or AGENT_RUN_S) // 60))
-    if reason == "step_slow":
-        return lang.say("limit_step_slow", seconds=lang.number(STEP_S))
-    if reason == "loop":
-        return lang.say("limit_loop")
-    return lang.say("limit_more", pages=lang.number(MORE_PAGES))
-
-
-def _usd(amount: float) -> str:
-    """A cost cap as he reads it: «$0.75»."""
-    return f"${amount:.2f}"
-
-
-def told(row: Dict[str, Any]) -> str:
-    """What came of a fill, in his language."""
-    from app.brain import browser_guard, lang
-    status, site = row.get("status"), row.get("site", "")
-    if row.get("mode") == BROWSE:
-        return _told_search(row)
-    if status == DONE:
-        return lang.say("fill_done", site=site)
-    if status == STOPPED and row.get("his"):
-        # The page he took over closed (his stop, the gate's, or its time).
-        return lang.say("fill_his_closed", site=site)
-    if status == STOPPED and row.get("reason") == "expired":
-        # As long as it waited: less than `HOLD_S` when the session was ending (`_hold_s`).
-        waited = int(row.get("waited_s") or HOLD_S)
-        return lang.say("fill_expired", site=site, minutes=lang.number(max(1, round(waited / 60))))
-    if status == STOPPED:
-        return lang.say("fill_stopped", site=site)
-    if status == HANDED and row.get("summary"):
-        # A fill-only site's page, filled and handed to him.
-        return lang.say("fill_only", site=site, fields=row["summary"])
-    if status == HANDED:
-        return lang.say("fill_handed", site=site)
-    reason = row.get("reason") or ""
-    if reason == "needs" and row.get("asked"):
-        return row["asked"]
-    if reason == "site_refused":
-        if row.get("why"):
-            return lang.say("fill_site_said", site=site, why=row["why"])
-        if row.get("http"):
-            return lang.say("fill_site_refused", site=site, code=lang.number(row["http"]))
-        return lang.say("fill_site_refused_plain", site=site)
-    if reason == TRUST:
-        return lang.say("fill_trust_why", site=site, hosts=lang.say("sep").join(row.get("hosts") or []))
-    if reason == UNTRUSTED:
-        from app.brain import tools_browser
-        return lang.say("fill_untrusted", site=site, hosts=lang.say("sep").join(row.get("hosts") or []),
-                        link=tools_browser.site_link(site))
-    if reason in ("restart", "lost") and row.get("his"):
-        return lang.say("fill_his_closed", site=site)
-    if reason in ("restart", "lost") and row.get("maybe_sent"):
-        return lang.say("fill_maybe_sent", site=site)
-    if reason in ("restart", "lost"):
-        return lang.say(f"fill_{reason}", site=site)
-    if reason == "slow":
-        # The limit it passed: the fast path's or the agent's.
-        return lang.say("fill_slow", site=site, minutes=lang.number(int(row.get("limit_s") or RUN_S) // 60))
-    if reason == "step_slow":
-        return lang.say("fill_step_slow", site=site, seconds=lang.number(STEP_S))
-    if reason == "steps":
-        return lang.say("fill_steps", site=site, steps=lang.number(MAX_STEPS))
-    if reason == "cost":
-        return lang.say("fill_cost", site=site, usd=_usd(config.SANDY_BROWSER_FILL_USD))
-    if reason == "unfinished":
-        return lang.say("fill_unfinished", site=site, times=lang.number(NUDGES))
-    if reason in _GATE_STOPS:
-        return lang.say(f"fill_{reason}", site=site, host=row.get("host") or lang.say("another_site"))
-    if reason in _TOLD:
-        return lang.say(_TOLD[reason], site=site)
-    if reason in (browser_guard.PASSWORD, browser_guard.CARD, browser_guard.CAPTCHA, browser_guard.PAYMENT):
-        return browser_guard.told(reason, site)
-    if row.get("error"):
-        # Never only «something went wrong»: the error itself, in its own words (`_fault`).
-        return lang.say("fill_broke", site=site, error=row["error"])
-    return lang.say("fill_failed", site=site, reason=reason or status or "?")

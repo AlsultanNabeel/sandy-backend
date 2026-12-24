@@ -37,7 +37,7 @@ from urllib.parse import quote
 from flask import Response, jsonify, request
 
 from app.api._common import flagged
-from app.blocks import tables
+from app.blocks import table_query, table_versions, tables
 from app.blocks.tables import TableError
 from app.brain import lang
 
@@ -161,7 +161,7 @@ def register_tables_api(app):
     @_switched
     def api_table_rows(claims, table_id):
         t = _table(table_id)
-        found = tables.select(t, {"where": _arg("where") or [], "sort": _arg("sort") or []})
+        found = table_query.select(t, {"where": _arg("where") or [], "sort": _arg("sort") or []})
         start = _whole_number(request.args.get("cursor"), 0)
         limit = min(_whole_number(request.args.get("limit"), _PAGE) or _PAGE, _PAGE)
         out: Dict[str, Any] = {"rows": found["rows"][start:start + limit], "count": found["count"]}
@@ -203,7 +203,7 @@ def register_tables_api(app):
         t = _table(table_id)
         body = _body()
         spec = {k: body[k] for k in ("where", "sort", "limit", "columns", "aggregate") if body.get(k)}
-        return jsonify(_json(tables.select(t, spec))), 200
+        return jsonify(_json(table_query.select(t, spec))), 200
 
     @app.route("/api/tables/<table_id>/export", methods=["GET"])
     @_switched
@@ -219,14 +219,14 @@ def register_tables_api(app):
     @app.route("/api/tables/<table_id>/versions", methods=["GET"])
     @_switched
     def api_table_versions(claims, table_id):
-        return jsonify(_json(tables.versions(_table(table_id)))), 200
+        return jsonify(_json(table_versions.versions(_table(table_id)))), 200
 
     @app.route("/api/tables/<table_id>/restore", methods=["POST"])
     @_switched
     def api_table_restore(claims, table_id):
         # A dropped table is found by its id here too: a step back is how it comes back.
-        if not tables.restore_plan(table_id, 1):
+        if not table_versions.restore_plan(table_id, 1):
             raise TableError("no_old_version")
         steps = min(_whole_number(_body().get("steps"), 1) or 1, 20)
-        back = tables.restore(table_id, steps)
+        back = table_versions.restore(table_id, steps)
         return jsonify({"restored": len(back), "table": _shown(tables.get(table_id) or {"id": table_id})}), 200

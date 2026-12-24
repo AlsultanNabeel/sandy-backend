@@ -1,0 +1,306 @@
+{
+ "CVE-2026-29036": {
+  "until": "2027-01-24",
+  "why": "cJSON 1.7.19: no fix yet, and the robot does not call the affected parts of cJSON"
+ },
+ "CVE-2026-67215": {
+  "until": "2027-01-24",
+  "why": "cJSON 1.7.19: no fix yet, and the robot does not call the affected parts of cJSON"
+ },
+ "CVE-2026-67216": {
+  "until": "2027-01-24",
+  "why": "cJSON 1.7.19: no fix yet, and the robot does not call the affected parts of cJSON"
+ },
+ "GHSA-22hg-r758-rrw9": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-27h8-gf7j-v5hc": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-332p-7hrc-92wf": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-3j72-p6qg-6xp7": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-42gh-23hr-vphw": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-4vqv-7265-gm2w": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-5849-834g-hvw5": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-58r4-6rv3-gfh8": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-5jq2-8x83-x246": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-5x8w-8jj5-q52h": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-5xm2-6676-qcp9": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-62m5-6wh8-28x7": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-65qm-jvmh-6pqg": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-6c7f-9265-g8fw": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-78g4-xqwv-q3g8": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-7mwm-ghpf-9vrm": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-82r6-8w77-94w6": {
+  "until": "2027-01-24",
+  "why": "anyio 4.12.1: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-8g5g-8vmr-9782": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-9v9v-9qvf-h2hj": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-c6hw-5grf-ff96": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-cggf-277g-3q54": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-cp9v-662q-vvx9": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-f2g6-542v-9j58": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-fp3h-c4fm-7vvf": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-g4qv-2jxx-769h": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-g7cr-3p24-7wf7": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-g842-9rc4-69pw": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-g9cg-prrw-2r8q": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-gg2r-wvfm-q9rx": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-gmh7-3g9r-mjh5": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-j4m9-6w36-pw47": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-jg86-v3jv-hrpm": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-jr96-gvgh-j3r4": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-jw7q-gvrg-4vj3": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-mfr5-77xh-9j7h": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-mrfp-p49p-3hf2": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-p4wg-p73j-c528": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-pchr-8j38-3x4p": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-php9-fj8v-98fj": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-q45j-58j2-45rg": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-qv6h-rv94-w285": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-qx49-fqc8-xw99": {
+  "until": "2027-01-24",
+  "why": "mcp 2.1.1: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-v247-6f48-mgcj": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-v9pv-5gc8-w2m6": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-vxwm-8m4v-3m2w": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-w23x-9jrw-r45c": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-w889-685w-c8fh": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-x3rh-gjgm-fmqc": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-xcvg-w56q-r89m": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "GHSA-xvh5-g6gv-559v": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4024": {
+  "until": "2027-01-24",
+  "why": "anyio 4.12.1: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4025": {
+  "until": "2027-01-24",
+  "why": "anyio 4.12.1: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4153": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4154": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4155": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4156": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4157": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4158": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4159": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4160": {
+  "until": "2027-01-24",
+  "why": "pypdf 6.16.2: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4326": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4327": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4328": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4329": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4330": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4331": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4332": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4333": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4334": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4335": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4339": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4343": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ },
+ "PYSEC-2026-4363": {
+  "until": "2027-01-24",
+  "why": "pillow 12.3.0: its fix is held by browser-use 0.13.14; raised with it on a branch of its own"
+ }
+}

@@ -129,14 +129,11 @@ extension APIClient {
         onChunk: @MainActor @escaping (String) -> Void
     ) async throws -> ChatReply {
         let lang = await LanguageManager.shared.lang.rawValue
-        var bodyDict: [String: Any] = ["message": text, "lang": lang]
-        if let cid = conversationId, !cid.isEmpty { bodyDict["conversation_id"] = cid }
-        if let key = clientMsgId, !key.isEmpty { bodyDict["client_msg_id"] = key }
-        if !attachments.isEmpty { bodyDict["attachments"] = attachments.map(\.id) }
-
+        let body = Self.agentBody(text, lang: lang, conversationId: conversationId, clientMsgId: clientMsgId,
+                                  attachments: attachments)
         let sentToken = token
         var req = try prepared("/api/agent/stream", method: "POST", timeout: 60, token: sentToken)
-        req.httpBody = try JSONSerialization.data(withJSONObject: bodyDict)
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let bytes: URLSession.AsyncBytes
         let resp: URLResponse
@@ -184,6 +181,17 @@ extension APIClient {
             throw APIError(message: L10nErrors.s("replyCut"), kind: .connection)
         }
         return done
+    }
+
+    /// What a chat turn sends: the line, its language, and the conversation, key and
+    /// attachments when there are any.
+    static func agentBody(_ text: String, lang: String, conversationId: String?, clientMsgId: String?,
+                          attachments: [ChatAttachment]) -> [String: Any] {
+        var body: [String: Any] = ["message": text, "lang": lang]
+        if let cid = conversationId, !cid.isEmpty { body["conversation_id"] = cid }
+        if let key = clientMsgId, !key.isEmpty { body["client_msg_id"] = key }
+        if !attachments.isEmpty { body["attachments"] = attachments.map(\.id) }
+        return body
     }
 
     /// The stream's `done` event as the reply: its text and what it made, can undo, fills or pages.

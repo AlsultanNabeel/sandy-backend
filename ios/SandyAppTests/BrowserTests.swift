@@ -151,7 +151,8 @@ final class BrowserTests: XCTestCase {
 
     func testAJobFromAnOlderServerStillReads() async throws {
         let api = TestClient.make()
-        StubNetwork.install(json: #"{"id":"j3","site":"x.example","status":"held","open":true,"thread":"c","ask":null}"#)
+        StubNetwork.install(json: #"{"id":"j3","site":"x.example","status":"held","open":true,"thread":"c","# +
+            #""ask":null}"#)
         let job = try await api.browserJob(job: "j3")
         XCTAssertNil(job.ended)
         XCTAssertNil(job.steps)

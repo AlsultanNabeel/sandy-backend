@@ -113,7 +113,6 @@ class LoadableStore: ObservableObject {
         heldClear = noticeSets
     }
 
-
     static func isConnectionError(_ error: Error) -> Bool {
         (error as? APIError)?.kind == .connection || error is URLError
     }

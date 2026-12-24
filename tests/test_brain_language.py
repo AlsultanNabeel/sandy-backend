@@ -258,7 +258,7 @@ _PROMPTS = {
     "brain/reply_length.py": {"TITLE", "_COMMAND", "_CHOICE", "_HERSELF", "_HERSELF_SHORT", "_NOW"},
     "brain/stm.py": {"_SUMMARY_PROMPT"},
     "brain/stops.py": {"CUT_NOTE"},
-    "brain/tools_blocks.py": {"_ASK_TIME"},
+    "brain/tools_schedules.py": {"_ASK_TIME"},
     # Not said at all: the words a page's send button may carry, matched in the page.
     "features/browser_job.py": {"_SENDS_JS", "_COMMITS_JS"},
     # Not said at all: the letters a group's word may carry in front, matched in his message.

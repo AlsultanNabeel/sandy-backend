@@ -176,7 +176,8 @@ final class TablesTests: XCTestCase {
         XCTAssertNil(TablesStore.pinned(in: pinned))
         pinned.pinned = ""
         XCTAssertNil(TablesStore.pinned(in: pinned))
-        let data = Data(#"{"id": "t", "name": "n", "fields": [], "key_field": "f1", "pinned": "f1", "rows": 0, "rev": 1, "version": 1}"#.utf8)
+        let data = Data((#"{"id": "t", "name": "n", "fields": [], "key_field": "f1", "pinned": "f1", "rows": 0, "# +
+            #""rev": 1, "version": 1}"#).utf8)
         XCTAssertEqual(try JSONDecoder().decode(SandyTable.self, from: data).pinned, "f1")
     }
 
@@ -185,8 +186,10 @@ final class TablesTests: XCTestCase {
     /// either way.
     func testAColumnSortsByItsType() {
         let rows = [
-            TableRow(id: "a", text: "", values: ["amount": .number(75), "day": .string("2026-12-01"), "note": .string("ب")]),
-            TableRow(id: "b", text: "", values: ["amount": .number(9), "day": .string("2026-11-30"), "note": .string("أ")]),
+            TableRow(id: "a", text: "",
+                     values: ["amount": .number(75), "day": .string("2026-12-01"), "note": .string("ب")]),
+            TableRow(id: "b", text: "",
+                     values: ["amount": .number(9), "day": .string("2026-11-30"), "note": .string("أ")]),
             TableRow(id: "c", text: "", values: ["day": .string("2026-12-08"), "note": .string("ت")]),
         ]
         let amount = expenses.fields[2], day = expenses.fields[3], note = expenses.fields[0]

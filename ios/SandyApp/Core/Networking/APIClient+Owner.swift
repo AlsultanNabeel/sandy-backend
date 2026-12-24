@@ -7,37 +7,26 @@ import Foundation
 struct JSONText: Decodable, Equatable {
     let text: String
 
-    private indirect enum Value: Decodable {
-        case null, bool(Bool), number(Double), string(String), array([Value]), object([String: Value])
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.singleValueContainer()
-            if c.decodeNil() { self = .null }
-            else if let b = try? c.decode(Bool.self) { self = .bool(b) }
-            else if let n = try? c.decode(Double.self) { self = .number(n) }
-            else if let s = try? c.decode(String.self) { self = .string(s) }
-            else if let a = try? c.decode([Value].self) { self = .array(a) }
-            else { self = .object(try c.decode([String: Value].self)) }
-        }
-
-        var foundation: Any {
-            switch self {
-            case .null: return NSNull()
-            case .bool(let b): return NSNumber(value: b)
-            case .number(let n): return n == n.rounded() && abs(n) < 1e15 ? NSNumber(value: Int64(n)) : NSNumber(value: n)
-            case .string(let s): return s
-            case .array(let a): return a.map(\.foundation)
-            case .object(let o): return o.mapValues(\.foundation)
-            }
-        }
-    }
-
     init(from decoder: Decoder) throws {
-        let value = try Value(from: decoder)
+        let value = try JSONValue(from: decoder)
         if case .string(let s) = value { text = s; return }
         let data = try JSONSerialization.data(withJSONObject: value.foundation,
                                               options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
-        text = String(decoding: data, as: UTF8.self)
+        text = String(bytes: data, encoding: .utf8) ?? ""
+    }
+}
+
+private extension JSONValue {
+    /// The value as JSONSerialization takes it; a whole number is written without a fraction.
+    var foundation: Any {
+        switch self {
+        case .null: return NSNull()
+        case .bool(let b): return NSNumber(value: b)
+        case .number(let n): return n == n.rounded() && abs(n) < 1e15 ? NSNumber(value: Int64(n)) : NSNumber(value: n)
+        case .string(let s): return s
+        case .array(let a): return a.map(\.foundation)
+        case .object(let o): return o.mapValues(\.foundation)
+        }
     }
 }
 

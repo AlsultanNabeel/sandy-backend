@@ -52,7 +52,7 @@ firmware/             every board's program, one folder each:
 ios/SandyApp/         SwiftUI iPhone client
 tests/                backend tests (pytest + mongomock)
 scripts/              voice-WS probe, board provisioning, vector-index setup,
-                      firmware keygen/publish, hardware-doc generator, C checks
+                      firmware keygen/publish, hardware-doc generator, the gate (scripts/gate)
 docs/                 NOT IN GIT — see §11
 ```
 
@@ -135,7 +135,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
 | `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, the robots' control links (`robot_link`), Sentry. |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute; reminders every five seconds) and the daily-nudge scheduler. |
-| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
+| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11), a whole HTTP call within its time (`http_read`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
 ### 2.3 The agent — `app/brain/`
 
@@ -494,7 +494,7 @@ the owner's voice (`speaker._is_sensitive_call`).
 moved), `board_restore` (a step back, or to a version; finds a deleted page too) and
 `board_delete`. A piece reaches the model flat (`_PIECE`: type, title, table, x/y/by, where,
 aggregate, a button's tool and named args…) and `from_flat` turns it into the description's own
-shape; nothing is saved but through `boards.clean_spec`. Undoable, so each is done at once and
+shape; nothing is saved but through `board_spec.clean_spec`. Undoable, so each is done at once and
 said by the code with «تراجعي» (`lang.with_undo`), the url `sandy://boards/<id>` and the page in
 `ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`, and kept with the
 reply in its conversation: the app sends them back with the message it appends, and
@@ -718,7 +718,7 @@ agent's own connection once never closed after he took over, and the fill's thre
 it the fill is `detached`, and while it works it keeps one short line in that chat of where it is, looked at about every `PROGRESS_S` (20 s) and rewritten in place only when it changed
 (`_progressing`, `say_in(…, progress=)`, the field it is on; written only, never spoken nor pushed, and taken out once its question or result is told, `drop_progress`; since 12 Dec 2026, when each look was a new bubble), and once it is held or stops it tells him in the chat he asked from
 (`conversations_api.say_in`: its question, kept as the thread's `pending` so his next message
-answers it, or its result) and on his phone, each state once whoever tells it (`told`); never as a task's result. Each action on the page is
+answers it, or its result) and on his phone, each state once whoever tells it (`told`); never as a task's result. What it tells and the words for each end live in `features/browser_told.py` (`_tell`, `_tell_as`, `told`), apart from the run. Each action on the page is
 a tool on the fill's own background trace row (`trace_store.background(…, keep=True)`). *Live view*: `GET /api/browser/jobs/<id>` (`browser_job.view`, since 13 Nov 2026) says whether it is open, the conversation it was asked from, and the question it waits on word for word as the chat asked it (`ask`: `confirm` with its question to send, or `needs` with the fields it needs), and his open fills name their conversation (`thread`); once it ended (since 15 Dec 2026, when a fill stopped and nothing showed what it had done) it also gives why, as the chat tells it (`ended`, `told`), its last `LOG_STEPS` 30 steps (`steps`: `{at, did, page}`, each logged as it was taken, `_logged`, `_acts`: the action and the element's own name, never what was typed, the page by host and path, sealed on the row's `log`, said in his language by `_did`, `log_*`) and whether it kept a last look (`shot`): a JPEG of the page taken as each agent step begins and as the job ends, before its session closes (`_look`, `_last_look`, `SHOT_QUALITY`), never of a page `browser_guard.forbidden` names (a password or card field, a payment page, a captcha), sealed on the row and gone with it (`KEEP`), served to its owner alone by `GET /api/browser/jobs/<id>/shot` (`browser_job.shot`, `image/jpeg`, `no-store`). «خليني أشوف» is under every reply that named a job, ended or not (`_watched` in `_outcome` and `page_browse`; `_tell` gives `live` for every end), and the app shows an ended one as why, the last look and the steps (`BrowserEndedView`);
 `/api/browser/jobs/<id>/live` gives Steel's `debugUrl` with `interactive=false` (watch only) to the
 fill's owner alone, `…/takeover` stops the agent and gives it with `interactive=true`, `…/giveback` («رجّع التحكم لساندي», since 4 Nov 2026,
@@ -771,7 +771,7 @@ cancelled or changed at once, on chat and voice alike; only a bulk change, more 
 tool itself whatever the model decided (`_remove`): emptying a list (`everything`, or every open
 item of it named one by one) or more than five rows in one turn, over one call or several
 (`ctx.artifacts["deleted_rows"]`), goes only on the replay of his yes (`ctx.confirmed`);
-a fill's question is said once and waits till its own time, whatever else he says (`confirm.asked_once`), and goes with the fill when it ends (`browser_job._forget_question`); «فضّي اللي تمّ» (`hide_done`) only hides and never asks;
+a fill's question is said once and waits till its own time, whatever else he says (`confirm.asked_once`), and goes with the fill when it ends (`browser_told._forget_question`); «فضّي اللي تمّ» (`hide_done`) only hides and never asks;
 two matching rows return `needs_choice`. The
 loop stores a `brain_confirm` pending (10 minutes, a nonce, `consumed_at`; its
 `steps` are every held `{tool, args, summary, ids}` of the turn, `ids` the rows the question
@@ -1316,6 +1316,12 @@ scan, `routines.accounts_to_scan`, which reads only ids (`sandy_event_seq`'s `_i
 `sandy_traces`' users of the last day) and claims each night's scan with a conditional write on
 `sandy_users.routine_scanned`; everything after it runs in that account's tenant (§2.4d).
 
+`tests/test_cross_tenant_http.py` ends by walking every route the app serves and every tool she
+can call, read from the code (`url_map`, `HANDLERS`), as a second account holding the first one's
+ids and names, with a row of the first in every collection the code opens: nothing of it may change,
+go or come back. A route added later is walked with no line written; a socket or a periodic job
+names the test that proves it instead (`NOT_WALKED`, `JOBS`), and a new job with none fails.
+
 ### 2.7 Actuation ownership
 
 Changed 14 Aug 2026 — commit `45b956b`. Read this before touching device control.
@@ -1637,10 +1643,10 @@ capped at 2000 characters and `data`/`payload` at 8000 of JSON:
 | `POST /api/schedules/<id>/seen` | No body. Done on a repeat's banner: the series is left as it is and only this ring is over, so its note comes off his robot's face (`blocks_api._off_her_face`); answers `{ok}`; not a reminder, or another user's, is 404 |
 | `GET /api/kinds` | `kinds.KINDS` as `{name, block, labels:{ar,en}, icon, prefix, fields:{name: type}}` — the app builds its screens from it |
 | `GET /api/stats` | My Life's numbers in the user's zone: this month's spending (in all and `by_category`), the monthly `budget` and `habit_progress` (since 14 Dec 2026 nothing else: the days, habit and entry counts no one read went), and the app adds the expenses it made since |
-| `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`tables.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
+| `POST /api/undo` | `{turn}`: the «تراجع» under a reply puts back what that reply deleted or changed (`changes.of_turn`, `changes.undo`); answers `{ok, undone, said}`, `said` the line the app shows under the message in his language (`undo_said_back` «رجّعته» / "Brought it back", or `undo_said_removed` «شلته» / "Took it out" when the turn only added); 404 `nothing_to_undo` once nothing of it is left, or for another user's turn. 409 `{error: table_limit_*, message}` when it would bring back more tables or rows than his tables' limits (`table_versions.undo_room`), nothing put back. A chat reply that deleted or changed rows carries `undo: {turn, label}` (`loop._undo_offer`; an add alone offers none) |
 | `GET/PUT /api/layout` | (`api/layout_api.py`, `require_auth`, since 20 Dec 2026) his pages and every component on them, `features/screen_layout` (`UI_CUSTOMIZATION.md`): `GET` is the document as drawn (`complete`: a built-in part neither placed nor taken off is added) with `rev`, `can_undo`, `can_redo`. `PUT {doc, base_rev}` is the editor's whole document, cleaned against his devices (unknown kinds and refs dropped, sizes clamped to `CAPS`, ids made unique, caps kept); 409 `{error: "stale", doc}` when `base_rev` is no longer the stored revision. The editor undoes, redoes and resets on its draft, so there is no other route; talk's undo and redo step through the server's last 20 documents (`screen_layout.step`). Until 20 Dec 2026 it was `/api/layout/<screen>` with one ordered list per screen; that route is gone and its stored lists migrate |
 | `POST /api/budget` | `{amount}`: the monthly spending limit on `sandy_users.budget` (0 removes it); the app rings at 80% and 100%, and `remember` of an expense tells the model past 80% |
-| (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model) |
+| (expense category) | an expense saved with no `data.category` (app sheet on "automatic", or Sandy leaving it out) gets one from its words in the background (`brain/categorize.py`, one short model call; "other" when no model). It writes `data.category` alone (`entries.update(merge=True)`), as the purchase link writes `data.item_ids` alone, so neither puts back an old copy of the row over the other or over his edit made meanwhile |
 | `POST /api/summary` | `{period, focus?}` → `{text, count}`: the brain's `summarize` rows, one model call (`brain/summary.py`); metered; nothing recorded → a fixed sentence, no call |
 
 Datetimes go out as ISO in the user's zone and come in as ISO (naive = user's
@@ -1756,6 +1762,20 @@ before it (§2.3, item 6). Mongo gives up on an unreachable
 cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times. One call to it,
 its wait for a free connection and its retries included, ends in 20 s (`mongodb_store.CALL_MS`,
 the driver's `timeoutMS`), a transaction in 25 s (`_base.TRANSACTION_S`), a boot index in 120 s.
+
+**A plain HTTP call to an outside service ends in its whole time** (`utils/http_read.call`, since
+24 Dec 2026): wttr.in, Exa, FLUX and its fallback's image link, Steel's API, the radio directory, a
+page read and its screenshot, and a station's playlist (`http_read.read`). `requests`' own timeout is
+for each piece, so a service sending a byte now and then held the thread for hours; here the wait and
+every piece share one deadline, past it `requests.Timeout`, a line cut half way
+`requests.ConnectionError`. `tests/test_weak_network_server.py` holds each one to a trickle, a stall,
+a cut line and a line that fails once, on this computer (`tests/weak_net.py`), and a paid picture is
+asked for once. Every OpenAI client (chat, its fallback, OpenAI direct, Responses, embeddings,
+images, the batch) is built with `http_client=http_read.sdk_http()`: an answer that is not streamed
+ends within the call's own timeout, one more piece at most; a streamed one keeps the timeout for each
+piece, since a stream is a trickle by its nature (a stall still ends it). The same test fails on a
+client built without it. Gemini, APNs and mail keep their own clients' timeouts, which are for each
+piece (§12).
 
 A missing key disables only its own feature — the app still boots.
 
@@ -1877,7 +1897,8 @@ their context so on their clock);
 pending reminders) and the last STM turn ("was up late").
 
 **His tables, the fourth block** (`blocks/tables.py`, phase three, 6 Dec 2026, behind the
-`tables` switch): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
+`tables` switch; the table, its fields and rows there, reading in `table_query.py`, versions and a
+step back in `table_versions.py`): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
 tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`, `pinned`
 (the field fixed at the app grid's side, or "" for the row's number; set by his word, «ثبّتي عمود
 التاريخ», through `table_create` / `table_change` `pinned`, `ROW_NUMBER` «#» back to the number; with
@@ -1917,11 +1938,12 @@ it, `/api/undo` answers 409, a regenerated reply's writes then stay. Values are 
 6 Dec 2026).
 
 **His pages, on his tables** (`blocks/boards.py`, phase four, 9 Dec 2026, behind the `boards`
-switch): a page is a description (`spec`: `schema` 1, `title`, `icon` from `BOARD_ICONS`,
+switch; the page's row and its versions there, its description checked in `board_spec.py`, worked out
+when opened in `board_view.py`, its buttons pressed in `board_press.py`): a page is a description (`spec`: `schema` 1, `title`, `icon` from `BOARD_ICONS`,
 `pieces` `[{id p1…, type heading|text|stat|table|list|chart|rating|button, …}]`) checked whole by
 `clean_spec` (an unknown key or type at any level refused, a blank one known elsewhere dropped,
 every text cut to its limit, a table and its fields found by name and kept by id, conditions
-through `tables.clean_query`, a button's tool only from `BUTTON_TOOLS` and its args checked against
+through `table_query.clean_query`, a button's tool only from `BUTTON_TOOLS` and its args checked against
 that tool's own schema, `{row}` only on a row button; `BoardError` codes said as `board_<code>`).
 Where-values stay as he said them, so «week» is read again each time. Sources are a table, a
 task's results (`notify.of_task`) or his spending (`period`, `by` category | day). Three
@@ -1933,7 +1955,7 @@ phone's id, its state running | held | yes | no | let_go | done | refused, the h
 outcome; TTL). Writes are `_base.write` (`boards.written` keeps the versions' expiry with a
 soft-deleted page, the push `{"sync": "boards"}`), and an undo never gives a version number
 twice (`undo_before` keeps `next_version`/`next_piece`, bumps `rev`). `resolve` reads each table
-once (`_Reads`, `tables.select(rows=)`), a piece that cannot be filled gets its sentence in his
+once (`_Reads`, `table_query.select(rows=)`), a piece that cannot be filled gets its sentence in his
 language (`table_gone`, `piece_gone`, `task_gone`, `tables_off`…), never the whole page failing;
 `stamp` hashes the page's `rev`, the language, the tables switch, each table's `rev`, each task's
 last result and the spending's last event (with the day). `press` runs the button's call through
@@ -1951,7 +1973,8 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `model.py` | the model call (Azure via `chat_fn`, then OpenAI direct), streaming, the stream hooks |
 | `tools.py` | the tool table (JSON schemas from `kinds.KINDS`), `declarations()` for Gemini Live, `execute()` |
 | `surfaces.py` | since 20 Dec 2026, one line for each route the server has: the tools that do it from talk (`TOOL`), read without a tool (`STATE`), or why it stays in the app (`APP_ONLY`: the phone's hardware, a typed secret, no undo, a safety line on his own screen, or not his action). `tests/test_every_app_action_has_a_surface.py` fails on a route with no line, a line with no route, and a named tool that is missing or not offered in the chat, on the app's call and on the robot's; `scripts/feature_surfaces.py` writes the readable table |
-| `tools_blocks.py` | `remember`, `recall`, `summarize`, `list_add`, `list_update`, `schedule`, `schedule_update` |
+| `tools_blocks.py` | `remember`, `recall`, `summarize`, `list_add`, `list_update`, the deletes |
+| `tools_schedules.py` | `schedule` (a reminder, a message to his future self, a device on a timer), `schedule_update` |
 | `tools_world.py` | `device_control`, `device_state`, `scene_apply`, `scene_save`, `scene_delete`, `room_restore`, `web_search`, `weather`, `image` |
 | `tools_photos.py` | his album (`features/photo_album`): `photos_find` (by words, album, group, or his newest; a group his words name brings its photos), `photo_look` (one photo by id, read by the vision model for her question), `photo_keep` (photos he sent in the chat copied into the album, once each), `photo_group_save` / `photo_group_delete` (a group with his story, chat or album photos, made or changed at once), `photo_change` (since 20 Dec 2026: the viewer's `rename`, `move` to another album or none, and `delete`, which waits for his yes and removes the row and its file through `photo_album.delete_photo`). A chat photo's id is in his turn's text and in memory (`loop._user_content`, `_remembered_line`), so a later turn can keep it while the attachment lives (30 days). Offered to every account while the album store is up. Since 15 Dec 2026: before, the album was the app's alone and the log kind `photo` (removed) was read by `recall` but written by nothing, so a photo he added never reached her |
 | `context.py` | the system prompt, steady parts first so the provider can cache the prefix: persona, rules, the channel line (chat: written, emoji welcome; voice: heard, no emoji), profile, facts, open state, related entries, the clock, what his tasks found that he has not seen («صباح الخير»: `untold_results`, at most `RESULTS_TOLD`, as data and as a must, after the clock since its greeting rule was read past it; in the chat only, never a call, only with the `tasks` switch; `loop._answer` marks them seen once a reply went out, not after a failed or stopped one), and last the reply language (this message's, Arabic or English, decided in code) |
@@ -3389,6 +3412,20 @@ so folders are organisation only.
   parked beside the queue (`outbox.parked`, on disk, kept by a 401 sign-out like the queue)
   with a notice, so it neither holds the rest up nor is lost, and is queued again when the
   app comes back to the front and before a sign-out, whose warning counts it.
+  **A chat line written with no internet** (`Features/Sandy/ChatStore+Offline.swift`, since 24 Dec
+  2026) is the same «أعد المحاولة» line, kept on disk under its account (`chat.unsent`, spared by a
+  sign-out like the outbox) with its `client_msg_id` and the time it first failed. Back online
+  (`Core/Networking/NetworkPath.swift`, the app's one network watcher, which the outbox listens to
+  too: `sandyBackOnline`), back in front, or its conversation opened, it is sent again by itself as
+  the same message while inside `ChatStore.sendsItselfWithin` (600 s, the one constant); past it the
+  line says «ما انبعتت. ابعتها هلأ؟» and waits for his tap. The server's send ledger answers a turn
+  it already ran, so a resend after a reply lost on the way never runs it twice; one pass at a time
+  (`lineIsBack`). It is no longer kept once its reply is in or the server refused it. Only the text
+  is kept: a line with photos or files that found no internet keeps its button for this run only.
+  `SandyAppTests/OfflineMessageTests.swift`. A photo or file that did not go up (no line, too big)
+  holds the send (`AttachmentComposer.holdsSend`) until it is up or taken away, so a message never
+  goes without it in silence; with no line it says «ما انرفع، احذفه وجرّب كمان مرة.»
+  (`SandyAppTests/WeakUploadTests.swift`).
   A chat or ask-bar reply that deleted or changed something (`undo` on the reply,
   `ChatUndo`) offers «تغيّر «…» · تراجع» through the same `UndoCenter` bar for four seconds
   (`ChatStep.offerUndo`); its «تراجع» calls `POST /api/undo` and the tabs reload.
@@ -3766,34 +3803,50 @@ run's log, result bundle and failed tests by name in `ios/test-results/` (not in
 bundle's principal class (`SandyAppTests/TestRun.swift`, `INFOPLIST_KEY_NSPrincipalClass`)
 removes the cache folders of the accounts the tests made once the run ends.
 
-CI (`.github/workflows/tests.yml`): pytest with coverage → Codecov → `bandit -ll`
-→ `ruff check` → a secret scan that fails the build if a `.env`, key, or
-service-account JSON is ever tracked.
+**The gate** (`scripts/gate`, its README is the reference): one command, `fast` or `full`, run by
+hand, by the pre-push hook (`.githooks/pre-push`, off until the owner sets `core.hooksPath`) and by
+CI. It maps what changed since `origin/main` to the server, the app or the robot and runs those
+checks; a path it cannot place runs everything. Each check says passed, failed, skipped, blocked
+(a tool missing) or needs the robot, and a failure names the file and line. The checks are one
+list, `CHECKS` in `scripts/gate/checks.py`; the debt they hold back (big files, repeated code,
+unused names, SwiftLint warnings) is `scripts/gate/baseline.json`, which can only go down.
+`tests/test_gate.py` plants each kind of fault in a throwaway repository. A commit that says it
+fixes a bug changes a test, or says why not on a line `No-test: <reason>`. The server tests name
+every skip with its reason, and in CI a skip fails unless `CI_SKIPS_ALLOWED` lists it.
+A fourth level, `speed`, runs on its own (README, «The speed level»): every query the server's
+code makes in the tests held to the indexes it makes as it boots or on first use (`tests/query_recorder.py`,
+`scripts/gate/queries.py`, the known ones the `queries` list of the baseline), the main routes'
+answer times on test data with her model replaced (`speed_server.py`), the app's start
+(`SandyAppUITests`), and the firmware's size and memory from a real build. It measures only when
+nothing else builds or tests on the Mac (`speed.busy`, asked before a time and again after it), and its budgets (`speed.json`) come only
+from such a measurement (`--record`); with none, blocked. Scrolling needs a signed-in account on
+the simulator and is blocked.
 
 The database backup (`.github/workflows/db-backup.yml`, `scripts/db_backup.sh`, [`BACKUPS.md`](BACKUPS.md)):
 nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), uploaded as an
 artifact kept 7 days, then restored into a throwaway server under `<db>_restore_check` and
 failed unless every document came back. Atlas M0 keeps no backups of its own.
 
-**CI gates the client and the firmware too**, which §9 used to say it did not:
+CI (`.github/workflows/tests.yml`) has three jobs, `test`, `firmware` and `ios`, and each runs the
+gate for its area after giving it its tools:
 
-- `ios` job: `swiftc -typecheck` over the app's own sources first, because it is quick (a
-  renamed symbol, a wrong type, a missing argument); then `scripts/run_ios_tests.sh`, which builds
-  the whole scheme (the widgets and the share extension too) and runs the app's XCTests on a
-  simulator, its results kept as an artifact when it fails. Then SwiftLint, deliberately after
-  the compile — ordered the other way, a long line hid the answer to "does it
-  still build?", which is the only question that can block a merge. No
-  `--strict`: the rules that crash an app are `error` in `.swiftlint.yml` and do
-  stop the build; the rest print as advice.
-- `test` job: also fetches the cJSON of `dependencies.lock`, checked by its hash, so
-  `tests/test_firmware_link.py` (the robot's link against the server's, both real) runs there; with
-  `CI` set it fails without it instead of skipping.
-- `firmware` job — a C declaration-order check and a real `idf.py build` of the
-  robot brain, against a placeholder `secrets.h`.
+- `test`: the server and the whole tree. A real MongoDB replica set for the transaction tests, and
+  the cJSON of `dependencies.lock`, checked by its hash, so `tests/test_firmware_link.py` (the
+  robot's link against the server's, both real) runs there; with `CI` set it fails without it
+  instead of skipping. Coverage goes to Codecov when the tests ran.
+- `firmware`: the gate inside the ESP-IDF v6.0.1 image: the C declaration-order check and a real
+  `idf.py build` of the robot brain, against a placeholder `secrets.h` the gate puts in and takes
+  away.
+- `ios`: the pinned SwiftLint, then the gate: SwiftLint (errors and any warning over the baseline
+  fail), `swiftc -typecheck` over the app's sources, the layout engine's `swift test`, and
+  `scripts/run_ios_tests.sh`, which builds the whole scheme (the widgets and the share extension
+  too) and runs the app's XCTests on a simulator, its results kept as an artifact when it fails.
 
 Android has no gate because there is no Android (§7).
 
-CI runs on every push. Its token only reads, and its actions are pinned by commit.
+CI runs on push only, every branch, so a pull request runs once. A new push cancels the old run of
+the same branch; main always runs everything and is never cancelled, because Heroku waits for it.
+Its token only reads, and its actions are pinned by commit.
 
 Every package is pinned: `requirements.txt` names what the code uses, `constraints.txt` (which both
 requirements files read, so Heroku installs by it too) what those bring, `tests/test_pins.py` says
@@ -3802,8 +3855,7 @@ alongside. It carries `pyOpenSSL` — without it
 collection dies before the first test on an OpenSSL symbol mismatch
 (`AttributeError: module 'lib' has no attribute ...`), which this paragraph used
 to ask the next person to fix by hand. Coverage has a floor
-(`--cov-fail-under=86`, 88.6% on 22 Dec 2026), and the Codecov upload is skipped on
-forks, where `secrets` are not available and it could only fail.
+(`COVERAGE_FLOOR` in `scripts/gate/checks.py`, 86; 88.6% on 22 Dec 2026).
 
 ---
 
@@ -3847,7 +3899,9 @@ From `CONVENTIONS.md` and the owner's standing instructions:
   at true boundaries (background thread, request handler, external call).
 - One `logger = logging.getLogger(__name__)` per module, area-prefixed messages
   (`[router]`, `[auth]`, `[voice]`), lazy `%s` formatting, never `print`.
-- All fire-and-forget work goes through `utils/thread_pool.submit_background`.
+- All fire-and-forget work goes through `utils/thread_pool.submit_background`. Work asked for later
+  (a burst of writes to settle first) goes through `submit_later`, one waiting thread for all of
+  it: no worker of the pool (ten) ever sleeps on a wait (`tests/test_background_never_sleeps.py`).
   Raw `threading.Thread` is not allowed for it (exempt: long-lived singletons such as the
   speaker-model warm-up, and work the request waits on).
 - Docs and commit messages in English. Conversation with the owner in Arabic.

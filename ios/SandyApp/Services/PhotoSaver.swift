@@ -8,7 +8,9 @@ enum PhotoSaver {
     static var write: (UIImage) async -> Bool = { image in
         guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) != .denied else { return false }
         do {
-            try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: image) }
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }
             return true
         } catch { return false }
     }

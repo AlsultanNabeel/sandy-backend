@@ -16,7 +16,8 @@ struct UpNextCard: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             HStack(alignment: .center, spacing: Theme.Spacing.md) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(lang.s(tomorrow && Calendar.current.isDateInTomorrow(moment.date) ? "today.nextTomorrow" : "today.next"))
+                    Text(lang.s(tomorrow && Calendar.current.isDateInTomorrow(moment.date)
+                                ? "today.nextTomorrow" : "today.next"))
                         .scaledFont(13, weight: .semibold, design: .rounded)
                         .foregroundColor(Theme.Colors.tertiaryText)
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {

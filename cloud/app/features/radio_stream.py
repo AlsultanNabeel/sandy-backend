@@ -21,6 +21,8 @@ from urllib.parse import urljoin, urlsplit
 import requests
 import urllib3.exceptions
 
+from app.utils import http_read
+
 logger = logging.getLogger(__name__)
 
 OUT_RATE = 24000
@@ -80,17 +82,6 @@ def _playlist_link(url: str, body: bytes) -> str:
     raise StreamError("not_audio")
 
 
-def _small_body(resp) -> bytes:
-    """A playlist's text, what came of it within `READ_S`."""
-    until, body = time.monotonic() + READ_S, b""
-    while len(body) < MAX_PLAYLIST and time.monotonic() < until:
-        got = resp.raw.read1(MAX_PLAYLIST - len(body), decode_content=True)
-        if not got:
-            break
-        body += got
-    return body
-
-
 def open_stream(url: str, _depth: int = 0):
     """``(response, final url)``: the audio, its body not read yet. StreamError otherwise."""
     for _ in range(MAX_REDIRECTS + 1):
@@ -113,7 +104,7 @@ def open_stream(url: str, _depth: int = 0):
         path = urlsplit(url).path.lower()
         if kind in _PLAYLIST_TYPES or path.endswith((".pls", ".m3u")):
             try:
-                body = _small_body(resp)
+                body = http_read.read(resp, time.monotonic() + READ_S, MAX_PLAYLIST)
             except READ_ERRORS:  # a playlist that would not come is a dead link
                 raise StreamError("unreachable") from None
             finally:

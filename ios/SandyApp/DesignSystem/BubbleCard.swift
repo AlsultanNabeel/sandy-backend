@@ -83,7 +83,7 @@ private struct BubbleModifier<Item: Identifiable, Card: View>: ViewModifier {
                         presented = nil
                         item = nil
                     }
-                }) { dismiss in card(shown, dismiss) }
+                }, content: { dismiss in card(shown, dismiss) })
             }
     }
 }

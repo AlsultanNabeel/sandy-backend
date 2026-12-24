@@ -28,7 +28,8 @@ struct PieceView: View {
             case .chart: card { ChartPiece(piece: piece) }
             case .rating: card { RatingPiece(piece: piece) }
             case .button: ButtonPiece(piece: piece, canPress: canPress, pressing: pressing) { press(nil) }
-            case .unknown: card { Text(verbatim: lang.s("boards.updatePiece")).foregroundColor(Theme.Colors.secondaryText) }
+            case .unknown:
+                card { Text(verbatim: lang.s("boards.updatePiece")).foregroundColor(Theme.Colors.secondaryText) }
             }
         }
     }

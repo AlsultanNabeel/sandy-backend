@@ -12,6 +12,7 @@ from typing import Optional
 import requests
 
 from app.features import trace_store
+from app.utils import http_read
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ def _flux_request(prompt: str, size: str, what: str, image: Optional[bytes] = No
 
     try:
         t0 = time.perf_counter()
-        resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
+        resp = http_read.call("POST", url, within=timeout, headers=headers, json=payload)
         elapsed_ms = (time.perf_counter() - t0) * 1000
 
         if resp.status_code != 200:

@@ -12,7 +12,8 @@ final class PhotoViewerTests: XCTestCase {
             if request.url?.path.hasSuffix("/albums") == true {
                 return (200, Data(#"{"items":[{"name":"عائلة","count":1}]}"#.utf8))
             }
-            return (200, Data(#"{"item":{"id":"p1","name":"العقبة","caption":"","tags":["عائلة","بحر"],"albums":["عائلة"],"groups":[],"created_at":""}}"#.utf8))
+            return (200, Data((#"{"item":{"id":"p1","name":"العقبة","caption":"","tags":["عائلة","بحر"],"# +
+                #""albums":["عائلة"],"groups":[],"created_at":""}}"#).utf8))
         }
         let store = PhotosStore()
         store.photos = [AlbumPhoto(id: "p1", name: "صورة", caption: "", tags: ["سفر", "بحر"],
@@ -32,7 +33,8 @@ final class PhotoViewerTests: XCTestCase {
     }
 
     func testAnOldCopyOnDiskStillOpens() throws {
-        let old = Data(#"{"id":"p1","name":"n","caption":"","tags":["t"],"createdAt":"2026-12-15T10:00:00+00:00"}"#.utf8)
+        let old = Data((#"{"id":"p1","name":"n","caption":"","tags":["t"],"# +
+            #""createdAt":"2026-12-15T10:00:00+00:00"}"#).utf8)
         let photo = try JSONDecoder().decode(AlbumPhoto.self, from: old)
         XCTAssertEqual(photo.albums, [])
         XCTAssertEqual(photo.groups, [])

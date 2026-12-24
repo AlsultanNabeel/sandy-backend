@@ -49,7 +49,8 @@ struct IdleSettings: Decodable, Equatable {
         paces = try c.decodeIfPresent([String].self, forKey: .paces) ?? ["calm", "normal", "lively", "always"]
         mutedUntil = NotificationManager.parseISO(try c.decodeIfPresent(String.self, forKey: .mutedUntil))
         birthday = try c.decodeIfPresent(Birthday.self, forKey: .birthday)
-        coming = try c.decodeIfPresent(ComingRaw.self, forKey: .coming).map { Coming(eta: NotificationManager.parseISO($0.eta)) }
+        coming = try c.decodeIfPresent(ComingRaw.self,
+                                       forKey: .coming).map { Coming(eta: NotificationManager.parseISO($0.eta)) }
         days = try c.decodeIfPresent(Int.self, forKey: .days) ?? 0
         robot = try c.decodeIfPresent(Bool.self, forKey: .robot) ?? false
         moves = try c.decodeIfPresent([Move].self, forKey: .moves) ?? []

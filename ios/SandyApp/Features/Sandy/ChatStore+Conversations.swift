@@ -1,0 +1,266 @@
+import Foundation
+import SwiftUI
+
+/// Which conversation is open: the list, opening, a new one, rename and delete, and following a fill.
+extension ChatStore {
+    /// Called at the top of `bootstrap`. When the account has changed, nothing
+    /// on screen or in this store belongs to the one now signed in.
+    private func adoptScope(_ api: APIClient) {
+        let uid = api.currentUserId ?? ""
+        guard uid != userScope else { return }
+        userScope = uid
+        sendTask?.cancel()
+        sendGeneration += 1
+        opening += 1
+        messages = []
+        conversations = []
+        currentID = nil
+        editingLast = false
+        errorMessage = ""
+        sending = false
+        replying = false
+    }
+
+    /// عند فتح التبويب: يحمّل السجل، ويستكمل آخر محادثة من اليوم أو يبدأ نظيفة.
+    func bootstrap(api: APIClient) async {
+        // Before the early return below, not after: a different account signing
+        // in on this phone is exactly the case where there *is* a conversation
+        // on screen and it must not be kept.
+        adoptScope(api)
+        // لو في محادثة معروضة أصلًا (رجعنا للتبويب) لا نعيد شيئًا — ولا حتى
+        // القائمة: ورقة السجل بتحمّلها بنفسها لما تنفتح.
+        if currentID != nil || !messages.isEmpty { return }
+        await loadList(api: api)
+        let savedID = UserDefaults.standard.string(forKey: currentKey)
+        // A conversation asked for by name (a result on Today) wins over today's latest.
+        if requested != nil || currentID != nil { return }
+        if let latest = conversations.first, isToday(latest.updatedAt),
+           savedID == nil || savedID == latest.id {
+            await open(api: api, id: latest.id)
+        }
+    }
+
+    /// Opens `id` (a result on Today came from it), even while the chat is still starting.
+    func openRequested(api: APIClient, id: String) async {
+        requested = id
+        defer { requested = nil }
+        adoptScope(api)
+        await open(api: api, id: id)
+    }
+
+    func loadList(api: APIClient) async {
+        if conversations.isEmpty,
+           let cached = DiskCache.load([ConversationMeta].self, key: "chat.list", userId: api.currentUserId) {
+            conversations = cached
+        }
+        if let list = try? await api.listConversations() {
+            conversations = list
+            DiskCache.save(list, key: "chat.list", userId: api.currentUserId)
+        }
+    }
+
+    /// The server's rows at a time: a shorter list has nothing before it.
+    static let listPage = 200
+
+    /// The history's last row is on screen: the ones before it, once.
+    func loadOlder(api: APIClient, after id: String) async {
+        guard !loadingOlder, conversations.count >= Self.listPage,
+              let last = conversations.last, last.id == id else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let older = try? await api.listConversations(before: last.updatedAt) else { return }
+        let shown = Set(conversations.map(\.id))
+        conversations += older.filter { !shown.contains($0.id) }
+    }
+
+    /// One saved line of a conversation, for opening it offline.
+    private struct Line: Codable {
+        let role: String
+        let text: String
+        var attachments: [ChatAttachment]?
+        var liveJob: String?
+        var boards: [ChatBoardLink]?
+        var parts: [ChatPart]?
+        var clientMsgId: String?
+    }
+
+    func saveLines(_ api: APIClient, id: String) {
+        DiskCache.save(messages.map { Line(role: $0.role, text: $0.text, attachments: $0.attachments,
+                                           liveJob: $0.liveJob, boards: $0.boards,
+                                           parts: $0.parts.filter { !$0.isAction },
+                                           clientMsgId: $0.clientMsgId) },
+                       key: "chat." + id, userId: api.currentUserId)
+    }
+
+    func open(api: APIClient, id: String) async {
+        // The conversation on screen, its reply still coming: it stays as it is.
+        if id == currentID && replying { return }
+        leave(api)
+        opening += 1
+        let mine = opening
+        let loaded = try? await api.getConversation(id: id)
+        guard mine == opening else { return }
+        if let r = loaded {
+            messages = r.messages
+            saveLines(api, id: id)
+        } else if let lines = DiskCache.load([Line].self, key: "chat." + id, userId: api.currentUserId) {
+            messages = lines.map { ChatMessage(role: $0.role, text: $0.text, attachments: $0.attachments ?? [],
+                                               clientMsgId: $0.clientMsgId, liveJob: $0.liveJob,
+                                               boards: $0.boards ?? [], parts: $0.parts ?? []) }
+        } else if Self.unsent(api).contains(where: { $0.cid == id }) {
+            messages = []   // never reached the server, nor saved here: only what waits
+        } else {
+            return
+        }
+        showUnsent(api, cid: id)
+        errorMessage = ""
+        if id != currentID { editingLast = false }
+        currentID = id
+        UserDefaults.standard.set(id, forKey: currentKey)
+        await lineIsBack(api: api)
+    }
+
+    /// While a fill asked from the conversation on screen is open, what Sandy writes there on her
+    /// own (where it is, its question, how it ended) shows without opening it again; once more
+    /// as it closes. On 12 Nov her question came while the chat was open and never showed.
+    /// A conversation where no fill was ever started asks nothing: on 8 Dec the app asked for
+    /// his fills every five seconds with none open.
+    func followFills(api: APIClient) async {
+        guard let id = currentID, followingFill || messages.contains(where: { $0.liveJob != nil }) else {
+            followingFill = false
+            closingLook = false
+            return
+        }
+        // Not reached this time: it looks again at the next tick.
+        guard let open = try? await api.browserJobs() else { return }
+        let here = open.contains { $0.thread == id }
+        var changed = false
+        if here || followingFill { changed = await refresh(api: api) }
+        // Its end is written just after it closes: a look between the two saw it closed with
+        // nothing new, and the chat stopped looking (16 Dec, a search's hotels never showed).
+        if !here, followingFill, !changed, !closingLook {
+            closingLook = true
+            return
+        }
+        closingLook = false
+        followingFill = here
+    }
+
+    /// Whether the server has a line the screen does not show, by who said what: one more, or one
+    /// rewritten in place. A background search's end takes its progress line's place, so the
+    /// count stays the same (16 Dec: its hotels showed only once he left the app and came back).
+    /// With fewer lines than are shown, a line of ours is still being saved: nothing is new.
+    static func hasNew(_ server: [ChatMessage], shown: [ChatMessage]) -> Bool {
+        guard server.count >= shown.count else { return false }
+        var unseen = shown.map { [$0.role, $0.text] }
+        for line in server {
+            guard let at = unseen.firstIndex(of: [line.role, line.text]) else { return true }
+            unseen.remove(at: at)
+        }
+        return false
+    }
+
+    /// The conversation on screen as the server has it, when it has a line not shown (`hasNew`)
+    /// and no reply of ours is coming (a line still being saved is never dropped); true when it
+    /// changed. `endedJob`: background
+    /// work that just ended; the first new line of hers (what she wrote with its result) is put
+    /// right under the reply that started it, where its card is.
+    @discardableResult
+    func refresh(api: APIClient, endedJob: String? = nil) async -> Bool {
+        guard let id = currentID, !replying, !sending,
+              let r = try? await api.getConversation(id: id),
+              id == currentID, !replying, Self.hasNew(r.messages, shown: messages) else { return false }
+        // The rows already shown keep their ids: under new ones every row was taken out and put
+        // back, and a pull to refresh jittered (11 Dec).
+        var fresh = r.messages
+        // Matched by who said what, not by place: a result put under its job's card (below) is
+        // not where the server keeps it.
+        var used = Set<Int>()
+        for i in fresh.indices {
+            guard let j = messages.indices.first(where: {
+                !used.contains($0) && messages[$0].role == fresh[i].role && messages[$0].text == fresh[i].text
+            }) else { continue }
+            used.insert(j)
+            fresh[i].id = messages[j].id
+            // Its buttons too: the history keeps none, and an unused «yes» stays usable.
+            if !messages[j].parts.isEmpty { fresh[i].parts = messages[j].parts }
+            // And the job it started: the history does not keep it, and its card would go.
+            fresh[i].job = messages[j].job
+        }
+        let known = Set(messages.map(\.id))
+        if let endedJob, let from = fresh.firstIndex(where: { $0.job == endedJob }),
+           let told = fresh.indices.first(where: { !known.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
+           told > from + 1 {
+            fresh.insert(fresh.remove(at: told), at: from + 1)
+        }
+        messages = fresh
+        saveLines(api, id: id)
+        return true
+    }
+
+    /// A reply still coming belongs to the conversation being left: it stops there and what
+    /// arrived is kept in it, as with «stop». Cancelled bare, nothing of it was saved and the
+    /// question was left with no answer.
+    private func leave(_ api: APIClient) {
+        if replying { stop(api: api) } else { sendTask?.cancel() }
+    }
+
+    /// محادثة جديدة فورية (كسولة): يصفّي العرض، والإنشاء الفعلي عند أول رسالة.
+    func startNew(api: APIClient) {
+        leave(api)
+        opening += 1
+        messages = []
+        editingLast = false
+        errorMessage = ""
+        currentID = nil
+        UserDefaults.standard.removeObject(forKey: currentKey)
+    }
+
+    /// Off the history now, deleted on the server when the «تراجع» offer ends.
+    func delete(api: APIClient, id: String) async {
+        guard let idx = conversations.firstIndex(where: { $0.id == id }) else { return }
+        let removed = conversations.remove(at: idx)
+        if id == currentID { startNew(api: api) }
+        UndoCenter.shared.offer(
+            String(format: LanguageManager.shared.s("chat.deletedToast"), removed.title),
+            icon: "trash",
+            undo: { [weak self] in
+                guard let self, !self.conversations.contains(where: { $0.id == id }) else { return }
+                self.conversations.insert(removed, at: min(idx, self.conversations.count))
+            },
+            commit: { [weak self] in
+                do {
+                    try await api.deleteConversation(id: id)
+                } catch where (error as? APIError)?.status != 404 {
+                    self?.notChanged(error)
+                    if let self, !self.conversations.contains(where: { $0.id == id }) {
+                        self.conversations.insert(removed, at: min(idx, self.conversations.count))
+                    }
+                } catch {}   // gone already
+                await self?.loadList(api: api)
+            })
+    }
+
+    /// إعادة تسمية محادثة (تحديث متفائل للعنوان) ثم مصالحة مع السيرفر.
+    func rename(api: APIClient, id: String, title: String) async {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let was = conversations.first { $0.id == id }?.title
+        func show(_ title: String) {
+            if let i = conversations.firstIndex(where: { $0.id == id }) { conversations[i].title = title }
+        }
+        show(trimmed)
+        do {
+            try await api.renameConversation(id: id, title: trimmed)
+        } catch {
+            if let was { show(was) }
+            notChanged(error)
+        }
+        await loadList(api: api)
+    }
+
+    private func notChanged(_ error: Error) {
+        guard !error.isCancellation else { return }
+        NoticeCenter.shared.post((error as? APIError)?.message ?? LanguageManager.shared.s("blocks.errorSave"))
+    }
+}
