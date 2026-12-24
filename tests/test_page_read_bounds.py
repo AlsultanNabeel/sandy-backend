@@ -16,8 +16,10 @@ SHOWN = "<p>" + "The room has a sea view and breakfast. " * 8 + "</p>"
 
 
 def _took(markup):
-    """The read's own time. A coverage run's tracing is paused for it: it made the read about five
-    times slower and the limit then measured the tracer, not the reading."""
+    """The read's own time: its thread's, so another test's threads still running in this process
+    (a parallel run's process runs many files) are not counted. A coverage run's tracing is paused
+    for it: it made the read about five times slower and the limit then measured the tracer, not
+    the reading."""
     try:
         import coverage
         tracing = coverage.Coverage.current()
@@ -26,19 +28,49 @@ def _took(markup):
     if tracing:
         tracing.stop()
     try:
-        t0 = time.process_time()
+        t0 = time.thread_time()
         page = web_page.extract(markup, URL)
-        return page, time.process_time() - t0
+        return page, time.thread_time() - t0
     finally:
         if tracing:
             tracing.start()
 
 
-def test_a_page_of_many_blocks_is_read_at_once():
-    page, took = _took("<main>" + "".join(
-        f"<div class=row><h3><a href=/i/{n}>Item number {n} here</a></h3><p>words {n}</p></div>"
-        for n in range(5000)) + "</main>")
-    assert "words 1" in page["text"] and len(page["items"]) == web_page.MAX_LINKS and took < 5
+def test_the_time_is_the_reads_own_not_another_threads(monkeypatch):
+    stop = threading.Event()
+
+    def spin():
+        while not stop.is_set():
+            pass
+    monkeypatch.setattr(web_page, "extract", lambda markup, url: time.sleep(0.5) or {})
+    other = threading.Thread(target=spin)
+    other.start()
+    try:
+        _, took = _took("<p>x</p>")
+    finally:
+        stop.set()
+        other.join()
+    assert took < 0.1, f"another thread's {took:.2f} s was counted as the read's"
+
+
+def _blocks(n):
+    return "<main>" + "".join(
+        f"<div class=row><h3><a href=/i/{i}>Item number {i} here</a></h3><p>words {i}</p></div>"
+        for i in range(n)) + "</main>"
+
+
+@pytest.mark.parametrize("slower", [1, 3], ids=["this machine", "a machine three times slower"])
+def test_a_page_of_many_blocks_is_read_at_once(monkeypatch, slower):
+    """Read in about the time of ten pages a tenth its size: once it took half a minute (B5-04),
+    growing with the square of the page. Held against this machine at this moment, not against
+    seconds: four test processes slow every read of a CPU alike, and with coverage on this one
+    went from under 2 s to past 5 s of its thread's time, when nothing in it had changed."""
+    real = time.thread_time
+    monkeypatch.setattr(time, "thread_time", lambda: real() * slower)
+    page, took = _took(_blocks(5000))
+    tenths = sum(_took(_blocks(500))[1] for _ in range(10))
+    assert "words 1" in page["text"] and len(page["items"]) == web_page.MAX_LINKS
+    assert took < 3 * tenths, f"{took:.2f} s, ten pages a tenth its size {tenths:.2f} s"
 
 
 def test_a_page_of_many_rules_is_read_at_once():

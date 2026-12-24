@@ -88,6 +88,8 @@ jobs:
           EOF
 
       - name: The gate (the server and the whole tree)
+        # The gate runs the server tests in four processes (PARALLEL in scripts/gate/checks.py),
+        # the same as on a laptop; pytest-xdist comes from requirements-dev.txt above.
         env:
           SANDY_TEST_MONGO_URI: mongodb://localhost:27017/?replicaSet=rs0&directConnection=true
         run: python scripts/gate full --area server --area repo --ci $GATE_ALL

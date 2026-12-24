@@ -327,8 +327,27 @@ def _test_findings(ctx: Context, out: str) -> list[Finding]:
     return found
 
 
+# The server tests run in four processes, a whole file to each (pytest-xdist's `loadfile`): what
+# a file's tests share (a database made at import, a server it starts, a module's state) stays in
+# one process, as when they ran one after another. Four is this Mac's cores and a GitHub runner's.
+# A real MongoDB, a port, Chrome and a folder are already each test's own (a new database name,
+# port 0, a profile and a folder of its own). Coverage is gathered from every process and added
+# up before the floor is read. The query recorder (`query_indexes`) keeps one process: it writes
+# one list of queries.
+WORKERS = 4
+PARALLEL = ["-n", str(WORKERS), "--dist", "loadfile"]
+
+
+def _xdist_problem(ctx: Context) -> str | None:
+    code, out = run_tool(ctx, [ctx.python, "-c", "import xdist; print(xdist.__version__)"], timeout=60)
+    if code:
+        return "pytest-xdist is not installed"
+    want, have = tools.pinned_python("pytest-xdist"), (out.strip().splitlines() or [""])[-1]
+    return f"pytest-xdist {have} here, {want} pinned" if want and have != want else None
+
+
 def server_tests(ctx: Context) -> Result:
-    problem = tools.python_tool_problem(ctx.python, "pytest")
+    problem = tools.python_tool_problem(ctx.python, "pytest") or _xdist_problem(ctx)
     if problem is None and ctx.level == "full":
         code, _ = run_tool(ctx, [ctx.python, "-c", "import pytest_cov"], timeout=60)
         problem = None if code == 0 else "pytest-cov is not installed"
@@ -338,7 +357,7 @@ def server_tests(ctx: Context) -> Result:
     selected = tests_for(ctx)
     if selected == []:
         return Result(SKIPPED, "no server test reads what changed")
-    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs"]
+    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs", *PARALLEL]
     if selected is None:
         cmd += ["tests/"]
         if ctx.level == "full":
