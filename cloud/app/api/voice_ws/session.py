@@ -8,7 +8,6 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-from pymongo.errors import PyMongoError
 from websockets.exceptions import WebSocketException
 
 from app.api.metering import listen_seconds_left, voice_seconds_left
@@ -28,6 +27,7 @@ from app.api.voice_ws.memory import (
     _save_voice_turn, _stm_chat_id, brief_told, get_voice_channel, get_voice_identity, load_recent_turns,
     resolve_speaker_label, session_context_for, set_voice_speaker_label,
 )
+from app.api.voice_ws.playback import _OUT_BYTES_PER_S, _Playback, _pace_line, _pace_stats
 from app.api.voice_ws.speaker import (
     _RecentAudio, _is_sensitive_call, _print_unreadable, _verify_owner, speaker_gate,
 )
@@ -59,15 +59,6 @@ _ALREADY_RE = re.compile(r"already connected", re.IGNORECASE)
 _HANDLE_RE = re.compile(r"\b100[78]\b|handle|session", re.IGNORECASE)
 # Reading or keeping a dropped call's handle (`resume`) may take at most this long.
 _RESUME_STORE_S = 2.0
-# Her audio out: 24 kHz, 16-bit mono.
-_OUT_BYTES_PER_S = 2 * 24000
-# How far ahead of the robot's playback her audio may run (its buffer holds about 21 s).
-_OUT_AHEAD_MAX_S = 10.0
-# With his «reply on the robot» on (`robot_voice`), the robot's socket stays open this long after
-# her last words on the call, so her next turn does not wait for it to open again.
-_ROBOT_HOLD_S = 60.0
-# How long the robot has to open its socket for them before the phone says them instead.
-_ROBOT_OPEN_S = 5.0
 # What she is told when a tool gives no answer in time: it may still happen, so no claim.
 # The calls that switch a device: the same one twice for one request is answered with the
 # first's result, never sent again (a learned IR code toggles: on, then off; 20 Dec 2026).
@@ -775,31 +766,6 @@ def working_frame(user_id: str, calls: List[Any], language: str) -> Dict[str, An
     return {"type": "working", "line": line}
 
 
-def _pace_stats() -> Dict[str, Any]:
-    """One reply's pacing (`_paced_send`): how far ahead of the device's playback its audio
-    went, the least after its first piece and the most, and how often the device would have
-    run out of it, all on the server's own clock of the device's playback."""
-    return {"least": None, "most": 0.0, "dry": 0, "n": 0}
-
-
-def _pace_note(stats: Dict[str, Any], ahead: float, ran_dry: bool) -> None:
-    """A piece of the reply, as it leaves, `ahead` seconds before the device plays it."""
-    if stats["n"]:   # the first piece of a reply has nothing queued before it
-        stats["least"] = ahead if stats["least"] is None else min(stats["least"], ahead)
-    stats["most"] = max(stats["most"], ahead)
-    stats["dry"] += int(ran_dry)
-    stats["n"] += 1
-
-
-def _pace_line(stats: Dict[str, Any]) -> Optional[str]:
-    """The reply's pacing as one log line; None for a reply that sent no audio."""
-    if not stats["n"]:
-        return None
-    least = stats["least"] if stats["least"] is not None else 0.0
-    return (f"reply sent ahead of playback: least {least:.2f}s, most {stats['most']:.2f}s, "
-            f"ran dry {stats['dry']} times, {stats['n']} pieces")
-
-
 async def _live_to_device(ws, session, recent: "_RecentAudio",
                           live_state: Dict[str, Any], gate_on: bool = False,
                           reader: Optional["_DeviceReader"] = None) -> None:
@@ -816,34 +782,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
 
     # What outlives this connection (a drop, a GoAway).
     carried: _Carried = live_state["carried"]
-    tx = carried.tx
     turn = _Turn(session, live_state, carried.heard)
-
-    # ── Keeping the socket alive ─────────────────────────────────────────────
-    # Heroku's router closes a connection with <~50 bytes in 55 s (H15); healthy
-    # voice sessions go quiet that long all the time.
-    _KEEPALIVE_S = 20.0
-    _last_send = time.monotonic()
-
-    async def send_bytes(data: bytes) -> None:
-        nonlocal _last_send
-        _last_send = time.monotonic()
-        await loop.run_in_executor(tx, ws.send, data)
-
-    async def send_msg(obj: Dict[str, Any]) -> None:
-        nonlocal _last_send
-        _last_send = time.monotonic()
-        await loop.run_in_executor(tx, _send_json, ws, obj)
-
-    async def _keepalive() -> None:
-        """Send a tiny frame only when the socket has been quiet too long."""
-        while True:
-            await asyncio.sleep(_KEEPALIVE_S / 2)
-            if time.monotonic() - _last_send >= _KEEPALIVE_S:
-                try:
-                    await send_msg({"type": "ping"})
-                except Exception:  # noqa: BLE001 — a dead socket ends the session anyway
-                    return
+    play = _Playback(ws, carried.tx, live_state, turn)
 
     _turn_worked, _switched = carried.worked, carried.switched
     # A tool's own turn may not be her answer: the live model may speak in it («هلا بشغّلها»),
@@ -876,22 +816,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
 
     # `_first`: first message of any kind from Gemini; `_audio_out`: what reached the speaker.
     _seen = {"any": False, "user_text": False, "audio_out": 0}
-    # The mood her face shows for this reply (robot only), sent again only when it changes.
-    _face = {"mood": ""}
     _audio = {"at": time.monotonic(), "chunks": 0, "wait": 0.0,
               "send": 0.0, "worst": 0.0}
-    # This reply's audio: bytes sent and when its first chunk left (her goodbye's length).
-    _turn_audio: Dict[str, Any] = {"n": 0, "first": None}
-    # A suspect turn's reply (`noise.suspect`), held until its transcript is known.
-    _held_out: List[bytes] = []
-    _hold: Dict[str, Any] = {"since": None}
-    # The board's playback clock (`_paced_send`): when its buffer last started, and how many
-    # seconds of her audio went since; and when it will have played all of it.
-    _pace: Dict[str, Any] = {"t0": None, "sent": 0.0, "plays_until": 0.0}
-    # This reply's pacing, logged with its end (`_pace_line`).
-    _paced = _pace_stats()
-    # The robot heard someone over her: the rest of this reply is dropped, never resumed.
-    _drop = {"on": False}
     # This reply was cut for its language (`speech_lang.cut_now`): asked again at its end.
     # `again`: the reply under way answers that request, and is never cut itself.
     _lang_cut = {"on": False, "again": False}
@@ -908,147 +834,14 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     _ran: Dict[str, str] = {}
     _bad_mime: set = set()
 
-    # His «reply on the robot» on the app's call (`robot_voice`): the robot her audio goes to
-    # instead of the phone, and why not when his switch is on and none can (sent to the app).
-    _robot: Dict[str, Any] = {"node": None, "why": robot_voice.OFF, "watch": None}
-
-    async def _robot_route() -> None:
-        """Read again where her voice goes: at the call's start, after each of her turns, and
-        after his switch changed by talk. The robot's own call already speaks from it."""
-        if get_voice_channel() == _ROBOT_CHANNEL or live_state.get("robot_silent"):
-            return
-        try:
-            node, why = await loop.run_in_executor(None, robot_voice.route, get_voice_identity())
-        except PyMongoError as exc:   # her voice stays where it was
-            logger.warning("[voice_ws] where her voice goes was not read: %s", exc)
-            return
-        live_state["robot_node"] = node
-        if (node, why) == (_robot["node"], _robot["why"]):
-            return
-        if _robot["node"] and _robot["node"] != node:
-            robot_voice.hold(_robot["node"], 0)
-        _robot.update(node=node, why=why)
-        frame: Dict[str, Any] = {"type": "robot_voice", "on": bool(node)}
-        if not node and why != robot_voice.OFF:
-            frame["why"] = why
-        await send_msg(frame)
-
-    async def _robot_or_phone(node: str) -> None:
-        """The robot was asked to open its socket for her words: one that has not within
-        `_ROBOT_OPEN_S` is not going to say them. They play on the phone, from the first, and
-        so does the rest of the call."""
-        deadline = time.monotonic() + _ROBOT_OPEN_S
-        while robot_voice.unopened(node):
-            if time.monotonic() < deadline:
-                await asyncio.sleep(0.25)
-                continue
-            words = robot_voice.take_back(node)
-            logger.warning("[voice_ws] %s never opened its socket: her voice goes to the phone", node)
-            live_state["robot_silent"], live_state["robot_node"] = True, None
-            _robot.update(node=None, why=robot_voice.OFFLINE)
-            _pace["t0"] = time.monotonic()
-            _pace["sent"] = sum(map(len, words)) / _OUT_BYTES_PER_S
-            # All handed over before anything newer: the thread they share keeps their order.
-            await asyncio.gather(
-                loop.run_in_executor(tx, _send_json, ws, {
-                    "type": "robot_voice", "on": False, "why": robot_voice.OFFLINE}),
-                *(loop.run_in_executor(tx, ws.send, w) for w in words))
-            return
-
-    async def _paced_send(data: bytes) -> None:
-        """Her audio to the device at most `_OUT_AHEAD_MAX_S` ahead of its playback: Gemini
-        makes it faster than real time, and the robot's buffer holds only about 21 s. With his
-        «reply on the robot» on, it goes to the robot's speaker instead (paced there)."""
-        if _drop["on"]:
-            return
-        if _robot["node"]:
-            robot_voice.push(_robot["node"], data)
-            robot_voice.hold(_robot["node"], _ROBOT_HOLD_S)
-            if robot_voice.unopened(_robot["node"]) and (
-                    _robot["watch"] is None or _robot["watch"].done()):
-                _robot["watch"] = asyncio.ensure_future(_robot_or_phone(_robot["node"]))
-            return
-        now = time.monotonic()
-        ran_dry = _pace["t0"] is not None and _pace["sent"] < now - _pace["t0"]
-        if _pace["t0"] is None or ran_dry:
-            # Its buffer ran dry since: playback starts again with this chunk.
-            _pace["t0"], _pace["sent"] = now, 0.0
-        ahead = _pace["sent"] - (now - _pace["t0"])
-        if ahead > _OUT_AHEAD_MAX_S:
-            await asyncio.sleep(ahead - _OUT_AHEAD_MAX_S)
-            if _drop["on"]:
-                return
-            ahead = _pace["sent"] - (time.monotonic() - _pace["t0"])
-        _pace_note(_paced, max(ahead, 0.0), ran_dry)
-        _pace["sent"] += len(data) / _OUT_BYTES_PER_S
-        _pace["plays_until"] = _pace["t0"] + _pace["sent"]
-        await send_bytes(data)
-
-    def _on_barge() -> None:
-        """The robot's {"type":"barge_in"}: it already silenced her. Nothing more of this reply
-        goes out, and the device drops what it holds. With none of a reply out yet there is
-        nothing to cut: his turn opening stops Gemini (`_device_to_live`)."""
-        if not (_turn_audio["n"] or _held_out):
-            return
-        _cut_reply()
-
-    def _on_talk_over() -> None:
-        """Our own detector is sure he talks over her. Gemini's «interrupted» stands behind all
-        the audio it already made, which is read at the pace it plays, and one that finished the
-        reply sends none: so she is cut here, and what the device still holds goes too."""
-        if _drop["on"] or _is_listening(live_state):
-            return
-        if _turn_audio["n"] or _held_out:
-            _cut_reply()
-        elif _pace["plays_until"] > time.monotonic():
-            _stop_the_device()
-
-    def _cut_reply() -> None:
-        """Nothing more of this reply is played, and the device drops what it holds."""
-        _drop["on"] = True
-        _held_out.clear()
-        _hold["since"] = None
-        _pace["t0"] = None
-        live_state["turn_suspect"] = False
-        _face["mood"] = ""
-        if _robot["node"]:
-            robot_voice.cut(_robot["node"])
-        _stop_the_device()
-
-    def _stop_the_device() -> None:
-        _pace["plays_until"] = 0.0
-        task = asyncio.ensure_future(send_msg({"type": "interrupted"}))
-        task.add_done_callback(lambda t: t.cancelled() or t.exception())
-
     if reader is not None:
-        reader.on_barge = _on_barge
-        reader.on_talk_over = _on_talk_over
-
-    def _holding() -> bool:
-        return bool(live_state.get("turn_suspect"))
-
-    async def _let_go() -> None:
-        """Not an invention after all: send what was held, and stop holding."""
-        live_state["turn_suspect"] = False
-        _hold["since"] = None
-        for data in list(_held_out):
-            await _paced_send(data)
-        if _held_out:
-            live_state["her_voice_at"] = time.monotonic()
-        _held_out.clear()
-
-    async def _maybe_let_go() -> None:
-        heard = "".join(turn.user_buf)
-        if heard.strip() and not noise.could_be_invention(heard):
-            await _let_go()
-        elif not heard.strip() and _hold["since"] is not None \
-                and time.monotonic() - _hold["since"] >= noise.HOLD_MAX_S:
-            await _let_go()
+        reader.on_barge = play.on_barge
+        reader.on_talk_over = play.on_talk_over
 
     # ── Listening mode (`listen`): its start, its clocks and its end ──────────
     async def _begin_listening(lis: "listen.Listening") -> None:
         lis.begin(time.monotonic())
-        await send_msg({"type": "mode", "mode": "listen"})
+        await play.send_msg({"type": "mode", "mode": "listen"})
         logger.info("[voice_ws] listening mode on (session %s)", lis.listen_id)
 
     def _leave_window(lis: "listen.Listening") -> float:
@@ -1068,7 +861,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         lis.phase = listen.ASKING_MORE if more else listen.ASKED
         await lis.drain()
         await loop.run_in_executor(None, lis.end_in_store, took)
-        await send_msg({"type": "mode", "mode": "talk"})
+        await play.send_msg({"type": "mode", "mode": "talk"})
         live_state["listen_last"] = lis
         if not more:
             live_state["listen"] = None
@@ -1091,7 +884,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
     async def _listen_idle(lis: "listen.Listening") -> None:
         """Ten minutes with nothing said: a soft cue, the note kept, the call closed."""
         from app.utils.thread_pool import submit_background
-        await send_msg({"type": "listen_cue"})
+        await play.send_msg({"type": "listen_cue"})
         await asyncio.sleep(listen.CUE_S)
         took = _leave_window(lis)
         await lis.drain()
@@ -1243,7 +1036,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         if away is not None:
             live_state["goaway"] = True
             left = _seconds_in(getattr(away, "time_left", None))
-            mid_reply = bool(_turn_audio["n"] or _tool_rounds or live_state.get("replying"))
+            mid_reply = bool(play.turn_audio["n"] or _tool_rounds or live_state.get("replying"))
             # A tool answer still on its way is waited for whatever the time left: cut, the
             # resumed session would never get its FunctionResponse.
             waits = bool(_tool_rounds) or (mid_reply and left > 1)
@@ -1277,8 +1070,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     # «off», then «on» once more, each answered in a tool's own turn).
                     _switched.clear()
                 turn.user_buf.append(t)
-                if _holding():
-                    await _maybe_let_go()
+                if play.holding():
+                    await play.maybe_let_go()
 
         # Sandy's transcript (native-audio models put no text in model_turn parts).
         if response.server_content and response.server_content.output_transcription:
@@ -1289,13 +1082,13 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                         and speech_lang.cut_now("".join(turn.sandy_buf))):
                     # A third language from her first words: the rest is not played.
                     _lang_cut["on"] = True
-                    _cut_reply()
-                if (get_voice_channel() == _ROBOT_CHANNEL and not _holding()
+                    play.cut_reply()
+                if (get_voice_channel() == _ROBOT_CHANNEL and not play.holding()
                         and not _lang_cut["on"]):
                     mood = face.mood_of("".join(turn.sandy_buf))
-                    if mood and mood != _face["mood"]:
-                        _face["mood"] = mood
-                        await send_msg({"type": "mood", "mood": mood})
+                    if mood and mood != play.face["mood"]:
+                        play.face["mood"] = mood
+                        await play.send_msg({"type": "mood", "mood": mood})
 
         # Barge-in: tell the device to drop its buffered audio.
         if response.server_content and response.server_content.interrupted:
@@ -1303,16 +1096,16 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             live_state["replying"] = False
             live_state.pop("last_out_at", None)
             live_state["turn_suspect"] = False
-            _held_out.clear()
-            _hold["since"] = None
-            _face["mood"] = ""
-            _pace["t0"] = None
+            play.held_out.clear()
+            play.hold["since"] = None
+            play.face["mood"] = ""
+            play.pace["t0"] = None
             # The reply the robot cut is over on Gemini's side too: the next one plays.
-            barged, _drop["on"] = _drop["on"], False
+            barged, play.drop["on"] = play.drop["on"], False
             if not barged:
-                if _robot["node"]:
-                    robot_voice.cut(_robot["node"])
-                await send_msg({"type": "interrupted"})
+                if play.robot["node"]:
+                    robot_voice.cut(play.robot["node"])
+                await play.send_msg({"type": "interrupted"})
 
         # Audio plus text response: relay the audio, capture the text.
         if response.server_content and response.server_content.model_turn:
@@ -1325,18 +1118,18 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                             _bad_mime.add(mime)
                             logger.warning("[voice_ws] audio of type %s from Gemini skipped", mime)
                         continue
-                    if _drop["on"] or _is_listening(live_state):
+                    if play.drop["on"] or _is_listening(live_state):
                         # Listening: nothing of hers is played, whatever the model sends.
                         continue
                     if not _seen["audio_out"]:
                         logger.info("[voice_ws] first reply audio → device")
                     _seen["audio_out"] += len(part.inline_data.data)
                     live_state["last_out_at"] = time.monotonic()
-                    if not _holding():
+                    if not play.holding():
                         live_state["her_voice_at"] = live_state["last_out_at"]
-                    _turn_audio["n"] += len(part.inline_data.data)
-                    if _turn_audio["first"] is None:
-                        _turn_audio["first"] = time.monotonic()
+                    play.turn_audio["n"] += len(part.inline_data.data)
+                    if play.turn_audio["first"] is None:
+                        play.turn_audio["first"] = time.monotonic()
                     # `wait` (nothing to send) + `send` vs the audio's duration
                     # shows whether stutter is Gemini, this dyno, or the link.
                     _now = time.monotonic()
@@ -1347,13 +1140,13 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                     if _closed is not None:
                         logger.info("[voice_ws] first audio %.0fms after the user stopped",
                                     (_now - _closed) * 1000)
-                    if _holding():
-                        _held_out.append(part.inline_data.data)
-                        if _hold["since"] is None:
-                            _hold["since"] = time.monotonic()
-                        await _maybe_let_go()
+                    if play.holding():
+                        play.held_out.append(part.inline_data.data)
+                        if play.hold["since"] is None:
+                            play.hold["since"] = time.monotonic()
+                        await play.maybe_let_go()
                     else:
-                        await _paced_send(part.inline_data.data)
+                        await play.paced_send(part.inline_data.data)
                     _audio["at"] = time.monotonic()
                     _audio["chunks"] += 1
                     _audio["wait"] += _wait
@@ -1365,14 +1158,14 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         # Turn complete: persist the turn for cross-platform memory only.
         if response.server_content and response.server_content.turn_complete:
             live_state["replying"] = False
-            _drop["on"] = False
-            _pace["t0"] = None
+            play.drop["on"] = False
+            play.pace["t0"] = None
             # Concatenated, not space-joined: fragments aren't words and carry
             # their own spaces (this text is stored as memory).
             user_text = "".join(turn.user_buf).strip()
             sandy_text = "".join(turn.sandy_buf).strip()
             spoken = turn.spoken_in(user_text)
-            invented = _holding() and noise.is_invention(user_text)
+            invented = play.holding() and noise.is_invention(user_text)
             if live_state is not None and user_text and not invented:
                 # Noise the recogniser wrote as a phrase is no language the call is in.
                 live_state["lang"] = spoken
@@ -1381,12 +1174,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 # turn is not kept, and the call's quiet clock does not move.
                 logger.info("[voice_ws] dropped an invented turn (%d chars, quiet or "
                             "short) and its reply", len(user_text))
-                _held_out.clear()
-                _hold["since"] = None
+                play.held_out.clear()
+                play.hold["since"] = None
                 live_state["turn_suspect"] = False
                 user_text = sandy_text = ""
-            elif _holding():
-                await _let_go()
+            elif play.holding():
+                await play.let_go()
             if _HAS_LETTERS.search(user_text):
                 # A turn she understood: what keeps the call from ending as idle.
                 live_state["understood_at"] = time.monotonic()
@@ -1394,11 +1187,11 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             if get_voice_channel() == _ROBOT_CHANNEL and sandy_text:
                 # The face she keeps for a moment after the reply, then back to listening.
                 done["mood"] = face.mood_of(sandy_text) or face.AFTER_DEFAULT
-            _face["mood"] = ""
-            await send_msg(done)
-            await _robot_route()
+            play.face["mood"] = ""
+            await play.send_msg(done)
+            await play.robot_route()
             lis = live_state.get("listen")
-            if lis is not None and lis.phase == listen.ARMING and (sandy_text or _turn_audio["n"]):
+            if lis is not None and lis.phase == listen.ARMING and (sandy_text or play.turn_audio["n"]):
                 # Her one word is said: from here nothing of his reaches the live model.
                 await _begin_listening(lis)
             if user_text and sandy_text and not _HAS_LETTERS.search(user_text):
@@ -1413,16 +1206,16 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             # separates "heard but silent" from "never heard".
             logger.info("[voice_ws] turn done: heard=%d replied=%d chars, "
                         "%d bytes of audio (%.1fs)",
-                        len(user_text), len(sandy_text), _turn_audio["n"],
-                        _turn_audio["n"] / 2 / 24000)
-            paced = _pace_line(_paced)
+                        len(user_text), len(sandy_text), play.turn_audio["n"],
+                        play.turn_audio["n"] / 2 / 24000)
+            paced = _pace_line(play.paced)
             if paced:
                 logger.info("[voice_ws] %s", paced)
-            _paced.update(_pace_stats())
-            goodbye_s = _turn_audio["n"] / _OUT_BYTES_PER_S
-            goodbye_from = _turn_audio["first"]
-            _turn_audio["n"] = 0
-            _turn_audio["first"] = None
+            play.paced.update(_pace_stats())
+            goodbye_s = play.turn_audio["n"] / _OUT_BYTES_PER_S
+            goodbye_from = play.turn_audio["first"]
+            play.turn_audio["n"] = 0
+            play.turn_audio["first"] = None
             # One turn of ours lasts until she answers: the live model ends the turn of a
             # tool call and says «ضفتها» in the next one. His words wait for her answer, and
             # the trace and memory keep the two together.
@@ -1476,7 +1269,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 await asyncio.sleep(min(max(left, 0.0) + 0.5, _GOODBYE_MAX_S))
                 if live_state.get("app"):
                     # The app closes its screen once its own playback is done, and dials nothing.
-                    await send_msg({"type": "ended", "why": "user_ended"})
+                    await play.send_msg({"type": "ended", "why": "user_ended"})
                 live_state["ended"] = "user_ended"
                 logger.info("[voice_ws] call ended: user_ended (she said goodbye)")
                 return True
@@ -1584,12 +1377,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         told whether its radio is wanted once the call ends, and a station started from it ends
         the call after her reply; the app's player is handed the change itself."""
         if get_voice_channel() != _ROBOT_CHANNEL:
-            await send_msg({"type": "radio", **radio})
+            await play.send_msg({"type": "radio", **radio})
             return
         if radio.get("where") != "robot":
             return
         want = radio.get("action") != "stop"
-        await send_msg({"type": "radio", "want": want})
+        await play.send_msg({"type": "radio", "want": want})
         if want and radio.get("action") == "play":
             live_state["end_after_reply"] = True
             live_state["end_asked_at"] = time.monotonic()
@@ -1605,8 +1398,8 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         live_state["tools_out"] = int(live_state.get("tools_out") or 0) + 1
         try:
             frame = working_frame(get_voice_identity(), calls, turn.spoken_in("".join(turn.user_buf)))
-            await send_msg(frame)
-            keep_working = asyncio.ensure_future(_keep_saying_working(send_msg, frame=frame))
+            await play.send_msg(frame)
+            keep_working = asyncio.ensure_future(_keep_saying_working(play.send_msg, frame=frame))
             answers = await asyncio.gather(*(_one_tool(fc, asked) for fc in calls),
                                            return_exceptions=True)
         finally:
@@ -1629,7 +1422,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             return
         if any(fc.name == "settings" for fc in calls):
             # «خلي الروبوت يرد»: her answer to it already comes from where he asked.
-            await _robot_route()
+            await play.robot_route()
         if wanted:
             try:
                 await session.send_tool_response(function_responses=wanted)
@@ -1683,10 +1476,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             by = max(by, _goaway["tools_by"])
         return await asyncio.wait_for(stream.__anext__(), max(0.0, by - time.monotonic()))
 
-    await _robot_route()
+    await play.robot_route()
     carried.on_undelivered = _tell_undelivered
     await _tell_undelivered()
-    ka = asyncio.create_task(_keepalive())
+    ka = asyncio.create_task(play.keepalive())
     lt = asyncio.create_task(_listen_loop())
     ib = asyncio.create_task(_inbox_loop())
     try:
@@ -1733,10 +1526,10 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         ka.cancel()
         lt.cancel()
         ib.cancel()
-        if _robot["watch"] is not None:
-            _robot["watch"].cancel()
-        if _robot["node"]:
-            robot_voice.hold(_robot["node"], 0)   # the robot's socket ends once she is done
+        if play.robot["watch"] is not None:
+            play.robot["watch"].cancel()
+        if play.robot["node"]:
+            robot_voice.hold(play.robot["node"], 0)   # the robot's socket ends once she is done
         if reader is not None:
             reader.on_barge = reader.on_talk_over = None
 

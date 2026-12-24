@@ -12,6 +12,7 @@ APP = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
 # file -> the names that hold the user's words there
 WORDS = {
     "api/voice_ws/session.py": {"user_text", "sandy_text", "t"},
+    "api/voice_ws/playback.py": {"heard", "words", "turn"},
     "api/voice_ws/spoken_turn.py": {"text", "heard", "said", "user_buf", "sandy_buf"},
     "brain/fast_path.py": {"raw", "target", "text", "message"},
     # The model's reason for not reading a time repeats the user's words.

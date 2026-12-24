@@ -145,7 +145,7 @@ def test_a_finished_turn_reports_audio_and_not_only_characters():
 
     src = call_source()
     assert "bytes of audio" in src, "the one line that matters still counts text"
-    assert '_turn_audio["n"] = 0' in src, \
+    assert 'play.turn_audio["n"] = 0' in src, \
         "the counter is never reset, so every turn reports the whole call"
 
 

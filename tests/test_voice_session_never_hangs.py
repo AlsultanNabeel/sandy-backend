@@ -10,6 +10,7 @@ No Gemini, no network — the faults were never in either.
 from __future__ import annotations
 
 import asyncio
+import re
 import sys
 import time
 from pathlib import Path
@@ -207,7 +208,7 @@ def test_a_quiet_session_is_kept_alive():
     src = call_source()
 
     assert "_KEEPALIVE_S" in src, "nothing keeps the voice socket open when quiet"
-    assert "_keepalive()" in src, "the keepalive is defined but never started"
+    assert "play.keepalive()" in src, "the keepalive is defined but never started"
     assert "ka.cancel()" in src, (
         "the keepalive task outlives the session — one leaked task per call")
 
@@ -235,7 +236,7 @@ def test_outbound_writes_have_their_own_thread():
     assert "tx.shutdown(wait=False)" in src, (
         "the send pool is never shut down — one leaked thread per session is "
         "the same slow failure, wearing a different hat")
-    assert "run_in_executor(None, ws.send" not in src, (
+    assert not re.search(r"run_in_executor\(None, (self\.)?ws\.send", src), (
         "audio is back on the shared executor")
 
 

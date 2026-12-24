@@ -129,7 +129,7 @@ def test_live_session_stops_the_reader_when_setup_fails(monkeypatch):
     connection attempt leaked one of each — and a robot retries."""
     import asyncio
 
-    from app.api.voice_ws import memory, session as sess
+    from app.api.voice_ws import memory, playback, session as sess
 
     stopped = {"n": 0}
 
@@ -149,7 +149,8 @@ def test_live_session_stops_the_reader_when_setup_fails(monkeypatch):
     monkeypatch.setattr(sess, "load_recent_turns", lambda who: [])
     monkeypatch.setattr(sess, "speaker_gate", lambda who, channel: False)
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
-    monkeypatch.setattr(sess, "_send_json", lambda ws, payload: None)
+    for reader in (playback, sess):
+        monkeypatch.setattr(reader, "_send_json", lambda ws, payload: None)
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
 

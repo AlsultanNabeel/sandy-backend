@@ -20,7 +20,7 @@ import mongomock  # noqa: E402
 from call_source import fake_in_call
 
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import carried, handshake, live_dial, memory, session as sess  # noqa: E402
+from app.api.voice_ws import carried, handshake, live_dial, memory, playback, session as sess  # noqa: E402
 from app.api.voice_ws.speaker import _RecentAudio  # noqa: E402
 
 PCM = "audio/pcm;rate=24000"
@@ -278,7 +278,7 @@ def test_barge_in_opens_his_turn_on_the_next_frame():
 # ── Pacing and type ──
 
 def test_her_audio_never_runs_far_ahead_of_the_robot(monkeypatch):
-    monkeypatch.setattr(sess, "_OUT_AHEAD_MAX_S", 0.2)
+    monkeypatch.setattr(playback, "_OUT_AHEAD_MAX_S", 0.2)
     chunk = b"\x00\x00" * 4800                       # 0.2 s at 24 kHz
     started = time.monotonic()
     ws, _ = _relay(_Gemini([_audio(chunk) for _ in range(6)] + [_content(turn_complete=True)]))
@@ -291,7 +291,7 @@ def test_each_reply_logs_how_far_ahead_of_playback_it_went(monkeypatch, caplog):
     """23 Dec 2026, choppy sound on the robot with her audio leaving cleanly: each reply now says
     how far ahead of the device's playback its audio went (the least, after its first piece,
     and the most) and how often the device would have run dry, on the server's own clock."""
-    monkeypatch.setattr(sess, "_OUT_AHEAD_MAX_S", 0.3)
+    monkeypatch.setattr(playback, "_OUT_AHEAD_MAX_S", 0.3)
     chunk = b"\x00\x00" * 4800                       # 0.2 s at 24 kHz
     with caplog.at_level("INFO", logger=sess.logger.name):
         _relay(_Gemini([_audio(chunk) for _ in range(4)] + [_content(turn_complete=True)]))
@@ -305,13 +305,13 @@ def test_each_reply_logs_how_far_ahead_of_playback_it_went(monkeypatch, caplog):
 
 
 def test_the_pace_of_a_reply_is_counted_from_its_second_piece():
-    stats = sess._pace_stats()
-    sess._pace_note(stats, 0.0, ran_dry=False)       # the first piece: nothing queued yet
-    sess._pace_note(stats, 0.15, ran_dry=False)
-    sess._pace_note(stats, 0.0, ran_dry=True)        # the device ran out before this one
+    stats = playback._pace_stats()
+    playback._pace_note(stats, 0.0, ran_dry=False)       # the first piece: nothing queued yet
+    playback._pace_note(stats, 0.15, ran_dry=False)
+    playback._pace_note(stats, 0.0, ran_dry=True)        # the device ran out before this one
     assert (stats["least"], stats["most"], stats["dry"], stats["n"]) == (0.0, 0.15, 1, 3)
-    assert "ran dry 1 times, 3 pieces" in sess._pace_line(stats)
-    assert sess._pace_line(sess._pace_stats()) is None
+    assert "ran dry 1 times, 3 pieces" in playback._pace_line(stats)
+    assert playback._pace_line(playback._pace_stats()) is None
 
 
 def test_audio_that_is_not_24_khz_pcm_is_skipped():
