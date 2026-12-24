@@ -1,5 +1,6 @@
-"""«سكّري» hangs up: the robot's call has a tool that ends it, and she may not say it ended
-otherwise.
+"""«سكّري» hangs up: every call has a tool that ends it, and she may not say it ended
+otherwise. The robot's call closes its socket; the app's is told `ended` first, so it closes its
+screen and dials nothing again. On the app she ends it only when he clearly asks.
 
 Before, nothing could end a call from the conversation. Told «سكّري المكالمة», she answered
 «سكّرت المكالمة» and the call went on for minutes, answering the TV. These run the real
@@ -119,19 +120,34 @@ def test_end_call_hangs_up_after_her_goodbye_has_played(call):
     asyncio.run(asyncio.wait_for(sess._live_session(ws, "test"), 10))
     took = time.monotonic() - started
     # The one-second goodbye is waited for, then the socket closes cleanly: no error frame,
-    # which is what the board reads as «the server closed the call».
+    # which is what the board reads as «the server closed the call», and nothing new for it.
     assert 1.0 <= took < 6, took
-    assert not [f for f in ws.frames() if f.get("type") == "error"]
+    assert not [f for f in ws.frames() if f.get("type") in ("error", "ended")]
     assert gemini.tool_answers and "بتسكّر" in gemini.tool_answers[0].response["output"]
     names = [d.name for t in gemini.config.tools for d in t.function_declarations]
     assert "end_call" in names
 
 
-def test_only_the_robot_is_given_the_tool():
+def test_the_apps_call_ends_the_same_way_and_is_told_so_after_the_goodbye(call):
+    sess, gemini = call
+    sess.set_voice_channel(sess._APP_CHANNEL)
+    ws = _Socket()
+    started = time.monotonic()
+    asyncio.run(asyncio.wait_for(sess._live_session(ws, "test"), 10))
+    took = time.monotonic() - started
+    assert 1.0 <= took < 6, took
+    frames = ws.frames()
+    assert {"type": "ended", "why": "user_ended"} in frames, frames
+    assert not [f for f in frames if f.get("type") == "error"], "the app would show a failure"
+    names = [d.name for t in gemini.config.tools for d in t.function_declarations]
+    assert "end_call" in names and "face_show" not in names
+
+
+def test_every_call_is_given_the_tool_and_only_the_robot_its_face():
     from app.brain import voice
 
-    assert voice.END_CALL in [d["name"] for d in voice.declarations(end_call=True)]
-    assert voice.END_CALL not in [d["name"] for d in voice.declarations()]
+    assert voice.END_CALL in [d["name"] for d in voice.declarations(robot=True)]
+    assert voice.END_CALL in [d["name"] for d in voice.declarations()]
 
 
 def test_she_is_told_only_the_tool_ends_a_call():
@@ -144,7 +160,11 @@ def test_she_is_told_only_the_tool_ends_a_call():
     memory.set_voice_channel("")
     assert "end_call" in robot and "ممنوع تقولي «سكّرت» إلا لما الأداة تشتغل" in robot
     assert "اسأليه" in robot                       # unclear: she asks
-    assert "زر الإنهاء" in app and "end_call" not in app
+    assert "«سكّري» لحالها" in robot, "the robot's rule stays as it was"
+    # The app: only a clear ask, in both languages; «باي» alone or «سكّري» about a thing is not one.
+    assert "end_call" in app and "ممنوع تقولي «سكّرت» إلا لما الأداة تشتغل" in app
+    assert "«خلص سكّري، باي»" in app and "«ok bye, hang up»" in app
+    assert "«باي» لحالها مش طلب تسكير" in app and "(الضو، الباب" in app
 
 
 def test_a_goodbye_that_never_finishes_still_hangs_up():

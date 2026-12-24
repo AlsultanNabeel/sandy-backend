@@ -26,8 +26,15 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             case .idle, .connecting: break
             }
             CallLiveActivity.shared.phaseChanged(phase, listening: listeningMode)
+            if goingAfterGoodbye, phase != .speaking { closeAfterGoodbye() }
         }
     }
+    /// She ended the call when he asked (`ended`): set once her goodbye has played here, and the
+    /// call screen closes.
+    @Published private(set) var saidGoodbye = false
+    /// Her goodbye is still playing: the call closes when it is done (`goodbyeMax` at most).
+    private var goingAfterGoodbye = false
+    static let goodbyeMax: Duration = .seconds(8)
     /// Listening mode (the server's `mode` frame): she is silent and writes down what is said
     /// until he says he's done, says her name, or taps «done» (`endListening`).
     @Published private(set) var listeningMode = false {
@@ -114,6 +121,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     /// A new call's own state (internal for tests).
     func begin(baseURL: String, token: String) {
         stopped = false
+        saidGoodbye = false
+        goingAfterGoodbye = false
         inCall = true
         address = (baseURL, token)
         answered = false
@@ -335,8 +344,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             // Ten quiet minutes: a soft tap and tone, then the server keeps the note and hangs up.
             Haptics.play(.cue)
             AudioServicesPlaySystemSound(Self.cueSound)
-        case "error":
-            serverError(m)
+        case "error", "ended":
+            serverEnded(m)
         default:
             break
         }
@@ -354,8 +363,29 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         }
     }
 
-    /// The server closes after it: its own reason stays, not «the connection dropped».
-    private func serverError(_ m: [String: Any]) {
+    /// He asked her to hang up and she said goodbye: nothing is dialled again (the server closes
+    /// the line next), and the call ends once what she says has played here.
+    private func endedByHer() {
+        stopped = true
+        goingAfterGoodbye = true
+        if phase != .speaking { closeAfterGoodbye(); return }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.goodbyeMax)
+            self?.closeAfterGoodbye()
+        }
+    }
+
+    private func closeAfterGoodbye() {
+        guard goingAfterGoodbye else { return }
+        goingAfterGoodbye = false
+        teardown()
+        saidGoodbye = true
+    }
+
+    /// The server closes after it: «ended» when he asked her to hang up and she said goodbye; an
+    /// error's own reason stays, not «the connection dropped».
+    private func serverEnded(_ m: [String: Any]) {
+        if m["type"] as? String == "ended" { endedByHer(); return }
         let code = m["msg"] as? String
         fail(Self.errorLine(code, why: m["why"] as? String), alarm: !Self.ordinaryEnds.contains(code ?? ""))
         if code == "auth_fail" { onSignedOut?() }

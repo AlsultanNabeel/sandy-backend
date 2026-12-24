@@ -92,7 +92,7 @@ def test_an_offline_robot_gets_nothing(robot):
 def test_only_on_the_robots_call(robot):
     assert not _show({"kind": "number", "value": "1"}, source="voice")["ok"]
     assert not _show({"kind": "number", "value": "1"}, source="chat")["ok"]
-    names = lambda end_call: {d["name"] for d in voice.declarations(end_call=end_call, user_id="userA")}  # noqa: E731
+    names = lambda end_call: {d["name"] for d in voice.declarations(robot=end_call, user_id="userA")}  # noqa: E731
     assert "face_show" in names(True) and "face_show" not in names(False)
     assert "face_show" not in {t["function"]["name"] for t in tools.openai_tools("userA")}
 

@@ -1025,7 +1025,7 @@ async def _live_session(ws, remote: str) -> None:
             None, session_context_for, _who, _channel, _label, _recent, live_state)
         system_instruction = with_recent_turns(_base, _context)
         live_state["listen_ok"] = _listen_allowed(_who, _channel)
-        live_tools = _build_live_tools(types, end_call=_channel == _ROBOT_CHANNEL, user_id=_who,
+        live_tools = _build_live_tools(types, robot=_channel == _ROBOT_CHANNEL, user_id=_who,
                                        listen=live_state["listen_ok"])
 
         voice_name = (GEMINI_TTS_VOICE or "Aoede").strip()
@@ -2667,6 +2667,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 # Hang up once the goodbye has played: a clean close ends the board's call.
                 left = goodbye_s - (time.monotonic() - goodbye_from) if goodbye_from else 0.0
                 await asyncio.sleep(min(max(left, 0.0) + 0.5, _GOODBYE_MAX_S))
+                if live_state.get("app"):
+                    # The app closes its screen once its own playback is done, and dials nothing.
+                    await send_msg({"type": "ended", "why": "user_ended"})
                 live_state["ended"] = "user_ended"
                 logger.info("[voice_ws] call ended: user_ended (she said goodbye)")
                 return True

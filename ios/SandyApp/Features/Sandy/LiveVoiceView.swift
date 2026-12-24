@@ -44,6 +44,8 @@ struct LiveVoiceView: View {
             .padding(Theme.Spacing.lg)
         }
         .task { await RobotVoice.shared.pull(api: state.api) }
+        // She hung up when he asked, her goodbye played: the screen goes, nothing dials again.
+        .onChange(of: live.saidGoodbye) { _, gone in if gone { dismiss() } }
         .onAppear {
             pulse = true
             if !live.inCall { live.start(baseURL: state.api.baseURL, token: state.api.token ?? "") }

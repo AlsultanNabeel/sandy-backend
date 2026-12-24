@@ -25,6 +25,38 @@ final class LiveCallErrorTests: XCTestCase {
         XCTAssertEqual(live.phase, .idle)
     }
 
+    /// She hung up when he asked: her goodbye plays to its end here, then the call is over with no
+    /// failure said, the screen is told to close, and the line closing after it dials nothing.
+    func testHerGoodbyePlaysThenTheCallClosesAndIsNotDialledAgain() {
+        let live = GeminiLiveManager(audio: SilentAudio())
+        var dialled = 0
+        live.dial = { _, _ in dialled += 1 }
+        live.begin(baseURL: "https://example.com", token: "t")
+        live.handleText(#"{"type":"auth_ok"}"#)
+        live.phase = .speaking
+        live.handleText(#"{"type":"ended","why":"user_ended"}"#)
+        XCTAssertTrue(live.inCall, "cut before her goodbye finished playing")
+        XCTAssertFalse(live.saidGoodbye)
+        live.dropped()                       // the server closes the line right after
+        live.phase = .listening              // her last word played
+        XCTAssertFalse(live.inCall)
+        XCTAssertTrue(live.saidGoodbye)
+        XCTAssertEqual(live.errorText, "", "an ending he asked for is no failure")
+        XCTAssertEqual(dialled, 0)
+        XCTAssertEqual(live.phase, .idle)
+    }
+
+    func testWhenSheIsAlreadyQuietItClosesAtOnce() {
+        let live = GeminiLiveManager(audio: SilentAudio())
+        live.begin(baseURL: "https://example.com", token: "t")
+        live.handleText(#"{"type":"auth_ok"}"#)
+        live.handleText(#"{"type":"ended","why":"user_ended"}"#)
+        XCTAssertFalse(live.inCall)
+        XCTAssertTrue(live.saidGoodbye)
+        live.begin(baseURL: "https://example.com", token: "t")
+        XCTAssertFalse(live.saidGoodbye, "a new call starts fresh")
+    }
+
     /// I1-11: «end» tapped as the server answered: the late answer opened the mic again.
     func testAnAnswerAfterHangingUpOpensNothing() {
         let audio = SilentAudio()
