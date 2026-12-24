@@ -52,7 +52,7 @@
  ],
  "size": {
   "cloud/app/api/conversations_api.py": 827,
-  "cloud/app/api/voice_ws/session.py": 2963,
+  "cloud/app/api/voice_ws/session.py": 2965,
   "cloud/app/blocks/tables.py": 876,
   "cloud/app/brain/browser_gate.py": 860,
   "cloud/app/brain/context.py": 854,
