@@ -28,7 +28,7 @@ import simple_websocket
 from call_source import fake_in_call
 
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import calls, handshake, live_dial, session as sess, tool_rounds  # noqa: E402
+from app.api.voice_ws import calls, handshake, live_dial, routes, tool_rounds  # noqa: E402
 
 SHARED = b"integration-shared-key"
 PCM = "audio/pcm;rate=24000"
@@ -167,7 +167,7 @@ def server(monkeypatch):
     # Every call the server takes is counted, and the test waits for all of them to end
     # before its fakes are undone: a call outliving them would reach the real Gemini.
     active = [0]
-    real_stream = sess._voice_stream
+    real_stream = routes._voice_stream
 
     def counted(ws):
         active[0] += 1
@@ -175,7 +175,7 @@ def server(monkeypatch):
             real_stream(ws)
         finally:
             active[0] -= 1
-    monkeypatch.setattr(sess, "_voice_stream", counted)
+    monkeypatch.setattr(routes, "_voice_stream", counted)
 
     srv = make_server("127.0.0.1", 0, create_app(mongo_db=db), threaded=True)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)

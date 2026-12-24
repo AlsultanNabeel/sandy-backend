@@ -10,7 +10,7 @@ from brain_fakes import brain_db  # noqa: F401
 from test_control_link import Robot, _until, paired, server  # noqa: F401
 
 from app.api import control_ws
-from app.api.voice_ws import calls, radio_relay, session
+from app.api.voice_ws import calls, radio_relay, routes
 
 
 def test_robots_nobody_paired_never_take_his_robots_places(paired, monkeypatch):  # noqa: F811
@@ -51,27 +51,27 @@ class Quiet:
 
 
 def test_an_enrolment_ends_in_its_time_and_an_account_has_one(brain_db, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(session, "_authenticate", lambda ws, remote: True)
-    monkeypatch.setattr(session, "_stm_chat_id", lambda: "userA")
-    monkeypatch.setattr(session, "_ENROLL_MAX_S", 0.5, raising=False)
+    monkeypatch.setattr(routes, "_authenticate", lambda ws, remote: True)
+    monkeypatch.setattr(routes, "_stm_chat_id", lambda: "userA")
+    monkeypatch.setattr(routes, "_ENROLL_MAX_S", 0.5, raising=False)
     free = calls.slots._value
-    first = threading.Thread(target=session._voice_enroll, args=(Quiet(),), daemon=True)
+    first = threading.Thread(target=routes._voice_enroll, args=(Quiet(),), daemon=True)
     first.start()
     assert _until(lambda: calls.slots._value == free - 1)
     second = Quiet()
-    session._voice_enroll(second)
+    routes._voice_enroll(second)
     assert second.sent == [{"type": "error", "msg": "server_busy"}]
     first.join(3)
     assert not first.is_alive() and calls.slots._value == free
     again = Quiet()
-    session._voice_enroll(again)          # its place is free again
+    routes._voice_enroll(again)          # its place is free again
     assert {"type": "error", "msg": "server_busy"} not in again.sent
 
 
 def test_sockets_are_asked_for_a_sign_of_life():
     from flask import Flask
     app = Flask("x")
-    session.register_voice_ws(app)
+    routes.register_voice_ws(app)
     assert 10 <= app.config["SOCK_SERVER_OPTIONS"]["ping_interval"] <= 60
 
 

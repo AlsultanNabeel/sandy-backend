@@ -3,12 +3,12 @@ import asyncio
 
 from flask import Flask
 
-from app.api.voice_ws import device_reader, session as sess
+from app.api.voice_ws import device_reader, routes
 
 
 def test_a_message_over_64_kb_is_refused_by_the_socket_itself():
     app = Flask(__name__)
-    sess.register_voice_ws(app)
+    routes.register_voice_ws(app)
     assert app.config["SOCK_SERVER_OPTIONS"]["max_message_size"] == 64 * 1024
 
 

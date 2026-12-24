@@ -13,7 +13,7 @@ import pytest
 from call_source import fake_in_call
 
 from app import db as appdb
-from app.api.voice_ws import calls, handshake, memory, session as sess
+from app.api.voice_ws import calls, handshake, memory, routes, session as sess
 
 
 @pytest.fixture
@@ -172,12 +172,12 @@ def test_the_old_call_ends_when_its_device_calls_again(live, monkeypatch):
                                          ("_voice_enroll", "_enroll_session")])
 def test_a_worker_at_its_limit_refuses_after_the_handshake(monkeypatch, route, work):
     monkeypatch.setattr(calls, "slots", threading.BoundedSemaphore(1))
-    monkeypatch.setattr(sess, "_authenticate", lambda ws, remote: True)
+    monkeypatch.setattr(routes, "_authenticate", lambda ws, remote: True)
     ran = []
-    monkeypatch.setattr(sess, work, lambda *a: ran.append(1))
+    monkeypatch.setattr(routes, work, lambda *a: ran.append(1))
     calls.slots.acquire()
     ws = _Socket()
-    getattr(sess, route)(ws)
+    getattr(routes, route)(ws)
     assert ws.errors() == ["server_busy"] and not ran
     calls.slots.release()
     assert calls.slots.acquire(blocking=False), "the refusal took a slot"
@@ -197,8 +197,8 @@ def test_a_socket_still_saying_hello_holds_no_call_slot(monkeypatch, route, work
         if got:
             calls.slots.release()
         return False
-    monkeypatch.setattr(sess, "_authenticate", _hello)
-    getattr(sess, route)(_Socket())
+    monkeypatch.setattr(routes, "_authenticate", _hello)
+    getattr(routes, route)(_Socket())
     assert free_during_hello == [True]
     assert calls.slots.acquire(blocking=False), "a refused handshake kept its slot"
 
