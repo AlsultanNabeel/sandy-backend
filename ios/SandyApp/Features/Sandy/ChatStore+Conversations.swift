@@ -107,13 +107,17 @@ extension ChatStore {
             messages = lines.map { ChatMessage(role: $0.role, text: $0.text, attachments: $0.attachments ?? [],
                                                clientMsgId: $0.clientMsgId, liveJob: $0.liveJob,
                                                boards: $0.boards ?? [], parts: $0.parts ?? []) }
+        } else if Self.unsent(api).contains(where: { $0.cid == id }) {
+            messages = []   // never reached the server, nor saved here: only what waits
         } else {
             return
         }
+        showUnsent(api, cid: id)
         errorMessage = ""
         if id != currentID { editingLast = false }
         currentID = id
         UserDefaults.standard.set(id, forKey: currentKey)
+        await lineIsBack(api: api)
     }
 
     /// While a fill asked from the conversation on screen is open, what Sandy writes there on her

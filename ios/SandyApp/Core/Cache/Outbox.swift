@@ -1,5 +1,4 @@
 import Foundation
-import Network
 
 /// Changes the server has not confirmed yet, kept on disk in the order they were made.
 ///
@@ -45,7 +44,6 @@ final class Outbox {
     private var retry: Task<Void, Never>?
     /// The clock, so tests can age a write by a day.
     var now: () -> Date = Date.init
-    private let monitor = NWPathMonitor()
 
     static let fileKey = "outbox"
     static let parkedKey = "outbox.parked"
@@ -57,14 +55,13 @@ final class Outbox {
     static let maxPause: TimeInterval = 600
 
     private init() {
-        monitor.pathUpdateHandler = { path in
-            guard path.status == .satisfied else { return }
+        NotificationCenter.default.addObserver(forName: .sandyBackOnline, object: nil, queue: .main) { _ in
             Task { @MainActor in
                 let box = Outbox.shared
                 if let api = box.api { await box.drain(api) }
             }
         }
-        monitor.start(queue: DispatchQueue(label: "sandy.outbox.path"))
+        NetworkPath.watch()
     }
 
     /// Nothing waits in the queue (what is parked does not hold a screen's reload up).

@@ -160,19 +160,24 @@ extension ChatView {
         if m.failed { retryButton(m) }
     }
 
-    /// Under a line that did not go through.
+    /// Under a line that did not go through: written offline, it waits for the internet and goes
+    /// by itself, and past its window asks; a tap sends it now in every case.
     private func retryButton(_ m: ChatMessage) -> some View {
-        HStack {
-            Spacer()
-            Button {
-                speak { await store.retry(api: state.api, m) }
-            } label: {
-                Label(lang.s("chat.retry"), systemImage: "arrow.clockwise")
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.warn)
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            let (words, icon) = m.offlineSince == nil ? ("chat.retry", "arrow.clockwise")
+                : store.asksFirst(m) ? ("chat.offline.ask", "paperplane") : ("chat.offline.waiting", "wifi.slash")
+            HStack {
+                Spacer()
+                Button {
+                    speak { await store.retry(api: state.api, m) }
+                } label: {
+                    Label(lang.s(words), systemImage: icon)
+                        .font(Theme.Typography.caption)
+                        .foregroundColor(Theme.Colors.warn)
+                }
+                .buttonStyle(.plain)
+                .disabled(store.replying || store.stopping)
             }
-            .buttonStyle(.plain)
-            .disabled(store.replying || store.stopping)
         }
     }
 

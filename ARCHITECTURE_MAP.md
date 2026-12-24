@@ -3389,6 +3389,17 @@ so folders are organisation only.
   parked beside the queue (`outbox.parked`, on disk, kept by a 401 sign-out like the queue)
   with a notice, so it neither holds the rest up nor is lost, and is queued again when the
   app comes back to the front and before a sign-out, whose warning counts it.
+  **A chat line written with no internet** (`Features/Sandy/ChatStore+Offline.swift`, since 24 Dec
+  2026) is the same «أعد المحاولة» line, kept on disk under its account (`chat.unsent`, spared by a
+  sign-out like the outbox) with its `client_msg_id` and the time it first failed. Back online
+  (`Core/Networking/NetworkPath.swift`, the app's one network watcher, which the outbox listens to
+  too: `sandyBackOnline`), back in front, or its conversation opened, it is sent again by itself as
+  the same message while inside `ChatStore.sendsItselfWithin` (600 s, the one constant); past it the
+  line says «ما انبعتت. ابعتها هلأ؟» and waits for his tap. The server's send ledger answers a turn
+  it already ran, so a resend after a reply lost on the way never runs it twice; one pass at a time
+  (`lineIsBack`). It is no longer kept once its reply is in or the server refused it. Only the text
+  is kept: a line with photos or files that found no internet keeps its button for this run only.
+  `SandyAppTests/OfflineMessageTests.swift`.
   A chat or ask-bar reply that deleted or changed something (`undo` on the reply,
   `ChatUndo`) offers «تغيّر «…» · تراجع» through the same `UndoCenter` bar for four seconds
   (`ChatStep.offerUndo`); its «تراجع» calls `POST /api/undo` and the tabs reload.

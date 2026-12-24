@@ -120,7 +120,12 @@ struct ChatView: View {
             Task {
                 await store.refresh(api: state.api)
                 await store.followFills(api: state.api)
+                await store.lineIsBack(api: state.api)
             }
+        }
+        // The internet is back: a line written without it goes, inside its window.
+        .onReceive(NotificationCenter.default.publisher(for: .sandyBackOnline)) { _ in
+            Task { await store.lineIsBack(api: state.api) }
         }
         // An edit ended by opening another conversation takes its line out of the field too.
         .onChange(of: store.editingLast) { _, editing in if !editing { input = "" } }

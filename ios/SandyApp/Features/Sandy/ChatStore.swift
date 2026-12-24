@@ -52,6 +52,10 @@ final class ChatStore: ObservableObject {
     @Published var followingFill = false
     /// The one more look a fill that just closed is given (`followFills`).
     var closingLook = false
+    /// The clock, so tests can age a line written offline past `sendsItselfWithin`.
+    var now: () -> Date = Date.init
+    /// A pass over the lines written offline is running (`lineIsBack`).
+    var sendingWaiting = false
 
     /// What the error line calls the user (their preferred name), set by the chat screen.
     var userName = ""
@@ -151,7 +155,9 @@ final class ChatStore: ObservableObject {
                 replied(result, api: api, cid: cid, clientMsgID: clientMsgID, after: saveUser)
                 return result.reply
             } catch {
-                if !error.isCancellation { sendFailed(error, line: userLineID, clientMsgID: clientMsgID) }
+                if !error.isCancellation {
+                    sendFailed(error, api: api, line: userLineID, cid: cid, clientMsgID: clientMsgID)
+                }
                 return nil
             }
         }
@@ -260,6 +266,7 @@ final class ChatStore: ObservableObject {
                          after saveUser: Task<Void, Never>) {
         // A fill began with this reply: the chat follows it until it closes.
         if result.liveJob != nil { followingFill = true }
+        forgetUnsent(api, clientMsgID)
         saveLines(api, id: cid)
         // حفظ الرد وتحديث القائمة بالخلفية — الرد ظاهر، وصوت ساندي ما
         // بيستنّاهم. بالترتيب: رسالة المستخدم قبل الرد (منها العنوان).
@@ -277,11 +284,21 @@ final class ChatStore: ObservableObject {
         ReviewPrompter.shared.noteReply()
     }
 
-    /// A send that failed: the line itself is marked, with «أعد المحاولة» on it, and said.
-    private func sendFailed(_ error: Error, line userLineID: UUID?, clientMsgID: String) {
+    /// A send that failed: the line itself is marked, with «أعد المحاولة» on it, and said. One that
+    /// found no internet, with nothing of its reply come, waits for it (`waitOffline`).
+    private func sendFailed(_ error: Error, api: APIClient, line userLineID: UUID?, cid: String,
+                            clientMsgID: String) {
         if let id = userLineID, let idx = messages.firstIndex(where: { $0.id == id }) {
             messages[idx].failed = true
             messages[idx].failedSend = clientMsgID
+            // Only words are kept to send later: a line with photos or files keeps its button.
+            if LoadableStore.isConnectionError(error), messages.last?.cut != true,
+               messages[idx].attachments.isEmpty {
+                waitOffline(api, line: id, cid: cid, clientMsgID: clientMsgID)
+            } else {
+                forgetUnsent(api, messages[idx].clientMsgId, clientMsgID)
+                messages[idx].offlineSince = nil
+            }
         }
         errorMessage = errorLine(error)
         ReviewPrompter.shared.noteError()
@@ -345,6 +362,7 @@ final class ChatStore: ObservableObject {
         let failedSend = line.failedSend ?? line.clientMsgId
         line.failed = false
         line.failedSend = nil
+        line.offlineSince = nil
         messages.append(line)
         errorMessage = ""
         return await send(api: api, text: line.text, appendUser: false,

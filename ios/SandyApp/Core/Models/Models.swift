@@ -17,6 +17,9 @@ struct ChatMessage: Identifiable {
     var clientMsgId: String?
     /// The id of its send that failed, when it was answered again under another one.
     var failedSend: String?
+    /// A line of the user's that found no internet: when. Back within
+    /// `ChatStore.sendsItselfWithin` it goes by itself, later it asks first.
+    var offlineSince: Date?
     /// The fill a reply of Sandy's named: «خليني أشوف» under it, from the reply's `live`, never
     /// a link in its words.
     var liveJob: String?
