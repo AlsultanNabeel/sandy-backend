@@ -126,6 +126,41 @@ def unused_code(ctx: Context) -> Result:
     return _against_baseline(ctx, "unused", now, say)
 
 
+# A commit that says it fixes a bug carries a test that would have caught it. The one way out is
+# a line of its own in the message, "No-test: " and the reason (a doc, a setting, the robot).
+# "fixed" only opening a line: inside a sentence it is as often "a fixed 1.5 s".
+_SAYS_FIX = re.compile(r"\b(fix(es|ing)?|bug(s|fix)?|hotfix|regression)\b|^fixed\b"
+                       r"|إصلاح|تصليح|تصحيح|صلّحت|صلحت|خلل|غلط", re.I | re.M)
+NO_TEST = re.compile(r"^No-test: \S.{3,}$", re.M)
+_CODE = ("cloud/", "firmware/", "ios/", "scripts/")
+_TEST_PATHS = ("tests/", "ios/SandyAppTests/", "ios/SandyLayoutEngineTests/")
+
+
+def fixes_carry_a_test(ctx: Context) -> Result:
+    if ctx.base is None:
+        return Result(SKIPPED, "no base branch to list this change's commits")
+    since = git(ctx.root, "merge-base", ctx.base, "HEAD")
+    log = since and git(ctx.root, "log", "--no-merges", "--format=%H%x00%B%x01",
+                        f"{since.strip()}..HEAD")
+    if log is None:
+        return Result(BLOCKED, f"git could not list the commits since {ctx.base}")
+    findings, seen = [], 0
+    for entry in filter(str.strip, log.split("\x01")):
+        sha, _, message = entry.strip().partition("\x00")
+        if not _SAYS_FIX.search(message) or NO_TEST.search(message):
+            continue
+        paths = (git(ctx.root, "show", "--name-only", "--format=", sha) or "").split()
+        if not any(p.startswith(_CODE) for p in paths):
+            continue                         # a doc or a setting: no code to test
+        seen += 1
+        if not any(p.startswith(_TEST_PATHS) for p in paths):
+            findings.append(Finding(sha[:8], None, f"says it fixes a bug and changes no test: "
+                                    f"{message.strip().splitlines()[0][:80]}",
+                                    "add a test that fails without the fix, or a line "
+                                    "'No-test: <the reason>' in the message"))
+    return Result(FAILED if findings else PASSED, f"{seen} fix commits", findings)
+
+
 # ── The server ───────────────────────────────────────────────────────────────
 
 def ruff(ctx: Context) -> Result:
@@ -450,6 +485,7 @@ CHECKS: list[Check] = [
     _check("repo: no file grows too big", {"repo"}, FAST_FULL, file_size),
     _check("repo: no new repeated code", {"repo"}, FAST_FULL, duplicate_code),
     _check("repo: no new unused code", {"repo"}, FAST_FULL, unused_code),
+    _check("repo: a fix carries its test", {"repo"}, FAST_FULL, fixes_carry_a_test),
     _check("server: ruff", {"server"}, FAST_FULL, ruff),
     _check("server: bandit", {"server"}, FAST_FULL, bandit),
     _check("server: tests", {"server"}, FAST_FULL, server_tests),

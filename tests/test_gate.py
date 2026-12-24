@@ -152,6 +152,43 @@ def test_a_failing_test(copy: Path):
     _caught(copy, "server: tests", "tests/test_thing.py:5")
 
 
+def _commit(root: Path, files: dict[str, str], message: str) -> None:
+    _write(root, files)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", message)
+
+
+def test_a_fix_with_no_test(copy: Path):
+    _commit(copy, {"cloud/app/thing.py": "def used():\n    return 1 or 0\n"},
+            "Fix the empty reply after a yes")
+    _caught(copy, "repo: a fix carries its test", "says it fixes a bug and changes no test")
+
+
+@pytest.mark.parametrize("files,message", [
+    ({"cloud/app/thing.py": "def used():\n    return 1 or 0\n",
+      "tests/test_thing.py": "from app.thing import used\n\n\ndef test_used():\n"
+                             "    assert used() == 1 and used()\n"}, "Fix the empty reply"),
+    ({"cloud/app/thing.py": "def used():\n    return 1 or 0\n"},
+     "Fix the empty reply\n\nNo-test: only the robot shows it, on the board check list"),
+    ({"README.md": "# a copy, spelled right\n"}, "Fix a typo in the readme"),
+    ({"cloud/app/thing.py": "def used():\n    return 1 or 0\n"},
+     "The wait is a fixed second again"),
+])
+def test_a_fix_that_carries_its_test_or_its_reason(copy: Path, files, message):
+    _commit(copy, files, message)
+    ctx = core.Context(root=copy, level="fast", changed=[], touched=frozenset(core.AREAS),
+                       ci=False, base="main")
+    assert checks.fixes_carry_a_test(ctx).status == core.PASSED
+
+
+def test_a_reason_line_must_say_something(copy: Path):
+    _commit(copy, {"cloud/app/thing.py": "def used():\n    return 1 or 0\n"},
+            "Fix the empty reply\n\nNo-test: ")
+    ctx = core.Context(root=copy, level="fast", changed=[], touched=frozenset(core.AREAS),
+                       ci=False, base="main")
+    assert checks.fixes_carry_a_test(ctx).status == core.FAILED
+
+
 def test_c_used_before_declared(copy: Path):
     _write(copy, {"firmware/brain-core/main/a.c": "void app_main(void) { helper(); }\n\n"
                                                   "static int helper(void) { return 1; }\n"})
@@ -240,3 +277,4 @@ def test_the_hook_stops_a_failing_push(copy: Path):
                          env={**os.environ, "SANDY_PYTHON": sys.executable})
     assert run.returncode == 1, run.stdout + run.stderr
     assert "the push is stopped" in run.stdout
+

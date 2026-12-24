@@ -31,6 +31,7 @@ test helper; when no test names it, or a conftest or a pin changed, all of them 
 | check | fast | full |
 |---|---|---|
 | no secrets in the tree, the baseline only shrinks | yes | yes |
+| a commit that says it fixes a bug changes a test | yes | yes |
 | no file grows too big, no new repeated code, no new unused code | yes | yes |
 | ruff, bandit, server tests | yes | yes, all tests with the coverage floor |
 | C declaration order | yes | yes |
@@ -41,6 +42,19 @@ test helper; when no test names it, or a conftest or a pin changed, all of them 
 
 A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
 level (security, contracts, speed) is one more name in `core.LEVELS`.
+
+## A fix carries its test
+
+A commit whose message says it fixes something (fix, bug, regression, إصلاح and the like) and
+changes code must change a test too, one that fails without the fix. When no test can show it
+(only the robot or a phone shows it, or it is a setting), the message says so on a line of its
+own:
+
+```
+No-test: only the robot shows it; it is on the board check list
+```
+
+A commit that changes only docs needs nothing.
 
 ## The baseline
 
