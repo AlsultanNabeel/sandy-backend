@@ -13,20 +13,20 @@
    "rtc_slow_used_bytes": 146.9
   },
   "server": {
-   "GET /api/conversations p95_ms": 6.0,
-   "GET /api/conversations queries_ms": 4.1,
-   "GET /api/entries p95_ms": 12.9,
-   "GET /api/entries queries_ms": 7.9,
-   "GET /api/features p95_ms": 0.9,
-   "GET /api/features queries_ms": 0.0,
-   "GET /api/items p95_ms": 24.0,
-   "GET /api/items queries_ms": 17.4,
-   "GET /api/kinds p95_ms": 1.0,
-   "GET /api/kinds queries_ms": 0.0,
-   "GET /api/schedules p95_ms": 11.4,
-   "GET /api/schedules queries_ms": 5.1,
-   "POST /api/agent p95_ms": 55.9,
-   "POST /api/agent queries_ms": 45.3
+   "GET /api/conversations p95_ms": 7.8,
+   "GET /api/conversations queries_ms": 5.8,
+   "GET /api/entries p95_ms": 18.5,
+   "GET /api/entries queries_ms": 11.7,
+   "GET /api/features p95_ms": 1.4,
+   "GET /api/features queries_ms": 0.2,
+   "GET /api/items p95_ms": 32.0,
+   "GET /api/items queries_ms": 24.8,
+   "GET /api/kinds p95_ms": 1.5,
+   "GET /api/kinds queries_ms": 0.2,
+   "GET /api/schedules p95_ms": 16.4,
+   "GET /api/schedules queries_ms": 7.5,
+   "POST /api/agent p95_ms": 81.3,
+   "POST /api/agent queries_ms": 65.6
   }
  },
  "measured_on": "2026-12-24",
@@ -44,20 +44,20 @@
    "rtc_slow_used_bytes": 144.0
   },
   "server": {
-   "GET /api/conversations p95_ms": 4.0,
-   "GET /api/conversations queries_ms": 2.7,
-   "GET /api/entries p95_ms": 8.6,
-   "GET /api/entries queries_ms": 5.3,
-   "GET /api/features p95_ms": 0.6,
-   "GET /api/features queries_ms": 0.0,
-   "GET /api/items p95_ms": 16.0,
-   "GET /api/items queries_ms": 11.6,
-   "GET /api/kinds p95_ms": 0.7,
-   "GET /api/kinds queries_ms": 0.0,
-   "GET /api/schedules p95_ms": 7.6,
-   "GET /api/schedules queries_ms": 3.4,
-   "POST /api/agent p95_ms": 37.3,
-   "POST /api/agent queries_ms": 30.2
+   "GET /api/conversations p95_ms": 5.2,
+   "GET /api/conversations queries_ms": 3.9,
+   "GET /api/entries p95_ms": 12.3,
+   "GET /api/entries queries_ms": 7.8,
+   "GET /api/features p95_ms": 0.9,
+   "GET /api/features queries_ms": 0.1,
+   "GET /api/items p95_ms": 21.3,
+   "GET /api/items queries_ms": 16.5,
+   "GET /api/kinds p95_ms": 1.0,
+   "GET /api/kinds queries_ms": 0.1,
+   "GET /api/schedules p95_ms": 10.9,
+   "GET /api/schedules queries_ms": 5.0,
+   "POST /api/agent p95_ms": 54.2,
+   "POST /api/agent queries_ms": 43.7
   }
  }
 }
