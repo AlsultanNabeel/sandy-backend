@@ -6,6 +6,7 @@ One command says whether Sandy is healthy. The laptop, the pre-push hook and CI 
 python3 scripts/gate fast     # what your change touches, for every push
 python3 scripts/gate full     # every check on what your change touches
 python3 scripts/gate full --all   # everything, whatever changed (CI on main)
+python3 scripts/gate security   # the slow and the online security checks
 ```
 
 Run it with the project's venv (`~/sandy_app_venv/bin/python scripts/gate fast`) so it finds the
@@ -28,20 +29,31 @@ test helper; when no test names it, or a conftest or a pin changed, all of them 
 
 ## Levels and checks
 
-| check | fast | full |
-|---|---|---|
-| no secrets in the tree, the baseline only shrinks | yes | yes |
-| a commit that says it fixes a bug changes a test | yes | yes |
-| no file grows too big, no new repeated code, no new unused code | yes | yes |
-| ruff, bandit, server tests | yes | yes, all tests with the coverage floor |
-| C declaration order | yes | yes |
-| firmware build (ESP-IDF v6.0.1) | | yes |
-| on the board | | needs the robot |
-| SwiftLint 0.65.1 | yes | yes |
-| Swift type check, layout engine tests, app build and tests on a simulator | | yes |
+| check | fast | full | security |
+|---|---|---|---|
+| no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | |
+| a commit that says it fixes a bug changes a test | yes | yes | |
+| no file grows too big, no new repeated code, no new unused code | yes | yes | |
+| ruff, bandit, server tests | yes | yes, all tests with the coverage floor | |
+| C declaration order | yes | yes | |
+| firmware build (ESP-IDF v6.0.1) | | yes | |
+| on the board | | needs the robot | |
+| SwiftLint 0.65.1 | yes | yes | |
+| Swift type check, layout engine tests, app build and tests on a simulator | | yes | |
+| no secrets in the history, on every branch | | | yes |
 
 A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
 level (security, contracts, speed) is one more name in `core.LEVELS`.
+
+## Secrets
+
+A secret is found by the file's name (`.env`, a key file) and by its words (a private key, a
+cloud, GitHub, model, Slack or Stripe key, a bot token, a database address with its password, a
+signed token, a long value given to a name that says secret). A finding is the file, the line and
+the kind, never the value. `security` reads every commit on every branch once more: a key once
+pushed is published, and the fix is to rotate it. A line the history scan found and a person read
+is kept in `leaks.REVIEWED` with why it is no secret; a test's fake value carries
+`# gate: not a secret` on its line.
 
 ## A fix carries its test
 

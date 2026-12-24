@@ -15,12 +15,14 @@ from pathlib import Path
 
 import c_order
 import debt
+import leaks
 import tools
 from core import (BLOCKED, FAILED, NEEDS_ROBOT, PASSED, SKIPPED, Check, Context, Finding,
                   Result, git, run_tool, tracked_files)
 
 FAST_FULL = frozenset({"fast", "full"})
 FULL = frozenset({"full"})
+SECURITY = frozenset({"security"})
 
 # Coverage of cloud/app may not fall under this. 86 sits under the 88.6 of 22 Dec 2026: close
 # enough that deleting a tested module is caught, loose enough that an ordinary refactor is not.
@@ -37,22 +39,21 @@ def _rel(ctx: Context, path: str) -> str:
 
 # ── The whole tree ───────────────────────────────────────────────────────────
 
-_SECRET = re.compile(r"(^|/)\.env($|\.)|.*(gcloud|service[-_]account).*key.*\.json$"
-                     r"|.*\.(pem|p12|pfx|key)$", re.I)
-
-
 def secret_scan(ctx: Context) -> Result:
-    found = []
-    for path in tracked_files(ctx.root):
-        if not _SECRET.match(path) or path.endswith(".env.example"):
-            continue
-        # The firmware's public signing key ships in the firmware; it passes while it holds no
-        # private key.
-        if path.endswith("fw_pubkey.pem"):
-            if "PRIVATE KEY" not in (ctx.root / path).read_text(errors="replace"):
-                continue
-        found.append(Finding(path, None, "a file that looks like a secret is in the tree",
-                             "remove it from git and rotate the key it holds"))
+    """Secrets in the tree, by a file's name and by its words: the file, the line and the kind,
+    never the value."""
+    found = [Finding(path, line, f"{kind} is in the tree",
+                     "take it out of git, rotate it, and keep it in the host's settings")
+             for path, line, kind in leaks.in_tree(ctx.root, tracked_files(ctx.root))]
+    return Result(FAILED if found else PASSED, findings=found)
+
+
+def secret_history(ctx: Context) -> Result:
+    """Secrets any commit ever added, on every branch: a key once pushed is a key published,
+    whatever came after it."""
+    found = [Finding(f"{path} ({sha})", line, f"{kind} was committed",
+                     "rotate it: taking it out of the history does not take it back")
+             for sha, path, line, kind in leaks.in_history(ctx.root)]
     return Result(FAILED if found else PASSED, findings=found)
 
 
@@ -509,6 +510,7 @@ def _check(name: str, areas: set[str], levels: frozenset[str], run) -> Check:
 
 CHECKS: list[Check] = [
     _check("repo: no secrets in the tree", {"repo"}, FAST_FULL, secret_scan),
+    _check("repo: no secrets in the history", {"repo"}, SECURITY, secret_history),
     _check("repo: the baseline only shrinks", {"repo"}, FAST_FULL, baseline_only_shrinks),
     _check("repo: no file grows too big", {"repo"}, FAST_FULL, file_size),
     _check("repo: no new repeated code", {"repo"}, FAST_FULL, duplicate_code),

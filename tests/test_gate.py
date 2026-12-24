@@ -103,6 +103,25 @@ def test_a_committed_secret(copy: Path):
     _caught(copy, "repo: no secrets in the tree", ".env")
 
 
+# Shaped like a cloud key, made here so this file holds none.
+_KEY = "AKIA" + "Q7RW2M4KZ8XN3VJD"
+
+
+def test_a_secret_in_a_files_words_is_named_and_never_printed(copy: Path):
+    _write(copy, {"cloud/app/settings.py": f'REGION = "eu"\nAWS = "{_KEY}"\n'})
+    _caught(copy, "repo: no secrets in the tree", "cloud/app/settings.py:2: an AWS access key")
+    assert _KEY not in _fast(copy)[2]
+
+
+def test_a_secret_taken_out_again_is_still_in_the_history(copy: Path):
+    _commit(copy, {"cloud/app/settings.py": f'AWS = "{_KEY}"\n'}, "settings")
+    _commit(copy, {"cloud/app/settings.py": 'AWS = ""\n'}, "settings without it")
+    run = _gate(copy, "security", "--base", "main")
+    assert run.returncode == 1, run.stdout
+    assert "failed           repo: no secrets in the history" in run.stdout, run.stdout
+    assert "cloud/app/settings.py" in run.stdout and _KEY not in run.stdout
+
+
 def test_a_raised_baseline(copy: Path):
     path = copy / "scripts/gate/baseline.json"
     data = debt.load(path)

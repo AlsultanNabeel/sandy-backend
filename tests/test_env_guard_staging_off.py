@@ -6,7 +6,7 @@ import pytest
 
 from app.services import apns
 
-_KEYS = {"APNS_KEY_P8": "-----BEGIN PRIVATE KEY-----\\nx\\n-----END PRIVATE KEY-----",
+_KEYS = {"APNS_KEY_P8": "-----BEGIN PRIVATE KEY-----\\nx\\n-----END PRIVATE KEY-----",  # gate: not a secret
          "APNS_KEY_ID": "k", "APNS_TEAM_ID": "t", "APNS_BUNDLE_ID": "b"}
 
 
