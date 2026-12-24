@@ -16,7 +16,7 @@ from app import config
 from app.brain import lang, reply_length, stm
 from app.utils import turn_timing
 from app.brain.persona import build_effective_persona
-from app.brain.tools_blocks import RANG_WINDOW
+from app.brain.tools_schedules import RANG_WINDOW
 from app.utils.ltm_crypto import decrypt_field
 from app.blocks import _base, entries, habits, vector_index
 from app.blocks.kinds import LIST, LOG, get_kind
