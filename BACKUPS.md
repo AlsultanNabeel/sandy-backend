@@ -14,6 +14,8 @@ Each run:
    are always there.
 3. Restores that archive into a throwaway MongoDB on the runner, under `<db>_restore_check`, and
    fails unless every document came back.
+4. Only then writes one row to the live database, `sandy_monitor` `_id: backup`, the time of the
+   last good backup. The server alerts the owner when it is more than 26 hours old.
 
 The logic is `scripts/db_backup.sh`; `tests/test_db_backup.py` pins it. A failed run emails the
 repository owner, which is GitHub's default for scheduled workflows.

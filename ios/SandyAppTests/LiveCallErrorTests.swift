@@ -9,7 +9,7 @@ final class LiveCallErrorTests: XCTestCase {
     func testTheServerEndingTheCallReadsAsASentence() {
         for code in ["call_idle", "call_time_limit", "call_minutes_exceeded", "live_quota", "live_timeout",
                      "live_model_unavailable", "live_error", "server_error", "call_busy", "call_replaced",
-                     "server_busy", "listen_idle"] {
+                     "server_busy", "listen_idle", "update_app"] {
             let line = GeminiLiveManager.errorLine(code)
             XCTAssertNotEqual(line, code)
             XCTAssertFalse(line.contains("_"), "\(code) shows as a code: \(line)")
@@ -120,6 +120,18 @@ final class LiveCallErrorTests: XCTestCase {
         live.handleText(#"{"type":"error","msg":"auth_fail"}"#)
         XCTAssertEqual(asked, 1)
         XCTAssertEqual(live.errorText, L10nErrors.s("sessionEnded"))
+    }
+
+    /// Too old an app for the server: the call says so and the app goes to the update screen.
+    func testTooOldAnAppIsToldToUpdate() {
+        let live = GeminiLiveManager(audio: SilentAudio())
+        var asked = 0
+        live.onUpdateRequired = { asked += 1 }
+        live.begin(baseURL: "https://example.com", token: "t")
+        live.handleText(#"{"type":"error","msg":"update_app"}"#)
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(live.errorText, L10nUpdate.s("line"))
+        XCTAssertFalse(live.inCall)
     }
 }
 

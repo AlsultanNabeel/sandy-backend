@@ -1446,7 +1446,7 @@ paired the code. **A heartbeat cannot nominate its own owner.**
 
 ### 2.9 HTTP surface
 
-114 HTTP route handlers on 92 paths, plus three WebSockets (`/voice`, `/voice/enroll`, `/robot`).
+115 HTTP route handlers on 93 paths, plus three WebSockets (`/voice`, `/voice/enroll`, `/robot`).
 `/health` is 503 when Mongo does not answer or, on the worker that runs the schedules, when a
 tick has not gone through for `schedule_runner.STALE_AFTER_S` (or never started); the robot's
 reach probe takes any status.
@@ -1454,8 +1454,8 @@ reach probe takes any status.
 All under `/api/*` except `/health`, `/`, `/webhook/revenuecat` and the sockets.
 Registered by explicit `register_*_api(app, …)` calls in `api/server.py` — there
 are no Flask blueprints, so **route discovery means reading `server.py`'s
-registration block**, not grepping for blueprints. `tests/test_routes_kept.py`
-pins every route a client calls, with its methods.
+registration block**, not grepping for blueprints. Every route is on the contract map
+(`tests/contracts/surface.py`, §2.9b) with its methods and who calls it.
 
 Who calls what:
 
@@ -1586,7 +1586,7 @@ Who calls what:
 - **The robot** — `/voice`, `/api/firmware/manifest` and `/api/firmware/image/<version>`
   (OTA; a `board` other than `brain` is a retired camera or room board asking, refused 400,
   never handed the brain's image). The camera's routes (the snapshot pair, `/api/cam/upload`)
-  and the light arm's went with those boards; `tests/test_routes_kept.py` pins them as gone.
+  and the light arm's went with those boards; the contract map's `GONE` pins them as gone.
 - **The owner's tooling** — `/api/firmware/publish` and `/rollout`
   (`scripts/publish_firmware.py`), `/api/diagnose` and `/health` (by hand).
 - **RevenueCat** — `/webhook/revenuecat`. Events are saved in the order they happened
@@ -1672,6 +1672,78 @@ image still drawing when the route gives up keeps it. A failed analysis answers 
 
 **There is no guest.** A token whose role is not `owner` or `user`, or that names no account, is
 refused with 401 before any route runs (`auth_handlers.account_allows`).
+
+### 2.9b Contracts between the parts, and what carries a version
+
+`tests/contracts/surface.py` is the one map of every contract between the server, the app and
+the robot: every HTTP route the server registers with its methods and who calls it (the app,
+the robot, the firmware publish script, RevenueCat, a link in an email, a health probe), the
+routes gone with old features, the three sockets with the frames each side sends, and what
+carries a version on the wire. `tests/contracts/test_surface.py` holds the server's real
+routes to it both ways: a new route nobody listed fails, and so does a listed one the server
+lost, named with who still calls it.
+
+The contracts, in short:
+
+- **HTTP** (§2.9): the app's routes under `/api/*`; the robot's two, the OTA manifest and image;
+  the publish script's two; the RevenueCat webhook; the links in his emails.
+- **The chat stream** `POST /api/agent/stream` (SSE): `{"text"}`, `{"step", "line"?}`, then one
+  `{..., "done": true}` carrying `reply` and the optional `undo`, `live`, `files`, `boards`,
+  `radio`, `job`, `parts`, `robot_voice`, `image`; `{"error", "message"?}` on a failure.
+- **The voice socket** `/voice` (§3.1): the app's hello `{"type": "hello", "token"}`, the
+  robot's signed hello; `auth_ok` or `{"type": "error", "msg": <code>}`.
+- **The control socket** `/robot` (§4.5): the signed hello, then `info`, `beat`, `ack`, `event`,
+  `ir` up and `cmd {id, ch, v}`, `renew`, `restart` down.
+- **OTA** (§4, the OTA pull): `GET /api/firmware/manifest?device_id=&v=`, 204 or
+  `{version, size, sha256, signature, url}`; then `GET /api/firmware/image/<version>`. Both
+  public: the image is checked on the board by its signature.
+
+What carries a version today: the robot's firmware version, in the control link's `info`
+(`control_ws._info` keeps it on the robot's row) and in the manifest's `v`. The app says its own
+(`AppInfo.wire`, a whole number) as the `X-Sandy-App` header on every call, the widget's and
+the share extension's too (each keeps a copy, held equal by a test), and as `app` in the voice
+socket's hello; the app from before 24 Dec 2026 says none.
+
+**The rule of which versions are served** is one place, `app/api/compat.py`: the current app
+and robot and the one before each (`APP_CURRENT`/`APP_PREVIOUS`, `ROBOT_CURRENT`/`ROBOT_PREVIOUS`).
+The app's version is a whole number of its own (`AppInfo.wire`), not its store build; the app
+from before versions said none, so saying none is `APP_SILENT`, version 1 for good: told to update
+once `APP_PREVIOUS` passes it.
+A version it cannot read is served, and so is a newer one. `ROBOT_CURRENT` is the firmware's
+`SANDY_FW_VERSION` (`tests/contracts/test_versions.py` holds them equal): a flash that bumps
+it moves `ROBOT_CURRENT` to it and `ROBOT_PREVIOUS` to the one it replaced.
+
+**An older one is told to update**, each with what its code already has:
+
+- **The app**: any `/api/*` call but the ones no app makes (`compat.NOT_THE_APP`: the OTA, the
+  publish script, RevenueCat, the links in his emails, health, the monitor's report) is answered 426
+  `{"error": "update_app", "message"}` in the app's language (`compat.install`, a
+  `before_request`). The app turns to its update screen (`UpdateRequiredView`, stage
+  `updateRequired`, «حدّثت، جرّب كمان مرة» asks again); an app from before shows the
+  `message` as it shows any refusal. On the call, its hello is answered
+  `{"type": "error", "msg": "update_app"}` (no alarm: an ordinary end). An app from before
+  says only that the call is unavailable there. The outbox keeps his unsent changes on a 426.
+- **The robot**: when its `info` says a version older than served (`compat.told_robot_to_update`,
+  off the ingest worker since each command waits for its ack), the server puts
+  `screen` `text:` «نسختي صارت قديمة، رح أتحدّث هلّق…» on its face in its owner's language and
+  sends `ota` (check now), only when an update waits for it (`firmware_store.manifest_for`), so
+  the line never promises one that does not come: not one it already went back on (its event
+  `update` `rolled_back` or `buried` names the version tried), and once per update in
+  `compat.TELL_EVERY_S` (six hours, its own check's period), since each reconnect is an `info` and
+  an `ota` on each would skip its own wait after a failed download. Nothing else is refused: its calls go on, and the manifest and the
+  image never ask a version, so it can always fetch its update. A robot nobody paired takes
+  neither command, and checks for its update on its own every six hours.
+
+**The contract tests** (`tests/contracts/test_shapes.py`, the shapes in `shapes.py`): for the
+current and the previous app, the calls each makes (sign-up, features, a list and its rows,
+robots, chats, a chat turn, the chat stream, the call's hello) with what each says of its
+version, and the fields it reads back with their types and where in the app it reads them;
+for the current and the previous robot, its signed hello, its `info` kept on its row, a beat
+answered, a command's frame, and its update (manifest, image). All run against the real
+`create_app`, the real handshake and the real control link, with her model replaced. A field
+gone or of another type fails as «`GET /api/items`: `items[].done` is missing, bool expected;
+app 2, app 1 read it in ListItem, …/BlockModels.swift». A version that changes a shape adds its
+calls beside the other's; the older ones go when that version leaves the window.
 
 ### 2.10 Auth
 
@@ -2009,6 +2081,90 @@ destructive voice calls (`speaker._is_sensitive_call`).
 The gate is read once per session, on a pool thread beside the instruction build
 (`speaker_gate(user, channel)` in `_live_session`'s gather), and handed to the audio loop
 (`verify`) and the reply loop (`gate_on`); nothing on either loop reads the voiceprint again.
+
+### 2.14 Monitoring: what already reports (24 Dec 2026)
+
+What tells anyone the server is unwell, read from the source before anything was added. There is
+no second system: the monitor below is built on these.
+
+| Source | What it says | Where |
+|---|---|---|
+| Sentry | every `logger.warning` and above becomes an event (`LoggingIntegration`, `event_level=WARNING`); nothing calls `capture_*` itself. Off without `SENTRY_DSN`. `before_send` strips frame variables, request bodies, cookies, query strings, secret-looking headers, breadcrumb text past its `[tag]`, and `logentry.params` and `formatted` | `integrations/error_tracking.py` |
+| `/health` | public, no auth: a Mongo ping and, on the worker that leads the schedulers, the age of each tick against `schedule_runner.STALE_AFTER_S` (reminders 120 s, schedules 15 min, tasks 60 min). 503 when either fails. Models, voice, the browser and push are not in it | `api/server.py` `health` |
+| The logs | one format (`bootstrap.configure_logging`), and a record factory (`install_redaction`) that takes out what `utils/redact` knows by its shape: a secret an address carries, an email, a bearer or signed token, a push token, a phone number with its country. Sentry's `before_send` runs the same over an exception's text and a line's format. Heroku keeps them; nothing reads them for the owner | `bootstrap.py`, `utils/redact.py` |
+| Circuit breakers | the chat model and its fallback, Responses, Gemini TTS, Exa, weather: CLOSED, OPEN, HALF_OPEN in memory, a warning on the way to OPEN | `utils/circuit_breaker.py` |
+| The robot's events | per account, thirty days: `boot`, `crash`, `status` (a part going wrong and back), `wifi`, `call`, `radio`, `update`, and the server's own `offline` and `online` as the control link closes and opens. A board that dies with no close is only `last_seen` going old (`node_store._is_online`, 45 s) | `features/robot_events.py`, `features/node_store.py` |
+| `/api/diagnose` | one account's robots, their links and `last_seen` | `api/devices_api.py` |
+| The nightly backup | a GitHub Actions run; a failed one emails the repository owner (GitHub's default). Nothing reaches the server | `.github/workflows/db-backup.yml` |
+| Background jobs | `sandy_jobs` rows end `failed`; the schedule runner's ticks are only their times | `features/jobs.py`, `services/schedule_runner.py` |
+| Push | APNs, idle until its four settings are there (§2.11); no alert kind, nothing sent once | `services/apns.py` |
+
+**The monitor** (`features/monitor.py`, collection `sandy_monitor`) reads those and watches six,
+`WATCHED`; nothing else alerts:
+
+| Watched | Failing when |
+|---|---|
+| `model` | the chat model's own breaker (`openai`) is not CLOSED (`circuit_breaker.states`, every breaker by name): a HALF_OPEN probe is not solved yet, and an OPEN one with no chat since stays failing until the next chat goes through |
+| `voice` | `FAILS_IN_ROW` (3) calls in a row could not open the voice model (`monitor.note`, from `voice_ws/session`; one that opens clears it) |
+| `browser` | three sessions in a row Steel would not give for being down: no answer or a 5xx (`steel_client.create_session`, `SteelError.status_code`); its own limit of sessions (a 4xx) and no key are not failures |
+| `jobs` | `schedule_runner.health` says a tick is stale, on the worker that runs them |
+| `backup` | the night's mark is older than `BACKUP_STALE` (26 h). The backup workflow writes it after its restore check passed (`scripts/db_backup.sh mark`, the script's one write to the live database, `{_id: "backup", kind: "mark", at}`); never marked is not failing |
+| `robot` | a paired robot not heard for `ROBOT_GONE` (10 min), heard within the last day (`robots_gone`, on the `last_seen` index of `sandy_nodes`) |
+
+The database is watched apart: a server that cannot reach it can neither read whom to tell nor
+keep an alert's row. `/health` answers 503 (a failed ping), so the check from outside emails the
+owner; the tick pings first, and while the ping fails it keeps only the time it first failed, in
+memory (`_database_answers`, `_db_down_since`), and reads nothing else. When the ping answers
+again the owners get one push, «the database was down», with how long. The rest (every breaker, the
+robots' crashes in a day, whether push and Sentry are on) is in the one report,
+`GET /api/owner/monitor` (owner only, 404 for anyone else; read by hand, so it never asks an app's
+version, `compat.NOT_THE_APP`): states and counts, never an account,
+a robot's id or anyone's words.
+
+**Alerts** (`monitor.tick`, every `TICK_MIN` (2) minutes on the schedule runner's scheduler): one
+row an alert in `sandy_monitor` (`_id` `alert:<check>`, or `alert:robot:<node_id>`; `{kind:
+"alert", what, to, open, since, told, solved_at}`, and `user_id` on a robot's, so deleting the
+account erases it), opened by a compare-and-set (`_open`: an upsert on `open != True`, a
+duplicate key is "already open") and closed the same way (`_close`), so a problem is one row
+until it is solved. `told` is set once a phone took the push; an open row no phone took yet (the
+switch off, no APNs, no token) is tried again every tick, and «solved» goes only to a row that
+was told. A robot unpaired or paired to another account while it was gone is closed with
+nothing said. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
+account it is paired with only, and it is solved when the robot is heard within
+`node_store.PRESENT_WITHIN` or is nobody's. The push is `apns.send` with `{"kind": "alert",
+"what"}` and a fixed sentence from `monitor.SAY` in the account's language (both languages, the
+same slots, `tests/test_monitor_alerts.py`); «solved» carries how many minutes it lasted. Behind
+the `monitor_alerts` switch, off by default. A new alert waits for the end of the account's
+quiet hours (`notify_prefs.push_rule`; `told` stays false, so the next tick after them tells it
+if it is still open: a robot off all night is told in the morning, one back by then never);
+«solved» in them comes silently. Without APNs the row still opens and closes and the report says it; the app opens an
+alert push on Today, like any kind it does not know.
+
+**From outside** (`.github/workflows/uptime.yml`, `scripts/uptime_check.py`, stdlib only): every
+15 minutes GitHub asks `/health` up to three times, 20 s apart; healthy is 200 with `"ok": true`.
+One email to `SANDY_ALERT_EMAIL` when it goes down, nothing while it stays down, one when it is
+back with how long. What was told is a state file kept in the newest Actions cache
+(`uptime-state-<run id>`). The mail settings are the server's own names (`SANDY_SMTP_*`,
+`SANDY_EMAIL_FROM`), as repository secrets. A down email that could not go fails the run, so
+GitHub's own failed-run email is the fallback. Nothing sent or printed carries the address, the
+answer or a password. `tests/test_uptime_check.py`.
+
+**Nothing private** reaches a log line, an alert or the report: what has a shape is taken out as
+each line is made (`utils/redact`); a person's words are held back by the gate's
+`server: nothing private in a log line` (`scripts/gate/logs.py`), which fails a logger given a
+value named as private and is proven by a planted leak in `tests/test_gate.py`; the alerts and
+the report are fixed sentences, states and counts (`tests/test_monitor*.py`).
+
+**Turning push on.** Production logs `APNs not configured, push delivery idle: missing <names>`
+(`apns.missing`, the names only) until all four are set: `APNS_KEY_P8` (the .p8 file's text, a
+literal `\n` for each newline is fine, or a path), `APNS_KEY_ID`, `APNS_TEAM_ID`,
+`APNS_BUNDLE_ID` (`com.sandy.SandyApp`). The app side is the `aps-environment` entitlement,
+left out while the app is signed by a free personal team, which cannot issue it (commit
+`0adcac7f` still has it, with Apple sign-in). It takes the paid Apple Developer Program. A
+build run from Xcode gets a sandbox token, so the server needs `APNS_USE_SANDBOX=1` while the
+phone runs such a build; TestFlight and the App Store give production tokens, with it unset. The
+wrong host answers `BadDeviceToken`, which the server takes as `gone` and deletes, so the phone
+registers again only when the app next starts.
 
 ---
 
@@ -3793,8 +3949,8 @@ dial, quota, disconnect cleanup, the call lease, the per-worker cap, repeated cy
 Everything else drives functions directly. Nothing in the suite reaches real Gemini or a board.
 `tests/test_device_system.py` carries the headline guarantee: the brain may only
 act on a **registered** device with a **validated** action, and refuses with the
-allowed list rather than guessing. `tests/test_routes_kept.py` pins every route a
-client calls; `tests/test_tenant_isolation.py` runs every store through the
+allowed list rather than guessing. `tests/contracts/` holds the contracts between the
+parts (§2.9b); `tests/test_tenant_isolation.py` runs every store through the
 isolation contract; the `test_brain_*` files drive the loop with a scripted model.
 The radio (§2.4f): `test_radio_tools.py` (the tools, the curated file, no on-demand music in the
 code), `test_radio_relay.py` (the relay with a fake feeder and clock), `test_radio_health.py`
@@ -3815,7 +3971,7 @@ removes the cache folders of the accounts the tests made once the run ends.
 **The gate** (`scripts/gate`, its README is the reference): one command, `fast` or `full`, run by
 hand, by the pre-push hook (`.githooks/pre-push`, off until the owner sets `core.hooksPath`) and by
 CI. It maps what changed since `origin/main` to the server, the app or the robot and runs those
-checks; a path it cannot place runs everything. Each check says passed, failed, skipped, blocked
+checks (the server tests in order; `SANDY_GATE_PARALLEL=1` runs them in four processes, off by default; the contracts of §2.9b on their own, `gate contracts`, and in fast and full); a path it cannot place runs everything. Each check says passed, failed, skipped, blocked
 (a tool missing) or needs the robot, and a failure names the file and line. The checks are one
 list, `CHECKS` in `scripts/gate/checks.py`; the debt they hold back (big files, repeated code,
 unused names, SwiftLint warnings) is `scripts/gate/baseline.json`, which can only go down.

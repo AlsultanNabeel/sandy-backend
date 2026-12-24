@@ -86,7 +86,7 @@ from app.api.voice_ws.memory import (
 from app.api.metering import listen_seconds_left, voice_seconds_left
 from app.brain import honesty, lang
 from app.brain.voice import END_CALL, LISTEN_START, LISTEN_STOP
-from app.features import robot_voice, trace_store
+from app.features import monitor, robot_voice, trace_store
 from app.utils.stopping import STOPPING
 from app.features.day_brief import greets as greeting
 from app.features.usage_store import add_listen_seconds, add_voice_seconds
@@ -348,6 +348,10 @@ def _authenticate(ws, remote: str) -> bool:
                 uid = str(claims.get("user_id") or "")
                 if not uid:
                     ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
+                    return False
+                from app.api import compat
+                if not compat.app_supported(_m.get(compat.APP_HELLO_FIELD)):
+                    ws.send(json.dumps({"type": "error", "msg": "update_app"}))
                     return False
                 set_voice_identity(uid)
                 set_voice_channel(_APP_CHANNEL)
@@ -1131,10 +1135,12 @@ async def _live_session(ws, remote: str) -> None:
                                 "msg": _REFUSAL_FRAME.get(refusal, "live_model_unavailable")})
                 logger.error("[voice_ws] no live session (%s); last: %r",
                              refusal or "no model accepted audio", last_error)
+                monitor.note("voice", False)
                 return
 
             from_cache = False
             remember_live_model(model_name)
+            monitor.note("voice", True)
             live_state["model"] = model_name
             session = _BoundedSession(session)
             failure: Optional[BaseException] = None
@@ -2810,7 +2816,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         ran = {fc.id: (fc.name, _ran.pop(fc.id)) for fc in calls if fc.id in _ran}
         for fc, answer in zip(calls, answers):
             if isinstance(answer, BaseException):
-                logger.error("[voice_ws] tool %s failed: %r", fc.name, answer)
+                logger.error("[voice_ws] tool %s failed: %s", fc.name, type(answer).__name__)
         wanted = [_failed(fc) if isinstance(a, BaseException) else a
                   for fc, a in zip(calls, answers) if fc.id not in _cancelled]
         # Taken back by Gemini when his turn opened, but done all the same (a task made, a row
@@ -2905,7 +2911,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 logger.info(
                     "[voice_ws] Live receive loop ended: %s "
                     "(heard user=%s, any response=%s, reply audio=%d bytes)",
-                    exc, _seen["user_text"], _seen["any"], _seen["audio_out"])
+                    exc, _seen["user_text"], _seen["any"], _seen["audio_out"])  # gate: not private, a yes or no
                 if getattr(exc, "code", None) != 1000:
                     # Not a clean close: the bridge decides (resume, unpin, tell the device).
                     live_state["failure"] = exc

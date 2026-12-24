@@ -140,7 +140,14 @@ def test_the_session_is_kept_while_the_call_is_still_on(bridge, monkeypatch):  #
 def test_a_replaced_call_leaves_the_newer_ones_handle(bridge, monkeypatch):  # noqa: F811
     monkeypatch.setattr(sess.calls, "HEARTBEAT_S", 0.1)
 
-    def newer(_):
+    async def newer(_):
+        # The newer call comes once this one has kept its own handle: under load that write,
+        # still in flight, landed after the newer call's and the test read h1.
+        kept = appdb.get_db()["sandy_voice_resume"]
+        for _ in range(500):
+            if (kept.find_one({"_id": "u1:8421"}) or {}).get("handle") == "h1":
+                break
+            await asyncio.sleep(0.01)
         resume.keep("u1", "8421", "theirs", "m-live")
         monkeypatch.setattr(sess.calls, "still_ours", lambda *a: False)
     bridge([_Live([_handle("h1"), newer, lambda g: asyncio.sleep(3600)])], device="8421")

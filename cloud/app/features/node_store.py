@@ -72,6 +72,8 @@ def init_node_store(mongo_db) -> None:
         # two already: that is logged here and left to the owner, never unpaired by itself.
         ("one_robot_per_account", lambda: mongo_db[_COLL].create_index(
             [("user_id", 1)], unique=True, background=True, name="one_robot_per_account")),
+        # The monitor's sweep for robots not heard lately (`monitor.robots_gone`).
+        ("last_seen", lambda: mongo_db[_COLL].create_index([("last_seen", 1)], background=True)),
         # A sighting is only for pairing now: a day old is long gone.
         ("node_sightings.last_seen_ttl", lambda: mongo_db[_SIGHTINGS].create_index(
             "last_seen", expireAfterSeconds=24 * 3600, background=True)),

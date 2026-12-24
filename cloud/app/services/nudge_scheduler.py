@@ -94,7 +94,8 @@ def start_nudge_scheduler(mongo_db) -> bool:
     if _started:
         return True
     if not apns.is_configured():
-        logger.info("[nudge_sched] APNs not configured — push delivery idle")
+        logger.info("[nudge_sched] APNs not configured, push delivery idle: missing %s",
+                    ", ".join(apns.missing()))
         return False
 
     if mongo_db is not None:

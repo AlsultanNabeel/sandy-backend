@@ -5,7 +5,7 @@ to hold a call up (`session._kept_handle`)."""
 from __future__ import annotations
 
 import asyncio
-import time
+import threading
 from datetime import datetime, timedelta, timezone
 
 import mongomock
@@ -76,16 +76,21 @@ def test_a_slow_database_never_holds_the_call(monkeypatch):
     from app.api.voice_ws import session as sess
     monkeypatch.setattr(sess, "_RESUME_STORE_S", 0.05)
 
+    release, answered = threading.Event(), threading.Event()
+
     def slow(*a):
-        time.sleep(1)
+        release.wait(5)            # a database that answers only once the test lets it
+        answered.set()
         return "late"
 
     async def main():
-        began = time.monotonic()
         got = await sess._kept_handle(slow, "u1", "8421")
-        return got, time.monotonic() - began
-    got, took = asyncio.run(main())
-    assert got is None and took < 0.5
+        # Seen before the read is let go: the loop's end waits for the read's thread.
+        still_reading = not answered.is_set()
+        release.set()
+        return got, still_reading
+    got, still_reading = asyncio.run(main())
+    assert got is None and still_reading, "the call waited for the database"
 
 
 def test_a_row_with_no_model_is_not_resumed(db):

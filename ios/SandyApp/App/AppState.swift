@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// `launching` = نحاول نستعيد الجلسة قبل ما نقرّر دخول/رئيسية.
-enum Stage { case launching, auth, onboarding, chat }
+/// `updateRequired`: the server no longer serves this version of the app (`UpdateRequiredView`).
+enum Stage { case launching, auth, onboarding, chat, updateRequired }
 
 @MainActor
 final class AppState: ObservableObject {
@@ -38,6 +39,11 @@ final class AppState: ObservableObject {
         }
         // A call the server refuses for its sign-in is the same dead session.
         GeminiLiveManager.shared.onSignedOut = { [weak self] in self?.api.onUnauthorized?() }
+        // Too old an app for the server, on any request or a call: the update screen.
+        api.onUpdateRequired = { [weak self] in
+            Task { @MainActor in self?.stage = .updateRequired }
+        }
+        GeminiLiveManager.shared.onUpdateRequired = { [weak self] in self?.api.onUpdateRequired?() }
         // Pick the first screen before the first frame so a known user skips the launch screen.
         if api.token != nil && onboardingDoneCached {
             stage = .chat
@@ -76,6 +82,8 @@ final class AppState: ObservableObject {
             onboardingDoneCached = ob.done
             stage = ob.done ? .chat : .onboarding
             setupPush()
+        } catch let error as APIError where error.kind == .updateRequired {
+            stage = .updateRequired
         } catch let error as APIError where error.kind != .unauthorized {
             // Offline or server restart is not a dead session: keep the token.
             stage = .chat
@@ -84,6 +92,22 @@ final class AppState: ObservableObject {
             api.token = nil
             stage = .auth
         }
+    }
+
+    /// «Try again» on the update screen: the server is asked once more (it may have been
+    /// updated to serve this app, or the app was), and the launch goes on from its answer.
+    /// The question is the one every launch asks, so a refusal comes back here by itself.
+    func recheckUpdate() async {
+        do {
+            _ = try await api.getFeatures()
+        } catch let error as APIError where error.kind == .updateRequired {
+            stage = .updateRequired
+            return
+        } catch {
+            // No network or a sign-in to redo: the normal launch below says so.
+        }
+        stage = .launching
+        await restoreSession()
     }
 
     /// The user may switch accounts while this is in flight; a late 401 or

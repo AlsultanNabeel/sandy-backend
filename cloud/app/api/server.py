@@ -110,6 +110,9 @@ def create_app(*, mongo_db=None):
         # from here to the route, the token check and the account read included.
         g.arrived = time.perf_counter()
 
+    from app.api import compat
+    compat.install(app)
+
     @app.teardown_request
     def _source_done(_exc):
         held = g.pop("event_source", None)
