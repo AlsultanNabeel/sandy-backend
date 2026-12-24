@@ -399,7 +399,7 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
         try:
             state = _run_turn(message, user_id, chat_id, pending_state=pending_state,
                               conversation_id=conversation_id, attachments=attachments or [],
-                              complete=complete or router.for_user(user_id),
+                              complete=complete or router.for_user(user_id, "" if attachments else message),
                               client_msg_id=client_msg_id, history=history,
                               turn_id=trace.id, answer=answer, claim=claim)
         finally:

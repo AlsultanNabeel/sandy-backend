@@ -12,6 +12,11 @@ words after it are always the big model's. The light model's tool calls are neve
 its stream is closed at the first tool-call delta: reading the arguments to the end cost
 0.7 to 1.5 s of every tool turn (Dec 2026 audit).
 
+A message whose words already ask for what only a tool does (`tool_groups.asks`: «ضيفي»,
+«ذكّريني», the weather, a price) skips the light step: its answer would be dropped, and waiting
+for it cost 1.9 s of a 9.2 s web search (24 Dec 2026). The words pick only who is asked first;
+the tool, or none, is still the big model's choice.
+
 The light deployment is `SANDY_LIGHT_DEPLOYMENT` on chat completions; unset, it is the chat
 deployment itself (`AZURE_OPENAI_CHAT_DEPLOYMENT`), and only while the big model is the
 Responses path: off it, the big step already is that deployment and asking it twice would
@@ -34,7 +39,7 @@ from typing import Any, Callable, Dict, List, Optional
 from openai import OpenAIError
 from pymongo.errors import PyMongoError
 
-from app.brain import honesty, model, responses
+from app.brain import honesty, model, responses, tool_groups
 from app.brain.model import Reply
 from app.errors import ConfigError
 from app.utils import turn_timing
@@ -71,10 +76,11 @@ def _light(user_id: str) -> Optional[Dict[str, Any]]:
     return {"model_hint": None} if flags.on(responses.SWITCH, user_id) else None
 
 
-def for_user(user_id: str) -> Step:
-    """The model step for this account's turn, read at the turn."""
+def for_user(user_id: str, message: str = "") -> Step:
+    """The model step for this account's turn, read at the turn. ``message`` is his own words, when
+    they alone may say that a tool is needed (none with an attachment: a document's are not his)."""
     big = _big(user_id)
-    light = _light(user_id)
+    light = None if tool_groups.asks(message) else _light(user_id)
     return big if light is None else _Turn(big, light["model_hint"])
 
 
