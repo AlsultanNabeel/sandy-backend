@@ -210,3 +210,12 @@ def test_two_clean_trials_activate_a_draft_only_when_he_allowed_it(store):
     assert not trial(corrected=True) and S.get(sid)["successes"] == 0
     assert not trial() and trial()
     assert S.get(sid)["status"] == S.ACTIVE and S.get(sid)["activated_by"] == "auto"
+
+
+def test_reading_a_skill_while_a_change_is_written_finds_its_newest_kept_words(store):
+    """A writer takes its number before its words are in. A reading in that moment must find the
+    newest kept version, not nothing (fe765fd7)."""
+    sid = _add()
+    store[S.COLLECTION].update_one({"_id": sid}, {"$inc": {"current": 1}})   # number taken
+    now = S.version(sid)
+    assert now is not None and now["description"] == NEWS["description"]
