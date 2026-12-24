@@ -101,21 +101,21 @@ def test_a_paid_picture_is_asked_for_once_on_a_line_that_fails_once(monkeypatch)
 
 # ── the model's own client ──
 
-def _model(base, path, monkeypatch, stream=False):
+def _model(base, path):
+    """The ask, with the client built first: its import and set-up are not the line's time."""
     import openai
 
     from app.utils import http_read
     client = openai.OpenAI(api_key="k", base_url=base + path, max_retries=0, timeout=LIMIT,
                            http_client=http_read.sdk_http())
-    out = client.chat.completions.create(model="m", messages=[{"role": "user", "content": "hi"}],
-                                         stream=stream)
-    return list(out) if stream else out
+    return lambda: client.chat.completions.create(model="m",
+                                                  messages=[{"role": "user", "content": "hi"}])
 
 
 @pytest.mark.parametrize("path", ["/trickle", "/stall", "/cut"])
-def test_a_model_answer_on_a_weak_line_ends_in_time(base, monkeypatch, path):
+def test_a_model_answer_on_a_weak_line_ends_in_time(base, path):
     import openai
-    out, took = timed(_model, base, path, monkeypatch)
+    out, took = timed(_model(base, path))
     assert took < LIMIT + SLACK, f"the model on {path} took {took:.1f} s"
     assert isinstance(out, (openai.APITimeoutError, openai.APIConnectionError)), out
 
