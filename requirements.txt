@@ -1,4 +1,5 @@
 -c constraints.txt
+--find-links cloud/vendor  # browser-use alone, below
 requests==2.33.0
 Flask==3.1.3
 gunicorn==27.0.1
@@ -14,12 +15,13 @@ sherpa-onnx==2.0.4  # local CAM++ speaker verification (Phase 4); ONNX, no torch
 numpy==2.4.6
 google-genai==1.65.0
 google-auth==2.48.0  # google-genai's own dependency
-Pillow==12.3.0
-pypdf==6.16.2  # text out of PDF chat attachments (features/attachments)
+Pillow==13.0.0
+pypdf==7.4.2  # text out of PDF chat attachments (features/attachments)
 beautifulsoup4==4.15.0  # a page's words and links (features/web_page)
 # A fill's agent (features/browser_job); its own telemetry is turned off in code, and cdp-use with it
 # drives Steel sessions (integrations/browser_cdp).
-browser-use==0.13.14
+# 0.13.14's own code with the pins that held back security fixes loosened (scripts/vendor_browser_use.py).
+browser-use==0.13.14+sandy.1
 cdp-use==1.4.5  # browser-use's own, pinned: the gate drives it (features/browser_job.PROVEN)
 publicsuffixlist==1.1.0.20261017  # the gate's «same site» (brain/browser_gate), the list bundled, never fetched
 urllib3==2.8.0

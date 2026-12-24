@@ -10,14 +10,13 @@ aiohttp==3.14.5
 aiosignal==1.4.0
 annotated-types==0.8.0
 anthropic==1.17.0
-anyio==4.12.1
+anyio==4.14.2
 apscheduler==3.11.2
 attrs==26.1.0
 av==18.1.1
 backoff==2.2.1
 beautifulsoup4==4.15.0
 blinker==1.9.0
-browser-harness==0.1.13
 browser-use==0.13.14
 browser-use-sdk==3.15.0
 bubus==1.5.6
@@ -31,7 +30,6 @@ cryptography==51.0.1
 distro==1.9.0
 dnspython==2.9.2
 docstring-parser==0.18.0
-fetch-use==0.4.0
 flask==3.1.3
 flask-cors==6.0.5
 flask-sock==1.0.0
@@ -65,8 +63,8 @@ lxml==6.2.1
 markdown-it-py==4.4.0
 markdownify==1.2.2
 markupsafe==3.0.4
-mcp==2.1.1
-mcp-types==2.1.1
+mcp==2.3.0
+mcp-types==2.3.0
 mdurl==0.1.2
 multidict==7.3.0
 numpy==2.4.6
@@ -76,7 +74,7 @@ openai==2.26.0
 opentelemetry-api==1.46.2
 packaging==26.4
 pfzy==0.3.4
-pillow==12.3.0
+pillow==13.0.0
 portalocker==4.5.0
 posthog==7.7.0
 prompt-toolkit==3.0.53
@@ -97,7 +95,7 @@ pymongo==4.20.3
 pyopenssl==26.5.1
 pyotp==2.9.0
 pyparsing==3.3.4
-pypdf==6.16.2
+pypdf==7.4.2
 python-dateutil==4.0.0
 python-docx==1.2.0
 python-dotenv==1.2.2

@@ -593,7 +593,11 @@ read from the page's fields, frames and address (`SNAPSHOT_JS` live, `of_html` f
 *A fill* (`features/browser_job.py`, `sandy_browser_jobs`, scoped, a day): `page_fill` on a site of
 level fill or submit opens a Steel session and runs on a pool of its own (`_POOL`, never the shared
 workers: a held fill keeps its thread). It runs only on the versions it was proven on (`PROVEN`, browser-use 0.13.14 and cdp-use 1.4.5,
-both pinned; any other and no fill, no session). *Its limits*: `MAX_STEPS` counted by us too, a cost in
+both pinned; any other and no fill, no session). That browser-use is a wheel of ours in `cloud/vendor` (since 24 Dec 2026,
+`0.13.14+sandy.1`, made by `scripts/vendor_browser_use.py`): PyPI's code byte for byte, only the pins that held back the
+security fixes of pillow, pypdf, anyio and mcp loosened. 0.13.14 is the last of its line, and 1.x is not taken on this
+server: its agent writes Python and runs it here, driven by the page it reads, past `_Asking`'s look at each action and
+within reach of the server's own environment (its MIGRATING.md, «Trust model»); it needs a machine of its own with no key on it. *Its limits*: `MAX_STEPS` counted by us too, a cost in
 dollars (`SANDY_BROWSER_FILL_USD`, 0.30: its model calls and fees on its trace and its Steel time,
 `_spent`, `Trace.cost`), one open fill per account (`SANDY_BROWSER_FILLS_EACH`) and
 `SANDY_BROWSER_FILLS` (3) across the server (counted in Mongo and by the pool's own slots; the
@@ -4015,7 +4019,9 @@ Its token only reads, and its actions are pinned by commit.
 
 Every package is pinned: `requirements.txt` names what the code uses, `constraints.txt` (which both
 requirements files read, so Heroku installs by it too) what those bring, `tests/test_pins.py` says
-when one is missing. Test and lint tooling is in `requirements-dev.txt`, which CI installs
+when one is missing. One comes from the repo itself, not PyPI: browser-use's wheel in `cloud/vendor`
+(`--find-links`, §2.4b; `tests/test_vendored_browser_use.py` holds its code to the published one), and
+`constraints.txt` keeps its PyPI version, the one the gate asks the list of known holes about. Test and lint tooling is in `requirements-dev.txt`, which CI installs
 alongside. It carries `pyOpenSSL` — without it
 collection dies before the first test on an OpenSSL symbol mismatch
 (`AttributeError: module 'lib' has no attribute ...`), which this paragraph used

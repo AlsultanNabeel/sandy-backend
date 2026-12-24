@@ -414,9 +414,9 @@ _SLOTS = threading.BoundedSemaphore(max(1, config.SANDY_BROWSER_FILLS))
 _HOLDING = (RUNNING, HELD, APPROVED)
 
 
-# The versions a fill was proven on: its agent leans on browser-use's own insides (its tools'
-# `act`, its events, its element lookup), the gate on cdp-use's. Pinned in requirements.txt.
-PROVEN = {"browser-use": "0.13.14", "cdp-use": "1.4.5"}
+# The versions a fill was proven on: it leans on the insides of browser-use (its tools' `act`, events, element
+# lookup; the label is ours, `scripts/vendor_browser_use.py`) and of cdp-use (the gate). Pinned in requirements.txt.
+PROVEN = {"browser-use": "0.13.14+sandy.1", "cdp-use": "1.4.5"}
 
 
 def _proven() -> bool:
