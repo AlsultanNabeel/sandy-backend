@@ -40,7 +40,7 @@ def app(monkeypatch):
 @pytest.mark.parametrize("edit,fee", [(False, "flux_image"), (True, "flux_edit")])
 def test_a_picture_leaves_its_fee_on_the_trace(monkeypatch, edit, fee):
     monkeypatch.setenv("AZURE_OPENAI_API_KEY", "k")
-    monkeypatch.setattr(azure_flux.requests, "post", lambda *a, **k: _Answer())
+    monkeypatch.setattr(azure_flux.http_read, "call", lambda *a, **k: _Answer())
     trace = trace_store.Trace("u1", "chat")
     with trace_store.using(trace):
         assert (azure_flux.edit_image_azure("x", b"img") if edit else azure_flux.generate_image_azure("x")) == b"png"
@@ -52,7 +52,7 @@ def test_a_picture_that_timed_out_is_billed_too(monkeypatch):
 
     def slow(*a, **k):
         raise azure_flux.requests.Timeout()
-    monkeypatch.setattr(azure_flux.requests, "post", slow)
+    monkeypatch.setattr(azure_flux.http_read, "call", slow)
     trace = trace_store.Trace("u1", "chat")
     with trace_store.using(trace), pytest.raises(azure_flux.FluxTimedOut):
         azure_flux.generate_image_azure("x")
@@ -61,7 +61,7 @@ def test_a_picture_that_timed_out_is_billed_too(monkeypatch):
 
 def test_the_image_route_keeps_a_row_for_it(app, monkeypatch):
     monkeypatch.setenv("AZURE_OPENAI_API_KEY", "k")
-    monkeypatch.setattr(azure_flux.requests, "post", lambda *a, **k: _Answer())
+    monkeypatch.setattr(azure_flux.http_read, "call", lambda *a, **k: _Answer())
     assert app.client.post("/api/image", json={"prompt": "a cat"}, headers=app.h).status_code == 200
     row = _rows(app.db)[-1]
     assert row["routed_by"] == "image" and row["cost_usd"] == pricing.FEES["flux_image"]

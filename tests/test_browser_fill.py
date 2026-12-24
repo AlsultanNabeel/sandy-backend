@@ -1399,17 +1399,17 @@ def test_a_fill_this_process_runs_is_held_under_it(world):
 def test_steel_lists_the_live_sessions_and_a_close_has_a_short_timeout(monkeypatch):
     got = []
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
-    monkeypatch.setattr(steel_client.requests, "get", lambda url, **kw: got.append((url, kw)) or NS(
+    monkeypatch.setattr(steel_client.http_read, "call", lambda method, url, **kw: got.append((url, kw)) or NS(
         ok=True, status_code=200, json=lambda: {"sessions": [
             {"id": "a", "createdAt": "2026-11-04T10:00:00Z", "metadata": {steel_client.MARK_KEY: "dev@mac"}},
             {"id": "b", "createdAt": "2026-11-04T10:00:00Z", "metadata": None}]}))
     assert steel_client.live_sessions() == [{"id": "a", "created_at": "2026-11-04T10:00:00Z", "mark": "dev@mac"},
                                             {"id": "b", "created_at": "2026-11-04T10:00:00Z", "mark": ""}]
     assert "status=live" in got[0][0] or got[0][1].get("params") == {"status": "live"}
-    monkeypatch.setattr(steel_client.requests, "post", lambda url, **kw: got.append((url, kw)) or NS(
+    monkeypatch.setattr(steel_client.http_read, "call", lambda method, url, **kw: got.append((url, kw)) or NS(
         status_code=200, json=lambda: {}))
     monkeypatch.setattr(steel_client.trace_store, "note_fee", lambda *a: None)
-    assert steel_client.release("a", timeout=3) and got[-1][1]["timeout"] == 3
+    assert steel_client.release("a", timeout=3) and got[-1][1]["within"] == 3
 
 
 def test_every_worker_closes_orphans_as_it_boots():

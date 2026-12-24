@@ -135,7 +135,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
 | `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, the robots' control links (`robot_link`), Sentry. |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute; reminders every five seconds) and the daily-nudge scheduler. |
-| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
+| `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11), a whole HTTP call within its time (`http_read`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
 
 ### 2.3 The agent — `app/brain/`
 
@@ -1756,6 +1756,16 @@ before it (§2.3, item 6). Mongo gives up on an unreachable
 cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times. One call to it,
 its wait for a free connection and its retries included, ends in 20 s (`mongodb_store.CALL_MS`,
 the driver's `timeoutMS`), a transaction in 25 s (`_base.TRANSACTION_S`), a boot index in 120 s.
+
+**A plain HTTP call to an outside service ends in its whole time** (`utils/http_read.call`, since
+24 Dec 2026): wttr.in, Exa, FLUX and its fallback's image link, Steel's API, the radio directory, a
+page read and its screenshot, and a station's playlist (`http_read.read`). `requests`' own timeout is
+for each piece, so a service sending a byte now and then held the thread for hours; here the wait and
+every piece share one deadline, past it `requests.Timeout`, a line cut half way
+`requests.ConnectionError`. `tests/test_weak_network_server.py` holds each one to a trickle, a stall,
+a cut line and a line that fails once, on this computer (`tests/weak_net.py`), and a paid picture is
+asked for once. The model SDKs, Gemini, APNs and mail keep their own clients' timeouts, which are
+also for each piece (§12).
 
 A missing key disables only its own feature — the app still boots.
 

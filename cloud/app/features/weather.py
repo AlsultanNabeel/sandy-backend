@@ -6,9 +6,9 @@ import time
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import quote
 
-import requests
 
 from app.brain import lang
+from app.utils import http_read
 from app.utils.circuit_breaker import CircuitBreaker, CircuitOpenError
 
 logger = logging.getLogger(__name__)
@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 _cb = CircuitBreaker(name="weather", failure_threshold=5, recovery_timeout=60.0)
 _RETRY_ATTEMPTS = 2
 _RETRY_DELAY = 1.0
+# One ask of wttr.in, its whole answer included (`http_read`).
+FETCH_S = 5
 
 # Only successful answers are cached.
 _CACHE_TTL_S = 600
@@ -38,7 +40,7 @@ def _keep(key: str, result: Dict[str, Any]) -> None:
 
 
 def _fetch_weather(url: str) -> Dict[str, Any]:
-    response = requests.get(url, timeout=5)
+    response = http_read.call("GET", url, within=FETCH_S)
     response.raise_for_status()
     return response.json()
 

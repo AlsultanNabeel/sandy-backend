@@ -16,6 +16,7 @@ import requests
 
 from app.config import AZURE_OPENAI_API_VERSION
 from app.features import trace_store
+from app.utils import http_read
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ def _decode_image_response(response, timeout: float) -> Optional[bytes]:
     url = getattr(item, "url", None)
     if url:
         try:
-            r = requests.get(url, timeout=timeout)
+            r = http_read.call("GET", url, within=timeout)
             return r.content if r.status_code == 200 else None
         except requests.RequestException:
             return None

@@ -37,11 +37,11 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 import requests
 import soupsieve
 from soupsieve import SelectorSyntaxError
-from urllib3.exceptions import HTTPError
 from bs4 import BeautifulSoup, CData, NavigableString
 
 from app import config
 
+from app.utils import http_read
 from app.utils.nlp_normalizer import LATIN_DIGITS
 
 logger = logging.getLogger(__name__)
@@ -55,9 +55,9 @@ NO_SESSION = ("gmail.com", "mail.google.com", "accounts.google.com", "myaccount.
 MAX_REDIRECTS = 5
 MAX_BYTES = 2_000_000
 MAX_SHOT_BYTES = 5_000_000
-TIMEOUT_S = (5, 10)
-# The whole of a plain read, its redirects too: `TIMEOUT_S` is for each piece, and a site that
-# sends one now and then held a thread for hours.
+CONNECT_S = 5
+# The whole of a plain read, its redirects too (`http_read`: a site that sends a piece now and
+# then held a thread for hours).
 FETCH_S = 20
 # Less text than this, and the next step is tried.
 THIN = 200
@@ -259,8 +259,8 @@ def _fetch_html(url: str) -> Tuple[str, str, bytes]:
         url = check_url(url)
         _public(urlsplit(url).hostname or "")
         try:
-            resp = requests.get(url, headers=_HEADERS, timeout=TIMEOUT_S, allow_redirects=False,
-                                stream=True)
+            resp = requests.get(url, headers=_HEADERS, allow_redirects=False, stream=True,
+                                timeout=(CONNECT_S, max(0.1, until - time.monotonic())))
         except requests.RequestException:
             raise PageError("unreachable", site_of(url)) from None
         with resp:
@@ -272,16 +272,10 @@ def _fetch_html(url: str) -> Tuple[str, str, bytes]:
             kind = (resp.headers.get("content-type") or "text/html").split(";")[0].strip().lower()
             if kind not in _PAGE_TYPES:
                 raise PageError("not_page", site_of(url))
-            body = bytearray()
             try:
-                # `read1` gives what has come; `iter_content` waits for a whole piece.
-                while len(body) < MAX_BYTES and (chunk := resp.raw.read1(64_000, decode_content=True)):
-                    body += chunk
-                    if time.monotonic() > until:
-                        raise PageError("unreachable", site_of(url))
-            except (HTTPError, OSError):
+                return url, kind, http_read.read(resp, until, MAX_BYTES)
+            except requests.RequestException:
                 raise PageError("unreachable", site_of(url)) from None
-            return url, kind, bytes(body[:MAX_BYTES])
     raise PageError("unreachable", site_of(url))
 
 
@@ -781,7 +775,7 @@ def _by_screenshot(url: str, user_id: str) -> Optional[Dict[str, Any]]:
     if not shot.startswith("https://"):
         return None
     try:
-        resp = requests.get(shot, timeout=TIMEOUT_S)
+        resp = http_read.call("GET", shot, within=FETCH_S, max_bytes=MAX_SHOT_BYTES)
     except requests.RequestException:
         return None
     if resp.status_code != 200 or not resp.content or len(resp.content) > MAX_SHOT_BYTES:
