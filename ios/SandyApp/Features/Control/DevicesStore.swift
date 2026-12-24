@@ -19,6 +19,8 @@ final class DevicesStore: LoadableStore {
     /// ذيل طابور أوامر التحكّم التسلسلي — كل أمر ينتظره قبل ما ينفّذ، فالأوامر
     /// المتتابعة توصل العتاد بالترتيب بلا تسابق ولا إلغاء.
     private var commandChain: Task<Void, Never>?
+    /// The reload after the last command of a burst (`control`).
+    private var reconcile: Task<Void, Never>?
     /// What each device was last set to while its command is on the way, and which command.
     private var pending: [String: (state: String, generation: Int)] = [:]
     /// The state before the commands on their way, moved on by each one that went: what a
@@ -150,11 +152,20 @@ final class DevicesStore: LoadableStore {
         }
         commandChain = command
         // مصالحة واحدة للدفعة كلها: آخر ضغطة بس تعيد الجلب بعد ما يفضى الطابور.
-        Task { @MainActor in
+        reconcile = Task { @MainActor in
             await command.value
             guard myGeneration == controlGeneration else { return }
             await load(api: api)
         }
+    }
+
+    /// Returns once nothing this store sent is still on its way: the commands, the reload after
+    /// them and a load, with every retry the client makes for them. A test ends on it, so none of
+    /// its requests lands in the next one.
+    func settled() async {
+        await commandChain?.value
+        await reconcile?.value
+        await loadTask?.value
     }
 
     /// The command did not go: the tile shows what it was, unless he pressed again since.

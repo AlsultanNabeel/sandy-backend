@@ -25,6 +25,7 @@ final class DeviceOptimisticTests: XCTestCase {
         for _ in 0..<100 where store.devices.first?.state == "on" { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertEqual(store.devices.first?.state, "off", "the screen says a light is on and nothing was sent")
         XCTAssertFalse(store.notice.isEmpty)
+        await store.settled()
     }
 
     func testARefreshDuringACommandKeepsWhatWasAsked() async throws {
@@ -48,12 +49,11 @@ final class DeviceOptimisticTests: XCTestCase {
         await store.load(api: api)                            // answers «off»: the old state
         XCTAssertEqual(store.devices.first?.state, "on", "the refresh undid the switch")
 
-        // Once the slow command lands the store reloads (devices and nodes) by itself. Waited
-        // for here: left running, those two requests landed in whichever test came next and
-        // were counted as its own (ItemPagesTests saw four requests where it made two).
-        let reloaded = { StubNetwork.requests.filter { $0.url?.path == "/api/devices" }.count >= 3
-                         && StubNetwork.requests.filter { $0.url?.path == "/api/nodes" }.count >= 3 }
-        for _ in 0..<60 where !reloaded() { try await Task.sleep(nanoseconds: 50_000_000) }
-        XCTAssertTrue(reloaded(), "the reload after the command never came")
+        // Once the slow command lands the store reloads (devices and nodes) by itself. Left
+        // running, those requests landed in whichever test came next and were counted as its
+        // own (ItemPagesTests and HubTests saw requests they never made).
+        await store.settled()
+        XCTAssertEqual(StubNetwork.requests.filter { $0.url?.path == "/api/devices" }.count, 3,
+                       "the reload after the command never came")
     }
 }
