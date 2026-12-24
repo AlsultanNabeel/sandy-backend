@@ -347,3 +347,14 @@ def test_a_recording_with_lines_out_of_order_is_refused(tmp_path):
     with pytest.raises(SystemExit) as e:
         mk.main(["--from-recording", str(rec), "--out", str(tmp_path / "p.bin")])
     assert "order" in str(e.value)
+
+
+def test_every_status_banner_fits_the_screens_buffer():
+    """The face copies a banner into a fixed buffer and cuts what does not fit: at 24 bytes,
+    UPDATING - DO NOT UNPLUG came out as UNPLU (8379fd60)."""
+    room = int(re.search(r"static char\s+s_banner_text\[(\d+)\]", _src("sandy_face.c")).group(1))
+    banners = re.findall(r'\[SANDY_ST_\w+\] = \{\s*\w+, \w+, "([^"]*)"', _src("sandy_status.c"))
+    assert len(banners) == len(ST) - 1, banners             # every status but SANDY_ST_COUNT
+    assert "UPDATING - DO NOT UNPLUG" in banners
+    too_long = [b for b in banners if len(b.encode()) + 1 > room]
+    assert not too_long, f"over the {room} bytes of s_banner_text: {too_long}"
