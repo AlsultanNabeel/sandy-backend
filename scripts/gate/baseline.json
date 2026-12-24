@@ -22,7 +22,7 @@
  },
  "size": {
   "cloud/app/api/conversations_api.py": 827,
-  "cloud/app/api/voice_ws/session.py": 2902,
+  "cloud/app/api/voice_ws/session.py": 2936,
   "cloud/app/blocks/boards.py": 1405,
   "cloud/app/blocks/tables.py": 1284,
   "cloud/app/brain/browser_gate.py": 860,
@@ -34,7 +34,7 @@
   "cloud/app/features/idle_life.py": 986,
   "cloud/app/features/web_page.py": 926,
   "firmware/brain-core/main/sandy_face.c": 2046,
-  "firmware/brain-core/main/sandy_voice.c": 2910,
+  "firmware/brain-core/main/sandy_voice.c": 2970,
   "tests/test_browser_fill.py": 1913,
   "tests/test_browser_gate.py": 936
  },
