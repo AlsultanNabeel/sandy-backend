@@ -44,7 +44,7 @@ def test_a_failed_read_of_what_to_undo_never_fails_the_turn(brain_db, monkeypatc
     def down(turn):
         raise ConnectionError("mongo blinked")
     monkeypatch.setattr(changes, "of_turn", down)
-    out = _turn(ScriptedModel(tools_reply(call("list_add", list="shopping", text="حليب")), text_reply("ضفته ✅")))
+    out = _turn(ScriptedModel(tools_reply(call("list_add", list="shopping", text="حليب", qty=2)), text_reply("ضفته ✅")))
     assert out["final_response"].startswith("ضفته")
 
 

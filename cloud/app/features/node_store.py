@@ -74,6 +74,8 @@ def init_node_store(mongo_db) -> None:
             [("user_id", 1)], unique=True, background=True, name="one_robot_per_account")),
         # The monitor's sweep for robots not heard lately (`monitor.robots_gone`).
         ("last_seen", lambda: mongo_db[_COLL].create_index([("last_seen", 1)], background=True)),
+        # The minute's idle moves go to the boards that are online (`idle_life.tick`).
+        ("online", lambda: mongo_db[_COLL].create_index([("online", 1)], background=True)),
         # A sighting is only for pairing now: a day old is long gone.
         ("node_sightings.last_seen_ttl", lambda: mongo_db[_SIGHTINGS].create_index(
             "last_seen", expireAfterSeconds=24 * 3600, background=True)),

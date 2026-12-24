@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from firmware_source import face_source
+
 MAIN = Path(__file__).resolve().parent.parent / "firmware" / "brain-core" / "main"
 
 
@@ -24,7 +26,7 @@ def _between(src: str, start: str, end: str) -> str:
 
 
 def test_the_pill_and_the_focus_line_wrap_instead_of_cutting():
-    face = _src("sandy_face.c")
+    face = face_source()
     assert "lv_label_set_long_mode(s_busy, LV_LABEL_LONG_WRAP)" in face
     assert "lv_label_set_long_mode(s_focus_label, LV_LABEL_LONG_WRAP)" in face
     assert "LV_LABEL_LONG_DOT" not in face

@@ -19,8 +19,6 @@
   "ios/SandyApp/Features/Today/TodayView.swift": 9
  },
  "queries": [
-  "cloud/app/api/voice_ws/inbox.py sandy_call_inbox.find_one_and_update(at,status)",
-  "cloud/app/features/account_delete.py sandy_attachments.delete_many($or:chat_id,$or:user_id)",
   "cloud/app/features/account_delete.py sandy_board_presses.delete_many($or:chat_id,$or:user_id)",
   "cloud/app/features/account_delete.py sandy_daily_nudge.delete_many($or:chat_id,$or:user_id)",
   "cloud/app/features/account_delete.py sandy_event_seq.delete_many($or:chat_id,$or:user_id)",
@@ -33,21 +31,13 @@
   "cloud/app/features/account_delete.py sandy_usage_daily.delete_many($or:chat_id,$or:user_id)",
   "cloud/app/features/account_delete.py sandy_usage_rl.delete_many($or:chat_id,$or:user_id)",
   "cloud/app/features/browser_job.py sandy_browser_jobs.find($or:beat_at,$or:status,$or:updated_at,closed_at)",
-  "cloud/app/features/browser_job.py sandy_browser_jobs.find_one(closed_at,steel_id)",
   "cloud/app/features/firmware_store.py sandy_firmware.find(board)",
-  "cloud/app/features/focus_store.py sandy_focus.find(phase_ends_at,state)",
-  "cloud/app/features/focus_store.py sandy_focus.find(state)",
   "cloud/app/features/focus_store.py sandy_focus.update_many(-)",
-  "cloud/app/features/idle_life.py sandy_nodes.find(capabilities,online)",
   "cloud/app/features/node_store.py sandy_devices.count_documents(-)",
   "cloud/app/features/node_store.py sandy_nodes.count_documents(-)",
-  "cloud/app/features/radio_store.py sandy_radio.find(now.relay_at,now.started_at,now.state,now.where)",
   "cloud/app/features/routines.py sandy_event_seq.find(-)",
   "cloud/app/features/speaker_id.py sandy_voiceprints.find_one(profile)",
-  "cloud/app/features/storage_cap.py sandy_attachments.aggregate(user_id)",
   "cloud/app/features/trace_store.py sandy_traces.find(-)",
-  "cloud/app/features/trace_store.py sandy_traces.find(source)",
-  "cloud/app/features/users_store.py sandy_users.find_one(notify_email.token)",
   "cloud/app/utils/tenant_db.py things.update_many(user_id)"
  ],
  "size": {
@@ -62,8 +52,6 @@
   "cloud/app/features/browser_job.py": 2535,
   "cloud/app/features/idle_life.py": 986,
   "cloud/app/features/web_page.py": 920,
-  "firmware/brain-core/main/sandy_face.c": 2046,
-  "firmware/brain-core/main/sandy_voice.c": 2970,
   "tests/test_browser_fill.py": 1913,
   "tests/test_browser_gate.py": 936
  },

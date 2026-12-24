@@ -92,6 +92,8 @@ def init_radio_store(mongo_db) -> None:
         return
     try:
         mongo_db[COLLECTION].create_index("user_id", unique=True, background=True)
+        # The minute's `sweep`, across accounts.
+        mongo_db[COLLECTION].create_index("now.state", background=True)
     except PyMongoError as exc:
         logger.warning("[radio] index skipped: %s", exc)
 

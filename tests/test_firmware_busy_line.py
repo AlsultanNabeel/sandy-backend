@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import face_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 
@@ -53,26 +55,26 @@ def test_the_lines_are_parsed_as_json_at_most_three_and_only_strings():
 
 
 def test_the_pill_is_her_cyan_above_her_brows_and_turns_every_few_seconds():
-    face = _src("sandy_face.c")
+    face = face_source()
     assert re.search(r"#define BUSY_TURN_MS\s+4000\b", face)
-    assert "s_busy = lv_label_create(lv_scr_act());" in _fn(face, "static void build_face(")
+    assert "s_busy = lv_label_create(lv_scr_act());" in _fn(face, "void build_face(")
     assert "lv_obj_set_style_border_color(s_busy, C_CYAN, 0);" in face
     assert "lv_obj_align(s_busy, LV_ALIGN_TOP_MID, 0, BUSY_Y);" in face
     assert "lv_label_set_long_mode(s_busy, LV_LABEL_LONG_WRAP);" in face   # shows whole (16 Dec)
     # Built before the owner's panel, so a card, a note or a picture covers it.
     assert face.index("s_busy = lv_label_create") < face.index("screen_lvgl_build(lv_scr_act());")
-    tick = _fn(face, "static void busy_timer_cb(")
+    tick = _fn(face, "void busy_timer_cb(")
     assert "BUSY_TURN_MS" in tick and "s_busy_n" in tick
     # The focus label owns the line above her brows while it shows.
     assert "s_focus_label_text[0]" in tick and "s_focus_phase" in tick
 
 
 def test_a_line_is_copied_whole_letters_under_the_display_lock():
-    face = _src("sandy_face.c")
+    face = face_source()
     setter = _fn(face, "void face_set_busy(")
     assert "xSemaphoreTake(s_mutex" in setter and "xSemaphoreGive(s_mutex)" in setter
     assert "copy_letters(" in setter and "screen_text_western_digits" in setter
-    copy = _fn(face, "static void copy_letters(")
+    copy = _fn(face, "void copy_letters(")
     assert "& 0xC0) == 0x80" in copy
 
 
