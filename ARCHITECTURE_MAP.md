@@ -1454,8 +1454,8 @@ reach probe takes any status.
 All under `/api/*` except `/health`, `/`, `/webhook/revenuecat` and the sockets.
 Registered by explicit `register_*_api(app, …)` calls in `api/server.py` — there
 are no Flask blueprints, so **route discovery means reading `server.py`'s
-registration block**, not grepping for blueprints. `tests/test_routes_kept.py`
-pins every route a client calls, with its methods.
+registration block**, not grepping for blueprints. Every route is on the contract map
+(`tests/contracts/surface.py`, §2.9b) with its methods and who calls it.
 
 Who calls what:
 
@@ -1586,7 +1586,7 @@ Who calls what:
 - **The robot** — `/voice`, `/api/firmware/manifest` and `/api/firmware/image/<version>`
   (OTA; a `board` other than `brain` is a retired camera or room board asking, refused 400,
   never handed the brain's image). The camera's routes (the snapshot pair, `/api/cam/upload`)
-  and the light arm's went with those boards; `tests/test_routes_kept.py` pins them as gone.
+  and the light arm's went with those boards; the contract map's `GONE` pins them as gone.
 - **The owner's tooling** — `/api/firmware/publish` and `/rollout`
   (`scripts/publish_firmware.py`), `/api/diagnose` and `/health` (by hand).
 - **RevenueCat** — `/webhook/revenuecat`. Events are saved in the order they happened
@@ -1672,6 +1672,34 @@ image still drawing when the route gives up keeps it. A failed analysis answers 
 
 **There is no guest.** A token whose role is not `owner` or `user`, or that names no account, is
 refused with 401 before any route runs (`auth_handlers.account_allows`).
+
+### 2.9b Contracts between the parts, and what carries a version
+
+`tests/contracts/surface.py` is the one map of every contract between the server, the app and
+the robot: every HTTP route the server registers with its methods and who calls it (the app,
+the robot, the firmware publish script, RevenueCat, a link in an email, a health probe), the
+routes gone with old features, the three sockets with the frames each side sends, and what
+carries a version on the wire. `tests/contracts/test_surface.py` holds the server's real
+routes to it both ways: a new route nobody listed fails, and so does a listed one the server
+lost, named with who still calls it.
+
+The contracts, in short:
+
+- **HTTP** (§2.9): the app's routes under `/api/*`; the robot's two, the OTA manifest and image;
+  the publish script's two; the RevenueCat webhook; the links in his emails.
+- **The chat stream** `POST /api/agent/stream` (SSE): `{"text"}`, `{"step", "line"?}`, then one
+  `{..., "done": true}` carrying `reply` and the optional `undo`, `live`, `files`, `boards`,
+  `radio`, `job`, `parts`, `robot_voice`, `image`; `{"error", "message"?}` on a failure.
+- **The voice socket** `/voice` (§3.1): the app's hello `{"type": "hello", "token"}`, the
+  robot's signed hello; `auth_ok` or `{"type": "error", "msg": <code>}`.
+- **The control socket** `/robot` (§4.5): the signed hello, then `info`, `beat`, `ack`, `event`,
+  `ir` up and `cmd {id, ch, v}`, `renew`, `restart` down.
+- **OTA** (§4, the OTA pull): `GET /api/firmware/manifest?device_id=&v=`, 204 or
+  `{version, size, sha256, signature, url}`; then `GET /api/firmware/image/<version>`. Both
+  public: the image is checked on the board by its signature.
+
+What carries a version today: the robot's firmware version, in the control link's `info`
+(`control_ws._info` keeps it on the robot's row) and in the manifest's `v`. The app sends none.
 
 ### 2.10 Auth
 
@@ -3793,8 +3821,8 @@ dial, quota, disconnect cleanup, the call lease, the per-worker cap, repeated cy
 Everything else drives functions directly. Nothing in the suite reaches real Gemini or a board.
 `tests/test_device_system.py` carries the headline guarantee: the brain may only
 act on a **registered** device with a **validated** action, and refuses with the
-allowed list rather than guessing. `tests/test_routes_kept.py` pins every route a
-client calls; `tests/test_tenant_isolation.py` runs every store through the
+allowed list rather than guessing. `tests/contracts/` holds the contracts between the
+parts (§2.9b); `tests/test_tenant_isolation.py` runs every store through the
 isolation contract; the `test_brain_*` files drive the loop with a scripted model.
 The radio (§2.4f): `test_radio_tools.py` (the tools, the curated file, no on-demand music in the
 code), `test_radio_relay.py` (the relay with a fake feeder and clock), `test_radio_health.py`
