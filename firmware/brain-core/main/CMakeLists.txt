@@ -22,6 +22,7 @@ idf_component_register(
         "sandy_voice_key.c"
         "sandy_voice_ref.c"
         "sandy_voice_radio.c"
+        "sandy_voice_frames.c"
         "sandy_ws_tls.c"
         "sandy_spktest.c"
         "sandy_remote.c"
