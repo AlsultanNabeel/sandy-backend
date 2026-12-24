@@ -285,4 +285,5 @@ VERSIONED = {
     "robot: control link `info`": "`firmware_version`, read by `control_ws._info`",
     "robot: OTA manifest": "`GET /api/firmware/manifest?v=`, read by `firmware_store.manifest_for`",
     "app": "nothing yet",
+    "the rule": "`app/api/compat.py`: the current app and robot and the one before each",
 }

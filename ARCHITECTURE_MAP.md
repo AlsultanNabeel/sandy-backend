@@ -1701,6 +1701,15 @@ The contracts, in short:
 What carries a version today: the robot's firmware version, in the control link's `info`
 (`control_ws._info` keeps it on the robot's row) and in the manifest's `v`. The app sends none.
 
+**The rule of which versions are served** is one place, `app/api/compat.py`: the current app
+and robot and the one before each (`APP_CURRENT`/`APP_PREVIOUS`, `ROBOT_CURRENT`/`ROBOT_PREVIOUS`).
+The app's version is a whole number of its own (`AppInfo.wire`), not its store build; the app
+from before versions said none, so saying none is `APP_SILENT`, version 1 for good: told to update
+once `APP_PREVIOUS` passes it.
+A version it cannot read is served, and so is a newer one. `ROBOT_CURRENT` is the firmware's
+`SANDY_FW_VERSION` (`tests/contracts/test_versions.py` holds them equal): a flash that bumps
+it moves `ROBOT_CURRENT` to it and `ROBOT_PREVIOUS` to the one it replaced.
+
 ### 2.10 Auth
 
 `api/auth_handlers.py`. JWT, HS256. A token lasts 7 days. A signed-in
