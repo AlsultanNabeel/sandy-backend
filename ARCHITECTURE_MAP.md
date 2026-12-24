@@ -1731,6 +1731,17 @@ it moves `ROBOT_CURRENT` to it and `ROBOT_PREVIOUS` to the one it replaced.
   image never ask a version, so it can always fetch its update. A robot nobody paired takes
   neither command, and checks for its update on its own every six hours.
 
+**The contract tests** (`tests/contracts/test_shapes.py`, the shapes in `shapes.py`): for the
+current and the previous app, the calls each makes (sign-up, features, a list and its rows,
+robots, chats, a chat turn, the chat stream, the call's hello) with what each says of its
+version, and the fields it reads back with their types and where in the app it reads them;
+for the current and the previous robot, its signed hello, its `info` kept on its row, a beat
+answered, a command's frame, and its update (manifest, image). All run against the real
+`create_app`, the real handshake and the real control link, with her model replaced. A field
+gone or of another type fails as «`GET /api/items`: `items[].done` is missing, bool expected;
+app 2, app 1 read it in ListItem, …/BlockModels.swift». A version that changes a shape adds its
+calls beside the other's; the older ones go when that version leaves the window.
+
 ### 2.10 Auth
 
 `api/auth_handlers.py`. JWT, HS256. A token lasts 7 days. A signed-in
