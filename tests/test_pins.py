@@ -23,12 +23,14 @@ def _lines(name):
 
 
 def _pins(name):
-    return {canonicalize_name(r.name): str(r.specifier) for r in _lines(name)}
+    """Without the label of a wheel we remade (`scripts/vendor_browser_use.py`): the constraints keep
+    PyPI's own version, the one the list of known holes is asked about."""
+    return {canonicalize_name(r.name): str(r.specifier).split("+")[0] for r in _lines(name)}
 
 
 @pytest.mark.parametrize("name", ["requirements.txt", "requirements-dev.txt", "constraints.txt"])
 def test_every_line_is_one_version(name):
-    assert [str(r) for r in _lines(name) if not re.fullmatch(r"==[\w.]+", str(r.specifier))] == []
+    assert [str(r) for r in _lines(name) if not re.fullmatch(r"==[\w.]+(\+[\w.]+)?", str(r.specifier))] == []
 
 
 @pytest.mark.parametrize("name", ["requirements.txt", "requirements-dev.txt"])

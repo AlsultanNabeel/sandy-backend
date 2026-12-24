@@ -415,8 +415,9 @@ _HOLDING = (RUNNING, HELD, APPROVED)
 
 
 # The versions a fill was proven on: its agent leans on browser-use's own insides (its tools'
-# `act`, its events, its element lookup), the gate on cdp-use's. Pinned in requirements.txt.
-PROVEN = {"browser-use": "0.13.14", "cdp-use": "1.4.5"}
+# `act`, its events, its element lookup), the gate on cdp-use's. Pinned in requirements.txt; the label
+# is ours (`scripts/vendor_browser_use.py`: PyPI's code, its needs loosened).
+PROVEN = {"browser-use": "0.13.14+sandy.1", "cdp-use": "1.4.5"}
 
 
 def _proven() -> bool:
