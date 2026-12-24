@@ -357,6 +357,23 @@ def test_a_skip_is_named_and_fails_in_ci(copy: Path):
     assert any(f.path == "tests/test_thing.py" and f.line == 11 for f in ci.findings), ci.findings
 
 
+def test_the_coverage_floor_counts_every_process(copy: Path):
+    # Two halves of one module, each run by a test file of its own, so by two processes: kept
+    # apart, each process saw about half of it and the floor would fail; added up, all of it.
+    half = "".join(f"    n{i} = {i}\n" for i in range(20))
+    _write(copy, {"cloud/app/halves.py": f"def first():\n{half}    return 1\n\n\n"
+                                          f"def second():\n{half}    return 2\n",
+                  "tests/test_first.py": "from app.halves import first\n\n\ndef test_first():\n"
+                                         "    assert first() == 1\n",
+                  "tests/test_second.py": "from app.halves import second\n\n\ndef test_second():\n"
+                                          "    assert second() == 2\n"})
+    ctx = core.Context(root=copy, level="full", changed=None, touched=frozenset(core.AREAS),
+                       ci=False, base="main", python=sys.executable)
+    result = checks.server_tests(ctx)
+    assert result.status == core.PASSED and "3 passed" in result.detail, result
+    assert 'line-rate="1"' in (copy / "coverage.xml").read_text(), "a process's coverage was lost"
+
+
 def test_the_server_tests_run_in_four_processes_a_file_to_each(monkeypatch):
     ran = []
 
