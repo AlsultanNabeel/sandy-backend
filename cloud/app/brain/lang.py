@@ -950,8 +950,8 @@ PHRASES = {
                           "en": "The form on {site} is in your hands now."},
     "fill_state_none": {"ar": "ما في تعبئة مفتوحة إلك هلّق.", "en": "There is no fill open for you right now."},
     # A search on a site (`features/browser_job` BROWSE, `tools_browser.page_browse`).
-    "browse_done": {"ar": "هاد اللي لقيته على {site}، زي ما مكتوب عالموقع:\n{body}",
-                    "en": "Here's what I found on {site}, as the site shows it:\n{body}"},
+    "browse_at_bound": {"ar": "انتبه: {n} من هدول قيمته {bound} بالزبط، يعني مش فوق {bound}.", "en": "Note: {n} of these is exactly {bound}, so not above {bound}."},
+    "browse_done": {"ar": "هاد اللي لقيته على {site}، زي ما مكتوب عالموقع:\n{body}", "en": "Here's what I found on {site}, as the site shows it:\n{body}"},
     "browse_background": {"ar": "بلّشت دوّر على {site}، وبتاخد شي دقيقة أو دقيقتين. ببعتلك هون اللي بلاقيه، "
                                 "وما بحجز ولا بدفع شي.",
                           "en": "I've started looking on {site}; it takes a minute or two. I'll send you what I "

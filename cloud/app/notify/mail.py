@@ -35,6 +35,7 @@ import re
 import secrets
 import smtplib
 import ssl
+import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional
@@ -55,7 +56,8 @@ RESEND_AFTER = timedelta(minutes=5)
 # At most this many links to one account in LINKS_WINDOW, whatever the address.
 LINKS_A_DAY = 5
 LINKS_WINDOW = timedelta(hours=24)
-TIMEOUT_S = 15
+# One email, from the line opened to the server's last answer, ends in this.
+TOTAL_S = 30
 HELD, SENT, FAILED = "held", "sent", "failed"
 # After a failed send: the first wait (doubled each time, to the longest), and how long it is tried.
 RETRY_AFTER, RETRY_AT_MOST, RETRY_FOR = timedelta(minutes=1), timedelta(hours=1), timedelta(hours=24)
@@ -95,14 +97,67 @@ def _post(to: str, subject: str, body: str, html: str = "") -> None:
     host, port = _setting("SANDY_SMTP_HOST", "smtp.gmail.com"), int(_setting("SANDY_SMTP_PORT", "587"))
     context = ssl.create_default_context()
     if port == 465:
-        with smtplib.SMTP_SSL(host, port, timeout=TIMEOUT_S, context=context) as server:
+        with _within(smtplib.SMTP_SSL)(host, port, timeout=TOTAL_S, context=context) as server:
             server.login(user, _setting("SANDY_SMTP_PASSWORD"))
             server.send_message(msg)
         return
-    with smtplib.SMTP(host, port, timeout=TIMEOUT_S) as server:
+    with _within(smtplib.SMTP)(host, port, timeout=TOTAL_S) as server:
         server.starttls(context=context)
         server.login(user, _setting("SANDY_SMTP_PASSWORD"))
         server.send_message(msg)
+
+
+def _within(smtp: type) -> type:
+    """``smtp`` (smtplib's class, read when sending) with one deadline for the whole email:
+    `smtplib`'s timeout is for each wait, and a server answering a byte at a time held the
+    thread for ever. Past `TOTAL_S`, a `TimeoutError` (an OSError, the way out failing)."""
+    class Within(smtp):
+        def __init__(self, *args, **kwargs):
+            self._until = time.monotonic() + TOTAL_S
+            super().__init__(*args, **kwargs)
+
+        def _left(self) -> float:
+            left = self._until - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("the mail server did not answer in time")
+            return left
+
+        def _get_socket(self, host, port, timeout):
+            return super()._get_socket(host, port, min(timeout, self._left()))
+
+        def send(self, s):
+            if self.sock:
+                self.sock.settimeout(self._left())
+            return super().send(s)
+
+        def getreply(self):
+            if self.sock and not isinstance(self.file, _Lines):
+                self.file = _Lines(self.sock, self._left)
+            return super().getreply()
+    return Within
+
+
+class _Lines:
+    """The server's answer, a line at a time, each read given only the time left."""
+
+    def __init__(self, sock, left):
+        self._sock, self._left, self._buf = sock, left, b""
+
+    def readline(self, limit: int = -1) -> bytes:
+        while b"\n" not in self._buf and (limit < 0 or len(self._buf) < limit):
+            self._sock.settimeout(self._left())
+            chunk = self._sock.recv(4096)
+            if not chunk:
+                break
+            self._buf += chunk
+        cut = (self._buf.find(b"\n") + 1) or len(self._buf)
+        if limit >= 0:
+            cut = min(cut, limit)
+        line, self._buf = self._buf[:cut], self._buf[cut:]
+        return line
+
+    def close(self) -> None:
+        self._buf = b""
 
 
 def _hash(token: str) -> str:

@@ -35,8 +35,9 @@ CONFIRM_TOOL = {
 
 
 # Ends the call itself, not a brain tool: the session handles it (voice_ws/session.py) and
-# hangs up once her goodbye has played. Only the robot gets it: the app has its own end
-# button, and a socket the server closes reads there as a lost connection.
+# hangs up once her goodbye has played. Every call has it: the robot's closes its socket, the
+# app's is told `ended` first (a closed socket alone reads there as a lost line, dialled again).
+# When she may use it is her channel's line (`voice_ws/memory._END_CALL_*`).
 END_CALL = "end_call"
 END_CALL_TOOL = {
     "name": END_CALL,
@@ -67,15 +68,14 @@ LISTEN_STOP_TOOL = {
 }
 
 
-def declarations(end_call: bool = False, user_id: str = "",
+def declarations(robot: bool = False, user_id: str = "",
                  listen: bool = False) -> List[Dict[str, Any]]:
     """The call's tools: the brain's (the task tools with their switch on), `confirm`,
-    `end_call` and `face_show` (with its switch) on the robot, and listening mode's two where the
+    `end_call`, `face_show` (with its switch) on the robot, and listening mode's two where the
     call can hold it."""
     from app.brain import tools_face
-    return (tools.declarations(user_id) + [CONFIRM_TOOL]
-            + ([END_CALL_TOOL] if end_call else [])
-            + ([*tools_face.SCHEMAS] if end_call and tools_face.offered(user_id) else [])
+    return (tools.declarations(user_id) + [CONFIRM_TOOL, END_CALL_TOOL]
+            + ([*tools_face.SCHEMAS] if robot and tools_face.offered(user_id) else [])
             + ([LISTEN_START_TOOL, LISTEN_STOP_TOOL] if listen else []))
 
 

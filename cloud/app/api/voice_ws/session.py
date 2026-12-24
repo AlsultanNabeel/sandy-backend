@@ -20,6 +20,7 @@ from websockets.exceptions import WebSocketException
 from app.api.voice_ws._config import (
     logger,
     _HMAC_KEY,
+    discover_live_models,
     forget_live_model,
     live_model_candidates,
     pinned_live_model,
@@ -99,9 +100,11 @@ from app.api.voice_ws.tools import (
 
 # After `end_call`: her goodbye still playing on the board, waited for at most this long.
 _GOODBYE_MAX_S = 8.0
-# Opening a Live connection, and any one send to it, may take at most this long.
+# Opening a Live connection, and any one send to it, may take at most this long; the whole walk
+# through the models, the listing too, `_CONNECT_S`.
 _DIAL_TIMEOUT_S = 15.0
 _SEND_TIMEOUT_S = 10.0
+_CONNECT_S = 30.0
 # Gemini dropping a resumable call: resumed this many times, waiting 0.5, 1, 2 s.
 _RESUME_RETRIES = 3
 _RESUME_BACKOFF_S = 0.5
@@ -758,38 +761,6 @@ def _live_refusal(exc: Optional[BaseException]) -> str:
     return ""
 
 
-# Listed as live but made for something else: they cannot hold a call, and dialling one only
-# costs a refusal (on 23 Dec 2026 the last of them answered «quota» and ended the call).
-_NOT_A_CALL_RE = re.compile(r"transcri|translat|robotics", re.IGNORECASE)
-
-
-def _discover_live_models(client) -> tuple[str, ...]:
-    """Ask the API which models do bidirectional audio right now (fallback when the static list
-    is stale), leaving out those made for transcription, translation or robotics."""
-    try:
-        models = list(client.models.list())
-    except Exception as exc:  # noqa: BLE001 — discovery is a bonus, never a gate
-        logger.warning("[voice_ws] could not list models: %s", exc)
-        return ()
-
-    found: list[str] = []
-    for m in models:
-        actions = (getattr(m, "supported_actions", None)
-                   or getattr(m, "supported_generation_methods", None) or [])
-        if "bidiGenerateContent" not in set(actions):
-            continue
-        name = str(getattr(m, "name", "") or "").removeprefix("models/")
-        if name and not _NOT_A_CALL_RE.search(name):
-            found.append(name)
-
-    if found:
-        logger.info("[voice_ws] models the API reports as live-capable: %s",
-                    ", ".join(found))
-    else:
-        logger.warning("[voice_ws] the API listed no live-capable model")
-    return tuple(found)
-
-
 async def _open_live_session(client, config, only: str = ""):
     """Open the first Live model that actually accepts audio, or with ``only`` that model alone
     (a resumed session: its handle opens on the model that made it and no other).
@@ -809,14 +780,24 @@ async def _open_live_session(client, config, only: str = ""):
     tried: set[str] = set()
     queue = [only] if only else list(live_model_candidates())
     asked = bool(only)
+    loop = asyncio.get_running_loop()
+    until = loop.time() + _CONNECT_S
+
+    def within(step: float) -> float:
+        if until - loop.time() <= 0:
+            raise TimeoutError("the Live models did not answer in time")
+        return min(step, until - loop.time())
     while True:
         if not queue:
             if asked:
                 break
             asked = True
             # A blocking HTTP call: off the loop that relays the device's audio.
-            found = await asyncio.get_running_loop().run_in_executor(
-                None, _discover_live_models, client)
+            try:
+                found = await asyncio.wait_for(loop.run_in_executor(
+                    None, discover_live_models, client), within(_DIAL_TIMEOUT_S))
+            except TimeoutError as exc:
+                return None, None, "", exc
             queue = [n for n in found if n not in tried]
             if not queue:
                 break
@@ -825,16 +806,21 @@ async def _open_live_session(client, config, only: str = ""):
             continue
         tried.add(candidate)
         dialled = _config_for(config, candidate)
+        try:
+            within(_DIAL_TIMEOUT_S)
+        except TimeoutError as exc:
+            return None, None, "", exc
         probe = client.aio.live.connect(model=candidate, config=dialled)
         try:
             # A dial that hangs (Google or the network) is bounded, not waited on for ever.
-            session = await asyncio.wait_for(probe.__aenter__(), _DIAL_TIMEOUT_S)
-            await asyncio.wait_for(session.send_realtime_input(audio=silence), _SEND_TIMEOUT_S)
+            session = await asyncio.wait_for(probe.__aenter__(), within(_DIAL_TIMEOUT_S))
+            await asyncio.wait_for(session.send_realtime_input(audio=silence),
+                                   within(_SEND_TIMEOUT_S))
             if candidate != trusted:
                 # A model a real session already proved skips the wait (unpinned if it fails).
                 await asyncio.sleep(_PROBE_SETTLE_S)
                 await asyncio.wait_for(session.send_realtime_input(audio=silence),
-                                       _SEND_TIMEOUT_S)
+                                       within(_SEND_TIMEOUT_S))
         except Exception as exc:  # noqa: BLE001 — any refusal means "try the next"
             last_error = exc
             refusal = _live_refusal(exc)
@@ -1039,7 +1025,7 @@ async def _live_session(ws, remote: str) -> None:
             None, session_context_for, _who, _channel, _label, _recent, live_state)
         system_instruction = with_recent_turns(_base, _context)
         live_state["listen_ok"] = _listen_allowed(_who, _channel)
-        live_tools = _build_live_tools(types, end_call=_channel == _ROBOT_CHANNEL, user_id=_who,
+        live_tools = _build_live_tools(types, robot=_channel == _ROBOT_CHANNEL, user_id=_who,
                                        listen=live_state["listen_ok"])
 
         voice_name = (GEMINI_TTS_VOICE or "Aoede").strip()
@@ -2681,6 +2667,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 # Hang up once the goodbye has played: a clean close ends the board's call.
                 left = goodbye_s - (time.monotonic() - goodbye_from) if goodbye_from else 0.0
                 await asyncio.sleep(min(max(left, 0.0) + 0.5, _GOODBYE_MAX_S))
+                if live_state.get("app"):
+                    # The app closes its screen once its own playback is done, and dials nothing.
+                    await send_msg({"type": "ended", "why": "user_ended"})
                 live_state["ended"] = "user_ended"
                 logger.info("[voice_ws] call ended: user_ended (she said goodbye)")
                 return True

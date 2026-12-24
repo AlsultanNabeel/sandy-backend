@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -10,7 +11,7 @@ _HMAC_KEY: bytes = os.environ.get("SANDY_WS_HMAC_KEY", "").encode()
 # Live model candidates, tried in order; the first that connects is pinned (and
 # persisted) so later sessions skip dead names. SANDY_LIVE_MODEL goes first but
 # never excludes the rest: Google renames these faster than a deploy cycle, and
-# _discover_live_models asks the API when all of these are stale.
+# discover_live_models asks the API when all of these are stale.
 _LIVE_MODEL_CANDIDATES: tuple[str, ...] = (
     # Newest first: answers faster (first sound ~1.6s against ~2.6s, measured 2026-10-02).
     "gemini-3.8-live",
@@ -239,3 +240,35 @@ MAX_CALLS_PER_PROCESS = max(1, int(os.getenv("SANDY_VOICE_MAX_CALLS", "6")))
 RADIO_MAX = max(1, int(os.getenv("SANDY_RADIO_MAX", "4")))
 # Four hours of radio with no word to her end it, quietly.
 RADIO_QUIET_MAX_S = float(os.getenv("SANDY_RADIO_QUIET_MAX_H", "4")) * 3600
+
+
+# Listed as live but made for something else: they cannot hold a call, and dialling one only
+# costs a refusal (on 23 Dec 2026 the last of them answered «quota» and ended the call).
+_NOT_A_CALL_RE = re.compile(r"transcri|translat|robotics", re.IGNORECASE)
+
+
+def discover_live_models(client) -> tuple[str, ...]:
+    """Ask the API which models do bidirectional audio right now (fallback when the static list
+    is stale), leaving out those made for transcription, translation or robotics."""
+    try:
+        models = list(client.models.list())
+    except Exception as exc:  # noqa: BLE001 — discovery is a bonus, never a gate
+        logger.warning("[voice_ws] could not list models: %s", exc)
+        return ()
+
+    found: list[str] = []
+    for m in models:
+        actions = (getattr(m, "supported_actions", None)
+                   or getattr(m, "supported_generation_methods", None) or [])
+        if "bidiGenerateContent" not in set(actions):
+            continue
+        name = str(getattr(m, "name", "") or "").removeprefix("models/")
+        if name and not _NOT_A_CALL_RE.search(name):
+            found.append(name)
+
+    if found:
+        logger.info("[voice_ws] models the API reports as live-capable: %s",
+                    ", ".join(found))
+    else:
+        logger.warning("[voice_ws] the API listed no live-capable model")
+    return tuple(found)

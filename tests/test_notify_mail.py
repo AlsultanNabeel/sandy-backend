@@ -247,7 +247,7 @@ def test_how_it_leaves_is_the_settings(monkeypatch, port, secure):
     class Server:
         def __init__(self, host, port, timeout=None, context=None):
             done.append(("open", host, port, "ssl" if context and port == 465 else "plain"))
-            assert timeout and timeout <= mail.TIMEOUT_S
+            assert timeout and timeout <= mail.TOTAL_S
 
         def __enter__(self):
             return self

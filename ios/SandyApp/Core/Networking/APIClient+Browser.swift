@@ -71,6 +71,8 @@ struct BrowserJobView: Decodable, Equatable {
     let open: Bool
     let thread: String
     let ask: Ask?
+    /// «done» once it finished; the others are why it stopped (a server from before sends none).
+    var status: String?
     /// Once it ended: why, in Sandy's words (a server from before sends none).
     var ended: String?
     /// Its last steps, oldest first.

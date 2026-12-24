@@ -14,6 +14,19 @@ final class BrowserTests: XCTestCase {
         StubNetwork.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }
     }
 
+    func testAFinishedJobIsNotHeadedWhyItStopped() throws {
+        func job(_ status: String) throws -> BrowserJobView {
+            try JSONDecoder().decode(BrowserJobView.self, from: Data(
+                #"{"id":"j","open":false,"thread":"","ask":null,"status":"\#(status)","ended":"تم"}"#.utf8))
+        }
+        XCTAssertEqual(BrowserEndedView.heading(try job("done")), "browser.endedDone")
+        XCTAssertEqual(BrowserEndedView.heading(try job("failed")), "browser.endedWhy")
+        XCTAssertEqual(BrowserEndedView.heading(try job("stopped")), "browser.endedWhy")
+        for lang in [AppLang.ar, AppLang.en] {
+            XCTAssertNotEqual(translate(lang, "browser.endedDone"), "browser.endedDone")
+        }
+    }
+
     func testTheScreenShowsOnlyWithTheSwitch() {
         XCTAssertTrue(BrowserAccess.shows(on: ["browser"]))
         XCTAssertFalse(BrowserAccess.shows(on: ["tasks"]))

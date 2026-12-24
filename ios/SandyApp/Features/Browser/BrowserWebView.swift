@@ -184,6 +184,7 @@ struct LiveBrowserView: View {
             if !gone, let live, let url = URL(string: live.url) {
                 BrowserWebView(url: url, store: store, playsAtOnce: true)
                     .allowsHitTesting(live.control)
+                    .zoomable()
                 if let ask = job?.ask { asking(ask) }
                 Button {
                     Task { await (live.control ? giveBack() : takeOver()) }
@@ -222,6 +223,7 @@ struct LiveBrowserView: View {
         }
         .navigationTitle(lang.s("browser.live"))
         .navigationBarTitleDisplayMode(.inline)
+        .turnsWithThePhone()
         .task {
             await look()
             job = try? await state.api.browserJob(job: jobId)
@@ -340,10 +342,15 @@ struct BrowserEndedView: View {
     let jobId: String
     @State private var picture: UIImage?
 
+    /// A job that finished says what came of it; only one that stopped short asks why.
+    static func heading(_ job: BrowserJobView) -> String {
+        job.status == "done" ? "browser.endedDone" : "browser.endedWhy"
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(lang.s("browser.endedWhy"))
+                Text(lang.s(Self.heading(job)))
                     .font(Theme.Typography.caption.weight(.semibold))
                     .foregroundColor(Theme.Colors.secondaryText)
                 Text(ended)

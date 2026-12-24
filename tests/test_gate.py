@@ -67,9 +67,10 @@ def copy(tmp_path: Path) -> Path:
     return root
 
 
-def _gate(root: Path, *args: str) -> subprocess.CompletedProcess:
+def _gate(root: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(root / "scripts/gate"), *args], cwd=root,
-                          capture_output=True, text=True, timeout=600)
+                          capture_output=True, text=True, timeout=600,
+                          env={**os.environ, **env} if env else None)
 
 
 def _fast(root: Path) -> tuple[int, dict[str, str], str]:
@@ -299,6 +300,50 @@ def test_the_hook_lets_a_branch_with_no_gate_push(tmp_path: Path):
     assert "no gate" in run.stdout
 
 
+def test_inside_a_hook_the_gate_reads_its_own_folder_not_the_repo_git_names(copy: Path, tmp_path: Path):
+    """24 Dec 2026: git runs a hook with GIT_DIR naming the repo that pushes, and every git the
+    gate and its tests started acted on that repo: the tests' throwaway repo marked the real one
+    bare and committed onto the branch being pushed."""
+    other = tmp_path / "other"
+    other.mkdir()
+    _write(other, {"README.md": "# other\n"})
+    _git(other, "init", "-q", "-b", "main")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-qm", "other")
+    _write(other, {"cloud/app/more.py": "x = 1\n"})
+    _git(other, "checkout", "-qb", "change")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-qm", "server change")
+    before = _git(other, "rev-parse", "HEAD")
+    run = _gate(copy, "touched", "server", "--base", "main", env={"GIT_DIR": str(other / ".git")})
+    assert run.stdout.strip() == "false", "the gate read the repo GIT_DIR names: " + run.stdout + run.stderr
+    assert _git(other, "rev-parse", "HEAD") == before
+
+
+def test_what_the_gate_starts_never_sees_the_hooks_repo(monkeypatch, tmp_path: Path):
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    _git(mine, "init", "-q")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git/index"))
+    core.leave_the_hooks_repo()
+    assert "GIT_DIR" not in os.environ and "GIT_INDEX_FILE" not in os.environ
+    code, out = core.run_tool(_ctx(), ["git", "rev-parse", "--absolute-git-dir"], cwd=mine)
+    assert code == 0 and Path(out.strip()).resolve() == (mine / ".git").resolve(), out
+
+
+def test_a_file_deleted_but_not_yet_removed_from_git_breaks_no_check(copy: Path):
+    (copy / "firmware/brain-core/main/a.c").unlink()
+    assert "firmware/brain-core/main/a.c" not in core.tracked_files(copy)
+    ctx = core.Context(root=copy, level="fast", changed=None, touched=frozenset(core.AREAS),
+                       ci=False, base="main", python=sys.executable)
+    result = checks.c_declaration_order(ctx)
+    assert result.status == core.PASSED, result
+
+
 def test_the_hook_stops_a_failing_push(copy: Path):
     _write(copy, {".env": "KEY=1\n"})
     shutil.copytree(REPO / ".githooks", copy / ".githooks")
@@ -482,6 +527,25 @@ def test_a_slow_answer_is_over_its_budget(monkeypatch, tmp_path):
     assert checks._against_budget(_speed_ctx(), "server", numbers).status == core.PASSED
     slow = checks._against_budget(_speed_ctx(), "server", {"GET /api/items p95_ms": 45.0})
     assert slow.status == core.FAILED and "over its budget 30" in slow.findings[0].message
+
+
+def test_a_time_measured_as_nothing_gets_a_small_floor(monkeypatch, tmp_path):
+    monkeypatch.setattr(speed, "SPEED_FILE", tmp_path / "speed.json")
+    monkeypatch.setattr(speed, "busy", lambda: [])
+    nothing = {"GET /api/kinds queries_ms": 0.0}
+    assert checks._against_budget(_speed_ctx(record=True), "server", nothing).status == core.PASSED
+    assert speed.load()["budgets"]["server"] == {"GET /api/kinds queries_ms": speed.TIME_FLOOR}
+    tiny = {"GET /api/kinds queries_ms": 0.3}
+    assert checks._against_budget(_speed_ctx(), "server", tiny).status == core.PASSED
+    # A budget of 0.0 kept before the floor is read with it.
+    (tmp_path / "speed.json").write_text(json.dumps(
+        {"measured_on": None, "numbers": {}, "budgets": {"server": {"GET /api/kinds queries_ms": 0.0}}}))
+    assert checks._against_budget(_speed_ctx(), "server", tiny).status == core.PASSED
+    assert checks._against_budget(_speed_ctx(), "server", {"GET /api/kinds queries_ms": 2.0}).status == core.FAILED
+    # A size has no floor: a byte more is a byte more.
+    (tmp_path / "speed.json").write_text(json.dumps(
+        {"measured_on": None, "numbers": {}, "budgets": {"robot": {"rtc_bytes": 0.0}}}))
+    assert speed.over("robot", {"rtc_bytes": 0.5}, size=True) == [("rtc_bytes", 0.5, 0.0)]
 
 
 def test_a_busy_mac_is_not_measured(monkeypatch):

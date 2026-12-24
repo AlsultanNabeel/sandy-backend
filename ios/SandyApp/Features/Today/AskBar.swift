@@ -45,6 +45,8 @@ struct AskBar: View {
         .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: thinking)
         .animation(Animation.spring(response: 0.35, dampingFraction: 0.9).reduced, value: focused)
         .onChange(of: focusRequests.request) { focused = true }
+        .task { sendWaiting() }
+        .onReceive(NotificationCenter.default.publisher(for: .sandyBackOnline)) { _ in sendWaiting() }
     }
 
     private var field: some View {
@@ -185,11 +187,24 @@ struct AskBar: View {
         let message = trimmed
         guard !message.isEmpty, !thinking else { return }
         text = ""
-        reply = ""
-        thinking = true
         focused = false
         Haptics.play(.send)
-        let id = sends.id(for: message)
+        go(message, id: sends.id(for: message))
+    }
+
+    /// Back online, or the bar back on screen: a line written with no internet goes by itself as
+    /// the same message, inside `ChatStore.sendsItselfWithin`; past it, its words are back in the field.
+    private func sendWaiting() {
+        guard !thinking else { return }
+        let (due, expired) = ChatStore.askBarDue(state.api)
+        if text.isEmpty, let old = expired.last { text = old.text }
+        guard let line = due else { return }
+        go(line.text, id: line.clientMsgId)
+    }
+
+    private func go(_ message: String, id: String) {
+        reply = ""
+        thinking = true
         Task {
             do {
                 let out = try await ChatStore.withConnectionRetry(onRetry: { reply = "" }, {
@@ -200,6 +215,7 @@ struct AskBar: View {
                     })
                 })
                 sends.answered(message)
+                ChatStore.forgetUnsent(state.api, [id])
                 reply = out.reply
                 RobotVoice.shared.heard(out.robotVoice)
                 if let radio = out.radio { RadioPlayer.shared.apply(radio) } else { RadioPlayer.shared.heard() }
@@ -207,9 +223,17 @@ struct AskBar: View {
                 Announce.say(String(format: lang.s("a11y.replyArrived"), reply))
             } catch {
                 sends.failed(message, error)
-                reply = Self.failure(error)
+                if LoadableStore.isConnectionError(error) {
+                    // Kept with chat's lines written offline; it goes by itself when the line is back.
+                    ChatStore.keepWaiting(state.api, cid: ChatStore.askBarCid, clientMsgId: id, text: message,
+                                          since: Date())
+                    reply = lang.s("today.askWaiting")
+                } else {
+                    ChatStore.forgetUnsent(state.api, [id])
+                    reply = Self.failure(error)
+                    text = Self.textAfterFailure(sent: message, typed: text)
+                }
                 Announce.say(reply)
-                text = Self.textAfterFailure(sent: message, typed: text)
             }
             thinking = false
             pacer.stop()

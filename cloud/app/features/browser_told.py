@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Dict, Optional
 
 from pymongo.errors import PyMongoError
@@ -137,7 +138,7 @@ def _told_search(row: Dict[str, Any]) -> str:
     from app.brain import browser_guard, lang
     status, site, reason = row.get("status"), row.get("site", ""), row.get("reason") or ""
     if status == DONE and row.get("result"):
-        return lang.say("browse_done", site=site, body=row["result"])
+        return lang.say("browse_done", site=site, body=answer(row))
     if status == STOPPED:
         return lang.say("browse_stopped", site=site)
     if status == HANDED:
@@ -157,6 +158,32 @@ def _told_search(row: Dict[str, Any]) -> str:
     if row.get("error"):
         return lang.say("browse_broke", site=site, error=row["error"])
     return lang.say("browse_failed", site=site, reason=reason or status or "?")
+
+
+# Marks a model writes for bold or italics: a screen that shows plain text shows them raw.
+_MARKS = re.compile(r"\*\*|__|(?<!\w)\*(?=\S)|(?<=\S)\*(?!\w)")
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
+# «above 8» in his words: an item at exactly 8 is not past it.
+_ABOVE = re.compile(r"(?:above|over|more than|greater than|higher than|أكثر من|اكثر من|أكتر من|اكتر من|فوق|أعلى من|اعلى من)"
+                    r"\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE)
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+_ITEM_NO = re.compile(r"^\s*\d+[.)]\s+")
+
+
+def answer(row: Dict[str, Any]) -> str:
+    """A search's answer as he reads it: no marks, and a line when an item is exactly at the bound
+    he asked to be past («above 8» and an 8.0), so it is never given as if it were past it."""
+    from app.brain import lang
+    body = _MARKS.sub("", str(row.get("result") or ""))
+    bound = _ABOVE.search(str(row.get("goal") or "").translate(_DIGITS))
+    if not bound:
+        return body
+    limit = float(bound.group(1).replace(",", "."))
+    at = [line for line in body.splitlines()
+          if any(float(n.replace(",", ".")) == limit for n in _NUMBER.findall(_ITEM_NO.sub("", line.translate(_DIGITS))))]
+    if not at:
+        return body
+    return body + "\n" + lang.say("browse_at_bound", n=lang.number(len(at)), bound=lang.number(bound.group(1)))
 
 
 def _limit(row: Dict[str, Any]) -> str:
