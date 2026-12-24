@@ -77,7 +77,7 @@ def test_each_built_in_page_draws_all_its_parts_through_the_canvas():
         assert f'LayoutStore.shared.model("{page}")' in src
         assert f'PageEditor(pageID: "{page}")' in src
         assert f'family: "{page}"' in src
-    assert "LifePageCanvas()" in (APP / "Features" / "Blocks" / "BlockViews.swift").read_text(encoding="utf-8")
+    assert "LifePageCanvas()" in (APP / "Features" / "Blocks" / "LogView.swift").read_text(encoding="utf-8")
 
 
 def test_a_part_of_one_page_is_drawn_on_another_by_its_own_page():

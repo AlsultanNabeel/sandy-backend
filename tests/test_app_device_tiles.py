@@ -1,4 +1,4 @@
-"""A device's square on the Home screen (`ControlView.DeviceTile`) shows every button it has.
+"""A device's square on the Home screen (`DeviceTile`) shows every button it has.
 
 Until 20 Dec 2026 a remote's tile showed its first two buttons only (`mainButtons`, power ones
 first): his fan showed «on» and «off» and every other button it had learned was hidden behind a
@@ -8,7 +8,8 @@ and a device with choices or one-shot commands (an `enum`) shows them on the til
 from pathlib import Path
 
 CONTROL = Path(__file__).resolve().parent.parent / "ios" / "SandyApp" / "Features" / "Control"
-VIEW = (CONTROL / "ControlView.swift").read_text(encoding="utf-8")
+VIEW = (CONTROL / "DeviceTile.swift").read_text(encoding="utf-8")
+SCREEN = (CONTROL / "ControlView.swift").read_text(encoding="utf-8")
 
 
 def _tile() -> str:
@@ -36,7 +37,7 @@ def test_a_tile_with_more_than_two_buttons_takes_the_whole_row():
     assert "isWide(device)" in rows
     rows_view = VIEW[VIEW.index("struct DeviceTileRows: View {"):]
     assert "ForEach(DeviceTile.rows(devices))" in rows_view
-    rooms = VIEW[VIEW.index("private var roomDevices"):VIEW.index("private var teachCard")]
+    rooms = SCREEN[SCREEN.index("private var roomDevices"):SCREEN.index("private var teachCard")]
     assert "DeviceTileRows(devices: room.devices" in rooms
     assert "LazyVGrid(columns: columns" not in VIEW, "the room is still a plain two-column grid"
 
