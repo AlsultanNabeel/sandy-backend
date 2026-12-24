@@ -1699,7 +1699,10 @@ The contracts, in short:
   public: the image is checked on the board by its signature.
 
 What carries a version today: the robot's firmware version, in the control link's `info`
-(`control_ws._info` keeps it on the robot's row) and in the manifest's `v`. The app sends none.
+(`control_ws._info` keeps it on the robot's row) and in the manifest's `v`. The app says its own
+(`AppInfo.wire`, a whole number) as the `X-Sandy-App` header on every call, the widget's and
+the share extension's too (each keeps a copy, held equal by a test), and as `app` in the voice
+socket's hello; the app from before 24 Dec 2026 says none.
 
 **The rule of which versions are served** is one place, `app/api/compat.py`: the current app
 and robot and the one before each (`APP_CURRENT`/`APP_PREVIOUS`, `ROBOT_CURRENT`/`ROBOT_PREVIOUS`).
@@ -1709,6 +1712,24 @@ once `APP_PREVIOUS` passes it.
 A version it cannot read is served, and so is a newer one. `ROBOT_CURRENT` is the firmware's
 `SANDY_FW_VERSION` (`tests/contracts/test_versions.py` holds them equal): a flash that bumps
 it moves `ROBOT_CURRENT` to it and `ROBOT_PREVIOUS` to the one it replaced.
+
+**An older one is told to update**, each with what its code already has:
+
+- **The app**: any `/api/*` call but the ones no app makes (`compat.NOT_THE_APP`: the OTA, the
+  publish script, RevenueCat, the links in his emails, health) is answered 426
+  `{"error": "update_app", "message"}` in the app's language (`compat.install`, a
+  `before_request`). The app turns to its update screen (`UpdateRequiredView`, stage
+  `updateRequired`, «حدّثت، جرّب كمان مرة» asks again); an app from before shows the
+  `message` as it shows any refusal. On the call, its hello is answered
+  `{"type": "error", "msg": "update_app"}` (no alarm: an ordinary end). An app from before
+  says only that the call is unavailable there. The outbox keeps his unsent changes on a 426.
+- **The robot**: when its `info` says a version older than served (`compat.told_robot_to_update`,
+  off the ingest worker since each command waits for its ack), the server puts
+  `screen` `text:` «نسختي صارت قديمة، رح أتحدّث هلّق…» on its face in its owner's language and
+  sends `ota` (check now), only when an update waits for it (`firmware_store.manifest_for`), so
+  the line never promises one that does not come. Nothing else is refused: its calls go on, and the manifest and the
+  image never ask a version, so it can always fetch its update. A robot nobody paired takes
+  neither command, and checks for its update on its own every six hours.
 
 ### 2.10 Auth
 

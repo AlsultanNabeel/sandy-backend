@@ -69,6 +69,13 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(Outbox.shared.count, 1, "the change left the queue on a 401")
     }
 
+    /// An app too old for the server: the change waits for the updated app, not dropped.
+    func testAnAppToUpdateKeepsTheChange() async {
+        StubNetwork.install(status: 426, json: #"{"error":"update_app"}"#)
+        _ = await send()
+        XCTAssertEqual(Outbox.shared.count, 1, "the change left the queue on a 426")
+    }
+
     /// K2: a 429 waits as long as the server asked before anything is sent again.
     func testTooManyRequestsWaitsWhatTheServerAsked() async throws {
         answer(429)

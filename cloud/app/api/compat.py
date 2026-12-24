@@ -42,3 +42,59 @@ def robot_supported(said) -> bool:
         return version_key(said) >= version_key(ROBOT_PREVIOUS)
     except (TypeError, ValueError):
         return True
+
+
+# Routes no app calls, so they never ask its version: the robot's update, the firmware
+# publish script, RevenueCat, the links in his emails (a browser), the health probe.
+NOT_THE_APP = (
+    "/api/firmware/", "/webhook/", "/api/notify/task/open", "/api/notify/task/stop",
+    "/api/notify/email/confirm", "/api/notify/suggestions/open", "/health", "/static/",
+)
+
+
+def asks_the_app(path: str) -> bool:
+    return path.startswith("/api/") and not path.startswith(NOT_THE_APP)
+
+
+def app_refused(lang_code: str):
+    """What an app too old is answered: 426 with the line to show. An app from before
+    versions shows any refusal's `message`, so it says this too."""
+    from flask import jsonify
+
+    from app.brain import lang
+    with lang.using(str(lang_code or "").strip().lower()[:2]):
+        return jsonify({"error": "update_app", "message": lang.say("update_app")}), 426
+
+
+def install(app) -> None:
+    from flask import request
+
+    @app.before_request
+    def _app_is_served():
+        if request.method == "OPTIONS":   # a preflight carries no app's headers
+            return None
+        if asks_the_app(request.path) and not app_supported(request.headers.get(APP_HEADER)):
+            return app_refused(request.headers.get("X-Lang"))
+        return None
+
+
+def told_robot_to_update(link, version: str) -> bool:
+    """A robot older than the server serves is told with what its code already has: the
+    line on its face (`screen` `text:`, in its owner's language) and a check for its update
+    now (`ota`). Only when an update waits for it, or the line would promise one that never
+    comes. Its update itself never asks a version. True when it was told."""
+    if robot_supported(version) or link.limited:
+        return False
+    from app.brain import lang
+    from app.features.firmware_store import manifest_for
+    from app.features.node_store import get_node_any_tenant
+
+    if manifest_for(link.node_id, version) is None:
+        return False
+
+    owner = str((get_node_any_tenant(link.node_id) or {}).get("user_id") or "")
+    with lang.using(lang.for_user(owner)):
+        line = lang.say("update_robot")
+    link.command("screen", "text:" + line)
+    link.command("ota", "")
+    return True

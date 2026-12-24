@@ -280,7 +280,8 @@ struct SubscriptionStatus {
     let isSubscriber: Bool
 }
 
-enum APIErrorKind { case connection, unauthorized, server, unknown }
+/// `updateRequired`: the server no longer serves this version of the app.
+enum APIErrorKind { case connection, unauthorized, server, updateRequired, unknown }
 
 struct APIError: LocalizedError {
     let message: String
