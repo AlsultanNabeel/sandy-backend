@@ -35,6 +35,8 @@ def init_inbox(mongo_db) -> None:
     try:
         mongo_db[COLLECTION].create_index([("user_id", 1), ("status", 1), ("at", 1)], background=True)
         mongo_db[COLLECTION].create_index("expire_at", expireAfterSeconds=0, background=True)
+        # The minute's `sweep`, across accounts.
+        mongo_db[COLLECTION].create_index([("status", 1), ("at", 1)], background=True)
     except PyMongoError as exc:
         logger.warning("[inbox] index skipped: %s", exc)
 

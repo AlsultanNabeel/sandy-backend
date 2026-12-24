@@ -1309,7 +1309,10 @@ collection handle on a request path.**
 
 Index creation is the one exception: it runs on the raw handle at boot, before any
 request sets a tenant. Indexes lead with the tenant field (`user_id`, or `chat_id` on the older collections),
-except `sandy_schedules`' `(status, fire_at)`, which serves the runner's scan across every tenant.
+except those that serve a read across every tenant: the runner's scan (`sandy_schedules`' `(status, fire_at)`),
+the minute sweeps (`sandy_focus` `(state, phase_ends_at)`, `sandy_call_inbox` `(status, at)`, `sandy_radio`
+`now.state`, `sandy_nodes` `online` and `last_seen`), a confirmation link (`sandy_users` `notify_email.token`,
+sparse), a Steel session's fill (`sandy_browser_jobs` `steel_id`) and the owner's traces (`sandy_traces` `(source, at)`).
 Sent, failed and cancelled schedules are kept for good (the owner's decision); that index keeps the
 scan to the pending rows however many there are.
 
@@ -3942,7 +3945,7 @@ settings). Every field the code writes to that row is in one of the two;
 
 Indexes are created at boot on the raw handle, by each store's `init_*` and
 `init_blocks`, and by `bootstrap.ensure_indexes()` for the rest (pending state,
-prompt cache, pairing TTLs, conversations, focus, and one active focus session
+prompt cache, pairing TTLs, conversations, attachments, the fills' `steel_id`, focus, and one active focus session
 per user, `focus_store.ensure_one_active`, which first closes the extra ones, the newest kept), one `try` per
 index, so one failure cannot skip the rest. `sandy_stm`'s three are created on
 first use by `brain/stm.py::_ensure_stm_indexes`, same one-try-each rule, and
