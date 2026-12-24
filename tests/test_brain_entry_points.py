@@ -40,16 +40,7 @@ def test_both_chat_routes_run_the_brain(client):
     done = [json.loads(line[6:]) for line in s.get_data(as_text=True).splitlines()
             if line.startswith("data: ")][-1]
     assert done["done"] is True and done["reply"] == "new:هاي"
-    assert len(calls) == 2 and calls[0]["user_id"] == "u1" and calls[0]["source"] == "web"
-
-
-def test_a_guest_token_is_refused(client):
-    from app.api.auth_handlers import make_token
-    c, calls = client
-    h = {"Authorization": f"Bearer {make_token('guest')}"}
-    assert c.post("/api/agent", json={"message": "هاي"}, headers=h).status_code == 403
-    assert c.post("/api/agent/stream", json={"message": "هاي"}, headers=h).status_code == 403
-    assert calls == []
+    assert len(calls) == 2 and calls[0]["user_id"] == "u1"
 
 
 def test_stream_route_streams_the_brain_answer(monkeypatch, brain_db):  # noqa: F811

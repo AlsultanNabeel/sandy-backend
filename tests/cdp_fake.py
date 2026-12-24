@@ -1,5 +1,5 @@
 """A stand-in for a `cdp-use` client: every command is recorded and answered from `answers`
-(by «Domain.method», a value or a function of the params), every event callback is kept so a
+(by «Domain.method», a value or a function of the params, async when it answers late), every event callback is kept so a
 test can fire it."""
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ class _Domain:
             key = f"{self._name}.{method}"
             self._client.sent.append((key, params or {}, session_id))
             answer = self._client.answers.get(key, {})
-            return answer(params or {}, session_id) if callable(answer) else answer
+            said = answer(params or {}, session_id) if callable(answer) else answer
+            return await said if asyncio.iscoroutine(said) else said
         return call
 
 

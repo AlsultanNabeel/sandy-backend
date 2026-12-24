@@ -13,7 +13,7 @@ typedef enum {
     REACH_UNSET,    // no server address on this board (not set up): nothing to ask
 } reach_t;
 
-// Something reached the server just now: the broker, a call, an update check.
+// Something reached the server just now: the control link, a call, an update check.
 void    reach_mark(void);
 // When that last happened, on the uptime clock in ms; 0 = never since boot.
 int64_t reach_last_ms(void);

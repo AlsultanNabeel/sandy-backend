@@ -1,7 +1,7 @@
 """Web research for the brain's `web_search`: Exa snippets, summarised in one model call."""
 
 import logging
-from typing import Dict, List
+from typing import Dict, List, Tuple
 from urllib.parse import urlparse
 
 from app.config import EXA_API_KEY
@@ -40,7 +40,7 @@ def web_results(query: str) -> List[Dict[str, str]]:
     Raises when the search cannot run (no service, the provider failed)."""
     if not EXA_API_KEY:
         raise RuntimeError("no web search service configured")
-    results = search_exa(query, exa_api_key=EXA_API_KEY, num_results=MAX_RESULTS) or []
+    results = search_exa(query, exa_api_key=EXA_API_KEY, num_results=MAX_RESULTS)
     out = []
     for r in results[:MAX_RESULTS]:
         row = {"title": (r.get("title") or "").strip(), "url": (r.get("url") or "").strip(),
@@ -50,18 +50,18 @@ def web_results(query: str) -> List[Dict[str, str]]:
     return out
 
 
-def web_answer(query: str, user_message: str) -> str:
-    """The answer to a web question, in the turn's language, with its sources; a sentence saying so
-    when the search could not run or found nothing."""
+def web_answer(query: str, user_message: str) -> Tuple[bool, str]:
+    """(whether the search ran, the answer to a web question in the turn's language with its
+    sources, or a sentence saying it could not run or found nothing)."""
     if not EXA_API_KEY:
-        return lang.say("research_no_service")
+        return False, lang.say("research_no_service")
     try:
         results = web_results(query)
     except Exception as exc:  # noqa: BLE001 — provider boundary
         logger.warning("[research] Exa call raised: %s", exc)
-        return lang.say("research_error", query=query)
+        return False, lang.say("research_error", query=query)
     if not results:
-        return lang.say("research_none", query=query)
+        return True, lang.say("research_none", query=query)
 
     snippets: List[str] = []
     sources: List[str] = []
@@ -75,7 +75,7 @@ def web_answer(query: str, user_message: str) -> str:
             if url:
                 sources.append(url)
     if not snippets:
-        return lang.say("research_unclear", query=query)
+        return True, lang.say("research_unclear", query=query)
 
     from app.brain import background
     from app.utils.user_profiles import current_user_id
@@ -91,4 +91,4 @@ def web_answer(query: str, user_message: str) -> str:
         reply = (response.choices[0].message.content or "").strip()
     except Exception as exc:  # noqa: BLE001 — provider boundary; the snippets still answer
         logger.warning("[research] summary failed: %s", exc)
-    return _with_sources(reply or "\n".join(snippets[:SHOWN_RESULTS]), sources)
+    return True, _with_sources(reply or "\n".join(snippets[:SHOWN_RESULTS]), sources)

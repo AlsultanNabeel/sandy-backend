@@ -37,7 +37,7 @@ def _define(name: str) -> str:
 
 def test_the_switch_and_its_limits():
     assert _define("ENABLE_RADIO") == "1"
-    assert _define("SANDY_RADIO") == "(ENABLE_RADIO && ENABLE_VOICE && ENABLE_WAKEWORD)"
+    assert _define("SANDY_RADIO") == "(ENABLE_RADIO && ENABLE_VOICE)"
     assert _define("RADIO_DUCK_PCT") == "15"
     assert _define("RADIO_MAX_MS") == "(255 * 60 * 1000)"          # four and a quarter hours
     assert _define("RADIO_STREAM_BYTES") == "(512 * 1024)"
@@ -59,7 +59,7 @@ def test_a_quiet_call_over_the_radio_goes_back_to_it_after_ten_seconds():
 
 def test_its_hello_says_radio_and_its_socket_does_not_reconnect_by_itself():
     v = _src("sandy_voice.c")
-    assert 'RADIO_SOCKET() ? ",\\"mode\\":\\"radio\\"" : ""' in _fn(v, "static int build_hello(")
+    assert '\\"mode\\":\\"radio\\""' in _fn(v, "static int build_hello(")
     assert ".disable_auto_reconnect = RADIO_SOCKET()," in _fn(v, "static bool ws_open(")
     assert "char hello[256];" in v
 
@@ -105,16 +105,15 @@ def test_a_drop_retries_three_ten_thirty_then_stops():
     assert "{ 3000, 10000, 30000 }" in retry and "s_radio_want = false;" in retry
 
 
-def test_the_frames_and_the_broker_command():
+def test_the_frames_and_the_command():
     v = _src("sandy_voice.c")
     text = _fn(v, "static void on_ws_text(")
     assert '!strcmp(type, "radio")' in text and '!strcmp(type, "radio_end")' in text
     end = _fn(v, "static void on_radio_end(")
     assert '"restart"' in end and '"sleep"' in end
-    m = _src("sandy_mqtt.c")
+    m = _src("sandy_commands.c")
     assert '!strcmp(out, "radio") && !strcmp(val, "open")) voice_radio_open();' in m
-    assert '!strcmp(out, "radio");' in _fn(m, "static bool _is_one_shot(")    # never retained
-    assert '#define RADIO_CAPS ",\\"radio\\""' in m and 'FACE_CAPS RADIO_CAPS "]' in m
+    assert '#define RADIO_CAPS ",\\"radio\\""' in m and 'FACE_CAPS RADIO_CAPS "]"' in m
 
 
 def test_the_wake_word_waits_out_the_radio_s_handshake():

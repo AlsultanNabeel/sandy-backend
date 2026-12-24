@@ -4,18 +4,18 @@ ended while the call is still on (`features/jobs.tell`).
 The one place the server begins a turn of hers on a call (`ARCHITECTURE_MAP.md` §2.4e): the
 call's bridge takes a row at a quiet moment (not replying, not listening, no turn of his open)
 and has her say it (`session._live_to_device._inbox_loop`). A row not taken within `SAY_S` is
-told on his phone instead; whichever comes first claims it, so it is never both.
+told on his phone instead; whichever comes first claims it, so it is never both. One the call
+dropped while she was being told it goes to his phone too (`unsaid`).
 
 ``sandy_call_inbox`` rows: {user_id, job_id, text (sealed), status waiting|spoken|pushed, at,
 expire_at}; gone after a day.
 """
 from __future__ import annotations
 
-import contextvars
 import logging
 import threading
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Dict, Optional
 
 from pymongo.errors import PyMongoError
 
@@ -44,9 +44,10 @@ def _coll():
     return db[COLLECTION] if db is not None else None
 
 
-def put(user_id: str, job_id: str, text: str, *, then: Callable[[], Any]) -> bool:
-    """``text`` waits for his open call; ``then`` runs if it is not said within `SAY_S`."""
+def put(user_id: str, job_id: str, text: str) -> bool:
+    """``text`` waits for his open call; his phone is told if it is not said within `SAY_S`."""
     from app.blocks import _base
+    from app.brain import lang
     from app.utils.ltm_crypto import encrypt_field
     coll = _coll()
     if coll is None or not user_id:
@@ -55,42 +56,64 @@ def put(user_id: str, job_id: str, text: str, *, then: Callable[[], Any]) -> boo
     try:
         coll.insert_one({"_id": row_id, "user_id": str(user_id), "job_id": str(job_id),
                          "text": encrypt_field(text), "status": WAITING, "at": now,
-                         "expire_at": now + KEEP})
+                         "lang": lang.current(), "expire_at": now + KEEP})
     except PyMongoError:
         logger.warning("[inbox] could not keep what waits for the call", exc_info=True)
         return False
-    ctx = contextvars.copy_context()
-    timer = threading.Timer(SAY_S, lambda: ctx.run(_lapsed, row_id, then))
+    timer = threading.Timer(SAY_S, _to_phone, ({"_id": row_id},))
     timer.daemon = True
     timer.start()
     return True
 
 
-def _claim(query: Dict[str, Any], status: str) -> Optional[Dict[str, Any]]:
+def _claim(query: Dict[str, Any], status: str, was: str = WAITING) -> Optional[Dict[str, Any]]:
     coll = _coll()
     if coll is None:
         return None
     try:
-        return coll.find_one_and_update({**query, "status": WAITING}, {"$set": {"status": status}},
+        return coll.find_one_and_update({**query, "status": was}, {"$set": {"status": status}},
                                         sort=[("at", 1)])
     except PyMongoError:
         logger.warning("[inbox] could not claim a row", exc_info=True)
         return None
 
 
-def _lapsed(row_id: str, then: Callable[[], Any]) -> None:
-    if _claim({"_id": row_id}, PUSHED) is None:
-        return
+def _to_phone(query: Dict[str, Any], was: str = WAITING) -> bool:
+    """The row of ``query`` told on his phone, once; False when there is none to tell."""
+    from app.brain import lang
+    from app.features import jobs
+    from app.utils.ltm_crypto import decrypt_field
+    from app.utils.user_profiles import active_user_profile_context, as_user
+    row = _claim(query, PUSHED, was)
+    if row is None:
+        return False
+    uid = row["user_id"]
     try:
-        then()
+        with active_user_profile_context(as_user(uid)), \
+                lang.using(row.get("lang") or lang.AR):
+            jobs.push(uid, decrypt_field(row.get("text") or ""))
     except (PyMongoError, OSError, RuntimeError, ValueError):  # a timer thread: logged, never raised
         logger.exception("[inbox] what was not said on the call was not pushed either")
+    return True
 
 
 def take(user_id: str) -> Optional[Dict[str, Any]]:
-    """The oldest row waiting for his call, now his call's to say: {job_id, text}; None."""
+    """The oldest row waiting for his call, now his call's to say: {id, job_id, text}; None."""
     from app.utils.ltm_crypto import decrypt_field
     row = _claim({"user_id": str(user_id)}, SPOKEN) if user_id else None
     if row is None:
         return None
-    return {"job_id": row.get("job_id"), "text": decrypt_field(row.get("text") or "")}
+    return {"id": row["_id"], "job_id": row.get("job_id"), "text": decrypt_field(row.get("text") or "")}
+
+
+def unsaid(row_id: str) -> None:
+    """The call dropped as she was being told: his phone is told instead."""
+    _to_phone({"_id": row_id}, was=SPOKEN)
+
+
+def sweep() -> None:
+    """What waited on a call when the process stopped, its timer gone with it: told on his phone
+    (every minute, `schedule_runner`)."""
+    old = datetime.now(timezone.utc) - timedelta(seconds=2 * SAY_S)
+    while _to_phone({"at": {"$lt": old}}):
+        pass

@@ -63,10 +63,11 @@ def call(what: str, messages: List[Dict[str, Any]], *, priority: str,
          max_tokens: int = 500, temperature: float = 0.7,
          response_format: Optional[Dict[str, Any]] = None,
          tools: Optional[List[Dict[str, Any]]] = None, as_batch: bool = False,
-         timeout: Optional[float] = None) -> Any:
+         budget: Optional[float] = None) -> Any:
     """One model call for ``what``, its answer as chat completions gives it. Raises as the
     client does (`ConfigError` with no model, `OpenAIError`); the caller says what then.
-    ``timeout`` cuts each provider's try (none: the client's own, `DEFAULT_CHAT_TIMEOUT_S`).
+    ``budget`` bounds every provider's try together (none: each waits the client's own,
+    `DEFAULT_CHAT_TIMEOUT_S`).
     With ``as_batch`` it is submitted as a batch job instead (ValueError unless `batching`
     allows its priority) and the job's id comes back; `collect` reads the answer."""
     from app.brain import model
@@ -83,7 +84,7 @@ def call(what: str, messages: List[Dict[str, Any]], *, priority: str,
         with trace_store.doing(what):
             return model.answer(messages, max_tokens=max_tokens, temperature=temperature,
                                 response_format=response_format, tools=tools,
-                                model_hint=model_for(what), timeout=timeout)
+                                model_hint=model_for(what), budget=budget)
 
     if trace_store.current() is not None or not user_id:
         return ask()

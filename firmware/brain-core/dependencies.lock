@@ -71,16 +71,6 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 3.0.3
-  espressif/mqtt:
-    component_hash: ffdad5659706b4dc14bc63f8eb73ef765efa015bf7e9adf71c813d52a2dc9342
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=5.3'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 1.0.0
   idf:
     source:
       type: idf
@@ -97,8 +87,7 @@ direct_dependencies:
 - espressif/esp-sr
 - espressif/esp_websocket_client
 - espressif/led_strip
-- espressif/mqtt
 - lvgl/lvgl
-manifest_hash: 602ef38eeac9b13028d133449fa82667d9afd39475e9dbc079fbeffabdeeae33
+manifest_hash: 400abd9b851c7e221f79ec0a1faea28b5ae3f1a057acaaf0598e487d6eb3de63
 target: esp32s3
 version: 3.0.0

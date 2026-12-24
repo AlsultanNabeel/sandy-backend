@@ -7,8 +7,10 @@ are kept too, with the turn they belong to (`recording`). That is what «ترا�
 رجّعيه»، «رجّعي الحليب» undo, any number of messages later and more than one at a time
 (`brain.tools_blocks.undo`), and the app's «تراجع» button after a reply (`POST /api/undo`).
 
-Each row: {_id, user_id, at, turn, op: created|updated|deleted, coll, row, before, label,
-undone_at}. ``before`` is the row as it was (no vector, no tenant); ``label`` names it.
+Each row: {_id, user_id, at, turn, op: created|updated|deleted, coll, row, before, set, label,
+undone_at}. ``before`` is the row as it was (no vector, no tenant); ``set`` is what an edit's
+fields became, so only they go back (`_base._put_fields`); ``label`` names it. A block's row is
+written in the same transaction as the change it puts back (`_base.write`).
 """
 
 from __future__ import annotations
@@ -64,35 +66,44 @@ def current_turn() -> Optional[str]:
 _SEQ = itertools.count()
 
 
-def keep(op: str, name: str, row_id: str, before: Optional[Dict[str, Any]], label: str) -> None:
-    """Keep one write: a delete always, an add or an edit while a turn is recorded."""
+def keep(change: Dict[str, Any], session=None) -> None:
+    """Keep one write (`_base._change`): a delete always, an add or an edit while a turn is
+    recorded. Raises as the database does: in a transaction, the write goes with it."""
+    keep_many([change], session=session)
+
+
+def keep_many(made: List[Dict[str, Any]], session=None) -> None:
+    """`keep` for the writes of one change, all of one kind."""
     turn = _turn.get()
-    if turn is None and op != "deleted":
+    if not made or (turn is None and made[0]["op"] != "deleted"):
         return
     coll = _base.coll(CHANGES)
     if coll is None:
         return
-    try:
-        coll.insert_one({"_id": _base.new_id(), "at": _base.now(), "turn": turn or _base.new_id(),
-                         "op": op, "coll": name, "row": row_id, "before": before,
-                         "label": label, "undone_at": None, "seq": next(_SEQ)})
-    except PyMongoError as exc:  # the write itself stands
-        logger.warning("[changes] not kept: %s", exc)
+    coll.insert_many([{"_id": _base.new_id(), "at": _base.now(), "turn": turn or _base.new_id(),
+                       "op": c["op"], "coll": c["coll"], "row": c["id"],
+                       "before": c["before"], **({"set": c["set"]} if "set" in c else {}),
+                       "label": c["text"], "undone_at": None, "seq": next(_SEQ)} for c in made],
+                     session=session)
 
 
-def recent(limit: int = RECENT) -> List[Dict[str, Any]]:
-    """Changes not yet undone, newest first."""
+def recent() -> List[Dict[str, Any]]:
+    """The last changes not yet undone, newest first."""
+    return _left({}, RECENT)
+
+
+def of_turn(turn: str) -> List[Dict[str, Any]]:
+    """A turn's changes not yet undone, newest first, however many."""
+    return _left({"turn": turn}, 0)
+
+
+def _left(query: Dict[str, Any], limit: int) -> List[Dict[str, Any]]:
     coll = _base.coll(CHANGES)
     if coll is None:
         return []
     since = _base.now() - timedelta(days=KEEP_DAYS)
-    return list(coll.find({"undone_at": None, "at": {"$gte": since}})
+    return list(coll.find({**query, "undone_at": None, "at": {"$gte": since}})
                 .sort([("at", -1), ("seq", -1), ("_id", -1)]).limit(limit))
-
-
-def of_turn(turn: str) -> List[Dict[str, Any]]:
-    """A turn's changes not yet undone, newest first."""
-    return [c for c in recent() if c.get("turn") == turn]
 
 
 def undo(picked: List[Dict[str, Any]]) -> int:
@@ -101,7 +112,7 @@ def undo(picked: List[Dict[str, Any]]) -> int:
     old values; an added one goes. The count of rows put right."""
     if not picked:
         return 0
-    effects = [{"op": c["op"], "coll": c["coll"], "id": c["row"], "before": c.get("before")}
+    effects = [{"op": c["op"], "coll": c["coll"], "id": c["row"], "before": c.get("before"), "set": c.get("set")}
                for c in reversed(picked)]
     done = _base.undo(effects)
     coll = _base.coll(CHANGES)

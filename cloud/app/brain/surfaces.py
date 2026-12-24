@@ -71,6 +71,7 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/auth/email/register": a(_SIGN_IN),
     "GET /api/account": a("his sign-in details on the profile screen"),
     "POST /api/account/reset": a(_NO_UNDO),
+    "POST /api/account/sign-out-others": a("signing his other devices out hands this phone a new key"),
     "DELETE /api/account": a(_NO_UNDO),
     # ── the chat and the call themselves ─────────────────────────────────────────
     "POST /api/agent": s(_CHAT),
@@ -93,6 +94,7 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/voice/enroll": a("his voice print is recorded on the phone's microphone"),
     "POST /api/voice/enroll": a("his voice print is recorded on the phone's microphone"),
     "GET /voice/enroll": a(_BOARD),
+    "GET /robot": a(_BOARD),
     "GET /api/weather": t("weather"),
     # ── his life: log, lists, reminders ──────────────────────────────────────────
     "GET /api/entries": t("recall"),
@@ -274,6 +276,7 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/owner/traces": a(_OWNER),
     "GET /api/owner/traces/<trace_id>": a(_OWNER),
     "GET /api/owner/costs": a(_OWNER),
+    "GET /api/owner/monitor": a(_OWNER),
     "GET /api/owner/radio/health": a(_OWNER),
     "POST /api/owner/radio/check": a(_OWNER),
     "POST /api/owner/radio/kill": a(_OWNER),

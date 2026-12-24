@@ -40,6 +40,11 @@ enum DiskCache {
         }
     }
 
+    static func remove(key: String, userId: String?) {
+        guard let url = fileURL(key: key, userId: userId) else { return }
+        queue.async { try? FileManager.default.removeItem(at: url) }
+    }
+
     /// Returns once every save and clear queued before it is on disk (the queue is serial).
     static func written() async {
         await withCheckedContinuation { done in queue.async { done.resume() } }

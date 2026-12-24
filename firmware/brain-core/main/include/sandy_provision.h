@@ -8,5 +8,5 @@
 // Call once, after wifi_sandy_start(). Gated by ENABLE_PROVISION in config.h.
 esp_err_t provision_init(void);
 
-// True while the setup AP is up; voice and MQTT stay quiet so the setup screen stays clear.
+// True while the setup AP is up; voice stays quiet so the setup screen stays clear.
 bool provision_is_active(void);

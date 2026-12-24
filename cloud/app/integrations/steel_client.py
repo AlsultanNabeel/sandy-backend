@@ -26,6 +26,7 @@ import requests
 
 from app import config
 from app.features import trace_store
+from app.utils import http_read
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,11 @@ MARK_KEY = "sandy_env"
 
 
 class SteelError(RuntimeError):
-    """Steel could not do what was asked."""
+    """Steel could not do what was asked; `status_code` when it answered."""
+
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def configured() -> bool:
@@ -49,13 +54,13 @@ def _post(path: str, body: Dict[str, Any], timeout: float = TIMEOUT_S) -> Dict[s
     if not configured():
         raise SteelError("no Steel key")
     try:
-        resp = requests.post(f"{API}{path}", json=body, timeout=timeout,
+        resp = http_read.call("POST", f"{API}{path}", within=timeout, json=body,
                              headers={"steel-api-key": config.STEEL_API_KEY})
     except requests.RequestException as exc:
         raise SteelError(f"Steel did not answer: {type(exc).__name__}") from exc
     if resp.status_code not in (200, 201):
         logger.warning("[steel] %s answered %s", path.strip("/").split("/")[0], resp.status_code)
-        raise SteelError(f"Steel answered {resp.status_code}")
+        raise SteelError(f"Steel answered {resp.status_code}", resp.status_code)
     try:
         return resp.json()
     except ValueError as exc:
@@ -68,9 +73,18 @@ def connect_url(session_id: str) -> str:
 
 def create_session() -> Dict[str, str]:
     """A browser of his own: ``{id, debug_url}``; Steel closes it after `SESSION_MS`."""
-    data = _post("/sessions", {"timeout": SESSION_MS, "metadata": {MARK_KEY: config.ENV_MARK}})
-    if not data.get("id"):
-        raise SteelError("Steel gave no session")
+    from app.features import monitor
+    try:
+        data = _post("/sessions", {"timeout": SESSION_MS, "metadata": {MARK_KEY: config.ENV_MARK}})
+        if not data.get("id"):
+            raise SteelError("Steel gave no session")
+    except SteelError as exc:
+        # Steel down, not Steel answering this one ask (its own limit of sessions, a 4xx), and
+        # no key is not Steel failing either.
+        if configured() and (exc.status_code is None or exc.status_code >= 500):
+            monitor.note("browser", False)
+        raise
+    monitor.note("browser", True)
     return {"id": str(data["id"]), "debug_url": str(data.get("debugUrl") or "")}
 
 
@@ -95,7 +109,7 @@ def live_sessions() -> List[Dict[str, str]]:
     if not configured():
         return []
     try:
-        resp = requests.get(f"{API}/sessions", params={"status": "live"}, timeout=TIMEOUT_S,
+        resp = http_read.call("GET", f"{API}/sessions", within=TIMEOUT_S, params={"status": "live"},
                             headers={"steel-api-key": config.STEEL_API_KEY})
         data = resp.json() if resp.ok else None
     except (requests.RequestException, ValueError) as exc:
@@ -113,7 +127,7 @@ def closed(session_id: str, timeout: float = TIMEOUT_S) -> bool:
     if not configured() or not session_id:
         return False
     try:
-        resp = requests.get(f"{API}/sessions/{session_id}", timeout=timeout,
+        resp = http_read.call("GET", f"{API}/sessions/{session_id}", within=timeout,
                             headers={"steel-api-key": config.STEEL_API_KEY})
         return resp.ok and str((resp.json() or {}).get("status") or "") == "released"
     except (requests.RequestException, ValueError, AttributeError):

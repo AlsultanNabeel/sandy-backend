@@ -15,6 +15,10 @@ final class SuggestionsStore: LoadableStore {
     @Published var today = SuggestionsToday(offered: 0, max: 2)
     /// His weekly summary, by email and push, on the day and at the time he picks here.
     @Published var weekly = WeeklySummary.off
+    /// What the server has, and the change on its way to it (0: none).
+    private var savedWeekly = WeeklySummary.off
+    private var weeklyTurn = 0
+    private var weeklySend: Task<Void, Never>?
     /// Sandy's own words about what his yes set up.
     @Published var done = ""
 
@@ -31,7 +35,8 @@ final class SuggestionsStore: LoadableStore {
             guard isCurrentLoad(gen) else { return }
             suggestions = page.suggestions
             today = page.today
-            weekly = page.weekly ?? .off
+            savedWeekly = page.weekly ?? .off
+            if weeklyTurn == 0 { weekly = savedWeekly }
         } catch {
             if !error.isCancellation, isCurrentLoad(gen) { notify("learning.loadFailed") }
         }
@@ -63,15 +68,32 @@ final class SuggestionsStore: LoadableStore {
     }
 
     /// What the server kept; a refusal keeps what he had and says its words.
-    func setWeekly(_ wanted: WeeklySummary, api: APIClient) async {
+    /// Shown at once and sent once he stops for a moment (a wheel changes at every step), one at
+    /// a time, so the last one is what stays; one that did not save goes back.
+    func setWeekly(_ wanted: WeeklySummary, api: APIClient, after pause: Duration = .milliseconds(600)) async {
         clearNotice()
-        do {
-            weekly = try await api.setWeeklySummary(wanted)
-        } catch let error as APIError {
-            notice = error.message
-        } catch {
-            notify("learning.saveFailed")
+        weekly = wanted
+        weeklyTurn += 1
+        let mine = weeklyTurn
+        try? await Task.sleep(for: pause)
+        guard mine == weeklyTurn else { return }
+        let before = weeklySend
+        let send = Task {
+            await before?.value
+            guard mine == weeklyTurn else { return }
+            do {
+                savedWeekly = try await api.setWeeklySummary(wanted)
+            } catch let error as APIError {
+                if mine == weeklyTurn { notice = error.message }
+            } catch {
+                if mine == weeklyTurn { notify("learning.saveFailed") }
+            }
+            guard mine == weeklyTurn else { return }
+            weekly = savedWeekly
+            weeklyTurn = 0
         }
+        weeklySend = send
+        await send.value
     }
 
     private func set(_ status: String, id: String) {

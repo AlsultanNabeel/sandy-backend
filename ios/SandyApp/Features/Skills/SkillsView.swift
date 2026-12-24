@@ -89,10 +89,10 @@ enum SkillFormat {
         var parts = [lang.s("skills.\(skill.status)"),
                      String(format: lang.s("skills.version"), number(skill.version))]
         if skill.successes > 0 {
-            parts.append(String(format: lang.s("skills.successes"), number(skill.successes)))
+            parts.append(lang.n("skills.successes", skill.successes))
         }
         if skill.blocked > 0 {
-            parts.append(String(format: lang.s("skills.blocked"), number(skill.blocked)))
+            parts.append(lang.n("skills.blocked", skill.blocked))
         }
         return parts.joined(separator: " · ")
     }

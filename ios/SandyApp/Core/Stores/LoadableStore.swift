@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// Shared `loading` / `notice` / `demo` state for the feature list-stores.
+/// Shared `loading` / `notice` state for the feature list-stores.
 @MainActor
 class LoadableStore: ObservableObject {
     @Published var loading = false
     /// Sandy-voiced message for the UI (empty = nothing to show).
     @Published var notice = "" { didSet { noticeSets &+= 1 } }
-    /// Placeholder data because the user is signed out / has no data.
-    @Published var demo = false
     /// آخر جلب فشل بالاتصال والشاشة بتعرض النسخة المحفوظة.
     @Published var offline = false
     /// في محتوى معروض، فخطأ اتصال بيصير «بدون إنترنت» بدل رسالة خطأ.
@@ -114,7 +112,6 @@ class LoadableStore: ObservableObject {
         if heldClear == nil { Self.held.append(self) }
         heldClear = noticeSets
     }
-
 
     static func isConnectionError(_ error: Error) -> Bool {
         (error as? APIError)?.kind == .connection || error is URLError

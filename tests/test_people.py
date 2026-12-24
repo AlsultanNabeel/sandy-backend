@@ -142,7 +142,7 @@ def test_the_api_is_his_own(on, monkeypatch):
     with active_user_profile_context(A):
         pid = P.listed()[0]["id"]
     app = Flask(__name__)
-    monkeypatch.setattr("app.api.people_api.require_tenant", lambda f: f)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
     people_api.register_people_api(app)
     with app.test_request_context(json={"work": "مهندس"}):
         with active_user_profile_context(B):
@@ -163,7 +163,7 @@ def test_the_api_add_of_a_name_two_people_have_is_a_409_in_his_language(on, monk
             {"_id": f"p{n}", "name": P._seal("سامي"), "key": P.match_key("سامي"), "aka": [],
              "relation": "", "work": "", "notes": [], "mentions": 1} for n in (1, 2)])
     app = Flask(__name__)
-    monkeypatch.setattr("app.api.people_api.require_tenant", lambda f: f)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
     people_api.register_people_api(app)
     with app.test_request_context(json={"name": "سامي", "note": "رجع من السفر"}):
         with active_user_profile_context(A), lang.using(language):
@@ -176,7 +176,7 @@ def test_the_chat_turn_names_him(on):
     _run("person_note", name="أحمد", relation="أخوه")
     model = ScriptedModel(text_reply("سلّملي عليه"))
     with active_user_profile_context(A):
-        loop.run_turn("بدي أحكي مع أحمد بكرا", user_id="userA", chat_id="userA", source="web",
+        loop.run_turn("بدي أحكي مع أحمد بكرا", user_id="userA", chat_id="userA",
                       complete=model)
     assert "أحمد (أخوه)" in system_of(model.seen[0])
 
@@ -188,6 +188,6 @@ def test_two_changes_in_one_millisecond_keep_their_order(on, monkeypatch):
     monkeypatch.setattr(_base, "now", lambda: stamp)
     with active_user_profile_context(A), changes.recording("t9"):
         for i in range(12):
-            changes.keep("added", "items", f"row{i}", None, f"n{i}")
+            changes.keep({"op": "created", "coll": "items", "id": f"row{i}", "before": None, "text": f"n{i}"})
         got = [c["row"] for c in changes.of_turn("t9")]
     assert got == [f"row{i}" for i in range(11, -1, -1)]

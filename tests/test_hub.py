@@ -11,6 +11,7 @@ from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_r
 from app import notify
 from app.blocks import items
 from app.brain import confirm, lang, pending
+from app.brain.ctx import needs_confirmation
 from app.features import hub, jobs
 from app.utils.user_profiles import active_user_profile_context
 
@@ -30,7 +31,7 @@ def _held(db, thread="c1", profile=A):
             items.add("shopping", t)
         ids = [r["id"] for r in items.list_items("shopping")]
         held = confirm.with_step(None, "list_delete", {"list": "shopping", "ids": ids}, "امسح التسوق", ids)
-    pending.save(thread, profile["chat_id"], db, held)
+    pending.save(thread, profile["chat_id"], db, held, None)
     return held
 
 
@@ -108,7 +109,7 @@ def test_no_to_a_suggestion_counts_as_refused(on, monkeypatch):
     row = _make()
     with active_user_profile_context(A):
         offered = S.offer(S.get(row["id"]), "summary")
-    pending.save("c2", "userA", on, offered)
+    pending.save("c2", "userA", on, offered, None)
     with active_user_profile_context(A):
         hub.answer("userA", "c2", offered["nonce"], "no")
         assert S.get(row["id"])["status"] == S.REFUSED
@@ -119,7 +120,7 @@ def test_the_api_says_question_gone_in_his_language(on, monkeypatch):
 
     from app.api import hub_api
     app = Flask(__name__)
-    monkeypatch.setattr("app.api.hub_api.require_tenant", lambda f: f)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
     hub_api.register_hub_api(app)
     with app.test_request_context(json={"thread": "c1", "nonce": "x", "said": "yes"}), \
             active_user_profile_context(A), lang.using("en"):
@@ -134,7 +135,17 @@ def test_off_without_the_switch(on, monkeypatch):
     from app.api import hub_api
     monkeypatch.setenv("SANDY_FLAGS", "{}")
     app = Flask(__name__)
-    monkeypatch.setattr("app.api.hub_api.require_tenant", lambda f: f)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
     hub_api.register_hub_api(app)
     with app.test_request_context():
         assert app.view_functions["api_hub"](claims={"user_id": "userA"})[1] == 404
+
+
+@pytest.mark.parametrize("result, destructive", [
+    (needs_confirmation("أحذف الجهاز"), True), (needs_confirmation("أشيل جدول"), True),
+    (needs_confirmation("أضيف ٣ مهام", ["s:1"], destructive=False), False)])
+def test_the_tool_says_whether_its_yes_takes_something_away(on, result, destructive):
+    """A dropped table (`table_change`) and a removed device were not marked: guessed by the tool's name."""
+    pending.save("c1", "userA", on, confirm.add(None, "table_change", {}, result), None)
+    with active_user_profile_context(A):
+        assert hub.read("userA")["waiting"][0].get("destructive", False) is destructive

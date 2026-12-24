@@ -21,7 +21,7 @@ def test_a_tap_opens_the_photo_full_screen():
 def test_the_viewer_has_what_he_asked_for():
     viewer = _src("PhotoViewer.swift")
     for piece in ("MagnificationGesture", "onTapGesture(count: 2)", ".tabViewStyle(.page",
-                  "ShareLink(", "UIImageWriteToSavedPhotosAlbum", "PhotoEditSheet(",
+                  "ShareLink(", "PhotoSaver.save(", "PhotoEditSheet(",
                   "photos.ask", "store.change("):
         assert piece in viewer, piece
 

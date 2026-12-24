@@ -4,13 +4,13 @@ The robot keeps no log of its own a person can read without a cable, and the hea
 only the last of everything (its last reset reason, its uptime). So each thing worth knowing is
 kept here as it happens, one row each, per account, gone by itself after `KEEP_DAYS`:
 
-- from the board (firmware 0.13.17 on, capability `events`), on `sandy/node/<id>/event`
-  (`mqtt_ingest`): ``{"k": kind, "why": why, "d": detail?, "t": epoch?, "up": ms?}``. `boot`
+- from the board (firmware 0.13.17 on, capability `events`), an `event`
+  on its control link (`api/control_ws`): ``{"k": kind, "why": why, "d": detail?, "t": epoch?, "up": ms?}``. `boot`
   with its reset reason (and why it restarted itself, when it did), `crash` (the core dump's
   task and backtrace, read on the boot after), `wake`, `call`, `radio`, `status` (a part's
   status changing: LINK LOST, NO WIFI, LOW MEMORY...), `wifi`;
-- from the server itself, for any firmware: `offline` and `online` as its heartbeat says it
-  went or came back, and `boot` from a heartbeat whose restart count went up, for a board
+- from the server itself, for any firmware: `offline` and `online` as its control link
+  closes and opens, and `boot` from a heartbeat whose restart count went up, for a board
   that sends no events of its own (`from_heartbeat`).
 
 Read back in his scope only (`recent`): the app's «what happened» page (`GET /api/robot/events`)
@@ -38,7 +38,8 @@ COLL = "sandy_robot_events"
 KEEP_DAYS = 30
 CAPABILITY = "events"
 
-KINDS = frozenset({"boot", "crash", "wake", "call", "radio", "status", "wifi", "offline", "online"})
+KINDS = frozenset({"boot", "crash", "wake", "call", "radio", "status", "wifi", "update",
+                   "offline", "online"})
 
 # esp_reset_reason_t, in ESP-IDF's order (esp_system.h).
 RESET_REASONS = (
@@ -136,12 +137,12 @@ def record(node_id: str, user_id: str, kind: str, why: str = "", detail: str = "
     except (PyMongoError, InvalidDocument) as e:  # one lost row never breaks the ingest
         logger.debug("[robot_events] insert failed: %s", e)
         return False
-    logger.info("[robot_events] %s %s %s %s", node_id, kind, row["why"], row["detail"][:60])
+    logger.info("[robot_events] %s %s %s %s", node_id, kind, row["why"], row["detail"])
     return True
 
 
 def ingest(node_id: str, payload: Any) -> bool:
-    """A board's own event (`sandy/node/<id>/event`), kept under the account that owns it."""
+    """A board's own event (from its control link), kept under the account that owns it."""
     if not isinstance(payload, dict):
         return False
     from app.features.node_store import get_node_any_tenant
@@ -158,7 +159,7 @@ def ingest(node_id: str, payload: Any) -> bool:
 
 
 def from_heartbeat(node_id: str, current: Dict[str, Any], online: bool,
-                   telemetry: Optional[Dict[str, Any]], heard: bool,
+                   telemetry: Optional[Dict[str, Any]],
                    capabilities: Optional[List[str]] = None) -> None:
     """What the heartbeat alone tells: it went, it came back, it restarted (for a board that
     sends no `boot` of its own). Never raises."""
@@ -168,9 +169,9 @@ def from_heartbeat(node_id: str, current: Dict[str, Any], online: bool,
             return
         was_online = bool(current.get("online"))
         if was_online and not online:
-            record(node_id, user_id, "offline", "heartbeat_will")
+            record(node_id, user_id, "offline", "link_closed")
             return
-        if not heard or not online:
+        if not online:
             return
         if not was_online:
             record(node_id, user_id, "online")

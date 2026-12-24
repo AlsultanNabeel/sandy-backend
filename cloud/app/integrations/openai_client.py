@@ -4,12 +4,14 @@
 `openai_direct_client()` is the fallback when Azure fails.
 """
 
+import functools
 import logging
 import os
 import threading
 import time
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
+from app.utils import http_read
 from app.utils.circuit_breaker import CircuitBreaker, CircuitOpenError
 
 logger = logging.getLogger(__name__)
@@ -29,10 +31,9 @@ def _chat_client_and_model(
     azure_openai_client: Optional[Any] = None,
     openai_model: Optional[str] = None,
     azure_chat_deployment: Optional[str] = None,
-    prefer_azure: bool = True,
     model_hint: Optional[str] = None,
 ) -> tuple:
-    if prefer_azure and azure_openai_client is not None:
+    if azure_openai_client is not None:
         model_name = model_hint or azure_chat_deployment or openai_model
         return azure_openai_client, model_name
 
@@ -49,7 +50,6 @@ def create_chat_completion(
     temperature: float = 0.7,
     max_tokens: int = 500,
     response_format: Optional[Dict[str, Any]] = None,
-    prefer_azure: bool = True,
     model_hint: Optional[str] = None,
     timeout: Optional[float] = None,
     stream: bool = False,
@@ -62,7 +62,6 @@ def create_chat_completion(
         azure_openai_client=azure_openai_client,
         openai_model=openai_model,
         azure_chat_deployment=azure_chat_deployment,
-        prefer_azure=prefer_azure,
         model_hint=model_hint,
     )
 
@@ -84,12 +83,13 @@ def create_chat_completion(
 
     provider = "azure" if client is azure_openai_client and client is not None else "openai"
     t0 = time.perf_counter()
+    breaker = breaker or _cb
     try:
-        resp = (breaker or _cb).call(_create_chat_adapting, client, kwargs)
+        resp = (breaker.open if stream else breaker.call)(_create_chat_adapting, client, kwargs)
     except CircuitOpenError:
         raise RuntimeError("[OpenAI] Circuit OPEN — AI service temporarily unavailable")
     if stream:
-        return _counting_stream(resp, provider, str(model_name or ""), t0)
+        return _CountingStream(resp, breaker, provider, str(model_name or ""), t0)
     # Priced by the model that answered: an Azure deployment has a name of its own.
     _note_usage(provider, str(getattr(resp, "model", None) or model_name or ""),
                 getattr(resp, "usage", None), t0)
@@ -103,12 +103,46 @@ def _note_usage(provider: str, model: str, usage: Any, t0: float) -> None:
     trace_store.note_usage(provider, model, usage, ms=(time.perf_counter() - t0) * 1000)
 
 
-def _counting_stream(stream: Any, provider: str, model: str, t0: float) -> Iterator[Any]:
-    for chunk in stream:
+class _CountingStream:
+    """The chunks of ``stream``, each answer's tokens noted from its last chunk. ``close`` is for a
+    reader that stops early (the light step at its first tool call): the little that is left is
+    read off its thread, for the tokens in the last chunk, then the HTTP stream is closed."""
+
+    def __init__(self, stream: Any, breaker: CircuitBreaker, provider: str, model: str, t0: float) -> None:
+        self._stream, self._breaker = stream, breaker
+        self._provider, self._model, self._t0 = provider, model, t0
+        self._counted = False
+
+    def __iter__(self) -> Iterator[Any]:
+        for chunk in self._breaker.watched(self._stream):
+            self._count(chunk)
+            yield chunk
+
+    def _count(self, chunk: Any) -> None:
         usage = getattr(chunk, "usage", None)
         if usage is not None:
-            _note_usage(provider, str(getattr(chunk, "model", None) or model), usage, t0)
-        yield chunk
+            self._counted = True
+            _note_usage(self._provider, str(getattr(chunk, "model", None) or self._model),
+                        usage, self._t0)
+
+    def close(self) -> None:
+        if self._counted:
+            self._shut()
+            return
+        from app.utils.thread_pool import submit_background
+        submit_background(self._rest, _label="stream_rest")
+
+    def _rest(self) -> None:
+        try:
+            for chunk in self._stream:
+                self._count(chunk)
+        finally:
+            self._shut()
+
+    def _shut(self) -> None:
+        close = getattr(self._stream, "close", None)
+        if close is not None:
+            close()
 
 
 # Scanned by name so 'error' in the error repr is never mistaken for a param.
@@ -164,9 +198,12 @@ def _create_chat_adapting(client: Any, kwargs: Dict[str, Any]) -> Any:
                 continue
             if param and param in kwargs and param not in _protected:
                 kwargs.pop(param)
-                quirks[param] = None
-                logger.info("[openai] %s rejects %s — dropped from now on",
-                            kwargs.get("model"), param)
+                # Only a knob the model does not have is remembered. Another (`response_format`) may
+                # be one bad value of this call: remembered, it turned JSON off for everyone.
+                if param in _TUNABLE_PARAMS:
+                    quirks[param] = None
+                logger.info("[openai] %s rejects %s — dropped%s", kwargs.get("model"), param,
+                            " from now on" if param in quirks else " for this call")
                 continue
             raise
     return client.chat.completions.create(**kwargs)
@@ -179,36 +216,10 @@ def make_chat_completion_fn(
     azure_chat_deployment: Optional[str] = None,
     breaker: Optional[CircuitBreaker] = None,
 ) -> Callable[..., Any]:
-
-    def _bound(
-        messages: List[Dict[str, Any]],
-        temperature: float = 0.7,
-        max_tokens: int = 500,
-        response_format: Optional[Dict[str, Any]] = None,
-        prefer_azure: bool = True,
-        model_hint: Optional[str] = None,
-        timeout: Optional[float] = None,
-        stream: bool = False,
-        tools: Optional[List[Dict[str, Any]]] = None,
-    ) -> Any:
-        return create_chat_completion(
-            messages=messages,
-            openai_client=openai_client,
-            azure_openai_client=azure_openai_client,
-            openai_model=openai_model,
-            azure_chat_deployment=azure_chat_deployment,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            response_format=response_format,
-            prefer_azure=prefer_azure,
-            model_hint=model_hint,
-            timeout=timeout,
-            stream=stream,
-            tools=tools,
-            breaker=breaker,
-        )
-
-    return _bound
+    """`create_chat_completion` with whom it asks already settled."""
+    return functools.partial(create_chat_completion, openai_client=openai_client,
+                             azure_openai_client=azure_openai_client, openai_model=openai_model,
+                             azure_chat_deployment=azure_chat_deployment, breaker=breaker)
 
 
 _chat_fn: Optional[Callable[..., Any]] = None
@@ -242,8 +253,10 @@ def chat_fn() -> Callable[..., Any]:
         if AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY and AZURE_OPENAI_CHAT_DEPLOYMENT:
             # max_retries=0: the SDK's retry-on-timeout would multiply every deadline.
             azure = AzureOpenAI(azure_endpoint=AZURE_OPENAI_ENDPOINT, api_key=AZURE_OPENAI_API_KEY,
-                                api_version=AZURE_OPENAI_API_VERSION, max_retries=0)
-        direct = OpenAI(api_key=OPENAI_API_KEY, max_retries=0) if OPENAI_API_KEY else None
+                                api_version=AZURE_OPENAI_API_VERSION, max_retries=0,
+                                http_client=http_read.sdk_http())
+        direct = (OpenAI(api_key=OPENAI_API_KEY, max_retries=0, http_client=http_read.sdk_http())
+                  if OPENAI_API_KEY else None)
         if azure is None and direct is None:
             raise ConfigError("[openai] no OpenAI/Azure credentials configured")
         _chat_fn = make_chat_completion_fn(
@@ -272,7 +285,8 @@ def fallback_fn() -> Optional[Callable[..., Any]]:
         if _fallback_fn is None:
             azure = AzureOpenAI(azure_endpoint=config.AZURE_OPENAI_ENDPOINT,
                                 api_key=config.AZURE_OPENAI_API_KEY,
-                                api_version=config.AZURE_OPENAI_API_VERSION, max_retries=0)
+                                api_version=config.AZURE_OPENAI_API_VERSION, max_retries=0,
+                                http_client=http_read.sdk_http())
             _fallback_fn = make_chat_completion_fn(
                 openai_client=azure, azure_openai_client=azure,
                 azure_chat_deployment=config.AZURE_OPENAI_CHAT_FALLBACK_DEPLOYMENT,
@@ -297,12 +311,14 @@ def responses_client() -> Any:
                 _responses_client = OpenAI(
                     base_url=config.AZURE_OPENAI_ENDPOINT.rstrip("/") + "/openai/v1/",
                     api_key=config.AZURE_OPENAI_API_KEY, max_retries=0,
-                    timeout=DEFAULT_CHAT_TIMEOUT_S * 2)
+                    timeout=DEFAULT_CHAT_TIMEOUT_S * 2, http_client=http_read.sdk_http())
     return _responses_client
 
 
 def create_response(**kwargs: Any) -> Any:
     """One Responses API call behind its own breaker (twice the chat deadline: it thinks)."""
+    if kwargs.get("stream"):
+        return _cb_responses.watched(_cb_responses.open(responses_client().responses.create, **kwargs))
     return _cb_responses.call(responses_client().responses.create, **kwargs)
 
 
@@ -325,5 +341,5 @@ def openai_direct_client() -> Any:
             return None
         from openai import OpenAI
         _direct_client = OpenAI(api_key=OPENAI_API_KEY, max_retries=0,
-                                timeout=DEFAULT_CHAT_TIMEOUT_S)
+                                timeout=DEFAULT_CHAT_TIMEOUT_S, http_client=http_read.sdk_http())
     return _direct_client

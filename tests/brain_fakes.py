@@ -41,9 +41,12 @@ class ScriptedModel:
     def __init__(self, *replies: Reply):
         self.replies: List[Reply] = list(replies)
         self.seen: List[List[Dict[str, Any]]] = []
+        # The names of the tools each step was sent (`tool_groups`).
+        self.tool_names: List[List[str]] = []
 
     def __call__(self, messages, tools, on_text=None) -> Optional[Reply]:
         self.seen.append([dict(m) for m in messages])
+        self.tool_names.append([t["function"]["name"] for t in tools])
         reply = self.replies.pop(0) if self.replies else Reply(text="خلصت")
         if on_text and reply.text:
             on_text(reply.text)
@@ -66,7 +69,7 @@ def text_reply(text: str) -> Reply:
 
 def on_node(output: str, node_id: str = "n1") -> Dict[str, Any]:
     """A device transport: ``output`` on a node the active tenant paired, paired here if it
-    is not yet. A raw MQTT topic is no transport any more; every device is a node output."""
+    is not yet. Every device is a node output."""
     from app.utils.user_profiles import current_user_id
 
     appdb.get_db()["sandy_nodes"].update_one(

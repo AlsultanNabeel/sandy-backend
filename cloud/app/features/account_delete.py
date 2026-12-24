@@ -30,7 +30,6 @@ _BY_USER: List[str] = [
     "sandy_usage_daily",
     "sandy_usage_rl",
     "sandy_traces",
-    "sandy_active_user_profile",
     # Cached voice prompt: holds the user's name and lists verbatim.
     "sandy_prompt_cache",
     # Chat threads and their lines (no `sandy_` prefix).
@@ -72,6 +71,8 @@ _BY_USER: List[str] = [
     "sandy_radio",
     # What happened on his robot, thirty days (`features/robot_events.py`).
     "sandy_robot_events",
+    # An alert about his robot (`features/monitor.py`, `user_id` on a robot's row only).
+    "sandy_monitor",
     # Her face between tasks: what she did last, the moves she learned (`features/idle_life.py`).
     "sandy_idle_life",
     # Chat attachments and the images Sandy drew (bytes inline).
@@ -135,8 +136,6 @@ NOT_ERASED: Dict[str, str] = {
     "sandy_ota_asks": "a robot's last check-for-updates ask, keyed by node, one minute then TTL",
     "sandy_env": "the server's own environment mark (prod or staging), not a person's",
     "node_sightings": "boards nobody paired, keyed by board, a day then TTL; no person in it",
-    "broker_logins_to_revoke": "released boards' broker logins, keyed by board, for the "
-                               "owner to revoke; goes when the login leaves the table",
     "node_pending_erase": "a released board's erase it still owes, keyed by board; it must "
                           "outlive the account that released it, thirty days then TTL",
     "sandy_firmware": "firmware releases, the same for every board",
@@ -161,7 +160,8 @@ def _id_forms(user_id: str) -> List[Any]:
     return forms
 
 
-# GridFS photo bytes have no user field; removed via each sandy_photos row's grid_id.
+# GridFS photo bytes: found by each sandy_photos row's grid_id, and by the account's id on the
+# file itself (`metadata.user_id`, on photos saved since 23 Dec 2026).
 _PHOTO_BUCKET = "sandy_photo_files"
 
 
@@ -171,6 +171,9 @@ def _erase_photo_blobs(db, forms: List[Any]) -> int:
     ids = [row["grid_id"] for row in db["sandy_photos"].find(
         {"$or": [{"user_id": {"$in": forms}}, {"chat_id": {"$in": forms}}]},
         {"grid_id": 1}) if row.get("grid_id") is not None]
+    # بلا سقف: the files whose row was lost.
+    ids += [f["_id"] for f in db[f"{_PHOTO_BUCKET}.files"].find(
+        {"metadata.user_id": {"$in": [str(x) for x in forms]}, "_id": {"$nin": ids}}, {"_id": 1})]
     if not ids:
         return 0
     db[f"{_PHOTO_BUCKET}.chunks"].delete_many({"files_id": {"$in": ids}})
@@ -188,8 +191,12 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
     if db is None:
         return {"ok": False, "error": "no_store"}
 
-    # His browser's sessions close before their rows go (Steel would keep them a quarter hour).
-    from app.features import browser_job
+    # What still runs for him stops first, or it writes again into what was erased: his work in
+    # the background, his calls, and his browser's sessions (Steel would keep them a quarter hour).
+    from app.api.voice_ws import calls
+    from app.features import browser_job, jobs
+    jobs.stop_for(user_id)
+    calls.end_for(user_id)
     try:
         browser_job.stop_for(user_id)
     except (PyMongoError, RuntimeError, OSError):

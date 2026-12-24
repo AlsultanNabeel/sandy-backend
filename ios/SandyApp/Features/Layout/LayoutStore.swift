@@ -18,20 +18,28 @@ final class PageModel: ObservableObject {
 /// file is written on the cache's own queue. One file per account (`DiskCache`).
 actor LayoutRepository {
     private static let key = "layout.v2"
+    private static let unsentKey = "layout.unsent"
 
     func cached(userId: String?) -> LayoutDocument? {
         DiskCache.load(LayoutDocument.self, key: Self.key, userId: userId)
     }
 
-    func keep(_ doc: LayoutDocument, userId: String?) {
+    func keep(_ doc: LayoutDocument, unsent: Bool = false, userId: String?) {
         DiskCache.save(doc, key: Self.key, userId: userId)
+        DiskCache.save(unsent, key: Self.unsentKey, userId: userId)
+    }
+
+    /// The copy on disk has an arrangement of his the server has not taken yet.
+    func isUnsent(userId: String?) -> Bool {
+        DiskCache.load(Bool.self, key: Self.unsentKey, userId: userId) ?? false
     }
 }
 
 /// His whole arrangement on the phone: opens on the copy on disk, then the server's. An edit
 /// shows at once and goes out a moment later as one save (a burst of edits is one request); the
-/// server's clean copy with its new revision is what stays. A 409 (changed by talk or on another
-/// phone meanwhile) takes the server's copy. Not observed by any view: views observe a page.
+/// server's clean copy with its new revision is what stays. One that did not reach the server
+/// (no network) is kept and goes before anything is read. A 409 (changed by talk or on another
+/// phone meanwhile) takes the server's copy, and says so. Not observed by any view: views observe a page.
 @MainActor
 final class LayoutStore {
     static let shared = LayoutStore()
@@ -39,7 +47,10 @@ final class LayoutStore {
     private(set) var doc: LayoutDocument = .initial
     private var models: [String: PageModel] = [:]
     private let repository = LayoutRepository()
-    private var saving: Task<Void, Never>?
+    /// The pause before a save; only it is ever cancelled, never a save on its way.
+    private var waiting: Task<Void, Never>?
+    private var sending = false
+    private var unsent = false
     private var restored = false
     /// Bumped on every edit on the phone: a read that began before one is dropped when it lands.
     private var edits = 0
@@ -72,10 +83,16 @@ final class LayoutStore {
             restored = true
             if let cached = await repository.cached(userId: userId), inSession, edits == 0 {
                 show(cached.sanitized())
+                unsent = await repository.isUnsent(userId: userId)
             }
         }
+        guard inSession, waiting == nil, !sending else { return }
+        if unsent {
+            await save(api: api, quiet: true)
+            return
+        }
         let began = edits
-        guard let got = try? await api.layout(), inSession, began == edits, saving == nil else { return }
+        guard let got = try? await api.layout(), inSession, began == edits, waiting == nil, !sending else { return }
         show(got.sanitized())
         await repository.keep(got, userId: userId)
     }
@@ -84,23 +101,30 @@ final class LayoutStore {
     func commit(_ new: LayoutDocument, api: APIClient) {
         edits += 1
         show(new)
+        unsent = true
         let userId = api.currentUserId
-        Task { await repository.keep(new, userId: userId) }
-        saving?.cancel()
-        saving = Task { [weak self] in
+        Task { await repository.keep(new, unsent: true, userId: userId) }
+        waiting?.cancel()
+        waiting = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
+            self?.waiting = nil
             await self?.save(api: api)
         }
     }
 
-    private func save(api: APIClient) async {
-        let sending = doc
+    /// `quiet`: a try of its own on opening; it says nothing when there is still no network.
+    private func save(api: APIClient, quiet: Bool = false) async {
+        // The one on its way sends what changed meanwhile when it lands.
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
+        let sent = doc
         do {
-            let got = try await api.saveLayout(sending)
+            let got = try await api.saveLayout(sent)
             guard inSession else { return }
-            saving = nil
-            if doc == sending {
+            if doc == sent {
+                unsent = false
                 show(got.sanitized())
                 await repository.keep(got, userId: api.currentUserId)
             } else {
@@ -110,21 +134,30 @@ final class LayoutStore {
                 commit(next, api: api)
             }
         } catch let error as APIError where error.status == 409 {
-            saving = nil
+            guard inSession else { return }
+            unsent = false
             NoticeCenter.shared.post(LanguageManager.shared.s("layout.changedElsewhere"))
             edits += 1
-            await load(api: api)
+            Task { await load(api: api) }   // once this save has ended
         } catch {
-            saving = nil
-            guard !error.isCancellation else { return }
-            NoticeCenter.shared.post(LanguageManager.shared.s("layout.saveFailed"))
+            guard inSession, !error.isCancellation else { return }
+            let status = (error as? APIError)?.status ?? 0
+            if (400..<500).contains(status), ![401, 408, 429].contains(status) {
+                // The server will not have it, now or later: it is not sent again.
+                unsent = false
+                await repository.keep(sent, userId: api.currentUserId)
+                NoticeCenter.shared.post(LanguageManager.shared.s("layout.saveFailed"))
+            } else if !quiet {
+                NoticeCenter.shared.post(LanguageManager.shared.s("layout.keptForLater"))
+            }
         }
     }
 
     /// Signed out: the next account starts from the pages as they start.
     func reset() {
-        saving?.cancel()
-        saving = nil
+        waiting?.cancel()
+        waiting = nil
+        unsent = false
         restored = false
         edits = 0
         session = AccountSession.generation

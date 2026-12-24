@@ -27,7 +27,8 @@ final class PhotoAddTests: XCTestCase {
         StubNetwork.install { request in
             let url = request.url?.absoluteString ?? ""
             if request.httpMethod == "POST" {
-                return (200, Data(#"{"ok":true,"id":"new","item":{"id":"new","name":"المؤتمر","caption":"","tags":["شغل"],"albums":["شغل"],"groups":[],"created_at":""}}"#.utf8))
+                return (200, Data((#"{"ok":true,"id":"new","item":{"id":"new","name":"المؤتمر","caption":"","# +
+                    #""tags":["شغل"],"albums":["شغل"],"groups":[],"created_at":""}}"#).utf8))
             }
             if url.contains("/albums") { return (200, Data(#"{"items":[]}"#.utf8)) }
             // The list read before the new photo is in it.

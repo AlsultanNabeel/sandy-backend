@@ -115,7 +115,7 @@ def test_weather_with_no_city_is_where_they_live(tenant, monkeypatch):
 
     asked = []
     monkeypatch.setattr(weather, "get_weather", lambda city: asked.append(city) or {"x": 1})
-    monkeypatch.setattr(weather, "format_weather_for_prompt", lambda d: "مشمس")
+    monkeypatch.setattr(weather, "format_weather_for_prompt", lambda d, day: "مشمس")
     tenant["sandy_users"].insert_one({"_id": "userA", "city": "Ramallah"})
     assert _run("weather")["ok"] and asked == ["Ramallah"]
     # No saved city: no guessed or default one (it was Egypt's for everyone); she asks.
@@ -219,3 +219,19 @@ def test_a_purchase_never_links_another_accounts_item(tenant):
         _turn("b", "remember", kind="expense", text="خبز", data={"amount": 5})
         assert "item_ids" not in (entries.list_entries("expense")[0].get("data") or {})
 
+
+
+def test_a_purchase_linked_while_the_category_lands_keeps_both(tenant, monkeypatch):
+    """The tick that links an expense to its item wrote back the whole row it read, so a
+    category that landed in between was lost."""
+    from app.brain import tools_blocks
+    eid = entries.add("expense", "خبز", {"amount": 5}, embed=False)
+    bread = items.add("shopping", "خبز")
+    alike = tools_blocks._alike
+
+    def category_lands(a, b):
+        entries.update(eid, data={"category": "food"}, embed=False, merge=True)
+        return alike(a, b)
+    monkeypatch.setattr(tools_blocks, "_alike", category_lands)
+    assert _turn("buy", "list_update", id=bread, done=True)[0]["ok"]
+    assert entries.get(eid)["data"] == {"amount": 5, "category": "food", "item_ids": [bread]}

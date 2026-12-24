@@ -13,25 +13,18 @@ through `idle_moves`, `birthday_set` and `coming_home`, so every place shows the
 """
 from __future__ import annotations
 
-import functools
 from typing import Any, Dict
 
 from flask import jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import switched
 from app.blocks import events
 from app.brain import lang, tools_idle
 from app.brain.ctx import TurnCtx
 from app.features import idle_life
 
 
-def _switched(view):
-    @functools.wraps(view)
-    def wrapped(*args, claims, **kwargs):
-        if not idle_life.offered(claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
-        return view(*args, claims=claims, **kwargs)
-    return require_tenant(wrapped)
+_switched = switched(lambda user_id: idle_life.offered(user_id))
 
 
 def _iso(dt) -> Any:

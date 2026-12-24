@@ -25,7 +25,8 @@ final class ChatPartsTests: XCTestCase {
     func testEveryShapeReads() throws {
         let parts = ChatPart.list(json(#"""
         [{"type":"callout","tone":"warn","text":"قربت من الحد"},
-         {"type":"chart","kind":"bar","title":"مصاريف","unit":"₪","points":[{"label":"أكل","value":120},{"label":"مواصلات","value":40.5}]},
+         {"type":"chart","kind":"bar","title":"مصاريف","unit":"₪",
+          "points":[{"label":"أكل","value":120},{"label":"مواصلات","value":40.5}]},
          {"type":"link","url":"https://example.com/a","title":"صفحة","site":"example.com"},
          {"type":"action","do":"undo","label":"تراجع","turn":"abcdefgh12"},
          {"type":"action","do":"send","label":"اه","text":"اه"}]
@@ -113,7 +114,9 @@ final class ChatPartsTests: XCTestCase {
         XCTAssertEqual(body["message"] as? String, "اه")
         XCTAssertEqual(store.messages.map(\.role), ["sandy", "user", "sandy"])
         XCTAssertEqual(store.messages[0].parts, [.callout(tone: .info, text: "بتنبعت باسمك")])
-        await settle { StubNetwork.requests.contains { $0.httpMethod == "GET" && $0.url?.path == "/api/conversations" } }
+        await settle {
+            StubNetwork.requests.contains { $0.httpMethod == "GET" && $0.url?.path == "/api/conversations" }
+        }
     }
 
     /// The undo button runs `POST /api/undo` once and goes; refused, it comes back to try again.

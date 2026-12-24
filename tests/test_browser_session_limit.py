@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from app.brain import lang
 from app.features import browser_job
+from app.features import browser_told
 from app.integrations import steel_client
 
 FULL = steel_client.SESSION_MS / 1000 - browser_job.SESSION_MARGIN_S
@@ -35,7 +36,7 @@ def test_a_shorter_wait_is_told_as_it_was():
     row = {"status": browser_job.STOPPED, "reason": "expired", "site": "s.example", "waited_s": 120}
     for language, words in ((lang.AR, "٢"), (lang.EN, "2 minutes")):
         with lang.using(language):
-            line = browser_job.told(row)
+            line = browser_told.told(row)
             assert words in line or "2" in line
     with lang.using(lang.EN):
-        assert "5 minutes" in browser_job.told({**row, "waited_s": None})
+        assert "5 minutes" in browser_told.told({**row, "waited_s": None})

@@ -10,7 +10,7 @@ from app.blocks.kinds import LIST, LOG, SCHEDULE, KindError, validate
 def test_every_row_is_complete_and_unique():
     seen = set()
     for k in kinds.KINDS:
-        assert k.block in kinds.BLOCKS
+        assert k.block in (kinds.LOG, kinds.LIST, kinds.SCHEDULE)
         assert k.name and k.ar and k.en and k.icon
         assert (k.block, k.name) not in seen
         seen.add((k.block, k.name))

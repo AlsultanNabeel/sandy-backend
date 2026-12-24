@@ -6,16 +6,20 @@ extension APIClient {
         let value: String
         init(from decoder: Decoder) throws {
             let c = try decoder.singleValueContainer()
-            if let s = try? c.decode(String.self) { value = s }
-            else if let i = try? c.decode(Int.self) { value = String(i) }
-            else if let d = try? c.decode(Double.self) { value = String(d) }
-            else { value = "" }
+            if let s = try? c.decode(String.self) {
+                value = s
+            } else if let i = try? c.decode(Int.self) {
+                value = String(i)
+            } else if let d = try? c.decode(Double.self) {
+                value = String(d)
+            } else {
+                value = ""
+            }
         }
     }
 
     private struct ScenesResponse: Decodable {
         let items: [Row]?
-        let demo: Bool?
         struct Row: Decodable {
             let name: String?
             let label: String?
@@ -28,7 +32,7 @@ extension APIClient {
         }
     }
 
-    func getScenes() async throws -> ListResult<DeviceScene> {
+    func getScenes() async throws -> [DeviceScene] {
         let r: ScenesResponse = try await fetch("/api/life/scenes")
         let parsed: [DeviceScene] = (r.items ?? []).compactMap { row in
             guard let name = row.name, !name.isEmpty else { return nil }
@@ -40,7 +44,7 @@ extension APIClient {
                                icon: row.icon ?? "🎛️",
                                actions: acts)
         }
-        return ListResult(items: parsed, demo: r.demo ?? false)
+        return parsed
     }
 
     private struct SceneName: Encodable {
@@ -62,10 +66,17 @@ extension APIClient {
     // ok = طُبّق المشهد، online = وصل لجهاز واحد على الأقل، passedOver = اللي تخطّاه: أجهزة لوحها
     // غايب، والكلمات القديمة (متل ضو الغرفة) اللي ما في جهاز عنده إلها.
     @discardableResult
-    func applyScene(name: String) async throws -> (ok: Bool, online: Bool, passedOver: [String]) {
+    func applyScene(name: String) async throws -> SceneApplied {
         let r: ApplySceneResponse = try await fetch("/api/life/scenes/apply", method: "POST",
                                                     body: SceneName(name: name))
-        return (r.ok ?? false, r.online ?? false, (r.offline ?? []) + (r.skipped ?? []))
+        return SceneApplied(ok: r.ok ?? false, online: r.online ?? false,
+                            passedOver: (r.offline ?? []) + (r.skipped ?? []))
+    }
+
+    struct SceneApplied {
+        let ok: Bool
+        let online: Bool
+        let passedOver: [String]
     }
 
     private struct SceneCreate: Encodable {

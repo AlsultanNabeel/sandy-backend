@@ -1,0 +1,14 @@
+{
+ "CVE-2026-29036": {
+  "until": "2027-01-24",
+  "why": "cJSON 1.7.19: no fix yet, and the robot does not call the affected parts of cJSON"
+ },
+ "CVE-2026-67215": {
+  "until": "2027-01-24",
+  "why": "cJSON 1.7.19: no fix yet, and the robot does not call the affected parts of cJSON"
+ },
+ "CVE-2026-67216": {
+  "until": "2027-01-24",
+  "why": "cJSON 1.7.19: no fix yet, and the robot does not call the affected parts of cJSON"
+ }
+}

@@ -7,6 +7,7 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app.brain import loop, model, responses
+from app.features import users_store
 from app.utils.user_profiles import active_user_profile_context
 
 
@@ -18,7 +19,11 @@ def steps(monkeypatch):
     monkeypatch.setattr("app.config.SANDY_LIGHT_DEPLOYMENT", "", raising=False)
     asked, light, big = [], [], []
 
-    def light_step(messages, tools, on_text=None, *, model_hint=None, deadline=None):
+    def light_step(messages, tools, on_text=None, *, model_hint=None, deadline=None,
+                   until_tool=False):
+        # Stopping at its first tool call is what makes a handed-off turn cost no more than
+        # the light model's first tokens (`model._from_stream`).
+        assert until_tool, "the light step must stop at its first tool call"
         asked.append(("light", model_hint))
         out = light.pop(0)
         if isinstance(out, Exception):
@@ -40,7 +45,7 @@ def steps(monkeypatch):
 
 def _turn(message, user="userA"):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id=user, chat_id=user, source="web")
+        return loop.run_turn(message, user_id=user, chat_id=user)
 
 
 def test_a_plain_answer_is_the_light_models_alone(brain_db, steps):  # noqa: F811
@@ -91,12 +96,18 @@ def test_a_named_light_deployment_is_the_one_asked(brain_db, steps, monkeypatch)
     assert asked == [("light", "gpt-4.1-mini")]
 
 
-def test_off_sends_every_step_to_the_big_model(brain_db, steps, monkeypatch):  # noqa: F811
-    asked, _light, big = steps
-    monkeypatch.setattr("app.config.SANDY_LIGHT_DEPLOYMENT", "off", raising=False)
+def test_his_choice_of_the_big_model_sends_it_every_step_and_only_his(brain_db, steps, monkeypatch):  # noqa: F811
+    asked, light, big = steps
+    monkeypatch.setenv("SANDY_FLAGS", '{"responses_api": ["userA", "userB"]}')
+    brain_db["sandy_users"].insert_many([{"_id": "userA"}, {"_id": "userB"}])
+    assert users_store.set_persona("userA", reply_model="big")
     big.append(model.Reply(text="أهلين"))
     _turn("مرحبا")
     assert asked == [("big", None)]
+    asked.clear()
+    light.append(model.Reply(text="أهلين"))
+    _turn("مرحبا", user="userB")
+    assert asked == [("light", None)]
 
 
 def test_on_chat_completions_already_there_is_no_light_step(brain_db, steps, monkeypatch):  # noqa: F811

@@ -95,7 +95,7 @@ struct RobotScreenControls: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .disabled(!enabled || store.demo)
+        .disabled(!enabled)
         .onChange(of: picked) { _, item in Task { await upload(item) } }
     }
 
@@ -114,7 +114,7 @@ struct RobotScreenControls: View {
             // A small JPEG made here: an iPhone photo is HEIC (the server cannot open it) and
             // full size is past its 8 MB; the screen is 240 px, so 480 is plenty.
             guard let data = try await item.loadTransferable(type: Data.self),
-                  let jpeg = ImageDownscale.jpeg(from: data, maxPixel: 480) else {
+                  let jpeg = await ImageDownscale.smaller(data, maxPixel: 480) else {
                 imageNotice = lang.s("robot.control.image.unreadable")
                 return
             }
@@ -178,7 +178,7 @@ struct NeckDial: View {
             .environment(\.layoutDirection, .leftToRight)
         }
         .frame(maxWidth: .infinity)
-        .disabled(!enabled || store.demo)
+        .disabled(!enabled)
         .onAppear { angle = Self.level(device.state, fallback: middle) }
         .onChange(of: device.state) { _, new in
             if !dragging { angle = Self.level(new, fallback: angle) }
@@ -205,12 +205,14 @@ struct NeckDial: View {
             let knob = CGPoint(x: centre.x + radius * cos(theta), y: centre.y - radius * sin(theta))
             ZStack {
                 Path { p in
-                    p.addArc(center: centre, radius: radius, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                    p.addArc(center: centre, radius: radius, startAngle: .degrees(180), endAngle: .degrees(0),
+                             clockwise: false)
                 }
                 .stroke(Theme.Colors.surface, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 Path { p in
                     // From under the number out to the knob, so it never crosses the words.
-                    p.move(to: CGPoint(x: centre.x + radius * 0.62 * cos(theta), y: centre.y - radius * 0.62 * sin(theta)))
+                    p.move(to: CGPoint(x: centre.x + radius * 0.62 * cos(theta),
+                                       y: centre.y - radius * 0.62 * sin(theta)))
                     p.addLine(to: knob)
                 }
                 .stroke(Theme.Colors.accent.opacity(0.5), style: StrokeStyle(lineWidth: 2, lineCap: .round))
@@ -288,7 +290,8 @@ struct RobotVolume: View {
                 .foregroundColor(Theme.Colors.secondaryText)
                 .frame(width: 28)
                 .accessibilityHidden(true)
-            Slider(value: $level, in: Double(device.dimmerMin)...Double(max(device.dimmerMax, device.dimmerMin + 1)), step: 1,
+            Slider(value: $level, in: Double(device.dimmerMin)...Double(max(device.dimmerMax, device.dimmerMin + 1)),
+                   step: 1,
                    onEditingChanged: { editing in
                        dragging = editing
                        if !editing {
@@ -307,7 +310,7 @@ struct RobotVolume: View {
                 .frame(minWidth: 64, alignment: .trailing)
                 .accessibilityHidden(true)
         }
-        .disabled(!enabled || store.demo)
+        .disabled(!enabled)
         .onAppear { level = Double(Int(device.state) ?? device.dimmerMin) }
         .onChange(of: device.state) { _, new in
             level = DeviceCard.sliderLevel(state: new, min: device.dimmerMin, current: level, dragging: dragging)

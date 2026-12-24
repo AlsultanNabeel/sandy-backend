@@ -1,5 +1,5 @@
 """The brain's second pass: identity out of the image, updates on trial, a
-broker link that says when it is gone, and a voice link that fails closed.
+control link that comes back gently, and a voice link that fails closed.
 
 Structural on purpose — the firmware builds with ESP-IDF, not here — so each
 test pins the one line whose absence was the bug.
@@ -50,19 +50,12 @@ def test_an_update_stays_on_trial_until_the_server_answers():
     assert "if (!s_confirmed)" in ota, "an image on trial must not install another"
 
 
-def test_the_broker_link_has_a_will_a_backoff_and_ignores_stale_commands():
-    mq = _src("sandy_mqtt.c")
-    assert ".last_will" in mq and '"{\\"online\\":false}"' in mq
-    assert ".disable_auto_reconnect = true" in mq and "esp_random()" in mq
-    assert "retained && _is_one_shot(out)" in mq
-    for one_shot in ("factory_reset", "wifi", "ota"):
-        assert f'!strcmp(out, "{one_shot}")' in mq
+def test_the_control_link_backs_off_at_random():
+    """Every robot loses the server at once when it restarts; in step, they all come back at once."""
+    link = _src("sandy_link.c")
+    assert "backoff * 2" in link and "esp_random()" in link
     # The boot chime is app_main's; a reconnect is not a boot.
-    connected = mq[mq.index("case MQTT_EVENT_CONNECTED"):mq.index("case MQTT_EVENT_SUBSCRIBED")]
-    assert "MELODY_BOOT" not in connected
-    # A new credential waits for the call to end (two TLS handshakes at once
-    # rebooted the board).
-    assert "s_creds_pending = true;" in mq and "voice_is_connected()" in mq
+    assert "MELODY_BOOT" not in link
 
 
 def test_voice_fails_closed_and_writes_the_speaker_one_at_a_time():
@@ -107,7 +100,7 @@ def test_the_privacy_light_follows_the_microphone_not_the_last_request():
     assert "voice_session_is_active()" in led
     assert "if (s_state_owns || session_live())" in led
     # A colour-less effect keeps the owner's colour; gestures no longer paint black.
-    assert "LED_RGB_KEEP" in led and "led_set_effect(s->fx, LED_RGB_KEEP, 5)" in _src("sandy_mqtt.c")
+    assert "LED_RGB_KEEP" in led and "led_set_effect(s->fx, LED_RGB_KEEP, 5)" in _src("sandy_commands.c")
     assert "t * t / steps / steps" not in led, "the sunrise's blue was integer zero"
 
 
@@ -121,7 +114,7 @@ def test_the_face_survives_a_failed_flush_and_keeps_the_banner_on_top():
     face = _src("sandy_face.c")
     assert "lv_disp_flush_ready(drv);" in face[face.index("static void _flush_cb"):]
     assert "lv_obj_move_foreground(s_banner)" in face
-    assert "face_set_mood_from_app(" in _src("sandy_mqtt.c")
+    assert "face_set_mood_from_app(" in _src("sandy_commands.c")
     for touch in ("breathe_timer_cb", "lipsync_timer_cb", "backlight_step", "MOOD_THINKING"):
         assert touch in face, touch
 

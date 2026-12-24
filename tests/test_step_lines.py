@@ -108,7 +108,7 @@ def _stream(monkeypatch, flags):
                            on_step=lambda name, line=None: events.append((name, line)))
     try:
         with active_user_profile_context(A):
-            loop.run_turn("دوري على الذهب", user_id="userA", chat_id="userA", source="web",
+            loop.run_turn("دوري على الذهب", user_id="userA", chat_id="userA",
                           complete=ScriptedModel(tools_reply(call("web_search", query="الذهب")),
                                                  text_reply("لقيت")))
     finally:
@@ -132,7 +132,7 @@ def test_an_english_message_gets_english_lines_whatever_the_model_searched(brain
                            on_step=lambda name, line=None: events.append((name, line)))
     try:
         with active_user_profile_context(A):
-            loop.run_turn("look up gold prices in Amman", user_id="userA", chat_id="userA", source="web",
+            loop.run_turn("look up gold prices in Amman", user_id="userA", chat_id="userA",
                           complete=ScriptedModel(tools_reply(call("web_search", query="أسعار الذهب عمان")),
                                                  text_reply("Found them")))
     finally:

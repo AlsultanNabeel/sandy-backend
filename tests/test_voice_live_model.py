@@ -224,16 +224,18 @@ def test_a_proven_model_does_not_pay_for_the_wait(monkeypatch, loop):
     _patch_candidates(monkeypatch, ["model-a"])
 
     session_holder = {}
+    # A settle wait no test could sit through: paid, the open never finishes.
+    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 3600)
 
-    import time as _time
-    t0 = _time.monotonic()
-    cm, session, name, _err = loop.run_until_complete(
-        _open_live_session(_FakeClient(live), None))
-    elapsed = _time.monotonic() - t0
+    import asyncio
+    try:
+        cm, session, name, _err = loop.run_until_complete(asyncio.wait_for(
+            _open_live_session(_FakeClient(live), None), 30))
+    except asyncio.TimeoutError:
+        pytest.fail("every voice call pays the settle wait")
 
     assert name == "model-a"
     assert len(session.frames) == 1, "a proven model was probed twice anyway"
-    assert elapsed < 0.3, "every voice call pays the settle wait"
     session_holder["cm"] = cm
     loop.run_until_complete(cm.__aexit__(None, None, None))
 
@@ -436,3 +438,20 @@ def test_speech_is_measured_against_the_room_not_a_constant():
     assert cfg._VAD_RMS_FLOOR > 0, \
         "with no absolute minimum, a silent room turns a hiss into a sentence"
     assert not hasattr(cfg, "_VAD_RMS_THRESHOLD"), "the constant is back"
+
+
+def test_discovery_never_dials_a_model_made_for_something_else(monkeypatch, loop):
+    import app.api.voice_ws.session as session_mod
+    from app.api.voice_ws.session import _open_live_session
+
+    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 0.01)
+    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "")
+    _patch_candidates(monkeypatch, ["dead-one"])
+    live = _FakeLive(accepts=set())
+    client = _FakeClient(live)
+    client.models = type("_M", (), {"list": staticmethod(lambda: [
+        _Model(f"models/{n}", ["bidiGenerateContent"]) for n in (
+            "gemini-live-transcribe", "gemini-2.5-flash-live-translate",
+            "gemini-robotics-er-live", "a-real-live-one")])})()
+    loop.run_until_complete(_open_live_session(client, None))
+    assert live.opened == ["dead-one", "a-real-live-one"], live.opened

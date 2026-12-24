@@ -3,12 +3,6 @@ import Foundation
 // The Tasks screen (`api/tasks_api.py`, behind the `tasks` switch): the tasks Sandy runs on
 // her own, what each one found, and the email the results go to.
 
-/// The server's ISO time (microseconds and all) as a date.
-private func serverDate(_ iso: String) -> Date? {
-    let plain = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-    return ISO8601DateFormatter().date(from: plain)
-}
-
 struct ScheduledTask: Decodable, Identifiable, Hashable {
     let id: String
     let title: String
@@ -18,7 +12,6 @@ struct ScheduledTask: Decodable, Identifiable, Hashable {
     let nextAt: String
     let failures: Int
     let lastError: String
-    let lastResult: String
     var unseen: Int
     /// How its results are emailed; nil from a server before it was asked.
     var delivery: TaskDelivery?
@@ -26,13 +19,13 @@ struct ScheduledTask: Decodable, Identifiable, Hashable {
     var lang: String?
 
     var paused: Bool { status == "paused" }
-    var nextDate: Date? { serverDate(nextAt) }
+    var nextDate: Date? { NotificationManager.parseISO(nextAt) }
     var way: TaskDelivery { delivery ?? .hourly }
 
     enum CodingKeys: String, CodingKey {
         case id, title, instructions, status, failures, unseen, delivery, lang
         case everyMinutes = "every_minutes", nextAt = "next_at"
-        case lastError = "last_error", lastResult = "last_result"
+        case lastError = "last_error"
     }
 }
 
@@ -84,7 +77,7 @@ struct ScheduledTaskResult: Decodable, Identifiable, Hashable {
     let at: String
     let seen: Bool
 
-    var date: Date? { serverDate(at) }
+    var date: Date? { NotificationManager.parseISO(at) }
 }
 
 /// Where results are emailed: `ready` is false until the server's mail settings are in.

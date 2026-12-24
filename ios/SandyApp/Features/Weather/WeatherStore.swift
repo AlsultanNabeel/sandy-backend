@@ -6,7 +6,7 @@ final class WeatherStore: LoadableStore {
     @Published var city: String
 
     /// مفتاح حفظ آخر مدينة — تُسترجع تلقائيًا عند الإقلاع.
-    private static let cityKey = "sandy_weather_city"
+    static let cityKey = "sandy_weather_city"
 
     private var loadTask: Task<Void, Never>?
 
@@ -41,6 +41,12 @@ final class WeatherStore: LoadableStore {
     /// غيّر المدينة، احفظها، وأعد الجلب.
     func setCity(_ newCity: String, api: APIClient) async {
         let trimmed = newCity.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed != city {
+            // The old city's weather never stands under the new one, on the screen or on disk.
+            snapshot = nil
+            hasSnapshot = false
+            saveSnapshot(WeatherSnapshot?.none, key: "weather", api: api)
+        }
         city = trimmed
         UserDefaults.standard.set(trimmed, forKey: Self.cityKey)
         await load(api: api)

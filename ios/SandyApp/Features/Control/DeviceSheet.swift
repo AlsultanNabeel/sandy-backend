@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// شيت جهاز (إضافة أو تعديل): اسم + غرفة + نوع تحكّم + طريقة وصل (وحدة ومخرج)
-/// + ميتا حسب النوع (خيارات enum، حدّا dimmer) + صف تعليم زر
-/// للريموت. `existing` غير nil ⇒ وضع تعديل. الأخطاء بصوت ساندي.
+/// + ميتا حسب النوع (خيارات enum، حدّا dimmer) + أزرار
+/// الريموت للحذف. `existing` غير nil ⇒ وضع تعديل. الأخطاء بصوت ساندي.
 struct DeviceSheet: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -23,9 +23,9 @@ struct DeviceSheet: View {
     @State private var dimmerMin: String
     @State private var dimmerMax: String
 
-    // تعليم زر ريموت (يضاف فورًا للجهاز القائم عند التعديل؛ بالإضافة يُجمَّع بالميتا)
+    /// A remote's buttons, to remove here; a new one is learned from the device's own card, by
+    /// pressing it (`DeviceCard`), never typed.
     @State private var irButtons: [String: String]
-    @State private var newButtonName: String = ""
 
     @State private var saving = false
     @State private var notice = ""
@@ -37,7 +37,8 @@ struct DeviceSheet: View {
         self.onSave = onSave
         _label = State(initialValue: existing?.label ?? "")
         _room = State(initialValue: existing?.room ?? "")
-        _controlType = State(initialValue: ControlType(rawValue: existing?.controlType ?? startType.rawValue) ?? startType)
+        _controlType = State(initialValue: ControlType(rawValue: existing?.controlType ?? startType.rawValue)
+                                 ?? startType)
         let t = existing?.transport
         // المخرج/الوحدة الافتراضيان: قيم الجهاز القائم، وإلا أول وحدة/مخرج متاح.
         _selectedNodeId = State(initialValue: t?.nodeId ?? nodes.first?.nodeId ?? "")
@@ -152,15 +153,15 @@ struct DeviceSheet: View {
                 }
             }
         case .ir:
-            irLearnSection
+            irButtonsSection
         default:
             EmptyView()
         }
     }
 
-    // ── صف تعليم زر ريموت (بسيط: اسم الزر فقط؛ التقاط الكود يجي مع الوحدة لاحقًا) ──
+    // ── أزرار الريموت المحفوظة ──
     @ViewBuilder
-    private var irLearnSection: some View {
+    private var irButtonsSection: some View {
         SheetSection(title: lang.s("control.ir.buttons")) {
 
             // الأزرار المحفوظة (لكل واحد زر حذف).
@@ -190,41 +191,10 @@ struct DeviceSheet: View {
                 }
             }
 
-            Text(lang.s("control.ir.learnHint"))
+            Text(lang.s("control.ir.learnFromCard"))
                 .font(Theme.Typography.caption)
                 .foregroundColor(Theme.Colors.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: Theme.Spacing.sm) {
-                    TextField(lang.s("control.ir.learnPlaceholder"), text: $newButtonName)
-                        .font(Theme.Typography.body)
-                        .submitLabel(.done)
-                        .onSubmit(addButton)
-                    Button {
-                        addButton()
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .accessibilityLabel(LanguageManager.shared.s("a11y.add"))
-                            .font(.title3)
-                            .foregroundColor(Theme.Colors.accent)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .disabled(newButtonName.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .sheetField()
-        }
-    }
-
-    private func addButton() {
-        let n = newButtonName.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty else { return }
-        // كود فاضي مبدئيًّا — التقاط الكود الحقيقي يجي مع تحديث الوحدة لاحقًا.
-        if irButtons[n] == nil { irButtons[n] = "" }
-        newButtonName = ""
-        // عند التعديل على جهاز قائم، نسجّل الزر بالباك-إند مباشرة كذلك.
-        if let existing {
-            Task { try? await state.api.irLearn(name: existing.name, button: n, code: "") }
         }
     }
 
@@ -249,7 +219,9 @@ struct DeviceSheet: View {
             let hi = Digits.integer(dimmerMax) ?? 100
             return ["min": lo, "max": max(hi, lo + 1)]
         case .ir:
-            return irButtons.isEmpty ? [:] : ["buttons": irButtons]
+            // One saved once by its name alone never did anything.
+            let learned = irButtons.filter { !$0.value.isEmpty }
+            return learned.isEmpty ? [:] : ["buttons": learned]
         default:
             return [:]
         }
@@ -273,7 +245,7 @@ struct DeviceSheet: View {
     }
 
     private func buildTransport() -> DeviceTransport {
-        DeviceTransport(kind: "node", nodeId: selectedNodeId, output: selectedOutput)
+        DeviceTransport(nodeId: selectedNodeId, output: selectedOutput)
     }
 
     private func save() {

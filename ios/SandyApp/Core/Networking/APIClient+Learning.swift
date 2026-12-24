@@ -13,7 +13,7 @@ struct LearnedRule: Decodable, Identifiable, Hashable {
     let updatedAt: String
 
     var paused: Bool { status == "paused" }
-    var date: Date? { ruleDate(createdAt) }
+    var date: Date? { NotificationManager.parseISO(createdAt) }
 
     enum CodingKeys: String, CodingKey {
         case id, text, lang, status
@@ -33,7 +33,6 @@ struct RuleChange: Encodable, Equatable {
 struct Suggestion: Decodable, Identifiable, Hashable {
     let id: String
     let text: String
-    let cadence: String?
     let weekday: Int?
     let at: String?
     var status: String
@@ -71,12 +70,6 @@ struct SuggestionsPage: Decodable {
 struct SuggestionAccepted: Decodable {
     let ok: Bool
     let reply: String?
-}
-
-/// The server's ISO time (microseconds and all) as a date.
-private func ruleDate(_ iso: String) -> Date? {
-    let plain = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-    return ISO8601DateFormatter().date(from: plain)
 }
 
 private struct RulesResponse: Decodable { let rules: [LearnedRule]; let max: Int }

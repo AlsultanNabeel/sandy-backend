@@ -3,13 +3,26 @@
 import logging
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Iterable, Iterator, Optional
 
 logger = logging.getLogger(__name__)
 
 
+# A probe still out after this long is lost (a stream nobody read): another may go.
+PROBE_LOST_S = 60.0
+
+
 class CircuitOpenError(Exception):
     pass
+
+
+# Every breaker by its name, for the monitor's report (`states`).
+_ALL: Dict[str, "CircuitBreaker"] = {}
+
+
+def states() -> Dict[str, str]:
+    """Each breaker's state by name: CLOSED, OPEN or HALF_OPEN."""
+    return {name: cb.state for name, cb in sorted(_ALL.items())}
 
 
 def _status_of(exc: BaseException) -> Optional[int]:
@@ -50,9 +63,11 @@ class CircuitBreaker:
         self._state = self._CLOSED
         # HALF_OPEN lets one call through to probe; the rest fail fast until it is answered.
         self._probing = False
+        self._probe_at = 0.0
         self._failure_count = 0
         self._last_failure_time: Optional[float] = None
         self._lock = threading.Lock()
+        _ALL[name] = self
 
     @property
     def state(self) -> str:
@@ -67,14 +82,17 @@ class CircuitBreaker:
                 if elapsed >= self.recovery_timeout:
                     self._state = self._HALF_OPEN
                     self._probing = True
+                    self._probe_at = time.monotonic()
                     logger.info(
                         f"[CB:{self.name}] → HALF_OPEN (probing after {elapsed:.0f}s)"
                     )
                     return True
                 return False
-            if self._probing:
+            if self._probing and time.monotonic() - self._probe_at < PROBE_LOST_S:
                 return False  # HALF_OPEN: a probe is already out
+            # None out, or one that never came back (a stream nobody read): this one probes.
             self._probing = True
+            self._probe_at = time.monotonic()
             return True
 
     def _on_success(self) -> None:
@@ -96,33 +114,56 @@ class CircuitBreaker:
                 or self._failure_count >= self.failure_threshold
             ):
                 self._state = self._OPEN
-                exc_summary = str(exc).splitlines()[0][:80] if str(exc) else type(exc).__name__
-                logger.warning(
-                    f"[CB:{self.name}] → OPEN after {self._failure_count} failures: {exc_summary}"
-                )
+                # The error's kind only: a provider's text may quote what it was sent.
+                logger.warning("[CB:%s] → OPEN after %d failures: %s",
+                               self.name, self._failure_count, type(exc).__name__)
 
     def _drop_probe(self) -> None:
         with self._lock:
             self._probing = False
 
     def call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        result = self.open(fn, *args, **kwargs)
+        self._on_success()
+        return result
+
+    def _failed(self, exc: Exception) -> None:
+        if counts_as_outage(exc):
+            self._on_failure(exc)
+        else:
+            self._on_success()  # it answered: the service is up
+
+    def open(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """`call` for a stream: opening it is no success yet (a provider that says 200 and then
+        nothing never opened the circuit). What reads it is `watched`, which settles it."""
         if not self._should_attempt():
             raise CircuitOpenError(
                 f"Circuit '{self.name}' is OPEN — service unavailable"
             )
         try:
-            result = fn(*args, **kwargs)
-            self._on_success()
-            return result
+            return fn(*args, **kwargs)
         except CircuitOpenError:
             self._drop_probe()  # another breaker inside said no: nothing was learned of this one
             raise
         except Exception as exc:
-            if counts_as_outage(exc):
-                self._on_failure(exc)
-            else:
-                self._on_success()  # it answered: the service is up
+            self._failed(exc)
             raise
         except BaseException:
             self._drop_probe()  # not an answer either way: the next caller may probe
             raise
+
+    def watched(self, stream: Iterable[Any]) -> Iterator[Any]:
+        """The items of a stream `open` gave: read to its end it was a success, a failure on the
+        way counts as a call's does, and a reader that stopped early (his «stop») is none."""
+        answered = False
+        try:
+            for item in stream:
+                answered = True
+                yield item
+        except GeneratorExit:
+            self._on_success() if answered else self._drop_probe()
+            raise
+        except Exception as exc:
+            self._failed(exc)
+            raise
+        self._on_success()

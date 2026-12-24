@@ -12,8 +12,6 @@ def register_push_api(app):
     @app.route("/api/push/register", methods=["POST"])
     @require_auth
     def api_push_register(claims):
-        if claims.get("role") == "guest":
-            return jsonify({"error": "forbidden"}), 403
         uid = claims.get("user_id") or ""
         body = request.get_json(silent=True) or {}
         token = str(body.get("token") or "").strip()

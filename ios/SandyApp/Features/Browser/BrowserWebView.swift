@@ -32,12 +32,13 @@ struct BrowserWebView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         context.coordinator.view = view
+        context.coordinator.loaded = url   // or the first update loads it again
         view.load(URLRequest(url: url))
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        if view.url == nil || context.coordinator.loaded != url {
+        if context.coordinator.loaded != url {
             context.coordinator.loaded = url
             view.load(URLRequest(url: url))
         }
@@ -143,7 +144,8 @@ struct BrowserLoginView: View {
             }
         }
         do {
-            _ = try await state.api.saveBrowserSignIn(site: site, signIn: BrowserSignIn(cookies: cookies, storage: storage))
+            _ = try await state.api.saveBrowserSignIn(site: site,
+                                                      signIn: BrowserSignIn(cookies: cookies, storage: storage))
             await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
             dismiss()
         } catch {
@@ -168,13 +170,21 @@ struct LiveBrowserView: View {
     @State private var job: BrowserJobView?
     @State private var answer = ""
     @State private var answering = false
+    /// What did not go, said over the page: no network is not the fill's end.
+    @State private var problem: String?
+    @State private var sends = RequestIDs()
     @State private var store = WKWebsiteDataStore.nonPersistent()
 
     var body: some View {
         VStack(spacing: 0) {
-            if let live, let url = URL(string: live.url) {
+            if let problem, !gone || job?.ask != nil {
+                SandyNotice(problem, kind: .gentleWarning).padding(Theme.Spacing.sm)
+            }
+            // Ended first: its last address still plays Steel's «Browser Disconnected».
+            if !gone, let live, let url = URL(string: live.url) {
                 BrowserWebView(url: url, store: store, playsAtOnce: true)
                     .allowsHitTesting(live.control)
+                    .zoomable()
                 if let ask = job?.ask { asking(ask) }
                 Button {
                     Task { await (live.control ? giveBack() : takeOver()) }
@@ -213,8 +223,9 @@ struct LiveBrowserView: View {
         }
         .navigationTitle(lang.s("browser.live"))
         .navigationBarTitleDisplayMode(.inline)
+        .turnsWithThePhone()
         .task {
-            do { live = try await state.api.browserLive(job: jobId) } catch { gone = true }
+            await look()
             job = try? await state.api.browserJob(job: jobId)
             // While it is shown: its question as it comes, and the fill closed is a line and a
             // way back, not Steel's page.
@@ -222,9 +233,29 @@ struct LiveBrowserView: View {
                 try? await Task.sleep(for: Self.checkEvery)
                 guard let now = try? await state.api.browserJob(job: jobId) else { continue }
                 job = now
-                if !now.open { gone = true }
+                if !now.open { gone = true } else if live == nil { await look() }
             }
         }
+    }
+
+    /// The server's own no means the fill is over; no network only means trying again.
+    static func isOver(_ error: Error) -> Bool {
+        guard let status = (error as? APIError)?.status else { return false }
+        return (400..<500).contains(status) && ![401, 408, 429].contains(status)
+    }
+
+    private func failed(_ error: Error) {
+        guard !error.isCancellation else { return }
+        if Self.isOver(error) { gone = true } else {
+            problem = (error as? APIError)?.message ?? lang.s("browser.askFailed")
+        }
+    }
+
+    private func look() async {
+        do {
+            live = try await state.api.browserLive(job: jobId)
+            problem = nil
+        } catch { failed(error) }
     }
 
     /// The question the fill waits on, as the chat asked it: «آه» and «لا» for its send, a line to
@@ -267,7 +298,13 @@ struct LiveBrowserView: View {
         guard let thread = job?.thread, !thread.isEmpty, !text.isEmpty, !answering else { return }
         answering = true
         defer { answering = false }
-        await state.api.say(text, in: thread)
+        problem = nil
+        // Tried again it is the same message, so she never takes it twice.
+        guard await state.api.say(text, in: thread, id: sends.id(for: thread + text)) != nil else {
+            problem = lang.s("browser.askFailed")
+            return
+        }
+        sends.answered(thread + text)
         answer = ""
         if job?.ask?.kind == "needs" {
             // What it needed starts a new fill, its own to watch from the chat: this one is done.
@@ -280,15 +317,17 @@ struct LiveBrowserView: View {
     }
 
     private func takeOver() async {
-        do { live = try await state.api.takeOverBrowserJob(job: jobId) } catch { gone = true }
+        problem = nil
+        do { live = try await state.api.takeOverBrowserJob(job: jobId) } catch { failed(error) }
     }
 
     /// The page back to Sandy: she goes on, and the view is to watch again.
     private func giveBack() async {
+        problem = nil
         do {
             try await state.api.giveBackBrowserJob(job: jobId)
             live = try await state.api.browserLive(job: jobId)
-        } catch { gone = true }
+        } catch { failed(error) }
     }
 }
 
@@ -303,10 +342,15 @@ struct BrowserEndedView: View {
     let jobId: String
     @State private var picture: UIImage?
 
+    /// A job that finished says what came of it; only one that stopped short asks why.
+    static func heading(_ job: BrowserJobView) -> String {
+        job.status == "done" ? "browser.endedDone" : "browser.endedWhy"
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(lang.s("browser.endedWhy"))
+                Text(lang.s(Self.heading(job)))
                     .font(Theme.Typography.caption.weight(.semibold))
                     .foregroundColor(Theme.Colors.secondaryText)
                 Text(ended)

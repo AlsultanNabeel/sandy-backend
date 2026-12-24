@@ -111,7 +111,7 @@ def test_what_the_answer_settles_waits_for_the_writes(brain_db, monkeypatch):  #
     settled = []
     monkeypatch.setattr(tools_skills, "after_turn", lambda ctx, outcome: settled.append(outcome["text"]))
     with active_user_profile_context(A):
-        state = loop.run_turn("مرحبا", user_id="userA", chat_id="userA", source="web",
+        state = loop.run_turn("مرحبا", user_id="userA", chat_id="userA",
                               pending_state=None, complete=ScriptedModel(text_reply("أهلين")),
                               deferred=True)
     assert settled == []

@@ -4,6 +4,7 @@
 #if ENABLE_REMOTE
 
 #include "sandy_events.h"
+#include "sandy_psram.h"
 #include "sandy_remote.h"
 #include <string.h>
 #include <stdarg.h>
@@ -21,6 +22,7 @@
 #include "sandy_wifi.h"
 #include "sandy_nvs.h"
 #include "sandy_echo_probe.h"
+#include "sandy_ota_rules.h"
 #include "sandy_voice.h"
 #include "config.h"
 #include "lwip/sockets.h"
@@ -116,6 +118,9 @@ static esp_err_t root_get(httpd_req_t *req) {
 
 static esp_err_t update_write(httpd_req_t *req);
 
+// Receive timeouts in a row (`recv_wait_timeout`, 20 s each) before an upload is given up.
+#define UPLOAD_QUIET_MAX 3
+
 // The echo cancelling waits while flash is written (sandy_voice.h); on success she restarts.
 static esp_err_t update_post(httpd_req_t *req) {
     voice_hold_for_update(true);
@@ -132,6 +137,14 @@ static esp_err_t update_write(httpd_req_t *req) {
     if (httpd_req_get_hdr_value_str(req, "X-Sandy-Version", version, sizeof(version)) != ESP_OK ||
         httpd_req_get_hdr_value_str(req, "X-Sandy-Signature", sig, sizeof(sig)) != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "unsigned image refused");
+        return ESP_FAIL;
+    }
+    // Every release and its signature can be downloaded by anyone, so a good signature alone
+    // would let anyone on the LAN put an old one back: going back has to be asked for.
+    char older[4];
+    if (version_cmp(version, SANDY_FW_VERSION) < 0 &&
+        httpd_req_get_hdr_value_str(req, "X-Sandy-Allow-Older", older, sizeof(older)) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "older than the one running");
         return ESP_FAIL;
     }
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
@@ -161,10 +174,12 @@ static esp_err_t update_write(httpd_req_t *req) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no buffer");
         return ESP_FAIL;
     }
-    int remaining = req->content_len;
+    int remaining = req->content_len, quiet = 0;
     while (remaining > 0) {
         int r = httpd_req_recv(req, buf, MIN(remaining, 1460));
-        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        // A sender that vanished mid-image would hold her deaf until the power is cut.
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++quiet < UPLOAD_QUIET_MAX) continue;
+        if (r > 0) quiet = 0;
         if (r <= 0 || mbedtls_md_update(&sh, (const unsigned char *)buf, (size_t)r) != 0) {
             free(buf); mbedtls_md_free(&sh); esp_ota_abort(h);
             httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "recv error");
@@ -232,7 +247,9 @@ static void bind_http(void) {
     httpd_uri_t upd  = { .uri = "/update", .method = HTTP_POST, .handler = update_post };
     httpd_register_uri_handler(s_http, &root);
     httpd_register_uri_handler(s_http, &upd);
+#if ENABLE_ECHO_PROBE
     echo_probe_register(s_http);
+#endif
 }
 
 static void start_http(void) {
@@ -281,17 +298,16 @@ static void http_task(void *arg) {
 }
 
 esp_err_t remote_init(void) {
-    // PSRAM, to spare internal RAM. Safe: esp_log never writes with the cache disabled.
-    s_logbuf = xStreamBufferCreateWithCaps(LOG_BUF_BYTES, 1, MALLOC_CAP_SPIRAM);
+    // The bytes in PSRAM, to spare internal RAM; the control block here (sandy_psram.h).
+    static StaticStreamBuffer_t log_ctl;
+    s_logbuf = psram_stream_new(LOG_BUF_BYTES, &log_ctl);
     s_log_lock = xSemaphoreCreateMutex();
     s_http_lock = xSemaphoreCreateMutex();
     s_old_vprintf = esp_log_set_vprintf(log_vprintf);
-    // Stack in PSRAM (no flash access). The name "logsrv" is load-bearing:
+    // Internal stack: its socket calls wait on lwIP's queues, which copy into this stack with
+    // interrupts off (sandy_psram.h). Dev builds only. The name "logsrv" is load-bearing:
     // publish_firmware.py checks retail images leave it out.
-    if (xTaskCreateWithCaps(log_server_task, "logsrv", 4096, NULL, 4, NULL,
-                            MALLOC_CAP_SPIRAM) != pdPASS) {
-        xTaskCreate(log_server_task, "logsrv", 4096, NULL, 4, NULL);
-    }
+    xTaskCreate(log_server_task, "logsrv", 4096, NULL, 4, NULL);
     // Own task so waiting for an address doesn't hold up boot. Small stack (internal RAM).
     xTaskCreate(http_task, "http_up", 2560, NULL, 4, NULL);
     ESP_LOGI(TAG, "remote ready — signed OTA: http://<ip>/update   logs: nc <ip> %d", LOG_PORT);

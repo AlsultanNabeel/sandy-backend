@@ -1,17 +1,20 @@
 """Move chat lines kept the old way, an array in the conversation's own document, to
 `conversation_messages`, one document a line.
 
-Run it after the server that reads `conversation_messages` is deployed. Lines written since
-then are there already, numbered from 1, so a thread's old lines take the numbers before them
-(-n .. -1) and keep their order. Each thread is written line by line under those numbers, so a
-second run rewrites the same rows, and only then is its array taken off: a run that stopped
-half way is finished by running it again. Until a thread is moved its old lines do not show
-in the app; nothing is lost.
+Run it after the server that reads `conversation_messages` is deployed. That server reads a
+thread that is not moved yet from its array (`cloud/app/features/chat_lines.py`), so nothing
+looks lost before the move, and the numbers here are the ones it already shows: a thread's n old
+lines take -n .. -1, before what was written since the deploy (1, 2, 3…).
+
+Without --apply it only reads and counts. With it, each thread is written whole, counted, and
+only then is its array taken off, and only if nobody changed it meanwhile. A thread already
+moved has no array and is not touched, so a second run changes nothing, and a run that stopped
+half way is finished by running it again. No line of anyone's is printed, only numbers.
 
 It reads the database from the environment (MONGODB_URI, MONGODB_DB_NAME), so on Heroku it
 works on the server's own database:
 
-    heroku run -a sandy-robot python3 scripts/migrate_conversation_lines.py           # dry run
+    heroku run -a sandy-robot python3 scripts/migrate_conversation_lines.py           # only counts
     heroku run -a sandy-robot python3 scripts/migrate_conversation_lines.py --apply
 """
 
@@ -25,35 +28,100 @@ from typing import Any, Dict
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cloud"))
 
+# A thread he writes in while it is moved is read again this many times, then left for the next run.
+_TRIES = 3
 
-def migrate(mongo_db: Any, apply: bool) -> Dict[str, int]:
-    """Counts of what was (or, without `apply`, would be) moved. No line of anyone's is read
-    out: only numbers leave it."""
+
+def _insert(lines: Any, row: Dict[str, Any]) -> bool:
+    """False when it is a line already kept: the same words under the same id."""
     from pymongo.errors import DuplicateKeyError
 
-    from app.api.conversations_api import LINES
+    from app.features.chat_lines import NAMES
 
-    # Each row is written under its own key, so a second run needs no index to stay single.
-    # The server's indexes (made with its first line) still keep a line of his sent twice
-    # under one id to one row.
+    try:
+        lines.insert_one(dict(row))
+        return True
+    except DuplicateKeyError:
+        where = {"user_id": row["user_id"], "conversation_id": row["conversation_id"]}
+        for name in NAMES:
+            twin = lines.find_one({**where, name: row[name]}) if name in row else None
+            if twin and (twin.get("role"), twin.get("text")) == (row.get("role"), row.get("text")):
+                return False
+        # Other words under an id already used: the line stays, without the id.
+        lines.insert_one({k: v for k, v in row.items() if k not in NAMES})
+        return True
+
+
+def _move(conversations: Any, lines: Any, conv: Dict[str, Any]) -> int:
+    """One thread. The number of repeated lines kept once; -1 when its array changed meanwhile."""
+    owner = {"user_id": conv["user_id"], "conversation_id": conv["_id"]}
+    old, repeated = conv["messages"], 0
+    # What a run that stopped half way left: the array is still there, so it is the truth.
+    lines.delete_many({**owner, "seq": {"$lt": 0}})
+    for i, line in enumerate(old):
+        repeated += not _insert(lines, {**line, **owner, "seq": i - len(old)})
+    if lines.count_documents({**owner, "seq": {"$lt": 0}}) != len(old) - repeated:
+        raise RuntimeError("a thread's lines were not all written; its array stays, nothing is lost")
+    # `updated_at` moves with every change to the array (`chat_lines`).
+    taken = conversations.update_one(
+        {"_id": conv["_id"], "messages": {"$size": len(old)}, "updated_at": conv.get("updated_at")},
+        {"$unset": {"messages": "", "full": ""}})
+    return repeated if taken.matched_count else -1
+
+
+def migrate(mongo_db: Any, apply: bool) -> Dict[str, int]:
+    """What there was before this run, and with `apply` what it did."""
+    from app.features.chat_lines import LINES, make_indexes
+
     conversations, lines = mongo_db["conversations"], mongo_db[LINES]
-    counts = {"threads": 0, "lines": 0, "largest": 0, "duplicates": 0}
-    for conv in conversations.find({"messages": {"$exists": True}}, {"user_id": 1, "messages": 1}):
-        old = [m for m in conv.get("messages") or [] if isinstance(m, dict)]
-        counts["threads"] += 1
-        counts["lines"] += len(old)
-        counts["largest"] = max(counts["largest"], len(old))
-        if not apply:
-            continue
-        for i, line in enumerate(old):
-            key = {"user_id": conv["user_id"], "conversation_id": conv["_id"], "seq": i - len(old)}
-            try:
-                lines.replace_one(key, {**line, **key}, upsert=True)
-            except DuplicateKeyError:
-                # The same line of his twice under one id: kept once, as the app keeps it now.
-                counts["duplicates"] += 1
-        conversations.update_one({"_id": conv["_id"]}, {"$unset": {"messages": ""}})
+    counts = {"total": conversations.count_documents({}), "new_form": 0, "old_form": 0, "old_empty": 0,
+              "old_lines": 0, "largest": 0, "unreadable": 0, "moved": 0, "repeated": 0, "busy": 0}
+    if apply:
+        make_indexes(lines)     # they are what keeps a repeated line to one row; it stops here if refused
+    old_form = {"messages": {"$exists": True}}
+    ids = [d["_id"] for d in conversations.find(old_form, {"_id": 1})]
+    counts["old_form"], counts["new_form"] = len(ids), counts["total"] - len(ids)
+    for cid in ids:
+        for attempt in range(_TRIES):
+            conv = conversations.find_one({"_id": cid, **old_form})
+            if conv is None:            # deleted since
+                break
+            old = conv["messages"]
+            readable = conv.get("user_id") and isinstance(old, list) and all(isinstance(m, dict) for m in old)
+            if attempt == 0:
+                counts["unreadable"] += not readable
+                if readable:
+                    counts["old_empty"] += not old
+                    counts["old_lines"] += len(old)
+                    counts["largest"] = max(counts["largest"], len(old))
+            if not readable or not apply:
+                break
+            repeated = _move(conversations, lines, conv)
+            if repeated >= 0:
+                counts["moved"] += 1
+                counts["repeated"] += repeated
+                break
+        else:
+            counts["busy"] += 1
     return counts
+
+
+def report(counts: Dict[str, int], apply: bool) -> str:
+    out = [f"conversations: {counts['total']}",
+           f"  already in the new form: {counts['new_form']}",
+           f"  in the old form: {counts['old_form']} ({counts['old_empty']} of them empty), "
+           f"{counts['old_lines']} lines, the longest {counts['largest']}"]
+    if counts["unreadable"]:
+        out.append(f"  not understood, left as they are: {counts['unreadable']}")
+    if not apply:
+        out.append("NOTHING WAS WRITTEN. Everything is moved already." if not counts["old_form"]
+                   else "NOTHING WAS WRITTEN. Run it with --apply to move the old ones.")
+        return "\n".join(out)
+    out.append(f"MOVED: {counts['moved']} (lines sent twice and kept once: {counts['repeated']})")
+    left = counts["old_form"] - counts["moved"]
+    out.append("Nothing is left in the old form." if not left else f"LEFT in the old form: {left} "
+               f"({counts['busy']} changed while they were moved). Nothing is lost; run it again.")
+    return "\n".join(out)
 
 
 def main() -> int:
@@ -68,10 +136,7 @@ def main() -> int:
     if mongo_db is None:
         print("no database (MONGODB_URI is not set)")
         return 1
-    counts = migrate(mongo_db, apply)
-    done = "moved" if apply else "to move (dry run, nothing written)"
-    print(f"{MONGODB_DB_NAME}: {counts['threads']} threads, {counts['lines']} lines {done}; "
-          f"largest thread {counts['largest']} lines; repeated lines kept once: {counts['duplicates']}")
+    print(report(migrate(mongo_db, apply), apply))
     return 0
 
 

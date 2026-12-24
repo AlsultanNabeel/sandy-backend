@@ -23,12 +23,13 @@ enum L10nWiFi {
             "err.offline":  .text("ما وصلت للخادم. هاي مشكلة نت جهازك، مش الروبوت."),
             "err.session":  .text("انتهت جلستك. سجّل دخولك وجرّب كمان مرّة."),
             "err.notYours": .text("هالوحدة مش مربوطة بحسابك."),
-            "err.notSent":  .text("الخادم ما قدر يوصل الرسالة للوسيط. الروبوت غالبًا مطفي أو مقطوع."),
+            "err.notSent":  .text("الأمر ما وصل للروبوت. غالبًا مطفي أو مقطوع."),
             "err.noNode":   .text("ما في وحدة محدّدة."),
             "err.tooLong":  .text("الاسم أطول من اثنين وثلاثين حرف أو كلمة السر أطول من أربعة وستين."),
             "err.badPassword": .text("كلمة السر لازم تكون من ثمانية لثلاثة وستين حرف، أو فاضية لو الشبكة مفتوحة."),
             "err.badChars": .text("في سطر جديد جوّا الاسم أو كلمة السر، شيله."),
             "rolledBack":  .text("ما قدرت توصل للشبكة الجديدة أو للإنترنت منها، ورجعت للقديمة. تأكّد من الاسم وكلمة السر وإنه في إنترنت."),
+            "unsure":      .text("مش متأكد إذا انتقلت. شوف بعد دقيقة إذا الروبوت متصل وعلى أي شبكة."),
         ],
         en: [
             "title":       .text("Wi-Fi network"),
@@ -44,12 +45,13 @@ enum L10nWiFi {
             "err.offline":  .text("Couldn't reach the server. That's your phone's connection, not the robot."),
             "err.session":  .text("Your session expired. Sign in and try again."),
             "err.notYours": .text("This node isn't paired to your account."),
-            "err.notSent":  .text("The server couldn't reach the broker. The robot is probably off or disconnected."),
+            "err.notSent":  .text("The command didn't reach the robot. It's probably off or disconnected."),
             "err.noNode":   .text("No node selected."),
             "err.tooLong":  .text("The name is over 32 characters or the password over 64."),
             "err.badPassword": .text("The password must be 8 to 63 characters, or empty for an open network."),
             "err.badChars": .text("There's a new line in the name or password. Take it out."),
             "rolledBack":  .text("It couldn't reach the new network or the internet through it, and went back to the old one. Check the name, the password and the internet."),
+            "unsure":      .text("I'm not sure it moved. Check in a minute whether the robot is online, and on which network."),
         ]
     )
 }

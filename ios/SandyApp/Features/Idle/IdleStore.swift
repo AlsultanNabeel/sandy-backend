@@ -84,6 +84,6 @@ enum IdleText {
     }
 
     static func locked(_ move: IdleSettings.Move, days: Int, _ lang: LanguageManager) -> String {
-        String(format: lang.s("idle.lockedIn"), AppLocale.number(max(move.day - days, 1)))
+        lang.n("idle.lockedIn", max(move.day - days, 1))
     }
 }

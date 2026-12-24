@@ -2,7 +2,7 @@
 
 A receiver and an LED that cost about a dollar and a half turn every remote in
 the room into something she can press: the television, the air conditioner, the
-fan. No relays, no wiring into the mains, no second board. The learn topic, the
+fan. No relays, no wiring into the mains, no second board. The learn command, the
 endpoint and the `ir` device type had been sitting complete for a while with
 nothing on the board to answer them.
 
@@ -60,7 +60,7 @@ def test_a_learned_button_becomes_the_payload_the_board_replays(db):
         dev = device_store.get_device("sandy_ir")
         assert dev is not None, "the board declared ir and no device appeared"
         assert dev["control_type"] == "ir"
-        assert device_store.device_topic(dev) == "sandy/node/8421/ir"
+        assert device_store.device_address(dev) == "8421/ir"
 
         # Nothing learned yet: a press is refused rather than guessed.
         refused = device_store.command_payload(dev, "fan_on")
@@ -80,7 +80,7 @@ def test_heartbeats_never_erase_learned_buttons(db):
 
     `_refresh_from_catalogue` merges the catalogue's meta over the device's on
     every heartbeat. A `"meta": {"buttons": {}}` row — even empty — would wipe
-    every button the owner taught, every five seconds, for ever. An absent meta
+    every button the owner taught, every fifteen seconds, for ever. An absent meta
     is the only way to say "this field belongs to the owner, not to me".
     """
     from app.features.node_provision import PART_CATALOGUE
@@ -104,10 +104,10 @@ def test_heartbeats_never_erase_learned_buttons(db):
 # ── the firmware side ────────────────────────────────────────────────────────
 
 def test_the_board_declares_ir_and_handles_it():
-    mqtt = _read("firmware/brain-core/main/sandy_mqtt.c")
-    assert '{\\"id\\":\\"ir\\",\\"kind\\":\\"ir\\"}' in mqtt, (
+    commands = _read("firmware/brain-core/main/sandy_commands.c")
+    assert '{\\"id\\":\\"ir\\",\\"kind\\":\\"ir\\"}' in commands, (
         "the output is not declared, so no device is ever provisioned")
-    assert 'strcmp(out, "ir")' in mqtt and "ir_handle(val)" in mqtt, (
+    assert 'strcmp(out, "ir")' in commands and "ir_handle(val)" in commands, (
         "declared with no handler — the app would draw a button that does nothing")
 
     cmake = _read("firmware/brain-core/main/CMakeLists.txt")
@@ -142,14 +142,3 @@ def test_learning_and_sending_cannot_overlap():
     ir = _read("firmware/brain-core/main/sandy_ir.c")
     assert "if (s_learning)" in ir
     assert "ignoring a send" in ir
-
-
-def test_the_learned_code_is_reported_not_commanded():
-    """It goes out on ir/learned, the subtopic mqtt_ingest already listens to —
-    a captured code is something the board reports about itself, not an
-    instruction to anyone."""
-    ir = _read("firmware/brain-core/main/sandy_ir.c")
-    assert 'mqtt_publish_node("ir/learned"' in ir
-
-    ingest = _read("cloud/app/integrations/mqtt_ingest.py")
-    assert '_IR_SUB = "sandy/node/+/ir/learned"' in ingest

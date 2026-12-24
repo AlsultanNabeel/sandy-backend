@@ -14,6 +14,7 @@
 #include "sandy_reach.h"
 
 #include <string.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -67,7 +68,41 @@ static bool           s_for_server;   // raised on a working network that reache
 static char           s_ap_ssid[33];
 static esp_netif_t   *s_ap_netif;   // created once; start_ap may run again
 
+// The page is trying a network (`provision_post`), then says on her face how it went, until
+// `s_said_until`: the watcher leaves the page up meanwhile, though the station may have an
+// address for a moment, and puts the setup code back after.
+static atomic_bool    s_testing;
+static atomic_llong   s_said_until;   // uptime ms; 0 = nothing said
+#define PROVISION_SAY_MS 6000
+
 bool provision_is_active(void) { return s_active; }
+
+// Whether this request came over her own setup network. The page answers on every address she
+// has: with her home network up and the internet out, anyone on it could move her elsewhere
+// without the password on her face.
+static bool from_setup_network(httpd_req_t *req) {
+    const int fd = httpd_req_to_sockfd(req);
+    uint8_t ends[2][4];
+    for (int i = 0; i < 2; i++) {
+        struct sockaddr_storage a;
+        socklen_t len = sizeof(a);
+        const int e = i ? getpeername(fd, (struct sockaddr *)&a, &len)
+                        : getsockname(fd, (struct sockaddr *)&a, &len);
+        if (e != 0) return false;
+        // An IPv4 address on an IPv6 socket is its last four bytes.
+        if (a.ss_family == AF_INET6) {
+            memcpy(ends[i], (const uint8_t *)&((struct sockaddr_in6 *)&a)->sin6_addr + 12, 4);
+        } else {
+            memcpy(ends[i], &((struct sockaddr_in *)&a)->sin_addr, 4);
+        }
+    }
+    static const uint8_t HERS[4] = { 192, 168, 4, 1 };
+    return memcmp(ends[0], HERS, 4) == 0 && memcmp(ends[1], HERS, 3) == 0;
+}
+
+static esp_err_t refuse(httpd_req_t *req) {
+    return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "only from her setup network");
+}
 
 // ─── The access point's identity ───
 // The name carries only the code's last four characters: the whole code pairs the robot,
@@ -132,6 +167,7 @@ static int by_signal(const void *a, const void *b) {
 
 // Scan on demand: the router may have just been switched on.
 static esp_err_t root_get(httpd_req_t *req) {
+    if (!from_setup_network(req)) return refuse(req);
     wifi_scan_config_t scan = { .show_hidden = false };
     uint16_t n = 0;
     wifi_ap_record_t *aps = NULL;
@@ -255,6 +291,7 @@ static esp_err_t reply(httpd_req_t *req, const char *title, const char *body,
 // ─── Accepting a network ───
 
 static esp_err_t provision_post(httpd_req_t *req) {
+    if (!from_setup_network(req)) return refuse(req);
     char body[512];   // three fields, each fully percent-encoded at worst
     int total = req->content_len;
     if (total <= 0 || total >= (int)sizeof(body)) {
@@ -283,6 +320,7 @@ static esp_err_t provision_post(httpd_req_t *req) {
     }
 
     ESP_LOGI(TAG, "trying '%s' from the setup page", ssid);
+    atomic_store(&s_testing, true);
     screen_show_text("Testing...");
 
     // Reply first: wifi_sandy_switch tears down the link this page is served over.
@@ -309,6 +347,8 @@ static esp_err_t provision_post(httpd_req_t *req) {
     screen_show_text(r == WIFI_SWITCH_BAD_PASSWORD ? "Wrong password"
                      : r == WIFI_SWITCH_NO_SERVER   ? "That network has no internet"
                                                     : "Could not reach that network");
+    atomic_store(&s_said_until, esp_timer_get_time() / 1000 + PROVISION_SAY_MS);
+    atomic_store(&s_testing, false);
     return ESP_OK;
 }
 
@@ -392,6 +432,16 @@ static void setup_face_on(void) {
 #endif
 }
 
+// A QR that joins in one tap, and the same in text for typing. The password exists
+// only here: on her face, never in the log.
+static void show_setup_code(void) {
+    char pass[65], msg[192], qr[128];
+    build_ap_identity(s_ap_ssid, sizeof(s_ap_ssid), pass, sizeof(pass));
+    snprintf(msg, sizeof(msg), "Scan to set up — or join %s\npassword %s", s_ap_ssid, pass);
+    snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", s_ap_ssid, pass);
+    screen_show_qr(qr, msg);
+}
+
 // The page first, then the radio: an access point with no page behind it is a network
 // nobody can use, and it showed no code on her face either.
 static bool start_ap(bool for_server) {
@@ -464,13 +514,8 @@ static bool start_ap(bool for_server) {
     s_for_server = for_server;
     if (!for_server) status_set(SANDY_PART_NET, SANDY_ST_NO_WIFI);
 
-    // A QR that joins in one tap, and the same in text for typing. The password exists
-    // only here: on her face, never in the log.
     setup_face_on();
-    char msg[192], qr[128];
-    snprintf(msg, sizeof(msg), "Scan to set up — or join %s\npassword %s", s_ap_ssid, pass);
-    snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", s_ap_ssid, pass);
-    screen_show_qr(qr, msg);
+    show_setup_code();
 
     // Password not logged: dev builds ship the log off the board.
     ESP_LOGW(TAG, "setup mode — join '%s' and open http://192.168.4.1", s_ap_ssid);
@@ -510,6 +555,16 @@ static void provision_task(void *arg) {
         vTaskDelay(pdMS_TO_TICKS(step_ms));
         const int64_t now = esp_timer_get_time() / 1000;
 
+        const int64_t said_until = atomic_load(&s_said_until);
+        if (atomic_load(&s_testing) || now < said_until) {
+            up_since = 0;   // the network being tried is not home, and may be gone in a second
+            continue;
+        }
+        if (said_until) {
+            atomic_store(&s_said_until, 0);
+            if (s_active) show_setup_code();
+        }
+
         if (wifi_sandy_is_connected()) {
             down_since = 0;
             if (!up_since) up_since = now;
@@ -518,8 +573,9 @@ static void provision_task(void *arg) {
             const int64_t seen = reach_last_ms();
             const int64_t quiet = now - (seen > up_since ? seen : up_since);
             if (s_active) {
-                // Raised for no server: down at the server's next word.
-                if (quiet < PROVISION_PROBE_MS) {
+                // Raised for no server: down at the server's next word. Being connected again
+                // (after a network that failed its test) is no word from it.
+                if (seen && now - seen < PROVISION_PROBE_MS) {
                     stop_ap();
                 } else if (now >= probe_at) {
                     probe_at = now + PROVISION_PROBE_MS;

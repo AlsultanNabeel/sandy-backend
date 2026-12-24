@@ -6,56 +6,54 @@ holds an IR button sends it, and the brain still builds with IR on.
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
-from brain_fakes import A, brain_db  # noqa: F401 — fixture
+from brain_fakes import A, brain_db  # noqa: F401 (fixture)
+from robot_fakes import says
 
 from app.brain import tools
 from app.brain.ctx import TurnCtx
 from app.features import device_store, scene_store
-from app.integrations import mqtt_ingest
 from app.utils.user_profiles import active_user_profile_context
+from app.integrations.robot_link import Sent
 
 NODE = "8421"
 CODE = "9000,4500,560,560,560,1690"
 
 
-class _Broker:
+class _Robots:
     def __init__(self):
         self.sent = []
 
-    def send_to_topic(self, topic, payload):
-        self.sent.append((topic, payload))
-        return True
+    def send_to_device(self, address, payload):
+        self.sent.append((address, payload))
+        return Sent(True)
 
 
 @pytest.fixture
 def robot(brain_db, monkeypatch):  # noqa: F811
     brain_db["sandy_nodes"].insert_one({"node_id": NODE, "user_id": "userA", "label": "ساندي",
                                         "outputs": [], "telemetry": {}})
-    mqtt_ingest._handle_message(f"sandy/node/{NODE}/status", json.dumps({
-        "online": True, "outputs": [{"id": "ir", "kind": "ir"},
-                                    {"id": "volume", "kind": "audio"}]}).encode())
-    broker = _Broker()
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher", lambda: broker)
+    says(NODE, {"outputs": [{"id": "ir", "kind": "ir"}, {"id": "volume", "kind": "audio"}]})
+    robots = _Robots()
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: robots)
     with active_user_profile_context(A):
         assert device_store.learn_ir_button("sandy_ir", "tv_power", CODE)["ok"]
-        yield broker
+        yield robots
 
 
 def test_the_robot_still_has_its_remote(robot):
     ir = device_store.get_device("sandy_ir")
     assert ir and ir["control_type"] == "ir" and ir["online"]
-    assert device_store.device_topic(ir) == f"sandy/node/{NODE}/ir"
+    assert device_store.device_address(ir) == f"{NODE}/ir"
 
 
 def test_a_learned_button_is_sent_as_its_code(robot):
     out = tools.execute("device_control", {"device": "sandy_ir", "action": "tv_power"},
                         TurnCtx(user_id="userA"))
     assert out["ok"], out
-    assert robot.sent == [(f"sandy/node/{NODE}/ir", CODE)]
+    assert robot.sent == [(f"{NODE}/ir", CODE)]
 
 
 def test_a_scene_with_an_ir_button_sends_it(robot, monkeypatch):
@@ -65,13 +63,12 @@ def test_a_scene_with_an_ir_button_sends_it(robot, monkeypatch):
                                             {"device": "sandy_volume", "value": "30"}])
     out = tools.execute("scene_apply", {"name": "movie"}, TurnCtx(user_id="userA"))
     assert out["ok"], out
-    assert (f"sandy/node/{NODE}/ir", CODE) in robot.sent
-    assert (f"sandy/node/{NODE}/volume", "30") in robot.sent
+    assert (f"{NODE}/ir", CODE) in robot.sent
+    assert (f"{NODE}/volume", "30") in robot.sent
 
 
 def test_learning_is_still_armed_on_the_robot(robot):
-    assert device_store.tenant_owns_topic(f"sandy/node/{NODE}/ir")
-    assert mqtt_ingest._IR_SUB == "sandy/node/+/ir/learned"
+    assert device_store.tenant_owns_address(f"{NODE}/ir")
 
 
 def test_the_brain_still_builds_with_ir_on():

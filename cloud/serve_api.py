@@ -24,7 +24,7 @@ def main() -> None:
     configure_logging(LOG_LEVEL)
     init_runtime()
     app = create_app(mongo_db=get_db())
-    bootstrap(app_env=APP_ENV, app=app)
+    bootstrap(app_env=APP_ENV)
     port = int(os.getenv("PORT", "8080"))
     print("=" * 60)
     print(f"🦞 Sandy HTTP API → http://localhost:{port}")

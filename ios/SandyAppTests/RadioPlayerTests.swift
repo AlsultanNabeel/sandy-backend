@@ -28,7 +28,7 @@ final class RadioPlayerTests: XCTestCase {
                     "action": cmd.action, "where": cmd.place, "rev": cmd.rev, "gain": cmd.gain,
                     "station": ["uuid": cmd.station?.uuid ?? "", "name": cmd.station?.name ?? "",
                                 "url": cmd.station?.url ?? "", "backups": cmd.station?.backups ?? []]])
-                return String(decoding: data, as: UTF8.self)
+                return String(bytes: data, encoding: .utf8) ?? ""
             }
             let json = #"{"ok": true, "reply": "", "radio": \#(radio ?? "null")}"#
             return try JSONDecoder().decode(RadioOutcome.self, from: Data(json.utf8))
@@ -40,11 +40,17 @@ final class RadioPlayerTests: XCTestCase {
                                       backups: ["https://b.example/fm"])
     private let news = RadioStation(uuid: "u2", name: "BBC", url: "https://c.example/fm")
 
-    private func make() -> (RadioPlayer, Engine, Server) {
+    private struct Rig {
+        let player: RadioPlayer
+        let engine: Engine
+        let server: Server
+    }
+
+    private func make() -> Rig {
         let engine = Engine(), server = Server()
         let player = RadioPlayer(engine: engine, now: { [unowned self] in self.clock }, ticks: false)
         player.server = server
-        return (player, engine, server)
+        return Rig(player: player, engine: engine, server: server)
     }
 
     override func tearDown() {
@@ -53,7 +59,9 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testAPlayCommandPlaysItsStationAtItsGain() {
-        let (player, engine, _) = make()
+        let rig = make()
+        let player = rig.player
+        let engine = rig.engine
         player.apply(RadioCommand(action: "play", rev: 1, station: fairuz, gain: 60))
         XCTAssertEqual(player.station, fairuz)
         XCTAssertEqual(engine.played.map(\.absoluteString), ["https://a.example/fm"])
@@ -66,14 +74,17 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testAnOlderCommandIsIgnored() {
-        let (player, _, _) = make()
+        let rig = make()
+        let player = rig.player
         player.apply(RadioCommand(action: "play", rev: 5, station: fairuz))
         player.apply(RadioCommand(action: "stop", rev: 4))
         XCTAssertEqual(player.station, fairuz)
     }
 
     func testTheRobotTakingItStopsThePhone() {
-        let (player, engine, _) = make()
+        let rig = make()
+        let player = rig.player
+        let engine = rig.engine
         player.apply(RadioCommand(action: "play", rev: 1, station: fairuz))
         player.apply(RadioCommand(action: "play", place: "robot", rev: 2, station: news))
         XCTAssertNil(player.station)
@@ -81,7 +92,9 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testHttpAndHttpsLinksArePlayedAndNoOtherScheme() {
-        let (player, engine, _) = make()
+        let rig = make()
+        let player = rig.player
+        let engine = rig.engine
         player.apply(RadioCommand(action: "play", rev: 1,
                                   station: RadioStation(uuid: "x", name: "x", url: "file:///etc/fm",
                                                         backups: ["ftp://plain.example/fm"])))
@@ -93,7 +106,10 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testADeadLinkTakesTheBackupThenTheServersNextStation() async throws {
-        let (player, engine, server) = make()
+        let rig = make()
+        let player = rig.player
+        let engine = rig.engine
+        let server = rig.server
         server.next = RadioCommand(action: "next", rev: 2, station: news)
         player.apply(RadioCommand(action: "play", rev: 1, station: fairuz))
         engine.onDead?()
@@ -107,7 +123,10 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testAllDeadWithNoNextStopsIt() async throws {
-        let (player, engine, server) = make()
+        let rig = make()
+        let player = rig.player
+        let engine = rig.engine
+        let server = rig.server
         player.apply(RadioCommand(action: "play", rev: 1, station: news))
         engine.onDead?()
         for _ in 0..<50 where player.station != nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -116,7 +135,9 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testSandyTalkingDucksItAndItComesBack() {
-        let (player, engine, _) = make()
+        let rig = make()
+        let player = rig.player
+        let engine = rig.engine
         player.apply(RadioCommand(action: "play", rev: 1, station: fairuz, gain: 100))
         player.duck("call", true)
         XCTAssertEqual(engine.volume, RadioPlayer.duckLevel, accuracy: 0.001)
@@ -128,7 +149,8 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testTheQuietLimitStopsItAndATurnResetsIt() {
-        let (player, _, _) = make()
+        let rig = make()
+        let player = rig.player
         player.apply(RadioCommand(action: "play", rev: 1, station: fairuz))
         clock += RadioPlayer.quietLimit - 60
         player.heard()
@@ -141,7 +163,9 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testTheSleepTimerFadesItOut() async throws {
-        let (player, engine, _) = make()
+        let rig = make()
+        let player = rig.player
+        let engine = rig.engine
         player.apply(RadioCommand(action: "play", rev: 1, station: fairuz, gain: 100,
                                   stopAt: clock.addingTimeInterval(60)))
         XCTAssertNotNil(player.stopAt)
@@ -153,7 +177,9 @@ final class RadioPlayerTests: XCTestCase {
     }
 
     func testAPollThatFindsNothingPlayingStopsIt() async {
-        let (player, _, server) = make()
+        let rig = make()
+        let player = rig.player
+        let server = rig.server
         player.apply(RadioCommand(action: "play", rev: 1, station: fairuz))
         server.now = nil
         await player.poll()
@@ -171,5 +197,23 @@ final class RadioPlayerTests: XCTestCase {
         XCTAssertFalse(RadioAccess.shows(on: ["hub"]))
         let line = RadioBar.sleepLine(until: clock.addingTimeInterval(24 * 60 + 5), now: clock)
         XCTAssertTrue(line.contains("25") || line.contains("٢٥"), line)
+    }
+
+    /// I1-04: after a phone call it stayed silent with the bar saying it plays.
+    func testItPlaysAgainAfterAPhoneCallOrSaysItIsOff() {
+        let rig = make()
+        let player = rig.player
+        let engine = rig.engine
+        player.apply(RadioCommand(action: "play", rev: 1, station: fairuz, gain: 60))
+        player.interrupted(true)
+        XCTAssertEqual(engine.played.count, 1)
+        player.interrupted(false, resume: true)
+        XCTAssertEqual(engine.played.map(\.absoluteString), ["https://a.example/fm", "https://a.example/fm"])
+        XCTAssertEqual(player.station, fairuz)
+        player.interrupted(false)
+        XCTAssertEqual(engine.played.count, 2, "nothing was interrupted: it is not started over")
+        player.interrupted(true)
+        player.interrupted(false, resume: false)
+        XCTAssertNil(player.station)
     }
 }

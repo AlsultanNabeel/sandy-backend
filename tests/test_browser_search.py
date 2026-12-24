@@ -18,6 +18,7 @@ from test_browser_fill import world  # noqa: F401
 
 from app.brain import browser_gate, lang
 from app.features import browser_job
+from app.features import browser_told
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -58,11 +59,13 @@ def _agent(monkeypatch, result="", commits=False, sends="send"):
         js = params["functionDeclaration"]
         if js == browser_job._FIELD_JS:
             return {"result": {"value": {"label": "Where are you going?", "type": "text", "tag": "input"}}}
-        if js == browser_job._COMMITS_JS:
+        if js in (browser_job._COMMITS_JS, getattr(browser_job, "_KEY_COMMITS_JS", None)):
             return {"result": {"value": commits}}
         return {"result": {"value": sends}}
     client = FakeCDP({"DOM.resolveNode": {"object": {"objectId": "o7"}}, "Runtime.callFunctionOn": called,
-                      "Runtime.evaluate": {"result": {"value": json.dumps({"fields": [], "frames": [], "marks": []})}}})
+                      "DOM.describeNode": {"node": {"backendNodeId": 8, "nodeName": "BUTTON", "attributes": []}},
+                      "Runtime.evaluate": {"result": {"objectId": "o8", "value": json.dumps(
+                          {"fields": [], "frames": [], "marks": []})}}})
     gate = browser_gate.Gate(SITE)
     gate.browsing = True
     gate.sessions["t1"] = "s1"
@@ -84,7 +87,7 @@ def _agent(monkeypatch, result="", commits=False, sends="send"):
 def test_a_search_is_asked_to_find_not_to_fill_and_in_his_language(monkeypatch):
     a = _agent(monkeypatch, result="Hotel A, 95 EUR")
     assert a.built["task"].startswith("Find this for the user on this site: " + GOAL)
-    assert "Never book, reserve, buy, pay" in a.built["task"] and "in Arabic" in a.built["task"]
+    assert "Never book, reserve, buy, pay" in a.built["task"] and "in spoken Palestinian Arabic" in a.built["task"]
     assert "Fill the form" not in a.built["task"]
 
 
@@ -100,7 +103,7 @@ def test_a_search_answers_one_item_a_line_and_reads_what_the_list_hides():
     # 16 Dec 2026, Booking: each hotel came back as a number with points under it, which his
     # phone numbered 1 every time, and some details read «not clearly shown in the visible part».
     task = browser_job._task({"mode": browser_job.BROWSE, "goal": GOAL, "lang": "en"})
-    assert "a numbered list, one item a line, its name in bold" in task
+    assert "a numbered list, one item a line, its name then its details" in task
     assert "Never put points under an item" in task
     assert "open that item's page on this site, or scroll and read the whole page" in task
     assert "rather than saying it is not shown" in task
@@ -209,7 +212,7 @@ def test_what_would_commit_him_is_known_by_its_words_or_where_it_leads():
 def test_what_a_search_read_is_told_as_the_sites_words(language, words):
     row = {"status": browser_job.DONE, "site": SITE, "mode": browser_job.BROWSE, "result": "Hotel Sol, 95 EUR"}
     with lang.using(language):
-        said = browser_job.told(row)
+        said = browser_told.told(row)
     assert words in said and said.endswith("Hotel Sol, 95 EUR")
 
 
@@ -217,7 +220,7 @@ def test_a_search_that_found_nothing_is_said_as_a_search():
     # Its other ends, each with its exact reason: test_browser_stop_reason.
     row = {"status": browser_job.FAILED, "reason": "unfinished", "site": SITE, "mode": browser_job.BROWSE}
     with lang.using("en"):
-        assert browser_job.told(row) == lang.say("browse_none", site=SITE)
+        assert browser_told.told(row) == lang.say("browse_none", site=SITE)
 
 
 def _wait(job, seconds=8):
@@ -260,17 +263,17 @@ def test_a_search_the_gate_stopped_says_why_names_the_host_and_offers_another_tr
     row = {"status": browser_job.FAILED, "reason": reason, "host": "chat.other.net", "site": SITE,
            "mode": browser_job.BROWSE}
     with lang.using("en"):
-        said = browser_job.told(row)
+        said = browser_told.told(row)
     assert "chat.other.net" in said and "Nothing of yours went" in said and said.endswith("?")
     assert "tried to send your details" not in said
     with lang.using("ar"):
-        assert "chat.other.net" in browser_job.told(row)
+        assert "chat.other.net" in browser_told.told(row)
 
 
 def test_a_search_the_gate_stopped_with_no_host_still_reads_whole():
     row = {"status": browser_job.FAILED, "reason": "socket", "site": SITE, "mode": browser_job.BROWSE}
     with lang.using("en"):
-        said = browser_job.told(row)
+        said = browser_told.told(row)
     assert "another site" in said and "{" not in said
 
 
@@ -279,7 +282,7 @@ def test_a_search_the_gate_stopped_with_no_host_still_reads_whole():
 def test_a_fill_the_gate_stopped_names_the_host_and_its_own_reason(reason, words):
     row = {"status": browser_job.FAILED, "reason": reason, "host": "ads.other.net", "site": SITE}
     with lang.using("en"):
-        said = browser_job.told(row)
+        said = browser_told.told(row)
     assert "ads.other.net" in said and words in said
 
 
@@ -291,3 +294,40 @@ def test_the_gates_stop_keeps_its_host_on_the_job():
     gate = browser_gate.Gate(SITE)
     gate.stop("uncovered")
     assert browser_job._breach(gate) == {"status": browser_job.FAILED, "reason": "uncovered"}
+
+
+@pytest.mark.parametrize("keys", ["Enter", "Return", "Space", "Control+Enter"])
+def test_a_key_on_a_button_that_would_commit_him_is_not_pressed(monkeypatch, keys):
+    a = _agent(monkeypatch, commits=True)
+    assert a.run(send_keys={"keys": keys}).error == browser_job.COMMIT_ERROR and a.done == []
+    a = _agent(monkeypatch, commits=False)
+    assert a.run(send_keys={"keys": keys}) == "done by browser-use" and len(a.done) == 1
+
+
+@pytest.mark.parametrize("keys, pressed", [
+    ("Tab", True), ("Escape", True), ("PageDown", True), ("Control+a", True), ("F5", True), ("shift+Tab", True),
+    ("secret street 12", False), ("a", False), ("Shift+a", False), ("مرحبا", False), ("x+y", False), ("", False)])
+def test_keys_never_type_words(monkeypatch, keys, pressed):
+    a = _agent(monkeypatch)
+    out = a.run(send_keys={"keys": keys})
+    assert (a.done != []) is pressed and (pressed or out.error == browser_job.KEYS_ERROR)
+
+
+_RUN_KEY = """
+const f = eval("(" + %s + ")");
+const el = (c, form) => ({nodeType: 1, innerText: c.text || "", value: c.value || "", form,
+  getAttribute: () => null, closest() { return this; }, matches: () => !!c.field});
+const cases = %s;
+console.log(JSON.stringify(cases.map((c) => f.call(el(c, c.send && {querySelector: () => el({text: c.send})})))));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node to run the page's script")
+def test_enter_in_a_field_is_judged_by_its_forms_own_button_and_not_by_his_words():
+    cases = [({"field": True, "value": "book a hotel", "send": "Search"}, False),
+             ({"field": True, "value": "Madrid", "send": "Subscribe"}, True),
+             ({"field": True, "value": "book"}, False), ({"text": "Book now"}, True), ({"text": "Search"}, False)]
+    out = subprocess.run(["node", "-e", _RUN_KEY % (json.dumps(browser_job._KEY_COMMITS_JS),
+                                                    json.dumps([c for c, _ in cases]))],
+                         capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [want for _, want in cases]

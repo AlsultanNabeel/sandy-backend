@@ -12,6 +12,7 @@ from app.blocks import items, schedules
 from app.brain import tools, voice
 from app.brain.ctx import TurnCtx
 from app.features import device_store, scene_store
+from app.integrations.robot_link import Sent
 from app.utils.user_profiles import active_user_profile_context
 
 
@@ -19,15 +20,15 @@ class _Room:
     def __init__(self, up=True):
         self.up, self.sent = up, []
 
-    def send_to_topic(self, topic, payload):
-        self.sent.append((topic, payload))
-        return self.up
+    def send_to_device(self, address, payload):
+        self.sent.append((address, payload))
+        return Sent(self.up, "" if self.up else "no_answer")
 
 
 @pytest.fixture
 def room(brain_db, monkeypatch):  # noqa: F811
     client = _Room()
-    monkeypatch.setattr("app.integrations.device_publisher.get_device_publisher", lambda: client)
+    monkeypatch.setattr("app.integrations.robot_link.get_robot_link", lambda: client)
     with active_user_profile_context(A):
         device_store.add_device("lamp", "ضو الصالة", "dimmer", on_node("lamp"), room="الصالة")
         device_store.add_device("kitchen", "ضو المطبخ", "switch", on_node("kitchen"), room="المطبخ")
@@ -61,25 +62,25 @@ def test_a_device_command_waits_for_its_time_and_a_scene_leaves_it(room):
 
 def test_a_room_or_several_at_once(room):
     out = _run("device_control", room="الصالة", action="off")
-    assert out["ok"] and {t for t, _ in room.sent} == {"sandy/node/n1/lamp", "sandy/node/n1/ac"}
+    assert out["ok"] and {t for t, _ in room.sent} == {"n1/lamp", "n1/ac"}
     room.sent.clear()
     _run("device_control", devices=["ضو الصالة", "ضو المطبخ"], action="off")
-    assert {t for t, _ in room.sent} == {"sandy/node/n1/lamp", "sandy/node/n1/kitchen"}
+    assert {t for t, _ in room.sent} == {"n1/lamp", "n1/kitchen"}
 
 
 def test_dim_a_little_from_where_it_is(room):
     device_store.set_state("lamp", "70")
     _run("device_control", device="lamp", action="set", by=-20)
-    assert room.sent[-1] == ("sandy/node/n1/lamp", "50")
+    assert room.sent[-1] == ("n1/lamp", "50")
     device_store.set_state("lamp", "on")
     _run("device_control", device="lamp", action="set", by=20)
-    assert room.sent[-1] == ("sandy/node/n1/lamp", "100")
+    assert room.sent[-1] == ("n1/lamp", "100")
 
 
-def test_an_offline_device_says_it_did_not_work(room):
+def test_a_device_that_never_answered_is_not_said_done(room):
     room.up = False
     out = _run("device_control", device="المكيف", action="on")
-    assert out["ok"] is False and out["reply"].startswith("ما اشتغل")
+    assert out["ok"] is False and "ما ردّ" in out["reply"]
     assert "شغّلت" not in out["reply"]
 
 

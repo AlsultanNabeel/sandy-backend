@@ -125,7 +125,6 @@ def test_a_device_that_hung_up_mid_reply_ends_the_bridge_at_once(monkeypatch):
     """The device gone is the only way its side ends (the reader runs till the socket
     closes), so nothing is left to send the rest of her reply to. The bridge used to wait
     twenty seconds on it, writing into a dead socket and holding a gunicorn thread."""
-    pytest.importorskip("google.genai")
     from types import SimpleNamespace as NS
 
     from app.api.voice_ws import session as sess
@@ -166,7 +165,7 @@ def test_a_device_that_hung_up_mid_reply_ends_the_bridge_at_once(monkeypatch):
         async def __aexit__(self, *a):
             return None
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         return _Manager(), _Talks(), "fake-live", None
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
@@ -287,7 +286,7 @@ def test_switching_a_device_on_is_not_treated_as_destruction():
 def test_tools_do_not_run_on_the_shared_thread_pool():
     """A slow tool must not delay the audio behind it.
 
-    "Turn on the flash" waits on the broker; "what's the weather" waits on the
+    "Turn on the flash" waits on the robot; "what's the weather" waits on the
     internet. Both used the shared executor, so every tool call queued next to
     the socket reads and writes and the slowest one held up her voice.
     """
@@ -296,7 +295,7 @@ def test_tools_do_not_run_on_the_shared_thread_pool():
 
     assert 'thread_name_prefix="voice-tool"' in src
     assert "run_in_executor(\n                    None, _dispatch_tool" not in src
-    assert "tools_pool.shutdown(wait=False)" in src
+    assert "self.tools.shutdown(wait=False)" in src
 
 
 if __name__ == "__main__":

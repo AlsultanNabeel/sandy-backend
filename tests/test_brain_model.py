@@ -20,8 +20,9 @@ def test_a_plain_message_with_tool_calls(monkeypatch):
     monkeypatch.setattr(model, "_primary", lambda m, t, stream: _resp(
         _msg(calls=[("recall", '{"query": "جيم"}'), ("weather", "not json")])))
     r = model.complete([], [])
+    # Broken arguments are marked, never taken as empty ones: `tools.execute` runs nothing on them.
     assert [(c.name, c.args) for c in r.tool_calls] == [("recall", {"query": "جيم"}),
-                                                       ("weather", {})]
+                                                       ("weather", {model.CUT_ARGS: True})]
 
 
 def test_a_streamed_answer_arrives_cumulatively_and_tool_calls_reassemble(monkeypatch):
@@ -139,3 +140,48 @@ def test_the_fallback_is_the_other_deployment_either_way_round(monkeypatch):
 
 def test_a_fallback_that_is_the_primary_is_none(monkeypatch):
     assert _fallback_for(monkeypatch, "gpt-4.1", "gpt-4.1") is None
+
+
+class _Stream:
+    """A streamed answer that records how far it was read and whether it was closed."""
+
+    def __init__(self, chunks):
+        self.chunks, self.read, self.closed = chunks, 0, False
+
+    def __iter__(self):
+        for c in self.chunks:
+            self.read += 1
+            yield c
+
+    def close(self):
+        self.closed = True
+
+
+def _chunk(content=None, tc=None):
+    return NS(choices=[NS(delta=NS(content=content, tool_calls=tc))])
+
+
+def test_until_tool_stops_reading_at_the_first_tool_call(monkeypatch):
+    # The light step's tool call is never run (`router`), so reading its arguments to the
+    # end only costs the time the big model then waits.
+    answer = _Stream([
+        _chunk("طيب"),
+        _chunk(tc=[NS(index=0, id="c1", function=NS(name="list_add", arguments='{"te'))]),
+        _chunk(tc=[NS(index=0, id=None, function=NS(name=None, arguments='xt": "خبز"}'))]),
+        _chunk("never read"),
+    ])
+    asked = []
+    monkeypatch.setattr(model, "_primary", lambda m, t, stream, **o: asked.append(stream)
+                        or answer)
+    r = model.primary([], [], until_tool=True)
+    assert asked == [True], "streamed even with no one watching the text"
+    assert answer.read == 2 and answer.closed
+    assert [c.name for c in r.tool_calls] == ["list_add"] and r.text == "طيب"
+
+
+def test_until_tool_reads_a_plain_answer_to_the_end(monkeypatch):
+    answer = _Stream([_chunk("أه"), _chunk("لين")])
+    monkeypatch.setattr(model, "_primary", lambda m, t, stream, **o: answer)
+    seen = []
+    r = model.primary([], [], seen.append, until_tool=True)
+    assert r.text == "أهلين" and not r.tool_calls and seen == ["أه", "أهلين"]

@@ -101,6 +101,9 @@ struct CompleteTaskIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Complete task"
     static let description = IntentDescription("Marks a Sandy task as done.")
     static let isDiscoverable = false
+    /// Which app this is, said to the server as `X-Sandy-App`. Must equal `AppInfo.wire` in
+    /// the app (the widget cannot see it); a test holds them equal.
+    static let wire = 2
 
     @Parameter(title: "Task ID")
     var taskId: String
@@ -134,7 +137,9 @@ struct CompleteTaskIntent: LiveActivityIntent {
         req.timeoutInterval = 15
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["done": true])
+        req.setValue(String(wire), forHTTPHeaderField: "X-Sandy-App")
+        // The tap's own id: the same tap reaching the server twice ticks a repeating task once.
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["done": true, "tick": UUID().uuidString])
         guard let (_, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse else { return false }
         return (200..<300).contains(http.statusCode)

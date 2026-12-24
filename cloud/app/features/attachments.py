@@ -9,6 +9,7 @@ from Mongo's 16 MB cap.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import uuid
@@ -17,10 +18,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from bson import Binary
+from pymongo.errors import DuplicateKeyError
 
-from app.db import get_db
-from app.utils.tenant_db import scoped
 from app.brain import lang
+from app.db import get_db
+from app.features import storage_cap
+from app.utils.tenant_db import scoped
 
 COLL = "sandy_attachments"
 
@@ -128,8 +131,21 @@ def extract_text(data: bytes, mime: str) -> str:
     return text
 
 
-def save(data: bytes, name: str, mime: str, *, source: str = "upload") -> Dict[str, Any]:
-    """Store one attachment for the current user; raises AttachmentError when refused."""
+def _row_id(sent_as: str) -> str:
+    """The row of the upload the app names ``sent_as``, this account's own."""
+    return hashlib.sha256(f"{_coll().tenant}:{sent_as}".encode()).hexdigest()[:32]
+
+
+def sent_before(sent_as: str) -> Optional[Dict[str, Any]]:
+    """The attachment already kept from this upload (its answer was lost), as the app sees it."""
+    doc = get(_row_id(sent_as)) if _coll() is not None else None
+    return public(doc) if doc else None
+
+
+def save(data: bytes, name: str, mime: str, *, source: str = "upload",
+         sent_as: str = "") -> Dict[str, Any]:
+    """Store one attachment for the current user; raises AttachmentError when refused.
+    ``sent_as``: the app's id for this upload; sent again, it is the one kept."""
     mime = (mime or "").lower().split(";")[0].strip()
     kind = kind_of(mime)
     limit, too_big = ((MAX_IMAGE_BYTES, lang.say("file_too_big_image")) if kind == "image"
@@ -139,8 +155,12 @@ def save(data: bytes, name: str, mime: str, *, source: str = "upload") -> Dict[s
     coll = _coll()
     if coll is None:
         raise AttachmentError("not_saved", lang.say("attachment_not_saved"), 503)
+    try:
+        storage_cap.check(get_db(), coll.tenant, len(data))
+    except storage_cap.StorageFull as exc:
+        raise AttachmentError("storage_full", lang.say("storage_full"), 413) from exc
     doc = {
-        "_id": uuid.uuid4().hex,
+        "_id": _row_id(sent_as) if sent_as else uuid.uuid4().hex,
         "kind": kind,
         "name": (name or ("image" if kind == "image" else "file")).strip()[:120],
         "mime": mime,
@@ -151,7 +171,10 @@ def save(data: bytes, name: str, mime: str, *, source: str = "upload") -> Dict[s
     }
     doc["created_at"] = _now()
     doc["expire_at"] = doc["created_at"] + timedelta(days=KEEP_DAYS)
-    coll.insert_one(doc)
+    try:
+        coll.insert_one(doc)
+    except DuplicateKeyError:
+        pass        # the same upload, sent twice at once
     return public(doc)
 
 

@@ -2,7 +2,7 @@ import XCTest
 @testable import SandyApp
 
 /// The server answers 200 `{"ok":true,"sent":false}` when the command did not reach the
-/// board (it is off, or the broker is down). The app and Siri used to say «done».
+/// board (it is off, or it did not answer). The app and Siri used to say «done».
 final class DeviceCommandTests: XCTestCase {
     override func tearDown() { StubNetwork.uninstall() }
 

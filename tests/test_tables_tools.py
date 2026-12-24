@@ -10,7 +10,7 @@ import uuid
 import pytest
 from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
-from app.blocks import tables
+from app.blocks import table_query, tables
 from app.brain import context, lang, loop, tools
 from app.brain.ctx import TurnCtx
 from app.utils.user_profiles import active_user_profile_context
@@ -38,7 +38,7 @@ def _run(tool, language="ar", ctx=None, **args):
 
 def _turn(model, message, pending=None):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              pending_state=pending, complete=model)
 
 
@@ -53,7 +53,7 @@ def _stock(*rows):
 def _rows():
     with active_user_profile_context(A):
         t = tables.all_tables()[0]
-        return {r["text"]: r["values"] for r in tables.select(t, {})["rows"]}
+        return {r["text"]: r["values"] for r in table_query.select(t, {})["rows"]}
 
 
 def test_without_the_switch_no_tool_no_rule_and_404(brain_db, monkeypatch):  # noqa: F811
@@ -360,4 +360,4 @@ def test_he_pins_a_column_by_talk_and_takes_it_back(brain_db, on, language, pinn
 def _rows_all():
     with active_user_profile_context(A):
         t = tables.all_tables()[0]
-        return tables.select(t, {})["rows"]
+        return table_query.select(t, {})["rows"]

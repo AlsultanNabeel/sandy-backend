@@ -263,8 +263,7 @@ enum TaskFormat {
                                     : next.formatted(.dateTime.weekday().hour().minute().locale(AppLocale.current))))
         }
         if task.failures > 0 {
-            parts.append(String(format: lang.s("tasks.failures"),
-                                task.failures.formatted(.number.locale(AppLocale.current))))
+            parts.append(lang.n("tasks.failures", task.failures))
         }
         return parts.joined(separator: " · ")
     }

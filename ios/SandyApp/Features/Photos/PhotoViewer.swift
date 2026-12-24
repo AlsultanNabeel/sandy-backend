@@ -30,13 +30,23 @@ struct PhotoViewer: View {
 
     private var photo: AlbumPhoto? { shown.first { $0.id == current } }
 
+    /// The ones kept decoded: this photo and the one on each side.
+    private var near: Set<String> { Self.near(current, in: shown.map(\.id)) }
+
+    static func near(_ id: String, in ids: [String]) -> Set<String> {
+        guard let at = ids.firstIndex(of: id) else { return [id] }
+        return Set(ids[max(0, at - 1)...min(ids.count - 1, at + 1)])
+    }
+
     var body: some View {
         NavigationStack {
             TabView(selection: $current) {
                 ForEach(shown) { p in
                     ZoomablePhoto(image: images[p.id])
                         .tag(p.id)
-                        .task(id: p.id) { await load(p) }
+                        .task(id: near.contains(p.id)) {
+                            if near.contains(p.id) { await load(p) } else { images[p.id] = nil }
+                        }
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -80,10 +90,19 @@ struct PhotoViewer: View {
         ToolbarItemGroup(placement: .primaryAction) {
             if let image = images[current] {
                 Button {
-                    UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                    saved.insert(current)
-                    Haptics.play(.success)
-                    Announce.say(lang.s("photos.savedToPhone"))
+                    let id = current
+                    Task {
+                        problem = nil
+                        if await PhotoSaver.save(image) {
+                            saved.insert(id)
+                            Haptics.play(.success)
+                            Announce.say(lang.s("photos.savedToPhone"))
+                        } else {
+                            problem = lang.s("photos.saveFailed")
+                            showDetails = true
+                            Announce.say(lang.s("photos.saveFailed"))
+                        }
+                    }
                 } label: {
                     Image(systemName: saved.contains(current) ? "checkmark" : "square.and.arrow.down")
                 }
@@ -174,9 +193,11 @@ struct PhotoViewer: View {
             return
         }
         guard let data = try? await state.api.photosFile(id: photo.id),
-              let image = UIImage(data: data) else { return }
-        Self.cache.setObject(image, forKey: photo.id as NSString)
-        images[photo.id] = image
+              let full = UIImage(data: data) else { return }
+        let image = await full.byPreparingForDisplay() ?? full
+        Self.cache.setObject(image, forKey: photo.id as NSString,
+                             cost: Int(image.size.width * image.scale * image.size.height * image.scale) * 4)
+        if near.contains(photo.id) { images[photo.id] = image }
     }
 
     /// The next photo shows (or the one before, at the end); the grid takes it out at once.
@@ -187,10 +208,12 @@ struct PhotoViewer: View {
         store.delete(api: state.api, photo: photo)
     }
 
-    /// Full-size photos already opened, so swiping back does not fetch them again.
+    /// Full-size photos already opened, so swiping back does not fetch them again; decoded, they
+    /// are big, so by size and not only by count.
     private static let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
         c.countLimit = 20
+        c.totalCostLimit = 96 << 20
         return c
     }()
 }

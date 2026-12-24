@@ -58,3 +58,43 @@ def test_a_fill_that_ended_already_is_not_told_again_by_the_sweep(db):
     _row(db, "en", status=browser_job.DONE)
     browser_job.sweep()
     assert _said(db) == []
+
+
+@pytest.mark.parametrize("language, words, never", [
+    ("ar", "ممكن يكون النموذج انبعت", "ما انبعت شي"), ("en", "may or may not have been sent", "Nothing was sent")])
+@pytest.mark.parametrize("how", ["exit", "sweep", "boot"])
+def test_a_fill_cut_after_his_yes_is_never_told_as_not_sent(db, monkeypatch, language, words, never, how):
+    row = _row(db, language, status=browser_job.APPROVED)
+    _cut_by(how, monkeypatch, row)
+    said = _said(db)
+    assert len(said) == 1 and words in said[0] and never not in said[0]
+
+
+@pytest.mark.parametrize("language, words", [("ar", "غير اللي بعته إنت"), ("en", "what you sent yourself")])
+def test_a_page_in_his_hands_cut_by_a_restart_says_only_he_could_have_sent_it(db, monkeypatch, language, words):
+    row = _row(db, language, status=browser_job.HANDED, his=True)
+    _cut_by("exit", monkeypatch, row)
+    said = _said(db)
+    assert len(said) == 1 and words in said[0]
+
+
+@pytest.mark.parametrize("language, words", [("ar", "السيرفر عم يعيد تشغيله"), ("en", "server is restarting")])
+def test_a_fill_of_a_process_killed_outright_is_told_at_the_next_boot_once(db, monkeypatch, language, words):
+    row = _row(db, language)
+    _cut_by("boot", monkeypatch, row)
+    _cut_by("boot", monkeypatch, row)
+    said = _said(db)
+    assert len(said) == 1 and words in said[0]
+
+
+def _cut_by(how, monkeypatch, row):
+    if how == "exit":
+        monkeypatch.setattr(browser_job, "_HELD", {row["_id"]: {"row": row, "user_id": "userA"}})
+        browser_job.close_held()
+    elif how == "sweep":
+        browser_job.sweep()
+    else:
+        monkeypatch.setattr(steel_client, "configured", lambda: True)
+        monkeypatch.setattr(steel_client, "live_sessions", lambda: [
+            {"id": "st1", "created_at": row["created_at"], "mark": steel_client.config.ENV_MARK}])
+        browser_job.close_orphans()

@@ -16,8 +16,7 @@ def _drawn(monkeypatch):
 
 def _turn(model):
     with active_user_profile_context(A):
-        return loop.run_turn("ارسمي قطة وكلب", user_id="userA", chat_id="userA",
-                             source="web", complete=model)
+        return loop.run_turn("ارسمي قطة وكلب", user_id="userA", chat_id="userA", complete=model)
 
 
 def test_two_images_asked_in_one_step_draw_one(brain_db, monkeypatch):  # noqa: F811

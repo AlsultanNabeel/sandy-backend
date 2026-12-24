@@ -6,8 +6,7 @@ payload, the caller sends it. Collection ``sandy_devices``: name (slug), label,
 room, control_type, transport ({"kind": "node", node_id, output}: an output on a
 board the tenant paired, the only way a device is reached), meta, state, last_seen,
 updated_at. `online` is not stored: it is read from the device's board each time
-(`_with_presence`). A row saved with a raw MQTT topic or a web address before those
-were removed is listed but reaches nothing (`device_topic` is None).
+(`_with_presence`).
 """
 
 from __future__ import annotations
@@ -140,7 +139,8 @@ def command_payload(device: Dict[str, Any], action: str,
     if ctype == "ir":
         buttons = {str(k).strip().lower(): v for k, v in (meta.get("buttons") or {}).items()}
         btn = raw if raw in buttons else (action if action in buttons else "")
-        if btn:
+        # A name saved with no code (from an app before Dec 2026) has nothing to send.
+        if btn and str(buttons[btn] or "").strip():
             return {"ok": True, "payload": str(buttons[btn]), "button": btn}
         return {"ok": False, "error": "not_learned", "allowed": sorted(buttons)}
 
@@ -167,18 +167,16 @@ def _public(d: Dict[str, Any]) -> Dict[str, Any]:
 
 def _with_presence(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Each device's `online`, from the board behind it, read now: nothing writes it on the
-    device row. Only a node device can be connected (`node_store.part_present` is True);
-    `board_gone` is set when its board said it went, and that is what refuses a command."""
-    if not any((d.get("transport") or {}).get("kind") == "node" for d in docs):
-        for d in docs:
-            d["online"], d["board_gone"] = False, False
+    device row. `board_gone` is set when its board's link is closed, and that is what refuses
+    a command."""
+    if not docs:
         return docs
     from app.features.node_store import list_nodes, part_present
 
     nodes = {n["node_id"]: n for n in list_nodes()}
     for d in docs:
         t = d.get("transport") or {}
-        node = nodes.get(str(t.get("node_id") or "")) if t.get("kind") == "node" else None
+        node = nodes.get(str(t.get("node_id") or ""))
         present = part_present(node, t.get("output"))
         d["online"], d["board_gone"] = present is True, present is False
     return docs
@@ -189,8 +187,7 @@ def _retired(d: Dict[str, Any]) -> bool:
     the database and is passed over by every read, so nothing lists it or sends to it."""
     from app.features.node_store import retired_output
 
-    t = d.get("transport") or {}
-    return t.get("kind") == "node" and retired_output(t.get("output"))
+    return retired_output((d.get("transport") or {}).get("output"))
 
 
 def list_devices() -> List[Dict[str, Any]]:
@@ -305,9 +302,12 @@ def delete_device(name: str) -> Dict[str, Any]:
     if coll is None:
         return {"ok": False, "error": "no_store"}
     name = (name or "").strip().lower()
-    r = coll.delete_one({"name": name})
-    if r.deleted_count == 0:
+    gone = coll.find_one_and_delete({"name": name})
+    if gone is None:
         return {"ok": False, "error": "not_found"}
+    # A part of a board comes back on its next beat: the board has it.
+    from app.features.node_store import look_again
+    look_again(str((gone.get("transport") or {}).get("node_id") or ""))
     return {"ok": True, "name": name}
 
 
@@ -334,15 +334,15 @@ def set_screen_state(node_id: str, payload: str) -> None:
             set_state(d["name"], payload)
 
 
-# A command's state stands this long against the board's own report: a heartbeat (retained,
-# every few seconds) may have left the board before the command reached it.
+# A command's state stands this long against the board's own report: a beat may have
+# left the board before the command reached it.
 BOARD_STATE_GRACE_S = 15
 
 
 def set_board_states(node_id: str, states: Dict[str, str]) -> int:
     """What the board says its outputs are now (`{output: state}`), on this tenant's devices
     of that node; a state set by a command in the last `BOARD_STATE_GRACE_S` is left alone.
-    Writes only real changes (heartbeats come every few seconds)."""
+    One read a heartbeat, and writes only for what changed."""
     coll = _coll()
     node_id = (node_id or "").strip()
     if coll is None or not node_id or not states:
@@ -350,7 +350,15 @@ def set_board_states(node_id: str, states: Dict[str, str]) -> int:
     cutoff = _now() - timedelta(seconds=BOARD_STATE_GRACE_S)
     changed = 0
     try:
+        # One read first: most beats change nothing. The write keeps its own guard, for a command
+        # that lands between the two.
+        now_on = {str(d["transport"].get("output")): d.get("state") for d in coll.find(
+            {"transport.kind": "node", "transport.node_id": node_id,
+             "transport.output": {"$in": list(states)}},
+            {"transport": 1, "state": 1}).limit(MAX_DEVICES)}
         for output, state in states.items():
+            if output not in now_on or now_on[output] == state:
+                continue
             r = coll.update_one(
                 {"transport.kind": "node", "transport.node_id": node_id,
                  "transport.output": output, "state": {"$ne": state},
@@ -389,15 +397,20 @@ def keep_before_scene(planned: Dict[str, str]) -> None:
                      {"$unset": {"before_scene": ""}})
 
 
-def take_before_scene() -> List[Dict[str, str]]:
-    """The kept states as scene actions ({device, value}), forgotten once taken."""
+def before_scene() -> List[Dict[str, str]]:
+    """The kept states as scene actions ({device, value})."""
     coll = _coll()
     if coll is None:
         return []
-    kept = [{"device": d["name"], "value": d["before_scene"]}
+    return [{"device": d["name"], "value": d["before_scene"]}
             for d in coll.find({"before_scene": {"$exists": True}}).limit(MAX_DEVICES)]
-    coll.update_many({"before_scene": {"$exists": True}}, {"$unset": {"before_scene": ""}})
-    return kept
+
+
+def forget_before_scene(names: List[str]) -> None:
+    """These devices are back as they were."""
+    coll = _coll()
+    if coll is not None and names:
+        coll.update_many({"name": {"$in": names}}, {"$unset": {"before_scene": ""}})
 
 
 def learn_ir_button(name: str, button: str, code: str) -> Dict[str, Any]:
@@ -438,28 +451,23 @@ def delete_devices_for_node(node_id: str) -> Optional[int]:
         return None
 
 
-def device_topic(device: Dict[str, Any]) -> Optional[str]:
-    """MQTT topic for a device, from its transport; None for anything but a node output,
-    and for a retired board's."""
+def device_address(device: Dict[str, Any]) -> Optional[str]:
+    """Where a device is reached (``<node_id>/<output>``), from its transport; None when it is
+    not whole, and for a retired board's."""
     if _retired(device):
         return None
     t = device.get("transport") or {}
-    kind = str(t.get("kind", "")).strip().lower()
-    if kind == "node":
-        node_id = str(t.get("node_id", "")).strip()
-        output = str(t.get("output", "")).strip()
-        if node_id and output:
-            return f"sandy/node/{node_id}/{output}"
-    return None
+    node_id = str(t.get("node_id", "")).strip()
+    output = str(t.get("output", "")).strip()
+    return f"{node_id}/{output}" if node_id and output else None
 
 
-def _topic_query(topic: str) -> Dict[str, Any]:
-    """device_topic() run backwards, so ownership is one indexed lookup.
+def _address_query(address: str) -> Dict[str, Any]:
+    """device_address() run backwards, so ownership is one indexed lookup.
 
     If the two ever disagree the actuation is refused (a test pins them equal).
     """
-    rest = topic[len("sandy/node/"):] if topic.startswith("sandy/node/") else ""
-    node_id, _, output = rest.partition("/")
+    node_id, _, output = address.partition("/")
     if not node_id or not output:
         return {"_id": {"$exists": False}}   # can match nothing
     return {"transport.kind": "node",
@@ -467,17 +475,17 @@ def _topic_query(topic: str) -> Dict[str, Any]:
             "transport.output": output}
 
 
-def tenant_owns_topic(topic: str) -> bool:
-    """True when ``topic`` actuates a device of the current tenant on a node the tenant
+def tenant_owns_address(address: str) -> bool:
+    """True when ``address`` actuates a device of the current tenant on a node the tenant
     still has paired (the scoped reads are the check). The node is asked too: a device row
     left behind by a release that failed halfway must not drive a robot sold on."""
     coll = _coll()
     if coll is None:
         return False
-    topic = (topic or "").strip()
-    if not topic:
+    address = (address or "").strip()
+    if not address:
         return False
-    query = _topic_query(topic)
+    query = _address_query(address)
     from app.features.node_store import retired_output
     if retired_output(query.get("transport.output")):
         return False
@@ -487,13 +495,12 @@ def tenant_owns_topic(topic: str) -> bool:
         from app.features.node_store import get_node
         return get_node(query["transport.node_id"]) is not None
     except Exception as e:  # noqa: BLE001 — a lookup failure must not actuate
-        logger.warning("[DeviceStore] ownership check failed for %s: %s", topic, e)
+        logger.warning("[DeviceStore] ownership check failed for %s: %s", address, e)
         return False
 
 
 def _valid_transport(transport: Any) -> bool:
-    """Only an output on a node. A raw MQTT topic let a tenant publish anywhere outside the
-    node tree on the server's own broker login, and a web address was never sent at all."""
+    """Only an output on a node: nothing else is ever sent to."""
     if not isinstance(transport, dict):
         return False
     from app.features.node_store import retired_output

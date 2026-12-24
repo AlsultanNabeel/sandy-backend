@@ -12,6 +12,7 @@ from app import config
 from app.brain import lang
 from app.brain.browser_gate import GateError
 from app.features import browser_job
+from app.features import browser_told
 from app.integrations.steel_client import SteelError
 
 SITE = "booking.com"
@@ -21,7 +22,7 @@ CAP = f"${config.SANDY_BROWSER_FILL_USD:.2f}"
 def _told(reason, mode=browser_job.FILL, language="en", **more):
     row = {"status": browser_job.FAILED, "reason": reason, "site": SITE, "mode": mode, **more}
     with lang.using(language):
-        return browser_job.told(row)
+        return browser_told.told(row)
 
 
 @pytest.mark.parametrize("mode", [browser_job.FILL, browser_job.BROWSE])

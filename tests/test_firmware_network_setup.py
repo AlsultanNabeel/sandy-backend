@@ -62,7 +62,8 @@ def test_a_page_that_cannot_start_is_retried_slowly_not_every_half_second():
 def test_safe_mode_starts_the_face_when_the_setup_network_comes_up():
     start = _block(_src("sandy_provision.c"), "static bool start_ap(")
     wake = start.index("setup_face_on();")
-    assert wake < start.index("screen_show_qr(")
+    assert wake < start.index("show_setup_code();")
+    assert "screen_show_qr(" in _block(_src("sandy_provision.c"), "static void show_setup_code(")
     on = _block(_src("sandy_provision.c"), "static void setup_face_on(")
     assert "health_safe_mode()" in on and "face_init()" in on
     # Only then: safe mode still boots without the face.
@@ -78,8 +79,10 @@ def test_a_switch_is_kept_only_once_sandys_server_answers_through_it():
     probe = switch.index("reach_probe()")
     save = switch.index("nets_save(h)")
     assert got_ip < probe < save
-    # A fresh connection only: the old network's broker session can look alive a while.
-    assert "reach_last_ms()" not in switch
+    # A fresh connection only: the old network's link can look alive a while. A word heard since
+    # counts only while a call or an update keeps the probe from asking.
+    assert switch.count("reach_last_ms()") == 1
+    assert "r == REACH_BUSY && reach_last_ms() > got_ip + WIFI_OLD_WORDS_MS" in switch
     assert "WIFI_SWITCH_NO_SERVER" in switch
     reach = _src("sandy_reach.c")
     probe_fn = _block(reach, "reach_t reach_probe(")
@@ -88,8 +91,8 @@ def test_a_switch_is_kept_only_once_sandys_server_answers_through_it():
     assert '"sandy_reach.c"' in _src("CMakeLists.txt")
 
 
-def test_the_broker_a_call_and_an_update_mark_the_server_as_reached():
-    assert "reach_mark();" in _block(_src("sandy_mqtt.c"), "static void _status_task(")
+def test_the_link_a_call_and_an_update_mark_the_server_as_reached():
+    assert "reach_mark();" in _block(_src("sandy_link.c"), "static void on_auth_ok(")
     voice = _src("sandy_voice.c")
     auth = voice[voice.index('if (!strcmp(type, "auth_ok"))'):]
     assert "reach_mark();" in auth[:auth.index("}")]
@@ -100,7 +103,7 @@ def test_the_setup_network_comes_up_after_ten_minutes_with_no_server_and_goes_wi
     config = (MAIN / "include" / "config.h").read_text(encoding="utf-8")
     assert "#define PROVISION_NO_SERVER_MS (10 * 60 * 1000)" in config
     task = _block(_src("sandy_provision.c"), "static void provision_task(")
-    up = task[task.index("if (wifi_sandy_is_connected())"):task.index("continue;")]
+    up = _block(task, "if (wifi_sandy_is_connected())")
     assert "PROVISION_NO_SERVER_MS" in up and "reach_probe()" in up
     assert "start_ap(true)" in up and "stop_ap()" in up
 
@@ -108,8 +111,8 @@ def test_the_setup_network_comes_up_after_ten_minutes_with_no_server_and_goes_wi
 # ── The Wi-Fi command is signed and its password sealed (decision, group P2) ──
 
 def test_the_brain_takes_only_a_signed_fresh_unseen_wifi_command():
-    mqtt = _src("sandy_mqtt.c")
-    handle = _block(mqtt, "static void _handle_wifi(")
+    commands = _src("sandy_commands.c")
+    handle = _block(commands, "static bool _handle_wifi(")
     assert 'strncmp(val, "wifi:", 5)' in handle and "strchr(val, '\\n')" not in handle
     order = ["clock not set", "WIFI_CMD_WINDOW_MS", "ms <= s_wifi_last_ms",
              "voice_verify_signed(msg, f[3])", "s_wifi_last_ms = ms", "xTaskCreate(_wifi_switch_task"]
@@ -117,16 +120,3 @@ def test_the_brain_takes_only_a_signed_fresh_unseen_wifi_command():
     assert at == sorted(at)
     # The same texts the server signs and seals (wifi_switch._signed_command).
     assert '"wifi|%s|%.*s|%.*s|%.*s"' in handle and '"wifi-pass|%s|%.*s|%d"' in handle
-    # Safe mode still takes it: a rescue command.
-    dispatch = _block(mqtt, "static void _dispatch(")
-    assert 'strcmp(out, "wifi")' in dispatch[:dispatch.index("safe mode — ignoring")]
-
-
-def test_the_versions_the_server_signs_for_are_the_ones_built_here():
-    import re
-
-    from app.features.wifi_switch import SIGNED_FROM
-    from app.features.firmware_store import version_key
-    brain = re.search(r'SANDY_FW_VERSION "([^"]+)"',
-                      (MAIN / "include" / "config.h").read_text()).group(1)
-    assert version_key(brain) >= version_key(SIGNED_FROM)

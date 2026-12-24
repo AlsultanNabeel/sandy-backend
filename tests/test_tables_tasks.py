@@ -117,8 +117,7 @@ def test_a_table_and_its_alert_are_made_in_one_turn_the_table_first(world, alert
     # Written alert first (as the model did on 7 Dec): the table still runs first.
     calls = (alert, made) if alert_first else (made, alert)
     with active_user_profile_context(A):
-        done = loop.run_turn("تابعي المخزون ونبّهيني إذا شي قرب يخلص", user_id="userA", chat_id="userA",
-                             source="web", complete=ScriptedModel(tools_reply(*calls), text_reply("تم")))
+        done = loop.run_turn("تابعي المخزون ونبّهيني إذا شي قرب يخلص", user_id="userA", chat_id="userA", complete=ScriptedModel(tools_reply(*calls), text_reply("تم")))
         assert not done["pending_state"]
         t = tables.all_tables()[0]
         assert tasks.running()[0]["payload"]["probe"]["args"]["table"] == t["id"]

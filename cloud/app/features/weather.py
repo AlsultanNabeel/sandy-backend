@@ -1,4 +1,4 @@
-"""Current weather from wttr.in, cached per city for 10 minutes."""
+"""The weather now and the next two days from wttr.in, cached per city for 10 minutes."""
 
 import logging
 import threading
@@ -6,9 +6,9 @@ import time
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import quote
 
-import requests
 
 from app.brain import lang
+from app.utils import http_read
 from app.utils.circuit_breaker import CircuitBreaker, CircuitOpenError
 
 logger = logging.getLogger(__name__)
@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 _cb = CircuitBreaker(name="weather", failure_threshold=5, recovery_timeout=60.0)
 _RETRY_ATTEMPTS = 2
 _RETRY_DELAY = 1.0
+# One ask of wttr.in, its whole answer included (`http_read`).
+FETCH_S = 5
 
 # Only successful answers are cached.
 _CACHE_TTL_S = 600
@@ -38,7 +40,7 @@ def _keep(key: str, result: Dict[str, Any]) -> None:
 
 
 def _fetch_weather(url: str) -> Dict[str, Any]:
-    response = requests.get(url, timeout=5)
+    response = http_read.call("GET", url, within=FETCH_S)
     response.raise_for_status()
     return response.json()
 
@@ -74,6 +76,20 @@ def get_weather(city: str, **kwargs) -> Optional[Dict[str, Any]]:
     return result
 
 
+def _forecast(day: Dict[str, Any]) -> Dict[str, Any]:
+    """One day ahead: its midday sky, its high and low, and its likeliest rain. Three-hourly
+    rows, midnight first, so the middle one is midday."""
+    hours = day.get("hourly") or []
+    noon = hours[len(hours) // 2] if hours else {}
+    return {
+        "description": ((noon.get("weatherDesc") or [{}])[0]).get("value", ""),
+        "max_temp_c": day.get("maxtempC", ""),
+        "min_temp_c": day.get("mintempC", ""),
+        "rain": max((int(h.get("chanceofrain") or 0) for h in hours), default=0),
+        "sunset": ((day.get("astronomy") or [{}])[0]).get("sunset", ""),
+    }
+
+
 def _get_weather_uncached(city: str) -> Optional[Dict[str, Any]]:
     url = f"https://wttr.in/{quote(city)}?format=j1"
 
@@ -107,15 +123,28 @@ def _get_weather_uncached(city: str) -> Optional[Dict[str, Any]]:
             "min_temp_c": today.get("mintempC", ""),
             "sunset": astronomy.get("sunset", ""),
             "city": city,
+            # Tomorrow, then the day after: as far as the source goes.
+            "ahead": [_forecast(d) for d in data["weather"][1:]],
         }
     except Exception as e:
         logger.warning(f"[Weather] parse failed: {e}")
         return None
 
 
-def format_weather_for_prompt(weather: Optional[Dict[str, Any]]) -> str:
+def format_weather_for_prompt(weather: Optional[Dict[str, Any]], day: int = 0) -> str:
+    """The report for ``day`` (0 today, 1 tomorrow, 2 the day after); "" for a day the
+    forecast does not reach."""
     if not weather:
         return lang.say("weather_unavailable")
+    if day:
+        ahead = weather.get("ahead") or []
+        if not 0 < day <= len(ahead):
+            return ""
+        d = ahead[day - 1]
+        return lang.say("weather_ahead", city=weather["city"],
+                        day=lang.say("weather_tomorrow" if day == 1 else "weather_day_after"),
+                        description=d["description"], high=d["max_temp_c"], low=d["min_temp_c"],
+                        rain=d["rain"], sunset=d["sunset"])
     return lang.say("weather_report", city=weather["city"], description=weather["description"],
                     temp=weather["temp_c"], feels=weather["feels_like_c"],
                     high=weather["max_temp_c"], low=weather["min_temp_c"],

@@ -19,9 +19,9 @@ from app.integrations import steel_client
 def _built(monkeypatch):
     """The keyword arguments a fill gives browser-use's Agent (no browser runs here)."""
     import browser_use
+    from cdp_fake import FakeCDP
 
     from app.brain import browser_gate
-    from tests.test_browser_fill import FakeCDP
     built = {}
 
     class Session:

@@ -10,12 +10,14 @@ import queue
 import threading
 import time
 
-from flask import Flask, jsonify, request, Response
+from flask import Flask, jsonify, request, Request, Response
 from flask_cors import CORS
 
 from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
+from app.features import trace_store
 from app.utils import turn_timing
+from app.utils.stopping import in_a_turn
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +36,18 @@ _DUPLICATE_WAIT_S = 120
 # Under Heroku's 30 s for a route answering in one piece (`config.ROUTE_BUDGET_S`).
 _ROUTE_BUDGET_S = ROUTE_BUDGET_S
 # Plain /api/agent turns one user may have running in this worker. Past the route budget a
-# turn goes on in its thread; Siri and the share sheet send no client_msg_id, so their retry
-# is a new paid turn, and without a cap those piled up.
+# turn goes on in its thread; another question meanwhile is a new paid turn (an older app's
+# retry too, which has no client_msg_id), and without a cap those piled up.
 _MAX_AGENT_TURNS_PER_USER = 2
+
+
+class _Request(Request):
+    """A JSON body that is not an object (a list, a number) reads as no body, so every route
+    refuses it as it refuses an empty one."""
+
+    def get_json(self, *args, **kwargs):
+        body = super().get_json(*args, **kwargs)
+        return body if isinstance(body, dict) else None
 
 
 class _TurnsRunning:
@@ -72,6 +83,7 @@ def create_app(*, mongo_db=None):
     from app.api.auth_handlers import require_auth
 
     app = Flask(__name__)
+    app.request_class = _Request
     app.config["MAX_CONTENT_LENGTH"] = _MAX_CONTENT_LENGTH
     from app.config import APP_ENV, RELEASE_ID
     _frontend = os.getenv("FRONTEND_URL", "").strip()
@@ -98,6 +110,9 @@ def create_app(*, mongo_db=None):
         # from here to the route, the token check and the account read included.
         g.arrived = time.perf_counter()
 
+    from app.api import compat
+    compat.install(app)
+
     @app.teardown_request
     def _source_done(_exc):
         held = g.pop("event_source", None)
@@ -113,6 +128,11 @@ def create_app(*, mongo_db=None):
             logger.error("[api] %s: %s", err.code, err)
         return jsonify({"error": err.code}), err.http_status
 
+    @app.errorhandler(500)
+    def _handle_crash(_err):
+        # Flask has logged it; the app reads JSON, never a web page.
+        return jsonify({"error": "server_error"}), 500
+
     @app.route("/health", methods=["GET"])
     def health():
         mongo_status = {"ok": False, "available": mongo_db is not None}
@@ -127,15 +147,23 @@ def create_app(*, mongo_db=None):
                 logger.warning("[health] mongo ping failed: %s", exc)
                 mongo_status["error"] = type(exc).__name__
 
+        from app.services import schedule_runner
+        ringing = schedule_runner.health()
+        ok = bool(mongo_status.get("ok")) and ringing.get("ok", True)
         return jsonify({
-            "ok": bool(mongo_status.get("ok")),
+            "ok": ok,
             # Which build is serving.
             "release": RELEASE_ID,
             "mongo": mongo_status,
-        }), (200 if mongo_status.get("ok") else 503)
+            # The reminders' own ticks: a server that answers but rings nothing is not well.
+            **({"schedules": ringing} if ringing else {}),
+        }), (200 if ok else 503)
 
     from app.api.voice_ws import register_voice_ws
     register_voice_ws(app)
+
+    from app.api.control_ws import register_control_ws
+    register_control_ws(app)
 
     from app.api.voice_api import register_voice_api
     register_voice_api(app)
@@ -147,7 +175,7 @@ def create_app(*, mongo_db=None):
     register_life_api(app)
 
     from app.api.devices_api import register_devices_api
-    register_devices_api(app, mongo_db=mongo_db)
+    register_devices_api(app)
 
     from app.api.onboarding_api import register_onboarding_api
     register_onboarding_api(app)
@@ -183,13 +211,13 @@ def create_app(*, mongo_db=None):
     register_photos_api(app, mongo_db=mongo_db)
 
     from app.api.weather_api import register_weather_api
-    register_weather_api(app, mongo_db=mongo_db)
+    register_weather_api(app)
 
     from app.api.firmware_api import register_firmware_api
     register_firmware_api(app)
 
     from app.api.blocks_api import register_blocks_api
-    register_blocks_api(app, mongo_db=mongo_db)
+    register_blocks_api(app)
     from app.api.attachments_api import register_attachments_api
     register_attachments_api(app)
     from app.api.settings_api import register_settings_api
@@ -280,8 +308,8 @@ def create_app(*, mongo_db=None):
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
 
         user_id = claims.get("user_id") or ""
-        role = claims.get("role", "guest")
-        message = (body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
+        role = claims["role"]
+        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
 
         with turn_timing.step("profile"):
             _profile = build_user_profile(claims)
@@ -289,13 +317,15 @@ def create_app(*, mongo_db=None):
         with turn_timing.step("wait_saves"):
             wait_for_saves(mongo_db, user_id)
         # Optional chat session: each conversation gets its own memory thread.
-        conversation_id = (body.get("conversation_id") or "").strip()
+        conversation_id = str(body.get("conversation_id") or "").strip()
         # Must match run_turn's thread_id so the held action round-trips.
         thread_id = conversation_id or user_id
+        cmid = _client_msg_id(body)
         from app.features import attachments
         # His memory's lookup starts first and runs while the turn's own reads and checks do
         # (`context.lookup_ahead`): after the wait above, so it sees what the last turn wrote.
         with active_user_profile_context(_profile), context.lookup_ahead(message, thread_id):
+            sent = attachments.for_message(body.get("attachments") or [])
             # The held confirmation and the conversation so far, read at once.
             with turn_timing.step("load"):
                 loaded_pending, (_, history) = (f.result() for f in at_once(
@@ -305,11 +335,11 @@ def create_app(*, mongo_db=None):
                 message,
                 user_id=user_id,
                 chat_id=user_id,
-                source="web",
                 conversation_id=conversation_id or None,
                 pending_state=loaded_pending,
+                claim=lambda nonce: pending.claim(thread_id, user_id, mongo_db, nonce) is not None,
                 history=history,
-                attachments=attachments.for_message(body.get("attachments") or []),
+                attachments=sent,
                 client_msg_id=str(body.get("client_msg_id") or ""),
                 deferred=True,
             )
@@ -320,7 +350,7 @@ def create_app(*, mongo_db=None):
             with turn_timing.step("persist"):
                 for done in at_once(writes.memory, writes.after,
                                     lambda: pending.save(thread_id, user_id, mongo_db,
-                                                         state.get("pending_state"))):
+                                                         state.get("pending_state"), loaded_pending)):
                     done.result()
         if not saves_after:
             _saves()
@@ -362,7 +392,20 @@ def create_app(*, mongo_db=None):
                                                        source="generated")
                 except attachments.AttachmentError:
                     logger.warning("[web_agent] generated image not saved")
-        return result, (_saves if saves_after else (lambda: None)), writes.trace
+
+        def _keep():
+            with turn_timing.step("keep_lines"):
+                keep_turn(mongo_db, user_id, conversation_id, cmid, message,
+                          [attachments.public(a) for a in sent], result, state.get("shown"))
+
+        def _saves_and_keep():
+            try:
+                _saves()
+            finally:
+                _keep()
+        if not saves_after:
+            _keep()
+        return result, (_saves_and_keep if saves_after else (lambda: None)), writes.trace
 
     def _emit_timing() -> None:
         # The line must never break the turn it describes.
@@ -374,13 +417,13 @@ def create_app(*, mongo_db=None):
         except (ValueError, TypeError, KeyError):
             logger.warning("[timing] the line could not be written", exc_info=True)
 
-    from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn,
-                                           release_turn, saving_turn, turn_status, valid_client_id,
+    from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn, keep_turn, release_turn,
+                                           saving_turn, turn_status, valid_client_id,
                                            wait_for_saves)
 
     def _conversation_refusal(user_id: str, body: dict):
         """A named conversation must be the caller's; the first turn naming a new app-chosen id creates it."""
-        cid = (body.get("conversation_id") or "").strip()
+        cid = str(body.get("conversation_id") or "").strip()
         if not cid or mongo_db is None:
             return None
         if ensure_conversation(mongo_db, user_id, cid):
@@ -399,15 +442,12 @@ def create_app(*, mongo_db=None):
     def web_agent(claims):
         body = request.get_json(silent=True) or {}
 
-        message = (body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
+        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
         if not message and not body.get("attachments"):
             return jsonify({"error": "no message"}), 400
 
-        role = claims.get("role", "guest")
+        role = claims["role"]
         user_id = claims.get("user_id") or ""
-        # No route issues a guest token any more; one that verifies is still refused.
-        if role not in ("owner", "user"):
-            return jsonify({"error": "forbidden"}), 403
 
         refused = _conversation_refusal(user_id, body)
         if refused is not None:
@@ -415,7 +455,7 @@ def create_app(*, mongo_db=None):
         # Idempotency: a retried send (same client_msg_id, same conversation) is
         # answered from the ledger — never run, never metered twice.
         cmid = _client_msg_id(body)
-        cid = (body.get("conversation_id") or "").strip()
+        cid = str(body.get("conversation_id") or "").strip()
         if cmid:
             with turn_timing.step("claim"):
                 turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
@@ -461,7 +501,7 @@ def create_app(*, mongo_db=None):
         # A turn with tools can outlast Heroku's 30 s (H12, the turn going on unseen): past
         # `_ROUTE_BUDGET_S` the caller is told it is still answering, and the turn it paid for
         # finishes in its thread, its reply in the ledger for a retry and in the conversation.
-        threading.Thread(target=contextvars.copy_context().run, args=(_worker,), daemon=True).start()
+        in_a_turn(contextvars.copy_context().run, _worker)
         if not finished.wait(_ROUTE_BUDGET_S):
             return jsonify(_still_processing()), 504
         if "result" not in outcome:
@@ -476,15 +516,12 @@ def create_app(*, mongo_db=None):
         from app.brain.model import clear_stream_hooks, set_stream_hooks
 
         body = request.get_json(silent=True) or {}
-        message = (body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
+        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
         if not message and not body.get("attachments"):
             return jsonify({"error": "no message"}), 400
 
-        role = claims.get("role", "guest")
+        role = claims["role"]
         user_id = claims.get("user_id") or ""
-
-        if role not in ("owner", "user"):
-            return jsonify({"error": "streaming_requires_account"}), 403
 
         refused = _conversation_refusal(user_id, body)
         if refused is not None:
@@ -497,7 +534,7 @@ def create_app(*, mongo_db=None):
 
         # A retry of a send the network cut: replay the stored reply, or wait for the running one.
         cmid = _client_msg_id(body)
-        cid = (body.get("conversation_id") or "").strip()
+        cid = str(body.get("conversation_id") or "").strip()
         if cmid:
             with turn_timing.step("claim"):
                 turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
@@ -591,7 +628,7 @@ def create_app(*, mongo_db=None):
         # Not fire-and-forget (C3b): the request waits on this thread, and a
         # shared-pool worker per stream would starve background work. In a copy of the
         # request's context, as /api/agent's: the account row it read stays read.
-        threading.Thread(target=contextvars.copy_context().run, args=(_worker,), daemon=True).start()
+        in_a_turn(contextvars.copy_context().run, _worker)
 
         def _generate():
             while True:
@@ -622,7 +659,7 @@ def create_app(*, mongo_db=None):
     def web_image(claims):
         body = request.get_json(silent=True) or {}
 
-        prompt = (body.get("prompt") or "").strip()
+        prompt = str(body.get("prompt") or "").strip()
         if not prompt:
             return jsonify({"error": "no prompt"}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
@@ -637,7 +674,8 @@ def create_app(*, mongo_db=None):
         failed = {"error": "image_failed", "message": lang.say("image_failed")}
         try:
             from app.features.vision import generate_image_with_azure
-            img_bytes = generate_image_with_azure(prompt, budget_s=_ROUTE_BUDGET_S)
+            with trace_store.background(str(claims.get("user_id") or ""), "image"):
+                img_bytes = generate_image_with_azure(prompt, budget_s=_ROUTE_BUDGET_S)
         except FluxTimedOut:
             return jsonify(failed), 500   # still drawing there, and billed: the unit stays
         except Exception:
@@ -655,8 +693,8 @@ def create_app(*, mongo_db=None):
     def web_image_edit(claims):
         body = request.get_json(silent=True) or {}
 
-        prompt = (body.get("prompt") or "").strip()
-        image_b64 = (body.get("image") or "").strip()
+        prompt = str(body.get("prompt") or "").strip()
+        image_b64 = str(body.get("image") or "").strip()
         if not prompt or not image_b64:
             return jsonify({"error": "no_prompt_or_image", "message": lang.say("image_needs_both")}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
@@ -676,7 +714,8 @@ def create_app(*, mongo_db=None):
         failed = {"error": "image_edit_failed", "message": lang.say("image_edit_failed")}
         try:
             from app.features.vision import edit_image_with_azure
-            img_bytes = edit_image_with_azure(source, prompt, budget_s=_ROUTE_BUDGET_S)
+            with trace_store.background(str(claims.get("user_id") or ""), "image"):
+                img_bytes = edit_image_with_azure(source, prompt, budget_s=_ROUTE_BUDGET_S)
         except FluxTimedOut:
             return jsonify(failed), 500   # still drawing there, and billed: the unit stays
         except Exception:
@@ -695,8 +734,8 @@ def create_app(*, mongo_db=None):
         """Describe a base64 image in Sandy's voice."""
         body = request.get_json(silent=True) or {}
 
-        image_b64 = (body.get("image") or "").strip()
-        question = (body.get("question") or "صف هذه الصورة بتفصيل").strip()
+        image_b64 = str(body.get("image") or "").strip()
+        question = str(body.get("question") or "صف هذه الصورة بتفصيل").strip()
         if len(question) > _MAX_IMAGE_PROMPT_CHARS:
             return jsonify({"error": "question_too_long"}), 413
         # لغة الردّ من السؤال نفسه، نفس القاعدة بكل القنوات.
@@ -717,7 +756,8 @@ def create_app(*, mongo_db=None):
         try:
             from app.features.vision import analyze_image_with_azure
             reply = analyze_image_with_azure(img_bytes, question,
-                                             user_id=claims.get("user_id") or None)
+                                             user_id=claims.get("user_id") or None,
+                                             budget_s=_ROUTE_BUDGET_S)
             if not reply:
                 _refund_media(claims)
                 return jsonify({"error": "vision_failed",

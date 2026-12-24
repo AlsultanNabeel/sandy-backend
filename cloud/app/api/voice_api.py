@@ -22,14 +22,18 @@ def _wav_seconds(audio: bytes) -> float:
         return 0.0
 
 
+# About how fast she reads, to take a read-aloud's seconds before it is made.
+_CHARS_PER_S = 14
+
+
 def register_voice_api(app) -> None:
 
     @app.route("/api/voice/tts", methods=["POST"])
     @require_auth
     def api_voice_tts(claims):
         body = request.get_json(silent=True) or {}
-        text = (body.get("text") or "").strip()
-        mood = (body.get("mood") or "neutral").strip() or "neutral"
+        text = str(body.get("text") or "").strip()
+        mood = str(body.get("mood") or "neutral").strip() or "neutral"
         if not text:
             return jsonify({"error": "text_required"}), 400
 
@@ -37,20 +41,26 @@ def register_voice_api(app) -> None:
         text = text[:1200]
 
         # Read aloud counts against the same minutes as a call.
-        from app.api.metering import limit_response, voice_seconds_left
+        from app.api.metering import limit_response, take_voice_seconds
         from app.features.usage_store import add_voice_seconds
 
+        # Taken before the speech is made, and put right by its real length after.
         uid = str(claims.get("user_id") or "")
-        if uid and voice_seconds_left(uid) <= 0:
+        taken = len(text) / _CHARS_PER_S
+        if uid and not take_voice_seconds(uid, taken):
             return jsonify(limit_response("call_minutes_exceeded")), 429
 
+        from app.features import trace_store
         from app.integrations.gemini_tts import synthesize_voice_with_gemini
 
-        audio = synthesize_voice_with_gemini(text, mood=mood)
+        audio = None
+        try:
+            with trace_store.background(uid, "read_aloud"):
+                audio = synthesize_voice_with_gemini(text, mood=mood)
+        finally:
+            add_voice_seconds(uid, (_wav_seconds(audio) if audio else 0) - taken)
         if not audio:
             return jsonify({"error": "tts_unavailable"}), 503
-        if uid:
-            add_voice_seconds(uid, _wav_seconds(audio))
 
         return Response(audio, mimetype="audio/wav")
 

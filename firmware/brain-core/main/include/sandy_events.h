@@ -21,6 +21,6 @@ void events_add(const char *kind, const char *why, const char *detail);
 void events_note_restart(const char *why);
 
 // Up to `max` queued events, oldest first, each as `{"k":…,"why":…,"d":…,"t":…,"up":…}`
-// handed to `send`; one that `send` refuses stays for the next try. From the MQTT
-// status task while connected.
+// handed to `send`; one that `send` refuses stays for the next try. From the control
+// link's task while it is open.
 void events_flush(bool (*send)(const char *json), int max);

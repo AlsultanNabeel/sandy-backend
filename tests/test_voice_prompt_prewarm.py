@@ -35,8 +35,8 @@ def inline(monkeypatch):
     import app.utils.thread_pool as tp
 
     monkeypatch.setattr(pw, "_DELAY_S", 0.0)
-    monkeypatch.setattr(tp, "submit_background",
-                        lambda fn, *a, _label=None, **k: fn(*a, **k))
+    monkeypatch.setattr(tp, "submit_later",
+                        lambda delay, fn, *a, _label=None, **k: fn(*a, **k))
     pw._pending.clear()
     return pw
 

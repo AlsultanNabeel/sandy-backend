@@ -14,8 +14,11 @@ final class LanguageTests: XCTestCase {
 
     override func tearDown() {
         StubNetwork.uninstall()
-        if let saved { UserDefaults.standard.set(saved, forKey: "sandy_lang") }
-        else { UserDefaults.standard.removeObject(forKey: "sandy_lang") }
+        if let saved {
+            UserDefaults.standard.set(saved, forKey: "sandy_lang")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "sandy_lang")
+        }
         super.tearDown()
     }
 
@@ -44,11 +47,19 @@ final class LanguageTests: XCTestCase {
         let api = TestClient.make()
         StubNetwork.install { _ in (StubNetwork.offline, Data()) }
         UserDefaults.standard.set("en", forKey: "sandy_lang")
-        do { _ = try await api.getFeatures(); XCTFail("no error") }
-        catch { XCTAssertEqual((error as? APIError)?.message, translate(.en, "errors.connection")) }
+        do {
+            _ = try await api.getFeatures()
+            XCTFail("no error")
+        } catch {
+            XCTAssertEqual((error as? APIError)?.message, translate(.en, "errors.connection"))
+        }
         UserDefaults.standard.set("ar", forKey: "sandy_lang")
-        do { _ = try await api.getFeatures(); XCTFail("no error") }
-        catch { XCTAssertEqual((error as? APIError)?.message, translate(.ar, "errors.connection")) }
+        do {
+            _ = try await api.getFeatures()
+            XCTFail("no error")
+        } catch {
+            XCTAssertEqual((error as? APIError)?.message, translate(.ar, "errors.connection"))
+        }
         XCTAssertNotEqual(translate(.en, "errors.connection"), translate(.ar, "errors.connection"))
     }
 

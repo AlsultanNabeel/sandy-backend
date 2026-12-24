@@ -23,7 +23,7 @@ class _Recording(ScriptedModel):
 
 def _turn(model, message):
     with active_user_profile_context(A):
-        loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        loop.run_turn(message, user_id="userA", chat_id="userA",
                       pending_state=None, complete=model)
     return model
 

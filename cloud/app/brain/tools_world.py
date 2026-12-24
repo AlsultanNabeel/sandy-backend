@@ -1,7 +1,7 @@
 """Tools that act outside the blocks: devices, scenes, the web, the weather, images.
 
 A device is actuated only after `command_payload` validates the action and
-`send_to_topic` finds the topic in the caller's own registry; an unknown device
+`send_to_device` finds the address in the caller's own registry; an unknown device
 or action is refused with what is available, never guessed.
 """
 
@@ -59,10 +59,6 @@ def offline_line(label: str) -> str:
     return lang.say("device_offline", label=label)
 
 
-# «شوي» on a dimmer: a fifth of its range.
-STEP = 20
-
-
 def _targets(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
     """(devices, names not found) for one `device`, a list of `devices`, or a `room`."""
     from app.features.device_store import get_device, list_devices
@@ -81,7 +77,7 @@ def _targets(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
 
 
 def _relative(device: Dict[str, Any], by: Any) -> Optional[str]:
-    """A dimmer's level moved by ``by`` from where it is («خفّفي شوي» = -STEP)."""
+    """A dimmer's level moved by ``by`` from where it is («خفّفي شوي» = -20)."""
     try:
         step = int(by)
     except (TypeError, ValueError):
@@ -93,10 +89,11 @@ def _relative(device: Dict[str, Any], by: Any) -> Optional[str]:
     return str(max(lo, min(hi, now + step)))
 
 
-def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[bool, str]:
-    """(it happened, what to say). Not sent means not done, and the reply says so."""
-    from app.features.device_store import command_payload, device_topic, set_state
-    from app.integrations.device_publisher import get_device_publisher
+def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[Optional[bool], str]:
+    """(it happened, what to say). Not sent means not done, and the reply says so; None: sent,
+    and whether it happened is not known."""
+    from app.features.device_store import command_payload, device_address, set_state
+    from app.integrations.robot_link import get_robot_link
 
     label = device.get("label", device.get("name", ""))
     res = command_payload(device, action, value)
@@ -104,17 +101,17 @@ def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[bool,
         allowed = lang.say("sep").join(str(a) for a in res.get("allowed", [])) or "—"
         return False, lang.say("device_not_allowed", label=label, allowed=allowed)
     payload = res["payload"]
-    topic = device_topic(device)
-    if not topic:
-        return False, lang.say("device_unsupported", label=label)
+    address = device_address(device)
+    if not address:
+        return False, lang.say("device_not_sent", label=label)
     if device.get("board_gone"):
-        # Its board said it went: the broker would take the command and drop it.
+        # Its board is not there: nothing to send it to.
         return False, offline_line(label)
-    try:
-        sent = get_device_publisher().send_to_topic(topic, payload)
-    except Exception:  # noqa: BLE001 — the broker boundary; reported as not sent
-        logger.warning("[brain] device send failed", exc_info=True)
-        sent = False
+    sent = get_robot_link().send_to_device(address, payload)
+    if sent.why == "offline":
+        return False, offline_line(label)
+    if sent.why == "no_answer":
+        return None, lang.say("device_no_answer", label=label)
     if not sent:
         return False, lang.say("device_not_sent", label=label)
     set_state(device["name"], payload)
@@ -141,7 +138,7 @@ def device_control(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             return takeback.timer_refused(refused_timer)
         if not devices and not missing:
             return takeback.left_for_later()
-    done, lines = 0, []
+    done, unsure, lines = 0, False, []
     for d in devices:
         value: Any = args.get("value", "")
         act = action
@@ -152,10 +149,13 @@ def device_control(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                 lines.append(lang.say("device_how_much", label=d.get("label", "")))
                 continue
         ok, line = _actuate_one(d, act, value)
-        done += ok
+        done += bool(ok)
+        unsure = unsure or ok is None
         lines.append(line)
     lines += [lang.say("not_found_named", said=m) + "." for m in missing]
     out = {"ok": done == len(devices) and not missing, "done": done, "reply": "\n".join(lines)}
+    if not out["ok"] and (done or unsure):
+        out["unsure"] = True       # some of it happened, or may have: the same call is not sent again
     if later:
         # For the model alone (`takeback`): what it set for later and did not send now.
         out["left_for_later"] = later
@@ -202,8 +202,9 @@ def scene_apply(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return _no(lang.say("scene_unknown"))
     tail = _passed_over(r)
     if not r.get("sent"):
-        return _no(lang.say("scene_not_sent", label=r["label"], tail=tail))
-    return {"ok": not tail, "reply": lang.say("scene_applied", label=r["label"],
+        return {**_no(lang.say("scene_not_sent", label=r["label"], tail=tail)),
+                **({"unsure": True} if r.get("unsure") else {})}
+    return {"ok": not tail, **({"unsure": True} if tail else {}), "reply": lang.say("scene_applied", label=r["label"],
                                               tail="." + tail if tail else " 🏠")}
 
 
@@ -283,19 +284,25 @@ def web_search(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features.research import web_answer
 
     query = str(args.get("query") or ctx.message or "").strip()
-    return {"ok": True, "reply": web_answer(query, ctx.message)}
+    ran, reply = web_answer(query, ctx.message)
+    return {"ok": ran, "reply": reply}
 
 
 def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features.weather import format_weather_for_prompt, get_weather, home_city
 
+    # Refused, not answered with today: his «tomorrow» got today's weather until 21 Dec 2026.
+    day = {0: 0, 1: 1, 2: 2, "0": 0, "1": 1, "2": 2}.get(args.get("day") or 0)
+    if day is None or isinstance(args.get("day"), bool):
+        return _no(lang.say("weather_too_far"))
     city = str(args.get("city") or "").strip() or home_city(ctx.user_id)
     if not city:
         return _no(lang.say("weather_no_city"))
     data = get_weather(city)
     if not data:
         return _no(lang.say("weather_failed", city=city))
-    return {"ok": True, "reply": format_weather_for_prompt(data)}
+    reply = format_weather_for_prompt(data, day)
+    return {"ok": True, "reply": reply} if reply else _no(lang.say("weather_too_far"))
 
 
 def _source_photo(args: Dict[str, Any], ctx: TurnCtx) -> Tuple[Optional[bytes], bool]:

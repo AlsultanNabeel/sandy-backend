@@ -23,9 +23,7 @@ from types import SimpleNamespace as NS
 
 import mongomock
 import pytest
-
-pytest.importorskip("google.genai")
-simple_websocket = pytest.importorskip("simple_websocket")
+import simple_websocket
 
 from app import db as appdb  # noqa: E402
 from app.api.voice_ws import calls  # noqa: E402

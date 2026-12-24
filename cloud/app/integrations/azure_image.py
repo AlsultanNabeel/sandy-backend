@@ -15,6 +15,8 @@ from typing import Optional
 import requests
 
 from app.config import AZURE_OPENAI_API_VERSION
+from app.features import trace_store
+from app.utils import http_read
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +40,7 @@ def _cached_client(endpoint: str, api_key: str, api_version: str):
             api_version=api_version,
             azure_endpoint=endpoint,
             max_retries=0,  # image calls are already slow
-            timeout=_IMAGE_TIMEOUT_S,
-        )
+            timeout=_IMAGE_TIMEOUT_S, http_client=http_read.sdk_http())
     except Exception as e:
         logger.warning("[azure_image] AzureOpenAI client init failed: %s", e)
         return None
@@ -60,7 +61,7 @@ def _decode_image_response(response, timeout: float) -> Optional[bytes]:
     url = getattr(item, "url", None)
     if url:
         try:
-            r = requests.get(url, timeout=timeout)
+            r = http_read.call("GET", url, within=timeout)
             return r.content if r.status_code == 200 else None
         except requests.RequestException:
             return None
@@ -89,6 +90,7 @@ def generate_image_with_azure_dalle(prompt: str, *, size: str = "1024x1024",
     except Exception as e:
         logger.warning("[azure_image] DALL-E generate failed: %s", e)
         return None
+    trace_store.note_fee("openai_image")
     return _decode_image_response(resp, timeout)
 
 
@@ -120,4 +122,5 @@ def edit_image_with_azure_gptimg(image_bytes: bytes, prompt: str, *, size: str =
     except Exception as e:
         logger.warning("[azure_image] gpt-image-1 edit failed: %s", e)
         return None
+    trace_store.note_fee("openai_image")
     return _decode_image_response(resp, timeout)

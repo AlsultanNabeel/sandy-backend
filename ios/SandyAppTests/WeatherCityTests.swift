@@ -15,6 +15,20 @@ final class WeatherCityTests: XCTestCase {
         StubNetwork.uninstall()
     }
 
+    /// I3-30: with no network the old city's weather stayed under the new one with no word.
+    func testAnotherCityWithNoNetworkDoesNotShowTheOldOnes() async {
+        UserDefaults.standard.set("Cairo", forKey: key)
+        let api = TestClient.make()
+        let store = WeatherStore()
+        StubNetwork.install(json: #"{"city":"Cairo","description":"صافي","temp_c":"20"}"#)
+        await store.load(api: api)
+        XCTAssertNotNil(store.snapshot)
+        StubNetwork.install(status: StubNetwork.offline, json: "{}")
+        await store.setCity("Amman", api: api)
+        XCTAssertNil(store.snapshot)
+        XCTAssertFalse(store.notice.isEmpty)
+    }
+
     func testACityPickedElsewhereIsTheOneLoaded() async throws {
         UserDefaults.standard.set("Cairo", forKey: key)
         let today = WeatherStore()

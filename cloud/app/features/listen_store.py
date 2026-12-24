@@ -27,7 +27,7 @@ from app.blocks._base import new_id
 from app.db import get_db
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.tenant_db import scoped
-from app.utils.user_profiles import active_user_profile_context
+from app.utils.user_profiles import active_user_profile_context, as_user
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,8 @@ def reopen(listen_id: str) -> bool:
 
 
 def append(listen_id: str, n: int, lines: List[str]) -> bool:
-    """Batch ``n``'s lines, once (a batch written twice is kept once)."""
+    """Batch ``n``'s lines, once (a batch written twice is kept once); also one that came as the
+    session ended."""
     coll = _coll()
     if coll is None or not listen_id:
         return False
@@ -98,7 +99,8 @@ def append(listen_id: str, n: int, lines: List[str]) -> bool:
     if text:
         update["$push"] = {"segments": {"n": int(n), "at": now, "text": encrypt_field(text)}}
         update["$set"]["heard_at"] = now
-    res = coll.update_one({"_id": listen_id, "status": OPEN, "segments.n": {"$ne": int(n)}}, update)
+    res = coll.update_one({"_id": listen_id, "status": {"$in": [OPEN, ENDED]},
+                           "segments.n": {"$ne": int(n)}}, update)
     return res.matched_count > 0
 
 
@@ -201,17 +203,12 @@ def discard(listen_id: str) -> bool:
     return res.matched_count > 0
 
 
-def owner_profile(uid: str) -> Dict[str, Any]:
-    return {"chat_id": uid, "user_id": uid, "name": "", "relation": "user",
-            "tone": "casual", "permissions": "all"}
-
-
 def finish(user_id: str, listen_id: str, listened_s: float = 0.0) -> None:
     """A session the call left (it ended, or nothing was said for ten minutes): ended, then
     saved as a note with its summary and suggested tasks, none of them added. Runs in the
     background (`submit_background`) under its owner."""
     from app.brain import lang, tools_listen
-    with active_user_profile_context(owner_profile(user_id)):
+    with active_user_profile_context(as_user(user_id)):
         end(listen_id, listened_s)
         row = get(listen_id)
         if row is None or row.get("status") != ENDED:

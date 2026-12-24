@@ -79,7 +79,7 @@ def test_a_web_summary(monkeypatch):
     monkeypatch.setattr(background, "call", lambda what, messages, **kw: seen.append((what, kw)) or NS(
         choices=[NS(message=NS(content="the summary"))]))
     with active_user_profile_context(A):
-        assert "the summary" in research.web_answer("q", "what is new?")
+        assert "the summary" in research.web_answer("q", "what is new?")[1]
     assert seen[0][0] == "web_summary" and seen[0][1]["user_id"] == "userA"
 
 

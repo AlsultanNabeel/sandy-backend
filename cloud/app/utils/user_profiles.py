@@ -59,21 +59,18 @@ def address_instruction(profile: Optional[Dict[str, Any]] = None) -> str:
     )
 
 
+def as_user(user_id: str) -> Dict[str, Any]:
+    """The profile background work and a call run under: this account's, and nobody else's."""
+    return {"chat_id": user_id, "user_id": user_id, "name": "", "relation": "user",
+            "tone": "casual", "permissions": "all"}
+
+
 def build_user_profile(claims: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Active-user profile from JWT claims; ``chat_id`` is the JWT user_id.
 
     No owner fallback: a token without a user_id gets an empty scope.
     """
-    claims = claims or {}
-    is_guest = claims.get("role", "guest") == "guest"
-    user_id = str(claims.get("user_id") or "")
-    return {
-        "chat_id": user_id,
-        "name": "",
-        "relation": "guest" if is_guest else "user",
-        "tone": "casual",
-        "permissions": "chat-only" if is_guest else "all",
-    }
+    return as_user(str((claims or {}).get("user_id") or ""))
 
 
 def resolve_display_name(user_id: str | None = None, default: str = "") -> str:

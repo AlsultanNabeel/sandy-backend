@@ -196,6 +196,7 @@ private struct PersonEditSheet: View {
 
     private func save() {
         addNote()
+        UndoCenter.shared.commitNow()   // the removed note's «undo» has nothing to change once it is saved
         saving = true
         let change = PersonChange(name: trimmedName, relation: relation.trimmingCharacters(in: .whitespaces),
                                   work: work.trimmingCharacters(in: .whitespaces), notes: notes)

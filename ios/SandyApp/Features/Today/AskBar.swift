@@ -20,6 +20,8 @@ struct AskBar: View {
     @State private var text = ""
     @State private var reply = ""
     @State private var thinking = false
+    /// The same words again after a lost reply are the same message: never added twice.
+    @State private var sends = RequestIDs()
     @State private var activity = ""
     /// Each of her live lines stays long enough to be read.
     @State private var pacer = StepPacer()
@@ -43,6 +45,8 @@ struct AskBar: View {
         .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: thinking)
         .animation(Animation.spring(response: 0.35, dampingFraction: 0.9).reduced, value: focused)
         .onChange(of: focusRequests.request) { focused = true }
+        .task { sendWaiting() }
+        .onReceive(NotificationCenter.default.publisher(for: .sandyBackOnline)) { _ in sendWaiting() }
     }
 
     private var field: some View {
@@ -171,28 +175,65 @@ struct AskBar: View {
         typed.isEmpty ? sent : typed
     }
 
+    /// What the server said when it refused (today's limit); else that it did not get through.
+    static func failure(_ error: Error) -> String {
+        guard let refused = error as? APIError, refused.kind == .server, refused.code != "internal_error" else {
+            return LanguageManager.shared.s("today.askFailed")
+        }
+        return refused.message
+    }
+
     private func send() {
         let message = trimmed
         guard !message.isEmpty, !thinking else { return }
         text = ""
-        reply = ""
-        thinking = true
         focused = false
         Haptics.play(.send)
+        go(message, id: sends.id(for: message))
+    }
+
+    /// Back online, or the bar back on screen: a line written with no internet goes by itself as
+    /// the same message, inside `ChatStore.sendsItselfWithin`; past it, its words are back in the field.
+    private func sendWaiting() {
+        guard !thinking else { return }
+        let (due, expired) = ChatStore.askBarDue(state.api)
+        if text.isEmpty, let old = expired.last { text = old.text }
+        guard let line = due else { return }
+        go(line.text, id: line.clientMsgId)
+    }
+
+    private func go(_ message: String, id: String) {
+        reply = ""
+        thinking = true
         Task {
             do {
-                let out = try await state.api.sendMessageStreaming(message, onStep: { step, line in
-                    pacer.say(ChatStep.text(step, line: line)) { activity = $0 }
-                }) { partial in
-                    reply = partial
-                }
+                let out = try await ChatStore.withConnectionRetry(onRetry: { reply = "" }, {
+                    try await state.api.sendMessageStreaming(message, clientMsgId: id, onStep: { step, line in
+                        pacer.say(ChatStep.text(step, line: line)) { activity = $0 }
+                    }, onChunk: { partial in
+                        reply = partial
+                    })
+                })
+                sends.answered(message)
+                ChatStore.forgetUnsent(state.api, [id])
                 reply = out.reply
+                RobotVoice.shared.heard(out.robotVoice)
+                if let radio = out.radio { RadioPlayer.shared.apply(radio) } else { RadioPlayer.shared.heard() }
                 if let made = out.undo { ChatStep.offerUndo(made, api: state.api) }
                 Announce.say(String(format: lang.s("a11y.replyArrived"), reply))
             } catch {
-                reply = lang.s("today.askFailed")
+                sends.failed(message, error)
+                if LoadableStore.isConnectionError(error) {
+                    // Kept with chat's lines written offline; it goes by itself when the line is back.
+                    ChatStore.keepWaiting(state.api, cid: ChatStore.askBarCid, clientMsgId: id, text: message,
+                                          since: Date())
+                    reply = lang.s("today.askWaiting")
+                } else {
+                    ChatStore.forgetUnsent(state.api, [id])
+                    reply = Self.failure(error)
+                    text = Self.textAfterFailure(sent: message, typed: text)
+                }
                 Announce.say(reply)
-                text = Self.textAfterFailure(sent: message, typed: text)
             }
             thinking = false
             pacer.stop()

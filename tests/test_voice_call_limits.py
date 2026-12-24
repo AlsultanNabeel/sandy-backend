@@ -14,7 +14,6 @@ import time
 
 import pytest
 
-pytest.importorskip("google.genai")
 
 
 def _silence() -> bytes:
@@ -88,7 +87,7 @@ def live(monkeypatch):
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: None)
     sess.set_voice_identity("u1")
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         return _Manager(), _Gemini(), "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
 
@@ -176,7 +175,7 @@ class _Talking(_Gemini):
 def test_a_call_that_never_stops_ends_at_the_maximum(live, monkeypatch):
     from app.api.voice_ws import session as sess
 
-    async def _open(client, config):
+    async def _open(client, config, only=""):
         return _Manager(), _Talking(), "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
     monkeypatch.setattr(sess, "_save_voice_turn", lambda *a: None)

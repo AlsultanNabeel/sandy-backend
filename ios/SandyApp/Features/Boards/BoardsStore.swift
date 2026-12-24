@@ -26,6 +26,8 @@ final class BoardsStore: LoadableStore {
     /// The pieces whose press is on its way, so a second tap waits for the first.
     @Published var pressing: Set<String> = []
     private var openID: String?
+    /// A press whose answer was lost goes again as the same press: «bought» twice is one row.
+    private var presses = RequestIDs()
 
     private static func cacheKey(_ id: String) -> String { "boards." + id }
 
@@ -88,14 +90,18 @@ final class BoardsStore: LoadableStore {
         pressing.insert(piece)
         defer { pressing.remove(piece) }
         clearNotice()
+        let asked = [page.id, piece, row ?? ""].joined(separator: "|")
         do {
-            let out = try await api.pressBoard(id: page.id, press: TablesStore.newID(), piece: piece, row: row,
+            let out = try await api.pressBoard(id: page.id, press: presses.id(for: asked), piece: piece, row: row,
                                                version: page.version)
+            presses.answered(asked)
             take(out, api: api)
         } catch let error as APIError where error.code == "changed" {
+            presses.answered(asked)
             notice = LanguageManager.shared.s("boards.changed")
             await refresh(api: api, quiet: true)
         } catch let error as APIError {
+            presses.failed(asked, error)
             notice = error.message
         } catch {
             notify("boards.pressFailed")
@@ -179,7 +185,8 @@ final class BoardsStore: LoadableStore {
     /// and its unit after a space that never breaks («٥٠ جنيه»).
     static func number(_ value: Double?, unit: String?) -> String {
         guard let value else { return LanguageManager.shared.s("boards.noValue") }
-        let shown = value == value.rounded() && abs(value) < 1e15 ? AppLocale.number(Int(value)) : AppLocale.number(value)
+        let shown = value == value.rounded() && abs(value) < 1e15
+            ? AppLocale.number(Int(value)) : AppLocale.number(value)
         let unit = (unit ?? "").trimmingCharacters(in: .whitespaces)
         return unit.isEmpty ? shown : shown + "\u{00A0}" + unit
     }

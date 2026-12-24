@@ -1,6 +1,7 @@
 """Chat attachments (features/attachments): upload, and the bytes back for the app.
 
-  POST /api/attachments {data (base64), name, mime} -> {item}   images 8 MB, documents 5 MB
+  POST /api/attachments {data (base64), name, mime, id?} -> {item}   images 8 MB, documents 5 MB;
+                                                                sent again under its `id`, kept once
   GET  /api/attachments/<id>/file                               the bytes, owner only (404 once
                                                                 expired, after KEEP_DAYS)
 
@@ -16,6 +17,7 @@ import binascii
 from flask import Response, jsonify, request
 
 from app.api.auth_handlers import require_tenant
+from app.api.conversations_api import valid_client_id
 from app.api.metering import meter_claims
 from app.features import attachments as A
 from app.brain import lang
@@ -38,12 +40,17 @@ def register_attachments_api(app):
             data = base64.b64decode(raw, validate=True)
         except (binascii.Error, ValueError):
             return jsonify({"error": "no_data", "message": lang.say("file_missing")}), 400
+        sent_as = body["id"] if valid_client_id(body.get("id")) else ""
+        known = A.sent_before(sent_as) if sent_as else None
+        if known:
+            return jsonify({"ok": True, "item": known}), 200
         # A document is read (and kept) on upload: one unit of the day, like a message.
         over = meter_claims(claims)
         if over is not None:
             return jsonify(over[0]), over[1]
         try:
-            item = A.save(data, str(body.get("name") or ""), str(body.get("mime") or ""))
+            item = A.save(data, str(body.get("name") or ""), str(body.get("mime") or ""),
+                          sent_as=sent_as)
         except A.AttachmentError as exc:
             return jsonify({"error": exc.code, "message": exc.message}), exc.status
         return jsonify({"ok": True, "item": item}), 200

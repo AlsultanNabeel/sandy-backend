@@ -1,6 +1,6 @@
 """«Update now» from the app: the robot installs a new release even on a weak signal.
 
-The MQTT `ota` output starts a check (`ota_check_now`). An ordinary check waits for a
+The `ota` output starts a check (`ota_check_now`). An ordinary check waits for a
 better moment when the signal is under `OTA_MIN_RSSI`, so on a weak network the owner's
 button did nothing for minutes to an hour. `"force"` skips that wait and nothing else: a
 call, an image still on trial, a known-bad release and the signature still stop it, and the
@@ -13,7 +13,7 @@ from pathlib import Path
 
 BRAIN = Path(__file__).resolve().parent.parent / "firmware" / "brain-core" / "main"
 OTA = (BRAIN / "sandy_ota.c").read_text(encoding="utf-8")
-MQTT = (BRAIN / "sandy_mqtt.c").read_text(encoding="utf-8")
+COMMANDS = (BRAIN / "sandy_commands.c").read_text(encoding="utf-8")
 
 
 def _block(src: str, sig: str) -> str:
@@ -28,7 +28,7 @@ def _block(src: str, sig: str) -> str:
 
 
 def test_only_the_word_force_forces_and_never_a_url():
-    assert 'ota_check_now(!strcmp(val, "force"));' in MQTT
+    assert 'ota_check_now(!strcmp(val, "force"));' in COMMANDS
 
 
 def test_the_force_skips_the_weak_signal_wait_and_nothing_else():

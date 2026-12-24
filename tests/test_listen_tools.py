@@ -52,7 +52,7 @@ def _run(name, language="ar", confirmed=False, profile=A, **args):
 
 def _turn(model, message, pending=None):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web",
+        return loop.run_turn(message, user_id="userA", chat_id="userA",
                              complete=model, pending_state=pending)
 
 
@@ -179,6 +179,27 @@ def test_in_the_chat_she_says_listening_is_for_a_call(brain_db, monkeypatch):  #
     monkeypatch.setenv("SANDY_FLAGS", '{"listen": ["userA"]}')
     with active_user_profile_context(A):
         assert context.LISTEN_RULE.strip() in "\n\n".join(context.build_system("userA", "اسمعي وانتي ساكتة"))
-        assert context.LISTEN_RULE.strip() not in "\n\n".join(context.build_system("userA", "hi", spoken=True))
     with active_user_profile_context(B):
         assert context.LISTEN_RULE.strip() not in "\n\n".join(context.build_system("userB", "listen without replying"))
+
+
+def test_a_yes_adds_the_tasks_he_was_shown_not_a_newer_sessions(brain_db, on, monkeypatch):  # noqa: F811
+    from app.brain import tools_listen as T
+    first = _session()
+    state = _turn(ScriptedModel(tools_reply(call("listen_tasks_add", which=[1])), text_reply("ok")), "ضيفي أول مهمة")
+    monkeypatch.setattr(T, "_summarised", lambda said, uid: {
+        "title": "تانية", "summary": "s", "points": [], "tasks": [{"text": "مهمة من جلسة تانية", "due": ""}]})
+    second = _session()
+    _turn(ScriptedModel(text_reply("ok")), "اه", state["pending_state"])
+    assert [r["text"] for r in brain_db["sandy_items"].find()] == [DIGEST["ar"]["tasks"][0]["text"]]
+    assert brain_db[LS.COLLECTION].find_one({"_id": first})["tasks_added"] == [1]
+    assert not brain_db[LS.COLLECTION].find_one({"_id": second}).get("tasks_added")
+
+
+def test_a_task_that_was_not_saved_is_not_said_nor_marked_added(brain_db, on, monkeypatch):  # noqa: F811
+    from app.blocks import items
+    sid = _session()
+    monkeypatch.setattr(items, "add", lambda *a, **k: "")
+    out = _run("listen_tasks_add", confirmed=True)
+    assert not out["ok"] and out["reply"] == lang.PHRASES["listen_tasks_not_added"]["ar"]
+    assert not brain_db[LS.COLLECTION].find_one({"_id": sid}).get("tasks_added")

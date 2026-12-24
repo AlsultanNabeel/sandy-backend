@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 from app.db import get_db
+from app.utils.time import as_utc
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 logger = logging.getLogger(__name__)
 
@@ -32,28 +34,16 @@ def _hash(node_id: str, tenant: str, code: str) -> str:
     return hashlib.sha256(f"{node_id}|{tenant}|{code}".encode()).hexdigest()
 
 
-def _aware(dt: Any) -> datetime:
-    # Mongo hands datetimes back naive (UTC); mongomock keeps them as given.
-    if isinstance(dt, datetime) and dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt
+def _show_code(node_id: str, code: str) -> bool:
+    from app.integrations.robot_link import get_robot_link
 
-
-def _publish(node_id: str, code: str) -> bool:
-    try:
-        from app.integrations.device_publisher import get_device_publisher
-
-        return bool(get_device_publisher().publish_service(
-            f"sandy/node/{node_id}/pair_code", code))
-    except Exception as exc:  # noqa: BLE001 — the owner retries
-        logger.warning("[pair_presence] could not reach %s: %s", node_id, exc)
-        return False
+    return bool(get_robot_link().send_service(f"{node_id}/pair_code", code))
 
 
 def start(node_id: str, tenant: str) -> Dict[str, Any]:
     """Make and send a code for (node, account), replacing any earlier one; a board that is
-    not there (`node_store.unpaired_board_present`) gets none: the broker would take the
-    code and the app would say «look at her screen» for five minutes."""
+    not there (`node_store.unpaired_board_present`) gets none, or the
+    app would say «look at her screen» for five minutes."""
     db = get_db()
     if db is None or not node_id or not tenant:
         return {"ok": False, "error": "no_store"}
@@ -69,13 +59,10 @@ def start(node_id: str, tenant: str) -> Dict[str, Any]:
                   "created_at": _now()}},
         upsert=True,
     )
-    sent = _publish(node_id, code)
+    sent = _show_code(node_id, code)
     logger.info("[pair_presence] challenge for %s (%s)", node_id,
                 "sent" if sent else "not delivered")
     return {"ok": True, "sent": sent, "expires_in": TTL_SECONDS}
-
-
-_LATIN_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
 def confirm(node_id: str, tenant: str, code: str) -> Dict[str, Any]:
@@ -84,11 +71,11 @@ def confirm(node_id: str, tenant: str, code: str) -> Dict[str, Any]:
     if db is None:
         return {"ok": False, "error": "no_store"}
     # Arabic-Indic and Persian digits are the same digits (an Arabic keyboard types them).
-    code = "".join(ch for ch in str(code or "").translate(_LATIN_DIGITS) if ch in "0123456789")
+    code = "".join(ch for ch in str(code or "").translate(LATIN_DIGITS) if ch in "0123456789")
     doc = db[_COLL].find_one({"node_id": node_id, "tenant": tenant})
     if doc is None:
         return {"ok": False, "error": "presence_missing"}
-    if _aware(doc.get("expires_at")) < _now():
+    if as_utc(doc.get("expires_at")) < _now():
         db[_COLL].delete_one({"_id": doc["_id"]})
         return {"ok": False, "error": "presence_expired"}
     if int(doc.get("tries", 0)) >= MAX_TRIES:

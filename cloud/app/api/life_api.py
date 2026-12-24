@@ -36,9 +36,9 @@ def register_life_api(app):
         from app.features.scene_store import add_scene
 
         r = add_scene(
-            (body.get("name") or "").strip(),
-            label=(body.get("label") or "").strip(),
-            icon=(body.get("icon") or "🎛️").strip(),
+            str(body.get("name") or "").strip(),
+            label=str(body.get("label") or "").strip(),
+            icon=str(body.get("icon") or "🎛️").strip(),
             actions=body.get("actions") or [],
         )
         return jsonify(r), (200 if r.get("ok") else 400)
@@ -49,7 +49,7 @@ def register_life_api(app):
         body = request.get_json(silent=True) or {}
         from app.features.scene_store import set_scene_actions
 
-        r = set_scene_actions((body.get("name") or "").strip(), body.get("actions") or [])
+        r = set_scene_actions(str(body.get("name") or "").strip(), body.get("actions") or [])
         return jsonify(r), (200 if r.get("ok") else 400)
 
     @app.route("/api/life/scenes/apply", methods=["POST"])
@@ -59,7 +59,7 @@ def register_life_api(app):
         from app.features.scene_store import apply_scene
 
         # apply_scene already sent each action (once) on this tenant's devices.
-        r = apply_scene((body.get("name") or "").strip())
+        r = apply_scene(str(body.get("name") or "").strip())
         r["online"] = bool(r.get("sent"))
         return jsonify(r), (200 if r.get("ok") else 404)
 
@@ -69,7 +69,7 @@ def register_life_api(app):
         body = request.get_json(silent=True) or {}
         from app.features.scene_store import delete_scene
 
-        r = delete_scene((body.get("name") or "").strip())
+        r = delete_scene(str(body.get("name") or "").strip())
         return jsonify(r), (200 if r.get("ok") else 404)
 
     @app.route("/api/life/focus", methods=["GET"])
@@ -87,11 +87,11 @@ def register_life_api(app):
 
         r = start_focus(
             focus_min=body_int(body, "focus_min", 25),
-            label=(body.get("label") or "").strip(),
+            label=str(body.get("label") or "").strip(),
             break_min=body_int(body, "break_min"),
             cycles=body_int(body, "cycles", 1),
-            scene=(body.get("scene") or "").strip(),
-            end_scene=(body.get("end_scene") or "").strip(),
+            scene=str(body.get("scene") or "").strip(),
+            end_scene=str(body.get("end_scene") or "").strip(),
         )
         return jsonify(r), (200 if r.get("ok") else 400)
 

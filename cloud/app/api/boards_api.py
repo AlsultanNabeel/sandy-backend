@@ -11,7 +11,7 @@
   GET    /api/boards/<id>/versions/<n>        {board}: that version, read only, with today's data
   POST   /api/boards/<id>/restore             {version}: a new version copied from it, {board, undo}
   POST   /api/boards/<id>/press               {press, piece, row?, version}: the button's tool
-                                               through `tools.execute` (`boards.press`)
+                                               through `tools.execute` (`board_press.press`)
   POST   /api/boards/<id>/press/<press>/yes   his yes to a held press; `/no` his no
 
 There is no POST /api/boards: a page is made by talk only, so a description never comes from
@@ -27,9 +27,9 @@ from typing import Any, Dict, Mapping, Optional
 
 from flask import Response, jsonify, request
 
-from app.api.auth_handlers import require_tenant
+from app.api._common import flagged
 from app.api.tables_api import _json
-from app.blocks import _base, boards, changes
+from app.blocks import _base, board_press, board_spec, board_view, boards, changes
 from app.blocks.boards import BoardError
 from app.brain import lang
 
@@ -41,9 +41,6 @@ def _switched(view):
     """Runs in the caller's tenant, only for an account with the switch on."""
     @functools.wraps(view)
     def wrapped(*args, claims, **kwargs):
-        from app.utils import flags
-        if not flags.on(boards.SWITCH, claims.get("user_id") or ""):
-            return jsonify({"error": "not_found"}), 404
         try:
             return view(*args, claims=claims, **kwargs)
         except BoardError as exc:
@@ -53,7 +50,7 @@ def _switched(view):
                 if board is not None:
                     out["board"] = shown(board, claims["user_id"])
             return jsonify(out), _STATUS.get(exc.kind, 400)
-    return require_tenant(wrapped)
+    return flagged(boards.SWITCH)(wrapped)
 
 
 def _app_piece(p: Mapping[str, Any]) -> Dict[str, Any]:
@@ -70,13 +67,13 @@ def shown(board: Mapping[str, Any], user_id: str, spec: Optional[Mapping[str, An
           stamp: Optional[str] = None) -> Dict[str, Any]:
     """A page for the app: by his names now, each piece with its data or error, and its stamp."""
     spec = spec or board["spec"]
-    data = {d["id"]: d for d in boards.resolve(board, user_id, spec)}
+    data = {d["id"]: d for d in board_view.resolve(board, user_id, spec)}
     pieces = [{**_app_piece(p), **{k: v for k, v in data.get(p["id"], {}).items() if k != "id"}}
-              for p in boards.named(spec)["pieces"]]
+              for p in board_spec.named(spec)["pieces"]]
     return _json({"id": board["id"], "title": spec.get("title"), "icon": spec.get("icon"),
                   "schema": spec.get("schema"), "version": board.get("current"),
                   "updated_at": board.get("updated_at"), "pieces": pieces,
-                  "stamp": stamp or boards.stamp(board, user_id, lang.current())})
+                  "stamp": stamp or board_view.stamp(board, user_id, lang.current())})
 
 
 def _board(board_id: str) -> Dict[str, Any]:
@@ -119,7 +116,7 @@ def register_boards_api(app):
     @_switched
     def api_board_get(board_id, claims):
         b = _board(board_id)
-        stamp = boards.stamp(b, claims["user_id"], lang.current())
+        stamp = board_view.stamp(b, claims["user_id"], lang.current())
         etag = f'"{stamp}"'
         if request.headers.get("If-None-Match") == etag:
             return Response(status=304, headers={"ETag": etag})
@@ -187,7 +184,7 @@ def register_boards_api(app):
                 or (row is not None and not isinstance(row, str)) \
                 or (version is not None and (isinstance(version, bool) or not isinstance(version, int))):
             raise BoardError("bad_value", part="press", piece=lang.say("board_piece_button"))
-        outcome = boards.press(claims["user_id"], board_id, press_id, piece, row, version)
+        outcome = board_press.press(claims["user_id"], board_id, press_id, piece, row, version)
         return _answered(board_id, outcome, claims)
 
     @app.route("/api/boards/<board_id>/press/<press_id>/<answer>", methods=["POST"])
@@ -195,7 +192,7 @@ def register_boards_api(app):
     def api_board_press_answer(board_id, press_id, answer, claims):
         if answer not in ("yes", "no"):
             return jsonify({"error": "not_found"}), 404
-        outcome = boards.answer(claims["user_id"], board_id, press_id, answer == "yes")
+        outcome = board_press.answer(claims["user_id"], board_id, press_id, answer == "yes")
         return _answered(board_id, outcome, claims)
 
 

@@ -1,18 +1,11 @@
 import XCTest
 
+/// The app's start, timed by Xcode's own launch metric for the gate's speed level
+/// (`scripts/gate`, `app: start`). It opens to the sign-in screen: no account, no server.
 final class SandyAppUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-    }
-
-    override func tearDownWithError() throws {
-    }
-
-    @MainActor
-    func testExample() throws {
-        let app = XCUIApplication()
-        app.launch()
     }
 
     @MainActor

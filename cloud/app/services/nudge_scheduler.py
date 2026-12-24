@@ -15,7 +15,7 @@ from typing import Optional
 from app.brain import lang
 from app.services import apns
 from app.utils.time import USER_TZ
-from app.utils.user_profiles import active_user_profile_context
+from app.utils.user_profiles import active_user_profile_context, as_user
 
 logger = logging.getLogger(__name__)
 
@@ -23,11 +23,6 @@ _SEND_HOUR = 8  # local morning
 _LOCK_COLL = "sandy_nudge_locks"
 _started = False
 _scheduler = None
-
-
-def _profile_for(uid: str) -> dict:
-    return {"chat_id": uid, "name": "", "relation": "user",
-            "tone": "casual", "permissions": "all"}
 
 
 def _claim_daily_lock(mongo_db, uid: str, day: str) -> bool:
@@ -84,7 +79,7 @@ def run_daily_send(mongo_db, now: Optional[datetime] = None) -> int:
     delivered = 0
     for uid in push_tokens_store.user_ids_with_tokens():
         try:
-            with active_user_profile_context(_profile_for(uid)):
+            with active_user_profile_context(as_user(uid)):
                 delivered += _send_one(mongo_db, uid, now)
         except Exception as exc:  # noqa: BLE001
             logger.warning("[nudge_sched] user %s failed: %s", uid, exc)
@@ -99,7 +94,8 @@ def start_nudge_scheduler(mongo_db) -> bool:
     if _started:
         return True
     if not apns.is_configured():
-        logger.info("[nudge_sched] APNs not configured — push delivery idle")
+        logger.info("[nudge_sched] APNs not configured, push delivery idle: missing %s",
+                    ", ".join(apns.missing()))
         return False
 
     if mongo_db is not None:

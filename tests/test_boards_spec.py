@@ -1,4 +1,4 @@
-"""A page's description (`boards.clean_spec`): the eight pieces in their shapes, anything it does
+"""A page's description (`board_spec.clean_spec`): the eight pieces in their shapes, anything it does
 not know refused at every level with a code and a sentence in both languages, a blank key the
 model filled dropped, the limits before any write, bindings kept by ids and shown by names, his
 words kept as plain text, and five hundred broken descriptions refused with nothing saved."""
@@ -13,7 +13,7 @@ from board_fixtures import FLAGS, build, load, set_up, specs
 from brain_fakes import A, B, brain_db  # noqa: F401
 
 from app import config
-from app.blocks import boards, tables, tasks
+from app.blocks import board_spec, board_view, boards, tables, tasks
 from app.blocks.boards import BoardError
 from app.brain import lang
 from app.utils.user_profiles import active_user_profile_context
@@ -30,7 +30,7 @@ def _stock():
 
 
 def _clean(raw):
-    return boards.clean_spec(raw)[0]
+    return board_spec.clean_spec(raw)[0]
 
 
 def _refused(raw, code=None):
@@ -144,7 +144,7 @@ def test_a_binding_is_kept_by_ids_and_shown_by_names(on):
         t = tables.find("المخزون")
         assert low["source"]["table"] == t["id"]
         assert low["source"]["where"] == [{"field": "f2", "op": "lte", "than_field": "f3"}]
-        shown = boards.named(board["spec"])["pieces"][2]
+        shown = board_spec.named(board["spec"])["pieces"][2]
         assert shown["source"]["table"] == "المخزون"
         assert shown["source"]["where"] == [{"field": "الكمية", "op": "lte", "than_field": "الحد الأدنى"}]
 
@@ -154,9 +154,9 @@ def test_renaming_a_table_or_field_breaks_no_board(on):
         board = build("01_stock")
         t = tables.find("المخزون")
         tables.change(t["id"], rename="المحل", rename_fields=[{"field": "الكمية", "name": "العدد"}])
-        data = {d["id"]: d for d in boards.resolve(boards.get(board["id"]), "userA")}
+        data = {d["id"]: d for d in board_view.resolve(boards.get(board["id"]), "userA")}
         assert all("data" in d for d in data.values())
-        assert boards.named(boards.get(board["id"])["spec"])["pieces"][3]["source"]["y"] == "العدد"
+        assert board_spec.named(boards.get(board["id"])["spec"])["pieces"][3]["source"]["y"] == "العدد"
 
 
 def test_a_sum_on_a_text_field_and_a_chart_on_a_text_y_are_refused(on):

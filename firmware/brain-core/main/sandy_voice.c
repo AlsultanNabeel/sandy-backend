@@ -11,6 +11,7 @@
 // the two mics separated into one voice, voice detection, the wake word); only speech goes up.
 
 #include "sandy_events.h"
+#include "sandy_psram.h"
 #include "sandy_clock.h"
 #include "sandy_reach.h"
 #include "sandy_voice.h"
@@ -48,10 +49,6 @@
 #include "esp_wn_iface.h"
 #include "model_path.h"
 
-// The voice handshake hands over the broker key too.
-#include "sandy_mqtt.h"
-
-
 #include "sandy_wifi.h"
 #include "sandy_status.h"
 #include "sandy_audio_ctl.h"
@@ -60,6 +57,7 @@
 #include "sandy_echo_probe.h"
 #include "sandy_clips.h"
 #include "sandy_say_rules.h"
+#include "sandy_rx_rules.h"
 #include <math.h>   // sqrt for the per-mic level meters
 #if ENABLE_BUZZER
 #include "sandy_buzzer.h"
@@ -112,26 +110,26 @@ static volatile uint32_t s_spk_rx_bytes;     // audio received from the cloud
 static volatile uint32_t s_spk_drop_bytes;   // received but didn't fit the buffer
 static uint32_t s_spk_play_bytes;            // actually written to the amp
 static int s_spk_gaps;                       // playback restarts within 2s
+// This call's playback, for the event that ends it (call_play_report): the counters as the
+// call opened, the largest cushion it reached, and the longest wait between two pieces of
+// her audio inside one reply (the socket task's; 0 until a reply's second piece).
+static int      s_call_gaps0;
+static uint32_t s_call_drop0;
+static size_t   s_call_cushion_max;
+static volatile int32_t s_call_wait_max_ms;
+static int64_t  s_rx_piece_ms;               // the socket task's: when the last piece came
 
-// Barge-in: flush dumps the buffer; squelch drops incoming audio until the server answers
-// the barge-in with "interrupted" (or the stopped turn's end_turn): everything before that
-// frame on the socket is the reply she was stopped in, everything after it is new.
+// Barge-in: the buffer is dumped.
 static volatile bool s_spk_flush;
-// Her reply is still coming: set by its first audio, cleared by end_turn or "interrupted".
-// While it is open an empty buffer is a gap on the network, not the end of what she says.
-static volatile bool s_turn_open;
+// What the server's frames leave behind: her open reply, the mute after a barge-in, a cut
+// frame's half sample, the call's mode (sandy_rx_rules.h).
+static rx_state_t s_rx;
 // Her face for this reply, and the one to hold once it has played (MOOD_COUNT: none).
 static volatile sandy_mood_t s_talk_mood = MOOD_HAPPY;
 static volatile sandy_mood_t s_after_mood = MOOD_COUNT;
 static _Atomic int64_t s_after_until_ms;   // 0: not holding an after-reply face
-static _Atomic int64_t s_squelch_until_ms;
 // Safety cap only: a server that never answers the barge-in does not mute her for good.
 #define SPK_SQUELCH_MAX_MS  5000
-
-// Carry an odd byte across WS fragments so the buffer holds only whole samples
-// (a shifted stream plays as static).
-static uint8_t s_rx_carry;
-static volatile bool s_rx_has_carry;
 
 // The audio front end: spk_task keeps a 16 kHz copy of what the amp plays (the
 // reference, s_ref_ring); mic_task feeds it with both mics; proc_task reads one clean voice back.
@@ -169,7 +167,6 @@ static volatile bool s_preroll_due;
 // Two writers (websocket, local sounds); a stream buffer allows one at a time.
 static SemaphoreHandle_t s_spk_wr_lock;
 
-#if ENABLE_WAKEWORD
 // The WS (paid link) is up only between a wake word and the following silence.
 static volatile bool s_session_active;       // WS up + mic streaming
 static volatile bool s_wake_req;             // wake heard; manager should open
@@ -188,9 +185,6 @@ static int64_t s_session_open_ms;            // when this session opened
 // When full, the OLDEST audio is kept (the question).
 static StreamBufferHandle_t s_preroll;
 #define PREROLL_BYTES   (128 * 1024)  // 4 s at 16 kHz / 16-bit
-#else
-static const bool s_session_active = true;    // no gate: always streaming
-#endif
 
 // ~100 ms frames at 16 kHz.
 #define MIC_FRAME_SAMPLES   1600
@@ -285,12 +279,6 @@ static volatile bool s_server_closed; // the server closed the socket cleanly: t
 // The server repeats {"type":"working"} while a tool runs (a search, a picture): each one keeps
 // the call open, up to VOICE_WORKING_MAX_MS from the first, so a slow tool's answer is heard.
 static _Atomic int64_t s_working_since;   // 0: no tool running
-// The call's mode, set by the server's {"type":"mode","mode":…} frame. In listening mode she
-// stays silent and the server writes down what is said; her own limits are the session
-// manager's listening branch, never the talk limits (the server decides, these are wider).
-typedef enum { CALL_TALK = 0, CALL_LISTEN } call_mode_t;
-static volatile call_mode_t s_call_mode;
-static _Atomic int64_t s_listen_since;    // when listening mode began
 static _Atomic int64_t s_last_rx_any_ms;  // any frame from the server (its ping every 20 s)
 // The wake word while listening: he is done; the uplink task tells the server.
 static volatile bool s_listen_end_pending;
@@ -310,7 +298,7 @@ static _Atomic bool s_drop_due;
 typedef enum { RADIO_END_NONE = 0, RADIO_END_STOP, RADIO_END_SLEEP, RADIO_END_RESTART } radio_end_t;
 static StreamBufferHandle_t s_radio_stream;   // the station, waiting to play (PSRAM)
 static int16_t *s_radio_mix;                  // spk_task's: one chunk of it (PSRAM)
-static volatile bool s_radio_want;            // asked for: MQTT "open", or the call's frame
+static volatile bool s_radio_want;            // asked for: the server's "open", or the call's frame
 static volatile bool s_radio_active;          // the socket open now is the radio's
 static volatile bool s_radio_dropped;         // that socket closed with no radio_end
 static volatile int  s_radio_gain = 50;       // 0..100, the server's {"type":"radio","gain":N}
@@ -343,10 +331,12 @@ static _Atomic int64_t s_radio_confirm_at;
 // it is saved and signs later hellos ("kv":2), after which the shared key is
 // refused for this board. "key_unknown" drops it and the board re-enrols.
 // Loaded at boot (voice_key_init), safe mode too: a signed erase or Wi-Fi command is checked
-// with it. Written only by the websocket task, once per pairing.
+// with it. The call's socket and the control link (sandy_link.c) both sign with it and may
+// both be handed it, so every touch is under s_key_lock.
 #define DEVKEY_NS  "sandy_vkey"
 #define DEVKEY_HEX 64
 static char s_dev_key[DEVKEY_HEX + 1];   // hex; "" = use the shared key
+static SemaphoreHandle_t s_key_lock;
 
 static bool is_hex_key(const char *s) {
     if (strlen(s) != DEVKEY_HEX) return false;
@@ -357,6 +347,8 @@ static bool is_hex_key(const char *s) {
 }
 
 void voice_key_init(void) {
+    s_key_lock = xSemaphoreCreateMutex();
+    configASSERT(s_key_lock);   // at boot, before anything has taken memory
     s_dev_key[0] = '\0';
     nvs_handle_t h;
     if (nvs_open(DEVKEY_NS, NVS_READONLY, &h) == ESP_OK) {
@@ -369,22 +361,27 @@ void voice_key_init(void) {
     ESP_LOGI(TAG, "voice key: %s", s_dev_key[0] ? "own" : "shared (not enrolled yet)");
 }
 
-static void devkey_store(const char *hex) {
-    nvs_handle_t h;
-    if (nvs_open(DEVKEY_NS, NVS_READWRITE, &h) != ESP_OK) {
-        ESP_LOGE(TAG, "voice key: cannot open NVS");
-        return;
+bool voice_key_store(const char *hex) {
+    const char *key = hex ? hex : "";
+    if (hex && !is_hex_key(hex)) return false;
+    xSemaphoreTake(s_key_lock, portMAX_DELAY);
+    bool changed = strcmp(key, s_dev_key) != 0;
+    if (changed) {
+        nvs_handle_t h;
+        esp_err_t e = nvs_open(DEVKEY_NS, NVS_READWRITE, &h);
+        if (e == ESP_OK) {
+            e = *key ? nvs_set_str(h, "k", key) : nvs_erase_key(h, "k");
+            if (e == ESP_OK || e == ESP_ERR_NVS_NOT_FOUND) e = nvs_commit(h);
+            nvs_close(h);
+        }
+        if (e == ESP_OK) snprintf(s_dev_key, sizeof(s_dev_key), "%s", key);
+        else ESP_LOGE(TAG, "voice key: storing failed (%s)", esp_err_to_name(e));
+        changed = e == ESP_OK;
     }
-    esp_err_t e = (hex && *hex) ? nvs_set_str(h, "k", hex) : nvs_erase_key(h, "k");
-    if (e == ESP_OK || e == ESP_ERR_NVS_NOT_FOUND) e = nvs_commit(h);
-    nvs_close(h);
-    if (e != ESP_OK) {
-        ESP_LOGE(TAG, "voice key: storing failed (%s)", esp_err_to_name(e));
-        return;
-    }
-    snprintf(s_dev_key, sizeof(s_dev_key), "%s", (hex && *hex) ? hex : "");
-    ESP_LOGW(TAG, "voice key: %s", s_dev_key[0] ? "stored this board's own key"
-                                                 : "forgotten — will re-enrol");
+    xSemaphoreGive(s_key_lock);
+    if (changed) ESP_LOGW(TAG, "voice key: %s", *key ? "stored this board's own key"
+                                                    : "forgotten, will re-enrol");
+    return changed;
 }
 
 static int hex_nibble(char c) {
@@ -393,25 +390,37 @@ static int hex_nibble(char c) {
     return (c >= 'a' && c <= 'f') ? c - 'a' + 10 : 0;
 }
 
-bool voice_key_hmac(const char *msg, unsigned char out[32]) {
-    if (!msg) return false;
-    unsigned char own[DEVKEY_HEX / 2];
-    const unsigned char *key = (const unsigned char *)identity()->hmac_key;
-    size_t key_len = strlen(identity()->hmac_key);
-    if (s_dev_key[0]) {
-        for (int i = 0; i < DEVKEY_HEX / 2; i++) {
-            own[i] = (unsigned char)((hex_nibble(s_dev_key[2 * i]) << 4) |
-                                     hex_nibble(s_dev_key[2 * i + 1]));
-        }
-        key = own;
-        key_len = sizeof(own);
+// The raw bytes behind the issued hex, or false while she has only the shared key.
+static bool own_key(unsigned char out[DEVKEY_HEX / 2]) {
+    xSemaphoreTake(s_key_lock, portMAX_DELAY);
+    const bool own = s_dev_key[0] != '\0';
+    for (int i = 0; own && i < DEVKEY_HEX / 2; i++) {
+        out[i] = (unsigned char)((hex_nibble(s_dev_key[2 * i]) << 4) |
+                                 hex_nibble(s_dev_key[2 * i + 1]));
     }
+    xSemaphoreGive(s_key_lock);
+    return own;
+}
+
+// `used_own`: which of the two signed it (may be NULL).
+static bool key_hmac(const char *msg, unsigned char out[32], bool *used_own) {
+    unsigned char own[DEVKEY_HEX / 2];
+    const bool use_own = own_key(own);
+    const char *shared = identity()->hmac_key;
+    const unsigned char *key = use_own ? own : (const unsigned char *)shared;
+    const size_t key_len = use_own ? sizeof(own) : strlen(shared);
     const int hr = key_len ? mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
                                              key, key_len, (const unsigned char *)msg,
                                              strlen(msg), out)
                            : -1;
+    // Don't leave key bytes on the stack (crash dumps land in flash).
     mbedtls_platform_zeroize(own, sizeof(own));
+    if (used_own) *used_own = use_own;
     return hr == 0;
+}
+
+bool voice_key_hmac(const char *msg, unsigned char out[32]) {
+    return msg && key_hmac(msg, out, NULL);
 }
 
 bool voice_verify_signed(const char *msg, const char *mac_hex) {
@@ -432,48 +441,30 @@ bool voice_verify_signed(const char *msg, const char *mac_hex) {
     return diff == 0;
 }
 
-// Returns the length, or -1 if it doesn't fit (never send a truncated frame).
-static int build_hello(char *out, size_t out_len) {
-    int64_t ts = wall_ms();
-
+int voice_hello(char *out, size_t out_len, const char *more) {
+    const int64_t ts = wall_ms();
     char signed_msg[96];
     int n = snprintf(signed_msg, sizeof(signed_msg), "%s%lld", identity()->device_id, ts);
     if (n <= 0 || n >= (int)sizeof(signed_msg)) return -1;
-
-    // HMAC key is the raw bytes behind the issued hex.
-    unsigned char own[DEVKEY_HEX / 2];
-    const unsigned char *key = (const unsigned char *)identity()->hmac_key;
-    size_t key_len = strlen(identity()->hmac_key);
-    const bool use_own = s_dev_key[0] != '\0';
-    if (use_own) {
-        for (int i = 0; i < DEVKEY_HEX / 2; i++) {
-            own[i] = (unsigned char)((hex_nibble(s_dev_key[2 * i]) << 4) |
-                                     hex_nibble(s_dev_key[2 * i + 1]));
-        }
-        key = own;
-        key_len = sizeof(own);
-    }
-
     unsigned char mac[32];
-    const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-    const int hr = mbedtls_md_hmac(md, key, key_len,
-                                   (const unsigned char *)signed_msg, n, mac);
-    // Don't leave key bytes on the stack (crash dumps land in flash).
-    mbedtls_platform_zeroize(own, sizeof(own));
-    if (hr != 0) return -1;
-
+    bool use_own;
+    if (!key_hmac(signed_msg, mac, &use_own)) return -1;
     char hex[65];
     for (int i = 0; i < 32; i++) {
         snprintf(hex + i * 2, 3, "%02x", mac[i]);
     }
     mbedtls_platform_zeroize(mac, sizeof(mac));
 
-    int len = snprintf(out, out_len,
-                       "{\"type\":\"hello\",\"device_id\":\"%s\",\"ts\":%lld,\"hmac\":\"%s\"%s"
-                       ",\"caps\":[\"listen\"]%s}",
-                       identity()->device_id, ts, hex, use_own ? ",\"kv\":2" : "",
-                       RADIO_SOCKET() ? ",\"mode\":\"radio\"" : "");
+    const int len = snprintf(out, out_len,
+                       "{\"type\":\"hello\",\"device_id\":\"%s\",\"ts\":%lld,\"hmac\":\"%s\"%s%s}",
+                       identity()->device_id, ts, hex, use_own ? ",\"kv\":2" : "", more);
     return (len > 0 && len < (int)out_len) ? len : -1;
+}
+
+// The call's hello, or the radio's.
+static int build_hello(char *out, size_t out_len) {
+    return voice_hello(out, out_len, RADIO_SOCKET() ? ",\"caps\":[\"listen\"],\"mode\":\"radio\""
+                                                    : ",\"caps\":[\"listen\"]");
 }
 
 // Mic DMA buffers the reader was too late for (the driver overwrote them): each one is 10 ms
@@ -747,7 +738,7 @@ static void server_refused(sandy_part_t part, sandy_status_t st, int32_t backoff
 static void on_server_error(const char *code) {
     if (!strcmp(code, "key_unknown")) {
         // Key revoked or unknown: re-enrol with the shared key next session.
-        devkey_store(NULL);
+        voice_key_store(NULL);
     } else if (!strcmp(code, "not_paired")) {
         // No account owns this board yet: the call ends here and she answers locally.
         s_end_melody = MELODY_ERROR;
@@ -835,42 +826,28 @@ static void on_ws_text(const char *msg, int len) {
             VOICE_FACE(MOOD_FOCUSED);   // she's listening now
             VOICE_LED(LED_STATE_LISTENING);
             ESP_LOGI(TAG, "auth ok, streaming");
+            if (rx_new_socket(&s_rx)) {
+                // The link dropped while she listened: the server kept the note and ended the
+                // listening with the old socket, and this one is a talk call, which would answer
+                // the people in the room. It ends here, and she shows why.
+                server_ended(SANDY_PART_LINK, SANDY_ST_LINK_DROPPED, MELODY_ERROR, MOOD_WORRIED);
+                ESP_LOGW(TAG, "the link dropped while listening: the note is kept, the call ends");
+            }
         }
 
-        // مفتاح الوسيط الخاص بيوصل هون لأنّ المسار موثّق بالتوقيع مش بمفتاح الوسيط،
-        // فبيضل شغّال بعد إلغاء المشترك.
-#if ENABLE_MQTT
-        {
-            char bu[65], bp[129];
-            if (json_str_field(msg, len, "user", bu, sizeof(bu)) &&
-                json_str_field(msg, len, "pass", bp, sizeof(bp))) {
-                if (mqtt_sandy_set_credentials(bu, bp))
-                    ESP_LOGW(TAG, "got this board's own broker credential — trying it");
-            }
-            // Copied where it is kept: no secret left on this task's stack (crash dumps).
-            mbedtls_platform_zeroize(bp, sizeof(bp));
-        }
-#endif
-        {
-            char dk[DEVKEY_HEX + 8];
-            if (json_str_field(msg, len, "device_key", dk, sizeof(dk)) &&
-                is_hex_key(dk) && strcmp(dk, s_dev_key) != 0) {
-                devkey_store(dk);
-            }
-            mbedtls_platform_zeroize(dk, sizeof(dk));
-        }
+        char dk[DEVKEY_HEX + 8];
+        if (json_str_field(msg, len, "device_key", dk, sizeof(dk))) voice_key_store(dk);
+        // Copied where it is kept: no secret left on this task's stack (crash dumps).
+        mbedtls_platform_zeroize(dk, sizeof(dk));
     } else if (!strcmp(type, "interrupted")) {
         // Server confirmed barge-in: drop stale audio.
-        s_turn_open = false;
+        rx_interrupted(&s_rx);
         s_spk_flush = true;
-        s_squelch_until_ms = 0;
-        s_rx_has_carry = false;
         s_talk_mood = MOOD_HAPPY;   // the reply that set it is gone
         s_after_mood = MOOD_COUNT;
         ESP_LOGI(TAG, "interrupted by user (server)");
     } else if (!strcmp(type, "end_turn")) {
-        s_squelch_until_ms = 0;   // stale turn fully drained server-side
-        s_turn_open = false;
+        rx_end_turn(&s_rx);   // stale turn fully drained server-side
         // It usually comes long before her audio ends, so the face waits for playback to
         // finish; when nothing is left to play, it shows now.
         sandy_mood_t mood = MOOD_HAPPY;
@@ -893,36 +870,32 @@ static void on_ws_text(const char *msg, int len) {
     } else if (!strcmp(type, "working")) {
         // A tool is running: her thinking face while she is not speaking (in listening mode
         // her face stays the listening one).
-        if (!s_playing && xStreamBufferIsEmpty(s_spk_stream) && s_call_mode != CALL_LISTEN) {
+        if (!s_playing && xStreamBufferIsEmpty(s_spk_stream) && s_rx.mode != CALL_LISTEN) {
             VOICE_FACE(MOOD_THINKING);
         }
-#if ENABLE_WAKEWORD
         // Always-on build: no idle close to hold off.
         const int64_t t = now_ms();
         if (!s_working_since) s_working_since = t;
         if (t - s_working_since < VOICE_WORKING_MAX_MS) s_session_voice_ms = t;
-#endif
     } else if (!strcmp(type, "mode")) {
         char mode[12];
         if (!json_str_field(msg, len, "mode", mode, sizeof(mode))) mode[0] = '\0';
         const int64_t t = now_ms();
-        if (!strcmp(mode, "listen") && s_call_mode != CALL_LISTEN) {
-            s_call_mode = CALL_LISTEN;
-            s_listen_since = t;
+        if (!strcmp(mode, "listen") && s_rx.mode != CALL_LISTEN) {
+            s_rx.mode = CALL_LISTEN;
+            s_rx.listen_since = t;
             VOICE_FACE(MOOD_LISTENING);
             VOICE_LED(LED_STATE_LISTENING);   // white: what is said leaves the device
             ESP_LOGI(TAG, "listening mode: silent, writing it down");
-        } else if (!strcmp(mode, "talk") && s_call_mode == CALL_LISTEN) {
-            s_call_mode = CALL_TALK;
-#if ENABLE_WAKEWORD
+        } else if (!strcmp(mode, "talk") && s_rx.mode == CALL_LISTEN) {
+            s_rx.mode = CALL_TALK;
             // Her caps count the talk only: the cap moves on by the time listened, and the
             // quiet and no-reply clocks start now, or the call would end the moment she talks.
-            s_session_open_ms += t - s_listen_since;
+            s_session_open_ms += t - s_rx.listen_since;
             s_session_voice_ms = t;
-#endif
             s_last_rx_audio_ms = t - VOICE_HALF_DUPLEX_TAIL_MS;
             VOICE_FACE(MOOD_FOCUSED);
-            ESP_LOGI(TAG, "listening mode over after %lld s", (long long)((t - s_listen_since) / 1000));
+            ESP_LOGI(TAG, "listening mode over after %lld s", (long long)((t - s_rx.listen_since) / 1000));
         }
     } else if (!strcmp(type, "listen_cue")) {
         // Ten quiet minutes: a soft tone, then the server keeps the note and hangs up.
@@ -965,10 +938,13 @@ static void ws_err_keep(const esp_websocket_event_data_t *ev) {
 }
 
 static void ws_err_take(char *out, size_t cap) {
+    char d[sizeof(s_ws_err)];
     portENTER_CRITICAL(&s_ws_err_mux);
-    snprintf(out, cap, "%s", s_ws_err);
+    memcpy(d, s_ws_err, sizeof(d));
     s_ws_err[0] = '\0';
     portEXIT_CRITICAL(&s_ws_err_mux);
+    d[sizeof(d) - 1] = '\0';
+    snprintf(out, cap, "%s", d);   // formatted with interrupts on
 }
 
 // A live call's link just dropped: kept as an event (sandy_events.h) with what the socket was
@@ -1038,37 +1014,33 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
                 break;
             }
 #endif
-            if (ev->data_len > 0 && now_ms() >= s_squelch_until_ms &&
+            if (ev->data_len > 0 && !rx_muted(&s_rx, now_ms()) &&
                 xSemaphoreTake(s_spk_wr_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
-                s_last_rx_audio_ms = now_ms();
-                s_turn_open = true;
+                const int64_t t_piece = now_ms();
+                // Inside a reply, the time since its last piece: a long one is a gap she plays.
+                if (s_rx.turn_open && s_rx_piece_ms && t_piece - s_rx_piece_ms > s_call_wait_max_ms) {
+                    s_call_wait_max_ms = (int32_t)(t_piece - s_rx_piece_ms);
+                }
+                s_rx_piece_ms = t_piece;
+                s_last_rx_audio_ms = t_piece;
+                s_rx.turn_open = true;
                 s_working_since = 0;   // her answer is here: the tool is done
-                const uint8_t *p = (const uint8_t *)ev->data_ptr;
-                size_t len = (size_t)ev->data_len;
-                s_spk_rx_bytes += len;
-                // Re-pair the byte carried from the previous fragment.
-                if (s_rx_has_carry) {
-                    uint8_t pair[2] = { s_rx_carry, p[0] };
-                    s_rx_has_carry = false;
+                s_spk_rx_bytes += (uint32_t)ev->data_len;
+                const rx_cut_t cut = rx_cut(&s_rx, (const uint8_t *)ev->data_ptr,
+                                            (size_t)ev->data_len);
+                if (cut.has_pair) {
                     if (xStreamBufferSpacesAvailable(s_spk_stream) >= 2) {
-                        xStreamBufferSend(s_spk_stream, pair, 2, 0);
+                        xStreamBufferSend(s_spk_stream, cut.pair, 2, 0);
                     } else {
                         s_spk_drop_bytes += 2;
                     }
-                    p++;
-                    len--;
-                }
-                if (len & 1) {           // stash the trailing half-sample
-                    s_rx_carry = p[len - 1];
-                    s_rx_has_carry = true;
-                    len--;
                 }
                 size_t space = xStreamBufferSpacesAvailable(s_spk_stream) & ~(size_t)1;
-                size_t n = len < space ? len : space;
-                xStreamBufferSend(s_spk_stream, p, n, 0);
-                if (n < len) s_spk_drop_bytes += len - n;
+                size_t n = cut.len < space ? cut.len : space;
+                xStreamBufferSend(s_spk_stream, cut.body, n, 0);
+                if (n < cut.len) s_spk_drop_bytes += cut.len - n;
                 xSemaphoreGive(s_spk_wr_lock);
-            } else if (ev->data_len > 0 && now_ms() >= s_squelch_until_ms) {
+            } else if (ev->data_len > 0 && !rx_muted(&s_rx, now_ms())) {
                 // A local sound held the buffer: drop and count this fragment rather than wait.
                 s_spk_drop_bytes += (uint32_t)ev->data_len;
             }
@@ -1093,7 +1065,13 @@ static void on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *even
         // session manager waits instead of hanging up.
         if (s_session_active && !s_link_lost_ms) s_link_lost_ms = now_ms();
 #if SANDY_RADIO
-        if (s_radio_active) s_radio_dropped = true;   // no auto-reconnect on its socket (ws_open)
+        if (s_radio_active) {
+            // No auto-reconnect on its socket (ws_open): the session manager opens it again, and
+            // no call was on, so her face says nothing of one.
+            s_radio_dropped = true;
+            ESP_LOGW(TAG, "the radio's socket disconnected");
+            break;
+        }
 #endif
         // After this call's auth_ok: a dropped link. Before it: the server was never reached
         // (the call is marked open as soon as the socket starts, so that was no test).
@@ -1339,11 +1317,7 @@ static bool say_chunk(int *spk_fails) {
     // A closed radio's buffer plays on, low, until it is empty.
     radio = s_radio_active || (s_radio_stream && xStreamBufferBytesAvailable(s_radio_stream));
 #endif
-#if ENABLE_WAKEWORD
     const bool wake = s_wake_req;
-#else
-    const bool wake = false;   // no wake word: always streaming, so never free anyway
-#endif
     if (!say_rules_speaker_free(s_session_active, wake, s_playing,
                                 xStreamBufferBytesAvailable(s_spk_stream) > 0, radio)) {
         // A call or the radio takes the speaker: the line stops where it is and is not
@@ -1415,7 +1389,7 @@ static void spk_task(void *arg) {
                 first_seen = 0;
                 if (paused) {
                     // The rest of the reply is late: wait while the turn is open, up to the cap.
-                    if (!s_turn_open || now_ms() - dry_since >= SPK_TURN_GAP_MAX_MS) {
+                    if (!s_rx.turn_open || now_ms() - dry_since >= SPK_TURN_GAP_MAX_MS) {
                         paused = false;
                         spk_reply_done();
                     }
@@ -1449,6 +1423,7 @@ static void spk_task(void *arg) {
                     if (s_prebuf < SPK_PREBUF_MAX) {
                         s_prebuf += SPK_PREBUF_STEP;
                         if (s_prebuf > SPK_PREBUF_MAX) s_prebuf = SPK_PREBUF_MAX;
+                        if (s_prebuf > s_call_cushion_max) s_call_cushion_max = s_prebuf;
                         ESP_LOGI(TAG, "jitter buffer up to %u ms",
                                  (unsigned)(s_prebuf / 48));
                     }
@@ -1470,12 +1445,10 @@ static void spk_task(void *arg) {
         size_t n = xStreamBufferReceive(s_spk_stream, buf, sizeof(buf), 0) & ~(size_t)1;
         if (n) {
             dry_since = 0;
-#if SPK_VOL_SHIFT
             int16_t *s = (int16_t *)buf;
             for (int i = 0; i < (int)(n / sizeof(int16_t)); i++) {
                 s[i] = (int16_t)(((int32_t)s[i] * SPK_VOL_MUL) >> SPK_VOL_SHIFT);
             }
-#endif
             // Runtime volume BEFORE the reference is taken, so the AEC sees what the amp plays.
             {
                 int16_t *v = (int16_t *)buf;
@@ -1514,7 +1487,7 @@ static void spk_task(void *arg) {
         playing = false;
         first_seen = 0;
         last_stop = now_ms();
-        if (s_turn_open) {
+        if (s_rx.turn_open) {
             paused = true;    // a gap: the cushion fills again before she goes on
             continue;
         }
@@ -1596,7 +1569,7 @@ static bool afe_init(void) {
         ESP_LOGE(TAG, "audio front end: no configuration");
         return false;
     }
-    cfg->wakenet_init = ENABLE_WAKEWORD && cfg->wakenet_model_name;
+    cfg->wakenet_init = cfg->wakenet_model_name != NULL;
     cfg->wakenet_mode = DET_MODE_90;
     // A fixed gain follows it (VOICE_MIC_GAIN_SHIFT): the levels below were tuned on that.
     cfg->agc_init = false;
@@ -1786,7 +1759,6 @@ static void ws_tx_task(void *arg) {
     }
 }
 
-#if ENABLE_WAKEWORD
 // Internal SRAM after every call vs. the first call: a leak keeps falling,
 // fragmentation settles.
 static void session_heap_report(void) {
@@ -1802,15 +1774,21 @@ static void session_heap_report(void) {
              (unsigned)s_sessions, (unsigned)freeb, (unsigned)large,
              (int)freeb - (int)s_first_free);
 }
-#endif
 
-#if ENABLE_WAKEWORD
 // ── Uplink: speech, not the room ──
 // The front end says when it is speech; a hangover keeps trailing words and lets the
 // server see the quiet that ends the turn.
 #define TX_HANGOVER_MS      900
 
 static _Atomic int64_t s_tx_open_until;   // proc_task reads, the session manager clears
+
+// proc_task, its only reader and writer: the held audio dropped, read empty rather than reset
+// (sandy_psram.h).
+static void preroll_drop(void) {
+    if (!s_preroll) return;
+    uint8_t tmp[512];
+    while (xStreamBufferReceive(s_preroll, tmp, sizeof(tmp), 0) > 0) {}
+}
 
 // Send audio captured while connecting before the live frame.
 static void preroll_flush(void) {
@@ -1828,9 +1806,7 @@ static void preroll_flush(void) {
 // Someone talks over her: silence her here at once (no round trip), and tell the server.
 static void barge_in(const char *why) {
     ESP_LOGI(TAG, "barge-in: %s", why);
-    s_squelch_until_ms = now_ms() + SPK_SQUELCH_MAX_MS;  // until "interrupted" or end_turn
-    s_rx_has_carry = false;
-    s_turn_open = false;
+    rx_barge(&s_rx, now_ms(), SPK_SQUELCH_MAX_MS);   // muted until "interrupted" or end_turn
     s_spk_flush = true;
     // End the half-duplex tail now, but keep it a time: zero sent the no-reply check back to
     // the call's opening, so stopping her after ninety seconds hung the call up.
@@ -1838,7 +1814,6 @@ static void barge_in(const char *why) {
     s_session_voice_ms = now_ms();
     s_barge_pending = true;
 }
-#endif
 
 // The front end works at full headroom; this fixed gain (saturating) brings its output
 // to the level the thresholds and the server expect. Returns the mean level.
@@ -2057,9 +2032,7 @@ static void proc_task(void *arg) {
     int level_at = 0;
     int caller_level = 0;              // how loud the caller is (wake word, then their speech)
     int near_level = VOICE_NEAR_MIN;   // VOICE_NEAR_PCT of it
-#if ENABLE_WAKEWORD
     bool was_talking = false;          // she was talking on the last chunk
-#endif
 #if SANDY_RADIO
     int confirm_ms = 0;                // his speech since a wake word over the radio
     int radio_turn = -1;               // the neck's angle, kept until his words come
@@ -2102,7 +2075,7 @@ static void proc_task(void *arg) {
         const bool vad = res->vad_state == VAD_SPEECH;
         // Listening, the other side of his conversation counts too: a lower bar (the TV
         // across the room stays under it; the server's own far filter is lower as well).
-        const int heard_level = s_call_mode == CALL_LISTEN
+        const int heard_level = s_rx.mode == CALL_LISTEN
                                     ? near_level * VOICE_LISTEN_NEAR_PCT / 100 : near_level;
         const bool speech = vad && avg >= heard_level;
         if (speech && caller_level) {
@@ -2130,7 +2103,6 @@ static void proc_task(void *arg) {
         bool barged = false;
 
 
-#if ENABLE_WAKEWORD
         if (!s_session_active) {
             // Woken, the call not open yet (freeing memory, waiting out an update check, the
             // socket): keep what is said, or the start of the question is lost.
@@ -2151,7 +2123,7 @@ static void proc_task(void *arg) {
 #else
                 const bool over_radio = false;
 #endif
-                if (s_preroll) xStreamBufferReset(s_preroll);  // fresh capture
+                preroll_drop();  // fresh capture
                 // Local "heard you" cue, independent of the network.
 #if ENABLE_BUZZER
                 s_wake_tone_until = now_ms() + VOICE_WAKE_TONE_MS;
@@ -2205,7 +2177,7 @@ static void proc_task(void *arg) {
                     ESP_LOGI(TAG, "no words after the wake word: the radio plays on");
                     events_add("wake", "radio_song", NULL);
                     s_radio_confirm_at = 0;
-                    if (s_preroll) xStreamBufferReset(s_preroll);
+                    preroll_drop();
                     VOICE_FACE(MOOD_IDLE);
                 }
             }
@@ -2219,7 +2191,7 @@ static void proc_task(void *arg) {
                 barged = true;
                 sandy_talking = false;
             }
-            if (wake && s_call_mode == CALL_LISTEN && !sandy_talking) {
+            if (wake && s_rx.mode == CALL_LISTEN && !sandy_talking) {
                 // Her name while she listens: he is done.
 #if ENABLE_BUZZER
                 buzzer_play(MELODY_YES);
@@ -2236,17 +2208,21 @@ static void proc_task(void *arg) {
             // She stopped with speech held that never became a barge-in: it was said over
             // her, so it must not go up as the start of the next thing said.
             if (s_authed && was_talking && !sandy_talking && !barged && s_preroll) {
-                xStreamBufferReset(s_preroll);
+                preroll_drop();
             }
             was_talking = sandy_talking;
             if (!s_authed) {
-                // Connecting or reconnecting: capture, flush once authed.
-                if (s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
+                // Connecting or reconnecting: kept, and flushed once authed.
+                if (speech && !sandy_talking) s_tx_open_until = now_ms() + TX_HANGOVER_MS;
+                if (s_preroll && rx_keep_while_down(s_call_authed, now_ms() < s_tx_open_until,
+                                                    sandy_talking)) {
+                    xStreamBufferSend(s_preroll, out, bytes, 0);
+                }
             } else if (sandy_talking) {
                 // Held until it is clearly a person (VOICE_BARGE_MS), then she stops here and
                 // what was held goes up first, so the start of the interruption isn't lost.
                 if (!speech) {
-                    if (s_preroll) xStreamBufferReset(s_preroll);
+                    preroll_drop();
                 } else {
                     if (s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
                     if (speech_ms >= VOICE_BARGE_MS) {
@@ -2274,9 +2250,6 @@ static void proc_task(void *arg) {
                 mic_send(out, bytes);
             }
         }
-#else
-        if (s_authed) mic_send(out, bytes);
-#endif
         echo_probe_out(res->data, frames, probe_talking, vad, speech, avg, near_level, barged);
 
         int64_t t = now_ms();
@@ -2367,7 +2340,7 @@ static void ws_close(void) {
     ws_transports_free();   // after the client: its task used them until destroy
     s_tx_protected = 0;
     s_preroll_due = false;
-    s_turn_open = false;   // no end_turn will come for a reply cut off with the call
+    rx_new_socket(&s_rx);   // no end_turn will come for a reply cut off with the call
     // Clear again after teardown: a late auth_ok can land during stop().
     s_authed = false;
     // Drop audio queued from the call that just ended.
@@ -2390,15 +2363,41 @@ bool voice_play_local_pcm(const int16_t *pcm, size_t bytes) {
     return ok;
 }
 
-#if ENABLE_WAKEWORD
+// A call opens: its playback is counted from here (call_play_report).
+static void call_play_start(void) {
+    s_call_gaps0 = s_spk_gaps;
+    s_call_drop0 = s_spk_drop_bytes;
+    s_call_cushion_max = s_prebuf;
+    s_call_wait_max_ms = 0;
+    s_rx_piece_ms = 0;
+}
+
+// What the call's playback was, for the event that ends it (23 Dec 2026: her sound came choppy
+// with the server sending it with no error, and these numbers were only on the cable).
+// "gaps": her audio stopped and started again inside a reply; "lost": bytes of hers that did not
+// fit the buffer; "wait": the longest ms between two pieces of one reply; "cushion": the most
+// ms the buffer filled before playing; "rssi": the Wi-Fi's signal as the call ends.
+static void call_play_report(char *out, size_t cap) {
+    snprintf(out, cap, "gaps %d lost %u wait %d cushion %u rssi %d",
+             s_spk_gaps - s_call_gaps0, (unsigned)(s_spk_drop_bytes - s_call_drop0),
+             (int)s_call_wait_max_ms, (unsigned)(s_call_cushion_max / (VOICE_OUT_RATE * 2 / 1000)),
+             wifi_sandy_rssi());
+}
+
 // The one way a session ends. Releases, in order: socket, network claim,
-// command model, face. `why` is kept as the call's end event (sandy_events.h).
+// command model, face. `why` is kept as the call's end event (sandy_events.h), with the
+// call's playback and the socket's last error.
 static void session_end(const char *why) {
     char err[96];
     ws_err_take(err, sizeof(err));
-    events_add("call", why, err[0] ? err : NULL);
+    char d[160];
+    call_play_report(d, sizeof(d));
+    if (err[0]) {
+        const size_t n = strlen(d);
+        snprintf(d + n, sizeof(d) - n, "; %s", err);
+    }
+    events_add("call", why, d);
     s_session_active = false;
-    s_call_mode = CALL_TALK;   // no early return leaves her listening face (§4.4)
     VOICE_SESSION(false);
     s_link_lost_ms = 0;
     // A close frame plus the client's stop: bounded by its network timeout, not by us.
@@ -2539,7 +2538,6 @@ static void end_cue(void) {
     s_end_melody = MELODY_NONE;
     s_end_mood = MOOD_COUNT;
 }
-#endif
 
 // From the session manager: the Wi-Fi status after a few seconds without it.
 static void net_tick(void) {
@@ -2592,7 +2590,7 @@ static void clock_tick(void) {
     }
 }
 
-#if ENABLE_WAKEWORD && ENABLE_SERVO
+#if ENABLE_SERVO
 // The turn toward the caller, kept back until the call is open.
 static void neck_turn_tick(void) {
     const int angle = s_turn_to;
@@ -2613,21 +2611,22 @@ static void voice_task(void *arg) {
     }
 
     // 1 MB PSRAM ≈ 21 s at 24 kHz: Gemini streams faster than realtime (192 KB overflowed).
-    s_spk_stream = xStreamBufferCreateWithCaps(1024 * 1024, 1, MALLOC_CAP_SPIRAM);
-    s_tx_stream  = xStreamBufferCreateWithCaps(TX_STREAM_BYTES, 1, MALLOC_CAP_SPIRAM);
-#if ENABLE_WAKEWORD
-    s_preroll = xStreamBufferCreateWithCaps(PREROLL_BYTES, 1, MALLOC_CAP_SPIRAM);
-#endif
+    // Their bytes in PSRAM, their control blocks here (sandy_psram.h).
+    static StaticStreamBuffer_t spk_ctl, tx_ctl, preroll_ctl;
+    s_spk_stream = psram_stream_new(1024 * 1024, &spk_ctl);
+    s_tx_stream  = psram_stream_new(TX_STREAM_BYTES, &tx_ctl);
+    s_preroll = psram_stream_new(PREROLL_BYTES, &preroll_ctl);
     s_ws_mutex = xSemaphoreCreateMutex();
     s_spk_wr_lock = xSemaphoreCreateMutex();
     s_rx_text = heap_caps_malloc(RX_TEXT_MAX, MALLOC_CAP_SPIRAM);
 #if SANDY_RADIO
     // Without them there is no radio, and the voice goes on (radio_tick, spk_quiet check).
-    s_radio_stream = xStreamBufferCreateWithCaps(RADIO_STREAM_BYTES, 1, MALLOC_CAP_SPIRAM);
+    static StaticStreamBuffer_t radio_ctl;
+    s_radio_stream = psram_stream_new(RADIO_STREAM_BYTES, &radio_ctl);
     s_radio_mix = heap_caps_malloc(SPK_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
     if (!s_radio_stream || !s_radio_mix) {
         ESP_LOGE(TAG, "radio buffers could not be allocated — no radio");
-        if (s_radio_stream) vStreamBufferDeleteWithCaps(s_radio_stream);
+        psram_stream_free(s_radio_stream);
         heap_caps_free(s_radio_mix);
         s_radio_stream = NULL;
         s_radio_mix = NULL;
@@ -2651,7 +2650,8 @@ static void voice_task(void *arg) {
 
     // The reference the front end cancels against (spk_task writes, mic_task reads).
     s_ref_ring = heap_caps_calloc(REF_RING_SAMPLES, sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    s_mic_q = xStreamBufferCreateWithCaps(MIC_Q_BYTES, 1, MALLOC_CAP_SPIRAM);
+    static StaticStreamBuffer_t mic_ctl;
+    s_mic_q = psram_stream_new(MIC_Q_BYTES, &mic_ctl);
     // BEFORE the audio tasks: they read the front end's handle and chunk size.
     if (!s_ref_ring || !s_mic_q || !afe_init()) {
         ESP_LOGE(TAG, "audio front end unavailable — voice disabled");
@@ -2662,10 +2662,10 @@ static void voice_task(void *arg) {
 
 
     // Core 1: the amp (highest), the mics and the echo cancelling's feed, about all it has.
-    // Core 0: Wi-Fi/TLS, the uplink (6, may wait; 3 KB internal stack), the front-end reader,
-    // the face. Separate checks so the log says which failed.
+    // Core 0: Wi-Fi/TLS, the uplink (6, may wait), the front-end reader, the face. Separate
+    // checks so the log says which failed.
     int audio_task_fail = 0;
-    if (xTaskCreatePinnedToCore(ws_tx_task, "voice_tx", 3072, NULL, 6, NULL, 0) != pdPASS) {
+    if (xTaskCreatePinnedToCore(ws_tx_task, "voice_tx", VOICE_TX_STACK, NULL, 6, NULL, 0) != pdPASS) {
         audio_task_fail++;
         ESP_LOGE(TAG, "audio task voice_tx create FAILED");
     }
@@ -2700,7 +2700,6 @@ static void voice_task(void *arg) {
         status_set(SANDY_PART_VOICE, SANDY_ST_LOW_MEMORY);
     }
 
-#if ENABLE_WAKEWORD
     if (!s_wake_ready) {
         // Fail closed: without a wake word the mic stays local (no always-on streaming).
         // Command words still open a session if loaded.
@@ -2847,6 +2846,7 @@ static void voice_task(void *arg) {
                 if (opened) {
                     s_session_voice_ms = now_ms();
                     s_session_open_ms = now_ms();
+                    call_play_start();
                     s_link_lost_ms = 0;
                     s_session_active = true;
 #if SANDY_RADIO
@@ -2892,11 +2892,11 @@ static void voice_task(void *arg) {
                 session_heap_report();
                 session_end("link_lost");
             }
-        } else if (s_call_mode == CALL_LISTEN) {
+        } else if (s_rx.mode == CALL_LISTEN) {
             // Listening: the server keeps the clocks (two hours, ten quiet minutes). These are
             // wider, for a server that died silently, so the mic is never left open for ever.
             const int64_t t = now_ms();
-            if (t - s_listen_since > VOICE_LISTEN_MAX_MS) {
+            if (t - s_rx.listen_since > VOICE_LISTEN_MAX_MS) {
                 ESP_LOGW(TAG, "listening passed its %d min cap, closing", VOICE_LISTEN_MAX_MS / 60000);
                 session_heap_report();
                 session_end("listen_cap");
@@ -2905,7 +2905,7 @@ static void voice_task(void *arg) {
                          VOICE_LISTEN_IDLE_MS / 60000);
                 session_heap_report();
                 session_end("listen_idle");
-            } else if (t - max_ms(s_last_rx_any_ms, s_listen_since) > VOICE_LISTEN_DEAD_MS) {
+            } else if (t - max_ms(s_last_rx_any_ms, s_rx.listen_since) > VOICE_LISTEN_DEAD_MS) {
                 ESP_LOGW(TAG, "nothing from the server for %d s while listening, closing",
                          VOICE_LISTEN_DEAD_MS / 1000);
                 session_heap_report();
@@ -2928,15 +2928,6 @@ static void voice_task(void *arg) {
         }
         vTaskDelay(pdMS_TO_TICKS(100));
     }
-#else
-    // Always-on build: the link needs the network and the clock first.
-    while (!wifi_sandy_is_connected() || !clock_ok()) {
-        net_tick();
-        vTaskDelay(pdMS_TO_TICKS(500));
-    }
-    ws_open();
-    vTaskDelete(NULL);  // setup done; the audio tasks carry on
-#endif
 }
 
 esp_err_t voice_init(void) {
@@ -2945,11 +2936,9 @@ esp_err_t voice_init(void) {
     return ESP_OK;
 }
 
-#if ENABLE_REMOTE
+#if ENABLE_ECHO_PROBE
 void voice_dev_wake(void) {
-#if ENABLE_WAKEWORD
     if (!s_session_active) s_wake_req = true;
-#endif
 }
 #endif
 
@@ -2977,9 +2966,5 @@ bool voice_is_connected(void) {
 }
 
 bool voice_session_is_active(void) {
-#if ENABLE_WAKEWORD
     return s_session_active;
-#else
-    return s_authed;  // always-on build: connected = in conversation
-#endif
 }

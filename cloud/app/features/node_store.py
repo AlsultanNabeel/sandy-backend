@@ -2,7 +2,7 @@
 
 Stores node_id, label, code_hash (never the raw code), capabilities, outputs,
 firmware_version, online/last_seen, telemetry, paired_at. Pure data: heartbeats
-arrive via integrations/mqtt_ingest.py → ingest_status().
+arrive on the robot's control link (api/control_ws.py) → ingest_status().
 """
 
 from __future__ import annotations
@@ -10,11 +10,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.utils.tenant_db import scoped
 from app.db import configure, get_db
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -25,7 +27,7 @@ _COLL = "sandy_nodes"
 # سقف أمان، مش حد منتج.
 MAX_NODES = 100
 
-# The kinds of output a board may have; and what it can do besides, reported in its heartbeat:
+# The kinds of output a board may have; and what it can do besides, said as its link opens:
 # `screen_card` draws a card on its face (`features/face_cards`), `mood_hold` holds a face for
 # a time and goes back by itself (`features/face_events`), `radio` plays a station from its own
 # radio socket (`features/radio_store`), `screen_note` draws a reminder under her small face
@@ -39,12 +41,11 @@ KNOWN_CAPABILITIES = OUTPUT_KINDS | {"screen_card", "screen_note", "mood_hold", 
 # A board nobody paired is heard here, keyed by its id (its heartbeat is otherwise dropped),
 # so pairing can say «not connected» instead of sending its face a code it will never show.
 _SIGHTINGS = "node_sightings"
-# Its heartbeat comes every five seconds: six missed is gone.
-PRESENT_WITHIN = timedelta(seconds=30)
+# Its heartbeat comes every fifteen seconds: three missed is gone.
+PRESENT_WITHIN = timedelta(seconds=45)
 
-# A release's erase, kept until the board shows it was wiped: the erase goes once on a
-# broker that keeps nothing for a clean session, so a board off at release kept the
-# seller's Wi-Fi and broker login for ever while the app said done.
+# A release's erase, kept until the board shows it was wiped: a board off at release would
+# otherwise keep the seller's Wi-Fi for ever while the app said done.
 _PENDING_ERASE = "node_pending_erase"
 # Sent again on its heartbeats, at most this often.
 ERASE_RESEND = timedelta(minutes=1)
@@ -53,6 +54,7 @@ ERASE_KEPT_DAYS = 30
 
 
 def init_node_store(mongo_db) -> None:
+    _provisioned.clear()
     configure(mongo_db)
     if mongo_db is None:
         return
@@ -70,6 +72,8 @@ def init_node_store(mongo_db) -> None:
         # two already: that is logged here and left to the owner, never unpaired by itself.
         ("one_robot_per_account", lambda: mongo_db[_COLL].create_index(
             [("user_id", 1)], unique=True, background=True, name="one_robot_per_account")),
+        # The monitor's sweep for robots not heard lately (`monitor.robots_gone`).
+        ("last_seen", lambda: mongo_db[_COLL].create_index([("last_seen", 1)], background=True)),
         # A sighting is only for pairing now: a day old is long gone.
         ("node_sightings.last_seen_ttl", lambda: mongo_db[_SIGHTINGS].create_index(
             "last_seen", expireAfterSeconds=24 * 3600, background=True)),
@@ -102,7 +106,27 @@ def _hash_code(code: str) -> str:
 
 def code_to_node_id(code: str) -> str:
     """node_id from the printed pairing code (lowercase alphanumerics); the firmware applies the same transform."""
-    return re.sub(r"[^a-z0-9]", "", (code or "").strip().lower())
+    return re.sub(r"[^a-z0-9]", "", (code or "").translate(LATIN_DIGITS).strip().lower())
+
+
+def _already_ours(coll, code: str) -> Optional[Dict[str, Any]]:
+    """The caller's own row for this code, however it is typed this time (the row's hash is of
+    the spelling it was first paired with)."""
+    return coll.find_one({"$or": [{"code_hash": _hash_code(code)},
+                                  {"node_id": code_to_node_id(code)}]})
+
+
+def _heard_lately(seen: Any) -> bool:
+    if not isinstance(seen, datetime):
+        return False
+    seen = seen if seen.tzinfo else seen.replace(tzinfo=timezone.utc)
+    return _now() - seen <= PRESENT_WITHIN
+
+
+def _is_online(node: Dict[str, Any]) -> bool:
+    """Its control link is open and it was heard within `PRESENT_WITHIN`: a link the server
+    never saw close (a crash) stops counting by itself."""
+    return bool(node.get("online")) and _heard_lately(node.get("last_seen"))
 
 
 def _public(d: Dict[str, Any]) -> Dict[str, Any]:
@@ -110,11 +134,11 @@ def _public(d: Dict[str, Any]) -> Dict[str, Any]:
         "node_id": d.get("node_id", ""),
         "label": d.get("label", ""),
         "capabilities": d.get("capabilities", []),
-        # A retired board's outputs and fields stay on the row until the next heartbeat.
+        # A retired board's outputs and fields stay on the row until its next link opens.
         "outputs": [o for o in d.get("outputs") or []
                     if isinstance(o, dict) and not retired_output(o.get("id"))],
         "firmware_version": d.get("firmware_version", ""),
-        "online": bool(d.get("online", False)),
+        "online": _is_online(d),
         "last_seen": _iso(d.get("last_seen")),
         "paired_at": _iso(d.get("paired_at")),
         "telemetry": {k: v for k, v in (d.get("telemetry") or {}).items()
@@ -122,7 +146,7 @@ def _public(d: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-# Allowlist: heartbeats come from unauthenticated devices over a shared broker.
+# Allowlist: what a board says of itself is data, kept only in the shapes below.
 _TELEMETRY_KEYS = {
     "mic_l": int, "mic_r": int,
     "mic_l_gain": int, "mic_r_gain": int,
@@ -236,7 +260,7 @@ def pair_precheck(code: str) -> Dict[str, Any]:
     coll = _coll()
     if coll is None:
         return {"state": "no_store"}
-    if coll.find_one({"code_hash": _hash_code(code)}) is not None:
+    if _already_ours(coll, code) is not None:
         return {"state": "ours", "node_id": node_id}
     if get_db() is not None:
         claimed = get_db()[_COLL].find_one({"node_id": node_id})
@@ -255,9 +279,7 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
     code = (code or "").strip()
     if len(code) < 4:
         return {"ok": False, "error": "bad_code"}
-    code_hash = _hash_code(code)
-
-    existing = coll.find_one({"code_hash": code_hash})
+    existing = _already_ours(coll, code)
     if existing is not None:
         # Already ours; still provision (it may have paired before any heartbeat).
         _provision(existing["node_id"], existing.get("outputs"),
@@ -292,7 +314,7 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
         coll.insert_one({
             "node_id": node_id,
             "label": (label or "Sandy node").strip(),
-            "code_hash": code_hash,
+            "code_hash": _hash_code(code),
             "capabilities": [],
             "outputs": [],
             "firmware_version": "",
@@ -306,7 +328,16 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
             return {"ok": False, "error": "one_robot"}
         logger.warning("[NodeStore] %s claimed concurrently — refusing", node_id)
         return {"ok": False, "error": "already_claimed"}
+    # A key left from whoever had it before is not this owner's.
+    from app.features.device_keys import revoke_key
+    try:
+        revoke_key(node_id)
+    except PyMongoError as exc:
+        coll.delete_one({"node_id": node_id})
+        logger.warning("[NodeStore] could not revoke the old key of %s: %s", node_id, exc)
+        return {"ok": False, "error": "pair_failed"}
     _open_key_enrolment(node_id)
+    _renew_link(node_id)   # his now: its next link takes everything, and hands it its own key
     return {"ok": True, "node_id": node_id, "already": False}
 
 
@@ -330,7 +361,11 @@ def get_node(node_id: str) -> Optional[Dict[str, Any]]:
     coll = _coll()
     if coll is None:
         return None
-    return coll.find_one({"node_id": (node_id or "").strip()}) or None
+    node = coll.find_one({"node_id": (node_id or "").strip()})
+    if not node:
+        return None
+    node["online"] = _is_online(node)
+    return node
 
 
 def rename_node(node_id: str, label: str) -> Dict[str, Any]:
@@ -351,7 +386,7 @@ def _erase_command(node_id: str, key: Optional[bytes] = None,
                    signer: Optional[str] = None) -> Optional[str]:
     """``erase:<ms>:<hmac>``, signed like the voice hello: with ``key``, else the board's
     own key, or the shared one while it has none. The board refuses anything unsigned or
-    more than five minutes old, so a word on the broker can no longer wipe a robot.
+    more than five minutes old.
 
     ``signer`` is the key id named in the signed text and whose key signs it."""
     import hashlib
@@ -395,16 +430,15 @@ def _erase_commands(node_id: str, signer: Optional[str] = None) -> List[str]:
 def _wipe_board(node_id: str) -> bool:
     """Tell the board to forget its network credentials. Best effort."""
     try:
-        from app.integrations.device_publisher import get_device_publisher
+        from app.integrations.robot_link import get_robot_link
 
         commands = _erase_commands(node_id)
         if not commands:
             logger.warning("[NodeStore] no key to sign the factory reset of %s", node_id)
             return False
-        client = get_device_publisher()
-        sent = [client.publish_service(f"sandy/node/{node_id}/factory_reset", c)
-                for c in commands]
-        return any(sent)
+        # Signed with each key it may check with, until it takes one.
+        return any(get_robot_link().send_service(f"{node_id}/factory_reset", c)
+                   for c in commands)
     except Exception as exc:  # noqa: BLE001 — an offline board must not block the release
         logger.warning("[NodeStore] factory reset not delivered to %s: %s",
                        node_id, exc)
@@ -414,8 +448,7 @@ def _wipe_board(node_id: str) -> bool:
 def unpair_node(node_id: str) -> Dict[str, Any]:
     """Release a node and every device that actuates through it.
 
-    The board obeys any topic built from its code, so its devices must be deleted,
-    not flagged. Returns the device count and whether the board was wiped.
+    Its devices are deleted, not flagged. Returns the device count and whether the board was wiped.
     """
     coll = _coll()
     if coll is None:
@@ -427,14 +460,12 @@ def unpair_node(node_id: str) -> Dict[str, Any]:
 
     # Wipe the board first, while the caller still owns it (account deletion also
     # comes through here). An offline board doesn't block the release. «Wiped» only when
-    # it was there to take it: the broker keeps nothing for a board that is off.
-    board_wiped = _wipe_board(node_id) and part_present(node, "") is True
-    # Whether it took is unknown (no word comes back): keep it until the board shows it.
-    _keep_erase(node_id)
-    # Its own broker login is still live; the owner revokes it on the broker.
-    from app.features.broker_creds import note_released
-    note_released(node_id)
+    # the board said it took it.
+    board_wiped = _wipe_board(node_id)
+    # Taken is not yet done: keep it until the board shows it was wiped.
+    _keep_erase(node_id, taken=board_wiped)
 
+    from app.features.device_keys import revoke_key
     from app.features.device_store import delete_devices_for_node
 
     # Devices before the node row, so a racing heartbeat can't re-provision them.
@@ -443,26 +474,34 @@ def unpair_node(node_id: str) -> Dict[str, Any]:
     if devices_removed is None:
         # Its devices would outlive it, with nothing left to refuse them: stop here.
         return {"ok": False, "error": "release_failed", "board_wiped": board_wiped}
-    # A sold robot must enrol a fresh voice key.
+    # A sold robot must enrol a fresh voice key: with the old one still on record the next
+    # owner's could not. Not revoked, the release stops here and asking again finishes it.
     try:
-        from app.features.device_keys import revoke_key
         revoke_key(node_id)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[NodeStore] could not revoke the voice key of %s: %s",
-                       node_id, exc)
+    except PyMongoError as exc:
+        logger.warning("[NodeStore] could not revoke the voice key of %s: %s", node_id, exc)
+        return {"ok": False, "error": "release_failed", "board_wiped": board_wiped}
     r = coll.delete_one({"node_id": node_id})
     if r.deleted_count == 0:
         return {"ok": False, "error": "not_found",
                 "devices_removed": devices_removed, "board_wiped": board_wiped}
+    _renew_link(node_id)   # nobody's now: only the pairing code and its erase reach it
     return {"ok": True, "node_id": node_id,
             "devices_removed": devices_removed, "board_wiped": board_wiped,
             "erase_pending": True}
 
 
-def _keep_erase(node_id: str) -> None:
+def _renew_link(node_id: str) -> None:
+    """Its open link was settled for who owned it before: it opens again for who does now."""
+    from app.integrations.robot_link import get_robot_link
+    get_robot_link().renew(node_id)
+
+
+def _keep_erase(node_id: str, taken: bool) -> None:
     """The release's erase, kept for the board's next heartbeats (`_erase_if_pending`):
     its own key, sealed (it is revoked next and the board still checks with it), and the
-    restart count and network it had, which is how its wipe shows (both reset or change)."""
+    restart count and network it had, which is how its wipe shows (both reset or change).
+    ``taken``: the board said it took the erase."""
     from app.features.device_keys import KeyUnreadable, get_key
     from app.utils.ltm_crypto import encrypt_field
 
@@ -477,7 +516,7 @@ def _keep_erase(node_id: str) -> None:
             "key": encrypt_field(record["hex"]) if record else None,
             "boots": tel.get("boots") if isinstance(tel.get("boots"), int) else None,
             "ssid": str(tel.get("ssid") or "") or None,
-            "since": _now(), "sent_at": None,
+            "taken": taken, "since": _now(), "sent_at": None,
         }}, upsert=True)
     except (PyMongoError, KeyUnreadable) as exc:  # the release itself must still go through
         logger.warning("[NodeStore] erase of %s not kept for later: %s", node_id, exc)
@@ -485,8 +524,9 @@ def _keep_erase(node_id: str) -> None:
 
 def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
     """A released board's heartbeat: send its erase again, unless it shows it was wiped
-    (its restart count fell below the one at release, or it is on another network), or it
-    belongs to an account again, which it is never sent to."""
+    (its restart count fell below the one at release, or it took the erase and is on another
+    network), or it belongs to an account again, which it is never sent to. Another network
+    alone is no sign: a board that was off at the release may know several of his."""
     db = get_db()
     pending = db[_PENDING_ERASE].find_one({"_id": node_id})
     if pending is None:
@@ -495,7 +535,7 @@ def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
     boots, ssid = tel.get("boots"), str(tel.get("ssid") or "")
     wiped = (isinstance(boots, int) and isinstance(pending.get("boots"), int)
              and boots < pending["boots"])
-    moved = bool(ssid and pending.get("ssid") and ssid != pending["ssid"])
+    moved = bool(pending.get("taken") and ssid and pending.get("ssid") and ssid != pending["ssid"])
     if wiped or moved:
         db[_PENDING_ERASE].delete_one({"_id": node_id})
         logger.info("[NodeStore] %s shows it was wiped (%s); erase dropped", node_id,
@@ -510,7 +550,7 @@ def _resend_erase(node_id: str) -> bool:
     a robot paired again since (the row goes), signed with the kept own key and the shared
     one, since the board checks with whichever it still has."""
     from app.api.voice_ws._config import _HMAC_KEY
-    from app.integrations.device_publisher import get_device_publisher
+    from app.integrations.robot_link import get_robot_link
     from app.utils.ltm_crypto import decrypt_field
 
     db = get_db()
@@ -526,12 +566,12 @@ def _resend_erase(node_id: str) -> bool:
         db[_PENDING_ERASE].delete_one({"_id": node_id})
         return False
     own = bytes.fromhex(decrypt_field(claimed["key"])) if claimed.get("key") else None
-    client = get_device_publisher()
-    for key in [k for k in (own, _HMAC_KEY) if k]:
-        command = _erase_command(node_id, key)
-        if command:
-            client.publish_service(f"sandy/node/{node_id}/factory_reset", command)
-    return True
+    commands = [_erase_command(node_id, key) for key in (own, _HMAC_KEY) if key]
+    taken = any(get_robot_link().send_service(f"{node_id}/factory_reset", c)
+                for c in commands if c)
+    if taken:
+        db[_PENDING_ERASE].update_one({"_id": node_id}, {"$set": {"taken": True}})
+    return taken
 
 
 # ── Heartbeat ingest (firmware-facing, runs outside a tenant) ────────────────
@@ -546,8 +586,9 @@ def retired_output(output_id: Any) -> bool:
 def part_present(node: Optional[Dict[str, Any]], output: Any) -> Optional[bool]:
     """Whether the board that serves ``output`` is there now.
 
-    False when it said it went (its MQTT will, ``online``) or runs in safe mode, which takes
-    none of its outputs, and for a retired output; None when the board was never heard from.
+    False when its link is closed or runs in safe mode, which takes none of its outputs,
+    and for a retired output; None when the board was never heard from. ``node`` as
+    `list_nodes` or `get_node` give it.
     """
     if not node:
         return None
@@ -594,17 +635,24 @@ def get_node_any_tenant(node_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def _came_up(current: Dict[str, Any], telemetry: Optional[Dict[str, Any]]) -> bool:
-    """This heartbeat is a board that has just come up: it had said it went (its will), or
-    its uptime went back (a restart the broker never saw it leave)."""
-    if not current.get("online"):
-        return True
-    try:
-        before = int((current.get("telemetry") or {}).get("uptime"))
-        now = int((telemetry or {}).get("uptime"))
-    except (TypeError, ValueError):
+# The parts of a board are gone over again this often while nothing about them changes: on every
+# beat it was three reads each fifteen seconds, all day, for nothing.
+PROVISION_EVERY_S = 300
+_provisioned: Dict[str, Tuple[str, float]] = {}   # node: (its owner, version and parts, when)
+
+
+def look_again(node_id: str) -> None:
+    """A device of the board is gone: its parts are gone over on the next beat."""
+    _provisioned.pop(node_id, None)
+
+
+def _provision_due(node_id: str, whose: str, parts: List[Dict[str, Any]], came_up: bool) -> bool:
+    what = f"{whose}:{parts!r}"
+    done = _provisioned.get(node_id)
+    if not came_up and done and done[0] == what and time.monotonic() - done[1] < PROVISION_EVERY_S:
         return False
-    return now < before
+    _provisioned[node_id] = (what, time.monotonic())
+    return True
 
 
 def ingest_status(node_id: str, online: bool = True,
@@ -612,10 +660,14 @@ def ingest_status(node_id: str, online: bool = True,
                   outputs: Optional[List[Dict[str, Any]]] = None,
                   firmware_version: str = "",
                   telemetry: Optional[Dict[str, Any]] = None,
-                  heard: bool = True) -> Dict[str, Any]:
-    """Heartbeat update by node_id, cross-tenant; best-effort, never raises.
+                  limited: bool = False,
+                  came_up: bool = False) -> Dict[str, Any]:
+    """What a board's control link says, by node_id, cross-tenant; best-effort, never raises.
 
-    ``heard=False`` (the broker's retained copy) keeps last_seen: it is not the board now.
+    ``online`` is the link: open, or just closed. ``limited``: the link opened while nobody
+    owned the board, so it counts for pairing and a pending erase only; once paired the board
+    opens a new one. ``came_up``: the board has just opened this link, and its face is shown
+    what is true now.
     """
     if get_db() is None:
         return {"ok": False, "error": "no_store"}
@@ -625,18 +677,19 @@ def ingest_status(node_id: str, online: bool = True,
         current = get_node_any_tenant(node_id)
         if current is None:
             # Not paired yet: only that it is there, for pairing, and an erase it still owes.
-            if heard:
-                tel = telemetry if isinstance(telemetry, dict) else {}
-                get_db()[_SIGHTINGS].update_one(
-                    {"_id": node_id},
-                    {"$set": {"online": bool(online), "safe": bool(tel.get("safe")),
-                              "last_seen": _now()}},
-                    upsert=True)
-                if online:
-                    _erase_if_pending(node_id, tel)
+            tel = telemetry if isinstance(telemetry, dict) else {}
+            seen = {"online": bool(online), "last_seen": _now()}
+            if "safe" in tel:
+                seen["safe"] = bool(tel["safe"])
+            get_db()[_SIGHTINGS].update_one({"_id": node_id}, {"$set": seen}, upsert=True)
+            # Not before it has said what it is: that is how a wipe shows.
+            if online and tel:
+                _erase_if_pending(node_id, tel)
             return {"ok": False}
+        if limited:
+            return {"ok": False, "error": "limited"}
         update: Dict[str, Any] = {"online": bool(online)}
-        if heard:
+        if online:
             update["last_seen"] = _now()
         if capabilities is not None:
             update["capabilities"] = _clean_caps(capabilities)
@@ -651,21 +704,26 @@ def ingest_status(node_id: str, online: bool = True,
             return {"ok": False}   # unpaired between the read and the write
         # It went, it came back, it restarted: kept thirty days (`robot_events`).
         from app.features import robot_events
-        robot_events.from_heartbeat(node_id, current, bool(online), telemetry, heard,
+        robot_events.from_heartbeat(node_id, current, bool(online), telemetry,
                                     update.get("capabilities"))
 
-        # New outputs become devices, so a firmware upgrade shows up without re-pairing.
-        if update.get("outputs") and current.get("user_id"):
+        # Outputs become devices, so a firmware upgrade shows up without re-pairing. From the
+        # row on the later beats too, every few minutes: the board says its parts once per link,
+        # and one he deleted comes back.
+        parts = update.get("outputs") or current.get("outputs")
+        if online and parts and current.get("user_id") and _provision_due(
+                node_id, f"{current['user_id']}:{firmware_version or current.get('firmware_version')}",
+                parts, came_up):
             from app.features.node_provision import provision_for_owner
-            provision_for_owner(node_id, str(current["user_id"]),
-                                update["outputs"], str(current.get("label", "")))
+            provision_for_owner(node_id, str(current["user_id"]), parts,
+                                str(current.get("label", "")))
         # What the board says its volume and mics are, so «a little lower» starts from there.
         if telemetry and current.get("user_id"):
             from app.features.node_provision import states_for_owner
             states_for_owner(node_id, str(current["user_id"]), telemetry)
         # A board that has just come up shows his focus session and what she is busy with,
         # as they stand (or none).
-        if heard and online and current.get("user_id") and _came_up(current, telemetry):
+        if came_up and online and current.get("user_id"):
             from app.features import focus_store, robot_busy
             focus_store.show_on_board(node_id, str(current["user_id"]))
             robot_busy.show_on_board(node_id, str(current["user_id"]))
@@ -676,10 +734,9 @@ def ingest_status(node_id: str, online: bool = True,
 
 
 def unpaired_board_present(node_id: str) -> bool:
-    """A board nobody paired is there and can show a pairing code: its last heartbeat came
-    within `PRESENT_WITHIN`, it did not say it went (its MQTT will), and it is not in safe
-    mode (which takes no pairing code). A board on its setup network, on a wrong network or
-    switched off sends none."""
+    """A board nobody paired is there and can show a pairing code: its link is open, it was
+    heard within `PRESENT_WITHIN`, and it is not in safe mode (which takes no pairing code).
+    A board on its setup network, on a wrong network or switched off has no link."""
     db = get_db()
     if db is None:
         return False
@@ -688,13 +745,7 @@ def unpaired_board_present(node_id: str) -> bool:
     except PyMongoError as exc:
         logger.warning("[NodeStore] sighting of %s not read: %s", node_id, exc)
         return False
-    if not doc or not doc.get("online") or doc.get("safe"):
-        return False
-    seen = doc.get("last_seen")
-    if not isinstance(seen, datetime):
-        return False
-    seen = seen if seen.tzinfo else seen.replace(tzinfo=timezone.utc)
-    return _now() - seen <= PRESENT_WITHIN
+    return bool(doc) and _is_online(doc) and not doc.get("safe")
 
 
 def set_last_ir(node_id: str, code: str) -> Dict[str, Any]:

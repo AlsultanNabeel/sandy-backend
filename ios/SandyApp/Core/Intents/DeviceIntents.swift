@@ -50,10 +50,8 @@ struct DeviceQuery: EntityStringQuery {
         try await devices()
     }
 
-    /// البيانات التجريبية بتنستثنى حتى ما تحاول سيري تشغّل أجهزة وهمية.
     private func devices() async throws -> [DeviceEntity] {
-        let res = try await IntentAPI.make().getDevices()
-        return res.demo ? [] : res.items.map(DeviceEntity.init)
+        try await IntentAPI.make().getDevices().map(DeviceEntity.init)
     }
 }
 

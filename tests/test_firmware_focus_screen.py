@@ -84,7 +84,7 @@ def test_she_does_not_doze_off_in_a_session():
     assert "s_mood == MOOD_SLEEPY" in setf   # a session wakes her
 
 
-MQTT = MAIN / "sandy_mqtt.c"
+COMMANDS = MAIN / "sandy_commands.c"
 
 
 def test_a_dot_for_each_planned_round_under_the_time():
@@ -101,7 +101,7 @@ def test_a_dot_for_each_planned_round_under_the_time():
 
 
 def test_the_board_reads_the_round_counts_and_old_servers_draw_none():
-    handle = _fn(MQTT.read_text(encoding="utf-8"), "static void _handle_focus(")
+    handle = _fn(COMMANDS.read_text(encoding="utf-8"), "static void _handle_focus(")
     assert '"\\"rounds\\":"' in handle and '"\\"rounds_done\\":"' in handle
     assert "face_set_focus(phase, remaining, total, rounds, done);" in handle
 
@@ -121,6 +121,6 @@ def test_what_he_is_focusing_on_shows_above_her_brows():
 
 
 def test_the_board_reads_the_label_with_a_json_parser():
-    handle = _fn(MQTT.read_text(encoding="utf-8"), "static void _handle_focus(")
+    handle = _fn(COMMANDS.read_text(encoding="utf-8"), "static void _handle_focus(")
     assert 'cJSON_GetObjectItemCaseSensitive(root, "label")' in handle
     assert "face_set_focus_label(" in handle

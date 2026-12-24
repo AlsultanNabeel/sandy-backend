@@ -1,34 +1,56 @@
 name: Sandy Tests
+# Every job runs the gate (scripts/gate, README there), the same command as a laptop and the
+# pre-push hook. This file only gives each job its tools.
 on:
+  # Every branch, so a fault is seen before the merge. A pull request has no trigger of its own:
+  # it shows the checks of its branch's push, so it runs once, not twice.
   push:
-    branches:
-      - "main"
-      - "sandy-task-*"   # ساندي تنشئ هاد الـ branches وتنتظر CI قبل ما تفتح PR
-  pull_request:
-    branches: ["main"]
 
-# السر هون: ضيف هاد المتغير على مستوى الـ workflow كامل
+# A new push to a branch cancels the run still going for its last one. Main is never cancelled
+# and never waits behind another run (each has a group of its own): Heroku deploys on its result.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && format('main-{0}', github.run_id) || format('{0}-{1}', github.workflow, github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Nothing here writes to the repository. The actions are pinned by commit, not by a tag their owner
+# can move; the comment beside each is the version that commit is.
+permissions:
+  contents: read
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Main runs everything whatever changed; a branch runs what its change touches since main.
+  GATE_ALL: ${{ github.ref == 'refs/heads/main' && '--all' || '' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0            # the gate compares with main to see what changed
+
+      - name: What the change touches
+        id: touched
+        # The server's Python is needed for the server and for the contracts, which a change to
+        # the app or the robot runs too (scripts/gate/README.md, The contracts).
+        run: |
+          needs=false
+          for area in server app robot; do
+            if [ "$(python3 scripts/gate touched $area $GATE_ALL)" = true ]; then needs=true; fi
+          done
+          echo "server=$needs" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.11"
 
       - name: Install dependencies
-        # Both files, both pinned. The tool versions used to be resolved fresh on
-        # every run (`pip install pytest ruff ...` with no versions), so the same
-        # commit could pass in the morning and fail after lunch because `ruff`
-        # shipped a new rule — a red build with no change behind it, which is the
-        # fastest way to teach a team to stop reading CI.
+        # Both files pinned, and constraints.txt pins what they bring: the same commit passes in
+        # the morning and after lunch.
+        if: steps.touched.outputs.server == 'true'
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
@@ -36,10 +58,9 @@ jobs:
       - name: A real MongoDB replica set for the transaction tests
         # A change and its event are one transaction (`blocks/_base.write`); the in-memory
         # stand-in has none, so those tests need the real engine, as a single-node replica set.
+        # The image comes from a mirror, not Docker Hub, which refuses GitHub runners at random.
+        if: steps.touched.outputs.server == 'true'
         run: |
-          # Each wait fails the step when the engine is not ready in time, so the transaction
-          # tests never run against nothing. The image comes from a mirror, not
-          # Docker Hub, which refuses GitHub runners at random (scripts/ci_pull_image.sh).
           scripts/ci_pull_image.sh mongo:7.0
           docker run -d --name mongo -p 27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
           up=""
@@ -56,147 +77,104 @@ jobs:
           done
           [ -n "$primary" ] || { echo "The replica set has no primary"; docker logs mongo; exit 1; }
 
-      - name: Run tests with coverage
+      - name: The JSON library the robot's link is built with
+        # tests/test_firmware_link.py compiles the robot's side of the control link and runs it
+        # against the server's. It needs the cJSON the component manager would fetch: the commit
+        # espressif/cjson 1.7.19~2 carries (firmware/brain-core/dependencies.lock). With CI set the
+        # test fails without it, it no longer skips.
+        if: steps.touched.outputs.server == 'true'
+        run: |
+          dir=firmware/brain-core/managed_components/espressif__cjson/cJSON
+          at=https://raw.githubusercontent.com/DaveGamble/cJSON/b2890c8d76bbb64e710585ebc0a917196b9c67e7
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/cJSON.c" "$at/cJSON.c"
+          curl -sSfL --retry 3 -o "$dir/cJSON.h" "$at/cJSON.h"
+          sha256sum -c - <<EOF
+          607e756460fa0de37d20a7a9181f2de29c97bfb7ce5a0e6c2f548243836cd852  $dir/cJSON.c
+          25b0145150d500498e4d209cec69c18c42cf818bffcc54690be3b895a2a16dee  $dir/cJSON.h
+          EOF
+
+      - name: The gate (the server and the whole tree)
+        # The gate runs the server tests in order; SANDY_GATE_PARALLEL=1 would run them in four
+        # processes (scripts/gate/checks.py), off here as on a laptop.
         env:
           SANDY_TEST_MONGO_URI: mongodb://localhost:27017/?replicaSet=rs0&directConnection=true
-        # `--cov-fail-under` is the point of measuring it. Without a floor the
-        # coverage number was decoration: it could fall for twenty commits and
-        # nothing would say so. 55 is set just under the current 57 — close
-        # enough that deleting a tested module is caught, loose enough that an
-        # ordinary refactor is not. Raise it when it earns raising; never lower
-        # it to make a build pass.
-        run: |
-          pytest tests/ -q --cov=cloud/app --cov-report=xml --cov-fail-under=55
+        run: python scripts/gate full --area server --area repo --ci $GATE_ALL
+
+      - name: The gate's security level (every branch's history, the libraries' known holes)
+        run: python scripts/gate security --ci
 
       - name: Upload coverage to Codecov
-        # Not on a fork. `secrets` are not given to a workflow triggered from a
-        # forked repository, so the token is empty there and the upload fails —
-        # failing the build over a report, on exactly the contributions that
-        # arrive from outside. `fail_ci_if_error: false` covers the rest: Codecov
-        # being down is not this repository being broken.
-        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork }}
-        uses: codecov/codecov-action@v5
+        # Only when the tests ran. `fail_ci_if_error: false`: Codecov being down is not this
+        # repository being broken.
+        if: hashFiles('coverage.xml') != ''
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac  # v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
           fail_ci_if_error: false
 
-      - name: Security scan (bandit)
-        run: |
-          bandit -r cloud/ -ll
-
-      - name: Code quality (ruff)
-        run: |
-          ruff check cloud/ tests/ scripts/
-
-      - name: Secret scan (no committed keys)
-        run: |
-          leaks=$(git ls-files \
-            | grep -iE '(^|/)\.env($|\.)|.*(gcloud|service[-_]account).*key.*\.json$|.*\.(pem|p12|pfx|key)$' \
-            | grep -vE '\.env\.example$|(^|/)fw_pubkey\.pem$' || true)
-          # fw_pubkey.pem is the PUBLIC half of the release-signing key and has to
-          # ship in the firmware. It is let through only while it holds no private key.
-          if git grep -q "PRIVATE KEY" -- '*fw_pubkey.pem'; then
-            leaks="$leaks firmware/brain-core/main/fw_pubkey.pem (contains a PRIVATE KEY)"
-          fi
-          if [ -n "$leaks" ]; then
-            echo "❌ Secret-looking file(s) tracked by git — remove and rotate the key:"
-            echo "$leaks"
-            exit 1
-          fi
-          echo "✅ no committed secrets"
   # ── Firmware ────────────────────────────────────────────────────────────────
-  #
-  # Yesterday the firmware broke the build twice and nobody knew until the owner
-  # ran the flash script by hand, cable in one hand, at the point where he wanted
-  # a working robot. A compiler is cheap and it never forgets; this is the gate
-  # that should have caught both.
-  #
   # It only builds. Flashing needs the board, and the board is on a desk.
   firmware:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0
 
-      - name: Provide placeholder secrets.h
-        # secrets.h is gitignored (it holds the Wi-Fi password, the broker
-        # credentials and the voice HMAC key). The compiler only needs the
-        # symbols to exist, so CI writes a dummy — a build failure here is a
-        # code failure, never a missing credential.
-        run: |
-          f=firmware/brain-core/main
-          [ -f "$f/secrets.h" ] || cp "$f/secrets.example.h" "$f/secrets.h"
-
-      - name: Declaration order (C)
-        # Runs before the compiler because it is instant and because the same
-        # mistake has broken three builds: an identifier used above the line
-        # that declares it. The compiler catches it too — five minutes and a
-        # Docker pull later.
-        run: python3 scripts/check_c_decl_order.py
+      - name: What the change touches
+        id: touched
+        run: echo "robot=$(python3 scripts/gate touched robot $GATE_ALL)" >> "$GITHUB_OUTPUT"
 
       - name: Pull the ESP-IDF image from a mirror
-        # The build action below runs espressif/idf:<version> and would pull it
-        # from Docker Hub, which refuses GitHub runners at random. Pulled here
-        # from a mirror under the same name, the action finds it locally.
-        # Keep the version in step with esp_idf_version below.
+        # The build action below runs espressif/idf:<version> and would pull it from Docker Hub,
+        # which refuses GitHub runners at random. Pulled here from a mirror under the same name,
+        # the action finds it locally. Keep the version in step with IDF_VERSION in
+        # scripts/gate/tools.py and esp_idf_version below.
+        if: steps.touched.outputs.robot == 'true'
         run: scripts/ci_pull_image.sh espressif/idf:v6.0.1
 
-      - name: Build the robot brain (ESP-IDF)
-        uses: espressif/esp-idf-ci-action@v1
+      - name: The gate (the robot), inside the ESP-IDF image
+        if: steps.touched.outputs.robot == 'true'
+        uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d  # v1
         with:
-          # The exact version the owner builds and flashes with, from
-          # dependencies.lock. A gate on a different toolchain is worse than no
-          # gate: it can pass while the build that reaches the board fails, and
-          # it did — v5.3 could not even read a lock file v6 had written.
           esp_idf_version: v6.0.1
           target: esp32s3
           path: firmware/brain-core
+          # What to run was decided by the step above, so the gate runs all of the robot's.
+          command: python3 ../../scripts/gate full --all --area robot --ci
 
   # ── iPhone app ──────────────────────────────────────────────────────────────
-  #
-  # Twenty-one thousand lines of Swift with no build gate at all. This does not
-  # run the app or take screenshots — it answers the one question that matters
-  # before a merge: does it still compile?
-  #
-  # macOS runners are billed at ten times the Linux rate, so this stays a build
-  # and a lint rather than a full test matrix.
+  # macOS runners cost nothing for a public repository.
   ios:
     runs-on: macos-15
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0
 
-      - name: Type-check the app sources
-        # Drives the Swift compiler over the app sources directly (no signing,
-        # no simulator): it catches the errors that actually happen here — a
-        # renamed symbol, a wrong type, a missing argument — at the cost of a
-        # typecheck rather than a full `xcodebuild` of ios/SandyApp.xcodeproj.
-        run: |
-          find ios/SandyApp -name '*.swift' -not -path '*/ 2/*' > /tmp/sources.txt
-          echo "$(wc -l < /tmp/sources.txt) Swift files"
-          xcrun swiftc -typecheck \
-            -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
-            -target arm64-apple-ios18.0 \
-            -swift-version 5 \
-            @/tmp/sources.txt
+      - name: What the change touches
+        id: touched
+        run: echo "app=$(python3 scripts/gate touched app $GATE_ALL)" >> "$GITHUB_OUTPUT"
 
-      - name: Layout engine tests
-        # The customization engine (`ios/SandyApp/Features/Layout/Engine`) is Foundation only, so
-        # its XCTests run as a Swift package here with no simulator: the operations, the
-        # clamping, the migration of bad documents and the large-layout costs (UI_CUSTOMIZATION.md).
-        run: |
-          cd ios && swift test
+      - name: The pinned SwiftLint
+        if: steps.touched.outputs.app == 'true'
+        run: python3 scripts/gate tools
 
-      # Style comes after correctness on purpose. Ordered the other way, one
-      # long line hid the answer to "does it still compile?" — which is the only
-      # question that can actually block a merge.
-      #
-      # No --strict: that promotes every warning to an error, so a 121-character
-      # line failed the build alongside a force-unwrap. The rules that crash an
-      # app are set to error severity in .swiftlint.yml and stop the build; the
-      # rest are advice and print as advice.
-      - name: Lint (SwiftLint)
-        run: |
-          brew install swiftlint
-          swiftlint --config .swiftlint.yml
+      - name: The gate (the app)
+        if: steps.touched.outputs.app == 'true'
+        env:
+          SANDY_SIM: iPhone 16 Pro
+        run: python3 scripts/gate full --area app --ci $GATE_ALL
+
+      - name: Keep the app's test results when they fail
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ios-test-results
+          path: ios/test-results
+          retention-days: 7
+          if-no-files-found: ignore

@@ -11,14 +11,13 @@ final class NodeDecodeTests: XCTestCase {
       "outputs":[{"id":"sandy_face","kind":"pwm"},{"id":"ir","kind":"ir"}],
       "firmware_version":"0.11.6","online":true,"last_seen":"","paired_at":"",
       "telemetry":{"ssid":"Home","ip":"192.168.1.5","board":"sandy-brain-s3",
-                   "mic_l":3,"faults":{},"stacks":{"voice":812}}}],
-     "demo":false}
+                   "mic_l":3,"faults":{},"stacks":{"voice":812}}}]}
     """#
 
     private func node() async throws -> NodeItem {
         StubNetwork.install(json: body)
         let nodes = try await TestClient.make().getNodes()
-        return try XCTUnwrap(nodes.items.first)
+        return try XCTUnwrap(nodes.first)
     }
 
     func testTheTelemetrySurvivesTheMapsInIt() async throws {

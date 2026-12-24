@@ -26,6 +26,10 @@ VERSIONED = frozenset({"sandy_users", "sandy_entries"})
 _TURN_MEMO: contextvars.ContextVar[Optional[Dict[str, int]]] = contextvars.ContextVar(
     "tenant_version_turn_memo", default=None)
 
+# The tenants to bump once the open transaction commits (`after_commit`).
+_WAITING: contextvars.ContextVar[Optional[Dict[str, Optional[str]]]] = contextvars.ContextVar(
+    "tenant_version_waiting", default=None)
+
 
 def detach_turn_memo() -> None:
     """انسَ نسخ هالدور — لمهمّة خلفية ورثت سياقه (وإلا بتقرا رقم نسخة قديم)."""
@@ -73,6 +77,23 @@ def version_for(tenant: str) -> int:
     return version
 
 
+@contextlib.contextmanager
+def after_commit() -> Iterator[None]:
+    """Bumps asked for inside are made when it closes: a transaction's rows are not readable
+    before its commit, so a number moved earlier would be cached with the old ones."""
+    if _WAITING.get() is not None:
+        yield
+        return
+    waiting: Dict[str, Optional[str]] = {}
+    token = _WAITING.set(waiting)
+    try:
+        yield
+    finally:
+        _WAITING.reset(token)
+        for tenant, collection in waiting.items():
+            bump_for(tenant, collection=collection)
+
+
 def bump_for(tenant: str, *, collection: Optional[str] = None) -> None:
     """Mark a tenant's cache stale for every worker. Synchronous on purpose.
 
@@ -82,6 +103,11 @@ def bump_for(tenant: str, *, collection: Optional[str] = None) -> None:
     if not key:
         return
     if collection is not None and collection not in VERSIONED:
+        return
+
+    waiting = _WAITING.get()
+    if waiting is not None:
+        waiting[key] = collection
         return
 
     coll = _coll()

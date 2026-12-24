@@ -66,20 +66,20 @@ def test_the_brain_notes_the_version_before_it_switches_the_boot_slot():
 
 # ── A call during the brain's trial ──
 
-def test_a_call_is_not_counted_against_the_trial_and_is_never_cut_by_a_rollback():
+def test_a_call_and_the_radio_are_not_counted_against_the_trial():
+    """What the trial does with what it sees is run in test_firmware_ota_rules.py."""
     body = _block(_src(BRAIN / "sandy_ota.c"), "static void _health_task(")
-    assert "const bool in_call = net_owner() == NET_OWNER_VOICE;" in body
-    assert "if (in_call) call_ms += now - last;" in body
-    assert "now - start - call_ms" in body
-    rollbacks = [i for i in range(len(body)) if body.startswith("_roll_back(", i)]
-    assert len(rollbacks) == 2
-    for at in rollbacks:
-        cond = body[body.rindex("if (", 0, at):at]
-        assert "!in_call" in cond, f"a rollback with a call on: {cond!r}"
-        assert "trial_ms" in cond, f"a deadline that counts the call: {cond!r}"
-    # The server is not asked while a call holds the network.
-    ask = body.index("ota_server_answers()")
-    assert "!in_call" in body[body.rindex("if (", 0, body.rindex("if (", 0, ask)):ask]
+    assert "l.call = owner == NET_OWNER_VOICE;" in body
+    assert "l.radio = owner == NET_OWNER_RADIO;" in body
+    assert "if (l.call || l.radio) held_ms += now - last;" in body
+    assert "l.trial_ms = now - start - held_ms;" in body
+    # Asked, confirmed and rolled back only when the rules say so.
+    for call, when in (("ota_server_answers()", "TRIAL_ASK"),
+                       ("esp_ota_mark_app_valid_cancel_rollback()", "TRIAL_CONFIRM"),
+                       ("no network in two minutes", "TRIAL_NO_NETWORK"),
+                       ("never answered", "TRIAL_NO_SERVER")):
+        assert call in _block(body, f"if (t == {when})")
+    assert body.count("_roll_back(") == 2
 
 
 # ── Settings saved before every restart ──

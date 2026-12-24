@@ -14,6 +14,7 @@ from brain_fakes import A, ScriptedModel, brain_db, call, chat_lines, text_reply
 from app.brain import lang, loop, tools, tools_browser
 from app.brain.ctx import TurnCtx
 from app.features import browser_job
+from app.features import browser_told
 from app.utils.user_profiles import active_user_profile_context
 
 JOB = "1446ccfffcfd43188e17eb208cc0a7d2"
@@ -31,13 +32,13 @@ def test_a_fill_that_goes_on_in_the_background_says_so_with_no_link_and_names_it
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_a_page_handed_to_him_is_told_with_no_link(language):
     with lang.using(language):
-        said = browser_job.told({"id": JOB, "status": browser_job.HANDED, "site": "httpbin.org", "summary": "Name: x"})
+        said = browser_told.told({"id": JOB, "status": browser_job.HANDED, "site": "httpbin.org", "summary": "Name: x"})
     assert "sandy://" not in said
 
 
 def _turn(model, message):
     with active_user_profile_context(A):
-        return loop.run_turn(message, user_id="userA", chat_id="userA", source="web", complete=model)
+        return loop.run_turn(message, user_id="userA", chat_id="userA", complete=model)
 
 
 @pytest.mark.parametrize("written", [

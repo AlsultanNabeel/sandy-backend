@@ -5,14 +5,19 @@ Why: once the database sat next to the server, a «مرحبا» spent nearly all
 model, and the big model (a reasoning model on the Responses API) thinks even when there is
 nothing to do. So the turn's first step goes to the light deployment with the same prompt and
 tools, and its answer stands when it is plain text. When it calls a tool, fails, says nothing,
-or claims a write no tool made (`honesty.claims`), its answer is dropped and the same step is
+claims a write no tool made (`honesty.claims`) or only promises to look or do
+(`honesty.promises`), its answer is dropped and the same step is
 asked of the big model, which keeps the rest of the turn: which tool runs, with what, and the
-words after it are always the big model's. The light model's tool calls are never run.
+words after it are always the big model's. The light model's tool calls are never run, so
+its stream is closed at the first tool-call delta: reading the arguments to the end cost
+0.7 to 1.5 s of every tool turn (Dec 2026 audit).
 
 The light deployment is `SANDY_LIGHT_DEPLOYMENT` on chat completions; unset, it is the chat
 deployment itself (`AZURE_OPENAI_CHAT_DEPLOYMENT`), and only while the big model is the
 Responses path: off it, the big step already is that deployment and asking it twice would
-only cost time. ``off`` turns the light step off.
+only cost time. Whether it is asked at all is each user's own choice (`users_store`'s
+``reply_model``, from the app, the chat, the call or the robot): ``big`` sends every step to
+the big model.
 
 What the light step streamed before handing off is replaced by the big step's own text (the
 stream is cumulative), so a handed-off turn shows at most a flicker, never two answers.
@@ -27,6 +32,7 @@ import logging
 from typing import Any, Callable, Dict, List, Optional
 
 from openai import OpenAIError
+from pymongo.errors import PyMongoError
 
 from app.brain import honesty, model, responses
 from app.brain.model import Reply
@@ -34,8 +40,6 @@ from app.errors import ConfigError
 from app.utils import turn_timing
 
 logger = logging.getLogger(__name__)
-
-OFF = "off"
 
 Step = Callable[..., Optional[Reply]]
 
@@ -53,11 +57,15 @@ def _big(user_id: str) -> Step:
 def _light(user_id: str) -> Optional[Dict[str, Any]]:
     """The light step's ``model_hint`` (None: the chat deployment), or None for no light step."""
     from app import config
+    from app.features import users_store
     from app.utils import flags
 
+    try:
+        if users_store.get_persona(user_id)["reply_model"] == "big":
+            return None
+    except PyMongoError as exc:
+        logger.warning("[router] his choice of model was not read, auto it is: %s", exc)
     named = config.SANDY_LIGHT_DEPLOYMENT
-    if named.lower() == OFF:
-        return None
     if named:
         return {"model_hint": named}
     return {"model_hint": None} if flags.on(responses.SWITCH, user_id) else None
@@ -71,9 +79,10 @@ def for_user(user_id: str) -> Step:
 
 
 def _stands(reply: Optional[Reply]) -> bool:
-    """A light answer goes out as it is only when it is plain text that claims nothing."""
+    """A light answer goes out as it is only when it is plain text that claims nothing done and
+    promises nothing: «let me check» with no tool call would be the whole answer."""
     return reply is not None and not reply.tool_calls and bool(reply.text) \
-        and not honesty.claims(reply.text)
+        and not honesty.claims(reply.text) and not honesty.promises(reply.text)
 
 
 class _Turn:
@@ -96,7 +105,8 @@ class _Turn:
     def _ask_light(self, messages, tools, on_text) -> Optional[Reply]:
         with turn_timing.step("model.light"):
             try:
-                return model.primary(messages, tools, on_text, model_hint=self._model_hint)
+                return model.primary(messages, tools, on_text, model_hint=self._model_hint,
+                                     until_tool=True)
             # A refused or broken call (an OpenAIError, the breaker's RuntimeError, no such
             # deployment set up: ConfigError) costs the light try only.
             except (OpenAIError, RuntimeError, ValueError, ConfigError) as exc:

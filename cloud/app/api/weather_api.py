@@ -14,13 +14,10 @@ from app.utils.user_profiles import (
 )
 
 
-def register_weather_api(app, mongo_db=None):
+def register_weather_api(app):
     @app.route("/api/weather", methods=["GET"])
     @require_auth
     def get_weather_now(claims):
-        if claims.get("role") == "guest":
-            return jsonify({"error": "forbidden"}), 403
-
         from app.features import users_store
         from app.features.weather import get_weather, home_city
 

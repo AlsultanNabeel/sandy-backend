@@ -51,7 +51,7 @@ def test_boot_reads_every_slot_and_starts_with_the_first():
 
 def test_a_proven_switch_goes_first_and_keeps_the_others():
     switch = _fn(_src("sandy_wifi.c"), "wifi_switch_result_t wifi_sandy_switch(")
-    saved = switch[switch.index("if (ok) {\n            // Kept first"):]
+    saved = switch[switch.index("if (ok && nvs_open(WIFI_NS"):]
     assert "strcmp(s_nets[at].ssid, ssid)" in saved          # same name: its new password
     assert saved.index("nets_to_front(at, ssid, pass)") < saved.index("nets_save(h)")
     # Saved only once the server answered through it.

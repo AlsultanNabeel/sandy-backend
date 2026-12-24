@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.brain import lang
-from app.brain.ctx import TurnCtx, refused
+from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.features import ir_learn
 
 _S = {"type": "string"}
@@ -76,6 +76,8 @@ def ir_remote(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         learned = _learned(device)
         if button not in learned:
             return refused("not_learned", reply=lang.say("ir_not_learned", button=button, label=label))
+        if not ctx.confirmed:
+            return needs_confirmation(lang.say("ir_held_forget", button=button, label=label))
         learned.pop(button)
         r = update_device(device["name"], meta={**(device.get("meta") or {}), "buttons": learned})
         if not r.get("ok"):
