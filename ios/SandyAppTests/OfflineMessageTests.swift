@@ -178,7 +178,7 @@ final class OfflineMessageTests: XCTestCase {
 
     func testWhatHeSeesIsShortInEveryLanguage() {
         for lang in [AppLang.ar, AppLang.en] {
-            for key in ["chat.offline.waiting", "chat.offline.ask", "today.askWaiting"] {
+            for key in ["chat.offline.waiting", "chat.offline.ask", "chat.pickWaits", "today.askWaiting"] {
                 let text = translate(lang, key)
                 XCTAssertFalse(text.isEmpty || text == key, "\(key) has no \(lang) words")
                 XCTAssertLessThanOrEqual(text.count, 40, "\(key) in \(lang) is long: \(text)")

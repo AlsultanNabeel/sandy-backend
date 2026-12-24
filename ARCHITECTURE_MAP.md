@@ -457,7 +457,7 @@ will not do (`task_skill_cannot`).
 | `screen_layout` | How he arranged the app, from talk (`tools_layout.py`, every account, chat and call, the robot's call included, since 20 Dec 2026, his words: any feature, device or shortcut on any page, any size, from every place): every verb of the app's editor through the same engine, `features/screen_layout`: `show` (a page's items with their instance `id`, `what` as `kind:ref`, `span`, `style`, and his pages), `add` (a `device` by name or label through `tools_world._resolve_device`, a `feature`, a `section` of any built-in page, or a `link` to one of his pages; `place`, `position` from 1, `before`/`after` an item; `size` small, medium, large, full or `span` of 12, `height`, `style`, `icon_size`, `newline`, `label`), `remove`, `move` (on its page or `to_page`), `resize`, `duplicate`, `hide`, `unhide` (an `item` id picks one of two instances), `page_create`, `page_rename`, `page_delete`, `page_move` (his own pages; a built-in one is refused, `not_his_page`), `undo`, `redo` (the server's history, `screen_layout.step`) and `reset` (one `page`, or every page when none is named); `page` is `today` (the default), `home`, `life` or one of his pages by title. No question first. Another account's device is not found (the device read is scoped). The phone is told (`{"sync": "layout"}`). Refusals carry her words: `not_found`, `not_on_page`, `cannot_show`, `nothing_named`, `no_such_page`, `no_size`, `no_title`, `nothing_to_undo`, `nothing_to_redo`, `changed_meanwhile`. Backs her «حطّيت», «شلت», «غيّرت» (`honesty.BACKED_BY`) |
 | `robot_update` | His robot's firmware update from talk (`tools_robot_update.py`, chat and call, the robot's call included, behind the `ota_button` switch like the app's buttons, since 16 Dec 2026): `action` `status` tells his robot's `firmware_version`, whether it is online, and `update_waiting`, the version `firmware_store.manifest_for` offers it now ("" when it runs the newest it may have); `update` sends nothing when nothing newer waits (`up_to_date`), else is `ota_check.check_now` for his own robot (one per account, `node_store.list_nodes`, scoped), `weak_signal` true being «update now» (`force`); the ask's guarantees are the buttons' (empty or `force` payload, one a minute, nothing to an offline robot), and `offline`, `already_asked`, `not_sent` come back with her words; `no_robot` with none paired. The robot restarts after it installs, so on the robot's call she says the call will drop. Backs her «حدّثت» (`honesty.BACKED_BY` switch) |
 | `robot_events` | What happened on his robot, from talk (`tools_robot_events.py`, chat and call, the robot's call included, every account, since 16 Dec 2026): reads `robot_events.recent` in his scope, newest first, `days` 1 to 30 (2 when not given) and an optional `kind` from `robot_events.KINDS`; returns the newest 20 `events` (`at`, `kind`, `why`, `detail`, `up_s`) and `more`, how many older ones it left out. Read only; an unknown kind is refused |
-| `web_search` | `features/research.web_answer`: Exa snippets summarised in one model call, with sources |
+| `web_search` | `features/research.web_answer`: Exa snippets summarised in one model call, with sources. A search that could not run says why: the service's 402 is «the credit has run out» (`research_no_credit`), anything else that it did not answer |
 | `weather` | `day` 0 today, 1 tomorrow, 2 the day after (all of one fetch; past it is refused, `weather_too_far`; before 21 Dec 2026 every day was answered with today's). `features/weather` (the city as itself, nothing appended); with no city, `home_city`: the city the app last showed weather for (`/api/weather` keeps it on `sandy_users.city`); with none saved she asks which city (no default, no guess from the zone; the route answers 400 `city_required`) |
 | `image` | `vision.generate_image_with_azure` on the model's own prompt (FLUX, then Azure DALL-E); one a turn, a second is refused (so it never runs side by side). Since 20 Dec 2026, with `attachment_id` (a photo he sent in the chat) or `photo_id` (his album) it is `vision.edit_image_with_azure` on that photo instead, as the app's editor (`/api/image/edit`); a named photo that is not his or not a picture is refused (`image_no_photo`) |
 | `undo` | «تراجعي»، «لا رجّعيه»، «غلطت رجّعيها» take back the last change (everything one reply, or one tool of a call, wrote), however much was said since; `match_text` one row by name («رجّعي الحليب»), `count` the last that many rows. A deleted row comes back as it was (same id, text, dates, reminder, place in its list), an edited or cancelled one gets its old values, an added one goes (and the reply says it was removed, «شلت «جبنة»», `undo_removed`, when all it took back were adds); devices are not undone. Read from `blocks.changes`, seven days back; his rules and skills (with their versions) too, put back as they were (`_base.KEPT_ELSEWHERE`, `_base._put_back`) |
@@ -3646,14 +3646,19 @@ so folders are organisation only.
   line says «ما انبعتت. ابعتها هلأ؟» and waits for his tap. The server's send ledger answers a turn
   it already ran, so a resend after a reply lost on the way never runs it twice; one pass at a time
   (`lineIsBack`). It is no longer kept once its reply is in or the server refused it. Its photos and
-  files are kept with it (they are up already) and go with it. The ask bar's line that found no
+  files are kept with it and go with it; one picked with no internet is not on the server yet, so its
+  bytes wait on the phone too (`ChatStore+Picks.swift`, `WaitingPick`, a file each named under
+  `chat.unsent`, so a sign-out spares them) and go up first, under the pick's own id, so the server
+  keeps each once; the words never go without them. Until they are up the line is on the phone only,
+  so anything but a refusal for good (a busy server, the day's limit, «stop») keeps it and it asks
+  before it goes. The ask bar's line that found no
   internet waits in the same place, under no conversation (`ChatStore.askBarCid`): the bar says
   «ما في نت. ببعتها لحالها لما يرجع.» and sends it itself as the same message, back online or back
   on screen, inside the same window (`ChatStore.askBarDue`); past it, its words come back to the field.
-  `SandyAppTests/OfflineMessageTests.swift`. A photo or file that did not go up (no line, too big)
+  `SandyAppTests/OfflineMessageTests.swift`. A photo or file still going up, or refused (too big),
   holds the send (`AttachmentComposer.holdsSend`) until it is up or taken away, so a message never
-  goes without it in silence; with no line it says «ما انرفع، احذفه وجرّب كمان مرة.»
-  (`SandyAppTests/WeakUploadTests.swift`).
+  goes without it in silence; one that found no internet holds nothing and says «ما في نت. ابعتها
+  وبتوصل لما يرجع.» (`SandyAppTests/WeakUploadTests.swift`, `OfflinePhotoTests.swift`).
   A chat or ask-bar reply that deleted or changed something (`undo` on the reply,
   `ChatUndo`) offers «تغيّر «…» · تراجع» through the same `UndoCenter` bar for four seconds
   (`ChatStep.offerUndo`); its «تراجع» calls `POST /api/undo` and the tabs reload.
@@ -4057,8 +4062,8 @@ nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), 
 artifact kept 7 days, then restored into a throwaway server under `<db>_restore_check` and
 failed unless every document came back. Atlas M0 keeps no backups of its own.
 
-CI (`.github/workflows/tests.yml`) has three jobs, `test`, `firmware` and `ios`, and each runs the
-gate for its area after giving it its tools:
+CI (`.github/workflows/tests.yml`) answers under three names, `test`, `firmware` and `ios`, and each
+runs the gate for its area after giving it its tools:
 
 - `test`: the server and the whole tree. A real MongoDB replica set for the transaction tests, and
   the cJSON of `dependencies.lock`, checked by its hash, so `tests/test_firmware_link.py` (the
@@ -4067,10 +4072,12 @@ gate for its area after giving it its tools:
 - `firmware`: the gate inside the ESP-IDF v6.0.1 image: the C declaration-order check and a real
   `idf.py build` of the robot brain, against a placeholder `secrets.h` the gate puts in and takes
   away.
-- `ios`: the pinned SwiftLint, then the gate: SwiftLint (errors and any warning over the baseline
-  fail), `swiftc -typecheck` over the app's sources, the layout engine's `swift test`, and
-  `scripts/run_ios_tests.sh`, which builds the whole scheme (the widgets and the share extension
-  too) and runs the app's XCTests on a simulator, its results kept as an artifact when it fails.
+- `ios`: green when two Macs side by side are, `ios-code` and `ios-app`. The first: the pinned
+  SwiftLint, then the gate: SwiftLint (errors and any warning over the baseline fail), `swiftc
+  -typecheck` over the app's sources, the layout engine's `swift test`, and any other check of the
+  app that needs no simulator. The second: `scripts/run_ios_tests.sh`, which builds the whole scheme
+  (the widgets and the share extension too) and runs the app's XCTests on a simulator, its results
+  kept as an artifact when it fails.
 
 Android has no gate because there is no Android (§7).
 

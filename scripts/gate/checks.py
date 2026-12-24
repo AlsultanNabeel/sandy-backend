@@ -564,6 +564,9 @@ def app_build_and_tests(ctx: Context) -> Result:
                                 "read the log"))
     m = re.search(r"passed: (\d+)\s+failed: (\d+)", out)
     detail = f"{m.group(1)} passed, {m.group(2)} failed" if m else ""
+    took = re.search(r"^took: (.+)$", out, re.M)
+    if took:
+        detail = f"{detail}; {took.group(1)}".lstrip("; ")
     return Result(FAILED if code else PASSED, detail, findings)
 
 

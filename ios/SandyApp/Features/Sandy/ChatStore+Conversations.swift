@@ -234,7 +234,7 @@ extension ChatStore {
     /// arrived is kept in it, as with «stop». Cancelled bare, nothing of it was saved and the
     /// question was left with no answer.
     private func leave(_ api: APIClient) {
-        if replying { stop(api: api) } else { sendTask?.cancel() }
+        if replying { stop(api: api, leaving: true) } else { sendTask?.cancel() }
     }
 
     /// محادثة جديدة فورية (كسولة): يصفّي العرض، والإنشاء الفعلي عند أول رسالة.
@@ -264,6 +264,7 @@ extension ChatStore {
             commit: { [weak self] in
                 do {
                     try await api.deleteConversation(id: id)
+                    Self.forgetUnsent(api, Set(Self.unsent(api).filter { $0.cid == id }.map(\.clientMsgId)))
                 } catch where (error as? APIError)?.status != 404 {
                     self?.notChanged(error)
                     if let self, !self.conversations.contains(where: { $0.id == id }) {

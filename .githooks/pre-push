@@ -29,6 +29,6 @@ python=${SANDY_PYTHON:-}
 [ -n "$python" ] || python=python3
 
 "$python" "$root/scripts/gate" fast --base "$base" || {
-  echo "gate: the push is stopped; fix what failed above, or push with --no-verify to override"
+  echo "gate: the push is stopped; fix what failed above, commit it, and push again"
   exit 1
 }

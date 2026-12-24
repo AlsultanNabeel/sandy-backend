@@ -23,9 +23,9 @@ final class WeakUploadTests: XCTestCase {
         return url
     }
 
-    /// With the line cut, a photo and a file each say so, and the message waits for them
-    /// (taken away or sent again): before, the text went alone and the picks were dropped.
-    func testWithTheLineCutAPickSaysSoAndHoldsTheSend() async throws {
+    /// With the line cut, a photo and a file each say so and hold nothing: they go with the message,
+    /// which waits for the internet (`OfflinePhotoTests`). Before, Send stayed off until he took them away.
+    func testWithTheLineCutAPickSaysSoAndGoesWithTheMessage() async throws {
         StubNetwork.install { _ in (StubNetwork.offline, Data()) }
         let composer = AttachmentComposer()
         let api = TestClient.make()
@@ -35,10 +35,25 @@ final class WeakUploadTests: XCTestCase {
         try await settled(composer)
 
         XCTAssertEqual(composer.items.count, 2)
-        XCTAssertTrue(composer.items.allSatisfy { $0.error == LanguageManager.shared.s("chat.uploadFailed") })
+        XCTAssertTrue(composer.items.allSatisfy { $0.error == LanguageManager.shared.s("chat.pickWaits") })
         XCTAssertTrue(composer.ready.isEmpty)
-        XCTAssertTrue(composer.holdsSend, "a pick that did not go up is never sent without, in silence")
-        composer.remove(composer.items[0].id)
+        XCTAssertFalse(composer.holdsSend)
+        XCTAssertEqual(composer.outgoing.map(\.isImage), composer.items.map(\.isImage))
+        let picks = composer.keepWaiting(api)
+        XCTAssertEqual(picks.map(\.id), composer.outgoing.map(\.id))
+        XCTAssertTrue(picks.allSatisfy { WaitingPick.bytes($0.id, api) != nil })
+        picks.forEach { $0.drop(api) }
+    }
+
+    /// One the server refused still holds the send: a message never goes without it in silence.
+    func testARefusedPickHoldsTheSendUntilItIsTakenAway() async throws {
+        StubNetwork.install(status: 413, json: #"{"error":"too_big","message":"كبير"}"#)
+        let composer = AttachmentComposer()
+        composer.addFile(at: try file(), api: TestClient.make())
+        try await settled(composer)
+        XCTAssertEqual(composer.items.first?.error, "كبير")
+        XCTAssertTrue(composer.holdsSend)
+        XCTAssertTrue(composer.outgoing.isEmpty)
         composer.remove(composer.items[0].id)
         XCTAssertFalse(composer.holdsSend)
     }

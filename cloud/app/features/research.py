@@ -7,11 +7,14 @@ from urllib.parse import urlparse
 from app.config import EXA_API_KEY
 from app.integrations.exa_client import search_exa
 from app.brain import lang
+from app.utils.circuit_breaker import status_of
 
 logger = logging.getLogger(__name__)
 
 MAX_RESULTS = 8
 SHOWN_RESULTS = 5
+# Exa's answer when the credit, or the key's spending limit, is used up.
+NO_CREDIT = 402
 _SUMMARY_SYSTEM = (
     "أنت ساندي، مساعدة ذكية. لخّص نتائج البحث بلغة طلب المستخدم (عربي أو إنجليزي) "
     "بشكل مختصر وواضح ومرتب حسب طلب المستخدم. "
@@ -59,6 +62,8 @@ def web_answer(query: str, user_message: str) -> Tuple[bool, str]:
         results = web_results(query)
     except Exception as exc:  # noqa: BLE001 — provider boundary
         logger.warning("[research] Exa call raised: %s", exc)
+        if status_of(exc) == NO_CREDIT:
+            return False, lang.say("research_no_credit")
         return False, lang.say("research_error", query=query)
     if not results:
         return True, lang.say("research_none", query=query)
