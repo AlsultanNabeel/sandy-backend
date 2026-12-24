@@ -12,6 +12,7 @@ slowed: mongomock's `find_one` calls its own `find`.
 """
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 from contextlib import contextmanager
@@ -22,6 +23,10 @@ import mongomock
 # Long enough that a thread's start-up and the interpreter's switching are far below it: reads
 # begun side by side all begin within it. Short enough that a test stays under a second.
 LATENCY = 0.12
+
+# Set while a block is measured, and carried by the pools into its jobs (they copy the caller's
+# context): a wait counts only when it is the block's own, not work an earlier test left running.
+_measured: contextvars.ContextVar = contextvars.ContextVar("round_trips_measured", default=None)
 
 _CALLS = ("find_one", "find", "insert_one", "insert_many", "update_one", "update_many",
           "replace_one", "find_one_and_delete", "find_one_and_update", "find_one_and_replace",
@@ -44,6 +49,15 @@ class Trips:
     def waited(self, began: float, ended: float) -> None:
         with self._lock:
             self.waits.append((began, ended))
+
+    @contextmanager
+    def measured(self) -> Iterator[None]:
+        """The waits of what runs in here, and of the jobs it hands the pools, are counted."""
+        token = _measured.set(self)
+        try:
+            yield
+        finally:
+            _measured.reset(token)
 
     def in_a_row(self, since: float = float("-inf"), until: float = float("inf")) -> int:
         """The longest chain of waits each begun after the one before it ended, among those
@@ -70,7 +84,8 @@ def slow_db(monkeypatch) -> Iterator[Trips]:
                 trips.note(self.name, _method)
                 began = time.perf_counter()
                 time.sleep(LATENCY)
-                trips.waited(began, time.perf_counter())
+                if _measured.get() is trips:
+                    trips.waited(began, time.perf_counter())
             depth.n = getattr(depth, "n", 0) + 1
             try:
                 return _real(self, *args, **kwargs)
@@ -85,7 +100,8 @@ def in_a_row(trips: Trips, run) -> int:
     trips.on = True
     since = time.perf_counter()
     try:
-        run()
+        with trips.measured():
+            run()
     finally:
         trips.on = False
     return trips.in_a_row(since)

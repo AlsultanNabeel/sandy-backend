@@ -71,6 +71,13 @@ def test_trips_in_a_row_are_counted_from_the_trips_not_the_clock(brain_db, monke
     with slow_db(monkeypatch) as trips:
         assert in_a_row(trips, lambda: (time.sleep(3 * LATENCY), one.find_one({}))) == 1
         assert in_a_row(trips, lambda: (one.find_one({}), one.find_one({}))) == 2
+        # Work an earlier test left running is not the block's: its reads are not counted.
+        import threading
+        go, left_over = threading.Event(), threading.Thread(
+            target=lambda: (go.wait(5), one.find_one({}), one.find_one({})))
+        left_over.start()
+        assert in_a_row(trips, lambda: (go.set(), time.sleep(3 * LATENCY), one.find_one({}))) == 1
+        left_over.join()
     # Waits that overlap are side by side, one; each begun after the last ended is one more.
     waits = Trips()
     for began, ended in ((0.0, 1.0), (0.5, 1.5), (1.6, 2.6), (1.7, 2.7), (2.8, 3.8)):
@@ -104,7 +111,7 @@ def test_the_turns_steps_wait_on_no_read_of_the_stop(brain_db, monkeypatch):  # 
             trips.on = True  # from the first model call to the last: the steps between them
             return model(messages, tools, on_text=on_text)
         monkeypatch.setattr("app.brain.tools.execute", lambda name, args, ctx: {"ok": True})
-        with active_user_profile_context(A):
+        with active_user_profile_context(A), trips.measured():
             loop.run_turn("دوري", user_id="userA", chat_id="userA",
                           pending_state=None, complete=timed)
     # Two tools and a second model step: before, a read of the stop before each of the three.
