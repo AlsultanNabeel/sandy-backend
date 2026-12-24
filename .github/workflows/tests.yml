@@ -92,6 +92,9 @@ jobs:
           SANDY_TEST_MONGO_URI: mongodb://localhost:27017/?replicaSet=rs0&directConnection=true
         run: python scripts/gate full --area server --area repo --ci $GATE_ALL
 
+      - name: The gate's security level (every branch's history, the libraries' known holes)
+        run: python scripts/gate security --ci
+
       - name: Upload coverage to Codecov
         # Only when the tests ran. `fail_ci_if_error: false`: Codecov being down is not this
         # repository being broken.

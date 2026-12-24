@@ -139,7 +139,8 @@ so and lets the push go.
 `.github/workflows/tests.yml` keeps its jobs `test`, `firmware` and `ios`. Each gives the gate its
 tools and runs it for its area. It runs on push only, so a pull request runs once; a new push
 cancels the old run of the same branch. Main always runs everything and is never cancelled,
-because Heroku waits for it.
+because Heroku waits for it. The `test` job also runs `security --ci` on every push: every
+branch's history and the libraries' known holes, with the public list out of reach failing it.
 
 `tests/test_gate.py` plants one fault of each kind in a throwaway repository and checks the gate
 catches it.
