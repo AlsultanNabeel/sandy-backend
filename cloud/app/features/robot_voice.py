@@ -411,7 +411,7 @@ def _say(user_id: str, node_id: str, parts: List[str]) -> bool:
             job.cancel()
         coming(node_id, 0)
     logger.info("[robot_voice] %s: %d of %d pieces, %d chars, first speech after %.0f ms, "
-                "all after %.0f ms", node_id, said, len(parts), sum(map(len, parts)), first_ms,
+                "all after %.0f ms", node_id, said, len(parts), sum(map(len, parts)), first_ms,  # gate: not private, a count
                 (time.monotonic() - t0) * 1000)
     return said > 0
 

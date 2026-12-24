@@ -157,6 +157,22 @@ def test_unused_code(copy: Path, path: str, text: str, name: str):
     _caught(copy, "repo: no new unused code", f"'{name}' is defined and never used")
 
 
+def test_a_private_value_in_a_log_line_is_named_and_never_printed(copy: Path):
+    _write(copy, {"cloud/app/thing.py": (
+        "import logging\n\nlogger = logging.getLogger(__name__)\n\n\n"
+        "def used(row):\n"
+        "    logger.info(\"[thing] %s\", row[\"prompt\"])\n"
+        "    logger.info(\"[thing] %s\", row.get(\"text\"))\n"
+        "    logger.info(f\"[thing] {row.email}\")\n"
+        "    logger.info(\"[thing] %d\", row.said)  # gate: not private, a count\n"
+        "    return 1\n")})
+    _caught(copy, "server: nothing private in a log line", "cloud/app/thing.py:8: a logger is given 'text'")
+    out = _fast(copy)[2]
+    assert "cloud/app/thing.py:9: a logger is given 'email'" in out
+    assert "cloud/app/thing.py:7: a logger is given 'prompt'" in out
+    assert "thing.py:10" not in out
+
+
 def test_a_lint_error(copy: Path):
     _write(copy, {"cloud/app/thing.py": "import os\n\n\ndef used():\n    return 1\n"})
     _caught(copy, "server: ruff", "cloud/app/thing.py:1")

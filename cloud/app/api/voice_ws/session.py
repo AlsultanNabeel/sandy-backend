@@ -2812,7 +2812,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
         ran = {fc.id: (fc.name, _ran.pop(fc.id)) for fc in calls if fc.id in _ran}
         for fc, answer in zip(calls, answers):
             if isinstance(answer, BaseException):
-                logger.error("[voice_ws] tool %s failed: %r", fc.name, answer)
+                logger.error("[voice_ws] tool %s failed: %s", fc.name, type(answer).__name__)
         wanted = [_failed(fc) if isinstance(a, BaseException) else a
                   for fc, a in zip(calls, answers) if fc.id not in _cancelled]
         # Taken back by Gemini when his turn opened, but done all the same (a task made, a row
@@ -2907,7 +2907,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 logger.info(
                     "[voice_ws] Live receive loop ended: %s "
                     "(heard user=%s, any response=%s, reply audio=%d bytes)",
-                    exc, _seen["user_text"], _seen["any"], _seen["audio_out"])
+                    exc, _seen["user_text"], _seen["any"], _seen["audio_out"])  # gate: not private, a yes or no
                 if getattr(exc, "code", None) != 1000:
                     # Not a clean close: the bridge decides (resume, unpin, tell the device).
                     live_state["failure"] = exc

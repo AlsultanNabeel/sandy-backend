@@ -2067,6 +2067,12 @@ back with how long. What was told is a state file kept in the newest Actions cac
 GitHub's own failed-run email is the fallback. Nothing sent or printed carries the address, the
 answer or a password. `tests/test_uptime_check.py`.
 
+**Nothing private** reaches a log line, an alert or the report: what has a shape is taken out as
+each line is made (`utils/redact`); a person's words are held back by the gate's
+`server: nothing private in a log line` (`scripts/gate/logs.py`), which fails a logger given a
+value named as private and is proven by a planted leak in `tests/test_gate.py`; the alerts and
+the report are fixed sentences, states and counts (`tests/test_monitor*.py`).
+
 **Turning push on.** Production logs `APNs not configured, push delivery idle: missing <names>`
 (`apns.missing`, the names only) until all four are set: `APNS_KEY_P8` (the .p8 file's text, a
 literal `\n` for each newline is fine, or a path), `APNS_KEY_ID`, `APNS_TEAM_ID`,
