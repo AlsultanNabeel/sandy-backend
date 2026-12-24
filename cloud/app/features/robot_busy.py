@@ -58,13 +58,13 @@ def _job_lines() -> List[str]:
 
 def _browser_lines() -> List[str]:
     from app.brain import lang
-    from app.features import browser_job
-    coll = browser_job._coll()
+    from app.features import browser_store
+    coll = browser_store._coll()
     if coll is None:
         return []
     # Working: running, or sending on his yes. A fill held for his yes waits on him, his phone
     # asks; a page he took over is his.
-    rows = coll.find({"status": {"$in": [browser_job.RUNNING, browser_job.APPROVED]}},
+    rows = coll.find({"status": {"$in": [browser_store.RUNNING, browser_store.APPROVED]}},
                      {"site": 1}).sort("created_at", -1).limit(LINES_MAX)
     return [lang.say("busy_browser", site=r.get("site") or "…") for r in rows]
 

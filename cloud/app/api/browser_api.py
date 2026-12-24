@@ -33,7 +33,7 @@ from flask import Response, jsonify, request
 
 from app.api._common import switched
 from app.brain import lang
-from app.features import browser_job, browser_sites, stop_all
+from app.features import browser_job, browser_store, browser_sites, stop_all
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +122,7 @@ def register_browser_api(app) -> None:
     @app.route("/api/browser/jobs", methods=["GET"])
     @_switched
     def browser_jobs(claims):
-        return jsonify({"jobs": browser_job.open_jobs()})
+        return jsonify({"jobs": browser_store.open_jobs()})
 
     @app.route("/api/browser/jobs/<job_id>", methods=["GET"])
     @_switched
@@ -143,11 +143,11 @@ def register_browser_api(app) -> None:
     @app.route("/api/browser/jobs/<job_id>/live", methods=["GET"])
     @_switched
     def browser_job_live(job_id, claims):
-        row = browser_job.get(job_id) or {}
-        url = browser_job.live_url(job_id, control=row.get("status") == browser_job.HANDED)
+        row = browser_store.get(job_id) or {}
+        url = browser_job.live_url(job_id, control=row.get("status") == browser_store.HANDED)
         if not url:
             return jsonify({"error": "not_found", "message": lang.say("fill_gone")}), 404
-        return jsonify({"url": url, "control": row.get("status") == browser_job.HANDED})
+        return jsonify({"url": url, "control": row.get("status") == browser_store.HANDED})
 
     @app.route("/api/browser/jobs/<job_id>/takeover", methods=["POST"])
     @_switched

@@ -77,7 +77,7 @@ def _results(user_id: str) -> List[Dict[str, Any]]:
 
 def _drafts(user_id: str) -> List[Dict[str, Any]]:
     from app.brain import lang, tools_browser, tools_skills
-    from app.features import browser_job, skill_store
+    from app.features import browser_store, skill_store
     out: List[Dict[str, Any]] = []
     if tools_skills.offered(user_id):
         for row in skill_store.all_skills():
@@ -87,8 +87,8 @@ def _drafts(user_id: str) -> List[Dict[str, Any]]:
             out.append(_item("skill", row["_id"], lang.say("hub_skill_draft", name=skill.get("name") or ""),
                              skill.get("description") or "", row.get("created_at"), ["activate", "delete"]))
     if tools_browser.offered(user_id):
-        for row in browser_job.waiting():
-            key = {browser_job.HELD: "hub_fill_held", browser_job.HANDED: "hub_fill_handed"}.get(
+        for row in browser_store.waiting():
+            key = {browser_store.HELD: "hub_fill_held", browser_store.HANDED: "hub_fill_handed"}.get(
                 row.get("status"), "hub_fill_needs")
             out.append(_item("fill", row["id"], lang.say(key, site=row.get("site") or ""), "",
                              row.get("updated_at"), ["open"], thread=row.get("thread_id")))

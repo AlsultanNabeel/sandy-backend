@@ -12,7 +12,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from app.brain import browser_guard, lang
 from app.brain.ctx import TurnCtx
-from app.features import browser_job
+from app.features import browser_job, browser_store
 from app.integrations import browser_cdp
 from app.utils.user_profiles import active_user_profile_context
 
@@ -37,7 +37,7 @@ def seen(world, monkeypatch):  # noqa: F811
     async def agent(row, gate, client, tab, user_id, asked):  # noqa: F811
         browser_job._logged(row["_id"], "click", "Add to cart", "https://forms.example.com/shop?sid=9")
         browser_job._logged(row["_id"], "type", "Quantity", "https://forms.example.com/shop")
-        return {"status": browser_job.FAILED, "reason": "steps"}
+        return {"status": browser_store.FAILED, "reason": "steps"}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     world.shots = shots
     return world
@@ -115,7 +115,7 @@ def test_only_the_last_steps_are_kept(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(ltm_crypto, "decrypt_field",
                         lambda v: v[len("sealed:"):][::-1] if str(v).startswith("sealed:") else sealed[1](v))
     with active_user_profile_context(A):
-        browser_job._coll().insert_one({"_id": "j1", "site": "shop.example", "status": browser_job.FAILED,
+        browser_store._coll().insert_one({"_id": "j1", "site": "shop.example", "status": browser_store.FAILED,
                                         "reason": "loop", "thread_id": "t1"})
         for n in range(browser_job.LOG_STEPS + 5):
             browser_job._logged("j1", "click", f"b{n}", "https://shop.example/")
@@ -123,7 +123,7 @@ def test_only_the_last_steps_are_kept(world, monkeypatch):  # noqa: F811
     assert len(steps) == browser_job.LOG_STEPS and "b34" in steps[-1]["did"] and "b4" not in steps[0]["did"]
     # Sealed on the row: each step goes through the row's sealing, never kept as plain words.
     with active_user_profile_context(A):
-        kept = browser_job._coll().find_one({"_id": "j1"})["log"]
+        kept = browser_store._coll().find_one({"_id": "j1"})["log"]
     assert all(k.startswith("sealed:") for k in kept) and "b34" not in repr(kept)
 
 

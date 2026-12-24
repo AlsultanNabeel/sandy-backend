@@ -4,11 +4,11 @@ closing line in her own dialect."""
 from types import SimpleNamespace as NS
 
 from app.brain import lang
-from app.features import browser_job, browser_told
+from app.features import browser_job, browser_store, browser_told
 
 
 def _row(result, goal="", lang_="ar"):
-    return {"mode": browser_job.BROWSE, "status": browser_job.DONE, "site": "example.com",
+    return {"mode": browser_store.BROWSE, "status": browser_store.DONE, "site": "example.com",
             "result": result, "goal": goal, "lang": lang_}
 
 

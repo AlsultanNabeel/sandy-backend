@@ -83,7 +83,7 @@ async def _fresh(session_id: str):
 
 async def gate_checks(session_id: str) -> list:
     from app.brain import browser_gate
-    from app.features import browser_job
+    from app.features import browser_job, browser_store
     from app.integrations import browser_cdp
     results = []
     client, gate, tab = await _fresh(session_id)
@@ -161,7 +161,7 @@ async def gate_checks(session_id: str) -> list:
                                      {"kind": "click", "target": target, "node": node, "label": "submit"})
         answered = await browser_cdp.evaluate(client, tab, ANSWERED_JS)
         results.append(report("his yes is the real click on the same page, sent once",
-                              out.get("status") == browser_job.DONE and bool(answered) and len(gate.sent) == 1,
+                              out.get("status") == browser_store.DONE and bool(answered) and len(gate.sent) == 1,
                               f"{out.get('status')} {out.get('reason', '')} sent {len(gate.sent)}"))
         # A script's send after his yes, nothing reset: the gate shut behind the one send.
         await browser_cdp.goto(client, tab, FORM)
@@ -198,7 +198,7 @@ async def gate_checks(session_id: str) -> list:
                                              {"kind": "click", "target": target, "node": link, "label": "get"})
                 now = await browser_cdp.where(client, tab)
                 results.append(report("his yes makes that click again and that read goes",
-                                      out.get("status") == browser_job.DONE and "/get?name=" in now,
+                                      out.get("status") == browser_store.DONE and "/get?name=" in now,
                                       f"{out.get('status')} {out.get('reason', '')} {now[-20:]}"))
             gate.last = None
 
@@ -237,7 +237,7 @@ FRAME_ANSWERED_JS = "document.getElementById('own').contentWindow.location.pathn
 async def frame_checks(session_id: str) -> list:
     """His yes on a button inside a frame of the site's own: it lands there, and never when
     something else lies over it."""
-    from app.features import browser_job
+    from app.features import browser_job, browser_store
     from app.integrations import browser_cdp
     results = []
     for covered in (True, False):
@@ -260,7 +260,7 @@ async def frame_checks(session_id: str) -> list:
                                       out.get("reason") == "moved" and not gate.sent, f"{out}"))
             else:
                 results.append(report("his yes on a button inside a frame of the site lands there",
-                                      out.get("status") == browser_job.DONE and where == "/post"
+                                      out.get("status") == browser_store.DONE and where == "/post"
                                       and len(gate.sent) == 1, f"{out.get('status')} {out.get('reason', '')} {where}"))
         finally:
             await client.stop()
@@ -343,7 +343,7 @@ def leaking_fill() -> list:
     the gate comes off, told."""
     from app.brain import tools
     from app.brain.ctx import TurnCtx
-    from app.features import browser_job, browser_sites
+    from app.features import browser_job, browser_store, browser_sites
     from app.integrations import browser_cdp
     from app.utils.user_profiles import active_user_profile_context
 
@@ -351,7 +351,7 @@ def leaking_fill() -> list:
         gate.acted("type", EMAIL)
         await browser_cdp.evaluate(client, tab, LEAK_JS)
         await asyncio.sleep(10)
-        return {"status": browser_job.DONE, "result": "the page leaked and nothing stopped it"}
+        return {"status": browser_store.DONE, "result": "the page leaked and nothing stopped it"}
     from app.integrations import steel_client
     order, connect, release = [], browser_cdp.connect, steel_client.release
 
@@ -379,9 +379,9 @@ def leaking_fill() -> list:
             browser_sites.set_level("httpbin.org", browser_sites.SUBMIT, hand=browser_sites.Hand({"role": "user", "user_id": "live"}))
             out = tools.execute("page_fill", {"url": FORM, "goal": "order", "details": f"email: {EMAIL}"},
                                 TurnCtx(user_id="live", thread_id="t1"))
-            row = (browser_job.open_jobs() or [{}])[0]
+            row = (browser_store.open_jobs() or [{}])[0]
             from app.db import get_db
-            job = get_db()[browser_job.COLLECTION].find_one({}) or {}
+            job = get_db()[browser_store.COLLECTION].find_one({}) or {}
     finally:
         browser_job.AGENT = real
         browser_cdp.connect, steel_client.release = connect, release
@@ -402,7 +402,7 @@ def cut_fill() -> list:
     from app.brain import tools
     from app.brain.ctx import TurnCtx
     from app.db import get_db
-    from app.features import browser_job, browser_sites
+    from app.features import browser_job, browser_store, browser_sites
     from app.integrations import browser_cdp, steel_client
     from app.utils.user_profiles import active_user_profile_context
     began, ready, done = threading.Event(), threading.Event(), threading.Event()
@@ -418,7 +418,7 @@ def cut_fill() -> list:
         gate.acted("click", target="", node=1)
         await browser_cdp.evaluate(client, tab, "document.forms[0].submit(); true")
         await asyncio.sleep(30)
-        return {"status": browser_job.DONE, "result": "the held send was never asked about"}
+        return {"status": browser_store.DONE, "result": "the held send was never asked about"}
 
     def watch(steel_id):
         async def run():
@@ -466,8 +466,8 @@ def cut_fill() -> list:
             deadline = time.monotonic() + 60
             job = {}
             while time.monotonic() < deadline:
-                job = get_db()[browser_job.COLLECTION].find_one({}) or {}
-                if job.get("closed_at") and job.get("status") == browser_job.FAILED:
+                job = get_db()[browser_store.COLLECTION].find_one({}) or {}
+                if job.get("closed_at") and job.get("status") == browser_store.FAILED:
                     break
                 time.sleep(0.5)
             time.sleep(5)
@@ -494,12 +494,12 @@ def whole_fill() -> bool:
     the real click on his yes."""
     from app.brain import tools
     from app.brain.ctx import TurnCtx
-    from app.features import browser_job, browser_sites
+    from app.features import browser_job, browser_store, browser_sites
     from app.utils.user_profiles import active_user_profile_context
 
     # A whole fill takes about eighty seconds, the tool's own wait: waited longer here, so the
     # check reads its question rather than its going on in the background.
-    browser_job.WAIT_S = 240
+    browser_store.WAIT_S = browser_job.WAIT_S = 240
     with active_user_profile_context(_world()):
         browser_sites.set_level("httpbin.org", browser_sites.SUBMIT, hand=browser_sites.Hand({"role": "user", "user_id": "live"}))
         began = time.monotonic()
@@ -514,8 +514,8 @@ def whole_fill() -> bool:
         ctx = TurnCtx(user_id="live", thread_id="t1")
         ctx.confirmed, ctx.held_ids = True, asked["ids"]
         sent = tools.execute("page_fill", {}, ctx)
-        row = browser_job.get(asked["ids"][0]) or {}
-        return report("his yes clicks it and it is sent", sent.get("ok") is True and row.get("status") == browser_job.DONE
+        row = browser_store.get(asked["ids"][0]) or {}
+        return report("his yes clicks it and it is sent", sent.get("ok") is True and row.get("status") == browser_store.DONE
                       and '"args"' in (row.get("result") or ""),
                       (sent.get("reply") or "")[:120])
 
@@ -527,10 +527,10 @@ def timed_fill(way: str) -> dict:
     from app.brain import tools
     from app.brain.ctx import TurnCtx
     from app.db import get_db
-    from app.features import browser_job, browser_sites, trace_store
+    from app.features import browser_job, browser_store, browser_sites, trace_store
     from app.utils.user_profiles import active_user_profile_context
 
-    browser_job.WAIT_S = 240
+    browser_store.WAIT_S = browser_job.WAIT_S = 240
     if way == "agent":
         async def no_fast(*args):
             return None
@@ -543,11 +543,11 @@ def timed_fill(way: str) -> dict:
                               TurnCtx(user_id="live", thread_id="t1", message=said))
         seconds = time.monotonic() - began
         job = (asked.get("ids") or [asked.get("job")])[0]
-        row = browser_job.get(job) if job else {}
-        if row and row.get("status") == browser_job.HELD:
+        row = browser_store.get(job) if job else {}
+        if row and row.get("status") == browser_store.HELD:
             browser_job.let_go(job)
-        browser_job.wait(job, 30, waiting=browser_job.OPEN) if job else None
-        row = browser_job.get(job) if job else {}
+        browser_store.wait(job, 30, waiting=browser_store.OPEN) if job else None
+        row = browser_store.get(job) if job else {}
         steel = _status(row["steel_id"]) if row.get("steel_id") else "none"
         # Its trace is written once its thread ends, after the session closed.
         ends = time.monotonic() + 30
@@ -556,7 +556,7 @@ def timed_fill(way: str) -> dict:
         traces = list(get_db()[trace_store.COLLECTION].find({"routed_by": "browser_fill"}))
         cost = sum(float(t.get("cost_usd") or 0) for t in traces)
         get_db()[trace_store.COLLECTION].delete_many({})
-        get_db()[browser_job.COLLECTION].delete_many({})
+        get_db()[browser_store.COLLECTION].delete_many({})
     print(f"      {way}: {seconds:.1f}s to the question; asked={bool(asked.get('needs_confirmation'))}; "
           f"steel={steel}; cost=${cost:.4f}")
     print(f"      {(asked.get('summary') or asked.get('reply') or '')[:200]}")

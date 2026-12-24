@@ -3,7 +3,7 @@ clicked InstaPay's «نسخ» for minutes): refused from the third, the fill sto
 from __future__ import annotations
 
 from app.brain import lang
-from app.features import browser_job
+from app.features import browser_job, browser_store
 from app.features import browser_told
 
 
@@ -28,7 +28,7 @@ def test_another_element_counts_on_its_own():
 
 
 def test_the_stop_is_told_in_both_languages():
-    row = {"status": browser_job.FAILED, "reason": "loop", "site": "shop.example"}
+    row = {"status": browser_store.FAILED, "reason": "loop", "site": "shop.example"}
     for language in (lang.AR, lang.EN):
         with lang.using(language):
             line = browser_told.told(row)

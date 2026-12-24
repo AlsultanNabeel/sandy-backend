@@ -18,7 +18,7 @@ from test_browser_fill import ARGS, URL, _fill, _job, _level, world  # noqa: F40
 
 from app.brain import lang, loop, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_sites
+from app.features import browser_job, browser_store, browser_sites
 from app.utils.user_profiles import active_user_profile_context
 
 STORE = "https://firestore.googleapis.com/google.firestore.v1.Firestore"
@@ -41,10 +41,10 @@ def shop(world, monkeypatch):  # noqa: F811
         went = {p["requestId"] for p in client.of("Fetch.continueRequest")}
         world.calls.append({"x1", "x2"} <= went)
         if not world.calls[-1]:
-            return {"status": browser_job.DONE}            # no prices, no order: it stops short
+            return {"status": browser_store.DONE}            # no prices, no order: it stops short
         gate.acted("type", "Nabeel")
         asked.update(kind="click", target="t1", node=7, label="send")
-        return {"status": browser_job.DONE}
+        return {"status": browser_store.DONE}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     return world
 
@@ -70,9 +70,9 @@ def test_a_site_whose_backend_is_blocked_asks_once_and_his_yes_keeps_it_and_fill
     assert again["ok"] and again["verbatim"] and "firestore.googleapis.com" in again["reply"]
     assert _trusted() == ["firestore.googleapis.com"]
     with active_user_profile_context(A):
-        row = browser_job.wait(again["job"], 5)
+        row = browser_store.wait(again["job"], 5)
     # The same fill, begun again: the store's calls go, and it reaches the question to send.
-    assert row["status"] == browser_job.HELD and row["args"] == ARGS and shop.calls == [False, True]
+    assert row["status"] == browser_store.HELD and row["args"] == ARGS and shop.calls == [False, True]
 
 
 @pytest.mark.parametrize("language, said, no, told", [
@@ -198,9 +198,9 @@ def _late_load(world, monkeypatch, kind="Script", url=f"https://{PICKER}/picker.
         went = {p["requestId"] for p in client.of("Fetch.continueRequest")}
         world.calls.append(("x1" in went, "x2" in went))
         if "x2" not in went:
-            return {"status": browser_job.DONE}
+            return {"status": browser_store.DONE}
         asked.update(kind="click", target="t1", node=7, label="send")
-        return {"status": browser_job.DONE}
+        return {"status": browser_store.DONE}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     with active_user_profile_context(A):
         browser_sites.trust(SITE, ["firestore.googleapis.com"])
@@ -225,8 +225,8 @@ def test_a_script_blocked_from_a_new_site_after_she_wrote_is_asked_about_and_his
     assert _trusted() == ["firestore.googleapis.com", PICKER]
     with active_user_profile_context(A):
         assert browser_sites.trusted("other-shop.example.net") == []
-        row = browser_job.wait(again["job"], 5)
-    assert row["status"] == browser_job.HELD and world.calls[-1] == (True, True)
+        row = browser_store.wait(again["job"], 5)
+    assert row["status"] == browser_store.HELD and world.calls[-1] == (True, True)
 
 
 @pytest.mark.parametrize("kind", ["Stylesheet", "Font"])

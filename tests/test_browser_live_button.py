@@ -13,7 +13,7 @@ from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_repl
 
 from app.brain import lang, loop, tools, tools_browser
 from app.brain.ctx import TurnCtx
-from app.features import browser_job
+from app.features import browser_job, browser_store
 from app.features import browser_told
 from app.utils.user_profiles import active_user_profile_context
 
@@ -25,14 +25,14 @@ def test_a_fill_that_goes_on_in_the_background_says_so_with_no_link_and_names_it
     monkeypatch.setattr(browser_job, "detach", lambda job: None)
     ctx = TurnCtx(user_id="userA")
     with lang.using(language):
-        out = tools_browser._outcome(ctx, {"id": JOB, "site": "httpbin.org", "status": browser_job.RUNNING})
+        out = tools_browser._outcome(ctx, {"id": JOB, "site": "httpbin.org", "status": browser_store.RUNNING})
     assert out["ok"] and "sandy://" not in out["reply"] and ctx.artifacts["live"] == {"job": JOB}
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_a_page_handed_to_him_is_told_with_no_link(language):
     with lang.using(language):
-        said = browser_told.told({"id": JOB, "status": browser_job.HANDED, "site": "httpbin.org", "summary": "Name: x"})
+        said = browser_told.told({"id": JOB, "status": browser_store.HANDED, "site": "httpbin.org", "summary": "Name: x"})
     assert "sandy://" not in said
 
 

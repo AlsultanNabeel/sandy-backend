@@ -11,7 +11,7 @@ from brain_fakes import brain_db  # noqa: F401
 from app import config
 from app.brain import lang
 from app.brain.browser_gate import GateError
-from app.features import browser_job
+from app.features import browser_job, browser_store
 from app.features import browser_told
 from app.integrations.steel_client import SteelError
 
@@ -19,13 +19,13 @@ SITE = "booking.com"
 CAP = f"${config.SANDY_BROWSER_FILL_USD:.2f}"
 
 
-def _told(reason, mode=browser_job.FILL, language="en", **more):
-    row = {"status": browser_job.FAILED, "reason": reason, "site": SITE, "mode": mode, **more}
+def _told(reason, mode=browser_store.FILL, language="en", **more):
+    row = {"status": browser_store.FAILED, "reason": reason, "site": SITE, "mode": mode, **more}
     with lang.using(language):
         return browser_told.told(row)
 
 
-@pytest.mark.parametrize("mode", [browser_job.FILL, browser_job.BROWSE])
+@pytest.mark.parametrize("mode", [browser_store.FILL, browser_store.BROWSE])
 @pytest.mark.parametrize("reason, words", [
     ("cost", CAP), ("steps", "25 steps"), ("slow", "6 minutes"), ("step_slow", "30 seconds"),
     ("loop", "same button")])
@@ -34,13 +34,13 @@ def test_a_limit_is_told_by_name_and_amount(mode, reason, words):
     assert words in said, said
 
 
-@pytest.mark.parametrize("mode", [browser_job.FILL, browser_job.BROWSE])
+@pytest.mark.parametrize("mode", [browser_store.FILL, browser_store.BROWSE])
 def test_a_fault_is_told_with_its_error(mode):
     said = _told("broke", mode, error="SteelError: session closed")
     assert "SteelError: session closed" in said and "something went wrong" not in said
 
 
-@pytest.mark.parametrize("mode", [browser_job.FILL, browser_job.BROWSE])
+@pytest.mark.parametrize("mode", [browser_store.FILL, browser_store.BROWSE])
 def test_an_end_with_no_error_still_names_its_reason(mode):
     said = _told("broke", mode)
     assert "«broke»" in said and "something went wrong" not in said

@@ -14,7 +14,7 @@ from test_browser_fill import _job, _level, world  # noqa: F401
 
 from app.brain import form_map, lang, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job
+from app.features import browser_job, browser_store
 from app.integrations import browser_cdp
 from app.utils.user_profiles import active_user_profile_context
 
@@ -100,7 +100,7 @@ def test_a_simple_form_is_filled_at_once_asked_once_and_sent_once_on_his_yes(fas
     done = _fill(language, said, confirmed_job=asked["ids"][0])
     assert done["ok"] and "✅" in done["reply"]
     assert [kind for kind, _ in fast.pressed] == ["mouseMoved", "mousePressed", "mouseReleased"]
-    assert _job(asked["ids"][0])["status"] == browser_job.DONE
+    assert _job(asked["ids"][0])["status"] == browser_store.DONE
 
 
 @pytest.mark.parametrize("language, said, words", [("ar", "عبّيلي النموذج، الاسم نبيل", "ناقصني"),
@@ -192,7 +192,7 @@ def test_his_yes_sends_on_the_gates_own_session_of_the_tab(fast, monkeypatch):
     assert asked.get("needs_confirmation"), asked
     done = _fill("en", "fill the form: name Nabeel", confirmed_job=asked["ids"][0])
     assert done["ok"] and "✅" in done["reply"], done
-    assert _job(asked["ids"][0])["status"] == browser_job.DONE
+    assert _job(asked["ids"][0])["status"] == browser_store.DONE
 
 
 # ── Each site's form map, kept for the next fill ──

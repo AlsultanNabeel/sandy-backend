@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from app.brain import lang
-from app.features import browser_job
+from app.features import browser_job, browser_store
 from app.features import browser_told
 from app.integrations import steel_client
 
@@ -14,7 +14,7 @@ FULL = steel_client.SESSION_MS / 1000 - browser_job.SESSION_MARGIN_S
 
 
 def _row(minutes_ago):
-    return {"created_at": browser_job._now() - timedelta(minutes=minutes_ago)}
+    return {"created_at": browser_store._now() - timedelta(minutes=minutes_ago)}
 
 
 def test_a_fresh_fill_has_the_whole_session():
@@ -33,7 +33,7 @@ def test_the_parts_of_a_fill_could_pass_the_session_without_the_cut():
 
 
 def test_a_shorter_wait_is_told_as_it_was():
-    row = {"status": browser_job.STOPPED, "reason": "expired", "site": "s.example", "waited_s": 120}
+    row = {"status": browser_store.STOPPED, "reason": "expired", "site": "s.example", "waited_s": 120}
     for language, words in ((lang.AR, "٢"), (lang.EN, "2 minutes")):
         with lang.using(language):
             line = browser_told.told(row)

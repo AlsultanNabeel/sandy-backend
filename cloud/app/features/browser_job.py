@@ -58,22 +58,18 @@ from pymongo.errors import PyMongoError
 from app import config
 from app.db import get_db
 from app.errors import SandyError
-from app.utils.tenant_db import scoped
+from app.features.browser_store import (
+    APPROVED, BROWSE, COLLECTION, DONE, FAILED, FILL, HANDED, HELD, KEEP, OPEN, RUNNING, STOPPED, WAIT_S,
+    _HOLDING, _aware, _coll, _now, _on_her_face, _save, _state, get,
+)
 
 logger = logging.getLogger(__name__)
 
-COLLECTION = "sandy_browser_jobs"
-KEEP = timedelta(days=1)
-RUNNING, HELD, APPROVED, DONE, FAILED, STOPPED, HANDED = (
-    "running", "held", "approved", "done", "failed", "stopped", "handed")
-OPEN = (RUNNING, HELD, APPROVED, HANDED)
 # What a held fill's wait answers when he asked to change a field (`change`): made, and it waits again.
 CHANGE = "change"
 # How long «عدّلي كذا» waits for a held fill to make the change and say so.
 CHANGE_S = 15
-# How long the chat waits for a fill before it goes on in the background, and how often a fill
-# in the background writes in his chat where it is (never spoken, never pushed).
-WAIT_S = 20
+# How often a fill in the background writes in his chat where it is (never spoken, never pushed).
 PROGRESS_S = 20
 # How long a connection of a fill is given to close (`browser_cdp.closing`).
 STOP_S = 5
@@ -122,7 +118,6 @@ TRUST_AFTER = ("slow", "step_slow", "steps", "unfinished", "needs")
 # The agent's actions a fill never needs: scripts of its own, files, other sites, searches.
 EXCLUDED = ("evaluate", "navigate", "search", "read_file", "replace_file", "write_file", "save_as_pdf",
             "upload_file", "close")
-_SEALED = ("summary", "why", "live", "values", "asked", "said", "result", "error", "shot")
 # What he can see of a job after it ends, behind «خليني أشوف» (since 15 Dec 2026, when a fill stopped
 # and nothing showed what it had done): its last `LOG_STEPS` steps, each what it did and on which
 # page, never a value typed (`_logged`), and its last look at the page as a JPEG (`shot`), never of
@@ -131,8 +126,6 @@ LOG_STEPS = 30
 SHOT_QUALITY = 50
 # A look as a step begins is given this long, so it never eats the step's own time (`STEP_S`).
 LOOK_S = 3
-# What a job is: a form filled for him (his yes before it sends), or a search on a site for him.
-FILL, BROWSE = "fill", "browse"
 # What a search tells him of what it read, at most.
 FOUND_CHARS = 1500
 # What the page calls a field, as `form_map._label` reads it: the label for its id nearest to it
@@ -326,78 +319,6 @@ TYPE_ERROR = ("Not done: never type an email address, a phone number or a card. 
               "what he is looking for.")
 
 
-def init_browser_jobs(mongo_db) -> None:
-    if mongo_db is None:
-        return
-    try:
-        mongo_db[COLLECTION].create_index([("user_id", 1), ("created_at", -1)], background=True)
-        mongo_db[COLLECTION].create_index("expire_at", expireAfterSeconds=0, background=True)
-    except PyMongoError as exc:
-        logger.warning("[browser] jobs index skipped: %s", exc)
-
-
-def _coll():
-    return scoped(get_db(), COLLECTION, bump=False)
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def get(job_id: str) -> Optional[Dict[str, Any]]:
-    from app.utils.ltm_crypto import decrypt_field
-    coll = _coll()
-    if coll is None or not job_id:
-        return None
-    try:
-        row = coll.find_one({"_id": str(job_id)})
-    except PyMongoError:
-        logger.warning("[browser] could not read job %s", job_id, exc_info=True)
-        return None
-    if not row:
-        return None
-    opened = {k: decrypt_field(row[k]) for k in _SEALED if row.get(k)}
-    return {**row, "id": row["_id"], **opened}
-
-
-def _state(job_id: str) -> Dict[str, Any]:
-    """Where a job stands (its status, whose the page is, a change he asked for), read alone: the
-    loops ask twice a second, and the whole row holds its last picture and everything sealed."""
-    coll = _coll()
-    try:
-        return (coll.find_one({"_id": str(job_id)}, {"status": 1, "his": 1, "closed_at": 1, "changes": 1})
-                if coll is not None and job_id else None) or {}
-    except PyMongoError:
-        logger.warning("[browser] could not read job %s", job_id, exc_info=True)
-        return {}
-
-
-def _save(job_id: str, was: str = "", **fields: Any) -> bool:
-    """``fields`` written on the job; with ``was``, only while that is still its status: a stop or
-    a page he took over in the same moment stands. Whether it was written."""
-    from app.utils.ltm_crypto import encrypt_field
-    coll = _coll()
-    if coll is None:
-        return False
-    sealed = {k: encrypt_field(v) if k in _SEALED and v else v for k, v in fields.items()}
-    try:
-        found = coll.update_one({"_id": str(job_id), **({"status": was} if was else {})},
-                                {"$set": {**sealed, "updated_at": _now()}}).matched_count
-    except PyMongoError:
-        logger.warning("[browser] could not save job %s", job_id, exc_info=True)
-        return False
-    if found and "status" in fields:
-        _on_her_face()
-    return bool(found)
-
-
-def _on_her_face(user_id: str = "") -> None:
-    """A fill that starts working, waits or ends shows on his robots' faces (`robot_busy`);
-    ``user_id`` where his scope is not open."""
-    from app.features import robot_busy
-    robot_busy.show_soon(user_id)
-
-
 class Busy(RuntimeError):
     """No fill now: ``code`` says why (`lang` phrase «fill_<code>», «page_daily_cap»)."""
 
@@ -410,8 +331,6 @@ class Busy(RuntimeError):
 # while it waits for his yes. Its size is the server's limit for this process.
 _POOL = ThreadPoolExecutor(max_workers=max(1, config.SANDY_BROWSER_FILLS), thread_name_prefix="SandyFill")
 _SLOTS = threading.BoundedSemaphore(max(1, config.SANDY_BROWSER_FILLS))
-# A fill holding a session: running, waiting for his yes, or sending.
-_HOLDING = (RUNNING, HELD, APPROVED)
 
 
 # The versions a fill was proven on: it leans on the insides of browser-use (its tools' `act`, events, element
@@ -529,15 +448,6 @@ def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
     _on_pool(job_id, user_id)
     _on_her_face()
     return job_id
-
-
-def wait(job_id: str, seconds: float, waiting=(RUNNING,)) -> Optional[Dict[str, Any]]:
-    """The job once it is no longer ``waiting``, or as it is after ``seconds``."""
-    deadline = time.monotonic() + seconds
-    while True:
-        if _state(job_id).get("status") not in waiting or time.monotonic() >= deadline:
-            return get(job_id)
-        time.sleep(0.5)
 
 
 def detach(job_id: str) -> None:
@@ -740,17 +650,6 @@ def close_on_exit() -> None:
 # A session at Steel none of our rows knows is a read's own (`web_page.read_signed_in`) until
 # it is this old; past it, no process of ours holds it.
 ORPHAN_S = 60
-
-
-def _aware(at: Any) -> Optional[datetime]:
-    if isinstance(at, str) and at:
-        try:
-            at = datetime.fromisoformat(at.replace("Z", "+00:00"))
-        except ValueError:
-            return None
-    if not isinstance(at, datetime):
-        return None
-    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 def _pid_alive(pid: Any) -> bool:
@@ -1908,8 +1807,6 @@ class Repeats:
         return "refuse" if n >= REPEAT_REFUSED else "ok"
 
 
-
-
 async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The form read once and filled at once (`brain/form_map`): its fields read by the code, the
     model's table of his values checked by the code, every field filled in one go under the gate,
@@ -2360,25 +2257,6 @@ AGENT = _agent
 FAST = _fast
 
 
-def submit(job_id: str) -> Optional[Dict[str, Any]]:
-    """His yes: the held fill makes its action on its page, and the page it answers with is the
-    result (as it is after `WAIT_S`, still `APPROVED`, when it is slow). Taken once: a second
-    yes, or one from another device, finds it taken and is None."""
-    coll = _coll()
-    if coll is None:
-        return None
-    try:
-        # This yes waits for the answer itself: the fill does not tell it again.
-        taken = coll.find_one_and_update({"_id": str(job_id), "status": HELD},
-                                         {"$set": {"status": APPROVED, "detached": False, "updated_at": _now()}})
-    except PyMongoError:
-        logger.warning("[browser] could not take the yes of %s", job_id, exc_info=True)
-        return None
-    if taken is None:
-        return None
-    return wait(job_id, WAIT_S, waiting=(APPROVED,)) or {}
-
-
 def let_go(job_id: str) -> None:
     """His «no» (or a question let go): a fill still waiting for his yes stops, and its holder
     closes its session now, not when Steel closes it on its own a quarter of an hour later. Taken
@@ -2396,34 +2274,6 @@ def let_go(job_id: str) -> None:
         return
     _release(taken)
     _note("browser_let_go", {"site": taken.get("site", "")})
-
-
-def open_jobs() -> List[Dict[str, Any]]:
-    """His fills still open (running, waiting for his yes, or his to finish), newest first."""
-    coll = _coll()
-    if coll is None:
-        return []
-    try:
-        rows = list(coll.find({"status": {"$in": list(OPEN)}, "closed_at": None}).sort("created_at", -1).limit(20))
-    except PyMongoError:
-        logger.warning("[browser] could not list fills", exc_info=True)
-        return []
-    return [{"id": r["_id"], "site": r.get("site", ""), "status": r.get("status"), "thread": r.get("thread_id") or "",
-             "created_at": r["created_at"].replace(tzinfo=r["created_at"].tzinfo or timezone.utc).isoformat()}
-            for r in rows]
-
-
-def waiting(limit: int = 20) -> List[Dict[str, Any]]:
-    """His fills that wait on him: one filled and held for his yes, a page in his hands (the hub)."""
-    coll = _coll()
-    if coll is None:
-        return []
-    try:
-        rows = coll.find({"status": {"$in": [HELD, HANDED]}, "closed_at": None}).sort("updated_at", -1).limit(limit)
-        return [{**r, "id": r["_id"]} for r in rows]
-    except PyMongoError:
-        logger.warning("[browser] could not read the fills that wait", exc_info=True)
-        return []
 
 
 def view(job_id: str) -> Optional[Dict[str, Any]]:
@@ -2459,19 +2309,6 @@ def _did(step: Dict[str, Any]) -> str:
     if key not in lang.PHRASES:
         return lang.say("log_other", act=act, what=what).strip()
     return lang.say(f"{key}_bare") if not what and f"{key}_bare" in lang.PHRASES else lang.say(key, what=what)
-
-
-def last_job() -> Optional[Dict[str, Any]]:
-    """His newest fill, open or ended (a row is kept `KEEP`), as `get` reads it; None with none."""
-    coll = _coll()
-    if coll is None:
-        return None
-    try:
-        newest = coll.find_one({}, {"_id": 1}, sort=[("created_at", -1)])
-    except PyMongoError:
-        logger.warning("[browser] could not read his last fill", exc_info=True)
-        return None
-    return get(newest["_id"]) if newest else None
 
 
 def take_over(job_id: str) -> bool:

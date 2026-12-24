@@ -9,7 +9,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from app.brain import tools, tools_browser
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_sites, skill_store, web_page
+from app.features import browser_job, browser_store, browser_sites, skill_store, web_page
 from app.utils.user_profiles import active_user_profile_context
 
 
@@ -27,7 +27,7 @@ def ctx(brain_db, monkeypatch):  # noqa: F811
 def started(monkeypatch):
     began = []
     monkeypatch.setattr(browser_job, "start", lambda args, **kw: began.append(args) or "j1")
-    monkeypatch.setattr(browser_job, "wait", lambda job, s, *a: {"status": browser_job.DONE, "result": "found",
+    monkeypatch.setattr(browser_store, "wait", lambda job, s, *a: {"status": browser_store.DONE, "result": "found",
                                                                 "url": "", "site": "x", "id": "j1"})
     return began
 
