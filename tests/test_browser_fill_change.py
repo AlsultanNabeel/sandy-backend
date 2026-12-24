@@ -1,4 +1,4 @@
-"""«عدّلي كذا» during a fill (`tools_browser.fill_change`, `browser_job.change`, `_changed`): the
+"""«عدّلي كذا» during a fill (`tools_browser.fill_change`, `browser_ask.change`, `_changed`): the
 field is changed on the fill's own page, under its gate, and the fill goes on. Waiting for his yes,
 the change is made at once and the same question is asked with what the form now says, and his yes
 still sends once; still filling, it is made before the question. Never a new fill, never the fill

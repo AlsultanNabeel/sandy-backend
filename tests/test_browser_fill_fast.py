@@ -1,4 +1,4 @@
-"""The fast path of a fill (`browser_job._fast`, `brain/form_map.py`), tried before the agent:
+"""The fast path of a fill (`browser_fast._fast`, `brain/form_map.py`), tried before the agent:
 the form's fields read once by the code, the model's table checked, every field filled at once
 under the gate, then the send asked of him as the agent's click is and sent once on his yes; the
 required fields he did not give asked together first; a form in steps, a table that cannot be

@@ -1,5 +1,5 @@
 """Each site's form map, for one account: what the fast path read of a page's form, kept so the
-next fill of that page skips the reading (`browser_job._fast`, `brain/form_map`).
+next fill of that page skips the reading (`browser_fast._fast`, `brain/form_map`).
 
 `sandy_browser_forms`, one row per page of a site under its user (`scoped`), kept `KEEP`:
 

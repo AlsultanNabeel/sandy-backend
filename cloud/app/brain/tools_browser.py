@@ -464,7 +464,7 @@ def fill_status(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def page_browse(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    """A search on a site for him (`browser_job.BROWSE`): what it read, or that it goes on in the
+    """A search on a site for him (`browser_store.BROWSE`): what it read, or that it goes on in the
     background and tells him in this chat. It types only his request, never a value of his."""
     from app.features import browser_job, browser_store, browser_told, web_page
     from app.integrations.steel_client import SteelError

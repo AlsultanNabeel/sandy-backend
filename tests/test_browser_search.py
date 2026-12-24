@@ -17,7 +17,7 @@ from cdp_fake import FakeCDP
 from test_browser_fill import world  # noqa: F401
 
 from app.brain import browser_gate, lang
-from app.features import browser_ask, browser_job, browser_page, browser_store
+from app.features import browser_agent, browser_ask, browser_job, browser_page, browser_store
 from app.features import browser_told
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
@@ -72,7 +72,7 @@ def _agent(monkeypatch, result="", commits=False, sends="send"):
     asked = {}
     row = {"_id": "j1", "site": SITE, "steel_id": "st1", "goal": GOAL, "args": {}, "values": "[]",
            "mode": browser_store.BROWSE, "lang": "ar"}
-    out = asyncio.run(browser_job._agent(row, gate, client, "s1", "userA", asked))
+    out = asyncio.run(browser_agent._agent(row, gate, client, "s1", "userA", asked))
     page = NS(agent_focus_target_id="t1")
 
     async def element(index):
@@ -94,7 +94,7 @@ def test_a_search_is_asked_to_find_not_to_fill_and_in_his_language(monkeypatch):
 def test_a_search_keeps_the_sites_currency_and_closes_its_pickers():
     # 16 Dec 2026, Booking: the agent opened the currency picker, clicked USD twice and the
     # search ended there with no hotel. Prices are read in the currency the page shows.
-    task = browser_job._task({"mode": browser_store.BROWSE, "goal": GOAL, "lang": "ar"})
+    task = browser_agent._task({"mode": browser_store.BROWSE, "goal": GOAL, "lang": "ar"})
     assert "Keep the site's currency, language and country as they are unless the request names one" in task
     assert "picker that opens: close it and go on" in task
 
@@ -102,7 +102,7 @@ def test_a_search_keeps_the_sites_currency_and_closes_its_pickers():
 def test_a_search_answers_one_item_a_line_and_reads_what_the_list_hides():
     # 16 Dec 2026, Booking: each hotel came back as a number with points under it, which his
     # phone numbered 1 every time, and some details read «not clearly shown in the visible part».
-    task = browser_job._task({"mode": browser_store.BROWSE, "goal": GOAL, "lang": "en"})
+    task = browser_agent._task({"mode": browser_store.BROWSE, "goal": GOAL, "lang": "en"})
     assert "a numbered list, one item a line, its name then its details" in task
     assert "Never put points under an item" in task
     assert "open that item's page on this site, or scroll and read the whole page" in task
@@ -129,16 +129,16 @@ def test_a_search_clicks_its_search_button_without_asking_him(monkeypatch):
 def test_a_search_never_clicks_what_would_commit_him(monkeypatch):
     a = _agent(monkeypatch, commits=True)
     out = a.run(click={"index": 3})
-    assert out.error == browser_job.COMMIT_ERROR and a.done == [] and a.asked == {}
+    assert out.error == browser_agent.COMMIT_ERROR and a.done == [] and a.asked == {}
 
 
 def test_a_click_a_search_never_makes_sends_it_on_without_it_not_to_its_end():
     # Jumia, live on 20 Dec 2026: the only button of its cookie banner is «Accept cookies», and a
     # newsletter pop-up asks to «Subscribe». Told to finish at that click, a search ended with
     # nothing read, though the results stood under the banner.
-    assert "Finish with what you have read so far" not in browser_job.COMMIT_ERROR
-    assert "close it or leave it and go on" in browser_job.COMMIT_ERROR
-    task = browser_job._task({"mode": browser_store.BROWSE, "goal": GOAL, "lang": "en"})
+    assert "Finish with what you have read so far" not in browser_agent.COMMIT_ERROR
+    assert "close it or leave it and go on" in browser_agent.COMMIT_ERROR
+    task = browser_agent._task({"mode": browser_store.BROWSE, "goal": GOAL, "lang": "en"})
     assert "A banner or pop-up with no such choice: leave it and go on" in task
 
 
@@ -152,7 +152,7 @@ def test_a_search_types_the_words_of_his_request(monkeypatch, text):
 def test_a_search_never_types_what_looks_like_his(monkeypatch, text):
     a = _agent(monkeypatch, sends="")
     out = a.run(input={"index": 2, "text": text})
-    assert out.error == browser_job.TYPE_ERROR and a.done == []
+    assert out.error == browser_agent.TYPE_ERROR and a.done == []
 
 
 def test_on_a_search_the_sites_own_requests_go_and_nothing_is_held():
@@ -299,7 +299,7 @@ def test_the_gates_stop_keeps_its_host_on_the_job():
 @pytest.mark.parametrize("keys", ["Enter", "Return", "Space", "Control+Enter"])
 def test_a_key_on_a_button_that_would_commit_him_is_not_pressed(monkeypatch, keys):
     a = _agent(monkeypatch, commits=True)
-    assert a.run(send_keys={"keys": keys}).error == browser_job.COMMIT_ERROR and a.done == []
+    assert a.run(send_keys={"keys": keys}).error == browser_agent.COMMIT_ERROR and a.done == []
     a = _agent(monkeypatch, commits=False)
     assert a.run(send_keys={"keys": keys}) == "done by browser-use" and len(a.done) == 1
 
@@ -310,7 +310,7 @@ def test_a_key_on_a_button_that_would_commit_him_is_not_pressed(monkeypatch, key
 def test_keys_never_type_words(monkeypatch, keys, pressed):
     a = _agent(monkeypatch)
     out = a.run(send_keys={"keys": keys})
-    assert (a.done != []) is pressed and (pressed or out.error == browser_job.KEYS_ERROR)
+    assert (a.done != []) is pressed and (pressed or out.error == browser_agent.KEYS_ERROR)
 
 
 _RUN_KEY = """

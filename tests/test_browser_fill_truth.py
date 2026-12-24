@@ -9,7 +9,7 @@ from test_browser_fill import _fill, _job, _last_job, _level, world  # noqa: F40
 from brain_fakes import brain_db  # noqa: F401
 
 from app.brain import lang
-from app.features import browser_ask, browser_job, browser_store, browser_view
+from app.features import browser_agent, browser_ask, browser_job, browser_store, browser_view
 from app.features import browser_told
 
 MODEL = "The form could not be completed because the user did not provide all required information."
@@ -353,14 +353,14 @@ def test_an_agent_done_before_the_final_send_is_told_to_press_it_and_he_is_asked
     asks_him, runs = browser_job.AGENT, []
 
     async def agent(row, gate, client, tab, user_id, asked):
-        runs.append(browser_job._task(row))
+        runs.append(browser_agent._task(row))
         if len(runs) < 3:
             return {"status": browser_store.DONE, "result": "The order page is ready."}
         return await asks_him(row, gate, client, tab, user_id, asked)
     monkeypatch.setattr(browser_job, "AGENT", agent)
     out = _fill("en")
     assert out["needs_confirmation"] and len(runs) == 3
-    assert browser_job._NUDGE not in runs[0] and runs[1].endswith(browser_job._NUDGE)
+    assert browser_agent._NUDGE not in runs[0] and runs[1].endswith(browser_agent._NUDGE)
     assert _job(_last_job())["status"] == browser_store.HELD
 
 

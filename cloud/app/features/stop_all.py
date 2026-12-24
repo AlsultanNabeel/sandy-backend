@@ -3,7 +3,7 @@ switch). Typed in the chat it stops by the code itself (`asks`, `loop`), never l
 
 Stopped (`sandy_users.stopped_at`), an account's tasks do not run and count no failure
 (`task_runner.run`), the browser's tools refuse (`tools_browser`), and every browser job still
-running stops and closes its session (`browser_job.stop_for`), as every background job does
+running stops and closes its session (`browser_sessions.stop_for`), as every background job does
 (`jobs.stop_for`). Reminders still ring: they are his, not work Sandy does on her own. One word or one
 tap (`resume`) brings it all back. A reset forgets it (`account_delete.USER_ROW_FORGOTTEN`).
 """

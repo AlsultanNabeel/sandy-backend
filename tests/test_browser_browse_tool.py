@@ -1,5 +1,5 @@
 """`page_browse` (`tools_browser`, behind the `browser` switch): a request on a named site, with its
-filters and sorting, goes to a search on that site (`browser_job.BROWSE`), not to the web search.
+filters and sorting, goes to a search on that site (`browser_store.BROWSE`), not to the web search.
 What it read comes back as the site's words; one that outlasts the wait goes on in the background
 and tells him in his chat. It is given none of his values, and with no site it asks which."""
 from __future__ import annotations

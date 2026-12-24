@@ -12,11 +12,11 @@ from pymongo.errors import PyMongoError
 
 from app import config
 from app.db import get_db
-from app.features.browser_job import (
-    AGENT_RUN_S, MAX_STEPS, MORE_PAGES, NUDGES, RUN_S, STEP_S, TRUST, TRUST_ID, UNTRUSTED,
-    trust_question,
-)
+from app.features.browser_agent import MAX_STEPS, NUDGES, STEP_S
 from app.features.browser_ask import HOLD_S
+from app.features.browser_job import (
+    AGENT_RUN_S, MORE_PAGES, RUN_S, TRUST, TRUST_ID, UNTRUSTED, trust_question,
+)
 from app.features.browser_store import BROWSE, DONE, HANDED, HELD, STOPPED, _coll, get
 
 logger = logging.getLogger(__name__)

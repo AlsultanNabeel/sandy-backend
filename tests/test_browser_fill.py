@@ -22,7 +22,7 @@ from cdp_fake import FakeCDP
 from app import notify
 from app.brain import browser_guard, lang, loop, pending, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_ask, browser_job, browser_page, browser_sessions, browser_sites, browser_store, browser_told, browser_view, stop_all, usage_store
+from app.features import browser_agent, browser_ask, browser_fast, browser_job, browser_page, browser_sessions, browser_sites, browser_store, browser_told, browser_view, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -417,12 +417,12 @@ def test_the_real_agent_is_built_on_our_model_the_sites_domains_and_the_gate(mon
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "apply", "args": {"details": "Name: N"}}
     gate = browser_gate.Gate("forms.example.com")
-    out = asyncio.run(browser_job._agent(row, gate, FakeCDP(), "s1", "userA", {}))
+    out = asyncio.run(browser_agent._agent(row, gate, FakeCDP(), "s1", "userA", {}))
     assert out == {"status": browser_store.DONE} and built["stopped"]
     assert built["session"]["allowed_domains"] == ["forms.example.com", "*.forms.example.com"]
     assert built["session"]["cross_origin_iframes"] is False
     agent = built["agent"]
-    assert isinstance(agent["llm"], SandyLLM) and agent["use_judge"] is False and built["steps"] == browser_job.MAX_STEPS
+    assert isinstance(agent["llm"], SandyLLM) and agent["use_judge"] is False and built["steps"] == browser_agent.MAX_STEPS
     excluded = set(agent["tools"].registry.registry.actions)
     assert not excluded & {"evaluate", "navigate", "search", "upload_file"} and {"click", "input"} <= excluded
     # Every way it acts on the page is the gate's to know, a click by place too (`test_browser_point`).
@@ -526,7 +526,7 @@ def _tools(monkeypatch, sends, field=None, said=(), name=""):
     asked = {}
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "apply", "args": {},
            "values": json.dumps(fill_values.his_values(list(said), name), ensure_ascii=False)}
-    asyncio.run(browser_job._agent(row, gate, client, "s1", "userA", asked))
+    asyncio.run(browser_agent._agent(row, gate, client, "s1", "userA", asked))
     client.gate = gate
     page = NS(agent_focus_target_id="t1")
 
@@ -819,7 +819,7 @@ def _stops(monkeypatch, cost=0.0, steps=1):
            "created_at": browser_store._now()}
     with trace_store.background("userA", "browser_fill") as trace:
         trace.add_fee("x", cost)
-        out = asyncio.run(browser_job._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
+        out = asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
     return out, built["stopped"]
 
 
@@ -830,9 +830,9 @@ def test_a_fill_that_reaches_its_cost_stops(world, monkeypatch):
 
 
 def test_a_fill_takes_no_more_steps_than_its_own(world, monkeypatch):
-    out, stopped = _stops(monkeypatch, steps=browser_job.MAX_STEPS + 1)
+    out, stopped = _stops(monkeypatch, steps=browser_agent.MAX_STEPS + 1)
     assert stopped and out == {"status": browser_store.FAILED, "reason": "steps"}
-    _, stopped = _stops(monkeypatch, steps=browser_job.MAX_STEPS)
+    _, stopped = _stops(monkeypatch, steps=browser_agent.MAX_STEPS)
     assert not stopped
 
 
@@ -947,7 +947,7 @@ def test_what_came_of_a_fill_is_told_once_whoever_tells_it(world, monkeypatch, b
 def test_nothing_of_the_held_request_resend_is_left():
     from app.brain import browser_gate
     for name in ("_resend_js", "_from_send", "_FORM_TYPES", "_send"):
-        assert not hasattr(browser_job, name)
+        assert not any(hasattr(m, name) for m in (browser_job, browser_ask, browser_agent, browser_page, browser_fast))
     for name in ("replay", "allow_one", "held"):
         assert not hasattr(browser_gate.Gate("x.com"), name)
 
@@ -1610,7 +1610,7 @@ def _last_job():
 
 
 def test_the_fills_limits_are_three_minutes_fast_six_for_the_agent_and_thirty_seconds_a_step():
-    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_job.STEP_S == 30
+    assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_agent.STEP_S == 30
     assert browser_ask.HOLD_S == 5 * 60
 
 
@@ -1657,7 +1657,7 @@ def test_a_step_that_hangs_stops_the_fill_and_says_why(monkeypatch):
     from browser_use.tools.service import Tools
 
     from app.brain import browser_gate
-    monkeypatch.setattr(browser_job, "STEP_S", 0.3)
+    monkeypatch.setattr(browser_agent, "STEP_S", 0.3)
     built = {}
 
     class Session:
@@ -1678,13 +1678,13 @@ def test_a_step_that_hangs_stops_the_fill_and_says_why(monkeypatch):
     monkeypatch.setattr(browser_use, "BrowserSession", Session)
     monkeypatch.setattr(Tools, "act", lambda *a, **kw: None)
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
-    monkeypatch.setattr(browser_store, "get", lambda job: {})
+    monkeypatch.setattr(browser_agent, "get", lambda job: {})
     client = FakeCDP({"Runtime.evaluate": {"result": {"value": "{}"}}})
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "x", "args": {}, "values": "[]"}
     began = time.monotonic()
-    out = asyncio.run(browser_job._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
+    out = asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
     assert out == {"status": browser_store.FAILED, "reason": "step_slow"} and time.monotonic() - began < 3
-    assert built["step_timeout"] >= browser_job.STEP_S
+    assert built["step_timeout"] >= browser_agent.STEP_S
 
 
 @pytest.mark.parametrize("language, words", [("ar", "خطوة علقت"), ("en", "a step got stuck")])
@@ -1700,9 +1700,8 @@ def test_a_fill_in_the_background_writes_where_it_is_in_his_chat_and_never_pushe
     world.mode = "slow"
     pushed = []
     monkeypatch.setattr(browser_told, "_push", lambda uid, body: pushed.append(body))
-    monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
-    monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
-    monkeypatch.setattr(browser_job, "PROGRESS_S", 0.5)
+    for at, name, seconds in ((browser_store, "WAIT_S", 0.3), (browser_job, "WAIT_S", 0.3), (browser_job, "PROGRESS_S", 0.5)):
+        monkeypatch.setattr(at, name, seconds)
     _fill(language, thread=C9)
     _wait_for(lambda: any(words in m["text"] for m in (brain_db["conversations"].find_one({"_id": C9}) or {})
                           .get("messages") or []), seconds=5)
@@ -1750,7 +1749,7 @@ def test_a_connection_that_never_closes_never_hangs_the_fill(monkeypatch):
     from browser_use.tools.service import Tools
 
     from app.brain import browser_gate
-    monkeypatch.setattr(browser_job, "STOP_S", 0.3)
+    monkeypatch.setattr(browser_agent, "STOP_S", 0.3)
 
     class Session:
         def __init__(self, **kw):
@@ -1771,7 +1770,7 @@ def test_a_connection_that_never_closes_never_hangs_the_fill(monkeypatch):
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "x", "args": {}, "values": "[]"}
     began = time.monotonic()
-    out = asyncio.run(browser_job._agent(row, browser_gate.Gate("forms.example.com"), FakeCDP({}), "s1", "userA", {}))
+    out = asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), FakeCDP({}), "s1", "userA", {}))
     assert out["status"] == browser_store.DONE and time.monotonic() - began < 3
 
 

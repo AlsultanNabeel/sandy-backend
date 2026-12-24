@@ -43,7 +43,7 @@ blocked (`Network.setBlockedURLs`) and watched
     a value Sandy typed on the page (`typed`) is failed and stops the fill (`LEAK`), a GET for an
     image too, and its host is never asked about.
 
-A search on a site for him (`browsing`, `browser_job.BROWSE`) types only the words of his request,
+A search on a site for him (`browsing`, `browser_store.BROWSE`) types only the words of his request,
 never a value of his: what goes to the page's own site and the hosts he trusts goes, a search, a
 filter or a sort, and nothing is held for him; what it types is never watched as his. Another site
 is as for a fill: what a page loads goes, anything that sends is failed. What stops a step that
@@ -394,7 +394,7 @@ class Gate:
         self.last_field = ""
         self.at = ""
         self.on_hold: Optional[Callable[[Dict[str, Any]], None]] = None
-        # Whether his yes is already asked for (`browser_job._answer`): what a change he asked for
+        # Whether his yes is already asked for (`browser_ask._answer`): what a change he asked for
         # makes is blocked, never held for a second question.
         self.waiting = False
         # The tab and frame whose one send his yes lets through, until it goes (`approve`).
@@ -418,7 +418,7 @@ class Gate:
         # Each page's own session on our connection, by its target (the real click is made there).
         self.sessions: Dict[str, str] = {}
         # A form in pages: the tab and moment of the last step's click, its sends so far, the steps
-        # taken, and what he filled on each page before it (`browser_job._hold` shows them all).
+        # taken, and what he filled on each page before it (`browser_ask._hold` shows them all).
         self.stepping: Optional[Tuple[str, float]] = None
         self.step_sends = 0
         self.steps = 0
