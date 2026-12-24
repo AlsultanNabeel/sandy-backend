@@ -42,8 +42,9 @@ from app.api.voice_ws._config import (
     _HELD_MS_MAX,
     _JUDGED_MAX_BYTES,
     _SILENCE_GAP_S,
-    _COMPRESS_TRIGGER_TOKENS,
-    _COMPRESS_WINDOW_TOKENS,
+    _CHARS_PER_TOKEN,
+    _TALK_KEPT_TOKENS,
+    _TALK_MAX_TOKENS,
     _VAD_FLOOR_FACTOR,
     _VAD_FLOOR_MIN_FRAMES,
     _VAD_FLOOR_MS,
@@ -678,6 +679,25 @@ _LANGUAGE_RE = re.compile(r"language", re.IGNORECASE)
 _LANGUAGE_REFUSED: set[str] = set()
 
 
+def _compression(types, instruction: str, tools):
+    """The sliding window for this call: its fixed part (the instruction and the tools'
+    declarations, never dropped) plus `_TALK_MAX_TOKENS` of talk sets off a cut, which keeps
+    the fixed part and `_TALK_KEPT_TOKENS` of the latest talk."""
+    import json
+
+    chars = len(instruction or "")
+    for tool in tools or []:
+        for decl in tool.function_declarations or []:
+            chars += len(json.dumps(decl.model_dump(exclude_none=True, mode="json"),
+                                    ensure_ascii=False))
+    fixed = int(chars / _CHARS_PER_TOKEN)
+    logger.info("[voice_ws] context: about %d tokens fixed, cut at %d, %d kept",
+                fixed, fixed + _TALK_MAX_TOKENS, fixed + _TALK_KEPT_TOKENS)
+    return types.ContextWindowCompressionConfig(
+        trigger_tokens=fixed + _TALK_MAX_TOKENS,
+        sliding_window=types.SlidingWindow(target_tokens=fixed + _TALK_KEPT_TOKENS))
+
+
 def _thinking_for(model: str):
     """The thinking setting this Live model accepts, or None to send none."""
     from google.genai import types
@@ -1038,11 +1058,7 @@ async def _live_session(ws, remote: str) -> None:
 
             # Resumption (reconnect after GoAway with state intact) and context
             # compression keep long calls alive past Google's ~10/15-minute limits.
-            context_window_compression=types.ContextWindowCompressionConfig(
-                trigger_tokens=_COMPRESS_TRIGGER_TOKENS,
-                sliding_window=types.SlidingWindow(
-                    target_tokens=_COMPRESS_WINDOW_TOKENS),
-            ),
+            context_window_compression=_compression(types, system_instruction, live_tools),
         )
         # The thinking setting is per model, set at each dial (`_thinking_for`).
 

@@ -30,17 +30,46 @@ def test_the_session_is_told_to_compress_instead_of_dying():
     import pathlib
 
     import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws._config import (
-        _COMPRESS_TRIGGER_TOKENS,
-        _COMPRESS_WINDOW_TOKENS,
-    )
 
     src = pathlib.Path(session_mod.__file__).read_text(encoding="utf-8")
-    assert "context_window_compression" in src
+    assert "context_window_compression=_compression(" in src
     assert "session_resumption" in src
-    # Google's numbers: audio accumulates about twenty-five tokens a second.
-    assert _COMPRESS_TRIGGER_TOKENS >= 20_000
-    assert 0 < _COMPRESS_WINDOW_TOKENS < _COMPRESS_TRIGGER_TOKENS
+
+
+def test_the_window_keeps_the_talk_whatever_the_instruction_size():
+    """24 Dec 2026: every turn of a real call reported the same context, about 25,600
+    tokens, and she asked again what he had just answered. The instruction and the tools
+    alone were over the fixed trigger (25,000) and the window (8,000); the sliding window
+    never drops them (Google: system instructions «always stay at the beginning»), so each
+    cut threw away every turn before. Both numbers now start from the call's own fixed part."""
+    from google.genai import types
+
+    from app.api.voice_ws._config import _TALK_KEPT_TOKENS, _TALK_MAX_TOKENS
+    from app.api.voice_ws.session import _compression
+
+    tool = types.Tool(function_declarations=[types.FunctionDeclaration(
+        name="recall", description="ابحثي بذاكرته " * 2000)])
+    for chars in (2_000, 60_000, 200_000):
+        instruction = "ساندي " * (chars // 6)
+        bare = _compression(types, instruction, [])
+        fixed = len(instruction) / 3.2       # fewer tokens than this many characters
+        kept = bare.sliding_window.target_tokens
+        assert kept >= fixed + _TALK_KEPT_TOKENS, (chars, kept)
+        assert bare.trigger_tokens >= fixed + _TALK_MAX_TOKENS
+        assert bare.trigger_tokens > kept
+        with_tools = _compression(types, instruction, [tool])
+        assert with_tools.sliding_window.target_tokens >= kept + 24_000 / 3.2, \
+            "the tools' declarations are part of what is never dropped"
+    # Five minutes of both voices at Google's twenty-five tokens a second.
+    assert _TALK_KEPT_TOKENS >= 5 * 60 * 25
+    assert _TALK_MAX_TOKENS > _TALK_KEPT_TOKENS
+
+
+def test_the_probe_dials_with_the_calls_own_window():
+    import pathlib
+
+    probe = (pathlib.Path(__file__).resolve().parent.parent / "scripts" / "voice_probe.py")
+    assert "_compression(types, instruction, live_tools" in probe.read_text(encoding="utf-8")
 
 
 def test_the_chunk_sent_to_gemini_is_the_size_google_asks_for():

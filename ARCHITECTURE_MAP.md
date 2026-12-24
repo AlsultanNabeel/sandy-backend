@@ -2070,6 +2070,16 @@ the next turn gets `speech_lang.steer` as a context note (`send_client_content`,
 `turn_complete=False`, so no reply of its own). His words are kept as heard; a turn heard as a
 third language does not move the call's language (`_spoken_in` keeps the last one).
 
+**A long call keeps its talk** (`session._compression`, 24 Dec 2026). Context compression is on
+(an audio session dies at fifteen minutes without it), and Gemini's sliding window never drops the
+instruction or the tools' declarations. So both limits start from that fixed part, counted from
+the call's own instruction and tools (`_CHARS_PER_TOKEN`, 2.5, on the low side): a cut comes at
+fixed + `_TALK_MAX_TOKENS` (16,000) and keeps fixed + `_TALK_KEPT_TOKENS` (8,000, about five
+minutes of both voices). With fixed numbers (25,000 and 8,000) under a fixed part of 25,600 every
+turn dropped all the ones before, and she asked again what he had just answered. Each session open
+logs `context: about N tokens fixed, cut at T, K kept`; `scripts/voice_probe.py` with several
+`--say` prints the context each turn reports.
+
 **A call ends by itself on the server too** (`session._call_watchdog`), for the robot and the
 app alike: `call_idle` after `SANDY_CALL_IDLE_S` (90 s) with neither a turn she understood (`understood_at`:
 words in its transcript, not dropped by `noise`, so a TV in the room does not hold it) nor her voice, and `call_time_limit` at `SANDY_CALL_MAX_MIN`

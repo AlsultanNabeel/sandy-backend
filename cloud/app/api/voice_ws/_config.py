@@ -145,9 +145,17 @@ _VAD_MAX_UTTER_MS = 15000.0
 _CHUNK_BYTES = 1280
 
 
-# ضغط سياق الجلسة (وإلا بتموت عند ربع ساعة).
-_COMPRESS_TRIGGER_TOKENS = 25_000
-_COMPRESS_WINDOW_TOKENS = 8_000
+# Context compression (without it an audio session dies at fifteen minutes). The sliding window
+# never drops the instruction or the tools (they «always stay at the beginning»), so both limits
+# are the call's own fixed part plus room for the talk (`session._compression`): fixed at 25,000
+# and 8,000 under a fixed part of 25,600 (24 Dec 2026), every turn dropped all the ones before.
+# The talk kept after a cut: about five minutes of both voices at 25 tokens a second.
+_TALK_KEPT_TOKENS = 8_000
+# The talk that sets off a cut, back down to what is kept.
+_TALK_MAX_TOKENS = 16_000
+# Characters a token, on the low side (measured 2.6 on the instruction, 3.1 on the tools'
+# declarations): too few tokens counted would cut the talk, too many only keep a little more.
+_CHARS_PER_TOKEN = 2.5
 # صمت ينهي الدور (مع `_still_the_same_sentence` اللي بيرجّع الدور لو كمّل جملته).
 _VAD_SILENCE_MS = int(os.getenv("SANDY_VAD_SILENCE_MS", "900"))
 _VAD_MIN_UTTER_MS = int(os.getenv("SANDY_VAD_MIN_MS", "300"))      # أقصر = نتجاهله
