@@ -20,7 +20,7 @@ CONFIG_H = ROOT / "firmware" / "brain-core" / "main" / "include" / "config.h"
     (str(compat.APP_CURRENT), True), (str(compat.APP_PREVIOUS), True),
     (str(compat.APP_CURRENT + 5), True),               # newer than the server knows
     (str(compat.APP_PREVIOUS - 1), False),             # older than the one before
-    ("abc", True),                                     # unreadable is served, never locked out
+    ("abc", True), ("²", True), ("٣", True),           # unreadable is served, never locked out
 ])
 def test_the_app_is_served_from_the_one_before_the_current(said, ok):
     assert compat.app_supported(said) is ok

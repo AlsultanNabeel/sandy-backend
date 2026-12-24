@@ -32,7 +32,7 @@ def app_version(said) -> int | None:
     text = str(said if said is not None else "").strip()
     if not text:
         return APP_SILENT
-    return int(text) if text.isdigit() else None
+    return int(text) if text.isascii() and text.isdigit() else None   # not "²" or "٣"
 
 
 def app_supported(said) -> bool:
