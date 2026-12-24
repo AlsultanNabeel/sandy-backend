@@ -57,7 +57,7 @@ user. Setup and test commands are in [`README.md`](README.md).
   fire-and-forget tasks. (Long-lived loops are exempt.)
 
 ## C3b. What "fire-and-forget" means
-C3 bans raw `threading.Thread` for fire-and-forget work. Three shapes are outside
+C3 bans raw `threading.Thread` for fire-and-forget work. Four shapes are outside
 it and must say so where they sit:
 
 - **A long-lived singleton** started once for the life of the process: the
@@ -72,6 +72,8 @@ it and must say so where they sit:
 - **A running turn's stop watch** (`brain/stops.Watch`): it reads the app's stop beside the
   turn and ends when the turn's steps do, one per turn, so bounded the same way. On the
   background pool a long turn would hold a worker the whole time.
+- **A station's reader** (`voice_ws/radio_relay._Feeder`): it opens and decodes one radio
+  station for as long as it plays, one per open radio, bounded by `RADIO_MAX`.
 
 Reads a request waits on and runs side by side (the chat prompt's blocks) go
 through `utils/thread_pool.at_once`, the request path's own pool, for the same
@@ -96,7 +98,8 @@ never the older state.
   persona text) is product copy, not a user-addressing assumption. Leave it.
 
 ## C6. Config
-- Read env vars only in `app.config`. Other modules import the named constant.
+- New settings are read in `app.config`, and other modules import the named constant. Some
+  modules still read their own; don't add to them. Every variable is in `.env.example`.
 - Critical-but-missing config fails fast at boot (see `validate_config`);
   optional-but-missing config only disables its own feature.
 
@@ -168,6 +171,6 @@ request took effect.
 Never write a success sentence without `ok`. The voice path marks everything that
 did not happen (`brain/voice.py::_tagged`), because an unmarked refusal is what
 Gemini reads as success and confirms to the user, and it marks them differently:
-`[فشل التنفيذ]` for breakage, `[لم يُنفَّذ]` for a refusal. Calling «ما لقيت
+`[فشل التنفيذ]` / `[failed]` for breakage, `[لم يُنفَّذ]` / `[not done]` for a refusal. Calling «ما لقيت
 جهاز بهالاسم، أي واحد تقصد؟» a failed execution makes her abandon a
 disambiguation the user is halfway through.

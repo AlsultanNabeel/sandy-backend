@@ -56,7 +56,7 @@ noise floor, and sound-direction stops working.
 
 | GPIO | Why |
 |---|---|
-| 33–37 | Octal PSRAM on the N16R8 |
+| 33 to 37 | Octal PSRAM on the N16R8 |
 | 0, 3, 45, 46 | Strapping pins |
 | 43, 44 | UART0 console (TX/RX) |
 | 19, 20 | Native USB D− / D+ |
