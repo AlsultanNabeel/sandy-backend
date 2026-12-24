@@ -435,10 +435,10 @@ PHRASES = {
                             "en": "I couldn't search — the search service isn't available right now."},
     "research_error": {"ar": "ما قدرت أجد نتائج عن '{query}' — خطأ في الاتصال بخدمة البحث.",
                        "en": "I couldn't find results for '{query}' — the search service didn't answer."},
+    "research_no_credit": {"ar": "ما قدرت أبحث بالنت، رصيد خدمة البحث خلص.", "en": "I couldn't search the web, the search service's credit has run out."},
     "research_none": {"ar": "ما قدرت أجد نتائج عن '{query}' الآن. جرب مرة ثانية لاحقاً.",
                       "en": "I couldn't find results for '{query}' right now. Try again later."},
-    "research_unclear": {"ar": "ما قدرت أجد نتائج واضحة عن '{query}'.",
-                         "en": "I couldn't find clear results for '{query}'."},
+    "research_unclear": {"ar": "ما قدرت أجد نتائج واضحة عن '{query}'.", "en": "I couldn't find clear results for '{query}'."},
     # Tasks (`brain/task_runner.py`, `brain/tools_tasks.py`).
     "task_changes_new": {"ar": "أبلّغك عن الجديد بس (اللي بينزل عن الصفحة ما ببلّغ عنه)",
                          "en": "only about what's new (not what drops off the page)"},
