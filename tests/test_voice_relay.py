@@ -20,7 +20,7 @@ import mongomock  # noqa: E402
 from call_source import fake_in_call
 
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import carried, handshake, live_dial, memory, playback, session as sess, tool_rounds  # noqa: E402
+from app.api.voice_ws import carried, handshake, live_dial, live_relay, memory, playback, session as sess, tool_rounds  # noqa: E402
 from app.api.voice_ws.speaker import _RecentAudio  # noqa: E402
 
 PCM = "audio/pcm;rate=24000"
@@ -114,7 +114,7 @@ async def alone(ws, gemini, state, reader=None):
     """The relay with no call around it: what the call would carry is made and closed here."""
     state["carried"] = carried._Carried()
     try:
-        await sess._live_to_device(ws, gemini, _RecentAudio(), state, reader=reader)
+        await live_relay._live_to_device(ws, gemini, _RecentAudio(), state, reader=reader)
     finally:
         state["carried"].close()
 

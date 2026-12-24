@@ -146,7 +146,7 @@ class _Manager:
 
 @pytest.fixture()
 def call(monkeypatch, brain_db):  # noqa: F811
-    from app.api.voice_ws import _config, handshake, listen, memory, session as sess
+    from app.api.voice_ws import _config, handshake, listen, live_relay, memory, session as sess
     from app.brain import tools_listen
 
     monkeypatch.setenv("SANDY_FLAGS", '{"listen": ["u1"]}')
@@ -158,7 +158,7 @@ def call(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setattr(sess, "session_context_for", lambda *a: "")
     monkeypatch.setattr(sess, "remember_live_model", lambda name: None)
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
-    monkeypatch.setattr(sess, "_save_voice_turn", lambda *a: None)
+    monkeypatch.setattr(live_relay, "_save_voice_turn", lambda *a: None)
     seconds = {"voice": [], "listen": []}
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: seconds["voice"].append(s))
     monkeypatch.setattr(sess, "add_listen_seconds", lambda who, s: seconds["listen"].append(s))

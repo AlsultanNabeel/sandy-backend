@@ -174,12 +174,12 @@ class _Talking(_Gemini):
 
 
 def test_a_call_that_never_stops_ends_at_the_maximum(live, monkeypatch):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import live_relay, session as sess
 
     async def _open(client, config, only=""):
         return _Manager(), _Talking(), "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
-    monkeypatch.setattr(sess, "_save_voice_turn", lambda *a: None)
+    monkeypatch.setattr(live_relay, "_save_voice_turn", lambda *a: None)
     ws = _Socket(_voice())
     took = live(ws, idle_s=0.6, max_s=2.0, within_s=10)
     assert 1.5 < took < 8, "turns she understands must keep it past the quiet stretch"

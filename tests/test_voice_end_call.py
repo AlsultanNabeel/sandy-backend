@@ -87,7 +87,7 @@ class _Manager:
 
 @pytest.fixture()
 def call(monkeypatch):
-    from app.api.voice_ws import _config, memory, session as sess
+    from app.api.voice_ws import _config, live_relay, memory, session as sess
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
     monkeypatch.setattr(sess, "_build_cached_instruction", lambda who, channel=None: "تعليمات")
@@ -98,7 +98,7 @@ def call(monkeypatch):
     monkeypatch.setattr(sess, "remember_live_model", lambda name: None)
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: None)
-    monkeypatch.setattr(sess, "_save_voice_turn", lambda *a: None)
+    monkeypatch.setattr(live_relay, "_save_voice_turn", lambda *a: None)
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 60.0)
     memory.set_voice_identity("u1")
     memory.set_voice_channel(_config._ROBOT_CHANNEL)
@@ -169,11 +169,11 @@ def test_she_is_told_only_the_tool_ends_a_call():
 
 
 def test_a_goodbye_that_never_finishes_still_hangs_up():
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import live_relay, session as sess
 
     async def run():
         state = {"call_deadline": time.monotonic() + 60, "call_started": time.monotonic(),
-                 "end_asked_at": time.monotonic() - 2 * sess._GOODBYE_MAX_S}
+                 "end_asked_at": time.monotonic() - 2 * live_relay._GOODBYE_MAX_S}
         await asyncio.wait_for(sess._call_watchdog(state), 3)
         return state
 

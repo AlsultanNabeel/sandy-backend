@@ -139,11 +139,11 @@ class _Ws:
 
 
 def _relay(monkeypatch, heard: str, suspect: bool, language: str = ""):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import live_relay
     from test_voice_relay import alone
 
     saved = []
-    monkeypatch.setattr(sess, "_save_voice_turn", lambda *a: saved.append(a))
+    monkeypatch.setattr(live_relay, "_save_voice_turn", lambda *a: saved.append(a))
     ws = _Ws()
     state = {"turn_suspect": suspect, **({"lang": language} if language else {})}
     asyncio.run(alone(ws, _Live(heard), state))

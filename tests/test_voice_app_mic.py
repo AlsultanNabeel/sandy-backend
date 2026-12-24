@@ -234,7 +234,7 @@ def test_the_app_hands_every_frame_to_gemini_and_never_ends_a_turn_itself(loop):
 
 
 def test_a_question_whose_transcript_has_no_words_is_not_saved_as_dots():
-    from app.api.voice_ws.session import _HAS_LETTERS
+    from app.api.voice_ws.live_relay import _HAS_LETTERS
 
     assert _HAS_LETTERS.search(". . . .") is None
     assert _HAS_LETTERS.search("اعرف عن المصطلحات") is not None

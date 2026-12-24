@@ -20,7 +20,7 @@ ALLOWED = {
     ("api/voice_ws/spoken_turn.py", "tell", "send_client_content"):
         "on his call, after her turn: the honesty correction (answered) and the language note "
         "(kept for her next turn, no reply of its own)",
-    ("api/voice_ws/session.py", "_inbox_loop", "send_client_content"):
+    ("api/voice_ws/live_relay.py", "_inbox_loop", "send_client_content"):
         "background work he asked for, said on the call he still has open (spoken_by: job)",
     ("api/voice_ws/listen_mode.py", "stop_listening", "send_client_content"):
         "listening mode he started ends, and she asks him about it on his call",
@@ -75,7 +75,7 @@ def test_every_voice_and_sound_is_named_and_his():
 
 
 def test_the_one_turn_the_server_begins_is_marked_as_the_jobs():
-    source = (APP / "api/voice_ws/session.py").read_text(encoding="utf-8")
+    source = (APP / "api/voice_ws/live_relay.py").read_text(encoding="utf-8")
     start = source.index("async def _inbox_loop")
     body = source[start:source.index("\n    async def ", start)]
     assert '"job"' in body and "spoken_by" in body and "job_id" in body

@@ -220,7 +220,7 @@ class _Manager:
 
 
 def _call(monkeypatch, gemini, save=None):
-    from app.api.voice_ws import memory, session as sess
+    from app.api.voice_ws import live_relay, memory, session as sess
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
     monkeypatch.setattr(sess, "_build_cached_instruction", lambda who, channel=None: "تعليمات")
@@ -231,7 +231,7 @@ def _call(monkeypatch, gemini, save=None):
     monkeypatch.setattr(sess, "remember_live_model", lambda name: None)
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: None)
-    monkeypatch.setattr(sess, "_save_voice_turn", save or (lambda *a: None))
+    monkeypatch.setattr(live_relay, "_save_voice_turn", save or (lambda *a: None))
 
     async def _open(client, config, only=""):
         return _Manager(), gemini, "fake-live", None

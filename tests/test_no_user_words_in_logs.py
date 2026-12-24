@@ -11,6 +11,7 @@ APP = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
 
 # file -> the names that hold the user's words there
 WORDS = {
+    "api/voice_ws/live_relay.py": {"user_text", "sandy_text", "t"},
     "api/voice_ws/session.py": {"user_text", "sandy_text", "t"},
     "api/voice_ws/listen_mode.py": {"said", "text"},
     "api/voice_ws/playback.py": {"heard", "words", "turn"},
