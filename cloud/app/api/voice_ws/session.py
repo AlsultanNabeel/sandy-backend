@@ -23,6 +23,8 @@ from app.api.voice_ws._config import (
     forget_live_model,
     live_model_candidates,
     pinned_live_model,
+    refused,
+    remember_refusal,
     remember_live_model,
     _ANTI_REPLAY_MS,
     _APP_DUPLEX,
@@ -670,13 +672,12 @@ _REFUSAL_FRAME = {"quota": "live_quota", "key": "server_error", "timeout": "live
 # (3.7 without). Each line says it its own way: the 2.5 native-audio models take a zero
 # budget, the 3.x line refuses a budget at the first frame («1007 Thinking budget is not
 # supported for this model») and takes the lowest level instead. A model that refuses
-# either is dialled again with none, and remembered for the life of the process.
+# either is dialled again with none, and remembered on the pinned model's row
+# (`_config.remember_refusal`), so a restart does not pay that dial again.
 _THINKING_RE = re.compile(r"thinking", re.IGNORECASE)
-_THINKING_REFUSED: set[str] = set()
 # The speech language (`speech_lang.LANGUAGE_CODE`) the same way: Google documents no support
 # for it on the native-audio models, so one that refuses it is dialled again without it.
 _LANGUAGE_RE = re.compile(r"language", re.IGNORECASE)
-_LANGUAGE_REFUSED: set[str] = set()
 
 
 def _compression(types, instruction: str, tools):
@@ -702,7 +703,7 @@ def _thinking_for(model: str):
     """The thinking setting this Live model accepts, or None to send none."""
     from google.genai import types
 
-    if model in _THINKING_REFUSED:
+    if refused("thinking", model):
         return None
     if model.startswith("gemini-3"):
         return types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL,
@@ -718,7 +719,7 @@ def _config_for(config, model: str):
     if config is None:
         return None
     update: Dict[str, Any] = {"thinking_config": _thinking_for(model)}
-    if model in _LANGUAGE_REFUSED and config.speech_config is not None:
+    if refused("language", model) and config.speech_config is not None:
         update["speech_config"] = config.speech_config.model_copy(
             update={"language_code": None})
     return config.model_copy(update=update)
@@ -731,11 +732,11 @@ def _refused_setting(model: str, dialled, exc: BaseException) -> bool:
         return False
     text = str(exc)
     if dialled.thinking_config is not None and _THINKING_RE.search(text):
-        _THINKING_REFUSED.add(model)
+        remember_refusal("thinking", model)
         return True
     speech = dialled.speech_config
     if speech is not None and speech.language_code and _LANGUAGE_RE.search(text):
-        _LANGUAGE_REFUSED.add(model)
+        remember_refusal("language", model)
         return True
     return False
 

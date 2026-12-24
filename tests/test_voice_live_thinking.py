@@ -65,12 +65,19 @@ def loop():
 
 
 @pytest.fixture(autouse=True)
-def _fresh():
-    import app.api.voice_ws.session as session_mod
+def _fresh(monkeypatch):
+    import mongomock
 
-    session_mod._THINKING_REFUSED.clear()
+    import app.api.voice_ws._config as cfg
+    import app.db as appdb
+    import app.utils.thread_pool as tp
+
+    monkeypatch.setattr(tp, "submit_background", lambda fn, *a, _label=None, **k: fn(*a, **k))
+    appdb.configure(mongomock.MongoClient()["t"])
+    cfg._reset_live_model_cache()
     yield
-    session_mod._THINKING_REFUSED.clear()
+    cfg._reset_live_model_cache()
+    appdb.reset()
 
 
 def _config():
@@ -127,8 +134,28 @@ def test_a_model_that_refuses_any_thinking_is_dialled_again_without_it(monkeypat
     assert name == "gemini-3.8-live", err
     assert live.dials[0][1] is not None
     assert live.dials[1] == ("gemini-3.8-live", None)
-    # Remembered for this process: the next call does not pay the refused dial again.
+    # Remembered: the next call does not pay the refused dial again.
     assert session_mod._thinking_for("gemini-3.8-live") is None
+
+
+def test_a_refusal_outlives_the_process(monkeypatch, loop):
+    """24 Dec 2026: the first call after each restart dialled with a thinking level the model
+    refuses (1007) and then again. The refusal is kept with the pinned model, so a new
+    process dials once."""
+    import app.api.voice_ws._config as cfg
+
+    names = ["gemini-3.8-live"]
+    _dial(monkeypatch, loop, _Live(refuse_any=set(names)), names)
+    from app.db import get_db
+
+    row = get_db()[cfg._LIVE_MODEL_COLL].find_one({"_id": cfg._LIVE_MODEL_ID}) or {}
+    assert (row.get("refused") or {}).get("thinking") == names, row
+    cfg._reset_live_model_cache()          # the dyno restarted; the database is the same
+
+    live = _Live(refuse_any=set(names))
+    _cm, _s, name, err = _dial(monkeypatch, loop, live, names)
+    assert name == "gemini-3.8-live", err
+    assert live.dials == [("gemini-3.8-live", None)], "the refused dial was paid again"
 
 
 def test_a_refusal_about_something_else_still_walks_on(monkeypatch, loop):

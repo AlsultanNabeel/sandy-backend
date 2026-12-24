@@ -2049,7 +2049,8 @@ was heard as Spanish or Chinese and answered in it. Three layers, no model call 
 Google documents that the native-audio models (every candidate in `_config.py`) choose their
 own language and do not take it, so it only binds a model that honours it, and a model that
 refuses it (a 1007 naming "language") is dialled again without it and remembered
-(`session._LANGUAGE_REFUSED`, as for thinking). `speech_lang.RULE`, in both languages, heads
+(`_config.remember_refusal`, as for thinking, on the pinned model's `sandy_runtime` row, so a restart
+does not dial the refused setting again). `speech_lang.RULE`, in both languages, heads
 the call's instruction (`tools._system_instruction_body`, cache rev 5): only Arabic or English,
 his language, Arabic by default, and when unclear Arabic and a request to repeat. While she
 speaks, `speech_lang.cut_now` reads her streaming transcript: once its first `CUT_MIN_WORDS` (4)

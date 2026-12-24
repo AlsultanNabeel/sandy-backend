@@ -118,7 +118,10 @@ class _Live:
 def test_a_model_that_refuses_the_language_is_dialled_again_without_it(monkeypatch):
     import app.api.voice_ws.session as session_mod
 
-    monkeypatch.setattr(session_mod, "_LANGUAGE_REFUSED", set())
+    import app.api.voice_ws._config as cfg
+
+    cfg._reset_live_model_cache()
+    monkeypatch.setattr(cfg, "_persist_refusal", lambda setting, model: None)
     name = "gemini-2.5-flash-native-audio-latest"
     monkeypatch.setattr(session_mod, "live_model_candidates", lambda: (name,))
     monkeypatch.setattr(session_mod, "pinned_live_model", lambda: name)

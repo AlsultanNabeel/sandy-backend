@@ -26,6 +26,9 @@ _live_model_working: str = ""
 _live_model_loaded: bool = False
 _LIVE_MODEL_COLL = "sandy_runtime"
 _LIVE_MODEL_ID = "live_model"
+# Settings a model refused at its dial (`session._refused_setting`): "thinking", "language".
+# Kept on the same row, so a new process does not pay the refused dial again.
+_refused: dict[str, set[str]] = {}
 
 
 def _load_pinned_live_model() -> None:
@@ -40,7 +43,9 @@ def _load_pinned_live_model() -> None:
         db = get_db()
         if db is None:
             return
-        doc = db[_LIVE_MODEL_COLL].find_one({"_id": _LIVE_MODEL_ID}, {"name": 1})
+        doc = db[_LIVE_MODEL_COLL].find_one({"_id": _LIVE_MODEL_ID}, {"name": 1, "refused": 1})
+        for setting, models in ((doc or {}).get("refused") or {}).items():
+            _refused.setdefault(str(setting), set()).update(str(m) for m in models or [])
         name = str((doc or {}).get("name") or "").strip()
         if name and not _live_model_working:
             _live_model_working = name
@@ -112,11 +117,44 @@ def forget_live_model(name: str) -> None:
             logger.debug("[voice_ws] unpin not saved", exc_info=True)
 
 
+def refused(setting: str, model: str) -> bool:
+    """This model refused this setting at a dial, in this process or an earlier one."""
+    _load_pinned_live_model()
+    return model in _refused.get(setting, ())
+
+
+def remember_refusal(setting: str, model: str) -> None:
+    if model in _refused.setdefault(setting, set()):
+        return
+    _refused[setting].add(model)
+    try:
+        from app.utils.thread_pool import submit_background
+
+        submit_background(_persist_refusal, setting, model, _label="live-model-refused")
+    except Exception:  # noqa: BLE001
+        logger.debug("[voice_ws] refusal not saved", exc_info=True)
+
+
+def _persist_refusal(setting: str, model: str) -> None:
+    try:
+        from app.db import get_db
+
+        db = get_db()
+        if db is None:
+            return
+        db[_LIVE_MODEL_COLL].update_one({"_id": _LIVE_MODEL_ID},
+                                        {"$addToSet": {f"refused.{setting}": model}},
+                                        upsert=True)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("[voice_ws] refusal write skipped: %s", exc)
+
+
 def _reset_live_model_cache() -> None:
     """للاختبارات."""
     global _live_model_working, _live_model_loaded
     _live_model_working = ""
     _live_model_loaded = False
+    _refused.clear()
 
 
 _ANTI_REPLAY_MS: int = 30_000
