@@ -195,6 +195,31 @@ def bandit(ctx: Context) -> Result:
     return Result(FAILED if code else PASSED, findings=findings)
 
 
+# A skip is said with its reason on every run. In CI a skip fails, but for these: each names what
+# that job has not got on purpose, and the job that has it.
+CI_SKIPS_ALLOWED = (
+    "no ESP-IDF here",                    # the test job has no ESP-IDF; the firmware job builds
+    "app: SwiftLint is blocked here",     # the test job has no SwiftLint; the ios job runs it
+)
+_SKIP_LINE = re.compile(r"^SKIPPED \[(\d+)\] (\S+?):(\d+): (.*)$", re.M)
+
+
+def _skips(ctx: Context, out: str) -> tuple[str, list[Finding]]:
+    """The skips by reason, and in CI a finding for each one not allowed there."""
+    by_reason: dict[str, int] = {}
+    findings = []
+    for m in _SKIP_LINE.finditer(out):
+        n, path, line, why = int(m.group(1)), m.group(2), int(m.group(3)), m.group(4).strip()
+        short = why.split(": gate ")[0][:60]       # the gate's own tests add the gate's output
+        by_reason[short] = by_reason.get(short, 0) + n
+        if ctx.ci and not any(a in why for a in CI_SKIPS_ALLOWED):
+            findings.append(Finding(path, line, f"skipped in CI: {why[:200]}",
+                                    "give the CI job what the test needs, or say why in "
+                                    "CI_SKIPS_ALLOWED"))
+    said = "; ".join(f"{n} {why}" for why, n in sorted(by_reason.items(), key=lambda x: -x[1]))
+    return (f"skipped: {said}" if said else ""), findings
+
+
 _TESTS_FOR_ALL = ("tests/conftest.py", "conftest.py", "pytest.ini", "requirements",
                   "constraints.txt")
 
@@ -275,7 +300,7 @@ def server_tests(ctx: Context) -> Result:
     selected = tests_for(ctx)
     if selected == []:
         return Result(SKIPPED, "no server test reads what changed")
-    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfE"]
+    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs"]
     if selected is None:
         cmd += ["tests/"]
         if ctx.level == "full":
@@ -287,6 +312,9 @@ def server_tests(ctx: Context) -> Result:
     scope = "all" if selected is None else f"{len(selected)} files"
     detail = f"{scope}: " + ", ".join(f"{n} {k}" for k, n in counts.items()) if counts else scope
     findings = _test_findings(ctx, out)
+    skipped, skip_findings = _skips(ctx, out)
+    findings += skip_findings
+    detail += f" ({skipped})" if skipped else ""
     cov = re.search(r"FAIL Required test coverage of \S+ not reached\. Total coverage: (\S+)", out)
     if cov:
         findings.append(Finding("cloud/app", None, f"coverage {cov.group(1)}, the floor is "
@@ -297,7 +325,7 @@ def server_tests(ctx: Context) -> Result:
         findings.append(Finding("tests/", None, out.strip()[-400:], "run pytest by hand"))
     if code == 5 and not counts:
         return Result(FAILED, "pytest collected no tests", findings)
-    return Result(FAILED if code else PASSED, detail, findings)
+    return Result(FAILED if code or skip_findings else PASSED, detail, findings)
 
 
 # ── The robot ────────────────────────────────────────────────────────────────

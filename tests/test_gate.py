@@ -278,3 +278,16 @@ def test_the_hook_stops_a_failing_push(copy: Path):
     assert run.returncode == 1, run.stdout + run.stderr
     assert "the push is stopped" in run.stdout
 
+
+def test_a_skip_is_named_and_fails_in_ci(copy: Path):
+    _write(copy, {"tests/test_thing.py": "import pytest\n\nfrom app.thing import used\n\n\n"
+                                         "def test_used():\n    assert used() == 1\n\n\n"
+                                         "def test_later():\n    pytest.skip('no oven here')\n"})
+    ctx = core.Context(root=copy, level="fast", changed=None, touched=frozenset(core.AREAS),
+                       ci=False, base="main", python=sys.executable)
+    here = checks.server_tests(ctx)
+    assert here.status == core.PASSED and "1 no oven here" in here.detail, here
+    ctx.ci = True
+    ci = checks.server_tests(ctx)
+    assert ci.status == core.FAILED, ci
+    assert any(f.path == "tests/test_thing.py" and f.line == 11 for f in ci.findings), ci.findings

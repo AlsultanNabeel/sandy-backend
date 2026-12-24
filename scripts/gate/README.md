@@ -56,6 +56,12 @@ No-test: only the robot shows it; it is on the board check list
 
 A commit that changes only docs needs nothing.
 
+## Skips
+
+The server tests say every skip with its reason, on every run. In CI a skip fails, except the
+few in `CI_SKIPS_ALLOWED` in `checks.py`, each with the job that does have the tool. A test that
+needs a package from `requirements.txt` imports it; it never skips when it is missing.
+
 ## The baseline
 
 `baseline.json` holds today's debt: files over the size limit (800 lines of Python, 1000 of C;
