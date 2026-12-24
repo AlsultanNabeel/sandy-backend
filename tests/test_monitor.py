@@ -36,7 +36,10 @@ def test_the_chat_models_open_breaker_fails(db, monkeypatch):
     from app.utils import circuit_breaker
     monkeypatch.setattr(circuit_breaker, "states", lambda: {monitor.MODEL_BREAKER: "OPEN"})
     assert monitor.failing(db, NOW)["model"]
+    # A probe still out is not solved: only a call that went through closes it.
     monkeypatch.setattr(circuit_breaker, "states", lambda: {monitor.MODEL_BREAKER: "HALF_OPEN"})
+    assert monitor.failing(db, NOW)["model"]
+    monkeypatch.setattr(circuit_breaker, "states", lambda: {monitor.MODEL_BREAKER: "CLOSED"})
     assert not monitor.failing(db, NOW)["model"]
 
 
@@ -88,6 +91,14 @@ def test_no_steel_key_is_not_the_browser_failing(db, monkeypatch):
     assert monitor.fails_in_row("browser") == 1
     monkeypatch.setattr(steel_client, "_post", lambda *a, **k: {"id": "s1"})
     steel_client.create_session()
+    assert monitor.fails_in_row("browser") == 0
+
+    def busy(*a, **k):   # Steel's own limit of sessions: it is up, and said no to this one
+        raise steel_client.SteelError("Steel answered 429", 429)
+    monkeypatch.setattr(steel_client, "_post", busy)
+    for _ in range(monitor.FAILS_IN_ROW):
+        with pytest.raises(steel_client.SteelError):
+            steel_client.create_session()
     assert monitor.fails_in_row("browser") == 0
 
 

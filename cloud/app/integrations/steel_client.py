@@ -39,7 +39,11 @@ MARK_KEY = "sandy_env"
 
 
 class SteelError(RuntimeError):
-    """Steel could not do what was asked."""
+    """Steel could not do what was asked; `status_code` when it answered."""
+
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def configured() -> bool:
@@ -56,7 +60,7 @@ def _post(path: str, body: Dict[str, Any], timeout: float = TIMEOUT_S) -> Dict[s
         raise SteelError(f"Steel did not answer: {type(exc).__name__}") from exc
     if resp.status_code not in (200, 201):
         logger.warning("[steel] %s answered %s", path.strip("/").split("/")[0], resp.status_code)
-        raise SteelError(f"Steel answered {resp.status_code}")
+        raise SteelError(f"Steel answered {resp.status_code}", resp.status_code)
     try:
         return resp.json()
     except ValueError as exc:
@@ -74,8 +78,10 @@ def create_session() -> Dict[str, str]:
         data = _post("/sessions", {"timeout": SESSION_MS, "metadata": {MARK_KEY: config.ENV_MARK}})
         if not data.get("id"):
             raise SteelError("Steel gave no session")
-    except SteelError:
-        if configured():   # no key is not Steel failing
+    except SteelError as exc:
+        # Steel down, not Steel answering this one ask (its own limit of sessions, a 4xx), and
+        # no key is not Steel failing either.
+        if configured() and (exc.status_code is None or exc.status_code >= 500):
             monitor.note("browser", False)
         raise
     monitor.note("browser", True)

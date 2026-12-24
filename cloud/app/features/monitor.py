@@ -11,9 +11,10 @@ answers 503 and the outside check (`scripts/uptime_check.py`) emails the owner.
 
 An alert is a push from the app (`tick`, every `TICK_MIN` minutes on the schedule runner): the
 server's own to the owner's accounts only (`SANDY_OWNER_ACCOUNTS`), a robot's to the account it
-is paired with only. One row an alert (`_id` the check, or `robot:<node>`), opened by a
-compare-and-set, so the same problem is told once until it is solved, and once more when it is,
-with how long it lasted. Behind `SWITCH`, off by default; quiet hours make it silent
+is paired with only. One row an alert (`_id` `alert:<check>`, or `alert:robot:<node>`), opened
+by a compare-and-set, so the same problem is told once until it is solved, and once more when
+it is, with how long it lasted. A row no phone took yet (`told` false: the switch off, no APNs,
+no token) is tried again each tick; «solved» goes only to an alert that was told. Behind `SWITCH`, off by default; quiet hours make it silent
 (`notify_prefs.push_rule`). Without APNs nothing is pushed and the row and the report still say it.
 
 Nothing here keeps or says a person's words: a row is a word for what is wrong, the accounts
@@ -43,6 +44,8 @@ BACKUP_STALE = timedelta(hours=26)
 ROBOT_GONE = timedelta(minutes=10)
 # A robot gone longer than this before the monitor first saw it is not news.
 ROBOT_RECENT = timedelta(hours=24)
+# Rows read in one tick (robots gone, open alerts): the server's six and a robot each.
+_OPEN_MAX = 500
 # The chat model's own breaker: when it is open she answers from the fallback or not at all.
 MODEL_BREAKER = "openai"
 
@@ -114,7 +117,8 @@ def failing(db=None, now: Optional[datetime] = None) -> Dict[str, bool]:
     ticks = schedule_runner.health()
     backup = _backup_at(db)
     return {
-        "model": circuit_breaker.states().get(MODEL_BREAKER) == "OPEN",
+        # HALF_OPEN is a probe still out: solved only once a call went through (CLOSED).
+        "model": circuit_breaker.states().get(MODEL_BREAKER, "CLOSED") != "CLOSED",
         "voice": fails_in_row("voice") >= FAILS_IN_ROW,
         "browser": fails_in_row("browser") >= FAILS_IN_ROW,
         # Empty where another worker runs the jobs: that one says.
@@ -133,7 +137,7 @@ def robots_gone(db=None, now: Optional[datetime] = None) -> List[Dict[str, str]]
     rows = db["sandy_nodes"].find(
         {"last_seen": {"$gte": now - ROBOT_RECENT, "$lt": now - ROBOT_GONE},
          "user_id": {"$nin": [None, ""]}},
-        {"node_id": 1, "user_id": 1})
+        {"node_id": 1, "user_id": 1}).limit(_OPEN_MAX)
     return [{"node_id": str(r["node_id"]), "user_id": str(r["user_id"])} for r in rows
             if r.get("node_id")]
 
@@ -212,17 +216,27 @@ def _tell(users: List[str], what: str, minutes: Optional[int] = None) -> int:
     return took
 
 
-def _open(db, key: str, what: str, to: List[str], now: datetime) -> bool:
-    """True only for the tick that opened it: an alert already open is not told again."""
+def _open(db, key: str, what: str, to: List[str], now: datetime,
+          owner: str = "") -> bool:
+    """True only for the tick that opened it: an alert already open is not opened again.
+    ``owner``: the one account a robot's alert is about, so deleting it erases the row."""
+    fields: Dict[str, Any] = {"kind": "alert", "what": what, "to": list(to), "open": True,
+                              "since": now, "told": False}
+    if owner:
+        fields["user_id"] = owner
     try:
-        done = db[COLL].update_one(
-            {"_id": key, "open": {"$ne": True}},
-            {"$set": {"kind": "alert", "what": what, "to": list(to), "open": True, "since": now},
-             "$unset": {"solved_at": ""}},
-            upsert=True)
+        done = db[COLL].update_one({"_id": key, "open": {"$ne": True}},
+                                   {"$set": fields, "$unset": {"solved_at": ""}}, upsert=True)
     except DuplicateKeyError:   # it is open: another tick got there first
         return False
     return bool(done.modified_count or done.upserted_id is not None)
+
+
+def _told_now(db, row: Dict[str, Any]) -> None:
+    """An open alert no phone has taken yet (the switch was off, no APNs, no token): told now
+    if one takes it, else tried again on the next tick."""
+    if _tell(row.get("to") or [], row["what"]):
+        db[COLL].update_one({"_id": row["_id"], "open": True}, {"$set": {"told": True}})
 
 
 def _close(db, key: str, now: datetime) -> Optional[Dict[str, Any]]:
@@ -231,23 +245,30 @@ def _close(db, key: str, now: datetime) -> Optional[Dict[str, Any]]:
                                         {"$set": {"open": False, "solved_at": now}})
 
 
+def _solved(row: Dict[str, Any], now: datetime) -> None:
+    """Say it is solved, only to whoever was told it was failing."""
+    if row.get("told"):
+        _tell(row.get("to") or [], row["what"], _lasted(row, now))
+
+
 def _lasted(row: Dict[str, Any], now: datetime) -> int:
     since = _utc(row.get("since")) or now
     return max(1, int((now - since).total_seconds() // 60))
 
 
-def _robot_back(db, node_id: str, now: datetime) -> bool:
-    """Heard again within `node_store.PRESENT_WITHIN`, or no longer anyone's robot."""
+def _robot_state(db, node_id: str, user_id: str, now: datetime) -> str:
+    """``back`` (heard within `node_store.PRESENT_WITHIN`), ``theirs no more`` (unpaired, or
+    another account's now: closed with nothing said), or ``gone``."""
     from app.features.node_store import PRESENT_WITHIN
     node = db["sandy_nodes"].find_one({"node_id": node_id}, {"user_id": 1, "last_seen": 1})
-    if not node or not node.get("user_id"):
-        return True
+    if not node or str(node.get("user_id") or "") != user_id:
+        return "theirs no more"
     seen = _utc(node.get("last_seen"))
-    return seen is not None and now - seen <= PRESENT_WITHIN
+    return "back" if seen is not None and now - seen <= PRESENT_WITHIN else "gone"
 
 
 def tick(db=None, now: Optional[datetime] = None) -> None:
-    """Open what is failing and tell it once; close what is solved and say so. Never raises."""
+    """Open what is failing and tell it; close what is solved and say so. Never raises."""
     db = db if db is not None else get_db()
     if db is None:
         return
@@ -255,20 +276,24 @@ def tick(db=None, now: Optional[datetime] = None) -> None:
     try:
         owners = _owners()
         for what, bad in failing(db, now).items():
-            if bad and _open(db, what, what, owners, now):
-                _tell(owners, what)
+            key = f"alert:{what}"
+            if bad and _open(db, key, what, owners, now):
                 logger.warning("[monitor] %s is failing", what)
-            elif not bad and (row := _close(db, what, now)):
-                _tell(row.get("to") or [], what, _lasted(row, now))
+            elif not bad and (row := _close(db, key, now)):
+                _solved(row, now)
                 logger.info("[monitor] %s is solved", what)
-        gone = {f"robot:{r['node_id']}": r for r in robots_gone(db, now)}
+        gone = {f"alert:robot:{r['node_id']}": r for r in robots_gone(db, now)}
         for key, r in gone.items():
-            if _open(db, key, "robot", [r["user_id"]], now):
-                _tell([r["user_id"]], "robot")
-        for row in list(db[COLL].find({"kind": "alert", "open": True, "what": "robot"})):
-            node_id = str(row["_id"]).split(":", 1)[-1]
-            if row["_id"] not in gone and _robot_back(db, node_id, now):
-                if _close(db, row["_id"], now):
-                    _tell(row.get("to") or [], "robot", _lasted(row, now))
+            _open(db, key, "robot", [r["user_id"]], now, owner=r["user_id"])
+        for row in list(db[COLL].find({"kind": "alert", "open": True}).limit(_OPEN_MAX)):
+            if row["what"] == "robot" and row["_id"] not in gone:
+                state = _robot_state(db, str(row["_id"]).split(":", 2)[-1],
+                                     str(row.get("user_id") or ""), now)
+                if state != "gone" and (closed := _close(db, row["_id"], now)):
+                    if state == "back":
+                        _solved(closed, now)
+                    continue
+            if not row.get("told"):
+                _told_now(db, row)
     except PyMongoError as e:  # the next tick tries again
         logger.warning("[monitor] tick failed: %s", type(e).__name__)

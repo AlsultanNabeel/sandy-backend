@@ -71,6 +71,8 @@ _BY_USER: List[str] = [
     "sandy_radio",
     # What happened on his robot, thirty days (`features/robot_events.py`).
     "sandy_robot_events",
+    # An alert about his robot (`features/monitor.py`, `user_id` on a robot's row only).
+    "sandy_monitor",
     # Her face between tasks: what she did last, the moves she learned (`features/idle_life.py`).
     "sandy_idle_life",
     # Chat attachments and the images Sandy drew (bytes inline).

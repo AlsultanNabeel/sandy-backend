@@ -1446,7 +1446,7 @@ paired the code. **A heartbeat cannot nominate its own owner.**
 
 ### 2.9 HTTP surface
 
-114 HTTP route handlers on 92 paths, plus three WebSockets (`/voice`, `/voice/enroll`, `/robot`).
+115 HTTP route handlers on 93 paths, plus three WebSockets (`/voice`, `/voice/enroll`, `/robot`).
 `/health` is 503 when Mongo does not answer or, on the worker that runs the schedules, when a
 tick has not gone through for `schedule_runner.STALE_AFTER_S` (or never started); the robot's
 reach probe takes any status.
@@ -2032,9 +2032,9 @@ no second system: the monitor below is built on these.
 
 | Watched | Failing when |
 |---|---|
-| `model` | the chat model's own breaker (`openai`) is OPEN (`circuit_breaker.states`, every breaker by name) |
+| `model` | the chat model's own breaker (`openai`) is not CLOSED (`circuit_breaker.states`, every breaker by name): a HALF_OPEN probe is not solved yet, and an OPEN one with no chat since stays failing until the next chat goes through |
 | `voice` | `FAILS_IN_ROW` (3) calls in a row could not open the voice model (`monitor.note`, from `voice_ws/session`; one that opens clears it) |
-| `browser` | three sessions in a row Steel would not give (`steel_client.create_session`; no key is not a failure) |
+| `browser` | three sessions in a row Steel would not give for being down: no answer or a 5xx (`steel_client.create_session`, `SteelError.status_code`); its own limit of sessions (a 4xx) and no key are not failures |
 | `jobs` | `schedule_runner.health` says a tick is stale, on the worker that runs them |
 | `backup` | the night's mark is older than `BACKUP_STALE` (26 h). The backup workflow writes it after its restore check passed (`scripts/db_backup.sh mark`, the script's one write to the live database, `{_id: "backup", kind: "mark", at}`); never marked is not failing |
 | `robot` | a paired robot not heard for `ROBOT_GONE` (10 min), heard within the last day (`robots_gone`, on the `last_seen` index of `sandy_nodes`) |
@@ -2046,10 +2046,14 @@ robots' crashes in a day, whether push and Sentry are on) is in the one report,
 a robot's id or anyone's words.
 
 **Alerts** (`monitor.tick`, every `TICK_MIN` (2) minutes on the schedule runner's scheduler): one
-row an alert in `sandy_monitor` (`_id` the check's name, or `robot:<node_id>`; `{kind: "alert",
-what, to, open, since, solved_at}`), opened by a compare-and-set (`_open`: an upsert on `open !=
-True`, a duplicate key is "already open") and closed the same way (`_close`), so only the tick
-that changed it pushes. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
+row an alert in `sandy_monitor` (`_id` `alert:<check>`, or `alert:robot:<node_id>`; `{kind:
+"alert", what, to, open, since, told, solved_at}`, and `user_id` on a robot's, so deleting the
+account erases it), opened by a compare-and-set (`_open`: an upsert on `open != True`, a
+duplicate key is "already open") and closed the same way (`_close`), so a problem is one row
+until it is solved. `told` is set once a phone took the push; an open row no phone took yet (the
+switch off, no APNs, no token) is tried again every tick, and «solved» goes only to a row that
+was told. A robot unpaired or paired to another account while it was gone is closed with
+nothing said. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
 account it is paired with only, and it is solved when the robot is heard within
 `node_store.PRESENT_WITHIN` or is nobody's. The push is `apns.send` with `{"kind": "alert",
 "what"}` and a fixed sentence from `monitor.SAY` in the account's language (both languages, the

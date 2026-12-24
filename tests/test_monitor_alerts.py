@@ -101,7 +101,45 @@ def test_off_by_default(world, monkeypatch):
     monkeypatch.delenv("SANDY_FLAGS")
     _fail_voice()
     monitor.tick(db, NOW)
-    assert sent == [] and db[monitor.COLL].find_one({"_id": "voice"})["open"] is True
+    assert sent == [] and db[monitor.COLL].find_one({"_id": "alert:voice"})["open"] is True
+
+
+def test_an_alert_no_phone_took_is_told_when_one_can_and_solved_only_once_told(world, monkeypatch):
+    db, sent = world
+    monkeypatch.delenv("SANDY_FLAGS")
+    monitor.note("browser", True)
+    _fail_voice()
+    monitor.tick(db, NOW)
+    monkeypatch.setenv("SANDY_FLAGS", '{"monitor_alerts": "all"}')
+    monitor.tick(db, NOW + timedelta(minutes=2))
+    monitor.tick(db, NOW + timedelta(minutes=4))
+    assert [d["what"] for *_, d in sent] == ["voice"] and sent[0][1] == monitor.SAY["voice"]["ar"][0]
+    # Never told (the switch off all along): solved says nothing either.
+    for _ in range(monitor.FAILS_IN_ROW):
+        monitor.note("browser", False)
+    monkeypatch.delenv("SANDY_FLAGS")
+    monitor.tick(db, NOW + timedelta(minutes=6))
+    monitor.note("browser", True)
+    monkeypatch.setenv("SANDY_FLAGS", '{"monitor_alerts": "all"}')
+    monitor.tick(db, NOW + timedelta(minutes=8))
+    assert [d["what"] for *_, d in sent] == ["voice"]
+
+
+def test_a_robot_unpaired_while_gone_is_closed_with_nothing_said(world):
+    db, sent = world
+    db["sandy_nodes"].insert_one({"node_id": "n1", "user_id": OTHER,
+                                  "last_seen": NOW - timedelta(minutes=12)})
+    monitor.tick(db, NOW)
+    db["sandy_nodes"].update_one({"node_id": "n1"}, {"$set": {"user_id": "someone-else",
+                                                             "last_seen": NOW - timedelta(days=2)}})
+    monitor.tick(db, NOW + timedelta(minutes=2))
+    assert len(sent) == 1
+    assert db[monitor.COLL].find_one({"_id": "alert:robot:n1"})["open"] is False
+
+
+def test_his_robots_alert_goes_with_his_account():
+    from app.features import account_delete
+    assert monitor.COLL in account_delete._BY_USER
 
 
 def test_every_alert_has_both_languages_with_the_same_slots():
@@ -118,6 +156,6 @@ def test_a_row_and_a_push_carry_no_words_of_anyone(world):
     db["sandy_nodes"].insert_one({"node_id": "n1", "user_id": OTHER, "name": "private name",
                                   "last_seen": NOW - timedelta(minutes=12)})
     monitor.tick(db, NOW)
-    row = db[monitor.COLL].find_one({"_id": "robot:n1"})
-    assert set(row) == {"_id", "kind", "what", "to", "open", "since"}
+    row = db[monitor.COLL].find_one({"_id": "alert:robot:n1"})
+    assert set(row) == {"_id", "kind", "what", "to", "open", "since", "told", "user_id"}
     assert "private name" not in repr(sent)
