@@ -5,7 +5,7 @@ account with both the `boards` and the `tables` switch on.
 Everything here can be taken back, so it is done at once and said by the code with how to undo it
 («تراجعي»), never asked first (owner, 8 Dec 2026). A piece reaches the model as one flat object
 with every key optional (Gemini takes no `oneOf`); `from_flat` puts it in the page's own shape
-and `boards.clean_spec` refuses a key that is not its kind's. A change names the pieces it
+and `board_spec.clean_spec` refuses a key that is not its kind's. A change names the pieces it
 touches by id: the model never sends the whole page again. The same call twice in a turn runs
 once (`ctx.artifacts["board_calls"]`).
 """
@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Mapping
 
-from app.blocks import boards
+from app.blocks import board_spec, boards
 from app.blocks.boards import BoardError
 from app.blocks.tables import TableError
 from app.brain import lang
@@ -97,7 +97,7 @@ def from_flat(flat: Any) -> Any:
     key its kind has no place for stays where it is, for `clean_spec` to refuse."""
     if not isinstance(flat, Mapping):
         return flat
-    left = {k: v for k, v in flat.items() if not boards._blank(v)}
+    left = {k: v for k, v in flat.items() if not board_spec._blank(v)}
     kind = left.get("type")
     out: Dict[str, Any] = {k: left.pop(k) for k in ("id", "type", "title") if k in left}
     if kind in ("heading", "button") or (kind == "text" and "task" not in left):
@@ -175,7 +175,7 @@ def _list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("board"):
         b = boards.find(args["board"])
         return {"ok": True, "read": True, "board": b["id"], "title": b["title"], "version": b["current"],
-                "pieces": boards.named(b["spec"])["pieces"]}
+                "pieces": board_spec.named(b["spec"])["pieces"]}
     found = boards.all_boards()
     if not found:
         return {"ok": True, "read": True, "boards": [], "reply": lang.say("board_list_none")}
@@ -197,7 +197,7 @@ def _piece_at(pieces: List[Dict[str, Any]], ref: Any) -> int:
 
 def _after(pieces: List[Dict[str, Any]], ref: Any) -> int:
     """Where a piece goes after ``ref`` (its id or title); at the top when blank."""
-    return 0 if boards._blank(ref) else _piece_at(pieces, ref) + 1
+    return 0 if board_spec._blank(ref) else _piece_at(pieces, ref) + 1
 
 
 def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -206,11 +206,11 @@ def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     pieces = [dict(p) for p in spec["pieces"]]
     what: List[str] = []
     title = spec["title"]
-    if not boards._blank(args.get("rename")):
+    if not board_spec._blank(args.get("rename")):
         title = args["rename"]
         what.append(lang.say("board_change_rename", new=str(title).strip()))
     icon = spec.get("icon")
-    if not boards._blank(args.get("icon")) and args["icon"] != icon:
+    if not board_spec._blank(args.get("icon")) and args["icon"] != icon:
         icon = args["icon"]
         what.append(lang.say("board_change_icon"))
     changed = []
@@ -233,7 +233,7 @@ def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     for p in added:
         if isinstance(p, dict):
             p.pop("id", None)   # a new piece is given its number by the page
-    at = _after(pieces, args.get("after")) if not boards._blank(args.get("after")) else len(pieces)
+    at = _after(pieces, args.get("after")) if not board_spec._blank(args.get("after")) else len(pieces)
     pieces[at:at] = added
     if not (what or changed or dropped or added):
         return refused("say what changes: rename, icon, add, change, drop or move", reply=lang.say("nothing_changed"))

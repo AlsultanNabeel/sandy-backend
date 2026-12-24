@@ -1,4 +1,4 @@
-"""Working a page out (`boards.resolve`, `boards.stamp`): every number is the table's own
+"""Working a page out (`board_view.resolve`, `board_view.stamp`): every number is the table's own
 (`tables.select`, as `table_query` gives it), a table is read once for all its pieces, a piece
 whose field went fails alone, a task's piece shows his last result opened, and the stamp moves
 only when what the page reads does (the ETag, 304 with no row read)."""
@@ -11,7 +11,7 @@ import pytest
 from board_fixtures import FLAGS, HERE, NAMES, build, load
 from brain_fakes import A, brain_db  # noqa: F401
 
-from app.blocks import boards, tables
+from app.blocks import board_view, boards, tables
 from app.brain import lang, tools
 from app.brain.ctx import TurnCtx
 from app.utils.user_profiles import active_user_profile_context
@@ -24,7 +24,7 @@ def on(monkeypatch, brain_db):  # noqa: F811
 
 
 def _data(board):
-    return {d["id"]: d for d in boards.resolve(board, "userA")}
+    return {d["id"]: d for d in board_view.resolve(board, "userA")}
 
 
 def _normal(value):
@@ -80,7 +80,7 @@ def test_a_table_is_read_once_for_all_its_pieces(on, monkeypatch):
         reads = []
         real = tables._read_all
         monkeypatch.setattr(tables, "_read_all", lambda t: reads.append(t["id"]) or real(t))
-        boards.resolve(board, "userA")
+        board_view.resolve(board, "userA")
     assert len(reads) == 1
 
 
@@ -109,20 +109,20 @@ def test_the_stamp_moves_on_a_row_write_and_a_task_result_and_not_otherwise(on):
     from app import notify
     with active_user_profile_context(A):
         stock = build("01_stock")
-        first = boards.stamp(stock, "userA", "ar")
-        assert boards.stamp(stock, "userA", "ar") == first
+        first = board_view.stamp(stock, "userA", "ar")
+        assert board_view.stamp(stock, "userA", "ar") == first
         tables.create("غيره", [{"name": "x", "type": "text"}])          # another table
-        assert boards.stamp(stock, "userA", "ar") == first
+        assert board_view.stamp(stock, "userA", "ar") == first
         t = tables.find("المخزون")
         row = tables.select(t, {})["rows"][0]
         tables.update_rows(t, [row["id"]], add_values=[{"field": "الكمية", "value": 10}])
-        moved = boards.stamp(stock, "userA", "ar")
+        moved = board_view.stamp(stock, "userA", "ar")
         assert moved != first
-        assert boards.stamp(stock, "userA", "en") != moved            # the words are in his language
+        assert board_view.stamp(stock, "userA", "en") != moved            # the words are in his language
         board = build("04_task_results")
-        before = boards.stamp(board, "userA", "ar")
+        before = board_view.stamp(board, "userA", "ar")
         notify.deliver(board["sources"][0]["task"], "مستقل", "جديد", "ar")
-        assert boards.stamp(board, "userA", "ar") != before
+        assert board_view.stamp(board, "userA", "ar") != before
 
 
 def test_an_unchanged_stamp_answers_304_reading_no_row(on, monkeypatch):

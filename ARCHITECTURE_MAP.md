@@ -494,7 +494,7 @@ the owner's voice (`speaker._is_sensitive_call`).
 moved), `board_restore` (a step back, or to a version; finds a deleted page too) and
 `board_delete`. A piece reaches the model flat (`_PIECE`: type, title, table, x/y/by, where,
 aggregate, a button's tool and named args…) and `from_flat` turns it into the description's own
-shape; nothing is saved but through `boards.clean_spec`. Undoable, so each is done at once and
+shape; nothing is saved but through `board_spec.clean_spec`. Undoable, so each is done at once and
 said by the code with «تراجعي» (`lang.with_undo`), the url `sandy://boards/<id>` and the page in
 `ctx.artifacts["boards"]` (the reply's «open the page», `loop` → `result["boards"]`, and kept with the
 reply in its conversation: the app sends them back with the message it appends, and
@@ -1917,7 +1917,8 @@ it, `/api/undo` answers 409, a regenerated reply's writes then stay. Values are 
 6 Dec 2026).
 
 **His pages, on his tables** (`blocks/boards.py`, phase four, 9 Dec 2026, behind the `boards`
-switch): a page is a description (`spec`: `schema` 1, `title`, `icon` from `BOARD_ICONS`,
+switch; the page's row and its versions there, its description checked in `board_spec.py`, worked out
+when opened in `board_view.py`, its buttons pressed in `board_press.py`): a page is a description (`spec`: `schema` 1, `title`, `icon` from `BOARD_ICONS`,
 `pieces` `[{id p1…, type heading|text|stat|table|list|chart|rating|button, …}]`) checked whole by
 `clean_spec` (an unknown key or type at any level refused, a blank one known elsewhere dropped,
 every text cut to its limit, a table and its fields found by name and kept by id, conditions

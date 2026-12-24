@@ -8,7 +8,7 @@ import pytest
 from board_fixtures import FLAGS, build
 from brain_fakes import A, B, brain_db  # noqa: F401
 
-from app.blocks import boards, tables
+from app.blocks import board_press, board_view, boards, tables
 from app.blocks.boards import BoardError
 from app.brain import context, tools
 from app.brain.ctx import TurnCtx
@@ -80,7 +80,7 @@ def test_another_user_cannot_reach_a_board_by_tool_route_press_or_yes(c, brain_d
     brain_db[boards.BOARDS].update_one({"_id": forged["id"]}, {"$set": {"spec.pieces": [
         {"id": "p1", "type": "table", "source": {"table": stock["id"]}}]}})
     with active_user_profile_context(B):
-        data = boards.resolve(boards.get(forged["id"]), "userB")
+        data = board_view.resolve(boards.get(forged["id"]), "userB")
     assert data[0]["error"]["code"] == "table_gone"
     with active_user_profile_context(A):
         assert {r["id"]: r["values"] for r in tables.select(stock, {})["rows"]} == rows
@@ -106,10 +106,10 @@ def test_with_tables_off_table_pieces_fail_and_buttons_are_off(c, monkeypatch):
         board = build("08_buttons")
     monkeypatch.setenv("SANDY_FLAGS", '{"boards": ["userA"]}')
     with active_user_profile_context(A):
-        data = {d["id"]: d for d in boards.resolve(board, "userA")}
+        data = {d["id"]: d for d in board_view.resolve(board, "userA")}
         assert data["p1"]["error"]["code"] == "tables_off"
         assert data["p2"]["data"] == {"enabled": True}
         with pytest.raises(BoardError) as got:
-            boards.press("userA", board["id"], "8" * 32, "p1", None, 1)
+            board_press.press("userA", board["id"], "8" * 32, "p1", None, 1)
         assert got.value.code in ("button_off", "row_gone")
         assert len(boards.all_boards()) == 1

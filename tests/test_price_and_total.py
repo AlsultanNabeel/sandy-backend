@@ -18,7 +18,7 @@ import pytest
 from board_fixtures import FLAGS, load, set_up
 from brain_fakes import A, B, brain_db  # noqa: F401
 
-from app.blocks import boards, tables
+from app.blocks import board_view, boards, tables
 from app.brain import lang, task_diff, tools
 from app.brain.ctx import TurnCtx
 from app.features import web_page
@@ -118,7 +118,7 @@ def test_a_total_of_quantity_times_price_is_a_number_on_the_page_and_in_a_query(
     made = _run("board_create", language, title="المخزون", pieces=[TOTAL])
     assert made["ok"], made
     with active_user_profile_context(A), lang.using(language):
-        data = {d["id"]: d for d in boards.resolve(boards.find("المخزون"), "userA")}
+        data = {d["id"]: d for d in board_view.resolve(boards.find("المخزون"), "userA")}
     assert data["p1"]["data"]["value"] == STOCK_VALUE and "error" not in data["p1"]
     asked = _run("table_query", language, table="المخزون",
                  aggregate={"op": "sum", "field": "الكمية", "times": "السعر"})
@@ -143,7 +143,7 @@ def test_dropping_the_times_field_fails_its_piece_alone(on):
     _run("board_create", title="المخزون", pieces=[TOTAL, {**TOTAL, "title": "الكمية", "times": ""}])
     with active_user_profile_context(A), lang.using("ar"):
         tables.change(tables.find("المخزون")["id"], drop_fields=["السعر"])
-        data = {d["id"]: d for d in boards.resolve(boards.find("المخزون"), "userA")}
+        data = {d["id"]: d for d in board_view.resolve(boards.find("المخزون"), "userA")}
     assert data["p1"]["error"]["code"] == "piece_gone" and "السعر" in data["p1"]["error"]["message"]
     assert data["p2"]["data"]["value"] == 16
 
