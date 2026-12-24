@@ -1799,7 +1799,8 @@ in a 15-minute window, three ways (`auth_handlers.EMAIL_LOGIN_LIMITS`): 5 per em
 address, 20 per address, 20 per email alone, so a stranger's guesses never keep the owner
 out and a new address per guess does not guess without end. Registration and pairing keep
 `check_rate_limit` (every attempt). Both fall back to an in-process sliding window when
-Mongo is down. Every sign-in answer carries `onboarding_done` and `consent_needed`.
+Mongo is down. Every sign-in answers through
+`auth_handlers.signed_in`: the token, `onboarding_done` and `consent_needed`.
 
 **Consent before anything reaches the AI services** (App Store 5.1.2(i), since 21 Dec 2026).
 `sandy_users.ai_consent {version, at}` is his yes on the app's consent screen

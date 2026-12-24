@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
 
 import pytest
+from accounts import agreed
 from brain_fakes import A, ScriptedModel, brain_db, call, chat_lines, text_reply, tools_reply  # noqa: F401
 from cdp_fake import FakeCDP
 
@@ -25,11 +26,9 @@ from app.brain.ctx import TurnCtx
 from app.features import browser_agent, browser_ask, browser_fast, browser_job, browser_page, browser_sessions, browser_sites, browser_store, browser_told, browser_view, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
-from accounts import agreed
 
 URL = "https://forms.example.com/apply"
-FORM = {"url": URL, "fields": [{"type": "text", "name": "name"}, {"type": "email", "name": "email"}],
-        "frames": [], "marks": []}
+FORM = {"url": URL, "fields": [{"type": "text", "name": "name"}, {"type": "email", "name": "email"}], "frames": [], "marks": []}
 ARGS = {"url": URL, "goal": "apply for the course", "details": "Name: Nabeel, email: n@example.com"}
 
 

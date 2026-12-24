@@ -176,6 +176,23 @@ def renewed_token(claims: dict) -> Optional[str]:
         return None
 
 
+def signed_in(user: dict, role: str):
+    """What every sign-in answers: our token, and which first screens the app still has to show."""
+    from app.features import users_store
+    try:
+        token = make_token(role, user_id=user.get("_id"), gen=user.get(users_store.TOKEN_GEN_FIELD) or 0)
+    except RuntimeError:
+        logger.error("[auth] cannot mint token: JWT_SECRET unset")
+        return jsonify({"error": "auth_unavailable"}), 503
+    return jsonify({
+        "token": token,
+        "user_id": user.get("_id"),
+        "role": role,
+        "onboarding_done": bool((user.get("onboarding") or {}).get("done", False)),
+        "consent_needed": users_store.needs_ai_consent(user),
+    }), 200
+
+
 def verify_token(token: str) -> Optional[dict]:
     try:
         return jwt.decode(token, _jwt_secret(), algorithms=[_JWT_ALGO])

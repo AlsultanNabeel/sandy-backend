@@ -389,16 +389,14 @@ PHRASES = {
                         "en": "I couldn't get any text out of that file. It may be only pictures, or protected."},
     "file_too_big_unpacked": {"ar": "هالملف بيكبر كتير لما ينفتح، ما بقدر أقراه. ابعت جزء منه.",
                               "en": "That file grows too big when opened, so I can't read it. Send part of it."},
-    "attachment_not_saved": {"ar": "ما قدرت أحفظ المرفق هلّق، جرّب كمان شوي.",
-                             "en": "I couldn't save the attachment right now, try again in a bit."},
+    "attachment_not_saved": {"ar": "ما قدرت أحفظ المرفق هلّق، جرّب كمان شوي.", "en": "I couldn't save the attachment right now, try again in a bit."},
     "weather_pick_city": {"ar": "اختار مدينتك عشان أجيبلك الطقس.", "en": "Pick your city so I can get the weather."},
     "still_answering": {"ar": "ساندي لسا عم تجاوب على هالرسالة، لحظة.",
                         "en": "Sandy is still answering this message, one moment."},
     "still_stopping": {"ar": "لسا عم خلّص الرد اللي وقّفته، جرّب كمان شوي.",
                        "en": "I'm still finishing the reply you stopped, try again in a bit."},
     "update_app": {"ar": "هالنسخة من التطبيق صارت قديمة. حدّثه وارجعلي.", "en": "This version of the app is too old. Update it and come back."},  # api/compat.py
-    "consent_needed": {"ar": "افتح تطبيق ساندي ووافق على شاشة الموافقة أول، وبعدين ارجعلي. إذا ما طلعتلك، حدّث التطبيق.",
-                       "en": "Open the Sandy app and agree on the consent screen first, then come back. If you don't see it, update the app."},  # api/auth_handlers.py
+    "consent_needed": {"ar": "افتح تطبيق ساندي ووافق على شاشة الموافقة أول، وبعدين ارجعلي. إذا ما طلعتلك، حدّث التطبيق.", "en": "Open the Sandy app and agree on the consent screen first, then come back. If you don't see it, update the app."},  # api/auth_handlers.py
     "update_robot": {"ar": "نسختي صارت قديمة، رح أتحدّث هلّق. خلّيني عالواي فاي.", "en": "My version is too old, I'm updating now. Keep me on Wi-Fi."},
     "rewind_kept": {"ar": "انتبه: اللي عملته بالرد القديم ضل بجداولك، لأنه رجوعه بيتعدّى حدودها. شيله بإيدك إذا بدك.",
                     "en": "Heads up: what the old reply did stays in your tables, since taking it back would pass their limits. Remove it yourself if you want."},

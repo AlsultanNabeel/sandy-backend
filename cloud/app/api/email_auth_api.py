@@ -17,8 +17,8 @@ from app.api.auth_handlers import (
     auth_refused,
     check_rate_limit,
     give_back,
-    make_token,
     may_sign_up,
+    signed_in,
     take_try,
 )
 from app.features import users_store
@@ -61,22 +61,8 @@ def _rate_blocked(*checks) -> bool:
 
 
 def _result_for(user):
-    """يصكّ توكن التطبيق ويرجّع نفس شكل ردّ المصادقة الاجتماعية."""
-    user_id = user.get("_id")
-    # Never the owner tier: nothing here proves the email belongs to the caller.
-    role = "user"
-    try:
-        token = make_token(role, user_id=user_id, gen=user.get(users_store.TOKEN_GEN_FIELD) or 0)
-    except RuntimeError:
-        return jsonify({"error": "auth_unavailable"}), 503
-    onboarding = user.get("onboarding") or {}
-    return jsonify({
-        "token": token,
-        "user_id": user_id,
-        "role": role,
-        "onboarding_done": bool(onboarding.get("done", False)),
-        "consent_needed": users_store.needs_ai_consent(user),
-    }), 200
+    """Never the owner tier: nothing here proves the email belongs to the caller."""
+    return signed_in(user, "user")
 
 
 def register_email_auth_api(app):
