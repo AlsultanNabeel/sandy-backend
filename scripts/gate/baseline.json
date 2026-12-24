@@ -61,7 +61,7 @@
   "cloud/app/brain/tools_blocks.py": 856,
   "cloud/app/features/browser_job.py": 2536,
   "cloud/app/features/idle_life.py": 986,
-  "cloud/app/features/web_page.py": 926,
+  "cloud/app/features/web_page.py": 920,
   "firmware/brain-core/main/sandy_face.c": 2046,
   "firmware/brain-core/main/sandy_voice.c": 2970,
   "tests/test_browser_fill.py": 1913,
