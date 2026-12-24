@@ -53,7 +53,8 @@ Off because these failed in it on a loaded Mac: `test_background_never_sleeps`, 
 | no secrets in the history, on every branch | | | | yes |
 | no known holes in the server's, the app's and the robot's libraries | | | | yes |
 
-A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels. A new
+A new check goes in `CHECKS` in `checks.py`, the one place, tagged with its areas and levels (the
+secrets, logs and libraries checks live in `security_checks.py`, listed there too). A new
 level is one more name in `core.LEVELS`.
 
 ## The contracts
