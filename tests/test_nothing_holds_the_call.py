@@ -13,8 +13,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from test_voice_relay import _audio, _content, _Gemini, _Ws, alone  # noqa: E402
 
-from app.api.voice_ws import memory  # noqa: E402
-from app.api.voice_ws import session as sess, _config  # noqa: E402
+from app.api.voice_ws import _config, memory, session as sess  # noqa: E402
 from app.features import radio_store as R  # noqa: E402
 from app.features import robot_voice as V  # noqa: E402
 from app.features import speaker_id  # noqa: E402

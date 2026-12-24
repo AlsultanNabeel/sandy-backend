@@ -16,8 +16,7 @@ from simple_websocket import ConnectionClosed
 
 from app import db as appdb
 from app.api import control_ws
-from app.api.voice_ws import _config
-from app.api.voice_ws import handshake
+from app.api.voice_ws import _config, handshake
 from app.features import device_keys, device_store, node_store
 from app.integrations import robot_link
 from app.utils import stopping

@@ -14,8 +14,7 @@ from test_voice_ws_integration import (  # noqa: F401
     _audio, _call, _close, _connect, _content, _hello, _msg, _next_json, _tone, _wait, server,
 )
 
-from app.api.voice_ws import calls, radio_relay
-from app.api.voice_ws import _config, session as sess
+from app.api.voice_ws import _config, calls, radio_relay, session as sess
 from app.features import radio_store as R
 from app.utils.user_profiles import active_user_profile_context
 

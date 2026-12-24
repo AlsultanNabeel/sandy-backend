@@ -144,8 +144,7 @@ class _Manager:
 
 @pytest.fixture()
 def call(monkeypatch, brain_db):  # noqa: F811
-    from app.api.voice_ws import listen
-    from app.api.voice_ws import _config, handshake, memory, session as sess
+    from app.api.voice_ws import _config, handshake, listen, memory, session as sess
     from app.brain import tools_listen
 
     monkeypatch.setenv("SANDY_FLAGS", '{"listen": ["u1"]}')

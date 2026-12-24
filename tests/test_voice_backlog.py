@@ -476,8 +476,8 @@ def test_the_model_list_is_only_asked_for_when_it_is_needed(monkeypatch, loop):
     """Building the candidate list eagerly called `models.list()` on every call —
     seven hundred milliseconds of network before the first candidate had even
     been tried, on a path where the microphone is recording the whole time."""
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws.session import _open_live_session
+    import app.api.voice_ws.live_dial as live_dial
+    from app.api.voice_ws.live_dial import _open_live_session
 
     import contextlib
 
@@ -503,8 +503,8 @@ def test_the_model_list_is_only_asked_for_when_it_is_needed(monkeypatch, loop):
     client.models = type("_M", (), {"list": staticmethod(
         lambda: asked.__setitem__("n", asked["n"] + 1) or [])})()
 
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "model-a")
-    monkeypatch.setattr(session_mod, "live_model_candidates",
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "model-a")
+    monkeypatch.setattr(live_dial, "live_model_candidates",
                         lambda: ("model-a", "model-b"))
 
     cm, _s, name, _e = loop.run_until_complete(_open_live_session(client, None))

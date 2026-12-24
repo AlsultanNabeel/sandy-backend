@@ -349,8 +349,7 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
 
     from test_voice_relay import _Gemini, _Ws
 
-    from app.api.voice_ws import memory
-    from app.api.voice_ws import _config
+    from app.api.voice_ws import _config, memory
     from test_voice_relay import alone
     pushed, cuts, holds = [], [], []
     monkeypatch.setattr(V, "route", lambda uid: route)

@@ -17,8 +17,10 @@ import pytest
 
 import mongomock  # noqa: E402
 
+from call_source import fake_in_call
+
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import handshake, memory, session as sess  # noqa: E402
+from app.api.voice_ws import handshake, live_dial, memory, session as sess  # noqa: E402
 from app.api.voice_ws.speaker import _RecentAudio  # noqa: E402
 
 PCM = "audio/pcm;rate=24000"
@@ -408,7 +410,7 @@ def bridge(monkeypatch):
                        ("remember_live_model", lambda name: None),
                        ("voice_seconds_left", lambda who: 3600.0),
                        ("add_voice_seconds", lambda who, s: None)):
-        monkeypatch.setattr(sess, name, fake)
+        fake_in_call(monkeypatch, name, fake)
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 0.8)
     monkeypatch.setattr(sess, "_RESUME_BACKOFF_S", 0.01)
     # A dropped call's handle is kept in the database both workers share (`resume`).
@@ -619,9 +621,9 @@ def _held_call(monkeypatch, live, device="8421"):
         _Listed(n) for n in ("gemini-live-transcribe", "gemini-live-translate",
                              "gemini-robotics-live")]))
     monkeypatch.setattr(sess, "_live_client", lambda key: client)
-    monkeypatch.setattr(sess, "live_model_candidates", lambda: ("gemini-3.8-live", "gemini-2.5-x"))
-    monkeypatch.setattr(sess, "pinned_live_model", lambda: "gemini-3.8-live")
-    monkeypatch.setattr(sess, "_PROBE_SETTLE_S", 0)
+    monkeypatch.setattr(live_dial, "live_model_candidates", lambda: ("gemini-3.8-live", "gemini-2.5-x"))
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "gemini-3.8-live")
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 0)
     monkeypatch.setattr(sess, "_TAKEOVER_EVERY_S", 0.05)
     ws = _Socket()
 

@@ -122,8 +122,7 @@ def _signed(device_id="sandy8421"):
 def test_the_robots_signed_hello_is_answered(server, monkeypatch, version):
     """Both versions sign the same hello today; each keeps its own run so a change to one
     version's hello is added here beside the other's."""
-    from app.api.voice_ws import _config
-    from app.api.voice_ws import handshake
+    from app.api.voice_ws import _config, handshake
     monkeypatch.setattr(_config, "_HMAC_KEY", SHARED)
     monkeypatch.setattr(handshake, "_HMAC_KEY", SHARED)
     ws = _WS(_signed())

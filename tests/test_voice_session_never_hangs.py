@@ -18,7 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cloud"))
 
-from call_source import call_source
+from call_source import call_source, fake_in_call
 
 from app.api.voice_ws.device_reader import _DeviceReader
 
@@ -180,7 +180,7 @@ def test_a_device_that_hung_up_mid_reply_ends_the_bridge_at_once(monkeypatch):
                        ("voice_seconds_left", lambda who: 3600.0),
                        ("add_voice_seconds", lambda who, s: None),
                        ("_open_live_session", _open)):
-        monkeypatch.setattr(sess, name, fake)
+        fake_in_call(monkeypatch, name, fake)
     memory.set_voice_identity("u1")
     try:
         started = time.monotonic()

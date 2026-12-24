@@ -10,9 +10,10 @@ from datetime import datetime, timedelta, timezone
 import mongomock
 import pytest
 
+from call_source import fake_in_call
+
 from app import db as appdb
-from app.api.voice_ws import calls
-from app.api.voice_ws import handshake, memory, session as sess
+from app.api.voice_ws import calls, handshake, memory, session as sess
 
 
 @pytest.fixture
@@ -124,7 +125,7 @@ def live(db, monkeypatch):
                        ("remember_live_model", lambda name: None),
                        ("voice_seconds_left", lambda who: 3600.0),
                        ("add_voice_seconds", lambda who, s: None)):
-        monkeypatch.setattr(sess, name, fake)
+        fake_in_call(monkeypatch, name, fake)
     opened = []
 
     async def _open(client, config, only=""):

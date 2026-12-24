@@ -45,7 +45,7 @@ def test_the_window_keeps_the_talk_whatever_the_instruction_size():
     from google.genai import types
 
     from app.api.voice_ws._config import _TALK_KEPT_TOKENS, _TALK_MAX_TOKENS
-    from app.api.voice_ws.session import _compression
+    from app.api.voice_ws.live_dial import _compression
 
     tool = types.Tool(function_declarations=[types.FunctionDeclaration(
         name="recall", description="ابحثي بذاكرته " * 2000)])

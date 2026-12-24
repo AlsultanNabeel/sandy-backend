@@ -25,9 +25,10 @@ import mongomock
 import pytest
 import simple_websocket
 
+from call_source import fake_in_call
+
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import calls  # noqa: E402
-from app.api.voice_ws import handshake, session as sess  # noqa: E402
+from app.api.voice_ws import calls, handshake, live_dial, session as sess  # noqa: E402
 
 SHARED = b"integration-shared-key"
 PCM = "audio/pcm;rate=24000"
@@ -155,7 +156,7 @@ def server(monkeypatch):
                        ("_learn_voice", _nothing),
                        ("live_model_candidates", lambda: ("fake-live", "fake-2", "fake-3")),
                        ("pinned_live_model", lambda: "fake-live")):
-        monkeypatch.setattr(sess, name, fake)
+        fake_in_call(monkeypatch, name, fake)
 
     db["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "u1"})
     db["sandy_nodes"].insert_one({"node_id": "8422", "user_id": "u2"})
@@ -366,7 +367,7 @@ def test_a_hanging_tool_is_answered_as_timed_out_and_the_call_goes_on(server, mo
 
 
 def test_a_dial_that_hangs_ends_with_an_error_frame(server, monkeypatch):
-    monkeypatch.setattr(sess, "_DIAL_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(live_dial, "_DIAL_TIMEOUT_S", 0.3)
     server.gemini.hang = True
     ws = _connect(server, _hello("8421"))
     assert _next_json(ws)["type"] == "auth_ok"

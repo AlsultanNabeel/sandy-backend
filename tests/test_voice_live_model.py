@@ -78,13 +78,13 @@ def loop():
 
 
 def _patch_candidates(monkeypatch, names):
-    import app.api.voice_ws.session as session_mod
+    import app.api.voice_ws.live_dial as live_dial
 
-    monkeypatch.setattr(session_mod, "live_model_candidates", lambda: tuple(names))
+    monkeypatch.setattr(live_dial, "live_model_candidates", lambda: tuple(names))
 
 
 def test_it_settles_on_the_model_that_accepts_audio(monkeypatch, loop):
-    from app.api.voice_ws.session import _open_live_session
+    from app.api.voice_ws.live_dial import _open_live_session
 
     live = _FakeLive(accepts={"model-c"})
     _patch_candidates(monkeypatch, ["model-a", "model-b", "model-c"])
@@ -108,7 +108,7 @@ def test_the_returned_manager_is_already_entered(monkeypatch, loop):
     This is the whole defect. If someone reintroduces that line, this test says
     so with the same message the users saw.
     """
-    from app.api.voice_ws.session import _open_live_session
+    from app.api.voice_ws.live_dial import _open_live_session
 
     live = _FakeLive(accepts={"model-a"})
     _patch_candidates(monkeypatch, ["model-a"])
@@ -124,7 +124,7 @@ def test_the_returned_manager_is_already_entered(monkeypatch, loop):
 
 
 def test_every_candidate_refusing_reports_instead_of_pretending(monkeypatch, loop):
-    from app.api.voice_ws.session import _open_live_session
+    from app.api.voice_ws.live_dial import _open_live_session
 
     live = _FakeLive(accepts=set())
     _patch_candidates(monkeypatch, ["model-a", "model-b"])
@@ -194,11 +194,11 @@ class _LateRefusalLive(_FakeLive):
 
 
 def test_a_model_that_refuses_after_the_send_is_still_caught(monkeypatch, loop):
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws.session import _open_live_session
+    import app.api.voice_ws.live_dial as live_dial
+    from app.api.voice_ws.live_dial import _open_live_session
 
-    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 0.01)
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "")
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 0.01)
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "")
     live = _LateRefusalLive(accepts={"model-good"})
     _patch_candidates(monkeypatch, ["model-late", "model-good"])
 
@@ -215,16 +215,16 @@ def test_a_proven_model_does_not_pay_for_the_wait(monkeypatch, loop):
     """The wait is the price of not knowing. Once a real session has proved a
     model, it is skipped — and `forget_live_model` removes the pin the moment
     that stops being true, so trust never outlives the evidence."""
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws.session import _open_live_session
+    import app.api.voice_ws.live_dial as live_dial
+    from app.api.voice_ws.live_dial import _open_live_session
 
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "model-a")
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "model-a")
     live = _FakeLive(accepts={"model-a"})
     _patch_candidates(monkeypatch, ["model-a"])
 
     session_holder = {}
     # A settle wait no test could sit through: paid, the open never finishes.
-    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 3600)
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 3600)
 
     import asyncio
     try:
@@ -281,11 +281,11 @@ class _Model:
 
 
 def test_it_asks_the_api_when_the_known_names_are_gone(monkeypatch, loop):
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws.session import _open_live_session
+    import app.api.voice_ws.live_dial as live_dial
+    from app.api.voice_ws.live_dial import _open_live_session
 
-    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 0.01)
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "")
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 0.01)
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "")
     _patch_candidates(monkeypatch, ["dead-one", "dead-two"])
 
     live = _FakeLive(accepts={"models-say-this-one"})
@@ -307,11 +307,11 @@ def test_it_asks_the_api_when_the_known_names_are_gone(monkeypatch, loop):
 
 def test_a_model_is_never_tried_twice(monkeypatch, loop):
     """The API will list a name the static list already holds."""
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws.session import _open_live_session
+    import app.api.voice_ws.live_dial as live_dial
+    from app.api.voice_ws.live_dial import _open_live_session
 
-    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 0.01)
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "")
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 0.01)
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "")
     _patch_candidates(monkeypatch, ["model-a"])
 
     live = _FakeLive(accepts=set())
@@ -327,11 +327,11 @@ def test_a_model_is_never_tried_twice(monkeypatch, loop):
 def test_a_failed_listing_does_not_take_voice_down(monkeypatch, loop):
     """Discovery is a fallback. If it throws, the known names still get their
     turn — the opposite would make a bonus into a dependency."""
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws.session import _open_live_session
+    import app.api.voice_ws.live_dial as live_dial
+    from app.api.voice_ws.live_dial import _open_live_session
 
-    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 0.01)
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "")
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 0.01)
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "")
     _patch_candidates(monkeypatch, ["model-a"])
 
     def _boom():
@@ -436,11 +436,11 @@ def test_speech_is_measured_against_the_room_not_a_constant():
 
 
 def test_discovery_never_dials_a_model_made_for_something_else(monkeypatch, loop):
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws.session import _open_live_session
+    import app.api.voice_ws.live_dial as live_dial
+    from app.api.voice_ws.live_dial import _open_live_session
 
-    monkeypatch.setattr(session_mod, "_PROBE_SETTLE_S", 0.01)
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "")
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 0.01)
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "")
     _patch_candidates(monkeypatch, ["dead-one"])
     live = _FakeLive(accepts=set())
     client = _FakeClient(live)
