@@ -33,9 +33,9 @@ def test_his_work_and_his_calls_are_over_before_the_first_row_goes(mine, monkeyp
 
 
 def test_an_open_call_ends_and_another_accounts_goes_on(live, monkeypatch):  # noqa: F811
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import live_dial, session as sess
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 30.0)
-    opened, really_open = threading.Event(), sess._open_live_session
+    opened, really_open = threading.Event(), live_dial._open_live_session
 
     async def _open(*a, **kw):
         opened.set()

@@ -199,9 +199,9 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    (`ctx.worked`, kept by `tools.execute`). The sentence that claims it is taken out and
    what the tools really said goes in its place («ما لقيت…»; a reply the kept text already
    holds is not put in twice), or `NOTHING_DONE`; a held question stays last. On the call her words are heard already, so at the turn's end
-   (`session._handle`, `_turn_worked`: the tools that worked since she last answered, as the
+   (`live_relay._live_to_device._handle`, `turn_worked`: the tools that worked since she last answered, as the
    live model ends the tool's turn and says «ضفتها» in the next) she is told to put it right (`honesty.voice_correction`, in the turn's spoken language, a
-   turn of its own that she answers). A tool's own turn keeps what it did for the next turn even when she spoke in it, and what she said in one that ended before its tools answered («هلا بشغّلها», «تم») waits for their result and is checked with her answer (`session._her_answer`; on 20 Dec 2026 her «تم» after a fan went on was told nothing did it, and she said «لم أتمكن»). On the call the same `device_control` or `scene_apply` call asked again for one request, twice in a round or again after its answer, is answered with the first's result and not sent (`session._SWITCH_ONCE`: a learned IR code toggles, so a second «on» turned the fan off); a call that did not work is tried again. His next words start a new request, so the same switch asked for again then is sent. The prompt's own rule is no longer the guarantee.
+   turn of its own that she answers). A tool's own turn keeps what it did for the next turn even when she spoke in it, and what she said in one that ended before its tools answered («هلا بشغّلها», «تم») waits for their result and is checked with her answer (`tool_rounds._ToolRounds.her_answer`; on 20 Dec 2026 her «تم» after a fan went on was told nothing did it, and she said «لم أتمكن»). On the call the same `device_control` or `scene_apply` call asked again for one request, twice in a round or again after its answer, is answered with the first's result and not sent (`tool_rounds._SWITCH_ONCE`: a learned IR code toggles, so a second «on» turned the fan off); a call that did not work is tried again. His next words start a new request, so the same switch asked for again then is sent. The prompt's own rule is no longer the guarantee.
 3d. **A turn does not take back what it just did** (`takeback.py`, asked by `log_delete`,
    `list_delete` and `device_control` themselves, not by `tools.execute`):
    a delete of a row the same turn corrected («no, I meant 60 not 50» → update, then
@@ -215,7 +215,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    What she says of a fill's state stands on a tool that read it (`honesty.fill_state`, since 4 Nov 2026, when she said «في مشكلة
    بالتعبئة» of a fill that was working): a sentence with a word of the fill and one of its state (`fill_state_talk`, both
    languages) and no `page_fill`, `fill_change` or `fill_status` in the turn is taken out and the real state, read from the rows by the code
-   (`tools_browser.fill_lines`, `browser_job.state_line`: its steps and the field it is on, `progress`; with none open, how his last one ended and why, `browser_job.last_job`, since 13 Nov 2026, when «شو صار بالتعبئة؟» after one closed got «يبدو إنه ما تمّت»), put in its place; a state word is also an end one («تمّت»، «انبعت»، «يبدو», «went through», «sent»). A fill only begun, or a send still answering, is said in the code's words alone (`verbatim` on the tool's answer: «بلّشت أعبّي…», `fill_background`, `fill_sending`; since 13 Nov 2026, when she said «عبّيته يا قلبي» of one just begun), and so is a fill held for his yes, before its question («عبّيت النموذج على …، وبستنى موافقتك», `fill_held`, `tools_browser._outcome`; since 8 Dec 2026, when the model prefaced the question of a filled form with «ما قدرت أعبّي… مستنّي تأكيدك»), and a fill said done («عبّيت»، «خلصت», «filled», «sent»: `_DONE_WORD`) stands only on a tool that says so too (its question to send, or its words).
+   (`tools_browser.fill_lines`, `browser_job.state_line`: its steps and the field it is on, `progress`; with none open, how his last one ended and why, `browser_store.last_job`, since 13 Nov 2026, when «شو صار بالتعبئة؟» after one closed got «يبدو إنه ما تمّت»), put in its place; a state word is also an end one («تمّت»، «انبعت»، «يبدو», «went through», «sent»). A fill only begun, or a send still answering, is said in the code's words alone (`verbatim` on the tool's answer: «بلّشت أعبّي…», `fill_background`, `fill_sending`; since 13 Nov 2026, when she said «عبّيته يا قلبي» of one just begun), and so is a fill held for his yes, before its question («عبّيت النموذج على …، وبستنى موافقتك», `fill_held`, `tools_browser._outcome`; since 8 Dec 2026, when the model prefaced the question of a filled form with «ما قدرت أعبّي… مستنّي تأكيدك»), and a fill said done («عبّيت»، «خلصت», «filled», «sent»: `_DONE_WORD`) stands only on a tool that says so too (its question to send, or its words).
 3c. **The reply is in its message's language** (`lang.py`, `language_guard.py`). A message
    is Arabic when it has a real Arabic word outside a quoted name («ضيفي Nescafe Gold Blend»;
    letters only, `lang.LETTERS`: «؟» or «٢٢» names no language),
@@ -338,7 +338,7 @@ The `[turn] …ms total` log line says how long the brain took; the
 chat (`loop.run_turn`, its id is the turn's `turn_id`), voice (one per turn of ours, which
 lasts until she answers: the live model ends a tool call's turn and answers in the next, so his
 words, her answer and the tools are one row and one memory, each of its turns billed as its
-own model call, `Trace.end_live_turn`; `voice_ws/session.py`, its tools through `_dispatch_tool(trace=…)`) and
+own model call, `Trace.end_live_turn`; `voice_ws/live_relay.py`, its tools, in `voice_ws/tool_rounds.py`, through `_dispatch_tool(trace=…)`) and
 model calls made for a user outside a turn (`trace_store.background`, through `background.call`,
 the one function every model call outside a reply's loop goes through: the STM summary, the chat
 title, the daily nudge, photo tags, an expense's category, a time read from words, an image's
@@ -598,7 +598,11 @@ cookies by `Storage.setCookies` and storage by origin, `integrations/browser_cdp
 `cdp-use`), released and billed by the hour (`pricing.FEES["steel_hour"]`). *What stops it*
 (`brain/browser_guard.py`, `forbidden`): a password field, a card field, a captcha, a payment page,
 read from the page's fields, frames and address (`SNAPSHOT_JS` live, `of_html` from markup). A password field counts only while it shows (`shown`, since 15 Dec 2026: a header's closed «Sign in» box stopped every form under it; markup cannot tell, so `of_html` counts every one and a sign-in page read plainly is still known), and a field that takes a password or a card (`secret`) is never typed in by a fill, whatever the value: the fill stops as on a page that shows one (`_vetted`). A checkout's address alone (`_PAYMENT_PATH`) stops nothing since 15 Dec 2026 (the fill is sent there for his delivery details, and many shops take cash or a transfer): it stops once the page can take money as it is, a payment company's frame on it (`_PAYMENT_FRAMES`) or a saved card it shows (`saved`, `_SAVED`); a payment company's own address (`_PAYMENT_HOSTS`) and a card field still stop it anywhere.
-*A fill* (`features/browser_job.py`, `sandy_browser_jobs`, scoped, a day): `page_fill` on a site of
+*A fill* (`sandy_browser_jobs`, scoped, a day). Its code is a file for each part of it, in `features/`:
+`browser_job` begins it, drives it to its end and holds its limits; `browser_store` its row and its states; `browser_sessions` its Steel
+sessions, closed and billed once; `browser_page` what is read on the page and what an action there would do; `browser_fast` the
+form filled at once; `browser_agent` browser-use's agent; `browser_ask` the question, his yes and what the page answered;
+`browser_view` what he sees of it; `browser_told` what he is told. `page_fill` on a site of
 level fill or submit opens a Steel session and runs on a pool of its own (`_POOL`, never the shared
 workers: a held fill keeps its thread). It runs only on the versions it was proven on (`PROVEN`, browser-use 0.13.14 and cdp-use 1.4.5,
 both pinned; any other and no fill, no session). That browser-use is a wheel of ours in `cloud/vendor` (since 24 Dec 2026,
@@ -613,7 +617,7 @@ fill is written down first and counted with those written before it, `_admitted`
 once never both get past a limit; "before" is `began_us`, whole microseconds, then the id
 (`_base.written_before`, background jobs the same): a stored date keeps milliseconds only, and three
 begun in one were ordered by a random id; a handed page counts too), and
-each fill counts on the day's browser calls (`SANDY_BROWSER_DAILY`). *The fast path first* (since 13 Nov 2026, `brain/form_map.py`, `browser_job._fast`, `FAST`): the form read once by the code from the page as the browser drew it (`FIELDS_JS` marks every field it does not show; key, label, kind, options, required; a field's label is the one for its id nearest to it, `_label`, as the page's read-back names it, `_NAME_JS` in `_FILLED_JS` and `_FIELD_JS`: a page may give two fields one id, and on 7 Dec 2026 a date field was called «Contact number» and asked for by its key «pickupdate»; `tests/fixtures/forms/expandtesting_validation.html`), the model given those fields and his own words alone (`_mapped`, `background.call("form_map")`, `form_map.SCHEMA`), never the page, its table checked by the code (`form_map.checked`: a value typed is his, `fill_values.vet_type`; a choice one of that field's own options and his, `vet_choose`; a field the form has not dropped), every field then filled at once (`_put`: the page's own setter, `input` and `change` told; the gate told each value first, `gate.acted`), the fields read again for what a choice showed (`FAST_ROUNDS`, 3), and its send button asked of him as the agent's click is (`asked`, so `_hold` asks the required empty fields together first, then the question, and his yes is the real click). A form it does not take goes to the agent (`form_map.read`'s `hard`: none, several, `steps` (a Next), `own_controls`, a file, no send; a table that cannot be read; a form that changed), within `AGENT_RUN_S` (six minutes since 9 Dec 2026, the fast part counted in; the fast path itself is cut at `RUN_S`, three minutes); `browser_fast` and `browser_fast_skip` on the trace. *Each site's form map* (since 9 Dec 2026, the owner's decision: keep it, re-read the page when it changed; `features/browser_forms.py`, `sandy_browser_forms`, scoped, a row per site and page path, kept 30 days): what `form_map.read` made of a page (form, fields, why it is hard) and its send button's words, under the page's structure mark (`form_map.PRINT_JS`, a few lines however big the page: each form's fields, options, labels, buttons and controls, and which are shown, never a value; `fingerprint`, sha256); `browser_job._form_of` reads the mark first and uses the kept map while it is the same (`browser_form_kept`: no markup read, a hard page straight to the agent), else reads the page and keeps it anew. After filling, the mark is read again and the page re-read only when it changed (a choice showed a field). Labels and keys of the page's own markup only, never his values; erased with the account. Saved forms in `tests/fixtures/forms/` (httpbin's, Arabic, English, required missing, in steps, a choice that shows a field). *The question is on the
+each fill counts on the day's browser calls (`SANDY_BROWSER_DAILY`). *The fast path first* (since 13 Nov 2026, `brain/form_map.py`, `browser_fast._fast`, `FAST`): the form read once by the code from the page as the browser drew it (`FIELDS_JS` marks every field it does not show; key, label, kind, options, required; a field's label is the one for its id nearest to it, `_label`, as the page's read-back names it, `_NAME_JS` in `_FILLED_JS` and `_FIELD_JS`: a page may give two fields one id, and on 7 Dec 2026 a date field was called «Contact number» and asked for by its key «pickupdate»; `tests/fixtures/forms/expandtesting_validation.html`), the model given those fields and his own words alone (`_mapped`, `background.call("form_map")`, `form_map.SCHEMA`), never the page, its table checked by the code (`form_map.checked`: a value typed is his, `fill_values.vet_type`; a choice one of that field's own options and his, `vet_choose`; a field the form has not dropped), every field then filled at once (`_put`: the page's own setter, `input` and `change` told; the gate told each value first, `gate.acted`), the fields read again for what a choice showed (`FAST_ROUNDS`, 3), and its send button asked of him as the agent's click is (`asked`, so `_hold` asks the required empty fields together first, then the question, and his yes is the real click). A form it does not take goes to the agent (`form_map.read`'s `hard`: none, several, `steps` (a Next), `own_controls`, a file, no send; a table that cannot be read; a form that changed), within `AGENT_RUN_S` (six minutes since 9 Dec 2026, the fast part counted in; the fast path itself is cut at `RUN_S`, three minutes); `browser_fast` and `browser_fast_skip` on the trace. *Each site's form map* (since 9 Dec 2026, the owner's decision: keep it, re-read the page when it changed; `features/browser_forms.py`, `sandy_browser_forms`, scoped, a row per site and page path, kept 30 days): what `form_map.read` made of a page (form, fields, why it is hard) and its send button's words, under the page's structure mark (`form_map.PRINT_JS`, a few lines however big the page: each form's fields, options, labels, buttons and controls, and which are shown, never a value; `fingerprint`, sha256); `browser_fast._form_of` reads the mark first and uses the kept map while it is the same (`browser_form_kept`: no markup read, a hard page straight to the agent), else reads the page and keeps it anew. After filling, the mark is read again and the page re-read only when it changed (a choice showed a field). Labels and keys of the page's own markup only, never his values; erased with the account. Saved forms in `tests/fixtures/forms/` (httpbin's, Arabic, English, required missing, in steps, a choice that shows a field). *The question is on the
 action*: browser-use's agent (our model, `brain/browser_llm.SandyLLM`, every step through
 `background.call("browser_step")`, `MAX_TOKENS` 4000 a step's answer and its call cut at `CALL_S` 25 seconds over all the providers it tries, `background.call`'s `budget`, since 15 Dec 2026; the site's domains only, no frame of another site
 (`cross_origin_iframes` off), `EXCLUDED` actions off, a screenshot of the page with every step, its elements' indexes drawn on it, scaled to `SCREEN` (1280x720; `use_vision=True`, since 15 Dec 2026: browser-use's "auto" sent one only when the model asked, and it never did), `MAX_STEPS` 25 (15 until 15 Dec 2026: a shop's order or a form in pages took all of them), up to five actions a step (`AGENT_LIMITS`; a value refused as not his is told to it as a result, `NOT_HIS_RESULT`, never an error, since browser-use drops the rest of a step after an error: on 12 Nov that made every step one action), its telemetry off; since 4 Nov 2026 a time of its own work in all (`RUN_S` three minutes for the fast path, `AGENT_RUN_S` six once the agent works, since 9 Dec 2026; a slow fill keeps `limit_s` and is told the limit it passed) and `STEP_S` thirty
@@ -648,7 +652,7 @@ hidden field). *A change he asks for* («عدّلي الإيميل لـ…», "c
 decision: change it and carry on): his message is no answer to the question (`confirm.read` says `other`), so the
 question stays (`asked_once`) and the model calls `fill_change` {field, value} (`tools_browser.fill_change`, in
 `FILL_STATE_TOOLS`), on his open fill (the conversation's first). The change is queued on the fill's row, sealed with
-his words (`browser_job.change`, `changes`), and the fill makes it on its own page: waiting for his yes at once
+his words (`browser_ask.change`, `changes`), and the fill makes it on its own page: waiting for his yes at once
 (`_answered` answers `CHANGE`, `_answer` makes it and waits again, its `HOLD_S` from then), still filling just before
 its question (`_hold`). `_changed` takes the queue in one write, finds the field he named among the page's shown fields
 (`form_map.every_form`, `field_named`: its label or key, a label that holds it, else the one field of the kind it names,
@@ -692,7 +696,7 @@ with nothing (204, `Fetch.fulfillRequest`), never kept waiting in the browser (a
 freezes its page and would go the moment our connection dropped), so it goes nowhere and the page
 stays as it was; the agent stops (`on_hold`) and he is asked about the action that made it
 (`gate.action`, the agent's last element: a click, a key, a typed value): any send, and once Sandy
-typed (`wrote`, a choice in a list too, `select`, and a click that sets a value, by index or by place: a checkbox, a radio, a list's choice, one drawn as such or a label, `browser_job._changes_value`) any read too (a link with its query, a script's fetch); what a page loads from another site (a script, a style, a font, an image) goes until she writes, and after that only a script, a style or a font, by GET, from a site the page had already loaded from (`_loads`, the owner's choice of 22 Dec 2026: a date picker loaded late and the next page of a form work), never an image, media or a new site (a new site's host asked about as trust if the fill fails, below), so a value split or keyed past `_carries` has only the sites the form is built from to leave by; a search, `Gate.browsing`, never counts as writing); and once she typed, any request to the site that carries a value of hers (`_carries`), whatever made it (a script, a choice in a list) and whatever it is (a read, an image), held the same way, or failed on a site she only fills (`gate.asks`); one exception once she has written (`Gate._totals`, the owner's choice of 23 Dec 2026, so a shop shows the total for his address): a script's POST (XHR, Fetch) to the page's own site, never another site nor a trusted backend, that only refreshes the order's total, named exactly in one place (`browser_gate.TOTALS_QUERY`: WooCommerce's `wc-ajax=update_order_review`; `TOTALS_ROUTES`: the block checkout's `cart/update-customer` and `cart/select-shipping-rate`, by path or `rest_route`; `refreshes_total`: one such name and no other, so `wc-ajax=checkout` or two names are not one), goes with her values in its body, never with one in its address, and never takes his yes's one send; nothing that orders, books, pays, signs in or makes an account is ever listed; his
+typed (`wrote`, a choice in a list too, `select`, and a click that sets a value, by index or by place: a checkbox, a radio, a list's choice, one drawn as such or a label, `browser_page._changes_value`) any read too (a link with its query, a script's fetch); what a page loads from another site (a script, a style, a font, an image) goes until she writes, and after that only a script, a style or a font, by GET, from a site the page had already loaded from (`_loads`, the owner's choice of 22 Dec 2026: a date picker loaded late and the next page of a form work), never an image, media or a new site (a new site's host asked about as trust if the fill fails, below), so a value split or keyed past `_carries` has only the sites the form is built from to leave by; a search, `Gate.browsing`, never counts as writing); and once she typed, any request to the site that carries a value of hers (`_carries`), whatever made it (a script, a choice in a list) and whatever it is (a read, an image), held the same way, or failed on a site she only fills (`gate.asks`); one exception once she has written (`Gate._totals`, the owner's choice of 23 Dec 2026, so a shop shows the total for his address): a script's POST (XHR, Fetch) to the page's own site, never another site nor a trusted backend, that only refreshes the order's total, named exactly in one place (`browser_gate.TOTALS_QUERY`: WooCommerce's `wc-ajax=update_order_review`; `TOTALS_ROUTES`: the block checkout's `cart/update-customer` and `cart/select-shipping-rate`, by path or `rest_route`; `refreshes_total`: one such name and no other, so `wc-ajax=checkout` or two names are not one), goes with her values in its body, never with one in its address, and never takes his yes's one send; nothing that orders, books, pays, signs in or makes an account is ever listed; his
 yes makes that same action again on that same element under his yes (`_act`: the real click,
 Enter, or the field telling its change again, `_CHANGED_JS`), with no element nothing goes
 («moved»); on a fill-only site that is all, the page handed to him filled. What he filled is read
@@ -700,7 +704,7 @@ before each click or key of the agent (`gate.filled`: a page may empty its form 
 any other send is blocked. Another site: what
 a page loads goes (script, style, font, image, media, by GET), anything that sends is blocked and
 logged and the fill goes on; a host the page's scripts called (XHR, Fetch) is kept (`gate.backends`).
-*A search on a site* (since 15 Dec 2026, `browser_job.BROWSE`, a job's `mode`; a fill is `FILL`): the same agent, session and gate, asked to find what he wants on the site and read it back, not to fill a form (`_BROWSE_TASK`, in his language; since 16 Dec 2026 it keeps the site's currency, language and country unless his request names one and closes their pickers, reads a detail the results list hides on the item's page, and answers as a numbered list, one item a line, its name and its details joined by « · », never points under an item; since 24 Dec 2026 with no bold or other marks, a members' price named as one with the normal price beside it, an item exactly at a bound he gave («above 8») left out or said to be at it, and in Arabic its closing line in her spoken dialect, never formal Arabic). What he reads of it goes through `browser_told.answer`: marks taken out, and a line added when an item is exactly at «above N» (`browse_at_bound`, both languages). A step logged with only its tag («button») reads bare (`_TAGS`, `_label` no longer falls back to the tag), and the app heads a finished job «شو صار», «ليش وقفت» only one that stopped short (`BrowserEndedView.heading`, the view's `status`). It types the words of his request, picks from lists and calendars, filters, sorts and opens result pages on that site, without his yes; it is given none of his values (`values` empty, no `said`), never uses his sign-in to the site (`apply_state` skipped), and never types what looks like his (an `@`, or nine digits or more in a run: `_his_looking`, `TYPE_ERROR`). Keys are named keys and shortcuts only (`_a_key`, a fill too), and Enter or Space on what would commit him is refused as the click is (`_KEY_COMMITS_JS`). A click on what would commit him is refused and the agent told to go on without it, closing or leaving the banner or pop-up it was on, and to finish with what it has only when there is no other way (since 20 Dec 2026: told to finish, a Jumia search ended at its cookie banner's only button, «Accept cookies»; `_BROWSE_TASK` also leaves a banner with no private choice as it is) (`_COMMITS_JS`, by the control's words when they are short, book, reserve, pay, buy, order, checkout, sign in, sign up, register, subscribe, accept, agree, confirm, send, submit, in both languages (a date named «تسجيل الوصول» or «تسجيل المغادرة», check-in or check-out, is none, since 20 Dec 2026), or by where it leads, a sign-in, checkout or payment address; `COMMIT_ERROR`, `browser_commit_refused` on the trace); a password or card field still stops it, as do a payment page, a captcha and words that give orders (`browser_guard`). The gate lets the site's own requests and those of the hosts he trusts go and holds nothing (`Gate.browsing`: what it types is never watched as his); another site is as for a fill. No fast path, no question, no trust question. It ends `done` with what the agent read (`result`, sealed, links taken out, `FOUND_CHARS` 1500 at most, `_found`), or `unfinished` with nothing; what came of it is told as a search (`_told_search`: «هاد اللي لقيته على …، زي ما مكتوب عالموقع» then its words, `browse_done`; `browse_short` past its cost, steps or time, naming which and the limit, `_limit`; `browse_none`; `browse_broke` with the error; `browse_failed` with the reason on record), and while it runs its line is `browse_progress`. Its cost cap, steps, step time and model are a fill's (`SANDY_BROWSER_FILL_USD`, `MAX_STEPS`, `STEP_S`, `browser_step`). *`page_browse`* (`tools_browser.page_browse`, `BROWSE_SCHEMA`) starts it: `url` his link or the home page of the site he named, `goal` everything he asked for with no detail of his; no site asks which (`browse_which_site`); within `WAIT_S` its words come back to the model as data (`found`, with `_NOTE`), else it goes on in the background (`browse_background`, said in the code's words) and `_tell` leaves them in his chat and in what she remembers of it (`stm.save`, `via` background, since 16 Dec 2026, when «شو صار معك» after a search ran it again), so his next message there reads them; `_tell` does this for every end it tells. `context.BROWSER_RULE` sends a request on a named site, or with filters and sorting, to it and not to `web_search`, and `page_read`'s description points there too; its step line is «بدوّر على …» (`step_page_browse`).
+*A search on a site* (since 15 Dec 2026, `browser_store.BROWSE`, a job's `mode`; a fill is `FILL`): the same agent, session and gate, asked to find what he wants on the site and read it back, not to fill a form (`_BROWSE_TASK`, in his language; since 16 Dec 2026 it keeps the site's currency, language and country unless his request names one and closes their pickers, reads a detail the results list hides on the item's page, and answers as a numbered list, one item a line, its name and its details joined by « · », never points under an item; since 24 Dec 2026 with no bold or other marks, a members' price named as one with the normal price beside it, an item exactly at a bound he gave («above 8») left out or said to be at it, and in Arabic its closing line in her spoken dialect, never formal Arabic). What he reads of it goes through `browser_told.answer`: marks taken out, and a line added when an item is exactly at «above N» (`browse_at_bound`, both languages). A step logged with only its tag («button») reads bare (`_TAGS`, `_label` no longer falls back to the tag), and the app heads a finished job «شو صار», «ليش وقفت» only one that stopped short (`BrowserEndedView.heading`, the view's `status`). It types the words of his request, picks from lists and calendars, filters, sorts and opens result pages on that site, without his yes; it is given none of his values (`values` empty, no `said`), never uses his sign-in to the site (`apply_state` skipped), and never types what looks like his (an `@`, or nine digits or more in a run: `_his_looking`, `TYPE_ERROR`). Keys are named keys and shortcuts only (`_a_key`, a fill too), and Enter or Space on what would commit him is refused as the click is (`_KEY_COMMITS_JS`). A click on what would commit him is refused and the agent told to go on without it, closing or leaving the banner or pop-up it was on, and to finish with what it has only when there is no other way (since 20 Dec 2026: told to finish, a Jumia search ended at its cookie banner's only button, «Accept cookies»; `_BROWSE_TASK` also leaves a banner with no private choice as it is) (`_COMMITS_JS`, by the control's words when they are short, book, reserve, pay, buy, order, checkout, sign in, sign up, register, subscribe, accept, agree, confirm, send, submit, in both languages (a date named «تسجيل الوصول» or «تسجيل المغادرة», check-in or check-out, is none, since 20 Dec 2026), or by where it leads, a sign-in, checkout or payment address; `COMMIT_ERROR`, `browser_commit_refused` on the trace); a password or card field still stops it, as do a payment page, a captcha and words that give orders (`browser_guard`). The gate lets the site's own requests and those of the hosts he trusts go and holds nothing (`Gate.browsing`: what it types is never watched as his); another site is as for a fill. No fast path, no question, no trust question. It ends `done` with what the agent read (`result`, sealed, links taken out, `FOUND_CHARS` 1500 at most, `_found`), or `unfinished` with nothing; what came of it is told as a search (`_told_search`: «هاد اللي لقيته على …، زي ما مكتوب عالموقع» then its words, `browse_done`; `browse_short` past its cost, steps or time, naming which and the limit, `_limit`; `browse_none`; `browse_broke` with the error; `browse_failed` with the reason on record), and while it runs its line is `browse_progress`. Its cost cap, steps, step time and model are a fill's (`SANDY_BROWSER_FILL_USD`, `MAX_STEPS`, `STEP_S`, `browser_step`). *`page_browse`* (`tools_browser.page_browse`, `BROWSE_SCHEMA`) starts it: `url` his link or the home page of the site he named, `goal` everything he asked for with no detail of his; no site asks which (`browse_which_site`); within `WAIT_S` its words come back to the model as data (`found`, with `_NOTE`), else it goes on in the background (`browse_background`, said in the code's words) and `_tell` leaves them in his chat and in what she remembers of it (`stm.save`, `via` background, since 16 Dec 2026, when «شو صار معك» after a search ran it again), so his next message there reads them; `_tell` does this for every end it tells. `context.BROWSER_RULE` sends a request on a named site, or with filters and sorting, to it and not to `web_search`, and `page_read`'s description points there too; its step line is «بدوّر على …» (`step_page_browse`).
 
 *One true state*: her question, a page handed and his taking over are written only over the status they replace (`_save(was=)`), so a stop pressed in the same moment stands; the loops read the status alone (`_state`); a session whose id could not be kept is closed at once (`start`). His yes is for the form: a script's own read made first goes without taking it (`gate.read`), and each page of an order asks again (`next_page`, `go_on`).
 
@@ -716,7 +720,7 @@ say no) the gate stays on and Steel is asked again every `SHUT_S`, until Steel's
 (`_release`, `closed_at`); the emergency stop, the account deleted or reset (`account_delete._erase`)
 and «طلّعها» on a site (`browser_sites.sign_out`, that site's fills) close every open fill's
 session at once (`stop_for`), not when Steel would a quarter hour later. A fill beats (`beat_at`, `BEAT_S`) while it
-holds its session; every minute (`schedule_runner`, `browser_job.sweep`) a session no one holds
+holds its session; every minute (`schedule_runner`, `browser_sessions.sweep`) a session no one holds
 any more (no beat for `STALE_S`, a page handed to him included, a fill that ended
 without closing) is closed and billed on his account, never past `SESSION_MS`; a fill so lost is told in his chat, once (`fill_lost`). A process that ends (a restart, a deploy: SIGTERM, SIGINT or SIGQUIT, `close_on_exit` from `bootstrap` in every worker) closes every session it holds at Steel first (`close_held`, `_HELD`, right in the signal's handler, once however many signals come, `_CLOSED`: no pool,
 since at the interpreter's exit pools take no more work, and on 4 Nov 2026 the deploy's second SIGTERM failed there with «cannot schedule new futures after
@@ -731,7 +735,7 @@ it the fill is `detached`, and while it works it keeps one short line in that ch
 (`_progressing`, `say_in(…, progress=)`, the field it is on; written only, never spoken nor pushed, and taken out once its question or result is told, `drop_progress`; since 12 Dec 2026, when each look was a new bubble), and once it is held or stops it tells him in the chat he asked from
 (`conversations_api.say_in`: its question, kept as the thread's `pending` so his next message
 answers it, or its result) and on his phone, each state once whoever tells it (`told`); never as a task's result. What it tells and the words for each end live in `features/browser_told.py` (`_tell`, `_tell_as`, `told`), apart from the run. Each action on the page is
-a tool on the fill's own background trace row (`trace_store.background(…, keep=True)`). *Live view*: `GET /api/browser/jobs/<id>` (`browser_job.view`, since 13 Nov 2026) says whether it is open, the conversation it was asked from, and the question it waits on word for word as the chat asked it (`ask`: `confirm` with its question to send, or `needs` with the fields it needs), and his open fills name their conversation (`thread`); once it ended (since 15 Dec 2026, when a fill stopped and nothing showed what it had done) it also gives why, as the chat tells it (`ended`, `told`), its last `LOG_STEPS` 30 steps (`steps`: `{at, did, page}`, each logged as it was taken, `_logged`, `_acts`: the action and the element's own name, never what was typed, the page by host and path, sealed on the row's `log`, said in his language by `_did`, `log_*`) and whether it kept a last look (`shot`): a JPEG of the page taken as each agent step begins and as the job ends, before its session closes (`_look`, `_last_look`, `SHOT_QUALITY`), never of a page `browser_guard.forbidden` names (a password or card field, a payment page, a captcha), sealed on the row and gone with it (`KEEP`), served to its owner alone by `GET /api/browser/jobs/<id>/shot` (`browser_job.shot`, `image/jpeg`, `no-store`). «خليني أشوف» is under every reply that named a job, ended or not (`_watched` in `_outcome` and `page_browse`; `_tell` gives `live` for every end), and the app shows an ended one as why, the last look and the steps (`BrowserEndedView`);
+a tool on the fill's own background trace row (`trace_store.background(…, keep=True)`). *Live view*: `GET /api/browser/jobs/<id>` (`browser_view.view`, since 13 Nov 2026) says whether it is open, the conversation it was asked from, and the question it waits on word for word as the chat asked it (`ask`: `confirm` with its question to send, or `needs` with the fields it needs), and his open fills name their conversation (`thread`); once it ended (since 15 Dec 2026, when a fill stopped and nothing showed what it had done) it also gives why, as the chat tells it (`ended`, `told`), its last `LOG_STEPS` 30 steps (`steps`: `{at, did, page}`, each logged as it was taken, `_logged`, `_acts`: the action and the element's own name, never what was typed, the page by host and path, sealed on the row's `log`, said in his language by `_did`, `log_*`) and whether it kept a last look (`shot`): a JPEG of the page taken as each agent step begins and as the job ends, before its session closes (`_look`, `_last_look`, `SHOT_QUALITY`), never of a page `browser_guard.forbidden` names (a password or card field, a payment page, a captcha), sealed on the row and gone with it (`KEEP`), served to its owner alone by `GET /api/browser/jobs/<id>/shot` (`browser_view.shot`, `image/jpeg`, `no-store`). «خليني أشوف» is under every reply that named a job, ended or not (`_watched` in `_outcome` and `page_browse`; `_tell` gives `live` for every end), and the app shows an ended one as why, the last look and the steps (`BrowserEndedView`);
 `/api/browser/jobs/<id>/live` gives Steel's `debugUrl` with `interactive=false` (watch only) to the
 fill's owner alone, `…/takeover` stops the agent and gives it with `interactive=true`, `…/giveback` («رجّع التحكم لساندي», since 4 Nov 2026,
 `give_back`, in one write, only a page he holds) puts the fill back where it was (`back_to`, kept by `take_over`, since 8 Nov 2026: a question waiting for his yes still waits, the same one, `_hold(again=True)`, never a new run; work she was doing goes on from where the page is within what is left of `AGENT_RUN_S`), under the gate as before; his yes with the page in his hands answers the open question (`_send`); it is kept
@@ -744,7 +748,7 @@ option of its own; when iOS still refuses it, as Low Power Mode does, Steel's pl
 re-fires the video's `canplay` from its own content world, which counts as his gesture: pressing the button instead leaves
 Steel's «Connecting…» cover on for good) and, every five seconds while shown, gives way to a line and «رجوع» once the fill is no longer open (`LiveBrowserView`); the page there pinches to zoom (up to four times, never past its edge, a double tap for its size, `Zoom`), and that screen alone turns with the phone when its rotation lock is off (`Orientation`, read by `AppDelegate`'s `supportedInterfaceOrientationsFor`; the app declares landscape, every other screen stays upright and goes back upright when it closes); and shows the question it waits on as the chat asked it, «آه» and «لا» for its send or a line for what it needs, his answer said in its conversation on the chat's own path (`APIClient.say`: his line, `/api/agent` under that id, her reply), so it is taken once whichever answers first (since 13 Nov 2026, when the question came while he watched and never showed there). *Emergency stop* (`features/stop_all.py`, `sandy_users.stopped_at`, forgotten
 by a reset): «وقّفي كل شي» by talk, the call or the app (`/api/stop`) stops every task (no run, no
-failure) and every fill (`browser_job.stop_for`; the step a fill's agent is on is cut at once, `_watching`, as by his «no»
+failure) and every fill (`browser_sessions.stop_for`; the step a fill's agent is on is cut at once, `_watching`, as by his «no»
 or his taking over), the browser's tools refuse, reminders still ring;
 one word or tap resumes. Typed in the chat as a message of its own (`stop_all.asks`: the stop and
 nothing else, either language, «وقّفي» or «توقّفي», with or without her name, an emoji or a mark
@@ -813,7 +817,7 @@ first question asking for one, a «which one?» waits behind what is already ask
 success and confirms to the user: `[فشل التنفيذ]` / `[failed]` for breakage, `[لم يُنفَّذ]` /
 `[not done]` for a refusal. Every reply a voice tool gives is a `lang` phrase in the turn's
 spoken language: what was heard of the turn so far, else the last turn's (one the noise check kept: an
-invented «¿Qué?» sets nothing), else the user's own (`session._spoken_in`, `live_state["lang"]`; every tool answer to the live model names it,
+invented «¿Qué?» sets nothing), else the user's own (`spoken_turn._Turn.spoken_in`, `live_state["lang"]`; every tool answer to the live model names it,
 `answer_in`, or it answered «add lemon to the list» in the Arabic of its instructions,
 and the call's instructions carry the chat's rule that a tool gets his own words in his own
 language, `context.TOOL_WORDS_RULE`, or «lemon» was saved as «ليمون»; passed to `_dispatch_tool(language=…)`). A held action is "not done yet", neither.
@@ -930,8 +934,8 @@ switch off, is settled with no model call and nothing sent. Never voice.
 Seven switches, each its own (`flags.on`): `brief`, `jobs`, `face_show`, `face_events`, `people`,
 `live_status`, `hub`. **She never speaks aloud on her own**: `tests/test_never_speaks_alone.py`
 walks the code for every send to a robot's `speaker`/`buzzer`/`speaker_test` and every audio
-frame of the call, and allows only the named places (the call's `_handle`, `_inbox_loop` and
-`_stop_listening`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
+frame of the call, and allows only the named places (the call's `_Turn.tell`, `_inbox_loop` and
+`_ListenMode.stop_listening`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
 buzzer, and the names the part catalogue and scenes keep for the buzzer and the speaker test);
 anything new that makes a sound fails it.
 
@@ -946,7 +950,7 @@ afterwards what was told is marked seen and `sandy_users.brief_told {day, at}` i
 suggestion rides only on a greeting's brief then (`loop._with_suggestion`, channel `summary`). On a
 call (`voice_ws/memory.session_context`) the brief is in the per-session context with one pointer
 line to a waiting suggestion, never its question; the first greeting turn marks it told
-(`session._handle`, `live_state["briefed"]`). The brief is composed once as the call opens
+(`live_relay._live_to_device._handle`, `live_state["briefed"]`). The brief is composed once as the call opens
 (`day_brief.call_brief`, kept in `live_state["brief"]`, `call_block` writes it) and that same
 dict is what `memory.brief_told` marks seen, so a result that came during the call stays unseen
 for the next brief (since 9 Dec 2026; it was composed again at the greeting and marked unsaid
@@ -1015,7 +1019,7 @@ language («عم دوّر على أسعار آيفون…», cut at `CUT` 40, ne
 generic one; the task tools say it is a task, «بعمل المهمة «…»», since 13 Dec 2026, and every table, task and page tool has its own line; the model's own words, a search or a query, only when they are in the turn's language,
 else the line without them, `_ours`, since an Arabic search made an English turn's line read Arabic), side-by-side tools joined, and `THINK` before the next model call; the chat stream
 sends `{"step": name, "line": …}` (without the switch only `step`, as before), and the call's
-`working` frame carries `line` (`session.working_frame`; the board ignores it).
+`working` frame carries `line` (`tool_rounds.working_frame`; the board ignores it).
 
 **The hub** (`features/hub.py`, `api/hub_api.py`, `hub`). `read` gathers, in his tenant and
 language: what came in (unseen task results with the `tasks` switch, ended background work), what
@@ -1878,7 +1882,7 @@ client built without it. The Gemini client (her voice, listening mode's transcri
 (`apns.TOTAL_S` for a push and its one more try). An email ends in `mail.TOTAL_S` from the line
 opened to the server's last answer (`mail._within`: each wait gets the time left, an answer read a
 line at a time). Opening the voice model, the walk through its names and the listing of models
-together, ends in `session._CONNECT_S` (`tests/test_outside_calls_total_time.py`).
+together, ends in `live_dial._CONNECT_S` (`tests/test_outside_calls_total_time.py`).
 
 A missing key disables only its own feature; the app still boots.
 
@@ -2211,13 +2215,22 @@ The highest-value and most intricate part of the system. `app/api/voice_ws/`.
 robot mic (I2S)
   → firmware sandy_voice_mic.c, sandy_voice_hear.c, sandy_voice_tx.c
   → wss://…/voice
-  → voice_ws/session.py
-      ├─ _authenticate()      HMAC handshake, ±30 s anti-replay
-      ├─ speaker.py           CAM++ speaker verification (sherpa-onnx, local)
-      ├─ VAD                  measured (adaptive) RMS floor + silence + minimum utterance
-      ├─ tools.py             the instruction (persona, profile, facts, recent turns)
-      │                       and the brain's tools (brain/voice.py), same as chat
-      └─ memory.py            writes the turn into short-term memory (brain/stm.py)
+  → voice_ws/routes.py        the sockets, and this worker's places
+      ├─ handshake.py         HMAC handshake, ±30 s anti-replay
+      └─ session.py           one call: its start, resumes, limits, clocks and end
+          ├─ live_dial.py     opens Gemini Live: the models tried, their settings, a refusal
+          ├─ device_reader.py his frames off the socket
+          ├─ turn_detector.py VAD: measured (adaptive) RMS floor + silence + minimum utterance
+          ├─ speaker.py       CAM++ speaker verification (sherpa-onnx, local)
+          ├─ tools.py         the instruction (persona, profile, facts, recent turns)
+          │                   and the brain's tools (brain/voice.py), same as chat
+          ├─ live_relay.py    each response of Live, read and acted on
+          │   ├─ spoken_turn.py  his words and hers of the turn, and their language
+          │   ├─ playback.py     her audio out: paced, held, cut, or to his robot
+          │   ├─ listen_mode.py  listening mode on the call (listen.py)
+          │   └─ tool_rounds.py  the tools she calls, beside the relay
+          ├─ carried.py       what one connection to Live hands the next
+          └─ memory.py        writes the turn into short-term memory (brain/stm.py)
   → Gemini Live
   → audio back → speaker + amplitude-driven lip-sync
 ```
@@ -2239,9 +2252,9 @@ line, and the robot keeps the call open on each (`VOICE_WORKING_MAX_MS`, 60 s, a
 its eight-second idle limit used to close a call before a slow tool's answer.
 
 **Her voice from the robot on the app's call** (`robot_voice`, his «reply on the robot» switch,
-§2.4f, 20 Dec 2026). `_live_to_device._robot_route` reads `robot_voice.route` at the call's start,
+§2.4f, 20 Dec 2026). `playback._Playback.robot_route` reads `robot_voice.route` at the call's start,
 after each of her turns, and after a tool round that ran `settings`; while it names a robot,
-`_paced_send` hands her audio to `robot_voice.push` instead of the phone (the robot's socket paces
+`paced_send` hands her audio to `robot_voice.push` instead of the phone (the robot's socket paces
 it) and holds that socket open `_ROBOT_HOLD_S` (60 s) past her last words, let go when the call
 ends. The app is told `{"type":"robot_voice","on":true}`, or `{"on":false,"why":…}` when his
 switch is on and no robot can speak (her voice then plays on the phone as before); with the switch
@@ -2275,7 +2288,7 @@ the call's instruction (`tools._system_instruction_body`, cache rev 5): only Ara
 his language, Arabic by default, and when unclear Arabic and a request to repeat. While she
 speaks, `speech_lang.cut_now` reads her streaming transcript: once its first `CUT_MIN_WORDS` (4)
 words read as a third language, the rest of that reply's audio is dropped, the device is sent
-`interrupted` (`session._cut_reply`, the same cut as the robot's barge-in), the reply is not
+`interrupted` (`playback._Playback.cut_reply`, the same cut as the robot's barge-in), the reply is not
 kept, and at the turn's end `speech_lang.redo` asks her (`turn_complete=True`) to answer his
 words again in his language; that second answer is never cut itself. Nothing waits on the check,
 so a reply in Arabic or English plays as fast as before, and the audio runs up to
@@ -2289,9 +2302,9 @@ end `speech_lang.is_foreign` reads her transcript (a third script, accented Lati
 Spanish/French/German words, over 30% of the words): a reply in a third language is logged and
 the next turn gets `speech_lang.steer` as a context note (`send_client_content`,
 `turn_complete=False`, so no reply of its own). His words are kept as heard; a turn heard as a
-third language does not move the call's language (`_spoken_in` keeps the last one).
+third language does not move the call's language (`spoken_in` keeps the last one).
 
-**A long call keeps its talk** (`session._compression`, 24 Dec 2026). Context compression is on
+**A long call keeps its talk** (`live_dial._compression`, 24 Dec 2026). Context compression is on
 (an audio session dies at fifteen minutes without it), and Gemini's sliding window never drops the
 instruction or the tools' declarations. So both limits start from that fixed part, counted from
 the call's own instruction and tools (`_CHARS_PER_TOKEN`, 2.5, on the low side): a cut comes at
@@ -2370,7 +2383,7 @@ are capped at 64 KB, and the device buffer holds 8 s of audio by bytes. The log 
 the caller from the last `X-Forwarded-For` entry.
 
 Inside a call (since 6 Dec 2026): opening Gemini is bounded at 15 s and each send at
-10 s; she does not think before speaking, said per model at each dial (`session._thinking_for`,
+10 s; she does not think before speaking, said per model at each dial (`live_dial._thinking_for`,
 8 Dec 2026): the 2.5 native-audio line gets `thinking_budget=0`, the 3.x line (`gemini-3.8-live`
 refuses a budget with 1007) `thinking_level=MINIMAL`, any other name none, and a model that
 refuses its thinking setting is dialled again without one (remembered on the pinned model's row, `_config.remember_refusal`); quota or a refused key stops the model walk (`live_quota`, `server_error`) and the
@@ -2397,7 +2410,7 @@ A GoAway finishes the turn first, and never while a tool round is out (up to its
 tool timeout), so the resumed session gets its answer. A drop with a resume handle reconnects (3 tries,
 backoff, a reconnect dial that fails counting as one; a resume its model refuses for the handle, a 1007
 or 1008 close or words about the session or handle, opens a fresh session at once, since 23 Dec 2026,
-as a board's stale kept handle does; a quota, key or timeout refusal ends the call as before), and what the call carries over (`session._Carried`)
+as a board's stale kept handle does; a quota, key or timeout refusal ends the call as before), and what the call carries over (`carried._Carried`)
 goes on: his words not yet answered, what was done and switched for them, and the tool rounds still
 running, whose answers are told to the session taken up (`voice_ran_before_drop`), which is from before
 them. The device hears of it: `interrupted` when it cut her, `working` until she is back (a quiet
@@ -2426,10 +2439,10 @@ thread (§2.1).
 the server thread is reused between connections and the identity is a context
 variable on it, so a board nobody paired yet used to speak as the last caller.
 
-`caps` (0.13.0 on, at most eight names, `session._caps_var`) says what the board can do beyond a
+`caps` (0.13.0 on, at most eight names, `handshake._caps_var`) says what the board can do beyond a
 plain call; `listen` lets it into listening mode (§3.3). A board without it is never put there.
 
-`"mode":"radio"` in a board's hello (HMAC path only, `session._mode_var`) makes the socket the
+`"mode":"radio"` in a board's hello (HMAC path only, `handshake._mode_var`) makes the socket the
 radio's (§2.4f): after `auth_ok` it gets PCM and `radio`/`radio_end` frames, never a Gemini call,
 a call slot or a lease. A hello without it is the old call, unchanged.
 
@@ -2455,7 +2468,7 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   alone (`listen.is_exit`: «خلصت», «خلصنا يا ساندي», «انتهينا», «بس هيك», «I'm done», «Sandy, we're done», "I'm finished", "that's it"; said twice or with «خلاص», «طيب», «تمام», «يلا», «شكراً», "okay", "thanks" around it, «خلصت خلصت», «طيب خلصت», "okay, I'm done", but never «خلاص» alone; «خلصت الشغل
   امبارح» is not one; read from the batch's last line with words, `listen.last_said`). A turn of his
   that opened for Live just before listening began (he spoke over her one word) goes to the
-  transcriber too when it closes (`session._close_turn`), so «خلصت» said then is not lost. It also ends on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
+  transcriber too when it closes (`turn_detector._close_turn`), so «خلصت» said then is not lost. It also ends on the device's `{"type":"listen_end","by":"wake"|"button"}`, on Live's
   `listen_stop`, or at `SANDY_LISTEN_MAX_MIN` (120; she asks whether to go on, `voice_listen_more`).
   Then the last batches are waited for (`DRAIN_S` 20), the session is ended in the store, the
   device gets `{"type":"mode","mode":"talk"}`, and Live gets one text turn (`voice_listen_ask` /
@@ -2949,7 +2962,7 @@ took over; a job line for each `running` background job. Built from the rows eac
 The server sends it (`robot_busy.show_on_robots`) to the tenant's online robots with a face that
 report the `screen_busy` capability (firmware 0.13.14) whenever a station starts, changes or stops
 (`radio_store.start`, `change` with `state` or `station`), a background job starts or ends
-(`jobs.start`, `finish`, `stop_for`, `sweep`), and a fill's status changes (`browser_job._save`
+(`jobs.start`, `finish`, `stop_for`, `sweep`), and a fill's status changes (`browser_store._save`
 with a `status`, `start`, `stop_for`, `sweep`, `close_held`, `close_orphans`); a robot that comes up
 gets it as it stands (`robot_busy.show_on_board`, beside the focus catch-up). It is sent in the background
 (`show_soon`, `thread_pool.submit_latest`: one at a time a user, once more after when asked meanwhile), so a
@@ -3824,7 +3837,7 @@ so folders are organisation only.
   the rules tell the model to tick it by id with list_update (or set `qty` to what is
   left), log an expense if a price was said, and never add what is not on the list.
   `undo` takes back what the previous reply did (its journaled effects). Live
-  voice: an interruption needs pitched sound (`session._voiced`), so noise no longer
+  voice: an interruption needs pitched sound (`turn_detector._voiced`), so noise no longer
   cuts a reply, and a turn opens only on voiced speech (`_ONSET_VOICED_MS`), so a door or
   the TV no longer becomes a question she answers; `gemini-3.8-live` is the first model tried.
   `APIClient+Blocks` is the only client of `/api/entries|items|schedules|kinds|summary`.

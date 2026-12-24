@@ -2,7 +2,7 @@
 import inspect
 import threading
 
-from app.api.voice_ws import session  # noqa: E402
+from app.api.voice_ws import live_dial, session  # noqa: E402
 
 
 def test_one_client_a_worker_shared_across_threads(monkeypatch):
@@ -15,9 +15,9 @@ def test_one_client_a_worker_shared_across_threads(monkeypatch):
             built.append(api_key)
 
     monkeypatch.setattr(genai, "Client", _Client)
-    monkeypatch.setattr(session, "_live_client_kept", (None, None, None))
+    monkeypatch.setattr(live_dial, "_live_client_kept", (None, None, None))
     got = []
-    threads = [threading.Thread(target=lambda: got.append(session._live_client("k")))
+    threads = [threading.Thread(target=lambda: got.append(live_dial._live_client("k")))
                for _ in range(8)]
     for t in threads:
         t.start()
@@ -26,7 +26,7 @@ def test_one_client_a_worker_shared_across_threads(monkeypatch):
     assert built == ["k"]
     assert len({id(c) for c in got}) == 1
     # A changed key is a new client.
-    assert session._live_client("k2") is not got[0]
+    assert live_dial._live_client("k2") is not got[0]
     assert built == ["k", "k2"]
 
 

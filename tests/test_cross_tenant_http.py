@@ -188,12 +188,12 @@ def test_another_account_never_sees_fetches_or_deletes_my_photo(c, brain_db, mon
 
 def test_another_account_never_sees_or_watches_my_fill(c, monkeypatch):
     from app.brain import tools_browser
-    from app.features import browser_job
+    from app.features import browser_store
 
     monkeypatch.setattr(tools_browser, "offered", lambda uid: True)
     with _as(A):
-        browser_job._coll().insert_one({
-            "_id": "job-a", "site": "bank.example", "status": browser_job.HELD, "closed_at": None,
+        browser_store._coll().insert_one({
+            "_id": "job-a", "site": "bank.example", "status": browser_store.HELD, "closed_at": None,
             "live": "https://steel.example/view/abc", "thread_id": A,
             "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)})
     assert c.get("/api/browser/jobs", headers=_h(B)).get_json()["jobs"] == []

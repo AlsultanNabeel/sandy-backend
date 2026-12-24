@@ -425,8 +425,8 @@ def test_the_speaker_gate_covers_the_brains_destructive_calls(name, args, sensit
 def test_the_voice_loop_asks_the_gate_with_the_call_args():
     import inspect
 
-    from app.api.voice_ws import session
-    src = inspect.getsource(session)
+    from app.api.voice_ws import tool_rounds
+    src = inspect.getsource(tool_rounds)
     assert "gate_on and _is_sensitive_call(fc.name, dict(fc.args or {}))" in src
 
 

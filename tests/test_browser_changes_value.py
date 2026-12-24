@@ -1,5 +1,5 @@
 """A click that sets a value with nothing typed (a checkbox, a radio, a choice of a list) counts as
-writing, so the gate seals the page to her values (`browser_job._changes_value`), whether the agent
+writing, so the gate seals the page to her values (`browser_page._changes_value`), whether the agent
 clicks it by its index or by its place."""
 from __future__ import annotations
 

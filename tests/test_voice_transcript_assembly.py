@@ -21,21 +21,19 @@ from __future__ import annotations
 
 import os
 import re
-from pathlib import Path
+
+from call_source import call_source
 
 os.environ.setdefault("JWT_SECRET", "test-secret-for-transcripts")
 
-_ROOT = Path(__file__).resolve().parent.parent
-_SESSION = _ROOT / "cloud" / "app" / "api" / "voice_ws" / "session.py"
-
 
 def test_fragments_are_concatenated_not_space_joined():
-    src = _SESSION.read_text(encoding="utf-8")
-    assert 'user_text = "".join(_user_buf).strip()' in src, (
+    src = call_source()
+    assert 'user_text = "".join(turn.user_buf).strip()' in src, (
         "a space between fragments puts one inside every split word")
-    assert 'sandy_text = "".join(_sandy_buf).strip()' in src
-    assert '" ".join(_user_buf)' not in src
-    assert '" ".join(_sandy_buf)' not in src
+    assert 'sandy_text = "".join(turn.sandy_buf).strip()' in src
+    assert '" ".join(turn.user_buf)' not in src
+    assert '" ".join(turn.sandy_buf)' not in src
 
 
 def test_the_observed_arabic_reassembles_correctly():
@@ -66,14 +64,14 @@ def test_the_transcript_is_what_reaches_memory():
     Pinned because the fix looks cosmetic and is not: the same variables are
     handed to _save_voice_turn a few lines below.
     """
-    src = _SESSION.read_text(encoding="utf-8")
-    i_join = src.index('user_text = "".join(_user_buf)')
+    src = call_source()
+    i_join = src.index('user_text = "".join(turn.user_buf)')
     after = src[i_join:i_join + 6000]
     assert "_save_voice_turn" in after, (
         "the assembled transcript no longer reaches memory — check this test")
-    # His words wait in `_heard` until she answers (one turn of ours can span two of the
+    # His words wait in `turn.heard` until she answers (one turn of ours can span two of the
     # live model's), and reach memory from there.
-    assert "_heard.append(user_text)" in after
+    assert "turn.heard.append(user_text)" in after
     call = after[after.index("_save_voice_turn"):][:200]
     assert "heard" in call and "sandy_text" in call
 
@@ -81,7 +79,7 @@ def test_the_transcript_is_what_reaches_memory():
 def test_both_speakers_are_assembled_the_same_way():
     """Her own words go to memory too, and are streamed in fragments the same
     way. Fixing one side only would leave half the conversation shredded."""
-    src = _SESSION.read_text(encoding="utf-8")
+    src = call_source()
     joins = re.findall(r'(\w+)_text = "(.*?)"\.join', src)
     assert joins, "the assembly moved; this test needs updating"
     for who, sep in joins:

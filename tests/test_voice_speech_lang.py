@@ -116,22 +116,22 @@ class _Live:
 
 
 def test_a_model_that_refuses_the_language_is_dialled_again_without_it(monkeypatch):
-    import app.api.voice_ws.session as session_mod
+    import app.api.voice_ws.live_dial as live_dial
 
     import app.api.voice_ws._config as cfg
 
     cfg._reset_live_model_cache()
     monkeypatch.setattr(cfg, "_persist_refusal", lambda setting, model: None)
     name = "gemini-2.5-flash-native-audio-latest"
-    monkeypatch.setattr(session_mod, "live_model_candidates", lambda: (name,))
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: name)
+    monkeypatch.setattr(live_dial, "live_model_candidates", lambda: (name,))
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: name)
     live = _Live(refuse={name})
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"], speech_config=types.SpeechConfig(language_code="ar-XA"))
     client = type("_C", (), {"aio": type("_Aio", (), {"live": live})()})()
     loop = asyncio.new_event_loop()
     try:
-        _cm, _s, got, err = loop.run_until_complete(session_mod._open_live_session(client, config))
+        _cm, _s, got, err = loop.run_until_complete(live_dial._open_live_session(client, config))
     finally:
         loop.close()
     assert got == name, err

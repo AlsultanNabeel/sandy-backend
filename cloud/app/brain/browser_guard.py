@@ -9,7 +9,7 @@ from its HTML (`of_html`). A password field is also how a page that wants a sign
 A password field stops the page only while it shows (`shown`, read live; markup alone cannot tell,
 so a page read by a plain request counts every one): a contact form under a header's closed
 «Sign in» box is not a sign-in page, and the box stops the fill on the step it opens. Whatever
-the page, a field that takes a password or a card is never typed in (`secret`, `browser_job._vetted`).
+the page, a field that takes a password or a card is never typed in (`secret`, `browser_page._vetted`).
 
 A shop's checkout address alone (`/checkout`, `/payment`) is no payment page: a fill is sent there to
 give his delivery details, and many shops here take cash or a transfer on delivery. It stops there

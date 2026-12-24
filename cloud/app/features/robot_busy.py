@@ -5,7 +5,7 @@ saved (`ir_learn`, 20 Dec 2026).
 Her screen showed a focus session, a reminder and the call's cards, and nothing of these three,
 so a radio playing on her or a job running for minutes left her face as if nothing happened.
 Each time one of them starts or ends (`radio_store.start`/`change`, `jobs.start`/`finish`/
-`stop_for`/`sweep`, `browser_job._save` with a status and its own direct ends), his online robots
+`stop_for`/`sweep`, `browser_store._save` with a status and its own direct ends), his online robots
 that draw it (`CAPABILITY`, firmware 0.13.14) get the list as it stands on their `busy` service
 channel: ``{"lines": ["راديو: مونت كارلو", "بشتغل على: أسعار الطيران"]}``, in his language, at
 most `LINES_MAX` lines of at most `LINE_MAX` characters, an empty list when nothing runs. The
@@ -58,13 +58,13 @@ def _job_lines() -> List[str]:
 
 def _browser_lines() -> List[str]:
     from app.brain import lang
-    from app.features import browser_job
-    coll = browser_job._coll()
+    from app.features import browser_store
+    coll = browser_store._coll()
     if coll is None:
         return []
     # Working: running, or sending on his yes. A fill held for his yes waits on him, his phone
     # asks; a page he took over is his.
-    rows = coll.find({"status": {"$in": [browser_job.RUNNING, browser_job.APPROVED]}},
+    rows = coll.find({"status": {"$in": [browser_store.RUNNING, browser_store.APPROVED]}},
                      {"site": 1}).sort("created_at", -1).limit(LINES_MAX)
     return [lang.say("busy_browser", site=r.get("site") or "…") for r in rows]
 

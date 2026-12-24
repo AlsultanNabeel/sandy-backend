@@ -3,7 +3,6 @@
   "cloud/app/api/email_auth_api.py": 8,
   "cloud/app/api/server.py": 18,
   "cloud/app/api/social_auth_api.py": 24,
-  "cloud/app/api/voice_ws/session.py": 16,
   "cloud/app/brain/tools_browser.py": 18,
   "cloud/app/features/users_store.py": 16,
   "firmware/brain-core/main/sandy_spktest.c": 8,
@@ -41,14 +40,12 @@
   "cloud/app/utils/tenant_db.py things.update_many(user_id)"
  ],
  "size": {
-  "cloud/app/api/voice_ws/session.py": 2965,
   "cloud/app/blocks/tables.py": 876,
   "cloud/app/brain/browser_gate.py": 860,
   "cloud/app/brain/context.py": 854,
   "cloud/app/brain/lang.py": 1777,
   "cloud/app/brain/loop.py": 823,
   "cloud/app/brain/tools_blocks.py": 854,
-  "cloud/app/features/browser_job.py": 2535,
   "cloud/app/features/idle_life.py": 986,
   "cloud/app/features/web_page.py": 920,
   "tests/test_browser_fill.py": 1912,

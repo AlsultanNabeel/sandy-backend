@@ -17,7 +17,7 @@ from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
 from robot_fakes import says
 
 from app.integrations.robot_link import Sent
-from app.features import browser_job, jobs, radio_store, robot_busy
+from app.features import browser_store, jobs, radio_store, robot_busy
 from app.integrations import robot_link
 from app.utils.user_profiles import active_user_profile_context
 
@@ -99,20 +99,20 @@ def test_his_emergency_stop_clears_his_jobs(sent, brain_db):  # noqa: F811
 
 def test_the_browser_shows_while_it_works_and_clears_when_it_ends(sent, brain_db):  # noqa: F811
     now = datetime.now(timezone.utc)
-    brain_db[browser_job.COLLECTION].insert_one({"_id": "f1", "user_id": "userA", "site": "booking.com",
-                                                 "status": browser_job.RUNNING, "created_at": now})
+    brain_db[browser_store.COLLECTION].insert_one({"_id": "f1", "user_id": "userA", "site": "booking.com",
+                                                 "status": browser_store.RUNNING, "created_at": now})
     with active_user_profile_context(A):
-        browser_job._save("f1", status=browser_job.APPROVED)
+        browser_store._save("f1", status=browser_store.APPROVED)
         assert busy(sent)[-1] == ["بتصفّح booking.com"]
-        browser_job._save("f1", status=browser_job.DONE)
+        browser_store._save("f1", status=browser_store.DONE)
     assert busy(sent)[-1] == []
 
 
 def test_a_beat_of_the_browser_sends_nothing(sent, brain_db):  # noqa: F811
-    brain_db[browser_job.COLLECTION].insert_one({"_id": "f1", "user_id": "userA", "site": "booking.com",
-                                                 "status": browser_job.RUNNING})
+    brain_db[browser_store.COLLECTION].insert_one({"_id": "f1", "user_id": "userA", "site": "booking.com",
+                                                 "status": browser_store.RUNNING})
     with active_user_profile_context(A):
-        browser_job._save("f1", beat_at=datetime.now(timezone.utc))
+        browser_store._save("f1", beat_at=datetime.now(timezone.utc))
     assert busy(sent) == []
 
 

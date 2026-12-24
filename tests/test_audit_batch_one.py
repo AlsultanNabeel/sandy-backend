@@ -9,6 +9,8 @@ from __future__ import annotations
 import mongomock
 import pytest
 
+from call_source import fake_in_call
+
 
 # ── 2. A new user is not a stranger ──────────────────────────────────────────
 #
@@ -129,7 +131,7 @@ def test_live_session_stops_the_reader_when_setup_fails(monkeypatch):
     connection attempt leaked one of each — and a robot retries."""
     import asyncio
 
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import memory, session as sess
 
     stopped = {"n": 0}
 
@@ -149,7 +151,7 @@ def test_live_session_stops_the_reader_when_setup_fails(monkeypatch):
     monkeypatch.setattr(sess, "load_recent_turns", lambda who: [])
     monkeypatch.setattr(sess, "speaker_gate", lambda who, channel: False)
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
-    monkeypatch.setattr(sess, "_send_json", lambda ws, payload: None)
+    fake_in_call(monkeypatch, "_send_json", lambda ws, payload: None)
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
 
@@ -160,11 +162,11 @@ def test_live_session_stops_the_reader_when_setup_fails(monkeypatch):
             pass
 
     # A paired board: one nobody paired is turned away before the reader starts.
-    sess.set_voice_identity("u1")
+    memory.set_voice_identity("u1")
     try:
         asyncio.run(sess._live_session(_WS(), "test"))
     finally:
-        sess.set_voice_identity("")
+        memory.set_voice_identity("")
     assert stopped["n"] == 1, "a session that fails during setup must stop its reader"
 
 

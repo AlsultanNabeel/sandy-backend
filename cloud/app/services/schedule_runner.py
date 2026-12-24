@@ -602,9 +602,9 @@ def start_schedule_runner(mongo_db) -> bool:
             max_instances=1, coalesce=True, misfire_grace_time=30,
         )
         # The browser's sessions no one holds any more, closed and billed.
-        from app.features import browser_job
+        from app.features import browser_sessions
         _scheduler.add_job(
-            browser_job.sweep, "interval", minutes=1, id="browser_sweep", replace_existing=True,
+            browser_sessions.sweep, "interval", minutes=1, id="browser_sweep", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
         # What is failing, told once to whoever it is for (`features/monitor`).

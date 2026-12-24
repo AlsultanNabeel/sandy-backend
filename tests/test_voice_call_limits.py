@@ -73,7 +73,7 @@ class _Manager:
 
 @pytest.fixture()
 def live(monkeypatch):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import memory, session as sess
 
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
     monkeypatch.setattr(sess, "_build_cached_instruction", lambda who, channel=None: "تعليمات")
@@ -85,7 +85,7 @@ def live(monkeypatch):
     # A paired account with the day's minutes ahead of it; `minutes` below narrows them.
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: None)
-    sess.set_voice_identity("u1")
+    memory.set_voice_identity("u1")
 
     async def _open(client, config, only=""):
         return _Manager(), _Gemini(), "fake-live", None
@@ -98,14 +98,14 @@ def live(monkeypatch):
         asyncio.run(asyncio.wait_for(sess._live_session(ws, "test"), within_s))
         return time.monotonic() - started
     yield run
-    sess.set_voice_identity("")
+    memory.set_voice_identity("")
 
 
 def test_a_board_nobody_paired_gets_no_call(live, monkeypatch):
     """No account to count against: refused before Gemini opens, and the board says so."""
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import memory, session as sess
 
-    sess.set_voice_identity("")
+    memory.set_voice_identity("")
     opened = []
 
     async def _never(client, config):
@@ -136,7 +136,6 @@ def test_a_voice_she_never_understands_ends_after_the_quiet_stretch(live):
 def test_a_device_side_that_misses_its_stop_still_lets_the_call_end(live, monkeypatch):
     """On Python 3.11 the stop sent to the device side was now and then missed, and the call
     never ended (GitHub's check timed out). The bridge stops it again until it is done."""
-    from app.api.voice_ws import session as sess
 
     async def _misses_one_stop(reader, session, recent, verify=False, live_state=None):
         missed = False
@@ -147,6 +146,8 @@ def test_a_device_side_that_misses_its_stop_still_lets_the_call_end(live, monkey
                 if missed:
                     raise
                 missed = True
+    from app.api.voice_ws import session as sess
+
     monkeypatch.setattr(sess, "_device_to_live", _misses_one_stop)
     ws = _Socket(_silence())
     took = live(ws, idle_s=0.6, max_s=60, within_s=8)
@@ -173,12 +174,12 @@ class _Talking(_Gemini):
 
 
 def test_a_call_that_never_stops_ends_at_the_maximum(live, monkeypatch):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import live_relay, session as sess
 
     async def _open(client, config, only=""):
         return _Manager(), _Talking(), "fake-live", None
     monkeypatch.setattr(sess, "_open_live_session", _open)
-    monkeypatch.setattr(sess, "_save_voice_turn", lambda *a: None)
+    monkeypatch.setattr(live_relay, "_save_voice_turn", lambda *a: None)
     ws = _Socket(_voice())
     took = live(ws, idle_s=0.6, max_s=2.0, within_s=10)
     assert 1.5 < took < 8, "turns she understands must keep it past the quiet stretch"

@@ -349,8 +349,7 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
 
     from test_voice_relay import _Gemini, _Ws
 
-    from app.api.voice_ws import memory
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import _config, memory
     from test_voice_relay import alone
     pushed, cuts, holds = [], [], []
     monkeypatch.setattr(V, "route", lambda uid: route)
@@ -358,7 +357,7 @@ def _call_relay(monkeypatch, script, route=("n1", "")):
     monkeypatch.setattr(V, "cut", lambda node: cuts.append(node))
     monkeypatch.setattr(V, "hold", lambda node, s: holds.append((node, s)))
     ws, state = _Ws(), {}
-    channel = memory._channel_name.set(sess._APP_CHANNEL)
+    channel = memory._channel_name.set(_config._APP_CHANNEL)
     try:
         asyncio.run(alone(ws, _Gemini(script), state))
     finally:
@@ -401,9 +400,9 @@ def test_when_he_speaks_over_her_the_robot_drops_her_reply(monkeypatch):
 
 
 def test_while_the_robot_speaks_the_phones_microphone_is_silence(home, monkeypatch):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import turn_detector
     voice = b"\x00\x10" * 320
-    assert sess._without_her_echo({}, voice) == voice
-    assert sess._without_her_echo({"robot_node": "n1"}, voice) == voice   # nothing given to it
+    assert turn_detector._without_her_echo({}, voice) == voice
+    assert turn_detector._without_her_echo({"robot_node": "n1"}, voice) == voice   # nothing given to it
     V.push("n1", WORDS)
-    assert sess._without_her_echo({"robot_node": "n1"}, voice) == bytes(len(voice))
+    assert turn_detector._without_her_echo({"robot_node": "n1"}, voice) == bytes(len(voice))

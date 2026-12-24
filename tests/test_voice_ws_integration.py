@@ -25,9 +25,10 @@ import mongomock
 import pytest
 import simple_websocket
 
+from call_source import fake_in_call
+
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import calls  # noqa: E402
-from app.api.voice_ws import session as sess  # noqa: E402
+from app.api.voice_ws import calls, handshake, live_dial, routes, tool_rounds  # noqa: E402
 
 SHARED = b"integration-shared-key"
 PCM = "audio/pcm;rate=24000"
@@ -139,7 +140,7 @@ def server(monkeypatch):
 
     monkeypatch.setattr(genai, "Client", _Client)
     monkeypatch.setattr("app.config.GEMINI_API_KEY", "test-key", raising=False)
-    monkeypatch.setattr(sess, "_HMAC_KEY", SHARED)
+    monkeypatch.setattr(handshake, "_HMAC_KEY", SHARED)
 
     async def _nothing(*a, **k):
         return None
@@ -155,7 +156,7 @@ def server(monkeypatch):
                        ("_learn_voice", _nothing),
                        ("live_model_candidates", lambda: ("fake-live", "fake-2", "fake-3")),
                        ("pinned_live_model", lambda: "fake-live")):
-        monkeypatch.setattr(sess, name, fake)
+        fake_in_call(monkeypatch, name, fake)
 
     db["sandy_nodes"].insert_one({"node_id": "8421", "user_id": "u1"})
     db["sandy_nodes"].insert_one({"node_id": "8422", "user_id": "u2"})
@@ -166,7 +167,7 @@ def server(monkeypatch):
     # Every call the server takes is counted, and the test waits for all of them to end
     # before its fakes are undone: a call outliving them would reach the real Gemini.
     active = [0]
-    real_stream = sess._voice_stream
+    real_stream = routes._voice_stream
 
     def counted(ws):
         active[0] += 1
@@ -174,7 +175,7 @@ def server(monkeypatch):
             real_stream(ws)
         finally:
             active[0] -= 1
-    monkeypatch.setattr(sess, "_voice_stream", counted)
+    monkeypatch.setattr(routes, "_voice_stream", counted)
 
     srv = make_server("127.0.0.1", 0, create_app(mongo_db=db), threaded=True)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -347,14 +348,14 @@ def test_barge_in_is_answered_interrupted_and_her_old_reply_never_resumes(server
 
 
 def test_a_hanging_tool_is_answered_as_timed_out_and_the_call_goes_on(server, monkeypatch):
-    monkeypatch.setattr(sess, "_dispatch_tool", lambda *a: time.sleep(3) or {"ok": True})
-    monkeypatch.setattr(sess, "TOOL_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", lambda *a: time.sleep(3) or {"ok": True})
+    fake_in_call(monkeypatch, "TOOL_TIMEOUT_S", 0.5)
     ws = _call(server)
     server.gemini.push(_msg(tool_call=NS(function_calls=[NS(id="t1", name="search", args={})])))
     assert _next_json(ws)["type"] == "working"
     assert _wait(lambda: server.gemini.tool_answers, 3)
     assert server.gemini.tool_answers[0].id == "t1"
-    assert server.gemini.tool_answers[0].response["output"] == sess._TOOL_TIMED_OUT
+    assert server.gemini.tool_answers[0].response["output"] == tool_rounds._TOOL_TIMED_OUT
     after = b"\x03\x00" * 480
     server.gemini.push(_audio(after), _content(turn_complete=True))
     end = time.monotonic() + 3
@@ -366,7 +367,7 @@ def test_a_hanging_tool_is_answered_as_timed_out_and_the_call_goes_on(server, mo
 
 
 def test_a_dial_that_hangs_ends_with_an_error_frame(server, monkeypatch):
-    monkeypatch.setattr(sess, "_DIAL_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(live_dial, "_DIAL_TIMEOUT_S", 0.3)
     server.gemini.hang = True
     ws = _connect(server, _hello("8421"))
     assert _next_json(ws)["type"] == "auth_ok"

@@ -1,5 +1,5 @@
 """A field that takes a password or a card is never typed in, whatever the value and whether or not
-the page showed it when the step began (`browser_guard.secret`, `browser_job._vetted`): the fill
+the page showed it when the step began (`browser_guard.secret`, `browser_page._vetted`): the fill
 stops as a page showing one would, nothing typed. This is what lets a page with a closed sign-in box
 be filled at all (`test_browser_guard`)."""
 from __future__ import annotations

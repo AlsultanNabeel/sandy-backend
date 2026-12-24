@@ -113,25 +113,25 @@ class _Live:
 
 
 def test_the_walk_through_the_voice_models_ends_in_its_whole_time(monkeypatch):
-    import app.api.voice_ws.session as sess
-    monkeypatch.setattr(sess, "live_model_candidates", lambda: tuple(f"m-{i}" for i in range(8)))
-    monkeypatch.setattr(sess, "pinned_live_model", lambda: "")
-    monkeypatch.setattr(sess, "_PROBE_SETTLE_S", 0)
-    monkeypatch.setattr(sess, "_CONNECT_S", LIMIT)
+    import app.api.voice_ws.live_dial as live_dial
+    monkeypatch.setattr(live_dial, "live_model_candidates", lambda: tuple(f"m-{i}" for i in range(8)))
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "")
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 0)
+    monkeypatch.setattr(live_dial, "_CONNECT_S", LIMIT)
     live = _Live()
     client = type("_C", (), {"aio": type("_A", (), {"live": live})(),
                              "models": type("_M", (), {"list": staticmethod(lambda: [])})()})()
     began = time.monotonic()
-    cm, session, name, err = asyncio.run(sess._open_live_session(client, None))
+    cm, session, name, err = asyncio.run(live_dial._open_live_session(client, None))
     took = time.monotonic() - began
     assert name == "" and isinstance(err, TimeoutError), err
     assert took < LIMIT + SLACK and len(live.opened) < 8, (took, live.opened)
 
 
 def test_listing_the_voice_models_is_bounded_by_the_same_time(monkeypatch):
-    import app.api.voice_ws.session as sess
-    monkeypatch.setattr(sess, "live_model_candidates", lambda: ())
-    monkeypatch.setattr(sess, "_CONNECT_S", LIMIT)
+    import app.api.voice_ws.live_dial as live_dial
+    monkeypatch.setattr(live_dial, "live_model_candidates", lambda: ())
+    monkeypatch.setattr(live_dial, "_CONNECT_S", LIMIT)
     hold = threading.Event()
     client = type("_C", (), {"aio": None, "models": type("_M", (), {
         "list": staticmethod(lambda: hold.wait(10) and [])})()})()
@@ -140,7 +140,7 @@ def test_listing_the_voice_models_is_bounded_by_the_same_time(monkeypatch):
         # Timed inside the loop: the call's loop lives on, the listing's thread ends on its own.
         began = time.monotonic()
         try:
-            return await sess._open_live_session(client, None), time.monotonic() - began
+            return await live_dial._open_live_session(client, None), time.monotonic() - began
         finally:
             hold.set()
     (cm, session, name, err), took = asyncio.run(walk())

@@ -1,4 +1,4 @@
-"""The agent sees the page on every step (`browser_job.SCREEN`): the fill builds browser-use's
+"""The agent sees the page on every step (`browser_agent.SCREEN`): the fill builds browser-use's
 agent with a screenshot always in the step's message, scaled to `SCREEN`, and that image reaches
 our model as an image part. With browser-use's "auto" a step carried a screenshot only when the
 model asked for one, and on harder pages it never did. Checked on browser-use's own message
@@ -12,7 +12,7 @@ from types import SimpleNamespace as NS
 
 from PIL import Image
 
-from app.features import browser_job
+from app.features import browser_agent
 from app.integrations import steel_client
 
 
@@ -41,7 +41,7 @@ def _built(monkeypatch):
     monkeypatch.setattr(browser_use, "BrowserSession", Session)
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "goal": "apply", "args": {}}
-    asyncio.run(browser_job._agent(row, browser_gate.Gate("forms.example.com"), FakeCDP(), "s1", "userA", {}))
+    asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), FakeCDP(), "s1", "userA", {}))
     return built
 
 
@@ -77,10 +77,10 @@ def _images(message):
 
 def test_every_step_carries_a_screenshot_at_the_fills_size(monkeypatch):
     built = _built(monkeypatch)
-    assert built["use_vision"] is True and built["llm_screenshot_size"] == browser_job.SCREEN
+    assert built["use_vision"] is True and built["llm_screenshot_size"] == browser_agent.SCREEN
     [image] = _images(_step_message(built["use_vision"], built["llm_screenshot_size"]))
     data = base64.b64decode(image.split(",", 1)[1])
-    assert Image.open(BytesIO(data)).size == browser_job.SCREEN
+    assert Image.open(BytesIO(data)).size == browser_agent.SCREEN
 
 
 def test_auto_would_have_sent_none():
@@ -99,7 +99,7 @@ def test_the_image_reaches_our_model_as_it_is(monkeypatch):
         seen.append(messages)
         return NS(choices=[NS(message=NS(content="ok", tool_calls=None), finish_reason="stop")])
     monkeypatch.setattr(background, "call", call)
-    url = "data:image/png;base64," + _png(browser_job.SCREEN)
+    url = "data:image/png;base64," + _png(browser_agent.SCREEN)
     step = UserMessage(content=[ContentPartTextParam(text="page"),
                                 ContentPartImageParam(image_url=ImageURL(url=url, media_type="image/png"))])
     asyncio.run(browser_llm.SandyLLM(user_id="u").ainvoke([step]))

@@ -15,10 +15,10 @@ from pydantic import BaseModel, ValidationError
 
 T = TypeVar("T", bound=BaseModel)
 # A step's answer: its thinking, memory, next goal and up to five actions as JSON. Cut short it is
-# no JSON at all, and three such steps end the fill (`browser_job.AGENT_LIMITS`), so the cap is
+# no JSON at all, and three such steps end the fill (`browser_agent.AGENT_LIMITS`), so the cap is
 # well above what a step writes.
 MAX_TOKENS = 4000
-# One step's call, cut before the fill's own watch on the step (`browser_job.STEP_S`) gives up.
+# One step's call, cut before the fill's own watch on the step (`browser_agent.STEP_S`) gives up.
 CALL_S = 25
 
 

@@ -1,4 +1,4 @@
-"""A form read once and filled at once: the fast path of a fill (`features/browser_job._fast`).
+"""A form read once and filled at once: the fast path of a fill (`features/browser_fast._fast`).
 
 The code reads the form's fields from the page as the browser drew it (`FIELDS_JS` marks each
 field it does not show, then the markup is read here): each one's key, label, kind, options and

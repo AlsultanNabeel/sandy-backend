@@ -1,4 +1,4 @@
-"""The agent's steps take several actions (`browser_job.AGENT_LIMITS`): a value refused as not his
+"""The agent's steps take several actions (`browser_agent.AGENT_LIMITS`): a value refused as not his
 is said to the agent as a result, never an error, since browser-use drops the rest of a step's
 actions after an error. On 12 Nov one refused telephone made every step one action, fifteen
 steps for one form. Checked on browser-use's own `Agent.multi_act`."""
@@ -11,7 +11,7 @@ from types import SimpleNamespace as NS
 from browser_use import Agent
 from browser_use.agent.views import ActionResult
 
-from app.features import browser_job
+from app.features import browser_agent
 
 
 class _Action:
@@ -47,7 +47,7 @@ def _steps(first):
 
 
 def test_a_refused_value_leaves_the_rest_of_the_step_to_run():
-    assert _steps(ActionResult(**browser_job.NOT_HIS_RESULT)) == ["input", "input", "click"]
+    assert _steps(ActionResult(**browser_agent.NOT_HIS_RESULT)) == ["input", "input", "click"]
 
 
 def test_an_error_would_have_dropped_them():
@@ -55,4 +55,4 @@ def test_an_error_would_have_dropped_them():
 
 
 def test_the_agent_takes_several_actions_a_step():
-    assert browser_job.AGENT_LIMITS["max_actions_per_step"] == browser_job.MAX_ACTIONS > 1
+    assert browser_agent.AGENT_LIMITS["max_actions_per_step"] == browser_agent.MAX_ACTIONS > 1

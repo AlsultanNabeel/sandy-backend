@@ -7,7 +7,7 @@ they heard: a weak or noisy voice was heard as Spanish or Chinese and answered i
 - `LANGUAGE_CODE`: `speech_config.language_code`, the user's language. Google documents
   that the native-audio models choose their language by themselves and do not take this
   setting; it is sent for a model that does, and a model that refuses it is dialled again
-  without it (`session._config_for`).
+  without it (`live_dial._config_for`).
 - `RULE`: the head of the call's instruction, in both languages.
 - `cut_now`: her transcript, read as it streams. Once its first `CUT_MIN_WORDS` words read
   as a third language, the rest of the reply is not played, the device drops what it holds,

@@ -27,7 +27,7 @@ def _build_system_instruction(user_id: str = "", channel: Optional[str] = None) 
 
     `user_id` is passed in because this runs on a pool thread without the session context.
     """
-    from app.api.voice_ws.session import _ROBOT_CHANNEL
+    from app.api.voice_ws._config import _ROBOT_CHANNEL
 
     base = _build_cached_instruction(user_id, channel)
     history = _load_stm_history()
@@ -43,7 +43,7 @@ def _build_cached_instruction(user_id: str, channel: Optional[str] = None) -> st
     a pool thread has no session channel. Identity is always written, even empty: pool
     threads keep context between jobs.
     """
-    from app.api.voice_ws.session import _ROBOT_CHANNEL
+    from app.api.voice_ws._config import _ROBOT_CHANNEL
     from app.utils.user_profiles import active_user_profile_context, as_user
 
     set_voice_identity(user_id)

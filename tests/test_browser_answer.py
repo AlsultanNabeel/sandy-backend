@@ -4,11 +4,11 @@ closing line in her own dialect."""
 from types import SimpleNamespace as NS
 
 from app.brain import lang
-from app.features import browser_job, browser_told
+from app.features import browser_agent, browser_page, browser_store, browser_told, browser_view
 
 
 def _row(result, goal="", lang_="ar"):
-    return {"mode": browser_job.BROWSE, "status": browser_job.DONE, "site": "example.com",
+    return {"mode": browser_store.BROWSE, "status": browser_store.DONE, "site": "example.com",
             "result": result, "goal": goal, "lang": lang_}
 
 
@@ -41,20 +41,20 @@ def test_nothing_is_added_without_a_bound():
 
 
 def test_the_search_asks_for_the_members_price_with_the_normal_one_and_no_marks():
-    task = browser_job._task(_row("", goal="cheap flights"))
+    task = browser_agent._task(_row("", goal="cheap flights"))
     assert "members' price and give the normal price" in task
     assert "exactly at it is not past it" in task
     assert "**" not in task and "no bold" in task
 
 
 def test_the_closing_line_is_in_her_dialect_not_formal_arabic():
-    assert "spoken Palestinian Arabic, never formal Arabic" in browser_job._task(_row("", goal="x"))
-    assert "English" in browser_job._task(_row("", goal="x", lang_="en"))
+    assert "spoken Palestinian Arabic, never formal Arabic" in browser_agent._task(_row("", goal="x"))
+    assert "English" in browser_agent._task(_row("", goal="x", lang_="en"))
 
 
 def test_a_step_is_never_called_by_its_tag():
     with lang.using(lang.AR):
-        assert browser_job._did({"act": "click", "what": "button"}) == lang.say("log_click_bare")
-        assert browser_job._did({"act": "click", "what": "احجز"}) == lang.say("log_click", what="احجز")
-    assert browser_job._label(NS(attributes={}, tag_name="button")) == ""
-    assert browser_job._label(NS(attributes={"aria-label": "Search"}, tag_name="button")) == "Search"
+        assert browser_view._did({"act": "click", "what": "button"}) == lang.say("log_click_bare")
+        assert browser_view._did({"act": "click", "what": "احجز"}) == lang.say("log_click", what="احجز")
+    assert browser_page._label(NS(attributes={}, tag_name="button")) == ""
+    assert browser_page._label(NS(attributes={"aria-label": "Search"}, tag_name="button")) == "Search"
