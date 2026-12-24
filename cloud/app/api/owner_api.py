@@ -8,6 +8,8 @@ owner's own.
     GET /api/owner/traces/<id>                   → the turn
     GET /api/owner/costs?days=30                 → {"days", "total_usd", "by_user",
                                                     "by_source", "by_task"}
+    GET /api/owner/monitor                       → what is failing and the rest, in counts
+                                                    (`features/monitor.report`)
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from flask import jsonify, request
 
 from app.api.auth_handlers import require_auth
 from app.api.metering import is_owner_account
-from app.features import trace_store
+from app.features import monitor, trace_store
 from app.brain import lang
 
 
@@ -78,3 +80,10 @@ def register_owner_api(app):
         if days is None:
             return _bad("days", 366)
         return jsonify(trace_store.costs(days=days)), 200
+
+    @app.route("/api/owner/monitor", methods=["GET"])
+    @require_auth
+    def api_owner_monitor(claims):
+        if not is_owner_account(str(claims.get("user_id") or "")):
+            return _not_found()
+        return jsonify(monitor.report()), 200

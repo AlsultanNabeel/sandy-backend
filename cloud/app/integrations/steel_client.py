@@ -69,9 +69,16 @@ def connect_url(session_id: str) -> str:
 
 def create_session() -> Dict[str, str]:
     """A browser of his own: ``{id, debug_url}``; Steel closes it after `SESSION_MS`."""
-    data = _post("/sessions", {"timeout": SESSION_MS, "metadata": {MARK_KEY: config.ENV_MARK}})
-    if not data.get("id"):
-        raise SteelError("Steel gave no session")
+    from app.features import monitor
+    try:
+        data = _post("/sessions", {"timeout": SESSION_MS, "metadata": {MARK_KEY: config.ENV_MARK}})
+        if not data.get("id"):
+            raise SteelError("Steel gave no session")
+    except SteelError:
+        if configured():   # no key is not Steel failing
+            monitor.note("browser", False)
+        raise
+    monitor.note("browser", True)
     return {"id": str(data["id"]), "debug_url": str(data.get("debugUrl") or "")}
 
 

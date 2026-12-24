@@ -3,7 +3,7 @@
 import logging
 import threading
 import time
-from typing import Any, Callable, Iterable, Iterator, Optional
+from typing import Any, Callable, Dict, Iterable, Iterator, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +14,15 @@ PROBE_LOST_S = 60.0
 
 class CircuitOpenError(Exception):
     pass
+
+
+# Every breaker by its name, for the monitor's report (`states`).
+_ALL: Dict[str, "CircuitBreaker"] = {}
+
+
+def states() -> Dict[str, str]:
+    """Each breaker's state by name: CLOSED, OPEN or HALF_OPEN."""
+    return {name: cb.state for name, cb in sorted(_ALL.items())}
 
 
 def _status_of(exc: BaseException) -> Optional[int]:
@@ -58,6 +67,7 @@ class CircuitBreaker:
         self._failure_count = 0
         self._last_failure_time: Optional[float] = None
         self._lock = threading.Lock()
+        _ALL[name] = self
 
     @property
     def state(self) -> str:

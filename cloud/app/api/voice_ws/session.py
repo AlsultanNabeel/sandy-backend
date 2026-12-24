@@ -86,7 +86,7 @@ from app.api.voice_ws.memory import (
 from app.api.metering import listen_seconds_left, voice_seconds_left
 from app.brain import honesty, lang
 from app.brain.voice import END_CALL, LISTEN_START, LISTEN_STOP
-from app.features import robot_voice, trace_store
+from app.features import monitor, robot_voice, trace_store
 from app.utils.stopping import STOPPING
 from app.features.day_brief import greets as greeting
 from app.features.usage_store import add_listen_seconds, add_voice_seconds
@@ -1131,10 +1131,12 @@ async def _live_session(ws, remote: str) -> None:
                                 "msg": _REFUSAL_FRAME.get(refusal, "live_model_unavailable")})
                 logger.error("[voice_ws] no live session (%s); last: %r",
                              refusal or "no model accepted audio", last_error)
+                monitor.note("voice", False)
                 return
 
             from_cache = False
             remember_live_model(model_name)
+            monitor.note("voice", True)
             live_state["model"] = model_name
             session = _BoundedSession(session)
             failure: Optional[BaseException] = None

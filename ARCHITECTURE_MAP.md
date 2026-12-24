@@ -2027,6 +2027,24 @@ no second system: the monitor below is built on these.
 | Background jobs | `sandy_jobs` rows end `failed`; the schedule runner's ticks are only their times | `features/jobs.py`, `services/schedule_runner.py` |
 | Push | APNs, idle until its four settings are there (§2.11); no alert kind, nothing sent once | `services/apns.py` |
 
+**The monitor** (`features/monitor.py`, collection `sandy_monitor`) reads those and watches six,
+`WATCHED`; nothing else alerts:
+
+| Watched | Failing when |
+|---|---|
+| `model` | the chat model's own breaker (`openai`) is OPEN (`circuit_breaker.states`, every breaker by name) |
+| `voice` | `FAILS_IN_ROW` (3) calls in a row could not open the voice model (`monitor.note`, from `voice_ws/session`; one that opens clears it) |
+| `browser` | three sessions in a row Steel would not give (`steel_client.create_session`; no key is not a failure) |
+| `jobs` | `schedule_runner.health` says a tick is stale, on the worker that runs them |
+| `backup` | the night's mark is older than `BACKUP_STALE` (26 h). The backup workflow writes it after its restore check passed (`scripts/db_backup.sh mark`, the script's one write to the live database, `{_id: "backup", kind: "mark", at}`); never marked is not failing |
+| `robot` | a paired robot not heard for `ROBOT_GONE` (10 min), heard within the last day (`robots_gone`, on the `last_seen` index of `sandy_nodes`) |
+
+The database is not watched here: a server that cannot reach it cannot read whom to tell, so
+`/health` answers 503 and the check from outside emails the owner. The rest (every breaker, the
+robots' crashes in a day, whether push and Sentry are on) is in the one report,
+`GET /api/owner/monitor` (owner only, 404 for anyone else): states and counts, never an account,
+a robot's id or anyone's words.
+
 ---
 
 ## 3. The voice path

@@ -103,6 +103,11 @@ def _before_send(event: Dict[str, Any], hint: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+def is_enabled() -> bool:
+    """Whether Sentry is taking events in this process."""
+    return _started
+
+
 def init_error_tracking() -> bool:
     """Start Sentry if SENTRY_DSN is set and the SDK is installed; returns whether it did."""
     global _started
