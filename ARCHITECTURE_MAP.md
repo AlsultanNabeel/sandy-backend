@@ -3597,14 +3597,19 @@ so folders are organisation only.
   line says «ما انبعتت. ابعتها هلأ؟» and waits for his tap. The server's send ledger answers a turn
   it already ran, so a resend after a reply lost on the way never runs it twice; one pass at a time
   (`lineIsBack`). It is no longer kept once its reply is in or the server refused it. Its photos and
-  files are kept with it (they are up already) and go with it. The ask bar's line that found no
+  files are kept with it and go with it; one picked with no internet is not on the server yet, so its
+  bytes wait on the phone too (`ChatStore+Picks.swift`, `WaitingPick`, a file each named under
+  `chat.unsent`, so a sign-out spares them) and go up first, under the pick's own id, so the server
+  keeps each once; the words never go without them. Until they are up the line is on the phone only,
+  so anything but a refusal for good (a busy server, the day's limit, «stop») keeps it and it asks
+  before it goes. The ask bar's line that found no
   internet waits in the same place, under no conversation (`ChatStore.askBarCid`): the bar says
   «ما في نت. ببعتها لحالها لما يرجع.» and sends it itself as the same message, back online or back
   on screen, inside the same window (`ChatStore.askBarDue`); past it, its words come back to the field.
   `SandyAppTests/OfflineMessageTests.swift`. A photo or file that did not go up (no line, too big)
   holds the send (`AttachmentComposer.holdsSend`) until it is up or taken away, so a message never
-  goes without it in silence; with no line it says «ما انرفع، احذفه وجرّب كمان مرة.»
-  (`SandyAppTests/WeakUploadTests.swift`).
+  goes without it in silence; one that found no internet holds nothing and says «ما في نت. ابعتها
+  وبتوصل لما يرجع.» (`SandyAppTests/WeakUploadTests.swift`, `OfflinePhotoTests.swift`).
   A chat or ask-bar reply that deleted or changed something (`undo` on the reply,
   `ChatUndo`) offers «تغيّر «…» · تراجع» through the same `UndoCenter` bar for four seconds
   (`ChatStep.offerUndo`); its «تراجع» calls `POST /api/undo` and the tabs reload.

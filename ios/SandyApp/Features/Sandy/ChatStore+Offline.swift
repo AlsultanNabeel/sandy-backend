@@ -5,8 +5,9 @@ import Foundation
 /// `sendsItselfWithin` it is sent again by itself, as the same message («أعد المحاولة»'s own path:
 /// the server answers a turn it already ran from its ledger, never runs it twice); after that
 /// it waits for his tap. It is no longer kept once its reply is in, or once the server refused it.
-/// Its photos and files go with it (they are up already: a send waits for them). The ask bar's
-/// lines are kept here too, under `askBarCid`, and the bar sends them itself (`askBarDue`).
+/// Its photos and files go with it; those that never went up are on the phone too and go up first
+/// (`ChatStore+Picks.swift`). The ask bar's lines are kept here too, under `askBarCid`, and the bar
+/// sends them itself (`askBarDue`).
 extension ChatStore {
     /// The one window: back online within it, a line written offline sends itself.
     static let sendsItselfWithin: TimeInterval = 600
@@ -19,6 +20,8 @@ extension ChatStore {
         let clientMsgId: String
         let text: String
         var attachments: [ChatAttachment]?
+        /// Those of them still to go up.
+        var picks: [WaitingPick]?
         let since: Date
     }
 
@@ -44,12 +47,13 @@ extension ChatStore {
     /// the first time. The time it is waiting from.
     @discardableResult
     static func keepWaiting(_ api: APIClient, cid: String, clientMsgId: String, text: String,
-                            attachments: [ChatAttachment] = [], since: Date) -> Date {
+                            attachments: [ChatAttachment] = [], picks: [WaitingPick] = [], since: Date) -> Date {
         var lines = unsent(api)
         let first = lines.first { $0.clientMsgId == clientMsgId }?.since ?? since
         lines.removeAll { $0.clientMsgId == clientMsgId }
         lines.append(UnsentLine(cid: cid, clientMsgId: clientMsgId, text: text,
-                                attachments: attachments.isEmpty ? nil : attachments, since: first))
+                                attachments: attachments.isEmpty ? nil : attachments,
+                                picks: picks.isEmpty ? nil : picks, since: first))
         keepUnsent(lines, api)
         return first
     }
@@ -68,9 +72,12 @@ extension ChatStore {
     }
 
     /// Its reply came, or the server refused it: it is not waiting any more.
-    static func forgetUnsent(_ api: APIClient, _ ids: Set<String>) {
+    /// The bytes of what never went up go too, unless another line takes them (`droppingPicks`).
+    static func forgetUnsent(_ api: APIClient, _ ids: Set<String>, droppingPicks: Bool = true) {
         let lines = unsent(api)
-        guard lines.contains(where: { ids.contains($0.clientMsgId) }) else { return }
+        let gone = lines.filter { ids.contains($0.clientMsgId) }
+        guard !gone.isEmpty else { return }
+        if droppingPicks { gone.flatMap { $0.picks ?? [] }.forEach { $0.drop(api) } }
         keepUnsent(lines.filter { !ids.contains($0.clientMsgId) }, api)
     }
 
@@ -86,6 +93,7 @@ extension ChatStore {
         let key = messages[idx].clientMsgId ?? clientMsgID
         messages[idx].offlineSince = Self.keepWaiting(api, cid: cid, clientMsgId: key, text: messages[idx].text,
                                                       attachments: messages[idx].attachments,
+                                                      picks: messages[idx].picks,
                                                       since: messages[idx].offlineSince ?? now())
     }
 
@@ -101,8 +109,13 @@ extension ChatStore {
             if let idx = messages.firstIndex(where: { $0.clientMsgId == line.clientMsgId }) {
                 messages[idx].failed = true
                 messages[idx].offlineSince = line.since
+                if let picks = line.picks {
+                    messages[idx].attachments = line.attachments ?? []
+                    messages[idx].picks = picks
+                }
             } else {
                 var shown = ChatMessage(role: "user", text: line.text, attachments: line.attachments ?? [],
+                                        picks: line.picks ?? [],
                                         clientMsgId: line.clientMsgId)
                 shown.failed = true
                 shown.offlineSince = line.since

@@ -12,6 +12,8 @@ struct ChatMessage: Identifiable {
     var cut = false
     /// Photos and documents sent with it, or the picture Sandy drew.
     var attachments: [ChatAttachment] = []
+    /// Those of them not on the server yet: the line's next send takes them up first.
+    var picks: [WaitingPick] = []
     /// A line of the user's: the id its send went under, so «أعد المحاولة» sends it again as
     /// the same message (the server answers a turn it already ran from its ledger).
     var clientMsgId: String?

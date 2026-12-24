@@ -68,7 +68,8 @@ final class ChatStore: ObservableObject {
     /// يرسل، يخزّن السؤال والرد، ويرجّع رد ساندي (ليقرأه الـView بالصوت).
     /// `appendUser: false` answers the line already last (regenerate); with `resendID` that
     /// line is sent again as the message it was («أعد المحاولة»).
-    func send(api: APIClient, text: String, attachments: [ChatAttachment] = [],
+    /// `picks`: those of the attachments not on the server yet; they go up first (`takeUp`).
+    func send(api: APIClient, text: String, attachments: [ChatAttachment] = [], picks: [WaitingPick] = [],
               appendUser: Bool = true, resendID: String? = nil) async -> String? {
         sendTask?.cancel()
         sendGeneration += 1
@@ -80,12 +81,10 @@ final class ChatStore: ObservableObject {
         let savesUser = appendUser || (resendID != nil && resendID == messages.last { $0.role == "user" }?.clientMsgId)
         if appendUser {
             messages.append(ChatMessage(role: "user", text: text, attachments: attachments,
-                                        clientMsgId: clientMsgID))
+                                        picks: picks, clientMsgId: clientMsgID))
         }
         let userLine = messages.last { $0.role == "user" }
         let userLineID = userLine?.id
-        // A regenerate answers the line with the attachments it had.
-        let attachments = appendUser ? attachments : (userLine?.attachments ?? [])
         sending = true
         replying = true
         errorMessage = ""
@@ -97,6 +96,8 @@ final class ChatStore: ObservableObject {
         streamingCmid = clientMsgID
         let t = Task { @MainActor () -> String? in
             defer { endSend(generation) }
+            // The attachments the line has, a regenerate's too, all of them up by now.
+            guard let attachments = await takeUp(api, userLine, cid: cid, clientMsgID: clientMsgID) else { return nil }
             // حفظ رسالة المستخدم وتشغيل ساندي مستقلّان — /api/agent بياخد نص
             // الرسالة من الطلب نفسه، مش من القاعدة، فما داعي ننتظر الحفظ. مهمة
             // منفصلة: الرسالة بتنحفظ حتى لو الإرسال اتلغى أو فشل.
@@ -286,17 +287,12 @@ final class ChatStore: ObservableObject {
 
     /// A send that failed: the line itself is marked, with «أعد المحاولة» on it, and said. One that
     /// found no internet, with nothing of its reply come, waits for it (`waitOffline`).
-    private func sendFailed(_ error: Error, api: APIClient, line userLineID: UUID?, cid: String,
-                            clientMsgID: String) {
+    func sendFailed(_ error: Error, api: APIClient, line userLineID: UUID?, cid: String,
+                    clientMsgID: String) {
         if let id = userLineID, let idx = messages.firstIndex(where: { $0.id == id }) {
             messages[idx].failed = true
             messages[idx].failedSend = clientMsgID
-            if LoadableStore.isConnectionError(error), messages.last?.cut != true {
-                waitOffline(api, line: id, cid: cid, clientMsgID: clientMsgID)
-            } else {
-                forgetUnsent(api, messages[idx].clientMsgId, clientMsgID)
-                messages[idx].offlineSince = nil
-            }
+            keepOrForget(api, error, at: idx, cid: cid, clientMsgID: clientMsgID)
         }
         errorMessage = errorLine(error)
         ReviewPrompter.shared.noteError()
@@ -327,7 +323,9 @@ final class ChatStore: ObservableObject {
     }
 
     /// «إيقاف»: the reply stops where it is; what arrived stays, here and in the history.
-    func stop(api: APIClient) {
+    /// `leaving`: he went to another conversation; a line whose photo was still going up goes by
+    /// itself when he is back, where «stop» makes it ask.
+    func stop(api: APIClient, leaving: Bool = false) {
         sendTask?.cancel()
         sendGeneration += 1
         sending = false
@@ -335,6 +333,8 @@ final class ChatStore: ObservableObject {
         pacer.stop()
         activity = ""
         guard let cid = streamingCid, let cmid = streamingCmid else { return }
+        // Its photo was still going up: there is no turn on the server to stop.
+        if stoppedGoingUp(api, cid: cid, clientMsgID: cmid, leaving: leaving) { return }
         let partial = streamingID.flatMap { id in messages.first { $0.id == id }?.text } ?? ""
         streamingID = nil
         streamingCmid = nil
@@ -417,7 +417,7 @@ final class ChatStore: ObservableObject {
     /// The user's last line, edited: it and its reply go, the new line is sent in their place.
     func editLast(api: APIClient, to text: String) async -> String? {
         guard !sending, !stopping, let idx = messages.lastIndex(where: { $0.role == "user" }) else { return nil }
-        let kept = messages[idx].attachments   // the edit changes the words, not what came with them
+        let kept = messages[idx]   // the edit changes the words, not what came with them
         let dropped = Array(messages[idx...])
         messages.removeSubrange(idx...)
         errorMessage = ""
@@ -428,7 +428,9 @@ final class ChatStore: ObservableObject {
             }
             NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil)
         }
-        let reply = await send(api: api, text: text, attachments: kept)
+        // The new line takes the old one's place among those that wait, its picks with it.
+        Self.forgetUnsent(api, Set([kept.clientMsgId].compactMap { $0 }), droppingPicks: false)
+        let reply = await send(api: api, text: text, attachments: kept.attachments, picks: kept.picks)
         showRewindKept()
         return reply
     }

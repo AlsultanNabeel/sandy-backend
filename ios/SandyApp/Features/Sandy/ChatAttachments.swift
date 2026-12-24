@@ -18,6 +18,8 @@ final class AttachmentComposer: ObservableObject {
         var progress: Double = 0
         var uploaded: ChatAttachment?
         var error: String?
+        /// Its bytes, once it found no internet: it can be sent, and goes up when there is one.
+        var waiting: WaitingPick.Bytes?
     }
 
     @Published private(set) var items: [Pending] = []
@@ -25,9 +27,25 @@ final class AttachmentComposer: ObservableObject {
 
     /// Uploaded and ready to go with the message.
     var ready: [ChatAttachment] { items.compactMap(\.uploaded) }
-    /// Still going up, or it did not (no line, too big): the send waits until it is up or taken
-    /// away, so a message never goes without what he picked for it, in silence.
-    var holdsSend: Bool { items.contains { $0.uploaded == nil } }
+    /// Still going up, or refused (too big): the send waits until it is up or taken away, so a
+    /// message never goes without what he picked for it, in silence. One that only found no
+    /// internet holds nothing: it goes with the message, when there is one.
+    var holdsSend: Bool { items.contains { $0.uploaded == nil && $0.waiting == nil } }
+
+    /// What goes with the message, in the order picked: each as the server has it, or as it will
+    /// show until it is up.
+    var outgoing: [ChatAttachment] {
+        items.compactMap { item in item.uploaded ?? item.waiting.map { $0.pick.shown } }
+    }
+
+    /// Those of `outgoing` still to go up, their bytes kept on the phone from here on.
+    func keepWaiting(_ api: APIClient) -> [WaitingPick] {
+        items.compactMap { item in
+            guard item.uploaded == nil, let waiting = item.waiting else { return nil }
+            waiting.pick.keep(waiting.data, api)
+            return waiting.pick
+        }
+    }
     var isFull: Bool { items.count >= Self.maxItems }
 
     static let maxItems = 4
@@ -97,10 +115,15 @@ final class AttachmentComposer: ObservableObject {
                 self?.update(id) { $0.uploaded = saved; $0.progress = 1 }
             } catch {
                 guard !error.isCancellation else { return }
-                // The server's reason when it refused; with no line, the way forward.
-                let refusal = (error as? APIError).flatMap { $0.kind == .connection ? nil : $0.message }
-                let line = refusal ?? LanguageManager.shared.s("chat.uploadFailed")
-                self?.update(id) { $0.error = line }
+                // The server's reason when it refused; with no line, it waits for one.
+                let offline = LoadableStore.isConnectionError(error)
+                let line = offline ? LanguageManager.shared.s("chat.pickWaits")
+                    : (error as? APIError)?.message ?? LanguageManager.shared.s("chat.uploadFailed")
+                let pick = WaitingPick(id: id.uuidString, name: item.name, mime: mime, isImage: item.isImage)
+                self?.update(id) {
+                    $0.error = line
+                    if offline { $0.waiting = WaitingPick.Bytes(pick: pick, data: data) }
+                }
                 Announce.say(line)
             }
         }

@@ -20,6 +20,11 @@ final class AttachmentImages {
 
     func load(_ id: String, api: APIClient) async -> AttachmentImage {
         if let hit = cache.object(forKey: id as NSString) { return .image(hit) }
+        // Not on the server yet: his own, from the phone.
+        if let own = WaitingPick.bytes(id, api).flatMap(UIImage.init(data:)) {
+            cache.setObject(own, forKey: id as NSString)
+            return .image(own)
+        }
         let data: Data
         do {
             data = try await api.attachmentData(id: id)
@@ -31,6 +36,11 @@ final class AttachmentImages {
         guard let image = UIImage(data: data) else { return .failed }
         cache.setObject(image, forKey: id as NSString)
         return .image(image)
+    }
+
+    /// A pick went up and the server named it: its picture is shown under the new id at once.
+    func renamed(_ old: String, to new: String) {
+        if let image = cache.object(forKey: old as NSString) { cache.setObject(image, forKey: new as NSString) }
     }
 }
 
@@ -117,7 +127,12 @@ struct AttachmentFileChip: View {
         loading = true
         defer { loading = false }
         do {
-            let data = try await state.api.attachmentData(id: attachment.id)
+            let data: Data
+            if let own = WaitingPick.bytes(attachment.id, state.api) {
+                data = own
+            } else {
+                data = try await state.api.attachmentData(id: attachment.id)
+            }
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(attachment.id, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let name = attachment.name.isEmpty ? "file" : attachment.name.replacingOccurrences(of: "/", with: "-")

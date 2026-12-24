@@ -64,7 +64,7 @@ struct ChatView: View {
 
     /// هل يُسمح بالإرسال الآن؟ (مو مرسل حاليًا + في نص فعلي).
     var canSend: Bool {
-        !store.sending && !composer.holdsSend && (!trimmedInput.isEmpty || !composer.ready.isEmpty)
+        !store.sending && !composer.holdsSend && (!trimmedInput.isEmpty || !composer.outgoing.isEmpty)
     }
 
     var body: some View {
