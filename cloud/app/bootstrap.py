@@ -6,7 +6,8 @@ credentials; the entrypoints call `init_runtime()` then `bootstrap()`.
 """
 
 import logging
-import re
+
+from app.utils.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -39,18 +40,9 @@ _QUIET_LOGGERS = (
 
 _initialized = False
 
-# A secret in an address: a query field whose name says key, token, secret, password or signature.
-_SECRET_IN_ADDRESS = re.compile(
-    r"([?&;][\w.-]*(?:key|token|secret|password|passwd|pwd|sig|signature|auth)[\w.-]*=)[^&\s'\"<>]+", re.I)
-
-
-def redact(text: str) -> str:
-    return _SECRET_IN_ADDRESS.sub(r"\1***", text)
-
-
 def _redacting_factory(make):
-    """Every log record, from any library to any handler (the console, Sentry), made without a
-    secret an address carries: Steel's connect address has its key in it (`browser_cdp`)."""
+    """Every log record, from any library to any handler (the console, Sentry), made without what
+    `utils/redact` hides: Steel's connect address has its key in it (`browser_cdp`)."""
     def factory(*args, **kwargs):
         record = make(*args, **kwargs)
         if getattr(record, "redacted", False):
@@ -106,6 +98,7 @@ def init_runtime() -> None:
     from app.features.people_store import init_people_store
     from app.features.radio_store import init_radio_store
     from app.features.robot_events import init as init_robot_events
+    from app.features.monitor import init as init_monitor
     from app.features.face_events import init_face_events
     from app.features.browser_forms import init_browser_forms
     from app.features.browser_sites import init_browser_sites
@@ -135,7 +128,7 @@ def init_runtime() -> None:
                  init_push_tokens_store, init_trace_store, init_browser_sites, init_browser_forms,
                  init_browser_jobs, init_skill_store, init_rules_store, init_suggestions_store,
                  init_listen_store, init_jobs, init_inbox, init_people_store, init_face_events,
-                 init_radio_store, init_robot_events, init_idle_life):
+                 init_radio_store, init_robot_events, init_idle_life, init_monitor):
         init(mongo_db)
     _initialized = True
     logger.debug("[Bootstrap] runtime initialized")

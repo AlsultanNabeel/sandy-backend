@@ -16,6 +16,7 @@ from pathlib import Path
 import c_order
 import debt
 import leaks
+import logs
 import queries
 import speed
 import tools
@@ -50,6 +51,16 @@ def secret_scan(ctx: Context) -> Result:
     found = [Finding(path, line, f"{kind} is in the tree",
                      "take it out of git, rotate it, and keep it in the host's settings")
              for path, line, kind in leaks.in_tree(ctx.root, tracked_files(ctx.root))]
+    return Result(FAILED if found else PASSED, findings=found)
+
+
+def private_in_logs(ctx: Context) -> Result:
+    """A server log line given a person's words, a token or an address by name (`logs.py`):
+    the file, the line and the name, never the value."""
+    found = [Finding(path, line, f"a logger is given {name!r}, which is private",
+                     "log a count, a kind or an id instead; if it only looks private, say why on "
+                     f"the line: {logs.MARK}, <why>")
+             for path, line, name in logs.in_tree(ctx.root, tracked_files(ctx.root))]
     return Result(FAILED if found else PASSED, findings=found)
 
 
@@ -755,6 +766,7 @@ CHECKS: list[Check] = [
     _check("repo: no new repeated code", {"repo"}, FAST_FULL, duplicate_code),
     _check("repo: no new unused code", {"repo"}, FAST_FULL, unused_code),
     _check("repo: a fix carries its test", {"repo"}, FAST_FULL, fixes_carry_a_test),
+    _check("server: nothing private in a log line", {"server"}, FAST_FULL, private_in_logs),
     _check("server: ruff", {"server"}, FAST_FULL, ruff),
     _check("server: bandit", {"server"}, FAST_FULL, bandit),
     _check("server: tests", {"server"}, FAST_FULL, server_tests),

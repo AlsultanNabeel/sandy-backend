@@ -41,6 +41,7 @@ Off because these failed in it on a loaded Mac: `test_background_never_sleeps`, 
 | no secrets in the tree (by name and by words), the baseline only shrinks | yes | yes | | |
 | a commit that says it fixes a bug changes a test | yes | yes | | |
 | no file grows too big, no new repeated code, no new unused code | yes | yes | | |
+| no server log line given a person's words, a token or an address | yes | yes | | |
 | the contracts between the parts hold (`tests/contracts/`) | yes | yes | yes | |
 | ruff, bandit, server tests | yes | yes, all tests with the coverage floor | | |
 | C declaration order | yes | yes | | |
@@ -102,6 +103,16 @@ the kind, never the value. `security` reads every commit on every branch once mo
 pushed is published, and the fix is to rotate it. A line the history scan found and a person read
 is kept in `leaks.REVIEWED` with why it is no secret; a test's fake value carries
 `# gate: not a secret` on its line.
+
+## Nothing private in a log line
+
+What has a shape (an email, a token, a phone number) is taken out of every log line and Sentry
+event as it is made (`cloud/app/utils/redact.py`). A person's words have no shape, so `logs.py`
+reads every server file and fails a call to a logger that is given a value named as private
+(`logs.PRIVATE`: `text`, `prompt`, `reply`, `email`, `token` and the like, as a variable, an
+attribute, a `["key"]` or a `.get("key")`, or inside an f-string). The finding is the file, the
+line and the name, never the value. A line that only looks private says why on the line:
+`# gate: not private, a count`.
 
 ## Libraries with known holes
 

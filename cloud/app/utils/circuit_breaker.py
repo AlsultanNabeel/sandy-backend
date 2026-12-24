@@ -3,7 +3,7 @@
 import logging
 import threading
 import time
-from typing import Any, Callable, Iterable, Iterator, Optional
+from typing import Any, Callable, Dict, Iterable, Iterator, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +14,15 @@ PROBE_LOST_S = 60.0
 
 class CircuitOpenError(Exception):
     pass
+
+
+# Every breaker by its name, for the monitor's report (`states`).
+_ALL: Dict[str, "CircuitBreaker"] = {}
+
+
+def states() -> Dict[str, str]:
+    """Each breaker's state by name: CLOSED, OPEN or HALF_OPEN."""
+    return {name: cb.state for name, cb in sorted(_ALL.items())}
 
 
 def _status_of(exc: BaseException) -> Optional[int]:
@@ -58,6 +67,7 @@ class CircuitBreaker:
         self._failure_count = 0
         self._last_failure_time: Optional[float] = None
         self._lock = threading.Lock()
+        _ALL[name] = self
 
     @property
     def state(self) -> str:
@@ -104,10 +114,9 @@ class CircuitBreaker:
                 or self._failure_count >= self.failure_threshold
             ):
                 self._state = self._OPEN
-                exc_summary = str(exc).splitlines()[0][:80] if str(exc) else type(exc).__name__
-                logger.warning(
-                    f"[CB:{self.name}] → OPEN after {self._failure_count} failures: {exc_summary}"
-                )
+                # The error's kind only: a provider's text may quote what it was sent.
+                logger.warning("[CB:%s] → OPEN after %d failures: %s",
+                               self.name, self._failure_count, type(exc).__name__)
 
     def _drop_probe(self) -> None:
         with self._lock:

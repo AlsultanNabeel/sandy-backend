@@ -1446,7 +1446,7 @@ paired the code. **A heartbeat cannot nominate its own owner.**
 
 ### 2.9 HTTP surface
 
-114 HTTP route handlers on 92 paths, plus three WebSockets (`/voice`, `/voice/enroll`, `/robot`).
+115 HTTP route handlers on 93 paths, plus three WebSockets (`/voice`, `/voice/enroll`, `/robot`).
 `/health` is 503 when Mongo does not answer or, on the worker that runs the schedules, when a
 tick has not gone through for `schedule_runner.STALE_AFTER_S` (or never started); the robot's
 reach probe takes any status.
@@ -2078,6 +2078,89 @@ destructive voice calls (`speaker._is_sensitive_call`).
 The gate is read once per session, on a pool thread beside the instruction build
 (`speaker_gate(user, channel)` in `_live_session`'s gather), and handed to the audio loop
 (`verify`) and the reply loop (`gate_on`); nothing on either loop reads the voiceprint again.
+
+### 2.14 Monitoring: what already reports (24 Dec 2026)
+
+What tells anyone the server is unwell, read from the source before anything was added. There is
+no second system: the monitor below is built on these.
+
+| Source | What it says | Where |
+|---|---|---|
+| Sentry | every `logger.warning` and above becomes an event (`LoggingIntegration`, `event_level=WARNING`); nothing calls `capture_*` itself. Off without `SENTRY_DSN`. `before_send` strips frame variables, request bodies, cookies, query strings, secret-looking headers, breadcrumb text past its `[tag]`, and `logentry.params` and `formatted` | `integrations/error_tracking.py` |
+| `/health` | public, no auth: a Mongo ping and, on the worker that leads the schedulers, the age of each tick against `schedule_runner.STALE_AFTER_S` (reminders 120 s, schedules 15 min, tasks 60 min). 503 when either fails. Models, voice, the browser and push are not in it | `api/server.py` `health` |
+| The logs | one format (`bootstrap.configure_logging`), and a record factory (`install_redaction`) that takes out what `utils/redact` knows by its shape: a secret an address carries, an email, a bearer or signed token, a push token, a phone number with its country. Sentry's `before_send` runs the same over an exception's text and a line's format. Heroku keeps them; nothing reads them for the owner | `bootstrap.py`, `utils/redact.py` |
+| Circuit breakers | the chat model and its fallback, Responses, Gemini TTS, Exa, weather: CLOSED, OPEN, HALF_OPEN in memory, a warning on the way to OPEN | `utils/circuit_breaker.py` |
+| The robot's events | per account, thirty days: `boot`, `crash`, `status` (a part going wrong and back), `wifi`, `call`, `radio`, `update`, and the server's own `offline` and `online` as the control link closes and opens. A board that dies with no close is only `last_seen` going old (`node_store._is_online`, 45 s) | `features/robot_events.py`, `features/node_store.py` |
+| `/api/diagnose` | one account's robots, their links and `last_seen` | `api/devices_api.py` |
+| The nightly backup | a GitHub Actions run; a failed one emails the repository owner (GitHub's default). Nothing reaches the server | `.github/workflows/db-backup.yml` |
+| Background jobs | `sandy_jobs` rows end `failed`; the schedule runner's ticks are only their times | `features/jobs.py`, `services/schedule_runner.py` |
+| Push | APNs, idle until its four settings are there (§2.11); no alert kind, nothing sent once | `services/apns.py` |
+
+**The monitor** (`features/monitor.py`, collection `sandy_monitor`) reads those and watches six,
+`WATCHED`; nothing else alerts:
+
+| Watched | Failing when |
+|---|---|
+| `model` | the chat model's own breaker (`openai`) is not CLOSED (`circuit_breaker.states`, every breaker by name): a HALF_OPEN probe is not solved yet, and an OPEN one with no chat since stays failing until the next chat goes through |
+| `voice` | `FAILS_IN_ROW` (3) calls in a row could not open the voice model (`monitor.note`, from `voice_ws/session`; one that opens clears it) |
+| `browser` | three sessions in a row Steel would not give for being down: no answer or a 5xx (`steel_client.create_session`, `SteelError.status_code`); its own limit of sessions (a 4xx) and no key are not failures |
+| `jobs` | `schedule_runner.health` says a tick is stale, on the worker that runs them |
+| `backup` | the night's mark is older than `BACKUP_STALE` (26 h). The backup workflow writes it after its restore check passed (`scripts/db_backup.sh mark`, the script's one write to the live database, `{_id: "backup", kind: "mark", at}`); never marked is not failing |
+| `robot` | a paired robot not heard for `ROBOT_GONE` (10 min), heard within the last day (`robots_gone`, on the `last_seen` index of `sandy_nodes`) |
+
+The database is watched apart: a server that cannot reach it can neither read whom to tell nor
+keep an alert's row. `/health` answers 503 (a failed ping), so the check from outside emails the
+owner; the tick pings first, and while the ping fails it keeps only the time it first failed, in
+memory (`_database_answers`, `_db_down_since`), and reads nothing else. When the ping answers
+again the owners get one push, «the database was down», with how long. The rest (every breaker, the
+robots' crashes in a day, whether push and Sentry are on) is in the one report,
+`GET /api/owner/monitor` (owner only, 404 for anyone else): states and counts, never an account,
+a robot's id or anyone's words.
+
+**Alerts** (`monitor.tick`, every `TICK_MIN` (2) minutes on the schedule runner's scheduler): one
+row an alert in `sandy_monitor` (`_id` `alert:<check>`, or `alert:robot:<node_id>`; `{kind:
+"alert", what, to, open, since, told, solved_at}`, and `user_id` on a robot's, so deleting the
+account erases it), opened by a compare-and-set (`_open`: an upsert on `open != True`, a
+duplicate key is "already open") and closed the same way (`_close`), so a problem is one row
+until it is solved. `told` is set once a phone took the push; an open row no phone took yet (the
+switch off, no APNs, no token) is tried again every tick, and «solved» goes only to a row that
+was told. A robot unpaired or paired to another account while it was gone is closed with
+nothing said. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
+account it is paired with only, and it is solved when the robot is heard within
+`node_store.PRESENT_WITHIN` or is nobody's. The push is `apns.send` with `{"kind": "alert",
+"what"}` and a fixed sentence from `monitor.SAY` in the account's language (both languages, the
+same slots, `tests/test_monitor_alerts.py`); «solved» carries how many minutes it lasted. Behind
+the `monitor_alerts` switch, off by default. A new alert waits for the end of the account's
+quiet hours (`notify_prefs.push_rule`; `told` stays false, so the next tick after them tells it
+if it is still open: a robot off all night is told in the morning, one back by then never);
+«solved» in them comes silently. Without APNs the row still opens and closes and the report says it; the app opens an
+alert push on Today, like any kind it does not know.
+
+**From outside** (`.github/workflows/uptime.yml`, `scripts/uptime_check.py`, stdlib only): every
+15 minutes GitHub asks `/health` up to three times, 20 s apart; healthy is 200 with `"ok": true`.
+One email to `SANDY_ALERT_EMAIL` when it goes down, nothing while it stays down, one when it is
+back with how long. What was told is a state file kept in the newest Actions cache
+(`uptime-state-<run id>`). The mail settings are the server's own names (`SANDY_SMTP_*`,
+`SANDY_EMAIL_FROM`), as repository secrets. A down email that could not go fails the run, so
+GitHub's own failed-run email is the fallback. Nothing sent or printed carries the address, the
+answer or a password. `tests/test_uptime_check.py`.
+
+**Nothing private** reaches a log line, an alert or the report: what has a shape is taken out as
+each line is made (`utils/redact`); a person's words are held back by the gate's
+`server: nothing private in a log line` (`scripts/gate/logs.py`), which fails a logger given a
+value named as private and is proven by a planted leak in `tests/test_gate.py`; the alerts and
+the report are fixed sentences, states and counts (`tests/test_monitor*.py`).
+
+**Turning push on.** Production logs `APNs not configured, push delivery idle: missing <names>`
+(`apns.missing`, the names only) until all four are set: `APNS_KEY_P8` (the .p8 file's text, a
+literal `\n` for each newline is fine, or a path), `APNS_KEY_ID`, `APNS_TEAM_ID`,
+`APNS_BUNDLE_ID` (`com.sandy.SandyApp`). The app side is the `aps-environment` entitlement,
+left out while the app is signed by a free personal team, which cannot issue it (commit
+`0adcac7f` still has it, with Apple sign-in). It takes the paid Apple Developer Program. A
+build run from Xcode gets a sandbox token, so the server needs `APNS_USE_SANDBOX=1` while the
+phone runs such a build; TestFlight and the App Store give production tokens, with it unset. The
+wrong host answers `BadDeviceToken`, which the server takes as `gone` and deletes, so the phone
+registers again only when the app next starts.
 
 ---
 

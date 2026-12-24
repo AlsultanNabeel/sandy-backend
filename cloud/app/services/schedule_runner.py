@@ -607,6 +607,12 @@ def start_schedule_runner(mongo_db) -> bool:
             browser_job.sweep, "interval", minutes=1, id="browser_sweep", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
+        # What is failing, told once to whoever it is for (`features/monitor`).
+        from app.features import monitor
+        _scheduler.add_job(
+            monitor.tick, "interval", minutes=monitor.TICK_MIN, id="monitor", replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=120,
+        )
         # Whether each curated radio station still plays (`features/radio_health`).
         from app.features import radio_health
         _scheduler.add_job(
