@@ -64,22 +64,18 @@ def test_metering_a_message_waits_on_one_trip(brain_db, monkeypatch):  # noqa: F
 def test_trips_in_a_row_are_counted_from_the_trips_not_the_clock(brain_db, monkeypatch):  # noqa: F811
     # The block's own work between its trips is no trip: a loaded machine (four test processes,
     # with coverage) made a recall that waits on one trip read as three and a half.
-    import threading
     import time
 
-    from round_trips import LATENCY
+    from round_trips import LATENCY, Trips
     one = brain_db["sandy_entries"]
-
-    def side_by_side():
-        both = [threading.Thread(target=one.find_one, args=({},)) for _ in range(2)]
-        for t in both:
-            t.start()
-        for t in both:
-            t.join()
     with slow_db(monkeypatch) as trips:
         assert in_a_row(trips, lambda: (time.sleep(3 * LATENCY), one.find_one({}))) == 1
         assert in_a_row(trips, lambda: (one.find_one({}), one.find_one({}))) == 2
-        assert in_a_row(trips, side_by_side) == 1, "two reads side by side are one trip"
+    # Waits that overlap are side by side, one; each begun after the last ended is one more.
+    waits = Trips()
+    for began, ended in ((0.0, 1.0), (0.5, 1.5), (1.6, 2.6), (1.7, 2.7), (2.8, 3.8)):
+        waits.waited(began, ended)
+    assert waits.in_a_row() == 3
 
 
 def test_a_message_over_the_minute_is_not_counted_for_the_day(brain_db):  # noqa: F811

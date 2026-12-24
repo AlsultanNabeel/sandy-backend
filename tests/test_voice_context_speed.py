@@ -3,14 +3,19 @@ read took is logged: the robot waited three to four seconds here before Gemini w
 from __future__ import annotations
 
 import logging
-import time
+import threading
 
 from app.api.voice_ws import memory
 
 
-def _slow(text, wait=0.3):
+# The six reads each wait for all six to have begun: read one after another, the first waits
+# alone and gives up, and its piece is missing.
+_TOGETHER = 6
+
+
+def _slow(text, together=None):
     def read(*_a, **_k):
-        time.sleep(wait)
+        together.wait()
         return text
     return read
 
@@ -18,24 +23,22 @@ def _slow(text, wait=0.3):
 def test_the_context_reads_run_together_and_are_timed(monkeypatch, caplog):
     from app.brain import context
     from app.features import day_brief, rules_store
+    together = threading.Barrier(_TOGETHER, timeout=5)
 
     monkeypatch.setattr(memory, "get_voice_identity", lambda: "userA")
-    monkeypatch.setattr(context, "devices_line", _slow("DEVICES"))
-    monkeypatch.setattr(context, "skills_block", _slow("SKILLS"))
-    monkeypatch.setattr(rules_store, "rules_block", _slow("RULES"))
-    monkeypatch.setattr(day_brief, "call_brief", _slow({"x": 1}))
+    monkeypatch.setattr(context, "devices_line", _slow("DEVICES", together))
+    monkeypatch.setattr(context, "skills_block", _slow("SKILLS", together))
+    monkeypatch.setattr(rules_store, "rules_block", _slow("RULES", together))
+    monkeypatch.setattr(day_brief, "call_brief", _slow({"x": 1}, together))
     monkeypatch.setattr(day_brief, "call_block", lambda brief: "BRIEF" if brief else "")
-    monkeypatch.setattr(memory, "_people_names", _slow("PEOPLE"))
-    monkeypatch.setattr(memory, "_load_stm_context", _slow("\nSTM"))
+    monkeypatch.setattr(memory, "_people_names", _slow("PEOPLE", together))
+    monkeypatch.setattr(memory, "_load_stm_context", _slow("\nSTM", together))
 
     caplog.set_level(logging.INFO, logger=memory.logger.name)
-    t = time.monotonic()
     out = memory.session_context(history=[], live={})
-    took = time.monotonic() - t
 
     for piece in ("DEVICES", "SKILLS", "RULES", "BRIEF", "PEOPLE", "STM"):
-        assert piece in out
-    assert took < 1.0, f"six 0.3 s reads took {took:.2f} s: still one after another"
+        assert piece in out, f"{piece} missing: the reads still run one after another"
     assert any("call context:" in r.getMessage() for r in caplog.records)
 
 
