@@ -3399,7 +3399,10 @@ so folders are organisation only.
   it already ran, so a resend after a reply lost on the way never runs it twice; one pass at a time
   (`lineIsBack`). It is no longer kept once its reply is in or the server refused it. Only the text
   is kept: a line with photos or files that found no internet keeps its button for this run only.
-  `SandyAppTests/OfflineMessageTests.swift`.
+  `SandyAppTests/OfflineMessageTests.swift`. A photo or file that did not go up (no line, too big)
+  holds the send (`AttachmentComposer.holdsSend`) until it is up or taken away, so a message never
+  goes without it in silence; with no line it says «ما انرفع، احذفه وجرّب كمان مرة.»
+  (`SandyAppTests/WeakUploadTests.swift`).
   A chat or ask-bar reply that deleted or changed something (`undo` on the reply,
   `ChatUndo`) offers «تغيّر «…» · تراجع» through the same `UndoCenter` bar for four seconds
   (`ChatStep.offerUndo`); its «تراجع» calls `POST /api/undo` and the tabs reload.
