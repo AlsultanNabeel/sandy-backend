@@ -104,18 +104,19 @@ def test_words_a_long_reply_still_has_are_not_old(deaf, monkeypatch):
 
 def test_a_face_that_does_not_answer_never_holds_the_radio(brain_db, monkeypatch):  # noqa: F811
     from app.features import idle_life, robot_busy
-    shown = threading.Event()
+    shown, release = threading.Event(), threading.Event()
 
     def slow(*a, **k):
-        time.sleep(0.6)
+        release.wait(5)            # a face that answers only once the test lets it
         shown.set()
         return 0
     monkeypatch.setattr(robot_busy, "show_on_robots", slow)
     monkeypatch.setattr(idle_life, "radio_changed", slow)
-    began = time.monotonic()
     with active_user_profile_context(A):
         R.start({"uuid": "s", "name": "s", "url": "https://ok/s", "backups": []}, R.ROBOT, node_id="n1")
-    assert time.monotonic() - began < 0.4 and shown.wait(3)
+    assert not shown.is_set(), "the radio waited for the face"
+    release.set()
+    assert shown.wait(3)
 
 
 def test_the_last_state_is_the_one_shown():

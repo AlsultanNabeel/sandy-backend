@@ -328,15 +328,17 @@ def _test_findings(ctx: Context, out: str) -> list[Finding]:
     return found
 
 
-# The server tests run in four processes, a whole file to each (pytest-xdist's `loadfile`): what
-# a file's tests share (a database made at import, a server it starts, a module's state) stays in
-# one process, as when they ran one after another. Four is this Mac's cores and a GitHub runner's.
-# A real MongoDB, a port, Chrome and a folder are already each test's own (a new database name,
-# port 0, a profile and a folder of its own). Coverage is gathered from every process and added
-# up before the floor is read. The query recorder (`query_indexes`) keeps one process: it writes
-# one list of queries.
+# The server tests run in order, one process, unless SANDY_GATE_PARALLEL=1: then in four processes,
+# a whole file to each (pytest-xdist's `loadfile`), with coverage added up from every process before
+# the floor is read. Off by default: some tests still fail in parallel on a loaded machine (the
+# gate README names them). `parallel` is the one place that decides. The query recorder
+# (`query_indexes`) always keeps one process: it writes one list of queries.
 WORKERS = 4
 PARALLEL = ["-n", str(WORKERS), "--dist", "loadfile"]
+
+
+def parallel() -> bool:
+    return os.environ.get("SANDY_GATE_PARALLEL") == "1"
 
 
 def _xdist_problem(ctx: Context) -> str | None:
@@ -348,7 +350,7 @@ def _xdist_problem(ctx: Context) -> str | None:
 
 
 def server_tests(ctx: Context) -> Result:
-    problem = tools.python_tool_problem(ctx.python, "pytest") or _xdist_problem(ctx)
+    problem = tools.python_tool_problem(ctx.python, "pytest") or (_xdist_problem(ctx) if parallel() else None)
     if problem is None and ctx.level == "full":
         code, _ = run_tool(ctx, [ctx.python, "-c", "import pytest_cov"], timeout=60)
         problem = None if code == 0 else "pytest-cov is not installed"
@@ -360,7 +362,7 @@ def server_tests(ctx: Context) -> Result:
         selected = [p for p in selected if not p.startswith(CONTRACT_TESTS)]
     if selected == []:
         return Result(SKIPPED, "no server test reads what changed")
-    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs", *PARALLEL]
+    cmd = [ctx.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=line", "-rfEs", *(PARALLEL if parallel() else [])]
     if selected is None:
         cmd += ["tests/", f"--ignore={CONTRACT_TESTS}"]
         if ctx.level == "full":

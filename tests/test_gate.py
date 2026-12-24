@@ -372,7 +372,8 @@ def test_a_skip_is_named_and_fails_in_ci(copy: Path):
     assert any(f.path == "tests/test_thing.py" and f.line == 11 for f in ci.findings), ci.findings
 
 
-def test_the_coverage_floor_counts_every_process(copy: Path):
+def test_the_coverage_floor_counts_every_process(copy: Path, monkeypatch):
+    monkeypatch.setenv("SANDY_GATE_PARALLEL", "1")
     # Two halves of one module, each run by a test file of its own, so by two processes: kept
     # apart, each process saw about half of it and the floor would fail; added up, all of it.
     half = "".join(f"    n{i} = {i}\n" for i in range(20))
@@ -389,8 +390,22 @@ def test_the_coverage_floor_counts_every_process(copy: Path):
     assert 'line-rate="1"' in (copy / "coverage.xml").read_text(), "a process's coverage was lost"
 
 
+def test_the_server_tests_run_in_order_unless_the_switch_says_parallel(monkeypatch):
+    ran = []
+    monkeypatch.delenv("SANDY_GATE_PARALLEL", raising=False)
+    monkeypatch.setattr(checks, "run_tool", lambda ctx, cmd, **kw: ran.append(cmd) or (0, "3 passed in 1.0s"))
+    monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
+    monkeypatch.setattr(checks, "tests_for", lambda ctx: None)
+    for level in ("fast", "full"):
+        ran.clear()
+        assert checks.server_tests(_ctx(level)).status == core.PASSED
+        tests = next(c for c in ran if "tests/" in c)
+        assert "-n" not in tests and not any("xdist" in " ".join(c) for c in ran), tests
+
+
 def test_the_server_tests_run_in_four_processes_a_file_to_each(monkeypatch):
     ran = []
+    monkeypatch.setenv("SANDY_GATE_PARALLEL", "1")
 
     def run(ctx, cmd, **kw):
         ran.append(cmd)
@@ -412,6 +427,7 @@ def test_the_server_tests_run_in_four_processes_a_file_to_each(monkeypatch):
 
 
 def test_without_the_parallel_runner_the_tests_are_blocked_not_run(monkeypatch):
+    monkeypatch.setenv("SANDY_GATE_PARALLEL", "1")
     monkeypatch.setattr(checks, "run_tool", lambda ctx, cmd, **kw: (1, "No module named 'xdist'"))
     monkeypatch.setattr(checks.tools, "python_tool_problem", lambda *a, **k: None)
     result = checks.server_tests(_ctx())
