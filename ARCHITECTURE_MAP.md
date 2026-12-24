@@ -2067,6 +2067,17 @@ back with how long. What was told is a state file kept in the newest Actions cac
 GitHub's own failed-run email is the fallback. Nothing sent or printed carries the address, the
 answer or a password. `tests/test_uptime_check.py`.
 
+**Turning push on.** Production logs `APNs not configured, push delivery idle: missing <names>`
+(`apns.missing`, the names only) until all four are set: `APNS_KEY_P8` (the .p8 file's text, a
+literal `\n` for each newline is fine, or a path), `APNS_KEY_ID`, `APNS_TEAM_ID`,
+`APNS_BUNDLE_ID` (`com.sandy.SandyApp`). The app side is the `aps-environment` entitlement,
+left out while the app is signed by a free personal team, which cannot issue it (commit
+`0adcac7f` still has it, with Apple sign-in). It takes the paid Apple Developer Program. A
+build run from Xcode gets a sandbox token, so the server needs `APNS_USE_SANDBOX=1` while the
+phone runs such a build; TestFlight and the App Store give production tokens, with it unset. The
+wrong host answers `BadDeviceToken`, which the server takes as `gone` and deletes, so the phone
+registers again only when the app next starts.
+
 ---
 
 ## 3. The voice path
