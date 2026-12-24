@@ -62,6 +62,8 @@ class _Socket:
         self.environ = {"REMOTE_ADDR": "10.0.0.1"}
         self.got: list = []
         self.lock = threading.Lock()
+        # A slow line: each frame to the board arrives this many seconds late.
+        self.late = 0.0
 
     def _read(self, n):
         data = b""
@@ -98,11 +100,18 @@ class _Socket:
         m = json.loads(data)
         if m.get("device_key"):
             self.keys["own"] = bytes.fromhex(m["device_key"])
+        if self.late:
+            threading.Timer(self.late, self._out, args=(raw, False)).start()
+            return
+        self._out(raw)
+
+    def _out(self, raw, raising=True):
         with self.lock:
             try:
                 self.conn.sendall(struct.pack(">I", len(raw)) + raw)
             except OSError as exc:
-                raise ConnectionClosed(1006, "gone") from exc
+                if raising:
+                    raise ConnectionClosed(1006, "gone") from exc
 
 
 class Board:
@@ -235,3 +244,18 @@ def test_a_key_the_server_no_longer_knows_is_dropped(mine, board):
     assert _until(lambda: "KEY -" in b.lines, 10), b.lines
     # Outside its window the shared key is refused: she says so and keeps asking.
     assert _until(lambda: "STATUS 1" in b.lines, 10), b.lines
+
+
+def test_on_a_slow_line_a_late_answer_is_not_known_and_the_command_goes_once(mine, board):
+    """A line slower than the wait for the board's word: the command ends as not known
+    (`no_answer`) in time, never as refused or done, and the board does it once."""
+    b = board()
+    assert _until(lambda: _row(mine).get("firmware_version"), 10)
+    b.links[-1].late = robot_link.ACK_WAIT_S + 1
+    began = time.monotonic()
+    sent = _volume(value="40")
+    assert time.monotonic() - began < robot_link.ACK_WAIT_S + 1.5
+    assert (sent.ok, sent.why) == (False, "no_answer")
+    assert _until(lambda: "CMD volume 2 0" in b.lines, 10), b.lines
+    time.sleep(1)
+    assert b.lines.count("CMD volume 2 0") == 1, "the command went twice"
