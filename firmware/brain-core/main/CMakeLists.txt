@@ -26,6 +26,7 @@ idf_component_register(
         "sandy_voice_ws.c"
         "sandy_voice_tx.c"
         "sandy_voice_spk.c"
+        "sandy_voice_mic.c"
         "sandy_ws_tls.c"
         "sandy_spktest.c"
         "sandy_remote.c"
