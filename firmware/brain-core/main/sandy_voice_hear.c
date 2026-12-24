@@ -186,7 +186,7 @@ void proc_task(void *arg) {
         if (!s_session_active) {
             // Woken, the call not open yet (freeing memory, waiting out an update check, the
             // socket): keep what is said, or the start of the question is lost.
-            if ((s_wake_req || s_radio_confirm_at) && s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
+            if ((s_wake_req || RADIO_CONFIRMING()) && s_preroll) xStreamBufferSend(s_preroll, out, bytes, 0);
             if (wake) {
                 ESP_LOGI(TAG, "wake word detected");
                 // Over a radio that plays, the song itself may have woken her: it goes silent,
@@ -247,10 +247,12 @@ void proc_task(void *arg) {
                     ESP_LOGI(TAG, "his words after the wake word: the call opens");
                     events_add("wake", "radio_words", NULL);
                     s_radio_confirm_at = 0;
+#if ENABLE_SERVO
                     if (radio_turn >= 0) {
                         s_turn_by = now_ms() + VOICE_TURN_LATEST_MS;
                         s_turn_to = radio_turn;
                     }
+#endif
                     s_wake_req = true;
                 } else if (since >= RADIO_WAKE_CONFIRM_MS) {
                     // Nothing from him: it was the song. The radio comes back up where it is.
