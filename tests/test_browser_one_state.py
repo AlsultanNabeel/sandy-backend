@@ -10,7 +10,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 from test_browser_fill import _fill, _level, world  # noqa: F401
 
 from app.brain import browser_gate as G
-from app.features import browser_job, browser_store
+from app.features import browser_ask, browser_job, browser_store
 from app.integrations import steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -76,7 +76,7 @@ def test_what_he_pressed_as_her_question_came_stands(row, level, pressed):
     _level(level)
     row.update_one({"_id": "j1"}, {"$set": {"status": pressed, "his": True}})
     gate = G.Gate("forms.example.com")
-    out = asyncio.run(browser_job._hold({"_id": "j1", "site": "forms.example.com"}, gate, None, "s1",
+    out = asyncio.run(browser_ask._hold({"_id": "j1", "site": "forms.example.com"}, gate, None, "s1",
                                         {"filled": [], "session": "s1"}, asyncio.Event(), "userA"))
     assert out["status"] == pressed
     now = row.find_one({"_id": "j1"})
@@ -86,13 +86,14 @@ def test_what_he_pressed_as_her_question_came_stands(row, level, pressed):
 def test_the_loops_never_read_its_picture(row, monkeypatch):
     def whole(job_id):
         raise AssertionError("the whole row was read")
-    monkeypatch.setattr(browser_store, "get", whole)
+    for reads in (browser_store, browser_job, browser_ask):
+        monkeypatch.setattr(reads, "get", whole)
     row.update_one({"_id": "j1"}, {"$set": {"status": browser_store.STOPPED}})
 
     async def loops():
         stopped = asyncio.Event()
         await browser_job._watching("j1", "userA", stopped)
-        return stopped.is_set(), await browser_job._answered("j1", "userA")
+        return stopped.is_set(), await browser_ask._answered("j1", "userA")
     assert asyncio.run(loops()) == (True, browser_store.STOPPED)
 
 

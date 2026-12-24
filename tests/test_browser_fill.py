@@ -22,7 +22,7 @@ from cdp_fake import FakeCDP
 from app import notify
 from app.brain import browser_guard, lang, loop, pending, tools
 from app.brain.ctx import TurnCtx
-from app.features import browser_job, browser_page, browser_sessions, browser_sites, browser_store, browser_told, browser_view, stop_all, usage_store
+from app.features import browser_ask, browser_job, browser_page, browser_sessions, browser_sites, browser_store, browser_told, browser_view, stop_all, usage_store
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -475,7 +475,7 @@ def test_closing_a_fill_that_already_went_does_nothing(world):
     _fill("en", confirmed_job=asked["ids"][0])
     released = list(world.released)
     with active_user_profile_context(A):
-        browser_job.let_go(asked["ids"][0])
+        browser_ask.let_go(asked["ids"][0])
     assert world.released == released and _job(asked["ids"][0])["status"] == browser_store.DONE
 
 
@@ -697,7 +697,7 @@ def test_the_question_shows_what_he_filled_on_every_page():
     from app.brain import browser_gate
     gate = browser_gate.Gate("forms.example.com")
     gate.step("s1", [{"field": "Name", "value": "Nabeel"}, {"field": "Email", "value": "n@example.com"}])
-    shown = browser_job._every_page(gate, [{"field": "Email", "value": "x@example.com"},
+    shown = browser_ask._every_page(gate, [{"field": "Email", "value": "x@example.com"},
                                            {"field": "City", "value": "Gaza", "required": True}])
     assert shown == [{"field": "Name", "value": "Nabeel"}, {"field": "Email", "value": "x@example.com"},
                      {"field": "City", "value": "Gaza", "required": True}]
@@ -766,7 +766,7 @@ def test_a_fill_counts_on_the_days_browser_calls_and_stops_at_its_limit(world, m
     assert _calls("userA") == 1
     monkeypatch.setattr(browser_job.config, "SANDY_BROWSER_DAILY", 1)
     with active_user_profile_context(A):
-        browser_job.let_go(browser_store.open_jobs()[0]["id"])
+        browser_ask.let_go(browser_store.open_jobs()[0]["id"])
     out = _fill("en")
     assert out["ok"] is False and "limit" in out["reply"] and world.opened == [1]
 
@@ -1172,9 +1172,9 @@ def test_a_no_that_comes_as_the_yes_is_taken_changes_nothing(world, monkeypatch,
     # Only for this test's own reads: left on, the fill's thread read the held row for ever and
     # ran on into the tests after it.
     with monkeypatch.context() as m:
-        m.setattr(browser_store, "get", lambda job_id: seen)   # ...and the yes took it meanwhile
+        m.setattr(browser_ask, "get", lambda job_id: seen)     # ...and the yes took it meanwhile
         with active_user_profile_context(A):
-            browser_job.let_go(job)
+            browser_ask.let_go(job)
         assert brain_db[browser_store.COLLECTION].find_one({"_id": job})["status"] == browser_store.APPROVED
         assert world.released == []
 
@@ -1183,7 +1183,7 @@ def test_a_yes_that_comes_after_the_no_took_it_is_none(world):
     _level("submit")
     job = _fill("en")["ids"][0]
     with active_user_profile_context(A):
-        browser_job.let_go(job)
+        browser_ask.let_go(job)
         assert browser_store.submit(job) is None
     assert _job(job)["status"] == browser_store.STOPPED
 
@@ -1311,7 +1311,7 @@ def test_the_sites_answer_read_once_the_pools_are_shut_never_raises(monkeypatch)
     monkeypatch.setattr(pools, "_shutdown", True)
     gate = NS(breach=None, sent=True, sent_status=200)
     page = "<html><body><p>Thanks, received.</p></body></html>"
-    assert asyncio.run(browser_job._answered_page(gate, page, URL, "userA")) == {"status": browser_store.DONE}
+    assert asyncio.run(browser_ask._answered_page(gate, page, URL, "userA")) == {"status": browser_store.DONE}
 
 
 def test_a_second_stop_closes_nothing_twice_and_still_does_what_it_did(world, signals):
@@ -1485,7 +1485,7 @@ def test_the_emergency_stop_pressed_after_his_yes_stops_the_click_before_it_is_m
         with active_user_profile_context(A):
             stop_all.stop("userA")
         return found
-    monkeypatch.setattr(browser_job, "_spot", spot)
+    monkeypatch.setattr(browser_ask, "_spot", spot)
     try:
         _fill("en", confirmed_job=job)
         _wait_for(lambda: world.released == ["st1"])
@@ -1611,7 +1611,7 @@ def _last_job():
 
 def test_the_fills_limits_are_three_minutes_fast_six_for_the_agent_and_thirty_seconds_a_step():
     assert browser_job.RUN_S == 180 and browser_job.AGENT_RUN_S == 360 and browser_job.STEP_S == 30
-    assert browser_job.HOLD_S == 5 * 60
+    assert browser_ask.HOLD_S == 5 * 60
 
 
 def test_the_fast_path_keeps_its_own_three_minutes_and_the_agent_never_runs_after_it(world, monkeypatch):
@@ -1713,13 +1713,13 @@ def test_a_fill_in_the_background_writes_where_it_is_in_his_chat_and_never_pushe
 # ── His yes has five minutes of its own, not counted in the fill's time; then it is let go politely ──
 
 def test_his_yes_has_five_minutes():
-    assert browser_job.HOLD_S == 5 * 60
+    assert browser_ask.HOLD_S == 5 * 60
 
 
 @pytest.mark.parametrize("language, words", [("ar", "ما وصلني جوابك"), ("en", "I didn't hear back from you")])
 def test_a_question_left_unanswered_is_let_go_politely_and_its_page_closed(world, monkeypatch, brain_db, language, words):  # noqa: F811
     _level("submit")
-    monkeypatch.setattr(browser_job, "HOLD_S", 0.5)
+    monkeypatch.setattr(browser_ask, "HOLD_S", 0.5)
     asked = _fill(language, thread=C9)
     assert asked.get("needs_confirmation")
     job = asked["ids"][0]
@@ -1738,7 +1738,7 @@ def test_a_yes_that_comes_as_the_time_runs_out_is_never_lost_to_it(world, monkey
     job = asked["ids"][0]
     with active_user_profile_context(A):
         assert browser_store.submit(job)["status"] in (browser_store.APPROVED, browser_store.DONE)
-        assert browser_job._expired(job) is None
+        assert browser_ask._expired(job) is None
 
 
 # ── A fill always ends, and leaves its trace: no close of a connection may hang it ──

@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from app.brain import lang
-from app.features import browser_job, browser_sessions, browser_store
+from app.features import browser_ask, browser_job, browser_sessions, browser_store
 from app.features import browser_told
 from app.integrations import steel_client
 
@@ -22,14 +22,14 @@ def test_a_fresh_fill_has_the_whole_session():
 
 
 def test_a_late_question_waits_only_what_the_session_has_left():
-    assert browser_job._hold_s(_row(0)) == browser_job.HOLD_S
-    left = browser_job._hold_s(_row(11))
-    assert 0 < left < browser_job.HOLD_S and abs(left - (FULL - 11 * 60)) < 2
-    assert browser_job._hold_s(_row(20)) == 0
+    assert browser_ask._hold_s(_row(0)) == browser_ask.HOLD_S
+    left = browser_ask._hold_s(_row(11))
+    assert 0 < left < browser_ask.HOLD_S and abs(left - (FULL - 11 * 60)) < 2
+    assert browser_ask._hold_s(_row(20)) == 0
 
 
 def test_the_parts_of_a_fill_could_pass_the_session_without_the_cut():
-    assert browser_job.AGENT_RUN_S + browser_job.HOLD_S + browser_job.HANDED_S > FULL
+    assert browser_job.AGENT_RUN_S + browser_ask.HOLD_S + browser_job.HANDED_S > FULL
 
 
 def test_a_shorter_wait_is_told_as_it_was():

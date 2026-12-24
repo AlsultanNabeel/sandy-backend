@@ -529,7 +529,7 @@ def fill_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     the change is made before its question; waiting for his yes, made now and the same question
     asked with what the form now says). Never a new fill, never the fill dropped."""
     from app.brain import confirm
-    from app.features import browser_job, browser_store
+    from app.features import browser_ask, browser_store
 
     if not offered(ctx.user_id):
         return refused("the browser is not on for this account")
@@ -548,11 +548,11 @@ def fill_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return _no(lang.say("fill_taken", site=site))
     if not field or not value:
         return _no(lang.say("fill_change_not_his", field=field or "؟"))
-    change_id = browser_job.change(job, field, value, _his_words(ctx))
+    change_id = browser_ask.change(job, field, value, _his_words(ctx))
     if change_id is None:
         return _no(lang.say("fill_gone"))
     _watched(ctx, job)
-    made = (browser_job.changed(job, change_id, browser_job.CHANGE_S)
+    made = (browser_ask.changed(job, change_id, browser_ask.CHANGE_S)
             if row.get("status") == browser_store.HELD else None)
     if made is None:
         # Still filling (or slow to make it): made before anything is asked or sent.
@@ -715,9 +715,9 @@ def _send(ctx: TurnCtx, job: str) -> Dict[str, Any]:
 
 def page_fill_let_go(step: Dict[str, Any]) -> None:
     """The question of a held fill let go: its session closes (`confirm.let_go`)."""
-    from app.features import browser_job
+    from app.features import browser_ask
     for job in step.get("ids") or []:
-        browser_job.let_go(str(job))
+        browser_ask.let_go(str(job))
 
 
 def page_fill_refused(step: Dict[str, Any], message: str) -> None:

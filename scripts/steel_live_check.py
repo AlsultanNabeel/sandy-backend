@@ -83,7 +83,7 @@ async def _fresh(session_id: str):
 
 async def gate_checks(session_id: str) -> list:
     from app.brain import browser_gate
-    from app.features import browser_job, browser_store
+    from app.features import browser_ask, browser_store
     from app.integrations import browser_cdp
     results = []
     client, gate, tab = await _fresh(session_id)
@@ -157,7 +157,7 @@ async def gate_checks(session_id: str) -> list:
         target = next(t["targetId"] for t in (await client.send.Target.getTargets())["targetInfos"]
                       if t.get("type") == "page")
         row = {"_id": "live", "site": "httpbin.org"}
-        out = await browser_job._act(row, gate, client, gate.sessions[target],
+        out = await browser_ask._act(row, gate, client, gate.sessions[target],
                                      {"kind": "click", "target": target, "node": node, "label": "submit"})
         answered = await browser_cdp.evaluate(client, tab, ANSWERED_JS)
         results.append(report("his yes is the real click on the same page, sent once",
@@ -194,7 +194,7 @@ async def gate_checks(session_id: str) -> list:
             results.append(report("answered with nothing at once, the page stays, filled, and is read at once",
                                   kept == "/forms/post Sandy Test" and time.monotonic() - began < 5, str(kept)))
             if not fill_only:
-                out = await browser_job._act(row, gate, client, gate.sessions[target],
+                out = await browser_ask._act(row, gate, client, gate.sessions[target],
                                              {"kind": "click", "target": target, "node": link, "label": "get"})
                 now = await browser_cdp.where(client, tab)
                 results.append(report("his yes makes that click again and that read goes",
@@ -237,7 +237,7 @@ FRAME_ANSWERED_JS = "document.getElementById('own').contentWindow.location.pathn
 async def frame_checks(session_id: str) -> list:
     """His yes on a button inside a frame of the site's own: it lands there, and never when
     something else lies over it."""
-    from app.features import browser_job, browser_store
+    from app.features import browser_ask, browser_store
     from app.integrations import browser_cdp
     results = []
     for covered in (True, False):
@@ -252,7 +252,7 @@ async def frame_checks(session_id: str) -> list:
             # On the gate's own session of the tab, as a fill does (`_hold`).
             target = next(t["targetId"] for t in (await client.send.Target.getTargets())["targetInfos"]
                           if t.get("type") == "page")
-            out = await browser_job._act({"_id": "live", "site": "httpbin.org"}, gate, client, gate.sessions[target],
+            out = await browser_ask._act({"_id": "live", "site": "httpbin.org"}, gate, client, gate.sessions[target],
                                          {"kind": "click", "node": node, "label": "submit"})
             where = await browser_cdp.evaluate(client, tab, FRAME_ANSWERED_JS)
             if covered:
@@ -527,7 +527,7 @@ def timed_fill(way: str) -> dict:
     from app.brain import tools
     from app.brain.ctx import TurnCtx
     from app.db import get_db
-    from app.features import browser_job, browser_sites, browser_store, trace_store
+    from app.features import browser_ask, browser_job, browser_sites, browser_store, trace_store
     from app.utils.user_profiles import active_user_profile_context
 
     browser_store.WAIT_S = browser_job.WAIT_S = 240
@@ -545,7 +545,7 @@ def timed_fill(way: str) -> dict:
         job = (asked.get("ids") or [asked.get("job")])[0]
         row = browser_store.get(job) if job else {}
         if row and row.get("status") == browser_store.HELD:
-            browser_job.let_go(job)
+            browser_ask.let_go(job)
         browser_store.wait(job, 30, waiting=browser_store.OPEN) if job else None
         row = browser_store.get(job) if job else {}
         steel = _status(row["steel_id"]) if row.get("steel_id") else "none"

@@ -9,7 +9,7 @@ from test_browser_fill import _fill, _job, _last_job, _level, world  # noqa: F40
 from brain_fakes import brain_db  # noqa: F401
 
 from app.brain import lang
-from app.features import browser_job, browser_store, browser_view
+from app.features import browser_ask, browser_job, browser_store, browser_view
 from app.features import browser_told
 
 MODEL = "The form could not be completed because the user did not provide all required information."
@@ -189,7 +189,7 @@ def test_a_fill_that_ended_takes_its_question_with_it(world, monkeypatch, brain_
     _level("submit")
     world.mode = "slow"
     monkeypatch.setattr(browser_store, "WAIT_S", 0.3)
-    monkeypatch.setattr(browser_job, "HOLD_S", 0.5)
+    monkeypatch.setattr(browser_ask, "HOLD_S", 0.5)
     _fill("en", thread=C9)
     _wait_for(lambda: any("didn't hear back" in t for t in _chat(brain_db, C9)))
     assert pending.load(C9, "userA", brain_db) is None

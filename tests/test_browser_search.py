@@ -17,7 +17,7 @@ from cdp_fake import FakeCDP
 from test_browser_fill import world  # noqa: F401
 
 from app.brain import browser_gate, lang
-from app.features import browser_job, browser_page, browser_store
+from app.features import browser_ask, browser_job, browser_page, browser_store
 from app.features import browser_told
 from app.integrations import browser_cdp, steel_client
 from app.utils.user_profiles import active_user_profile_context
@@ -290,10 +290,10 @@ def test_the_gates_stop_keeps_its_host_on_the_job():
     from app.brain import browser_gate
     gate = browser_gate.Gate(SITE)
     gate.stop("socket", "chat.other.net")
-    assert browser_job._breach(gate) == {"status": browser_store.FAILED, "reason": "socket", "host": "chat.other.net"}
+    assert browser_ask._breach(gate) == {"status": browser_store.FAILED, "reason": "socket", "host": "chat.other.net"}
     gate = browser_gate.Gate(SITE)
     gate.stop("uncovered")
-    assert browser_job._breach(gate) == {"status": browser_store.FAILED, "reason": "uncovered"}
+    assert browser_ask._breach(gate) == {"status": browser_store.FAILED, "reason": "uncovered"}
 
 
 @pytest.mark.parametrize("keys", ["Enter", "Return", "Space", "Control+Enter"])
