@@ -132,7 +132,9 @@ on, once, from the main folder after this reaches main:
 git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
 ```
 
-That setting is shared by every worktree of the clone. On a branch that has no gate the hook says
+That setting is shared by every worktree of the clone. git runs the hook with `GIT_DIR` and its
+other variables naming the repo that pushes; the gate drops them as it starts
+(`core.leave_the_hooks_repo`), so neither it nor its tests' throwaway repos ever act on that repo. On a branch that has no gate the hook says
 so and lets the push go.
 
 ## CI

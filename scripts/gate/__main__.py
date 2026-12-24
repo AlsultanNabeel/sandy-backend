@@ -100,6 +100,7 @@ def _differences(old: dict, new: dict):
 
 
 def main(argv: list[str]) -> int:
+    core.leave_the_hooks_repo()
     parser = argparse.ArgumentParser(prog="gate", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for level in core.LEVELS:

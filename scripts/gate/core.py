@@ -99,6 +99,29 @@ def areas_of(path: str) -> frozenset[str]:
     return frozenset(AREAS)
 
 
+# What `git rev-parse --local-env-vars` names, for a machine whose git cannot say.
+_GIT_REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX",
+                  "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_GRAFT_FILE",
+                  "GIT_IMPLICIT_WORK_TREE", "GIT_INTERNAL_SUPER_PREFIX", "GIT_NO_REPLACE_OBJECTS",
+                  "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE")
+
+
+def leave_the_hooks_repo() -> None:
+    """Drops the variables git gives a hook to name its repo (GIT_DIR and the rest), for the gate
+    and everything it starts. Inside the pre-push hook every git, the gate's own and its tests'
+    on a throwaway repo, otherwise acted on the repo that pushes: on 24 Dec 2026 the tests marked
+    it bare and committed their fixture onto the branch being pushed. The gate names its repo by
+    its folder, never by these."""
+    try:
+        said = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True,
+                              text=True, timeout=30).stdout.split()
+    except (OSError, subprocess.TimeoutExpired):
+        said = []
+    for name in {*_GIT_REPO_VARS, *said}:
+        os.environ.pop(name, None)
+
+
 def git(root: Path, *args: str) -> str | None:
     try:
         out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=60)

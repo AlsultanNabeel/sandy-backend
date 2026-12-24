@@ -67,9 +67,10 @@ def copy(tmp_path: Path) -> Path:
     return root
 
 
-def _gate(root: Path, *args: str) -> subprocess.CompletedProcess:
+def _gate(root: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(root / "scripts/gate"), *args], cwd=root,
-                          capture_output=True, text=True, timeout=600)
+                          capture_output=True, text=True, timeout=600,
+                          env={**os.environ, **env} if env else None)
 
 
 def _fast(root: Path) -> tuple[int, dict[str, str], str]:
@@ -285,6 +286,41 @@ def test_the_hook_lets_a_branch_with_no_gate_push(tmp_path: Path):
                          capture_output=True, text=True, timeout=60)
     assert run.returncode == 0
     assert "no gate" in run.stdout
+
+
+def test_inside_a_hook_the_gate_reads_its_own_folder_not_the_repo_git_names(copy: Path, tmp_path: Path):
+    """24 Dec 2026: git runs a hook with GIT_DIR naming the repo that pushes, and every git the
+    gate and its tests started acted on that repo: the tests' throwaway repo marked the real one
+    bare and committed onto the branch being pushed."""
+    other = tmp_path / "other"
+    other.mkdir()
+    _write(other, {"README.md": "# other\n"})
+    _git(other, "init", "-q", "-b", "main")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-qm", "other")
+    _write(other, {"cloud/app/more.py": "x = 1\n"})
+    _git(other, "checkout", "-qb", "change")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-qm", "server change")
+    before = _git(other, "rev-parse", "HEAD")
+    run = _gate(copy, "touched", "server", "--base", "main", env={"GIT_DIR": str(other / ".git")})
+    assert run.stdout.strip() == "false", "the gate read the repo GIT_DIR names: " + run.stdout + run.stderr
+    assert _git(other, "rev-parse", "HEAD") == before
+
+
+def test_what_the_gate_starts_never_sees_the_hooks_repo(monkeypatch, tmp_path: Path):
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    _git(mine, "init", "-q")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git/index"))
+    core.leave_the_hooks_repo()
+    assert "GIT_DIR" not in os.environ and "GIT_INDEX_FILE" not in os.environ
+    code, out = core.run_tool(_ctx(), ["git", "rev-parse", "--absolute-git-dir"], cwd=mine)
+    assert code == 0 and Path(out.strip()).resolve() == (mine / ".git").resolve(), out
 
 
 def test_the_hook_stops_a_failing_push(copy: Path):
