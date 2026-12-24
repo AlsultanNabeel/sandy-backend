@@ -173,13 +173,11 @@ def _bought(rows: List[Dict[str, Any]]) -> None:
     """Items just ticked: an expense logged a moment ago for the same thing keeps their ids."""
     since = _base.now() - LINK_WINDOW
     for e in entries.list_entries("expense", since=since, limit=20):
-        data = dict(e.get("data") or {})
-        have = list(data.get("item_ids") or [])
+        have = list((e.get("data") or {}).get("item_ids") or [])
         text = decrypt_field(e.get("text") or "")
         new = [r["id"] for r in rows if r["id"] not in have and _alike(text, r.get("text", ""))]
         if new:
-            data["item_ids"] = have + new
-            entries.update(e["id"], data=data, embed=False)
+            entries.update(e["id"], data={"item_ids": have + new}, embed=False, merge=True)
 
 
 def _reopen_bought(expenses: List[Optional[Dict[str, Any]]], ctx: TurnCtx) -> str:

@@ -571,6 +571,24 @@ def test_an_expense_with_no_category_gets_one_from_its_words(c, monkeypatch):
     assert r.get_json()["item"]["data"]["category"] == "fun"
 
 
+def test_the_category_lands_without_undoing_what_changed_while_it_was_asked(c, monkeypatch):
+    """The category is asked of the model off the request. What changed meanwhile, his new
+    amount or the item a purchase ticked (`item_ids`, what its undo reopens), is kept: the
+    category step wrote back its old copy of the whole row, and a list test failed by it."""
+    from brain_fakes import A
+
+    from app.brain import categorize
+    with active_user_profile_context(A):
+        eid = entries.add("expense", "كولا", {"amount": 20}, embed=False)
+
+        def slow_model(text):
+            entries.update(eid, data={"amount": 25, "item_ids": ["i1"]}, embed=False)
+            return "food"
+        monkeypatch.setattr(categorize, "classify", slow_model)
+        categorize._fill(eid, "كولا")
+        assert entries.get(eid)["data"] == {"amount": 25, "item_ids": ["i1"], "category": "food"}
+
+
 # ── «تراجع» under a reply that deleted or changed something ──────────────────
 
 def test_a_reply_that_deleted_offers_its_undo_and_the_button_puts_it_back(c, monkeypatch):
