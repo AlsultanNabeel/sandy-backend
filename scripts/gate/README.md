@@ -37,10 +37,13 @@ they run. Without pytest-xdist at its pin the tests are blocked, never run anoth
 coverage of every process is added up before the floor is read, so the floor means what it did.
 Only the speed level's query recorder keeps one process, because it writes one list of queries.
 
-In order the suite took about 14 minutes; in parallel it takes about 4. A test keeps what it
-changes to itself so the order the files land in does not matter: a module's state is reset by a
-fixture (`tests/conftest.py`), a port is 0, a folder is `tmp_path`, a real MongoDB gets a new
-database name. A test waits for the thing it needs to see, not for a stretch of time.
+On this Mac, with coverage, the suite took 17 minutes in order and takes about 5 in parallel
+(about 4 without coverage). A test keeps what it changes to itself so the order the files land
+in does not matter: a module's state is reset by a fixture (`tests/conftest.py`), a port is 0, a
+folder is `tmp_path`, a real MongoDB gets a new database name, and work a test starts in the
+background is done before it ends. A test waits for the thing it needs to see, not for a stretch
+of time, and a speed is judged by shape (two sizes of a page, the database trips in a row), never
+by seconds on a machine that may be busy.
 
 ## Levels and checks
 
