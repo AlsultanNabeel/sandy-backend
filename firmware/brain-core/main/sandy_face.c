@@ -2,6 +2,7 @@
 // changed region. Solid shapes only, never thin hairlines.
 
 #include "sandy_face.h"
+#include "sandy_face_priv.h"
 #include "sandy_health.h"
 #include "config.h"
 #include "esp_log.h"
@@ -44,86 +45,32 @@ static lv_disp_drv_t          s_drv;
 static lv_disp_draw_buf_t     s_draw_buf;
 static lv_color_t             s_buf1[TFT_WIDTH * LCD_BUF_LINES];
 static lv_color_t             s_buf2[TFT_WIDTH * LCD_BUF_LINES];
-static SemaphoreHandle_t      s_mutex;
-
-// ─── Face geometry (240×240) ───
-// The app's and the film's Sandy (ios SandyRobot.swift, its 110×172 drawing): the screen is
-// her head (the drawing's 90×76 head, its centre at 55,62), scaled 2.6 times. A dark socket
-// with a glowing cyan ring, a cyan iris that stays put, a dark pupil that looks around under
-// two fixed glints, thin pale brows and a thin cyan mouth.
-#define EYE_W       94           // the socket (drawing r 18)
-#define EYE_H       94
-#define EYE_CY      107          // drawing y 57
-#define EYE_DX      55           // drawing x 34 and 76
-#define EYE_RING    6            // the socket's cyan ring (drawing 2.5)
-#define IRIS_D      78           // drawing r 15
-#define PUPIL_W     52           // drawing 20×18
-#define PUPIL_H     47
-#define GAZE_MAX    21           // the pupil's reach from the centre (drawing 8)
-// A child of the socket is placed from inside its ring (LVGL adds the parent's border).
-#define PUPIL_X0    ((EYE_W - PUPIL_W) / 2 - EYE_RING)
-#define PUPIL_Y0    ((EYE_H - PUPIL_H) / 2 - EYE_RING)
-#define GLOSS_D     29           // drawing r 5.5 at -8,-8 from the socket's centre
-#define GLOSS2_D    9            // drawing r 1.8 at +6,+7
-#define BROW_W      68           // drawing 26×3 at y 33
-#define BROW_H      8
-#define BROW_DX     62
-#define BROW_BASE_Y 45
-#define MOUTH_DY    71           // drawing y 89.5, from the screen's centre
-#define MOUTH_LINE  8            // the mouth's stroke (drawing 3)
-#define HEAD_RADIUS 57           // the head's corners (drawing r 22), drawn on the screen's edge
-
-// ─── Colours ───
-#define C_BG        lv_color_hex(0x020810)   // the app's dark head
-#define C_CYAN      lv_color_hex(0x00D4FF)   // the app's accent
-#define C_SOCKET    lv_color_hex(0x000B1C)
-#define C_PUPIL     lv_color_hex(0x000512)
-#define C_GLOSS     lv_color_hex(0xFFFFFF)
-#define C_BROW      lv_color_hex(0xC8F0FF)   // drawn at 65 %
-#define C_WHITE     lv_color_hex(0xFFFFFF)
-#define C_BLUSH     lv_color_hex(0xFF7E9B)
-#define OPA_MOUTH   140                       // the app's 0.55
-
-#define IR_BLUE     0x00B4E6   // her resting iris, the app's cyan; other moods tint it
-#define IR_GREEN    0x21D07A
-#define IR_AMBER    0xFFB020
-#define IR_RED      0xFF3B30
-#define IR_PINK     0xFF5FA0
-#define IR_SKY      0x35C6FF
+SemaphoreHandle_t      s_mutex;
 
 // ─── Face objects ───
-static lv_obj_t *s_eye_l, *s_eye_r;          // sclera
-static lv_obj_t *s_iris_l, *s_iris_r;        // iris, fixed in the socket
-static lv_obj_t *s_pupil_l, *s_pupil_r;      // the pupil: what looks around
-static lv_obj_t *s_brow_l, *s_brow_r;
-static lv_obj_t *s_mouth_arc;                // smile / frown
-static lv_obj_t *s_mouth_bar;                // neutral / flat
-static lv_obj_t *s_mouth_o;                  // open (surprised) — and her speaking mouth
-static lv_obj_t *s_blush_l, *s_blush_r;
+lv_obj_t *s_eye_l, *s_eye_r;          // sclera
+lv_obj_t *s_iris_l, *s_iris_r;        // iris, fixed in the socket
+lv_obj_t *s_pupil_l, *s_pupil_r;      // the pupil: what looks around
+lv_obj_t *s_brow_l, *s_brow_r;
+lv_obj_t *s_mouth_arc;                // smile / frown
+lv_obj_t *s_mouth_bar;                // neutral / flat
+lv_obj_t *s_mouth_o;                  // open (surprised) — and her speaking mouth
+lv_obj_t *s_blush_l, *s_blush_r;
 
-static volatile sandy_mood_t s_mood = MOOD_IDLE;
+volatile sandy_mood_t s_mood = MOOD_IDLE;
 
 // ─── Focus: a ring on the screen's edge around her face, the time small under her mouth ───
-static lv_obj_t *s_focus_ring;     // the countdown arc, behind her face
-static lv_obj_t *s_focus_time;     // mm:ss under her mouth
-#define FOCUS_TRACK    0x0A2533    // the ring's track: her dark cyan
-#define FOCUS_RING_W   5           // thin, so it stays outside her eyes
-#define FOCUS_TIME_DY  88          // the time's centre below the screen's, under the mouth
-// A dot for each round he planned, under the time; filled green as each is finished.
-#define FOCUS_DOTS_MAX 12          // focus_store caps cycles at 12
-#define FOCUS_DOT_D    6
-#define FOCUS_DOT_STEP 8           // twelve fit inside the ring that low (94 px)
-#define FOCUS_DOTS_DY  102
-static lv_obj_t *s_focus_dot[FOCUS_DOTS_MAX];
+lv_obj_t *s_focus_ring;     // the countdown arc, behind her face
+lv_obj_t *s_focus_time;     // mm:ss under her mouth
+lv_obj_t *s_focus_dot[FOCUS_DOTS_MAX];
 // What he is focusing on, one line above her brows: written from the link's task under
 // s_mutex, drawn by the LVGL task.
-#define FOCUS_LABEL_W  140         // inside the ring, from its top down
-static lv_obj_t *s_focus_label;
-static char      s_focus_label_text[192];   // the server sends at most 40 characters
+lv_obj_t *s_focus_label;
+char      s_focus_label_text[192];   // the server sends at most 40 characters
 static bool      s_focus_label_dirty;
 
 // Status banner: written from any task, drawn by the LVGL task.
-static lv_obj_t *s_banner;
+lv_obj_t *s_banner;
 static char      s_banner_text[32];   // the longest, "UPDATING - DO NOT UNPLUG", is 24
 static bool      s_banner_dirty;
 
@@ -131,9 +78,7 @@ static bool      s_banner_dirty;
 // pill with her cyan rim above her brows, the next every BUSY_TURN_MS. Written from the link's
 // task under s_mutex, drawn by the LVGL task.
 #define BUSY_TURN_MS   4000
-#define BUSY_W         150         // inside her head's round corners that high
-#define BUSY_Y         10
-static lv_obj_t *s_busy;
+lv_obj_t *s_busy;
 static char      s_busy_text[FACE_BUSY_LINES][128];   // the server sends at most 32 characters
 static int       s_busy_n;
 static bool      s_busy_dirty;
@@ -142,12 +87,6 @@ static bool      s_busy_dirty;
 // The server picks a move every few minutes and names it; she plays it here by herself, a frame
 // every LIFE_TICK_MS, with blink, drift and breathing waiting until it ends. A line with it
 // shows in the busy pill (when no busy line is up) for the beat's `ms`.
-typedef enum { LIFE_NONE, LIFE_LOOK_AROUND, LIFE_WINK, LIFE_YAWN, LIFE_STRETCH, LIFE_HUM,
-               LIFE_SNEEZE, LIFE_HICCUP, LIFE_FLY, LIFE_GIGGLE, LIFE_DIZZY, LIFE_PEEK,
-               LIFE_LOOK_DOOR, LIFE_WELCOME, LIFE_BOUNCE, LIFE_PARTY, LIFE_CRESCENT,
-               LIFE_THINK, LIFE_STARTLE, LIFE_SHY, LIFE_SIDE_EYE, LIFE_SIGH, LIFE_PEEKABOO,
-               LIFE_SHIVER, LIFE_NOD_OFF, LIFE_CROSS_EYED, LIFE_BUBBLE, LIFE_DANCE, LIFE_STARE,
-               LIFE_WONDER, LIFE_NOD, LIFE_BLANKET, LIFE_SLEEP } life_t;
 // Over the radio the server sends a hum every minute, each one longer than the gap, so she hums
 // all through the station; a hum lasts its beat's `ms`, never longer than this.
 #define LIFE_HUM_MAX_MS    120000
@@ -172,7 +111,6 @@ static const struct { const char *name; life_t move; uint16_t ms; uint32_t max; 
     {"wonder",      LIFE_WONDER,      2800,  8000, 'S'}, {"nod",       LIFE_NOD,       2200,   4400, 'R'},
     {"blanket",     LIFE_BLANKET,     6000, 20000, 'S'}, {"sleep",     LIFE_SLEEP,     3500,   3500, 'R'},
 };
-#define LIFE_TICK_MS       40
 #define LIFE_LINE_MIN_MS   2000
 #define LIFE_LINE_MAX_MS   15000
 // Woken from a doze for a move, she dozes off again this long after it, not the full
@@ -191,8 +129,6 @@ static const struct { const char *name; life_t move; uint16_t ms; uint32_t max; 
 #define LIFE_FILL_GAP_MIN_MS  800
 #define LIFE_FILL_FOR_MAX_MS  180000
 #define LIFE_HUM_BLINK_MS  4200
-#define CONFETTI_N         10
-#define BLANKET_H          (TFT_HEIGHT / 2 - 25)   // from her chin to just under her eyes
 static life_t    s_life_pending = LIFE_NONE;   // from the link's task, under s_mutex
 static int       s_life_pending_ms;
 static bool      s_life_pending_talk;          // sent by her answer in a chat or a call
@@ -212,40 +148,40 @@ static char      s_glance_pending[128];        // the server sends at most 32 ch
 static life_t    s_life = LIFE_NONE;           // the move playing (LVGL task only)
 static int64_t   s_life_start_ms;
 static int       s_life_dur;
-static int       s_life_phase;                 // a move's step, so a one-off change runs once
+int       s_life_phase;                 // a move's step, so a one-off change runs once
 static int       s_life_reps;                  // times the move plays again before it ends
 static bool      s_life_talk;                  // her answer's move: it may play over a call
 static life_t    s_chain[LIFE_CHAIN_MAX];      // the scene's moves still to come
 static int       s_chain_ms[LIFE_CHAIN_MAX];
 static int       s_chain_n, s_chain_at;
-static volatile bool s_life_on;                // a move plays: blink, drift and breathing wait
-static char      s_glance_text[128];
-static int64_t   s_glance_until_ms;
-static bool      s_glance_dirty;
-static lv_obj_t *s_fly;                        // the fly she chases
-static lv_obj_t *s_bubble;                     // the bubble she blows
-static lv_obj_t *s_blanket;                    // the blanket she wraps herself in when cold
-static bool      s_sleep_asked;                // «good night» on a call: asleep once it ends
-static lv_obj_t *s_confetti[CONFETTI_N];
+volatile bool s_life_on;                // a move plays: blink, drift and breathing wait
+char      s_glance_text[128];
+int64_t   s_glance_until_ms;
+bool      s_glance_dirty;
+lv_obj_t *s_fly;                        // the fly she chases
+lv_obj_t *s_bubble;                     // the bubble she blows
+lv_obj_t *s_blanket;                    // the blanket she wraps herself in when cold
+bool      s_sleep_asked;                // «good night» on a call: asleep once it ends
+lv_obj_t *s_confetti[CONFETTI_N];
 static int16_t   s_confetti_x[CONFETTI_N], s_confetti_v[CONFETTI_N];
-static lv_obj_t *s_moon, *s_moon_cut, *s_star; // a crescent and a star, low on her left cheek
-static volatile int     s_focus_phase = 0;       // 0 off, 1 focus, 2 break
+lv_obj_t *s_moon, *s_moon_cut, *s_star; // a crescent and a star, low on her left cheek
+volatile int     s_focus_phase = 0;       // 0 off, 1 focus, 2 break
 static volatile int     s_focus_remaining = 0;   // seconds, as last told by the cloud
-static volatile int     s_focus_total = 0;       // seconds in the current phase
+volatile int     s_focus_total = 0;       // seconds in the current phase
 static volatile int     s_focus_rounds = 0;      // rounds he planned (0: an older server)
 static volatile int     s_focus_done = 0;        // rounds finished
 static _Atomic int64_t s_focus_set_ms = 0;       // when we received the above (local ms)
 static int64_t s_next_glance_ms = 0;             // her next look at the ring (LVGL task only)
 
 static int16_t  s_eye_target_h = EYE_H;
-static _Atomic int64_t s_last_active_ms;  // last interaction, for the sleep timer
+_Atomic int64_t s_last_active_ms;  // last interaction, for the sleep timer
 
 // ── Stuck-face watchdog (see face_set_session_active) ──
 // Transient expressions (curious, focused, talking-happy) only make sense during
 // a conversation; other moods may stay.
 static _Atomic int64_t s_mood_set_ms;     // when the current expression started
-static volatile bool    s_session_live;   // a voice session is genuinely open
-static volatile bool    s_mood_from_app;  // owner's choice; the watchdog leaves it
+volatile bool    s_session_live;   // a voice session is genuinely open
+volatile bool    s_mood_from_app;  // owner's choice; the watchdog leaves it
 
 // App moods last half an hour.
 #define FACE_APP_MOOD_TTL_MS (30 * 60 * 1000)
@@ -258,9 +194,7 @@ static bool mood_is_transient(sandy_mood_t m) {
 }
 
 // ─── Mood → look ───
-typedef enum { MO_NEUTRAL, MO_SMILE, MO_BIG_SMILE, MO_FROWN, MO_OPEN, MO_FLAT, MO_SMIRK } mouth_t;
 static mouth_t s_look_mouth = MO_NEUTRAL;
-static void show_mouth(mouth_t m);
 
 typedef struct {
     uint8_t  openness;   // 30-100 → eye height
@@ -315,7 +249,7 @@ static void _flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *map
 }
 static void _tick_cb(void *arg) { lv_tick_inc(LVGL_TICK_PERIOD_MS); }
 
-static void _lvgl_task(void *arg) {
+void face_lvgl_task(void *arg) {
     health_watch();
     for (;;) {
         health_feed();
@@ -332,7 +266,7 @@ static void _lvgl_task(void *arg) {
 }
 
 // ─── Small style helpers ───
-static void style_circle(lv_obj_t *o, int d, lv_color_t c) {
+void style_circle(lv_obj_t *o, int d, lv_color_t c) {
     lv_obj_set_size(o, d, d);
     lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(o, c, 0);
@@ -344,7 +278,7 @@ static void style_circle(lv_obj_t *o, int d, lv_color_t c) {
 
 // The app's iris is a radial glow, light at the upper left; LVGL 8 draws only straight
 // gradients, so it is light at the top and deep at the bottom, in the mood's colour.
-static void iris_set_color(lv_obj_t *iris, uint32_t rgb) {
+void iris_set_color(lv_obj_t *iris, uint32_t rgb) {
     const lv_color_t c = lv_color_hex(rgb);
     lv_obj_set_style_bg_color(iris, lv_color_mix(C_WHITE, c, 100), 0);
     lv_obj_set_style_bg_grad_color(iris, lv_color_mix(lv_color_hex(0x000000), c, 110), 0);
@@ -352,7 +286,7 @@ static void iris_set_color(lv_obj_t *iris, uint32_t rgb) {
 }
 
 // ─── Eye blink / openness (height only → partial repaint) ───
-static void eye_h_cb(void *obj, int32_t h) {
+void eye_h_cb(void *obj, int32_t h) {
     lv_obj_t *e = (lv_obj_t *)obj;
     lv_obj_set_height(e, h);
     lv_obj_set_y(e, EYE_CY - h / 2);
@@ -377,7 +311,7 @@ static void anim_eye_h(lv_obj_t *e, int32_t from, int32_t to, uint16_t t, uint16
 }
 
 // Slightly irregular blinks, sometimes double; none while asleep.
-static void blink_timer_cb(lv_timer_t *t) {
+void blink_timer_cb(lv_timer_t *t) {
     if (s_life_on) {   // a move moves her eyes itself
         lv_timer_set_period(t, 1500);
         return;
@@ -408,7 +342,7 @@ static void blink_timer_cb(lv_timer_t *t) {
 // ─── Breathing ───
 // The face rises and falls 2 px via translate, so it never fights blink or glance.
 // Deeper when asleep; still during a call.
-static void breathe_timer_cb(lv_timer_t *t) {
+void breathe_timer_cb(lv_timer_t *t) {
     (void)t;
     static int last = 99;
     int off = 0;
@@ -432,14 +366,14 @@ static void breathe_timer_cb(lv_timer_t *t) {
 }
 
 // Seconds left in the phase: counted down locally between cloud updates.
-static int focus_remaining_now(int64_t now_ms) {
+int focus_remaining_now(int64_t now_ms) {
     int remaining = s_focus_remaining - (int)((now_ms - s_focus_set_ms) / 1000);
     return remaining < 0 ? 0 : remaining;
 }
 
 // Where her pupil goes to look at the ring's moving end: the arc starts at the top and runs
 // clockwise for the share of the phase that is left.
-static void focus_ring_tip(int64_t now_ms, int *dx, int *dy) {
+void focus_ring_tip(int64_t now_ms, int *dx, int *dy) {
     int total = s_focus_total > 0 ? s_focus_total : 1;
     float left = (float)focus_remaining_now(now_ms) / (float)total;
     if (left > 1.0f) left = 1.0f;
@@ -463,7 +397,7 @@ static void anim_axis(lv_obj_t *o, lv_anim_exec_xcb_t cb, int32_t from, int32_t 
     lv_anim_start(&a);
 }
 
-static void drift_timer_cb(lv_timer_t *t) {
+void drift_timer_cb(lv_timer_t *t) {
     if (s_life_on) {   // a move points her eyes itself
         lv_timer_set_period(t, 800);
         return;
@@ -501,7 +435,7 @@ static void drift_timer_cb(lv_timer_t *t) {
 }
 
 // ─── Apply a mood ───
-static void apply_look(sandy_mood_t mood) {
+void apply_look(sandy_mood_t mood) {
     if (mood >= MOOD_COUNT) mood = MOOD_IDLE;
     const look_t *l = &LOOKS[mood];
 
@@ -531,7 +465,7 @@ static void apply_look(sandy_mood_t mood) {
     }
 }
 
-static void show_mouth(mouth_t m) {
+void show_mouth(mouth_t m) {
     lv_obj_add_flag(s_mouth_arc, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_mouth_bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_mouth_o,   LV_OBJ_FLAG_HIDDEN);
@@ -585,7 +519,7 @@ static void show_mouth(mouth_t m) {
 // ─── Lip sync ───
 // While the speaker plays, the mouth is the app's: a dark pill with a cyan rim, taller and a
 // little narrower as she gets louder (20 Hz).
-static void lipsync_timer_cb(lv_timer_t *t) {
+void lipsync_timer_cb(lv_timer_t *t) {
     (void)t;
 #if ENABLE_VOICE
     int lvl = voice_output_level();
@@ -642,7 +576,7 @@ static int focus_face_for(int phase, int remaining, int total) {
     return FOCUS_FACE_FOCUSED;
 }
 
-static void mood_timer_cb(lv_timer_t *t) {
+void mood_timer_cb(lv_timer_t *t) {
     (void)t;
     static int last = -1;
     int face = FOCUS_FACE_NONE;
@@ -662,7 +596,7 @@ static void mood_timer_cb(lv_timer_t *t) {
 
 // Every half second: a transient face with no session is dropped, whatever
 // failed to clear it.
-static void stuck_face_timer_cb(lv_timer_t *t) {
+void stuck_face_timer_cb(lv_timer_t *t) {
     (void)t;
     if (s_mood_from_app) {
         int64_t now = esp_timer_get_time() / 1000;
@@ -684,14 +618,14 @@ static void stuck_face_timer_cb(lv_timer_t *t) {
     face_set_mood(MOOD_IDLE);
 }
 
-static void screen_timer_cb(lv_timer_t *t) {
+void screen_timer_cb(lv_timer_t *t) {
     (void)t;
     screen_lvgl_tick();
 }
 
 // LVGL task: the busy pill, turning to the next line every BUSY_TURN_MS. A focus session's
 // label owns the line above her brows while it shows, so the pill waits under it.
-static void busy_timer_cb(lv_timer_t *t) {
+void busy_timer_cb(lv_timer_t *t) {
     (void)t;
     static int shown = -1;          // the line drawn, -1 for none, -2 for a move's line
     static int64_t turned_ms = 0;
@@ -731,7 +665,7 @@ static void busy_timer_cb(lv_timer_t *t) {
 }
 
 // ─── Her small moves: the engine (LVGL task) ───
-static void life_pupils(int dx, int dy) {
+void life_pupils(int dx, int dy) {
     if (dx > GAZE_MAX) dx = GAZE_MAX;
     if (dx < -GAZE_MAX) dx = -GAZE_MAX;
     if (dy > GAZE_MAX) dy = GAZE_MAX;
@@ -746,7 +680,7 @@ static void life_pupils2(int dxl, int dyl, int dxr, int dyr) {
     lv_obj_set_pos(s_pupil_r, PUPIL_X0 + dxr, PUPIL_Y0 + dyr);
 }
 
-static void life_eyes(int pct_l, int pct_r) {
+void life_eyes(int pct_l, int pct_r) {
     eye_h_cb(s_eye_l, pct_l < 9 * 100 / EYE_H ? 8 : EYE_H * pct_l / 100);
     eye_h_cb(s_eye_r, pct_r < 9 * 100 / EYE_H ? 8 : EYE_H * pct_r / 100);
 }
@@ -757,7 +691,7 @@ static void life_brows(int dy) {
 }
 
 // Her whole face moves together (a hop, a sway), by translate, so nothing is re-laid out.
-static void life_shift(int dx, int dy) {
+void life_shift(int dx, int dy) {
     lv_obj_t *parts[] = { s_eye_l, s_eye_r, s_brow_l, s_brow_r, s_mouth_arc, s_mouth_bar,
                           s_mouth_o, s_blush_l, s_blush_r };
     for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
@@ -922,7 +856,7 @@ static void life_fill_next(int64_t now) {
     life_start(move, 0, LIFE_FILL_MS, false, now);
 }
 
-static void life_frame(life_t move, int el, int dur) {
+void life_frame(life_t move, int el, int dur) {
     const float half = sinf((float)M_PI * (float)el / (float)dur);   // 0 → 1 → 0 over the move
     switch (move) {
     case LIFE_LOOK_AROUND: {
@@ -1271,7 +1205,7 @@ static void life_frame(life_t move, int el, int dur) {
 }
 
 // LVGL task, every LIFE_TICK_MS: starts a move the server sent and plays the one under way.
-static void life_timer_cb(lv_timer_t *t) {
+void life_timer_cb(lv_timer_t *t) {
     (void)t;
     int64_t now = esp_timer_get_time() / 1000;
     if (s_life_stop) {   // under s_mutex, as below: "still" (the radio stopped)
@@ -1342,7 +1276,7 @@ static void life_timer_cb(lv_timer_t *t) {
     life_frame(s_life, el, s_life_dur);
 }
 
-static void banner_timer_cb(lv_timer_t *t) {
+void banner_timer_cb(lv_timer_t *t) {
     (void)t;
     if (!s_banner_dirty || s_banner == NULL) return;
     s_banner_dirty = false;
@@ -1377,7 +1311,7 @@ static void focus_dots_show(int rounds, int done) {
 
 // LVGL task: the ring and the time around her face while a session is live.
 // face_set_focus only writes the volatiles.
-static void focus_timer_cb(lv_timer_t *t) {
+void focus_timer_cb(lv_timer_t *t) {
     (void)t;
     static int shown_sec = -1;
     static int shown_dots = -1;   // rounds * 100 + done, as drawn
@@ -1436,7 +1370,7 @@ static void focus_timer_cb(lv_timer_t *t) {
 }
 
 // Idle for FACE_SLEEP_AFTER_MS → doze; face_set_mood resets the clock.
-static void sleep_timer_cb(lv_timer_t *t) {
+void sleep_timer_cb(lv_timer_t *t) {
     if (s_mood != MOOD_IDLE) return;
     if (s_sleep_asked && !s_session_live) {   // he said good night on the call: asleep now
         s_sleep_asked = false;
@@ -1475,7 +1409,7 @@ static lv_obj_t *make_eye(int x) {
     return eye;
 }
 
-static void build_face(void) {
+void build_face(void) {
     lv_obj_set_style_bg_color(lv_scr_act(), C_BG, 0);
     lv_obj_clear_flag(lv_scr_act(), LV_OBJ_FLAG_SCROLLABLE);
 
@@ -1733,7 +1667,7 @@ static void build_face(void) {
 }
 
 // ─── LCD hardware init ───
-static esp_err_t _lcd_init(void) {
+esp_err_t face_lcd_init(void) {
     ledc_timer_config_t bl_timer = {
         .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_8_BIT,
         .timer_num = LEDC_TIMER_2, .freq_hz = 5000, .clk_cfg = LEDC_AUTO_CLK,
@@ -1773,7 +1707,7 @@ static esp_err_t _lcd_init(void) {
     return ESP_OK;
 }
 
-static esp_err_t _lvgl_init(void) {
+esp_err_t face_lvgl_init(void) {
     lv_init();
     lv_disp_draw_buf_init(&s_draw_buf, s_buf1, s_buf2, TFT_WIDTH * LCD_BUF_LINES);
     lv_disp_drv_init(&s_drv);
@@ -1797,14 +1731,14 @@ esp_err_t face_init(void) {
     // Return errors instead of aborting: face_set_* only writes variables, so the robot runs without a face.
     s_mutex = xSemaphoreCreateMutex();
     if (!s_mutex) return ESP_ERR_NO_MEM;
-    ESP_RETURN_ON_ERROR(_lcd_init(), TAG, "display");
-    ESP_RETURN_ON_ERROR(_lvgl_init(), TAG, "lvgl");
+    ESP_RETURN_ON_ERROR(face_lcd_init(), TAG, "display");
+    ESP_RETURN_ON_ERROR(face_lvgl_init(), TAG, "lvgl");
     if (xSemaphoreTake(s_mutex, portMAX_DELAY)) {
         build_face();
         xSemaphoreGive(s_mutex);
     }
     // Core 0: core 1 carries the audio (the amp, the mics, the echo cancelling's feed).
-    if (xTaskCreatePinnedToCore(_lvgl_task, "lvgl", LVGL_TASK_STACK, NULL,
+    if (xTaskCreatePinnedToCore(face_lvgl_task, "lvgl", LVGL_TASK_STACK, NULL,
                                 LVGL_TASK_PRIORITY, NULL, 0) != pdPASS) {
         ESP_LOGE(TAG, "no memory for the display task — the face will not move");
         return ESP_ERR_NO_MEM;
@@ -1867,7 +1801,7 @@ void face_set_session_active(bool active) {
 }
 
 // `src` into `dst` (`cap` bytes with its end), never cutting a letter in half.
-static void copy_letters(char *dst, size_t cap, const char *src) {
+void copy_letters(char *dst, size_t cap, const char *src) {
     size_t n = strlen(src);
     if (n > cap - 1) {
         n = cap - 1;
