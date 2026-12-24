@@ -91,7 +91,7 @@ static lv_obj_t     *s_img_obj;
 static lv_img_dsc_t  s_img_dsc;
 static mini_face_t   s_face;      // small Sandy: over the bubble, or peeking over the edge
 
-// ── Her look (sandy_face.c's colours) ──
+// ── Her look (the colours in sandy_face_priv.h) ──
 #define C_BG          lv_color_hex(0x020810)   // her dark head
 #define C_CYAN        lv_color_hex(0x00D4FF)   // the app's accent
 #define C_BUBBLE      lv_color_hex(0x00192A)   // a dark cyan
@@ -185,7 +185,7 @@ void screen_lvgl_build(lv_obj_t *parent) {
     style_plain(s_panel);
     lv_obj_add_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
 
-    // Her head's outline, as on the face (sandy_face.c), behind everything on the panel.
+    // Her head's outline, as on the face (sandy_face_build.c), behind everything on the panel.
     s_head = lv_obj_create(s_panel);
     lv_obj_set_size(s_head, TFT_WIDTH, TFT_HEIGHT);
     lv_obj_set_pos(s_head, 0, 0);

@@ -9,14 +9,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import face_source
+
 ROOT = Path(__file__).resolve().parent.parent
-FACE = ROOT / "firmware" / "brain-core" / "main" / "sandy_face.c"
 APP = ROOT / "ios" / "SandyApp" / "Features" / "Sandy" / "SandyRobot.swift"
 SCALE = 2.6
 
 
 def _face() -> str:
-    return FACE.read_text(encoding="utf-8")
+    return face_source()
 
 
 def _define(name: str) -> int:
@@ -71,21 +72,21 @@ def test_the_colours_are_the_app_s():
     eye = _fn(f, "static lv_obj_t *make_eye(")
     assert "C_SOCKET" in eye and "lv_obj_set_style_border_color(eye, C_CYAN, 0)" in eye
     assert "lv_obj_set_style_outline_color(eye, C_CYAN, 0)" in eye   # the glow
-    build = _fn(f, "static void build_face(")
+    build = _fn(f, "void build_face(")
     assert "lv_obj_set_style_bg_color(brow, C_BROW, 0)" in build
     assert "lv_obj_set_style_bg_color(s_mouth_bar, C_CYAN, 0)" in build
     assert "lv_obj_set_style_arc_color(s_mouth_arc, C_CYAN, LV_PART_INDICATOR)" in build
     assert "C_WHITE" not in build[:build.index("s_focus_time = lv_label_create")]   # nothing white on the face
-    assert "LV_GRAD_DIR_VER" in _fn(f, "static void iris_set_color(")
+    assert "LV_GRAD_DIR_VER" in _fn(f, "void iris_set_color(")
 
 
 def test_the_pupil_looks_around_and_the_iris_and_glints_stay():
     f = _face()
-    drift = _fn(f, "static void drift_timer_cb(")
+    drift = _fn(f, "void drift_timer_cb(")
     assert "s_pupil_l" in drift and "s_pupil_r" in drift
     assert "s_iris_l" not in drift and "s_iris_r" not in drift
     assert "GAZE_MAX" in drift
-    build = _fn(f, "static void build_face(")
+    build = _fn(f, "void build_face(")
     # Drawn in the app's order, all in the socket: iris, pupil, then the glints over it.
     loop = build[build.index("for (int i = 0; i < 2; i++)"):]
     order = [loop.index(k) for k in ("lv_obj_t *iris = lv_obj_create(eye)",
@@ -97,9 +98,9 @@ def test_the_pupil_looks_around_and_the_iris_and_glints_stay():
 
 def test_the_speaking_mouth_is_the_app_s_pill():
     f = _face()
-    lip = _fn(f, "static void lipsync_timer_cb(")
+    lip = _fn(f, "void lipsync_timer_cb(")
     assert "8 + lvl * 34 / 100" in lip                       # drawing 3..16 high
     assert "68 - (h - 8) * 13 / 34" in lip                   # drawing 26..21 wide
     assert "s_mouth_o_in" not in f                           # the old ring-in-a-ring is gone
-    build = _fn(f, "static void build_face(")
+    build = _fn(f, "void build_face(")
     assert "lv_obj_set_style_border_color(s_mouth_o, C_CYAN, 0)" in build

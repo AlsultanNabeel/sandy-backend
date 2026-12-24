@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import voice_source
+
 MAIN = Path(__file__).resolve().parent.parent / "firmware" / "brain-core" / "main"
 
 
@@ -44,7 +46,7 @@ def test_the_own_key_is_loaded_at_boot_before_the_link_and_outside_safe_mode():
     assert main.index('identity_init()') < load < main.index("link_start()")
     # Not inside the `if (safe)` / `if (!safe)` branches.
     assert load < main.index("if (safe)")
-    assert "voice_key_init();" not in _block(_src("sandy_voice.c"), "static void voice_task(")
+    assert "voice_key_init();" not in _block(voice_source(), "static void voice_task(")
     assert "void voice_key_init(void);" in _src("include/sandy_voice.h")
 
 
@@ -58,13 +60,13 @@ def test_the_clock_is_started_by_app_main_in_every_mode_not_by_the_voice_task():
     assert "esp_netif_sntp_init" in clock
     poll = _block(clock, "void clock_poll(")
     assert "wifi_sandy_is_connected()" in poll and "start()" in poll
-    voice = _src("sandy_voice.c")
+    voice = voice_source()
     assert "esp_netif_sntp" not in voice and "clock_start(" not in voice
     assert '"sandy_clock.c"' in _src("CMakeLists.txt")
 
 
 def test_a_replay_refusal_still_resyncs_the_clock():
-    voice = _src("sandy_voice.c")
+    voice = voice_source()
     assert "clock_refuse();" in voice
     assert "clock_resync();" in _block(voice, "static void clock_tick(")
 

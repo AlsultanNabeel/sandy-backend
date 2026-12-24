@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import voice_source
+
 MAIN = Path(__file__).resolve().parent.parent / "firmware" / "brain-core" / "main"
 
 
@@ -29,7 +31,7 @@ def test_the_bar_has_a_ceiling_over_its_floor():
 
 
 def test_every_place_that_sets_the_bar_uses_the_ceiling():
-    voice = (MAIN / "sandy_voice.c").read_text(encoding="utf-8")
+    voice = voice_source()
     start = voice.index("static int near_bar(")
     helper = voice[start:voice.index("\n}\n", start)]
     assert "VOICE_NEAR_MIN" in helper and "VOICE_NEAR_MAX" in helper

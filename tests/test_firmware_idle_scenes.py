@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from firmware_source import face_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 
@@ -34,7 +36,7 @@ def _fn(src: str, sig: str) -> str:
 
 
 def _moves() -> dict:
-    face = _src("sandy_face.c")
+    face = face_source()
     rows = re.findall(r'\{"(\w+)",\s*LIFE_\w+,\s*(\d+),\s*(\w+),\s*\'([RS])\'\}', face)
     hum_cap = int(re.search(r"#define LIFE_HUM_MAX_MS\s+(\d+)", face).group(1))
     return {name: (int(ms), hum_cap if cap == "LIFE_HUM_MAX_MS" else int(cap), kind)
@@ -52,28 +54,28 @@ def test_the_fly_chase_and_the_dance_can_go_on():
     moves = _moves()
     assert moves["fly"][2] == "S" and moves["fly"][1] >= 15000
     assert moves["dance"][2] == "S" and moves["dance"][1] >= 10000
-    frame = _fn(_src("sandy_face.c"), "static void life_frame(")
+    frame = _fn(face_source(), "void life_frame(")
     fly = frame[frame.index("case LIFE_FLY:"):frame.index("case LIFE_GIGGLE:")]
     assert "dur - 700" in fly and "3300" not in fly
 
 
 def test_a_beat_s_ms_lengthens_or_repeats_the_move():
-    play = _fn(_src("sandy_face.c"), "static void life_play(")
+    play = _fn(face_source(), "static void life_play(")
     assert "kind == 'S'" in play and "s_life_dur = ms" in play
     assert "kind == 'R'" in play and "s_life_reps" in play
-    nxt = _fn(_src("sandy_face.c"), "static void life_next(")
+    nxt = _fn(face_source(), "static void life_next(")
     assert "s_life_reps" in nxt and "s_chain" in nxt
 
 
 def test_a_scene_is_moves_joined_with_a_plus():
-    beat = _fn(_src("sandy_face.c"), "void face_idle_beat(")
+    beat = _fn(face_source(), "void face_idle_beat(")
     assert "'+'" in beat and "':'" in beat and "LIFE_CHAIN_MAX" in beat
-    timer = _fn(_src("sandy_face.c"), "static void life_timer_cb(")
+    timer = _fn(face_source(), "void life_timer_cb(")
     assert "s_chain_pending_n" in timer and "life_next(" in timer
 
 
 def test_her_answer_s_move_plays_over_a_call():
-    face = _src("sandy_face.c")
+    face = face_source()
     allowed = _fn(face, "static bool life_allowed(")
     assert "if (talk) return true;" in allowed
     assert "s_mood_from_app || s_focus_phase != 0" in allowed.split("if (talk)")[0]
@@ -85,15 +87,15 @@ def test_her_answer_s_move_plays_over_a_call():
 def test_new_moves_blanket_and_sleep():
     moves = _moves()
     assert "blanket" in moves and "sleep" in moves
-    face = _src("sandy_face.c")
+    face = face_source()
     assert "s_blanket" in _fn(face, "static void life_end(")
     nxt = _fn(face, "static void life_next(")
     assert "LIFE_SLEEP" in nxt and "MOOD_SLEEPY" in nxt and "s_sleep_asked" in nxt
-    assert "s_sleep_asked" in _fn(face, "static void sleep_timer_cb(")
+    assert "s_sleep_asked" in _fn(face, "void sleep_timer_cb(")
 
 
 def test_she_stays_awake_between_moves_by_day():
-    face = _src("sandy_face.c")
+    face = face_source()
     again = int(re.search(r"#define LIFE_DOZE_AGAIN_MS\s+(\d+)", face).group(1))
     assert again >= 3 * 60 * 1000
 

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from firmware_source import voice_source
+
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
 
@@ -93,7 +95,7 @@ def test_a_switch_is_kept_only_once_sandys_server_answers_through_it():
 
 def test_the_link_a_call_and_an_update_mark_the_server_as_reached():
     assert "reach_mark();" in _block(_src("sandy_link.c"), "static void on_auth_ok(")
-    voice = _src("sandy_voice.c")
+    voice = voice_source()
     auth = voice[voice.index('if (!strcmp(type, "auth_ok"))'):]
     assert "reach_mark();" in auth[:auth.index("}")]
     assert "reach_mark();" in _block(_src("sandy_ota.c"), "static bool ota_server_answers(void) {")

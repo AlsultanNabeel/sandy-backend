@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from firmware_source import voice_source
 from app.features import robot_events
 from app.features.node_store import KNOWN_CAPABILITIES
 
@@ -151,7 +152,7 @@ def test_every_restart_she_chooses_says_why_first():
 
 
 def test_every_call_and_radio_close_carries_its_reason():
-    src = _src("sandy_voice.c")
+    src = voice_source()
     assert "session_end();" not in src
     assert "radio_close();" not in src
     assert 'events_add("call", why, d)' in _fn(src, "static void session_end(const char *why)")
@@ -166,7 +167,7 @@ def test_every_call_and_radio_close_carries_its_reason():
 
 
 def test_wake_words_and_the_radio_wait_are_kept():
-    src = _src("sandy_voice.c")
+    src = voice_source()
     assert 'events_add("wake", over_radio ? "over_radio" : "heard", NULL)' in src
     assert 'events_add("wake", "radio_words", NULL)' in src
     assert 'events_add("wake", "radio_song", NULL)' in src
@@ -208,7 +209,7 @@ def test_a_dropped_socket_says_which_side_broke_it():
     saw a bad TLS record from her each time. The socket's own error (esp-tls, mbedtls, errno) now
     rides on the event that ends the radio or the call, so the next drop says whether a record
     came in damaged (mbedtls -0x7180) or her own send failed."""
-    src = _src("sandy_voice.c")
+    src = voice_source()
     handler = _fn(src, "static void on_ws_event(")
     assert "case WEBSOCKET_EVENT_ERROR:" in handler and "ws_err_keep(ev)" in handler
     keep = _fn(src, "static void ws_err_keep(")
@@ -219,21 +220,21 @@ def test_a_dropped_socket_says_which_side_broke_it():
         < end.index('events_add("call", why, d)')
     close = _fn(src, "static void radio_close(const char *why)")
     assert close.index("ws_err_take(err") < close.index('events_add("radio", why, err[0] ? err : NULL)')
-    assert "ws_err_take(stale" in _fn(src, "static bool ws_open(void)")   # not the last socket's
+    assert "ws_err_take(stale" in _fn(src, "bool ws_open(void)")   # not the last socket's
 
 
 def test_a_call_ends_with_its_playback():
     """23 Dec 2026: her sound came choppy, the server sent it with no error, and the board's
     playback numbers were only on the cable. The call's end event carries them now."""
-    src = _src("sandy_voice.c")
+    src = voice_source()
     end = _fn(src, "static void session_end(const char *why)")
     assert end.index("call_play_report(d, sizeof(d))") < end.index('events_add("call", why, d)')
-    report = _fn(src, "static void call_play_report(char *out, size_t cap)")
+    report = _fn(src, "void call_play_report(char *out, size_t cap)")
     assert '"gaps %d lost %u wait %d cushion %u rssi %d"' in report
     for part in ("s_spk_gaps - s_call_gaps0", "s_spk_drop_bytes - s_call_drop0",
                  "s_call_wait_max_ms", "s_call_cushion_max", "wifi_sandy_rssi()"):
         assert part in report, part
-    start = _fn(src, "static void call_play_start(void)")
+    start = _fn(src, "void call_play_start(void)")
     for part in ("s_call_gaps0 = s_spk_gaps", "s_call_drop0 = s_spk_drop_bytes",
                  "s_call_cushion_max = s_prebuf", "s_call_wait_max_ms = 0", "s_rx_piece_ms = 0"):
         assert part in start, part
@@ -242,7 +243,7 @@ def test_a_call_ends_with_its_playback():
     # The wait is measured inside one reply only, where the pieces arrive.
     handler = _fn(src, "static void on_ws_event(")
     assert "if (s_rx.turn_open && s_rx_piece_ms && t_piece - s_rx_piece_ms > s_call_wait_max_ms)" in handler
-    assert "if (s_prebuf > s_call_cushion_max) s_call_cushion_max = s_prebuf;" in _fn(src, "static void spk_task(")
+    assert "if (s_prebuf > s_call_cushion_max) s_call_cushion_max = s_prebuf;" in _fn(src, "void spk_task(")
 
 
 def test_the_longest_call_end_fits_what_the_server_keeps():

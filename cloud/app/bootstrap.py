@@ -177,6 +177,14 @@ def ensure_indexes() -> None:
         )),
         # Attachments are kept thirty days (older rows get thirty from the first boot).
         ("sandy_attachments.expire_at_ttl", lambda: _attachments_expiry(mongo_db)),
+        # What one account's files take, summed at every upload (`storage_cap`).
+        ("sandy_attachments.user_id", lambda: mongo_db.sandy_attachments.create_index(
+            [("user_id", 1)], background=True
+        )),
+        # The fill that holds a Steel session still open at boot (`browser_job`).
+        ("sandy_browser_jobs.steel_id", lambda: mongo_db.sandy_browser_jobs.create_index(
+            [("steel_id", 1)], background=True
+        )),
         # رموز إثبات الحضور للربط — خمس دقايق وبتروح لحالها.
         ("node_pair_challenges.expires_at_ttl",
          lambda: mongo_db.node_pair_challenges.create_index(
@@ -207,6 +215,10 @@ def ensure_indexes() -> None:
         )),
         # one active session per user (a double tap made two)
         ("sandy_focus.one_active", lambda: ensure_one_active(mongo_db)),
+        # the minute's sweep for phases that are over, across accounts
+        ("sandy_focus.state+phase_ends_at", lambda: mongo_db.sandy_focus.create_index(
+            [("state", 1), ("phase_ends_at", 1)], background=True
+        )),
         # focus stats by day
         ("sandy_focus.user_id+state+ended_at", lambda: mongo_db.sandy_focus.create_index(
             [("user_id", 1), ("state", 1), ("ended_at", 1)], background=True

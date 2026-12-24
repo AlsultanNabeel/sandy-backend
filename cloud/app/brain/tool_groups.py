@@ -110,6 +110,40 @@ _WORDS = {g: re.compile(_PREFIX + "(?:" + "|".join(re.escape(w) for w in words) 
                         re.IGNORECASE)
           for g, (_what, _names, words) in GROUPS.items()}
 
+# Words that ask for something only a tool does, for `asks`. Her verbs as he says them to her
+# («ضيفي», «تضيفيلي», «وذكّريني»), and what is never answered from talk (the weather, a price).
+# Past tense («ضفت», "I added") and her plain-talk verbs («احكيلي», «اشرحيلي», «ترجمي») are not here.
+_DO_AR = (
+    "ضيفي", "زيدي", "حطي", "سجلي", "ا?حذفي", "شيلي", "ا?مسحي", "ا?لغي", "فضي", "عدلي", "غيري",
+    "ذكري?ني", "فكريني", "نبهيني", "خبريني اذا", "تابعي", "راقبي", "اجلي", "شغلي", "طفي", "وقفي",
+    "سكري", "ا?فتحي", "علي الصوت", "وطي", "ا?رسمي", "دوريلي", "دوري (?:على|علي|لي|عن)", "ا?بحثي", "لاقيلي", "ا?حجزي",
+    "ا?طلبيلي", "عبي", "ا?قري هال", "جهزي", "طبقي", "رتبي", "حركي", "حدثي", "تراجعي", "رجعي",
+    "ثبتي", "صدري", "ا?حفظي", "ا?نسي")
+# Asked of her, but plain talk as often («اعمليلي خطة»): these count beside a group's word.
+_MAYBE_AR = ("ا?عملي", "ا?كتبي", "شوفي", "فرجيني", "ا?قري", "ا?عطيني", "هاتي", "خلي", "بدي", "كم", "وين")
+_LOOK_AR = ("طقس", "الطقس", "سعر", "اسعار", "الاسعار", "صرفت", "تذكير", "جدول", "بجدول", "الجدول", "بالجدول", "للجدول",
+            "راديو", "الراديو")
+_DO_EN = (
+    "add", "remind me", "delete", "remove", "cancel", "schedule", "undo", "turn (?:on|off|up|down|the)",
+    "switch (?:on|off)", "search", "look up", "google", "draw", "play", "stop the", "track", "watch the",
+    "notify me", "tell me (?:if|when)", "let me know (?:if|when)", "book me", "order me", "fill",
+    "log", "rename", "move my", "clear", "empty", "restore")
+_LOOK_EN = ("weather", "forecast", "price of", "prices?", "https?", "how much did i spend", "i spent")
+_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": ""})
+_MARKS = re.compile("[\u064b-\u0652\u0670]")
+# Past this a message is mostly pasted text or a story, and a word in it says little.
+_ASKS_CHARS = 300
+_ASKS = re.compile(
+    # «ضيفي» with what is written onto it: «وضيفي», «تضيفيلي», «ضيفيها»; never inside a word.
+    r"(?<!\w)[وف]?ت?(?:" + "|".join(_DO_AR) + r")(?:ي?ل(?:ي|نا|و|ها|هم))?(?:ها|ه|هم|ياه|ياها)?(?!\w)"
+    r"|(?<!\w)(?:" + "|".join(_LOOK_AR) + r")(?!\w)"
+    # An English verb opens the sentence, or follows how a request is put.
+    r"|(?:^|[.!?,;\n]|\b(?:please|can you|could you|and|then|to|sandy))\s*(?:" + "|".join(_DO_EN) + r")\b"
+    r"|\b(?:" + "|".join(_LOOK_EN) + r")\b", re.IGNORECASE)
+_MAYBE = re.compile(
+    r"(?<!\w)[وف]?ت?(?:" + "|".join(_MAYBE_AR) + r")(?:ي?ل(?:ي|نا))?(?!\w)"
+    r"|(?:^|\b(?:please|can you|could you))\s*(?:make|show|find|save|set|change|what|which|how many)\b", re.IGNORECASE)
+
 _kept: Dict[str, Tuple[float, Set[str]]] = {}
 _kept_lock = threading.Lock()
 
@@ -125,6 +159,16 @@ def pointed_at(message: str) -> Set[str]:
     """The groups a word of the message points at."""
     text = " " + (message or "") + " "
     return {g for g, rx in _WORDS.items() if rx.search(text)}
+
+
+def asks(message: str) -> bool:
+    """Whether the words of the message ask for what only a tool does, so the big model is
+    asked at once (`router`). It names no tool and runs none: a word in a story costs the big
+    model's answer to plain talk, a missed one costs the light step as before."""
+    text = _MARKS.sub("", str(message or "")).translate(_FOLD).strip()
+    if len(text) > _ASKS_CHARS:
+        return False
+    return bool(_ASKS.search(text) or (_MAYBE.search(text) and pointed_at(message)))
 
 
 def _kept_for(thread_id: str) -> Set[str]:
