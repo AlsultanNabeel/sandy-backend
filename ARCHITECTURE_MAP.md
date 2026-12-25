@@ -43,6 +43,7 @@ owner, it is called out as a defect, not a style.
 
 ```
 cloud/                the Python backend: the brain and the API
+  driver/             what drives the browser, on its own machine or here; nothing of app/ (§2.4g)
   vendor/             the browser library's wheel, relabelled (§2.4b)
 firmware/             every board's program, one folder each:
   brain-core/         ESP32-S3 robot brain (ESP-IDF, C): voice, face, servo, IR, the control link
@@ -93,7 +94,7 @@ its session for the call back.
 
 One worker × thirty-two threads = thirty-two concurrent requests (two workers × sixteen until
 15 Dec 2026: each loaded the same models and the two ran the 512 MB dyno at 600 MB and over, R14).
-Of the thirty-two, sockets may hold twenty: eight robots' links (`control_ws.LINKS_MAX`) and two more for robots nobody paired (`LIMITED_MAX`, ten minutes each), six calls (one of them for unpaired robots, `_unpaired_call`; an enrolment takes a call's place, five minutes, one an account), four radio sockets (a robot's new one ends the one before). These are the whole server's, not an account's: past about eight robots at once the sockets need a server of their own. A socket that does not answer a ping in 25 s is closed (`_PING_S`).
+Of the thirty-two, sockets may hold twenty: eight robots' links (`control_ws.LINKS_MAX`) and two more for robots nobody paired (`LIMITED_MAX`, ten minutes each), six calls (one of them for unpaired robots, `_unpaired_call`; an enrolment takes a call's place, five minutes, one an account), four radio sockets (a robot's new one ends the one before). The browser's own machines take two each, six at most, when they are on (§2.4g). These are the whole server's, not an account's: past about eight robots at once the sockets need a server of their own. A socket that does not answer a ping in 25 s is closed (`_PING_S`).
 Each call holds a thread for its whole length. **There is no worker
 dyno and no job queue.** Long work (a chat turn with tools, image generation) runs
 inside the request under a 120-second cap. If you add anything slower than that,
@@ -126,7 +127,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/blocks/` | The data layer: log / lists / schedules + the kinds table (§2.12). |
 | `app/api/` | HTTP routes, the `/voice` WebSocket (§2.9) and the robot's control link `/robot` (`control_ws`, §4.5). |
 | `app/features/` | What is not a block: devices, nodes, scenes, focus, photos, users, usage, speaker id, firmware, device keys, research, a page read (`web_page`), weather, image analysis and generation (`vision`), account deletion. |
-| `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), FLUX/Azure images, Gemini TTS, the robots' control links (`robot_link`), Sentry. |
+| `app/integrations/` | Clients for everything external: the chat client (`openai_client.chat_fn`), embeddings, Exa, Steel (`steel_client`), the browser's own machine (`driver_link`, `driver_page`, `heroku_dynos`, §2.4g), FLUX/Azure images, Gemini TTS, the robots' control links (`robot_link`), Sentry. |
 | `app/notify/` | How a task's result reaches him: kept once, pushed, emailed (`mail.py`) (§2.12). |
 | `app/services/` | APNs, the `sandy_schedules` runner (once a minute; reminders every five seconds) and the daily-nudge scheduler. |
 | `app/utils/` | Tenancy (`tenant_db`, `tenant_version`), `ltm_crypto`, circuit breaker, background thread pool, a request's kept reads (`request_cache`, §2.10), process leader, profiles, time, Arabic days, the chat request's timing line (`turn_timing`, §2.11), a whole HTTP call within its time (`http_read`, §2.11). Rate limiting lives in `features/usage_store.py` and `api/metering.py`. |
@@ -603,7 +604,7 @@ read from the page's fields, frames and address (`SNAPSHOT_JS` live, `of_html` f
 *A fill* (`sandy_browser_jobs`, scoped, a day). Its code is a file for each part of it, in `features/`:
 `browser_job` begins it, drives it to its end and holds its limits; `browser_store` its row and its states; `browser_sessions` its Steel
 sessions, closed and billed once; `browser_page` what is read on the page and what an action there would do; `browser_fast` the
-form filled at once; `browser_agent` browser-use's agent; `browser_ask` the question, his yes and what the page answered;
+form filled at once; `browser_agent` what decides for browser-use's agent (which runs in `cloud/driver`, §2.4g); `browser_ask` the question, his yes and what the page answered;
 `browser_view` what he sees of it; `browser_told` what he is told. `page_fill` on a site of
 level fill or submit opens a Steel session and runs on a pool of its own (`_POOL`, never the shared
 workers: a held fill keeps its thread). It runs only on the versions it was proven on (`PROVEN`, browser-use 0.13.14 and cdp-use 1.4.5,
@@ -1139,6 +1140,53 @@ elected scheduler probes all 72 curated links (six at once; the http one through
 link for that uuid and keeps the link that played as `url_now` (never a redirect target, which
 carries an expiring token); two failures in a row bench a station (`fails_in_row`, `benched`) and
 `playable` then serves its backup. `sandy_radio_health` is shared, not a user's (`_id` = uuid).
+
+### 2.4g The browser's own machine
+
+browser-use, the library that drives the browser, reads pages written by anyone. With
+`SANDY_BROWSER_DRIVER_APP` set it runs on a machine of its own that holds none of the server's keys; empty
+(the default), it runs in this process as before. One code path either way, in two halves:
+
+- `cloud/driver/` imports nothing of `app`: `agent.run` (browser-use itself, its limits, what it saw) and `llm`
+  (the model browser-use is handed, which only asks). `python -m driver` is that machine's whole program.
+- `features/browser_agent.Desk`, always in the server: whether an action goes on, the question before a
+  send, the gate told before it, the stops, the steps and their cost, the model call. In this process the agent
+  calls it directly; from the machine, each call is a message.
+
+**Opening one.** A fill's `_drive` starts it as the session opens (`integrations/driver_link.begin`), beside the
+fast path, and lets it go in its `finally`, first (`end`). It is a Heroku one-off dyno
+(`integrations/heroku_dynos.start`, size basic), new for every fill, so nothing of one fill or one user is left
+for the next. Heroku ends it after `LIFE_S` whatever happens here. One-off dynos take no traffic, so it calls
+the server (`api/driver_ws`, `SANDY_PUBLIC_URL`), on two sockets:
+
+- `/driver`, its orders and its questions (`driver_link`'s docstring lists the messages; `tests/contracts`).
+- `/driver/page`, the page. The server opens Steel's own socket, whose address has the key, and passes the DevTools
+  messages between the two (`integrations/driver_page`): only the methods in `ALLOWED`, never one that
+  reads cookies or answers a held request, and no cookie or sign-in header in what comes back.
+
+**What lets it in** is a ticket: 256 random bits made here for that machine, kept as a hash in memory, in its
+environment and nowhere else, good for one connection. Each run has another for its page, dead when the
+run ends. A machine that finds a setting named like a key says so by name and the fill ends; so does one on other
+library versions (`PROVEN`) or another `driver.PROTO`.
+
+**What stays true.** The gate (§2.4b) has its own connection to Steel and does not know which half drives. The
+page is shut to the machine before his question is asked, so what he says yes to cannot change under him. An action
+the gate could not be told of is never made: the run ends. The model is asked by the server with the fill's cost
+limit, one call at a time. A machine that does not start, leaves, or asks more than `ASKED_AT_ONCE` questions at once ends
+the fill told as a fault; it never falls back to this process. What it still could do, were it taken over: act on
+that one page as the agent could, under the gate, and read what is on it.
+
+**Costs.** `pricing.FEES["driver_hour"]` on the fill's trace row. Each fill holds two of the server's
+threads while it runs. The links are in this process's memory, so one web process (§2.1).
+
+| Variable | |
+|---|---|
+| `SANDY_BROWSER_DRIVER_APP` | the Heroku app it is started on: the same code, no config vars, `web` at zero. Empty: off |
+| `SANDY_BROWSER_DRIVER_KEY` | a Heroku token that can start it (scope `write`, which does not read config vars, though it can start a machine on any app of the account's). It stays on the server, never on that machine |
+| `SANDY_PUBLIC_URL` | this server's https address, where the machine calls |
+
+Both apps deploy from `main`. Tests: `tests/test_browser_driver.py` (the real program and real sockets),
+`tests/test_browser_driver_chrome.py` (a real Chrome, both ways).
 
 ### 2.5 Memory
 
@@ -2138,7 +2186,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `background.py` | `call`: every model call outside a reply's own loop, the one place a limit or cost cap goes; the deployment per kind of work from `SANDY_BACKGROUND_MODELS` (the chat's own by default); every call names its `priority`: DIRECT (a time read, a web summary, an image's answer: in the caller's thread, never behind the shared pool, never a batch), BACKGROUND (summary, title, tags, category, daily nudge), SCHEDULED (a task's steps, the only kind `may_batch`); a batch is submitted by `call(as_batch=True)` while `batching` allows it and read by `collect`, its tokens in the run's trace; each call is marked with its kind of work (`trace_store.doing`) |
 | `takeback.py` | a call that would take back what the same turn did (3d), refused to the model |
 | `tools_browser.py` | the browser's tools behind its switch: `page_read`, `page_fill`, `page_browse`, the emergency stop (§2.4b), and `browser_logins` (since 20 Dec 2026: the Sites screen's `list`, `sign_out` and `forget_host` from talk, the safe direction only; a level is raised and a sign-in kept only from his own session on the screen, `browser_sites.set_level` refusing any tool) |
-| `browser_guard.py`, `browser_gate.py`, `browser_llm.py` | what stops the browser on a page; the network gate of a fill; the model browser-use drives with (§2.4b) |
+| `browser_guard.py`, `browser_gate.py`, `browser_llm.py` | what stops the browser on a page; the network gate of a fill; the model call browser-use's steps are answered with (§2.4b) |
 | `form_map.py`, `fill_values.py` | a form read once and filled at once; what a fill may write, only his own words (§2.4b) |
 
 The speaker gate (`SANDY_REQUIRE_SPEAKER_AUTH`, §3.2) guards the brain's

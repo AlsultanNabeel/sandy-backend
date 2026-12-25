@@ -325,8 +325,9 @@ async def _watching(job_id: str, user_id: str, stopped: asyncio.Event) -> None:
 async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     from app.brain import browser_gate, browser_guard
     from app.features import browser_sites, web_page
-    from app.integrations import browser_cdp, steel_client
+    from app.integrations import browser_cdp, driver_link, steel_client
     client, beat = None, asyncio.ensure_future(_beating(row["_id"]))
+    driver_link.begin(row["_id"], row["steel_id"])
     tab: Optional[str] = None
     outcome: Dict[str, Any] = {"status": FAILED, "reason": "broke"}
     try:
@@ -466,6 +467,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
         # Whatever stopped it (a leak, the emergency stop, an error, its end, a handed page's
         # time): its last look kept, then Steel closes the session, and only then does the gate
         # come off it.
+        driver_link.end(row["_id"])
         await _last_look(row["_id"], client, tab)
         await _shut(row)
         beat.cancel()

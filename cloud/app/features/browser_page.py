@@ -7,6 +7,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
+from driver.agent import label
+
 LOAD_S = 20
 # What the page calls a field, as `form_map._label` reads it: the label for its id nearest to it
 # first (a page may give two fields one id, and the browser's `labels` then gives the second none
@@ -318,9 +320,8 @@ async def _filled_now(client, tab: str) -> List[Dict[str, Any]]:
         return []
 
 
-def _label(node) -> str:  # the element's own name, never its tag (`_TAGS`), which says nothing to him
-    attrs = getattr(node, "attributes", None) or {}
-    return str(attrs.get("name") or attrs.get("id") or attrs.get("aria-label") or attrs.get("title") or "")
+def _label(node) -> str:
+    return label(getattr(node, "attributes", None))
 
 
 async def _node_of(client, session: str, object_id: Optional[str]) -> Optional[int]:

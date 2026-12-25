@@ -12,7 +12,9 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from app.brain import browser_guard, lang
 from app.brain.ctx import TurnCtx
-from app.features import browser_agent, browser_job, browser_store, browser_view
+from driver import agent as driven
+
+from app.features import browser_job, browser_store, browser_view
 from app.integrations import browser_cdp
 from app.utils.user_profiles import active_user_profile_context
 
@@ -103,7 +105,7 @@ def test_a_step_is_logged_by_what_it_did_never_what_it_typed():
                                           4: Node(words="", attributes={"name": "email"}, tag_name="input")}))
     output = NS(action=[Act(click={"index": 3}), Act(input={"index": 4, "text": "n@example.com"}),
                         Act(navigate={"url": "https://shop.example/cart?x=1"}), Act(scroll={"down": True})])
-    acts = browser_agent._acts(state, output)
+    acts = driven.acts_of(state, output)
     assert acts == [("click", "Place order"), ("type", "email"), ("go", "shop.example/cart"), ("scroll", "")]
     assert "n@example.com" not in repr(acts)
 

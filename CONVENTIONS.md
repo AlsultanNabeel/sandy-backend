@@ -57,7 +57,7 @@ user. Setup and test commands are in [`README.md`](README.md).
   fire-and-forget tasks. (Long-lived loops are exempt.)
 
 ## C3b. What "fire-and-forget" means
-C3 bans raw `threading.Thread` for fire-and-forget work. Four shapes are outside
+C3 bans raw `threading.Thread` for fire-and-forget work. Five shapes are outside
 it and must say so where they sit:
 
 - **A long-lived singleton** started once for the life of the process: the
@@ -69,6 +69,8 @@ it and must say so where they sit:
   Putting it on the shared background pool would let ten concurrent streams hold
   every worker for the length of a turn and starve everything genuinely
   fire-and-forget. Its thread count is already bounded by gunicorn's.
+- **A page's way back** to the browser's own machine (`integrations/driver_page.relay`): it carries what the
+  page says while the socket's thread carries what the machine asks, and ends with that run, one a fill.
 - **A running turn's stop watch** (`brain/stops.Watch`): it reads the app's stop beside the
   turn and ends when the turn's steps do, one per turn, so bounded the same way. On the
   background pool a long turn would hold a worker the whole time.

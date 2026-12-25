@@ -47,7 +47,8 @@ to another is treated as the most serious class, ahead of availability.
   Two kinds of request reach the page's own site
   before that yes: a refresh of the order's total, each one named exactly in the gate, and, on a
   site set to submit, the steps of a form in pages.
-  Site sign-ins are sealed per account and site. A way past the gate is in scope.
+  Site sign-ins are sealed per account and site. The library that drives the browser can run on a
+  machine of its own with none of the server's keys (`cloud/driver`). A way past the gate is in scope.
 - **Secrets.** `.env`, `secrets.h` and service-account keys are gitignored, and
   the gate (`scripts/gate`, before a push and in CI) fails if a `.env`, a key file, a
   service-account JSON or a line that holds a key is ever committed. A key found in the
