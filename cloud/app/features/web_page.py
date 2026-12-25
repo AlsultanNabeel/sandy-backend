@@ -723,7 +723,8 @@ def extract(markup: Any, base_url: str) -> Dict[str, Any]:
 
 
 def _plain(body: bytes, url: str) -> Dict[str, Any]:
-    text = "\n\n".join(_paragraphs(body.decode("utf-8", errors="replace")))
+    from app.features.attachments import written
+    text = "\n\n".join(_paragraphs(written(body)))
     return {"url": url, "title": "", "text": text[:MAX_TEXT], "links": [], "items": [], "hidden": ""}
 
 

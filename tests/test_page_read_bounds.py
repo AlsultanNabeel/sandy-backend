@@ -193,3 +193,14 @@ def test_a_zipped_page_in_pieces_is_read_whole(site):
             send(b"%x\r\n%s\r\n" % (len(part), part))
         send(b"0\r\n\r\n")
     assert web_page._fetch_html(site(pieces))[2] == SHOWN.encode() * 50
+
+
+def test_a_text_page_in_windows_arabic_keeps_its_words(site):
+    words = "مواعيد الدوام من الأحد إلى الخميس"
+
+    def plain(send):
+        body = words.encode("cp1256")
+        send(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=windows-1256\r\nContent-Length: %d\r\n\r\n%s"
+             % (len(body), body))
+    url, kind, body = web_page._fetch_html(site(plain))
+    assert kind == "text/plain" and web_page._plain(body, url)["text"] == words

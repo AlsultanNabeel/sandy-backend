@@ -100,7 +100,7 @@ def _html_text(page: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", " ", page))
 
 
-def _written(data: bytes) -> str:
+def written(data: bytes) -> str:
     """A text file in the writing it was saved in: its mark (UTF-8, UTF-16), else UTF-8, else
     Windows Arabic, which is how Excel and Notepad save Arabic there."""
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
@@ -136,7 +136,7 @@ def extract_text(data: bytes, mime: str) -> str:
         elif mime == DOCX:
             text = _docx_text(data)
         else:
-            text = _written(data)
+            text = written(data)
             if mime == "text/html":
                 text = _html_text(text)
     except AttachmentError:
