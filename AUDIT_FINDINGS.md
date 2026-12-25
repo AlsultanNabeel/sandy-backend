@@ -67,3 +67,5 @@ failing first on GitHub (run 51702379149: these tests failed, the rest passed).
 | App queue | Two waiting on a send that was ending could both leave: a write stayed unsent and a screen said «no connection» (first seen as an app test failing on a slow Mac) | Fix a change left unsent when two waited on one send |
 | Tests | Two tests failed in the last minutes before his midnight, whatever the change | Keep two tests from failing just before midnight |
 | Robot Wi-Fi header | An invisible direction mark in a comment stopped the newer compiler on GitHub | Take an invisible direction mark out of the Wi-Fi header |
+| Calls, browser tasks | On Python 3.11 a stop sent in the moment a timed wait finished was lost: the ended call's side went on for ever and its thread was never given back | Fix a stop lost in the moment a timed wait ended |
+| Tests | A test that hung held GitHub for fifty minutes and left no name | Stop a test that hangs, and name it and the line it waits on |

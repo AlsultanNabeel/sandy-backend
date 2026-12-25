@@ -34,6 +34,7 @@ from app.api.voice_ws.turn_detector import _device_to_live, _device_to_live_auto
 from app.brain import lang
 from app.features import monitor
 from app.features.usage_store import add_listen_seconds, add_voice_seconds
+from app.utils import timed
 from app.utils.stopping import STOPPING
 
 # Gemini dropping a resumable call: resumed this many times, waiting 0.5, 1, 2 s.
@@ -57,7 +58,7 @@ async def _kept_handle(fn, *args: Any) -> Any:
     """`resume.take` / `resume.keep` off the call's loop, bounded by `_RESUME_STORE_S`: a slow
     database costs the call its resume, never its start or its end."""
     try:
-        return await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(None, fn, *args),
+        return await timed.wait_for(asyncio.get_running_loop().run_in_executor(None, fn, *args),
                                       _RESUME_STORE_S)
     except asyncio.TimeoutError:
         logger.warning("[voice_ws] the kept session handle took over %.0f s — going on without it",

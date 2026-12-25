@@ -22,6 +22,7 @@ from app.features.browser_page import (
 from app.features.browser_sessions import STOP_S, _spent
 from app.features.browser_store import BROWSE, DONE, FAILED, HANDED, STOPPED, _save, get
 from app.features.browser_view import LOOK_S, _LOOK_FAULTS, _logged, _look, _note
+from app.utils import timed
 
 logger = logging.getLogger(__name__)
 
@@ -324,7 +325,7 @@ class Desk:
             return True
         # The page as this step begins, just found free of what is never kept.
         try:
-            await asyncio.wait_for(_look(self.row["_id"], self.client, self.tab, checked=True), LOOK_S)
+            await timed.wait_for(_look(self.row["_id"], self.client, self.tab, checked=True), LOOK_S)
         except _LOOK_FAULTS:
             # A look never stops a step.
             logger.info("[browser] no look at %s", self.row["_id"])

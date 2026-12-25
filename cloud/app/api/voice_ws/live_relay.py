@@ -24,6 +24,7 @@ from app.api.voice_ws.tool_rounds import _ToolRounds
 from app.brain import honesty
 from app.features import robot_voice, trace_store
 from app.features.day_brief import greets as greeting
+from app.utils import timed
 
 # After `end_call`: her goodbye still playing on the board, waited for at most this long.
 _GOODBYE_MAX_S = 8.0
@@ -382,7 +383,7 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             return await stream.__anext__()
         if tools.tool_rounds:
             by = max(by, _goaway["tools_by"])
-        return await asyncio.wait_for(stream.__anext__(), max(0.0, by - time.monotonic()))
+        return await timed.wait_for(stream.__anext__(), max(0.0, by - time.monotonic()))
 
     await play.robot_route()
     carried.on_undelivered = tools.tell_undelivered

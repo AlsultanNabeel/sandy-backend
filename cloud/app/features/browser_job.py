@@ -72,6 +72,7 @@ from app.features.browser_store import (
     _HOLDING, _coll, _now, _on_her_face, _save, _state, get,
 )
 from app.features.browser_view import _last_look, _logged, _note
+from app.utils import timed
 
 logger = logging.getLogger(__name__)
 
@@ -296,7 +297,7 @@ def _ran(work):
                 _, stuck = loop.run_until_complete(asyncio.wait(left, timeout=STOP_S))
                 if stuck:
                     logger.warning("[browser] a fill's loop closed with %d tasks that would not stop", len(stuck))
-            loop.run_until_complete(asyncio.wait_for(loop.shutdown_asyncgens(), STOP_S))
+            loop.run_until_complete(timed.wait_for(loop.shutdown_asyncgens(), STOP_S))
         except (asyncio.TimeoutError, RuntimeError):
             logger.warning("[browser] a fill's loop did not close cleanly", exc_info=True)
         finally:

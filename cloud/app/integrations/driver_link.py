@@ -40,6 +40,7 @@ from driver import PROTO, SERVER_VAR, TICKET_VAR
 from app import config
 from app.features import trace_store
 from app.integrations import heroku_dynos, steel_client
+from app.utils import timed
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +207,7 @@ class Machine:
         """Until the machine is up, `START_S` from its start at most."""
         left = max(0.0, START_S - (time.monotonic() - self._began))
         try:
-            await asyncio.wait_for(asyncio.shield(self._ready), left)
+            await timed.wait_for(asyncio.shield(self._ready), left)
         except asyncio.TimeoutError:
             raise DriverError("the browser's machine did not start in time") from None
 

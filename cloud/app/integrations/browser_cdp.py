@@ -13,6 +13,8 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
+from app.utils import timed
+
 logger = logging.getLogger(__name__)
 
 LOAD_S = 20
@@ -25,7 +27,7 @@ _SAME_SITE = {"strict": "Strict", "lax": "Lax", "none": "None"}
 
 async def within(call, seconds: float = CALL_S):
     """``call`` awaited `CALL_S` at most."""
-    return await asyncio.wait_for(call, seconds)
+    return await timed.wait_for(call, seconds)
 
 
 # A connection closing is given this long: one that never closes never holds up what ends it.
@@ -36,7 +38,7 @@ async def closing(stop, seconds: float = STOP_S, what: str = "connection") -> No
     """``stop`` (a close) awaited ``seconds`` at most; one that does not close in time is left and
     logged, so a fill or a read always ends and leaves its trace."""
     try:
-        await asyncio.wait_for(stop, seconds)
+        await timed.wait_for(stop, seconds)
     except asyncio.TimeoutError:
         logger.warning("[browser] a %s did not close in %ss; left", what, seconds)
 

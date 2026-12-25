@@ -671,8 +671,7 @@ async def _cover(client, gate: Gate, session: str, kind: str = "page",
     ``let_go`` is for a new tab its opener has no hold of (a link to a new tab, by default): it
     has no page to answer for it until it is let run, so waiting for all its answers first waits
     `CALL_S` for nothing and ends the fill. The browser itself answers for its requests: once they
-    stop at the gate it is let run, and what was asked of its page, sent before that, is done
-    before the page's own scripts."""
+    stop at the gate it is let run, what was asked of its page (sent first) done before its scripts."""
     from app.integrations.browser_cdp import within
     guard = page_guard(gate)
     of_page = []
@@ -702,6 +701,7 @@ async def _cover(client, gate: Gate, session: str, kind: str = "page",
         return
     asked = asyncio.gather(*(within(ask()) for ask in of_page))
     try:
+        await asyncio.sleep(0)        # each of them is sent now, before the tab is let run
         for ask in of_browser:
             await within(ask())
         await within(let_go())

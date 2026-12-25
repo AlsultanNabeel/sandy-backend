@@ -22,6 +22,7 @@ from app.api.voice_ws.spoken_turn import _Turn
 from app.api.voice_ws.tools import _dispatch_tool
 from app.brain import lang
 from app.brain.voice import END_CALL, LISTEN_START, LISTEN_STOP
+from app.utils import timed
 
 # The calls that switch a device: the same one twice for one request is answered with the
 # first's result, never sent again (a learned IR code toggles: on, then off; 20 Dec 2026).
@@ -167,7 +168,7 @@ class _ToolRounds:
         # Bulk changes (more than five rows) hold for `confirm` inside the brain.
         # The identity travels with the tool call.
         try:
-            result = await asyncio.wait_for(self.loop.run_in_executor(
+            result = await timed.wait_for(self.loop.run_in_executor(
                 self.carried.tools, _dispatch_tool, fc.name,
                 dict(fc.args or {}), get_voice_identity(), self.carried.turn_id, self.carried.trace,
                 self.turn.spoken_in("".join(self.turn.user_buf)),

@@ -14,6 +14,7 @@ from pymongo.errors import PyMongoError
 
 from app.features.browser_sessions import STOP_S
 from app.features.browser_store import APPROVED, HANDED, HELD, OPEN, RUNNING, _coll, _now, _save, _state, get
+from app.utils import timed
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ async def _last_look(job_id: str, client, tab: Optional[str]) -> None:
     if client is None or not tab:
         return
     try:
-        await asyncio.wait_for(_look(job_id, client, tab), STOP_S)
+        await timed.wait_for(_look(job_id, client, tab), STOP_S)
     except _LOOK_FAULTS:
         # A last look never stops a job from closing.
         logger.info("[browser] no last look at %s", job_id)

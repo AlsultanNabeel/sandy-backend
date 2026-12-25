@@ -13,6 +13,7 @@ from app.api.voice_ws._config import (
     _CHARS_PER_TOKEN, _TALK_KEPT_TOKENS, _TALK_MAX_TOKENS, discover_live_models, live_model_candidates,
     logger, pinned_live_model, refused, remember_refusal,
 )
+from app.utils import timed
 
 # Opening a Live connection, and any one send to it, may take at most this long; the whole walk
 # through the models, the listing too, `_CONNECT_S`.
@@ -34,7 +35,7 @@ class _BoundedSession:
             return attr
 
         async def bounded(*args, **kwargs):
-            return await asyncio.wait_for(attr(*args, **kwargs), _SEND_TIMEOUT_S)
+            return await timed.wait_for(attr(*args, **kwargs), _SEND_TIMEOUT_S)
         return bounded
 
 
@@ -168,7 +169,7 @@ async def _open_live_session(client, config, only: str = ""):
             asked = True
             # A blocking HTTP call: off the loop that relays the device's audio.
             try:
-                found = await asyncio.wait_for(loop.run_in_executor(
+                found = await timed.wait_for(loop.run_in_executor(
                     None, discover_live_models, client), within(_DIAL_TIMEOUT_S))
             except TimeoutError as exc:
                 return None, None, "", exc
@@ -187,13 +188,13 @@ async def _open_live_session(client, config, only: str = ""):
         probe = client.aio.live.connect(model=candidate, config=dialled)
         try:
             # A dial that hangs (Google or the network) is bounded, not waited on for ever.
-            session = await asyncio.wait_for(probe.__aenter__(), within(_DIAL_TIMEOUT_S))
-            await asyncio.wait_for(session.send_realtime_input(audio=silence),
+            session = await timed.wait_for(probe.__aenter__(), within(_DIAL_TIMEOUT_S))
+            await timed.wait_for(session.send_realtime_input(audio=silence),
                                    within(_SEND_TIMEOUT_S))
             if candidate != trusted:
                 # A model a real session already proved skips the wait (unpinned if it fails).
                 await asyncio.sleep(_PROBE_SETTLE_S)
-                await asyncio.wait_for(session.send_realtime_input(audio=silence),
+                await timed.wait_for(session.send_realtime_input(audio=silence),
                                        within(_SEND_TIMEOUT_S))
         except Exception as exc:  # noqa: BLE001 — any refusal means "try the next"
             last_error = exc
