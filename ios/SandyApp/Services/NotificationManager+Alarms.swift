@@ -88,10 +88,22 @@ extension NotificationManager {
 
     static func parseISO(_ s: String?) -> Date? {
         guard let s, !s.isEmpty else { return nil }
-        return isoFrac.date(from: s)
-            ?? isoPlain.date(from: s)
-            ?? isoNoTZ.date(from: s)
+        if let kept = parsed.object(forKey: s as NSString) { return kept as Date }
+        if let date = isoFrac.date(from: s) ?? isoPlain.date(from: s) {
+            parsed.setObject(date as NSDate, forKey: s as NSString)
+            return date
+        }
+        // In the phone's own zone, which can change: never kept.
+        return isoNoTZ.date(from: s)
     }
+
+    /// Times read already: a row reads its own twice each time it scrolls on screen, and a screen
+    /// of the log reads all of them again at every change.
+    private static let parsed: NSCache<NSString, NSDate> = {
+        let cache = NSCache<NSString, NSDate>()
+        cache.countLimit = 2000
+        return cache
+    }()
 
     /// تاريخ بلا وقت — بالتوقيت المحلي.
     private static let isoDayOnly: DateFormatter = {

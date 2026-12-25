@@ -31,4 +31,17 @@ final class AttachmentImagesTests: XCTestCase {
         album.saved(first)
         XCTAssertFalse(album.kept, "the answer was about the picture before")
     }
+
+    /// A bubble drew the whole photo, decoded as it came on screen.
+    func testABubbleDrawsASmallCopyOfTheSameShape() async {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let whole = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1200), format: format).image { _ in }
+        let images = AttachmentImages()
+        let small = await images.bubble("a", whole)
+        XCTAssertEqual(small.size.height * small.scale, AttachmentImages.bubblePixels, accuracy: 1)
+        XCTAssertEqual(small.size.width * small.scale, AttachmentImages.bubblePixels * 4 / 3, accuracy: 1)
+        let again = await images.bubble("a", whole)
+        XCTAssertTrue(again === small, "made once")
+    }
 }

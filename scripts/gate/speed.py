@@ -104,6 +104,16 @@ def launch_numbers(log: str) -> dict[str, float] | None:
     return {"start_ms": round(float(m.group(1)) * 1000, 1)} if m else None
 
 
+def scroll_numbers(log: str) -> dict[str, float] | None:
+    """`ScrollSpeed`'s line for each screen: the main thread's ms a frame, on average and at p95."""
+    out = {}
+    for screen, line in re.findall(r"^SCROLL (\w+) (.*)$", log, re.M):
+        took = dict(re.findall(r"(\w+)=([\d.]+)", line))
+        for name in ("first_ms", "first_p95_ms"):
+            out[f"{screen} {name}"] = float(took[name])
+    return out or None
+
+
 def firmware_numbers(size_json: str) -> dict[str, float]:
     """`idf.py size --format json2`: the image's bytes and each memory region's use as it starts
     (DIRAM, IRAM, flash code and data, RTC)."""

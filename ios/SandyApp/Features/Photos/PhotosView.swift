@@ -313,7 +313,7 @@ struct PhotoThumb: View {
         let session = await AccountSession.generation
         guard let data = try? await api.photosThumb(id: id, side: Int(thumbPixels)),
               let full = UIImage(data: data) else { return nil }
-        let thumb = await full.byPreparingThumbnail(ofSize: thumbSize(for: full.size)) ?? full
+        let thumb = await full.smallCopy(shortest: thumbPixels) ?? full
         if let small = thumb.jpegData(compressionQuality: 0.8), session == (await AccountSession.generation) {
             DiskCache.save(small, key: diskKey(id), userId: userId)
         }
@@ -336,14 +336,6 @@ struct PhotoThumb: View {
 
     /// Shortest side of a decoded thumbnail, in pixels (3x of the grid cell).
     private nonisolated static let thumbPixels: CGFloat = 320
-
-    /// Aspect-preserving size whose shortest side is `thumbPixels`; never upscales.
-    private nonisolated static func thumbSize(for size: CGSize) -> CGSize {
-        let shortest = min(size.width, size.height)
-        guard shortest > thumbPixels else { return size }
-        let scale = thumbPixels / shortest
-        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-    }
 }
 
 // MARK: - ورقة إضافة صورة

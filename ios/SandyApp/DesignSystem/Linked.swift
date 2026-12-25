@@ -3,6 +3,8 @@ import Foundation
 /// Text with its links tappable: web addresses, and the app's own `sandy://` links Sandy hands
 /// out in a reply (sign in to a site, watch «Sandy's browser»), which the app opens itself.
 enum Linked {
+    /// Made once: making one costs more than reading a line with it, and every line shown is read.
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     private static let own = try? NSRegularExpression(pattern: #"sandy://[^\s«»"]+"#)
 
     static func text(_ plain: String) -> AttributedString {
@@ -14,7 +16,6 @@ enum Linked {
         var shown = shown
         let plain = String(shown.characters)
         let whole = NSRange(plain.startIndex..., in: plain)
-        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         var found: [(NSRange, URL)] = (detector?.matches(in: plain, range: whole) ?? [])
             .compactMap { m in m.url.map { (m.range, $0) } }
         for m in own?.matches(in: plain, range: whole) ?? [] {
