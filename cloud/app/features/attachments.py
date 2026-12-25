@@ -9,11 +9,14 @@ from Mongo's 16 MB cap.
 
 from __future__ import annotations
 
+import codecs
 import hashlib
+import html
 import io
 import re
 import uuid
 import zipfile
+import zlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -87,8 +90,25 @@ def _docx_text(data: bytes) -> str:
         if len(raw) > MAX_DOCX_XML_BYTES:
             raise AttachmentError("too_big", lang.say("file_too_big_unpacked"), 413)
         xml = raw.decode("utf-8", "ignore")
-    xml = re.sub(r"</w:p>", "\n", xml)
-    return re.sub(r"<[^>]+>", "", xml)
+    xml = re.sub(r"</w:p>|<w:(?:br|cr)\b[^>]*>", "\n", xml)
+    xml = re.sub(r"<w:tab\b[^>]*>", "\t", xml)
+    return html.unescape(re.sub(r"<[^>]+>", "", xml))
+
+
+def _html_text(page: str) -> str:
+    page = re.sub(r"(?is)<(script|style)\b.*?</\1\s*>|<!--.*?-->", " ", page)
+    return html.unescape(re.sub(r"<[^>]+>", " ", page))
+
+
+def _written(data: bytes) -> str:
+    """A text file in the writing it was saved in: its mark (UTF-8, UTF-16), else UTF-8, else
+    Windows Arabic, which is how Excel and Notepad save Arabic there."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", "ignore")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1256", "ignore")
 
 
 def _pdf_text(data: bytes) -> str:
@@ -116,12 +136,12 @@ def extract_text(data: bytes, mime: str) -> str:
         elif mime == DOCX:
             text = _docx_text(data)
         else:
-            text = data.decode("utf-8", "ignore")
+            text = _written(data)
             if mime == "text/html":
-                text = re.sub(r"<[^>]+>", " ", text)
+                text = _html_text(text)
     except AttachmentError:
         raise
-    except (ValueError, KeyError, zipfile.BadZipFile, OSError, PyPdfError) as exc:
+    except (ValueError, KeyError, zipfile.BadZipFile, zlib.error, OSError, PyPdfError) as exc:
         raise AttachmentError("unreadable", lang.say("file_unreadable"), 422) from exc
     text = re.sub(r"[ \t]+", " ", text).strip()
     if not text:
