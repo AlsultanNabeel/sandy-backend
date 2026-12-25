@@ -27,3 +27,4 @@ nothing is open. Security details of a hole still open are never written here.
 | Browser machine | A command naming its method twice was judged by one name and passed on whole | Fix a command said two ways reaching the page |
 | Browser machine | Its Heroku key was described as made by the owner's account; it reaches every app of whoever makes it | Fix a command said two ways reaching the page |
 | Subscription | A period extended by the store ended on its old day | Fix an extended subscription ending on its old day |
+| Tables | Undoing a change of the naming field left the rows named by the other one, so they were not found by name | Fix rows keeping the wrong name after an undo |

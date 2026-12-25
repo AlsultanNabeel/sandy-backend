@@ -7,7 +7,9 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from app import config
 from app.blocks import _base
-from app.blocks.tables import ROWS, TABLES, TableError, _coll, _guarded, _live_name_taken, _now
+from app.blocks.tables import (
+    ROWS, TABLES, TableError, _coll, _guarded, _live_name_taken, _now, get, retext,
+)
 from app.brain.matching import match_key
 
 # ── versions: the fields in `history`, the rows in the log ───────────────────
@@ -115,6 +117,14 @@ def undo_room(effects: List[Dict[str, Any]]) -> None:
     _room(moves)
 
 
+def renamed(table_ids: Iterable[str]) -> None:
+    """Tables put back as they were: their rows are named by the key field they have now."""
+    for table_id in dict.fromkeys(table_ids):
+        table = get(table_id)
+        if table is not None:
+            retext(table_id, table["key_field"])
+
+
 def restore(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     """Step back from the changes `restore_plan` names, each through the one write (so a restore
     is in the log and undone like any change). The changes stepped back from; refused before
@@ -177,4 +187,6 @@ def restore(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     _guarded(tables, back)
     tables.update_one({"_id": table_id}, {"$set": {"restored": {
         "below": min(e["seq"] for e in picked), "upto": events.last_seq()}}})
+    if any(e["coll"] == TABLES for e in picked):
+        renamed([table_id])
     return picked

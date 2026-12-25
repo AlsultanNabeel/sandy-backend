@@ -317,6 +317,10 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
                 tasks.back(row_id)
     if facts:
         fact_changed()
+    remade = [e["id"] for e in effects or [] if e.get("coll") == TABLES and e.get("op") == "updated"]
+    if remade:
+        from app.blocks import table_versions
+        table_versions.renamed(remade)
     if any(e.get("coll") == SCHEDULES for e in effects or []):
         # A reminder put back or taken away must reach the phone too.
         from app.services import schedule_sync

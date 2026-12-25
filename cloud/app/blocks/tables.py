@@ -534,7 +534,7 @@ def change(table_id: str, **change_args: Any) -> Dict[str, Any]:
     # Only over the version it was planned on: two changes at once never hand out one field id.
     _write_table(coll, table_id, sets, plan["name"], since={"version": doc.get("version"), "deleted_at": None})
     if plan["key_field"] != doc.get("key_field"):
-        _retext(table_id, plan["key_field"])
+        retext(table_id, plan["key_field"])
     return get(table_id) or {}
 
 
@@ -555,8 +555,9 @@ def _write_table(coll, table_id: str, sets: Dict[str, Any], label: str,
         raise TableError("busy") from exc
 
 
-def _retext(table_id: str, key_field: str) -> None:
-    """A new key field: every row is named by it now."""
+def retext(table_id: str, key_field: str) -> None:
+    """A new key field, or the one before it back (an undo, a step back): every row is named by
+    it now. Outside the write's transaction: a large table would pass its limit."""
     # بلا سقف: every row of the table (`TABLE_ROWS_MAX` at most).
     _name_rows([r["_id"] for r in _coll(ROWS).find({"table": table_id, "expire_at": None}, {"_id": 1})],
                key_field, None)
