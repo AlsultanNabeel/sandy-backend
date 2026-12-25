@@ -125,6 +125,25 @@ def test_the_stamp_moves_on_a_row_write_and_a_task_result_and_not_otherwise(on):
         assert board_view.stamp(board, "userA", "ar") != before
 
 
+@pytest.mark.parametrize("name", ["01_stock", "05_spending"])
+def test_the_stamp_moves_at_his_midnight(on, monkeypatch, name):
+    """«This month» reads other rows once his day changes; by London's the page stayed on
+    yesterday's numbers for hours."""
+    from datetime import datetime, timezone
+    at = [datetime(2026, 12, 31, 21, 30, tzinfo=timezone.utc)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at[0].astimezone(tz)
+    monkeypatch.setattr(board_view, "datetime", Clock)
+    with active_user_profile_context(A):
+        board = build(name)
+        before = board_view.stamp(board, "userA", "ar")
+        at[0] = at[0].replace(hour=22, minute=30)
+        assert board_view.stamp(board, "userA", "ar") != before
+
+
 def test_an_unchanged_stamp_answers_304_reading_no_row(on, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "x" * 32)
     from app.api.auth_handlers import make_token
