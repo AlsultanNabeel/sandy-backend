@@ -147,7 +147,7 @@ def test_words_the_colour_of_a_parents_background_are_hidden():
 def site(monkeypatch):
     """``serve(write)``: a site whose answer is written by ``write(send)``; its address."""
     monkeypatch.setattr(web_page, "check_url", lambda url, session=False: url)
-    monkeypatch.setattr(web_page, "_public", lambda host: None)
+    monkeypatch.setattr(web_page, "_public", lambda host: ["127.0.0.1"])
     servers = []
 
     def serve(write):

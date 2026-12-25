@@ -44,7 +44,7 @@ def web(monkeypatch):
         if host not in hosts:
             raise web_page.socket.gaierror("unknown")
         return [(2, 1, 6, "", (hosts[host], 0))]
-    monkeypatch.setattr(web_page.requests, "get", get)
+    monkeypatch.setattr(web_page.http_read, "open_at", lambda url, addresses, **kw: get(url, **kw))
     monkeypatch.setattr(web_page.http_read, "call", lambda method, url, **kw: get(url, **kw))
     monkeypatch.setattr(web_page.socket, "getaddrinfo", resolve)
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "")

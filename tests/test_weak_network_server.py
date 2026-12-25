@@ -60,7 +60,7 @@ def _radio(base, path, monkeypatch):
 def _page(base, path, monkeypatch):
     monkeypatch.setattr(web_page, "FETCH_S", LIMIT)
     monkeypatch.setattr(web_page, "check_url", lambda url: url)
-    monkeypatch.setattr(web_page, "_public", lambda host: None)
+    monkeypatch.setattr(web_page, "_public", lambda host: ["127.0.0.1"])
     return web_page._fetch_html(base + path)
 
 

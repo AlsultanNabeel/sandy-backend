@@ -1951,7 +1951,8 @@ for each piece, so a service sending a byte now and then held the thread for hou
 every piece share one deadline, past it `requests.Timeout`, a line cut half way
 `requests.ConnectionError`. `tests/test_weak_network_server.py` holds each one to a trickle, a stall,
 a cut line and a line that fails once, on this computer (`tests/weak_net.py`), and a paid picture is
-asked for once. Every OpenAI client (chat, its fallback, OpenAI direct, Responses, embeddings,
+asked for once. A page and a station are opened with `http_read.open_at`, at the addresses
+`web_page._public` handed back, the name asked for once a hop (`tests/test_checked_address.py`). Every OpenAI client (chat, its fallback, OpenAI direct, Responses, embeddings,
 images, the batch) is built with `http_client=http_read.sdk_http()`: an answer that is not streamed
 ends within the call's own timeout, one more piece at most; a streamed one keeps the timeout for each
 piece, since a stream is a trickle by its nature (a stall still ends it). The same test fails on a

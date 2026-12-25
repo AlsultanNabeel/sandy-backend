@@ -16,10 +16,14 @@ from __future__ import annotations
 
 import json
 import time
+from typing import Sequence
 
 import httpx
 import requests
 import urllib3
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.util.connection import create_connection
 
 CONNECT_S = 5.0
 # Big enough for a picture in base64; a body past it is cut there (`read`) or refused (`call`).
@@ -42,6 +46,59 @@ def call(method: str, url: str, *, within: float, max_bytes: int = MAX_BYTES,
     resp._content = body  # what `.json()`, `.text` and `.content` read
     resp._content_consumed = True
     return resp
+
+
+def open_at(url: str, addresses: Sequence[str], **kwargs) -> requests.Response:
+    """A streamed GET of ``url`` on one of ``addresses``, each tried in turn, its name never looked
+    up here: the caller has looked at them. The Host line and the certificate are the name's as
+    ever; no proxy, and a redirect is handed back, not followed. ``kwargs`` go to `requests`."""
+    with requests.Session() as session:
+        session.trust_env = False
+        adapter = _At(addresses)
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        return session.get(url, stream=True, allow_redirects=False, **kwargs)
+
+
+class _At(HTTPAdapter):
+    def __init__(self, addresses: Sequence[str]):
+        self._addresses = tuple(addresses)
+        super().__init__()
+
+    def init_poolmanager(self, *args, **kwargs) -> None:
+        super().init_poolmanager(*args, **kwargs)
+
+        class Plain(_Dialled, HTTPConnection):
+            addresses = self._addresses
+
+        class Secure(_Dialled, HTTPSConnection):
+            addresses = self._addresses
+
+        class PlainPool(urllib3.HTTPConnectionPool):
+            ConnectionCls = Plain
+
+        class SecurePool(urllib3.HTTPSConnectionPool):
+            ConnectionCls = Secure
+        self.poolmanager.pool_classes_by_scheme = {"http": PlainPool, "https": SecurePool}
+
+
+class _Dialled:
+    """A connection made to its ``addresses`` and to nothing else."""
+
+    addresses: Sequence[str] = ()
+
+    def _new_conn(self):
+        failed: Exception = OSError("no address to open")
+        for address in self.addresses:
+            try:
+                return create_connection((address, self.port), self.timeout,
+                                         source_address=self.source_address,
+                                         socket_options=self.socket_options)
+            except OSError as exc:
+                failed = exc
+        if isinstance(failed, TimeoutError):
+            raise urllib3.exceptions.ConnectTimeoutError(self, "the site did not answer") from failed
+        raise urllib3.exceptions.NewConnectionError(self, "the site was not reached") from failed
 
 
 def read(resp: requests.Response, until: float, max_bytes: int) -> bytes:
