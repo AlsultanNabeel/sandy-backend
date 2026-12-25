@@ -40,3 +40,4 @@ nothing is open. Security details of a hole still open are never written here.
 | Chat and call | «I kept your photo», «I added the task», «I deleted the reminder» were taken out as false, or put right on a call, though the tool had done it | Fix a true reply taken out when its tool backed no claim |
 | Browser | A text page in Windows Arabic was read as question marks | Fix a text page in Windows Arabic read as question marks |
 | Chat | A reply holding a Unicode line end (U+0085, U+2028, U+2029) was cut in two by the app's reader, lost its end and failed on every retry | Fix a reply with a Unicode line end failing on every try |
+| App lists | On a slow network a delete reached the server before its add, and the row came back | Send a delete after the add it is for, however slow the network |

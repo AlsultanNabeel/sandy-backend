@@ -197,9 +197,8 @@ final class ItemsStore: LoadableStore {
     /// «تراجع» on an add: off the list, and off the server.
     private func takeBack(api: APIClient, id: String) {
         let out: (inout [ListItem]) -> Void = { $0.removeAll { $0.id == id } }
-        out(&items)
-        editTwins(out)
-        Task { await attempt("blocks.errorSave", rollback: {}, call: { try await api.deleteItem(id: id) }) }
+        optimistic("blocks.errorSave", apply: { out(&self.items); self.editTwins(out) },
+                   rollback: {}, call: { try await api.deleteItem(id: id) })
     }
 
     @discardableResult
