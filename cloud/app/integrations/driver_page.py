@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +43,19 @@ IN_BYTES, OUT_BYTES = 4 * 1024 * 1024, 200 * 1024 * 1024
 OPEN_S, CLOSE_S, POLL_S = 20, 2, 0.5
 
 
+def _once(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """An object whose every key is there once: of a key given twice we would judge one value, and
+    the browser might obey the other."""
+    said = dict(pairs)
+    if len(said) != len(pairs):
+        raise ValueError("a key twice")
+    return said
+
+
 def refused(raw: Any) -> Optional[str]:
     """What a command that may not go is answered with; None when it goes."""
     try:
-        said = json.loads(raw)
+        said = json.loads(raw, object_pairs_hook=_once)
         method, number = said.get("method"), said.get("id")
     except (TypeError, ValueError, AttributeError):
         return json.dumps({"error": {"code": -32700, "message": "bad command"}})

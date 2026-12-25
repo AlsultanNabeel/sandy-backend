@@ -413,6 +413,11 @@ def test_what_is_no_command_does_not_either():
     assert all(driver_page.refused(raw) for raw in ("", "x", "[]", b"\xff", "3"))
 
 
+def test_a_command_said_two_ways_does_not_either():
+    """Its last name was judged, the whole text was passed on, and the browser may read the first."""
+    assert driver_page.refused('{"id": 1, "method": "Network.getAllCookies", "method": "Page.enable"}')
+
+
 def test_what_the_agent_needs_goes():
     assert driver_page.refused(json.dumps({"id": 1, "method": "Input.insertText"})) is None
 

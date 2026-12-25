@@ -1182,7 +1182,7 @@ threads while it runs. The links are in this process's memory, so one web proces
 | Variable | |
 |---|---|
 | `SANDY_BROWSER_DRIVER_APP` | the Heroku app it is started on: the same code, no config vars, `web` at zero. Empty: off |
-| `SANDY_BROWSER_DRIVER_KEY` | a Heroku token that can start it (scope `write`, which does not read config vars, though it can start a machine on any app of the account's). It stays on the server, never on that machine |
+| `SANDY_BROWSER_DRIVER_KEY` | a Heroku token that can start it, scope `write`. No scope is for one app: it reaches every app of the account that made it, and a machine started on this server's own app would be given its config vars. So it is made by a second Heroku account that is a collaborator on that app alone (`heroku access:add`), never by the owner's. It stays on the server, never on that machine |
 | `SANDY_PUBLIC_URL` | this server's https address, where the machine calls |
 
 Both apps deploy from `main`. Tests: `tests/test_browser_driver.py` (the real program and real sockets),

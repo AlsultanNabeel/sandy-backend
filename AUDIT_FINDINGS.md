@@ -24,4 +24,6 @@ nothing is open. Security details of a hole still open are never written here.
 | Photos | A photo with no name was titled with the universal hour | Fix the hour in the name of a photo with no name |
 | Email | A task's result could be emailed twice | Fix one result emailed twice |
 | Server | A wrong secret that is not ASCII answered 500 | Fix a secret that is not ASCII answering an error |
+| Browser machine | A command naming its method twice was judged by one name and passed on whole | Fix a command said two ways reaching the page |
+| Browser machine | Its Heroku key was described as made by the owner's account; it reaches every app of whoever makes it | Fix a command said two ways reaching the page |
 | Subscription | A period extended by the store ended on its old day | Fix an extended subscription ending on its old day |
