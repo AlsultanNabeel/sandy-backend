@@ -3433,7 +3433,32 @@ keys. A board an account holds is refused a new first key (`paired`), and one pr
 before needs `--replace` (`exists`). The keys wait in `~/.sandy-signing/boards/` until the robot is
 finished, so the same command takes up a preparation that stopped, and are deleted then.
 
-Tests: `tests/test_board_first_key.py`.
+**The lock** (`--seal`, off unless asked for, permanent). The script does the whole of a new board:
+it burns a key for the settings stores into `BLOCK_KEY5` (HMAC_UP, never readable again), writes the
+retail build with its app signed, `fctry` encrypted, and last a bootloader built from
+`sdkconfig.seal`. That bootloader, on its first start, turns on secure boot v2 (RSA 3072, the boot
+key) and flash encryption in release mode, and encrypts the app, the wake word model and the crash
+partition (`encrypted` in `partitions.csv`, which a board without flash encryption ignores).
+
+- *One app image for every robot.* It asks the chip what it is: `nvs_sandy_open_store` opens every
+  store encrypted when `BLOCK_KEY5` holds a store key and plain otherwise, and ESP-IDF writes an
+  update encrypted by itself on such a chip. So the update in §4.7 is the same for both.
+- *The boot key* (`firmware_keygen.py --boot`, `~/.sandy-signing/boot-signing-key.pem`, made
+  once; its public half is `main/boot_pubkey.pem`). While that file is in the repo every published
+  image carries the boot signature in a sector after it (`publish_firmware.boot_signed`), and
+  publishing without the key is refused. A board that is not locked ignores the signature. The
+  bootloader of a locked one goes back to the image before when a new one lacks it. **Losing the
+  key means no locked robot is ever updated again: keep a copy apart.**
+- *What keeps it off a robot in use.* The app has no code that writes an eFuse, its build stops
+  with any option that would (`firmware/brain-core/CMakeLists.txt`), and the publish script refuses
+  such a build again (`burning_options`). An update writes an app slot, never the bootloader. The
+  locking bootloader is built and signed in a temporary folder and is gone after; unsigned, it burns
+  nothing. `--seal` refuses a board whose settings are not blank and one an account holds, and
+  waits for the pairing code to be typed.
+- *First use.* The lock has been run on an emulated chip only: do it on a spare board, and update
+  that one over the air, before the first robot that is sold.
+
+Tests: `tests/test_board_first_key.py`, `tests/test_board_preparation.py`.
 
 ---
 

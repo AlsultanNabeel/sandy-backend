@@ -22,6 +22,12 @@ CONFIG_MBEDTLS_HARDWARE_AES=n
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# The stores can be opened encrypted (main/sandy_nvs.c), which only a board prepared for sale
+# needs. NONE: the other schemes make a key of their own when they find none, and write it to an
+# eFuse for good, on any board.
+CONFIG_NVS_ENCRYPTION=y
+CONFIG_NVS_SEC_KEY_PROTECT_NONE=y
+
 # Disable Bluetooth — saves ~100KB RAM
 CONFIG_BT_ENABLED=n
 

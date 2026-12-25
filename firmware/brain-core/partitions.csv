@@ -1,5 +1,8 @@
 # Sandy Brain S3 — 16MB flash with dual OTA.
 # Changing this table needs a wired flash; keep NVS at 0x9000 so saved settings survive.
+# `encrypted` counts only on a board prepared for sale (scripts/provision_brain.py --seal), whose
+# flash is encrypted; any other board ignores it. An nvs partition cannot carry it: it is
+# encrypted by its own key there (main/sandy_nvs.c).
 # Name,     Type,  SubType,  Offset,    Size,     Flags
 nvs,        data,  nvs,      0x9000,    0x5000,
 otadata,    data,  ota,      0xe000,    0x2000,
@@ -8,8 +11,8 @@ ota_0,      app,   ota_0,    0x20000,   0x400000,
 ota_1,      app,   ota_1,    0x420000,  0x400000,
 # esp-sr models (the wake word); found by name, not offset. Sized 4MB for the old MultiNet
 # command words; left as is, since shrinking it needs a wired flash.
-model,      data,  spiffs,   0x820000,  0x400000,
+model,      data,  spiffs,   0x820000,  0x400000,  encrypted
 # Last crash, read back with `idf.py coredump-info`.
-coredump,   data,  coredump, 0xC20000,  0x20000,
+coredump,   data,  coredump, 0xC20000,  0x20000,   encrypted
 # Per-unit identity written at production (scripts/provision_brain.py); read-only.
 fctry,      data,  nvs,      0xC40000,  0x6000,

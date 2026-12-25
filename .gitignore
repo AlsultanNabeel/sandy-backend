@@ -7,8 +7,9 @@
 *.env
 *.key
 *.pem
-# The firmware's PUBLIC signing key is meant to be committed (the private one never is).
+# The PUBLIC signing keys are meant to be committed (the private ones never are).
 !firmware/brain-core/main/fw_pubkey.pem
+!firmware/brain-core/main/boot_pubkey.pem
 *.p12
 *.pfx
 *.secret

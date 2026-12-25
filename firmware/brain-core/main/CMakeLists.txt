@@ -66,6 +66,8 @@ idf_component_register(
         espcoredump
         esp_event
         nvs_flash
+        efuse
+        esp_security
         driver
         esp_driver_i2s
         esp_driver_gpio

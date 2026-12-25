@@ -31,7 +31,8 @@ to another is treated as the most serious class, ahead of availability.
   Mongo for its window, so every worker sees it). A robot nobody paired is sent its
   pairing code and its signed erase and nothing else.
   With no key configured a board is refused (`auth_not_configured`); there is no
-  open mode. A paired board still on the shared factory key is let in only inside
+  open mode. A board prepared with a first key of its own is let in on that key and never on
+  the shared one. A paired board still on its first key is let in only inside
   its enrolment window, otherwise it gets `rekey_needed`. Its owner re-opens the
   window by typing the board's pairing code again in the app (a board with no
   confirmed key), or with «re-secure her» on the app's robot screen
@@ -39,7 +40,9 @@ to another is treated as the most serious class, ahead of availability.
   capped at 64 KB.
 - **Firmware updates.** releases are ECDSA P-256 signed. The server checks the
   signature on publish, the board checks it on download, and the dev build's LAN
-  `/update` takes only signed images. The plain `idf.py build` is the sale build.
+  `/update` takes only signed images. The plain `idf.py build` is the sale build. A robot can be
+  prepared with its flash encrypted and its boot locked to the owner's key
+  (`scripts/provision_brain.py --seal`).
 - **The browser.** Filling a form runs in a remote browser under a network gate
   (`cloud/app/brain/browser_gate.py`): the form is never submitted before the user's yes,
   nothing is ever sent to another site he did not allow, and a typed value heading anywhere else stops the

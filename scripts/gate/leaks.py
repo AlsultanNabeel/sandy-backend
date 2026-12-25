@@ -91,6 +91,10 @@ def readable(path: str) -> bool:
     return p.suffix.lower() in TEXT_SUFFIXES or p.name.startswith(".env")
 
 
+# The public halves of the firmware and boot keys, in the repo on purpose.
+PUBLIC_KEYS = ("fw_pubkey.pem", "boot_pubkey.pem")
+
+
 def in_tree(root: Path, files: list[str]) -> list[tuple[str, int | None, str]]:
     """(path, line or None, kind) for every secret in the files as they are now."""
     out = []
@@ -99,7 +103,7 @@ def in_tree(root: Path, files: list[str]) -> list[tuple[str, int | None, str]]:
             continue
         full = root / path
         if NAME.match(path) and not path.endswith(".env.example"):
-            if not (path.endswith("fw_pubkey.pem")
+            if not (path.endswith(PUBLIC_KEYS)
                     and "PRIVATE KEY" not in full.read_text(errors="replace")):
                 out.append((path, None, "a file that is a secret by its name"))
                 continue
@@ -125,7 +129,7 @@ def in_history(root: Path, revs: tuple[str, ...] = ("--all",)) -> list[tuple[str
         elif raw.startswith("+++ "):
             path = raw[6:].strip() if raw.startswith("+++ b/") else ""
             if path and NAME.match(path) and not path.endswith(".env.example") \
-                    and not path.endswith("fw_pubkey.pem") and (path, None) not in seen:
+                    and not path.endswith(PUBLIC_KEYS) and (path, None) not in seen:
                 seen.add((path, None))
                 out.append((sha, path, None, "a file that is a secret by its name"))
         elif raw.startswith("@@"):
