@@ -237,7 +237,8 @@ final class AppState: ObservableObject {
     }
 
     func refreshOnboarding() async {
-        if let data = try? await api.getOnboarding() {
+        let session = AccountSession.generation
+        if let data = try? await api.getOnboarding(), session == AccountSession.generation {
             onboarding = data
             onboardingLoaded = true
             onboardingDoneCached = data.done
