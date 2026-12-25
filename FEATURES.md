@@ -470,6 +470,24 @@ In the map: §4 `sandy_events.c`, §4.5 `event`, §2.4 `robot_events`.
 
 ---
 
+## Sandy knows herself
+
+Ask her in the chat or on a call, the robot's call included, in Arabic or English: "what are your
+parts?", "is your mic working?", "what can you do?", "did it work? why not?". She answers from how things
+are at that moment, not from a text about her.
+
+- Her channels: the chat, calls, the robot and phone notifications, and which of them works now.
+- The robot's parts, as the robot itself declares them: working, faulty and why, switched
+  off, or out of reach when the robot is off. A part the robot cannot test (its light, its chime, its remote) she says
+  is there but not checked. A part added to the robot later appears by itself.
+- What she can do on your account, what is switched off, and what failed the last time.
+- The last things she did in the past week, whether each one happened, and why when it did not.
+- What she cannot know she says she does not know.
+
+In the map: §2.4 `self_state`, §2.8b.
+
+---
+
 ## Alerts when something breaks
 
 When something that matters stops working, a push from the app says so, once, and once more

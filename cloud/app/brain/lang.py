@@ -22,6 +22,8 @@ from app.brain.lang_account import ACCOUNT
 
 from app.brain import lang_allowance
 
+from app.brain import lang_self
+
 AR, EN = "ar", "en"
 
 # Arabic letters only: its punctuation («،», «؟») and digits («٢٢») name no language.
@@ -1414,8 +1416,7 @@ PHRASES.update({
                    "en": "I couldn't finish «{title}». I can try again if you like."},
     "blocks_invalid_body": {"ar": "الطلب مش مفهوم.",
                 "en": "I couldn't read that request."},
-    "blocks_text_required": {"ar": "اكتب النص أول.",
-                "en": "Write the text first."},
+    "blocks_text_required": {"ar": "اكتب النص أول.", "en": "Write the text first."},
     "blocks_text_too_long": {"ar": "النص طويل كثير.",
                 "en": "That text is too long."},
     "blocks_data_too_big": {"ar": "المعلومات الإضافية كبيرة كثير.",
@@ -1445,8 +1446,7 @@ PHRASES.update({
                 "en": "This phone isn't registered for notifications."},
     "blocks_invalid_period": {"ar": "الفترة مش معروفة.",
                 "en": "I don't know that period."},
-    "blocks_not_found": {"ar": "ما لقيته.",
-                "en": "I couldn't find it."},
+    "blocks_not_found": {"ar": "ما لقيته.", "en": "I couldn't find it."},
     "blocks_not_saved": {"ar": "ما قدرت أحفظ، جرّب كمان شوي.",
                 "en": "I couldn't save it. Try again in a bit."},
     "blocks_invalid_id": {"ar": "رقم التعريف مش صحيح.",
@@ -1575,7 +1575,7 @@ PHRASES.update(lang_hub.PHRASES)
 PHRASES.update({
     "tool_said_radio_play": {"ar": "تشغيل الراديو", "en": "playing the radio"},
     "tool_said_robot_update": {"ar": "تحديث الروبوت", "en": "your robot's update"},
-    "tool_said_robot_events": {"ar": "سجل الروبوت", "en": "your robot's history"},
+    **lang_self.PHRASES, "tool_said_robot_events": {"ar": "سجل الروبوت", "en": "your robot's history"},
     "tool_said_notifications": {"ar": "إعدادات الإشعارات", "en": "your notification settings"},
     "tool_said_ir_remote": {"ar": "أزرار الريموت", "en": "your remote's buttons"},
     "tool_said_photo_change": {"ar": "تعديل صورة", "en": "changing a photo"},

@@ -25,6 +25,13 @@ def states() -> Dict[str, str]:
     return {name: cb.state for name, cb in sorted(_ALL.items())}
 
 
+def answered(name: str) -> bool:
+    """Whether the provider answered since this process started: a breaker nobody used is CLOSED
+    too, and that says nothing about it."""
+    cb = _ALL.get(name)
+    return cb is not None and cb.answered
+
+
 def status_of(exc: BaseException) -> Optional[int]:
     """The HTTP status a provider answered with, when the error carries one (the OpenAI SDK
     on the error, requests on its response, google-genai as `code`)."""
@@ -66,6 +73,7 @@ class CircuitBreaker:
         self._probe_at = 0.0
         self._failure_count = 0
         self._last_failure_time: Optional[float] = None
+        self.answered = False
         self._lock = threading.Lock()
         _ALL[name] = self
 
@@ -100,6 +108,7 @@ class CircuitBreaker:
             if self._state != self._CLOSED:
                 logger.info(f"[CB:{self.name}] → CLOSED (recovered)")
             self._state = self._CLOSED
+            self.answered = True
             self._probing = False
             self._failure_count = 0
             self._last_failure_time = None

@@ -449,7 +449,8 @@ def test_a_true_sentence_stands_on_the_tool_that_did_it(said, tool):
 _CLAIMS_NOTHING = {
     "board_list", "day_brief", "device_state", "face_move", "face_show", "fill_status", "listen_sessions",
     "page_browse", "page_fill", "page_read", "person_recall", "photo_look", "photos_find", "recall",
-    "robot_events", "rule_list", "service_read", "skill_list", "skill_open", "summarize", "table_list", "table_query",
+    "robot_events", "rule_list", "self_state", "service_read", "skill_list", "skill_open", "summarize", "table_list",
+    "table_query",
     "task_list", "weather", "web_search"}
 
 
