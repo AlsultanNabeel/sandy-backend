@@ -57,21 +57,23 @@ _RATE_RE = re.compile(r"rate=(\d+)")
 _CHANNELS = 1
 _SAMPLE_WIDTH = 2  # 16-bit / LINEAR16
 
-_DEFAULT_BASE = os.getenv("SANDY_TTS_STYLE_BASE", "Speak natural Palestinian Arabic dialect. ")
+# Said of every mood in place of his dialect, when set.
+_BASE = os.getenv("SANDY_TTS_STYLE_BASE", "").strip()
+_MOODS = ("neutral", "calm", "happy", "playful", "excited", "sad", "stressed", "angry",
+          "frustrated", "empathetic")
 
-# كل مود قابل للتخصيص عبر SANDY_TTS_STYLE_<MOOD>.
-_MOOD_INSTRUCTIONS: dict = {
-    "neutral": os.getenv("SANDY_TTS_STYLE_NEUTRAL") or (_DEFAULT_BASE + "Neutral mood."),
-    "calm": os.getenv("SANDY_TTS_STYLE_CALM") or (_DEFAULT_BASE + "Calm mood."),
-    "happy": os.getenv("SANDY_TTS_STYLE_HAPPY") or (_DEFAULT_BASE + "Happy mood."),
-    "playful": os.getenv("SANDY_TTS_STYLE_PLAYFUL") or (_DEFAULT_BASE + "Playful mood."),
-    "excited": os.getenv("SANDY_TTS_STYLE_EXCITED") or (_DEFAULT_BASE + "Excited mood."),
-    "sad": os.getenv("SANDY_TTS_STYLE_SAD") or (_DEFAULT_BASE + "Sad mood."),
-    "stressed": os.getenv("SANDY_TTS_STYLE_STRESSED") or (_DEFAULT_BASE + "Stressed mood."),
-    "angry": os.getenv("SANDY_TTS_STYLE_ANGRY") or (_DEFAULT_BASE + "Angry mood."),
-    "frustrated": os.getenv("SANDY_TTS_STYLE_FRUSTRATED") or (_DEFAULT_BASE + "Frustrated mood."),
-    "empathetic": os.getenv("SANDY_TTS_STYLE_EMPATHETIC") or (_DEFAULT_BASE + "Empathetic mood."),
-}
+
+def _style(mood: str) -> str:
+    """How a piece is read: in the dialect of whoever it is for, in this mood (one of `_MOODS`,
+    each with its own words in SANDY_TTS_STYLE_<MOOD>)."""
+    from app.brain.persona import DIALECT_PRESETS, dialect_of
+    from app.utils.user_profiles import current_user_id
+    mood = mood if mood in _MOODS else "neutral"
+    own = os.getenv(f"SANDY_TTS_STYLE_{mood.upper()}")
+    if own:
+        return own
+    accent = DIALECT_PRESETS[dialect_of(current_user_id())]["english"]
+    return f"{_BASE or f'Speak natural {accent} Arabic dialect.'} {mood.capitalize()} mood."
 
 
 def _rate_of(mime: str) -> int:
@@ -112,7 +114,7 @@ def _do_synthesize(text: str, mood: str, api_key: str) -> Optional[bytes]:
 def _ask(text: str, mood: str, api_key: str, timeout_ms: int) -> Optional[bytes]:
     from google.genai import types
 
-    style = _MOOD_INSTRUCTIONS.get(mood) or _MOOD_INSTRUCTIONS["neutral"]
+    style = _style(mood)
     client = _get_genai_client(api_key)
 
     # TTS models don't support system_instruction.

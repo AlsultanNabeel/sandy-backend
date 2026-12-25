@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
-from app.brain.persona import DIALECT_PRESETS
+from app.brain.persona import DIALECT_PRESETS, dialect_line
 from app.brain.reply_length import rule as length_rule
 from app.features import robot_voice, users_store
 
@@ -82,9 +82,10 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if on_robot is not None and not robot_voice.set_wanted(uid, on_robot):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
     out = {"ok": True, **_status(uid)}
-    if reply_length:
-        # This turn's prompt, and a whole call's, was built before the change: from now on, this.
-        out["rule"] = length_rule(uid)
+    # This turn's prompt, and a whole call's, was built before the change: from now on, this.
+    changed = [*([dialect_line(uid)] if dialect else []), *([length_rule(uid)] if reply_length else [])]
+    if changed:
+        out["rule"] = "\n".join(changed)
     if on_robot:
         # On with no robot that can speak now: she says so, and replies stay on the phone.
         node_id, why = robot_voice.robot(uid)

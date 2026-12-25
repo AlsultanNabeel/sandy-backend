@@ -72,9 +72,11 @@ _phrase_failed: Dict[str, float] = {}
 
 
 def _phrase(key: str, language: str) -> List[bytes]:
-    """A short sentence in her voice as 24 kHz chunks, made once a language in this worker
-    (Gemini's text to speech); none when it cannot be made."""
-    name = f"{key}:{language}"
+    """A short sentence in her voice as 24 kHz chunks, made once a language and accent
+    in this worker (Gemini's text to speech, `gemini_tts._style`); none when it cannot be made."""
+    from app.brain.persona import dialect_of
+    from app.utils.user_profiles import current_user_id
+    name = f"{key}:{language}:{dialect_of(current_user_id())}"
     with _phrases_lock:
         if name in _phrases:
             return _phrases[name]

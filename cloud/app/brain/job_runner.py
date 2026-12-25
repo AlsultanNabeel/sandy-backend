@@ -107,8 +107,9 @@ def _gather(job_id: str, uid: str, request: str, ctx: TurnCtx) -> str:
 
 
 def _answer(uid: str, request: str, found: str, *, tables: bool = False) -> str:
+    from app.brain.persona import spoken_arabic
     from app.features.rules_store import rules_block
-    language = "English" if lang.current() == lang.EN else "Arabic"
+    language = "English" if lang.current() == lang.EN else spoken_arabic(uid)
     mine = rules_block(uid)
     resp = background.call("job_result", [
         {"role": "system", "content": _RESULT.format(language=language, request=request)

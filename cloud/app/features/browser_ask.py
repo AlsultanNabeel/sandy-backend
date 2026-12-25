@@ -362,7 +362,8 @@ def _judged(text: str, user_id: str) -> Optional[Dict[str, Any]]:
     """What the page says of the form, ``{accepted, reason}``; None when it cannot be told (it
     was still sent, and that is all that is said)."""
     from app.brain import background, lang
-    language = "English" if lang.current() == lang.EN else "Arabic"
+    from app.brain.persona import spoken_arabic
+    language = "English" if lang.current() == lang.EN else spoken_arabic(user_id)
     try:
         answer = background.call("fill_result", [
             {"role": "system", "content": _RESULT_PROMPT.format(language=language)},

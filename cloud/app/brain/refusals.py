@@ -46,7 +46,7 @@ def step(complete: Callable, messages: List[Dict[str, Any]], specs: List[Dict[st
     if not first:
         return None
     why, before = reply.refused, messages[1:-2]
-    if before and all(m["role"] in ("user", "assistant") for m in before):
+    if before and all(m["role"] in ("user", "assistant", "system") for m in before):
         note = {"role": "system", "content": UNSEEN_NOTES[why]}
         again = complete([messages[0], messages[-2], note, messages[-1]], specs, on_text=on_text)
         if again is not None and not again.refused:

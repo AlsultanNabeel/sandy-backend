@@ -136,7 +136,7 @@ def test_a_sentence_typed_in_the_app_reaches_the_next_voice_call(store, monkeypa
     vt.clear_instruction_cache()
     monkeypatch.setattr("app.utils.tenant_version.version_for", lambda t: 3)
     monkeypatch.setattr(vt, "_shared_get", lambda k, v, g: None)
-    monkeypatch.setattr(vt, "_shared_put", lambda k, v, g, t: None)
+    monkeypatch.setattr(vt, "_shared_put", lambda *_a: None)
     monkeypatch.setattr(vt, "_system_instruction_body",
                         lambda cid, gate_on: "persona\n" + vt._PAST_RECORD_NOTE)
 

@@ -144,11 +144,12 @@ def _written(uid: str, week: Dict[str, List[Dict[str, Any]]]) -> str:
     from app.errors import SandyError
     try:
         from app.brain import background
-        from app.brain.persona import build_effective_persona
+        from app.brain.persona import build_effective_persona, dialect_line
         from app.features.rules_store import rules_block
         from app.utils.user_profiles import address_instruction
         system = (build_effective_persona(uid) + WEEK_PROMPT + " " + lang.say("nudge_write_in")
-                  + "\n" + address_instruction() + "\n" + rules_block(uid))
+                  + "\n" + address_instruction() + "\n" + rules_block(uid)
+                  + "\n" + dialect_line(uid))
         result = background.call(KIND, [{"role": "system", "content": system},
                                         {"role": "user", "content": json.dumps(week, ensure_ascii=False)}],
                                  priority=background.BACKGROUND, user_id=uid, max_tokens=400)

@@ -12,7 +12,7 @@ from brain_fakes import A, brain_db, chat_lines  # noqa: F401
 from test_browser_fill import world  # noqa: F401
 
 from app.api.voice_ws import tools as voice_tools
-from app.brain import context, lang, step_lines, tools
+from app.brain import context, lang, past_turns, step_lines, tools
 from app.brain.ctx import TurnCtx
 from app.features import browser_job, browser_store
 from app.utils.user_profiles import active_user_profile_context
@@ -86,7 +86,7 @@ def test_a_long_searchs_result_is_in_what_she_remembers_of_the_chat(world, monke
     while time.monotonic() < deadline and not stm.load(C7, "userA"):
         time.sleep(0.1)
     _, seen = stm.history(C7, "userA")
-    [told] = [m for m in context.history_messages(seen) if m["role"] == "assistant"]
+    [told] = [m for m in past_turns.messages(seen) if m["role"] == "assistant"]
     assert told["content"].startswith("هاد اللي لقيته على booking.com")
     assert told["content"].endswith("1. Hotel Sol, 95 EUR, 8.6")
 

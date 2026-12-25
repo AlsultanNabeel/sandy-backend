@@ -291,10 +291,11 @@ def _think(doc: Dict[str, Any], spec: Dict[str, Any], diff: Dict[str, Any], befo
 
 def _think_messages(spec: Dict[str, Any], diff: Dict[str, Any], before: Dict[str, Any]) -> List[Dict[str, Any]]:
     from app.brain import tools_skills
+    from app.brain.persona import spoken_arabic
     from app.brain.tools_tasks import without_way
     from app.features.rules_store import rules_block
     from app.utils.user_profiles import current_user_id
-    language = "English" if spec.get("lang") == lang.EN else "Arabic"
+    language = "English" if spec.get("lang") == lang.EN else spoken_arabic(current_user_id())
     # The skill it works by, its active version, read now (`tools_skills.method`).
     way = tools_skills.method(spec, current_user_id() or "")
     # His rules shape the message he gets, as they shape a reply (the review judges, it keeps none).
@@ -310,8 +311,9 @@ def _think_messages(spec: Dict[str, Any], diff: Dict[str, Any], before: Dict[str
 
 
 def _review(spec: Dict[str, Any], diff: Dict[str, Any], message: str, uid: str) -> str:
+    from app.brain.persona import spoken_arabic
     from app.brain.tools_tasks import without_way
-    language = "English" if spec.get("lang") == lang.EN else "Arabic"
+    language = "English" if spec.get("lang") == lang.EN else spoken_arabic(uid)
     return _text(background.call("task_review", [
         {"role": "system", "content": _REVIEW.format(
             instructions=without_way(spec.get("instructions", "")),

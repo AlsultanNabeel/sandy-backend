@@ -434,7 +434,7 @@ def test_the_instruction_cache_crosses_the_worker_boundary(monkeypatch):
     monkeypatch.setattr(vt, "_shared_get",
                         lambda k, v, g: store.get(f"{k}:{v}:{g}"))
     monkeypatch.setattr(vt, "_shared_put",
-                        lambda k, v, g, t: store.__setitem__(f"{k}:{v}:{g}", t))
+                        lambda k, v, g, t, _began=None: store.__setitem__(f"{k}:{v}:{g}", t))
     monkeypatch.setattr("app.utils.tenant_version.version_for", lambda t: 3)
     # The write is fired onto the background pool — the robot is already waiting
     # and whoever comes next is the one who benefits. Run it inline so the test
