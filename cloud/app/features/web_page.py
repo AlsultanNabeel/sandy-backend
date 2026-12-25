@@ -228,8 +228,7 @@ def _ip(host: str) -> Any:
 
 
 def _public(host: str) -> List[str]:
-    """The name's addresses, to be opened at (`http_read.open_at`); PageError unless every one of
-    them is public."""
+    """The addresses to open the name at; PageError unless every one of them is public."""
     literal = _ip(host)
     try:
         found = [literal] if literal else [
