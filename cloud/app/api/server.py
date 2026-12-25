@@ -74,6 +74,16 @@ class _TurnsRunning:
                 self._by_user.pop(user_id, None)
 
 
+# Line ends to a reader that splits on Unicode lines, as the app's does: inside a reply they
+# would cut its event in two, and the turn's `done` would never be read.
+_LINE_ENDS = str.maketrans({"\x85": "\\u0085", "\u2028": "\\u2028", "\u2029": "\\u2029"})
+
+
+def _sse(obj) -> str:
+    """One event of a stream, on one line whatever its words hold."""
+    return f"data: {json.dumps(obj, ensure_ascii=False).translate(_LINE_ENDS)}\n\n"
+
+
 def _still_processing() -> dict:
     return {"error": "still_processing", "message": lang.say("still_answering")}
 
@@ -532,9 +542,6 @@ def create_app(*, mongo_db=None):
 
         sse_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
-        def _sse(obj) -> str:
-            return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
-
         # A retry of a send the network cut: replay the stored reply, or wait for the running one.
         cmid = _client_msg_id(body)
         cid = str(body.get("conversation_id") or "").strip()
@@ -645,10 +652,10 @@ def create_app(*, mongo_db=None):
                     break
                 # A tool about to run ({"step": name}) or a piece of the reply.
                 event = item if isinstance(item, dict) else {"text": item}
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                yield _sse(event)
 
             if outcome.get("error"):
-                yield f"data: {json.dumps({'error': 'internal_error'})}\n\n"
+                yield _sse({"error": "internal_error"})
                 return
 
             payload = dict(outcome.get("result") or {})
