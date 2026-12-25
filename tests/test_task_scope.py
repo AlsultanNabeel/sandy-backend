@@ -365,3 +365,17 @@ def test_new_words_drop_the_answer_of_a_batch_on_the_old_ones(world):
         assert tasks.state(doc["id"])["batch_id"] == "b1"       # only its name: it does the same
         tasks.edit(doc["id"], instructions="بس الفواكه")
         assert not tasks.state(doc["id"])["batch_id"]
+
+
+def test_news_of_a_list_is_told_when_a_row_is_called_as_the_list_is(world):
+    """«حليب» added was held back for good: «قائمة التسوق» in the code's own line was read as his
+    old item «تسوق»."""
+    doc = _task(SHOPPING)
+    with active_user_profile_context(A):
+        items.add("shopping", "تسوق")
+    _run(doc)
+    world.sent.clear()
+    with active_user_profile_context(A):
+        items.add("shopping", "حليب")
+    _run(doc)
+    assert len(world.sent) == 1 and "حليب" in world.sent[0]
