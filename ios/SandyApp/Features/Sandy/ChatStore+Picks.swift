@@ -126,4 +126,13 @@ extension ChatStore {
         messages[idx].offlineSince = .distantPast
         waitOffline(api, line: messages[idx].id, cid: cid, clientMsgID: clientMsgID)
     }
+
+    /// What an edited line carries: what it had, then what he picked while editing (four in all, as
+    /// the server keeps: the ones just picked stay), and which of them are still to go up.
+    static func carried(by line: ChatMessage, adding: [ChatAttachment],
+                        picks: [WaitingPick]) -> ([ChatAttachment], [WaitingPick]) {
+        let room = max(0, AttachmentComposer.maxItems - adding.count)
+        let files = Array(line.attachments.prefix(room)) + adding
+        return (files, (line.picks + picks).filter { pick in files.contains { $0.id == pick.id } })
+    }
 }
