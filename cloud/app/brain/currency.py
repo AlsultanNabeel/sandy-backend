@@ -99,8 +99,8 @@ def tell(out: Dict[str, Any], data: Mapping[str, Any], first: str, line: str) ->
     more = notes(data, first)
     out["money"] = told(data)
     out["reply"] = " ".join([line.replace("{money}", out["money"]), *more])
-    if more:
-        out["tell"] = "tell him everything the reply says"
+    if more or "paid_currency" in data:
+        out["tell"] = "tell him everything the reply says, both amounts when there are two"
 
 
 def _named(value: Any, ctx: TurnCtx) -> str:
