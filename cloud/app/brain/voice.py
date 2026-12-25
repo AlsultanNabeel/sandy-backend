@@ -88,6 +88,9 @@ def _tagged(result: Dict[str, Any]) -> Dict[str, Any]:
         if result.get("radio"):
             # What the device does (`tool_rounds._ToolRounds.radio_to_device`), never for the model.
             out["radio"] = result["radio"]
+        if result.get("did"):
+            # What the reading says she did before (`honesty.with_past`), taken by the call too.
+            out["did"] = result["did"]
         return out
     if result.get("broke"):
         return {"handled": False, "ok": False,
@@ -112,7 +115,7 @@ def _dumps(value: Any) -> str:
 
 
 def _brief(result: Dict[str, Any]) -> str:
-    keep = {k: v for k, v in result.items() if k not in ("ok", "reply", "broke")}
+    keep = {k: v for k, v in result.items() if k not in ("ok", "reply", "broke", "did")}
     text = _dumps(keep)
     while len(text) > BRIEF_MAX:
         lists = [k for k, v in keep.items() if isinstance(v, list) and v]

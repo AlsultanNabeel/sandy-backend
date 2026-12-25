@@ -180,7 +180,8 @@ class _ToolRounds:
                            fc.name, TOOL_TIMEOUT_S)
             return {"ok": False, "unsure": True, "reply": _TOOL_TIMED_OUT}
         if result.get("ok"):
-            self.turn_worked.append(fc.name)
+            # What she reads she did before backs saying it (`honesty.with_past`).
+            self.turn_worked.extend([fc.name, *(result.get("did") or [])])
             self.ran[fc.id] = str(result.get("reply") or "")
             if result.get("radio"):
                 await self.radio_to_device(result["radio"])

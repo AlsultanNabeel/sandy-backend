@@ -265,6 +265,11 @@ def actions(runs: Any, limit: int) -> Any:
     return UNKNOWN if runs == UNKNOWN else [_row(r, _outcome(r)) for r in runs[:limit]]
 
 
+def worked(runs: Any, limit: int) -> List[str]:
+    """The tools that worked among those ``actions`` gives: what a reply may say she did (`honesty`)."""
+    return [] if runs == UNKNOWN else list(dict.fromkeys(r["name"] for r in runs[:limit] if r["ok"]))
+
+
 def last_failed(runs: Any) -> Any:
     """The abilities whose newest try did not work, and why."""
     if runs == UNKNOWN:

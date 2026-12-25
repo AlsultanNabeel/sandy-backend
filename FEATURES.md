@@ -499,6 +499,8 @@ are at that moment, not from a text about her.
 - What she can do on your account, what is switched off, and what failed the last time.
 - The last things she did in the past week, whether each one happened, and why when it did not.
 - What she cannot know she says she does not know.
+- In the chat a question about her is answered from a fresh reading, also with a typo in it; on a call,
+  an answer given without one is checked at once.
 
 In the map: §2.4 `self_state`, §2.8b.
 

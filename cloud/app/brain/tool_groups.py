@@ -184,7 +184,9 @@ def asks(message: str) -> bool:
     text = _MARKS.sub("", str(message or "")).translate(_FOLD).strip()
     if len(text) > _ASKS_CHARS:
         return False
-    return bool(_ASKS.search(text) or (_MAYBE.search(text) and pointed_at(message)))
+    # About herself: an answer from the light model's head would stand («كل القطع شغالة», 25 Dec 2026).
+    groups = pointed_at(message)
+    return bool(_ASKS.search(text) or "self" in groups or (_MAYBE.search(text) and groups))
 
 
 def _kept_for(thread_id: str) -> Set[str]:

@@ -39,7 +39,7 @@ from app.brain.lang import say
 from app.config import ROUTE_BUDGET_S
 from app.brain.categorize import categorize_later
 from app.brain import when as W
-from app.features import users_store
+from app.features import trace_store, users_store
 from app.utils.user_profiles import current_user_id
 
 MAX_TEXT_CHARS = 2000
@@ -305,8 +305,14 @@ def register_blocks_api(app):
         # `said`: the line the app shows under the message, in his language: what was taken
         # out is back, or (when the turn only added) what it added is gone.
         only_added = all(c.get("op") == "created" for c in picked)
-        return jsonify({"ok": True, "undone": changes.undo(picked),
-                        "said": say("undo_said_removed" if only_added else "undo_said_back")}), 200
+        said = say("undo_said_removed" if only_added else "undo_said_back")
+        names = list(dict.fromkeys(decrypt_field(c.get("label") or "") for c in picked))
+        # On the trace as her own undo is, so «شو آخر شي عملتيه؟» knows of it (`features/self_state`).
+        trace = trace_store.Trace(current_user_id(), "board")
+        done = changes.undo(picked)
+        trace.add_tool("undo", {}, {"ok": bool(done), "reply": f"{said}: " + "، ".join(n for n in names[:3] if n)})
+        trace.finish(reply=said, routed_by="undo")
+        return jsonify({"ok": True, "undone": done, "said": said}), 200
 
     @app.route("/api/budget", methods=["POST"])
     @require_tenant

@@ -48,7 +48,8 @@ def self_state(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return {"ok": True, **S.abilities(ctx.user_id), "services": S.services(runs), "connected": S.connected(),
                 "last_try_failed": S.last_failed(runs)}
     if about == "actions":
-        return {"ok": True, "actions": S.actions(S.did(ctx.user_id), ACTIONS_FULL)}
+        runs = S.did(ctx.user_id)
+        return {"ok": True, "actions": S.actions(runs, ACTIONS_FULL), "did": S.worked(runs, ACTIONS_FULL)}
     node = S.robot()
     out: Dict[str, Any] = {"ok": True}
     if about == "overview":
@@ -64,7 +65,8 @@ def self_state(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         out["wait_for_new_month"] = can["wait_for_new_month"]
     out.update(abilities_on={group: len(names) for group, names in can["on"].items()},
                abilities_off=can["off"], services=S.services(runs), connected=S.connected(),
-               last_try_failed=S.last_failed(runs), last_actions=S.actions(runs, ACTIONS_BRIEF))
+               last_try_failed=S.last_failed(runs), last_actions=S.actions(runs, ACTIONS_BRIEF),
+               did=S.worked(runs, ACTIONS_BRIEF))
     return out
 
 
