@@ -1,12 +1,13 @@
 """His month's spending against the limit he set: what the model is told once an expense is saved,
-by talk (`tools_blocks.remember`) or from a receipt (`tools_receipts`)."""
+by talk (`tools_blocks.remember`) or from a receipt (`tools_receipts`); and the sums of a period."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.blocks import entries
 from app.brain.ctx import TurnCtx
+from app.features import money
 
 
 def spending_of(user_id: str) -> Optional[Tuple[float, float]]:
@@ -42,3 +43,26 @@ def after_expense(ctx: TurnCtx, out: Dict[str, Any]) -> None:
         # Past his month's limit: her face is worried, with no sound (`face_events`).
         from app.features import face_events
         face_events.on(ctx.user_id, "urgent")
+
+
+def spent(rows: List[Dict[str, Any]], mine: str = "") -> Optional[Dict[str, Any]]:
+    """«قديش صرفت؟»: the total, count and per-category sums of every expense row, ready, in his
+    currency; ``waiting`` are those whose value in it is not known yet, outside the sums."""
+    total, count, waiting = 0.0, 0, 0
+    by_category: Dict[str, float] = {}
+    for r in rows:
+        amount = money.number((r.get("data") or {}).get("amount"))
+        if r.get("kind") != "expense":
+            continue
+        if amount is None or not entries.in_currency(r["data"], mine):
+            waiting += bool((r.get("data") or {}).get("paid_currency") or amount is not None)
+            continue
+        total, count = total + amount, count + 1
+        cat = str((r.get("data") or {}).get("category") or "other")
+        by_category[cat] = by_category.get(cat, 0) + amount
+    if not count and not waiting:
+        return None
+    return {"total": round(total, 2), "count": count,
+            **({"currency": mine} if mine else {}), **({"waiting_for_a_rate": waiting} if waiting else {}),
+            "by_category": {k: round(v, 2) for k, v in by_category.items()},
+            "note": "هاد المجموع الصح من كل الصفوف؛ استعمليه ولا تجمعي بنفسك."}

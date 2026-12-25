@@ -34,12 +34,12 @@ def rate(base: str, quote: str, day: date) -> Optional[float]:
     if key in _known:
         return _known[key]
     try:
-        answer = http_read.call("GET", f"{URL}/{base}/{quote}", within=WITHIN_S, max_bytes=20_000,
+        reply = http_read.call("GET", f"{URL}/{base}/{quote}", within=WITHIN_S, max_bytes=20_000,
                                 params={"date": day.isoformat()}, allow_redirects=False)
-        if answer.status_code != 200:
-            logger.warning("[rates] no rate: HTTP %s", answer.status_code)
+        if reply.status_code != 200:
+            logger.warning("[rates] no rate: HTTP %s", reply.status_code)
             return None
-        body = answer.json()
+        body = reply.json()
         found, of = float(body["rate"]), date.fromisoformat(str(body["date"])[:10])
     except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         logger.warning("[rates] no rate: %s", type(exc).__name__)

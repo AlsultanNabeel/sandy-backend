@@ -43,7 +43,7 @@ def day_of(at: Any = None) -> date:
     return as_utc(at or datetime.now(USER_TZ)).astimezone(USER_TZ).date()
 
 
-def _number(value: Any) -> Optional[float]:
+def number(value: Any) -> Optional[float]:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
@@ -58,15 +58,15 @@ def valued(amount: float, currency: str, mine: str, day: date) -> Dict[str, Any]
 
 def paid(data: Mapping[str, Any]) -> tuple[Optional[float], str]:
     """What he handed over and in what: the other currency's when its value is ours, else the amount."""
-    if data.get("paid_currency") and ("rate" in data or _number(data.get("amount")) is None):
-        return _number(data.get("paid")), str(data["paid_currency"])
-    return _number(data.get("amount")), str(data.get("currency") or "")
+    if data.get("paid_currency") and ("rate" in data or number(data.get("amount")) is None):
+        return number(data.get("paid")), str(data["paid_currency"])
+    return number(data.get("amount")), str(data.get("currency") or "")
 
 
 def again(data: Mapping[str, Any], mine: str, day: date) -> Optional[Dict[str, Any]]:
     """``data`` with its value in ``mine``; None when there is nothing to change, or no rate yet."""
     amount, currency = paid(data)
-    if amount is None or not currency or (data.get("currency") == mine and _number(data.get("amount")) is not None):
+    if amount is None or not currency or (data.get("currency") == mine and number(data.get("amount")) is not None):
         return None
     new = valued(amount, currency, mine, day)
     if "amount" not in new:

@@ -5,11 +5,10 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from app.brain import lang
-from app.brain.ctx import refused
+from app.brain.ctx import TurnCtx, refused
 from app.brain.matching import match_key
 from app.features import money, users_store
 
@@ -92,12 +91,54 @@ def notes(data: Mapping[str, Any], first: str = "") -> List[str]:
     return out
 
 
-def priced(user_id: str, amount: float, code: str, day: date) -> Tuple[Optional[Dict[str, Any]], str]:
-    """(the money fields of an expense, his currency when this kept it for the first time). ``code``
-    is what he named, "" for none; None when his own is not known and must be asked for."""
-    mine = users_store.get_currency(user_id)
+def tell(out: Dict[str, Any], data: Mapping[str, Any], first: str, line: str) -> None:
+    """The money of an expense just saved or corrected, on the tool's answer: in both currencies
+    when there are two. ``line`` is the reply, with `{money}` in it."""
+    if "currency" not in data and "paid_currency" not in data:
+        return
+    more = notes(data, first)
+    out["money"] = told(data)
+    out["reply"] = " ".join([line.replace("{money}", out["money"]), *more])
+    if more:
+        out["tell"] = "tell him everything the reply says"
+
+
+def _named(value: Any, ctx: TurnCtx) -> str:
+    """The currency the model took from his line, only when his line names it: never its guess."""
+    code = money.code(value)
+    return code if code and his(ctx.user_id, code, ctx.message or ctx.heard) else ""
+
+
+def priced(data: Dict[str, Any], ctx: TurnCtx) -> Tuple[Optional[Dict[str, Any]], str]:
+    """(a new expense's data with its money worked out, his currency when this kept it for the first
+    time). None when his own is not known and must be asked for."""
+    amount, code = money.number(data.get("amount")), _named(data.get("currency"), ctx)
+    rest = {k: v for k, v in data.items() if k not in money.FIELDS}
+    if amount is None:
+        return rest, ""
+    mine = users_store.get_currency(ctx.user_id)
     first = "" if mine else code
-    if first and not money.choose(user_id, first):
+    if first and not money.choose(ctx.user_id, first):
         return None, ""
     mine = mine or code
-    return (money.valued(amount, code or mine, mine, day) if mine else None), first
+    return ({**rest, **money.valued(amount, code or mine, mine, money.day_of())} if mine else None), first
+
+
+def corrected(row: Dict[str, Any], said: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """An expense's money fields after his correction («لا ثلاثين», «بالدولار مش شيكل»); {} when it
+    is about something else. A number alone is of what he paid, in the currency he paid it."""
+    data, amount = row.get("data") or {}, money.number(said.get("amount"))
+    code = _named(said.get("currency"), ctx)
+    if amount is None and not code:
+        return {}
+    was, paid_in = money.paid(data)
+    mine = users_store.get_currency(ctx.user_id)
+    if amount is not None and code and code == mine and data.get("paid_currency") not in (None, "", mine):
+        # «طلعت عليّ ٧٥ شيكل»: his own word for its value; what he paid stays.
+        return {"amount": amount, "currency": mine, "paid": data["paid"], "paid_currency": data["paid_currency"]}
+    amount, code = was if amount is None else amount, code or paid_in
+    if amount is None:
+        return {}
+    if not code:
+        return {"amount": amount}   # from before a currency was asked for
+    return money.valued(amount, code, mine or code, money.day_of(row.get("at")))
