@@ -368,6 +368,20 @@ def tools_between(user_id: str, since: datetime) -> List[Dict[str, Any]]:
     return out
 
 
+def recent_tools(user_id: str, *, days: int = 7, turns: int = 60) -> List[Dict[str, Any]]:
+    """His own newest tool runs, newest first: {at, source, name, ok, result}, from his last
+    ``turns`` turns that ran one. ``result`` opens the sealed result when called (None without the
+    memory key). A read that fails raises: nothing found and not read are two answers."""
+    if get_db() is None or not user_id:
+        return []
+    rows = _collection(user_id).find(
+        {"at": {"$gte": _now() - timedelta(days=days)}, "tools.0": {"$exists": True}},
+        {"at": 1, "source": 1, "tools": 1}).sort("at", -1).limit(turns)
+    return [{"at": row["at"], "source": row.get("source") or "", "name": t.get("name") or "",
+             "ok": bool(t.get("ok")), "result": lambda sealed=t.get("result"): _open(sealed, True)}
+            for row in rows for t in reversed(row.get("tools") or [])]
+
+
 # ── the owner's reads, across users ──────────────────────────────────────────
 
 def _raw():

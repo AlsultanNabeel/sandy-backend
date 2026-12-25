@@ -109,6 +109,13 @@ def fails_in_row(what: str) -> int:
         return _in_row.get(what, 0)
 
 
+def tried(what: str) -> bool:
+    """Whether it was tried since this process started: no fails of what was never tried says
+    nothing about it."""
+    with _lock:
+        return what in _in_row
+
+
 def _backup_at(db) -> Optional[datetime]:
     row = db[COLL].find_one({"_id": "backup"}) if db is not None else None
     return _utc((row or {}).get("at"))

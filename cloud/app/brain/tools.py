@@ -23,6 +23,7 @@ from app.brain import tools_ir as IR
 from app.brain import tools_notify as NO
 from app.brain import tools_robot_events as RV
 from app.brain import tools_robot_update as RU
+from app.brain import tools_self as SF
 from app.brain import tools_settings as ST
 from app.brain import tools_skills as SK
 from app.brain import tools_jobs as J
@@ -248,7 +249,6 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "skill_update": SK.skill_update, "skill_rollback": SK.skill_rollback, "skill_delete": SK.skill_delete,
     "rule_save": L.rule_save, "rule_list": L.rule_list, "rule_update": L.rule_update,
     "rule_delete": L.rule_delete,
-    # Never offered to the model: only an offer's held question or the app's button runs it.
     "suggestion_accept": L.suggestion_accept,
     "weekly_summary_set": L.weekly_summary_set,
     **TB.HANDLERS, **BD.HANDLERS,
@@ -261,11 +261,15 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     **LY.HANDLERS,
     **RU.HANDLERS,
     **RV.HANDLERS,
+    **SF.HANDLERS,
     **ID.HANDLERS,
     # Offered on the robot's call alone (`voice.declarations`).
     **FC.HANDLERS,
 }
 
+
+# Run by an offer's yes or the app's button, never offered to the model.
+NEVER_OFFERED = frozenset({"suggestion_accept"})
 
 # What a held action keeps open, closed when its question is let go (`confirm.let_go`).
 LET_GO: Dict[str, Callable[[Dict[str, Any]], None]] = {"page_fill": BW.page_fill_let_go,
@@ -303,11 +307,12 @@ def _offered_core(user_id: str) -> List[Dict[str, Any]]:
     settings (`tools_notify`) are every account's, as the app's screens for them are, and so is
     what happened on his robot (`tools_robot_events`), as the app's page for it is, and his remotes'
     buttons (`tools_ir`) and his devices' names, rooms and deletes (`tools_devices`), as the device
-    sheet's are, her dialect and his budget (`tools_settings`), as the app's fields are, and how
-    his screens are arranged (`tools_layout`), as the app's editor is."""
+    sheet's are, her dialect and his budget (`tools_settings`), as the app's fields are, how
+    his screens are arranged (`tools_layout`), as the app's editor is, and her own state
+    (`tools_self`)."""
     from app.features import scene_store
     # His album (`tools_photos`) whenever the album store is up.
-    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS, *IR.SCHEMAS, *DV.SCHEMAS, *ST.SCHEMAS, *LY.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
+    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS, *IR.SCHEMAS, *DV.SCHEMAS, *ST.SCHEMAS, *LY.SCHEMAS, *SF.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
     if scene_store.offered(user_id):
         return _schemas() + more
     return [d for d in _schemas() if d["name"] not in scene_store.TOOLS] + more
