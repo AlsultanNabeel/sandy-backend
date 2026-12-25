@@ -52,3 +52,4 @@ nothing is open. Security details of a hole still open are never written here.
 | App sign-in | The last account's name could stay for the next one | Drop a profile that lands after a sign-out |
 | App | A taken scene name, a running focus session and every Wi-Fi refusal read as a general failure | Fix a refusal told by the words shown, not its code |
 | App chat | A photo added while editing the last line was dropped with nothing said | Fix a photo picked while editing the last line being dropped |
+| App ask bar | Of several lines past their window only the last came back, and only one waiting line went when back online | Fix lines written offline in the ask bar being lost |
