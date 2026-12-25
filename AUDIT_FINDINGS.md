@@ -44,3 +44,4 @@ nothing is open. Security details of a hole still open are never written here.
 | App tasks | A monthly task late past a short month moved to that month's last day (31 January to 28 March) | Keep a late monthly task on its own day |
 | App log | An expense deleted, refused or edited on the phone still counted as first written | Take a deleted expense out of My Life's total |
 | App chat | The history reloading brought back a conversation just deleted; a list asked for before a sign-out could land after it | Keep a deleted conversation off the list while its undo is offered |
+| App radio | A call that began while a reply was read aloud left the radio at a whisper for good | Bring the radio back up when a call cuts a reply being read |
