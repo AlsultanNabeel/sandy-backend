@@ -163,14 +163,3 @@ def test_no_scheduled_job_starts_once_the_worker_is_ending(monkeypatch, name):
     assert scheduler.running
     stopping.finish_turns()
     assert not scheduler.running and runner._scheduler is None and ran == []
-
-
-def test_one_that_does_not_stop_never_keeps_the_turns_from_being_waited_for(monkeypatch):
-    stopped = []
-
-    def broken():
-        raise RuntimeError("stuck")
-    monkeypatch.setattr(stopping, "_at_end", [])
-    stopping.when_ending(broken)
-    stopping.when_ending(lambda: stopped.append(1))
-    assert stopping.finish_turns() == 0 and stopped == [1]

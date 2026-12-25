@@ -12,14 +12,11 @@ row): `in_a_turn` starts it, and the worker waits for those still going before i
 
 from __future__ import annotations
 
-import logging
 import os
 import signal
 import threading
 import time
 from typing import Any, Callable, List, Set
-
-logger = logging.getLogger(__name__)
 
 STOPPING = threading.Event()
 # From the stop signal, how long the turns may take: under gunicorn's `--graceful-timeout` (25 s,
@@ -54,10 +51,7 @@ def finish_turns() -> int:
     left. Before the interpreter's own exit, after which no pool takes work."""
     until = (_stopping_at or time.monotonic()) + TURNS_WAIT_S
     for stop in _at_end:
-        try:
-            stop()
-        except Exception:  # noqa: BLE001 - the worker ends either way
-            logger.exception("[stopping] %s did not stop", getattr(stop, "__module__", stop))
+        stop()
     for thread in list(_turns):
         thread.join(max(0.0, until - time.monotonic()))
     return len(_turns)

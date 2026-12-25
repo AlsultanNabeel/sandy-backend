@@ -129,6 +129,6 @@ def stop() -> None:
     """The worker is ending: no job starts from here on (one due now runs on the next worker's
     first tick). Left running, it handed jobs to a pool the interpreter had already closed."""
     global _started, _scheduler
-    if _scheduler is not None:
+    if _scheduler is not None and _scheduler.running:
         _scheduler.shutdown(wait=False)
     _started, _scheduler = False, None
