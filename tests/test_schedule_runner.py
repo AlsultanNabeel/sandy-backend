@@ -708,3 +708,60 @@ def test_a_note_she_no_longer_shows_is_left_alone(brain_db, robot, note_board, l
 def test_the_board_reporting_notes_is_kept():
     from app.features import node_store
     assert node_store._clean_caps(["screen_note", "nonsense"]) == ["screen_note"]
+
+
+# ── a new time given while, or after, the old one rings ─────────────────────
+
+def test_a_snooze_while_the_reminder_still_rings_is_kept(brain_db, push, monkeypatch):  # noqa: F811
+    """The push takes seconds and a task minutes: a new time given meanwhile was settled over
+    as «sent», and the snooze never rang."""
+    sid = _add()
+    ring = R._fire
+
+    def snoozed_meanwhile(doc, uid, now):
+        got = ring(doc, uid, now)
+        schedules.snooze(schedules.get(sid), NOW + timedelta(minutes=10))
+        return got
+
+    monkeypatch.setattr(R, "_fire", snoozed_meanwhile)
+    _tick()
+    row = _get(sid)
+    assert row["status"] == "pending" and W.aware_utc(row["fire_at"]) == NOW + timedelta(minutes=10)
+    monkeypatch.setattr(R, "_fire", ring)
+    assert _tick(now=NOW + timedelta(minutes=10)) == {"fired": 1, "failed": 0}
+
+
+def test_a_repeat_set_while_the_reminder_rings_is_kept(brain_db, push, monkeypatch):  # noqa: F811
+    sid = _add()
+    ring = R._fire
+
+    def repeated_meanwhile(doc, uid, now):
+        got = ring(doc, uid, now)
+        schedules.update(sid, recurrence="FREQ=DAILY")
+        return got
+
+    monkeypatch.setattr(R, "_fire", repeated_meanwhile)
+    _tick()
+    row = _get(sid)
+    assert row["status"] == "pending" and W.aware_utc(row["fire_at"]) > NOW
+
+
+@pytest.mark.parametrize("payload", [None, {"important": True}])
+def test_a_snooze_after_a_push_tried_twice_rings_on_the_robot_too(brain_db, push, monkeypatch,  # noqa: F811
+                                                                  payload):
+    """The count of the old ring's tries stayed on the row, and the robot took the snooze for one
+    more try of a ring it had made."""
+    rang = []
+    monkeypatch.setattr(R, "_ring_robot", lambda *a, **k: rang.append(a))
+    sid = _add(minutes_ago=0, payload=payload)
+    push["state"].update(ok=False, status="http_503")
+    _tick()
+    push["state"].update(ok=True, status="ok")
+    _tick(now=NOW + timedelta(minutes=1))
+    assert len(rang) == 1 and _get(sid)["status"] == "sent"
+    later = NOW + timedelta(minutes=10)
+    with active_user_profile_context(A):
+        row = schedules.get(sid)
+        schedules.update(sid, fire_at=later, status="pending", payload=row["payload"] if payload else None)
+    _tick(now=later)
+    assert len(rang) == 2

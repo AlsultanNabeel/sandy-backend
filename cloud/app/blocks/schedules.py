@@ -97,6 +97,12 @@ def get(schedule_id: str) -> Optional[Dict[str, Any]]:
     return _base.out(coll.find_one({"_id": schedule_id}))
 
 
+def _given(payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """A payload read from a row without the runner's own count of its push tries, which no kind
+    names: written back with it, the change was refused."""
+    return {k: v for k, v in payload.items() if k != "tries"}
+
+
 def update(schedule_id: str, *, text: Optional[str] = None,
            fire_at: Optional[datetime] = None, recurrence: Optional[str] = None,
            payload: Optional[Mapping[str, Any]] = None, status: Optional[str] = None,
@@ -118,12 +124,18 @@ def update(schedule_id: str, *, text: Optional[str] = None,
     if recurrence is not None:
         changes["recurrence"] = str(recurrence).strip()
     if payload is not None:
-        changes["payload"] = validate(SCHEDULE, current["kind"], payload)
+        changes["payload"] = validate(SCHEDULE, current["kind"], _given(payload))
     if status is not None:
         changes["status"] = _check_status(status)
     if fire_at is not None or recurrence is not None:
         # no phone holds the new time until it says so (`arm`)
         changes["armed"], changes["armed_once"] = [], []
+    if fire_at is not None:
+        # A new time is a new ring: a runner still firing the old one settles nothing over it
+        # (`schedule_runner._settle`), and its push tries start again, or the robot stays silent.
+        unset.update(claimed_until="", fire_tries="")
+        if payload is None:
+            unset["payload.tries"] = ""
     if (fire_at is not None or recurrence is not None) and not keep_series:
         if changes.get("recurrence", current.get("recurrence")):
             changes["series_start"] = series_start(changes.get("fire_at", current["fire_at"]))
@@ -146,7 +158,7 @@ def snooze(row: Mapping[str, Any], at: datetime, copy_id: Optional[str] = None) 
     «later») and `schedule_update`."""
     if row.get("recurrence"):
         return add(row.get("kind") or "reminder", row.get("text", ""), at,
-                   row.get("payload") or None, doc_id=copy_id) or None
+                   _given(row.get("payload") or {}) or None, doc_id=copy_id) or None
     return row["id"] if update(row["id"], fire_at=at, status="pending") else None
 
 
