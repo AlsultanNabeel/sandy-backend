@@ -17,6 +17,18 @@ enum AttachmentImage: Equatable {
 final class AttachmentImages {
     static let shared = AttachmentImages()
     private let cache = NSCache<NSString, UIImage>()
+    /// What the bubbles draw; the whole picture is only for full screen.
+    private let small = NSCache<NSString, UIImage>()
+    /// The bubble's side in pixels, on a screen of three a point.
+    static let bubblePixels: CGFloat = 660
+
+    /// The picture as its bubble draws it.
+    func bubble(_ id: String, _ image: UIImage) async -> UIImage {
+        if let hit = small.object(forKey: id as NSString) { return hit }
+        guard let made = await image.smallCopy(shortest: Self.bubblePixels) else { return image }
+        small.setObject(made, forKey: id as NSString)
+        return made
+    }
 
     func load(_ id: String, api: APIClient) async -> AttachmentImage {
         if let hit = cache.object(forKey: id as NSString) { return .image(hit) }
@@ -40,7 +52,9 @@ final class AttachmentImages {
 
     /// A pick went up and the server named it: its picture is shown under the new id at once.
     func renamed(_ old: String, to new: String) {
-        if let image = cache.object(forKey: old as NSString) { cache.setObject(image, forKey: new as NSString) }
+        for kept in [cache, small] {
+            if let image = kept.object(forKey: old as NSString) { kept.setObject(image, forKey: new as NSString) }
+        }
     }
 }
 
@@ -50,6 +64,7 @@ struct AttachmentPicture: View {
     @EnvironmentObject var lang: LanguageManager
     let attachment: ChatAttachment
     @State private var loaded: AttachmentImage?
+    @State private var shown: UIImage?
     @State private var open = false
 
     private var image: UIImage? {
@@ -59,8 +74,8 @@ struct AttachmentPicture: View {
 
     var body: some View {
         Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let shown {
+                Image(uiImage: shown).resizable().scaledToFill()
             } else if loaded == .expired {
                 VStack(spacing: Theme.Spacing.sm) {
                     Image(systemName: "clock.badge.xmark").scaledFont(28)
@@ -79,7 +94,13 @@ struct AttachmentPicture: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { if image != nil { open = true } }
-        .task(id: attachment.id) { loaded = await AttachmentImages.shared.load(attachment.id, api: state.api) }
+        .task(id: attachment.id) {
+            let got = await AttachmentImages.shared.load(attachment.id, api: state.api)
+            if case .image(let whole) = got {
+                shown = await AttachmentImages.shared.bubble(attachment.id, whole)
+            }
+            loaded = got
+        }
         .fullScreenCover(isPresented: $open) {
             if let image { ImageViewer(image: image).environmentObject(state).environmentObject(lang) }
         }
