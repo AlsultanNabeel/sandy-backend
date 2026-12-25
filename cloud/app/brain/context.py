@@ -15,7 +15,7 @@ from pymongo.errors import PyMongoError
 from app import config
 from app.brain import lang, reply_length, stm
 from app.utils import turn_timing
-from app.brain.persona import build_effective_persona
+from app.brain.persona import build_effective_persona, dialect_line
 from app.brain.tools_schedules import RANG_WINDOW
 from app.utils.ltm_crypto import decrypt_field
 from app.blocks import _base, entries, habits, vector_index
@@ -38,7 +38,6 @@ RECENT_TURNS = stm.MAX_STM_MESSAGES
 # This conversation's newest summaries, and the other conversations' closest ones.
 THREAD_SUMMARIES = 2
 PAST_CONVERSATIONS = 2
-_NOISE = re.compile(r"^<noise>$|[\u3040-\u30ff\u4e00-\u9fff]")
 
 # What a tool is given is his own words in his own language; the call reads it too
 # (`voice_ws/tools._system_instruction_body`).
@@ -248,6 +247,8 @@ LEARNING_RULE = """
   بـ…»، «لما تذكّريني بـ… قلّيلي…»، «رتّبيلي دايماً…») → صلّحي هالرد هلأ، ونادي rule_save بفهمك
   كقاعدة عامة بجملة قصيرة بلغته (ولا تنفّذي إشي تاني بداله). بتنحفظ هلّق، والنظام بيقوله كيف يتراجع.
 - تصحيح لمرة وحدة («لا قصدي الأحمر»، «I meant the red one») مش قاعدة.
+- طلب لهجة («احكي مصري»، «ارجعي احكي فلسطيني»، «speak Moroccan») → settings مع dialect، مش rule_save؛
+  قاعدة بس للهجة مش من خيارات settings (عراقي مثلاً). A dialect is a setting, never a rule.
 - القاعدة بموضوعه هو: لو حكى عن الملخصات بس، القاعدة عن الملخصات مش عن كل ردودك.
 - قبل rule_save اقري قواعده تحت: وحدة بنفس الموضوع (الطول، الإيموجي، العملة، الأسلوب…) → replaces
   برقمها دايماً، حتى لو الجديدة عكسها. Same topic as a rule below → always pass replaces with its #id.
@@ -831,6 +832,8 @@ def build_system(user_id: str, message: str,
     changing.append(time_awareness_block(history))
     # Last but the language: the clock's greeting rule before it would win otherwise.
     changing.append(brief or results_block(list(results)))
+    if lang.of(message, fallback=lang.current()) != lang.EN:
+        changing.append(dialect_line(user_id))
     changing.append(reply_language(message))
     return _joined(parts), _joined(changing)
 
@@ -841,14 +844,3 @@ def _joined(parts: List[str]) -> str:
 
 def _nothing() -> str:
     return ""
-
-
-def history_messages(history: Optional[List[Dict[str, Any]]],
-                     limit: int = RECENT_TURNS + stm.CROSS_TURNS) -> List[Dict[str, str]]:
-    out = []
-    for m in (history or [])[-limit:]:
-        role, content = m.get("role"), str(m.get("content") or "").strip()
-        # Misheard audio («<noise>», a line of Japanese) only confuses the next reply.
-        if role in ("user", "assistant") and content and not _NOISE.search(content):
-            out.append({"role": role, "content": content})
-    return out

@@ -14,7 +14,7 @@ from flask import jsonify, request
 
 from app.brain import lang
 from app.api.auth_handlers import require_auth, require_tenant
-from app.brain.persona import build_effective_persona
+from app.brain.persona import build_effective_persona, dialect_line, dialect_of
 from app.brain.stm import recent_turns_for_user
 from app.utils.tenant_db import scoped
 from app.utils.time_awareness import parse_ts
@@ -88,7 +88,8 @@ def _generate_agenda(uid: str, summary: Dict[str, Any]) -> str:
     try:
         from app.features.rules_store import rules_block
         system = (build_effective_persona(uid) + _AGENDA_INSTRUCTION + " " + lang.say("nudge_write_in")
-                  + "\n" + address_instruction() + "\n" + rules_block(uid))
+                  + "\n" + address_instruction() + "\n" + rules_block(uid)
+                  + "\n" + dialect_line(uid))
         user = load_line + (" أبرز العناوين: " + "؛ ".join(titles) if titles else "")
         if late:
             user += (
@@ -127,8 +128,8 @@ def get_daily_nudge(mongo_db, uid: str) -> Dict[str, Any]:
 def _daily_nudge(mongo_db, uid: str) -> Dict[str, Any]:
     # bump=False: the nudge feeds nothing the persona cache is built from.
     coll = scoped(mongo_db, _COLL, bump=False)
-    # Per language too: a language changed today gets today's nudge in it.
-    key = f"{uid}:{_today()}:{lang.current()}"
+    # Per language and dialect too: one changed today gets today's nudge in it.
+    key = f"{uid}:{_today()}:{lang.current()}:{dialect_of(uid)}"
     if coll is not None:
         cached = coll.find_one({"_id": key})
         if cached and cached.get("nudge"):

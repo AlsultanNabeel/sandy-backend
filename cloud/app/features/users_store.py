@@ -543,6 +543,14 @@ def get_persona(user_id: str) -> Dict[str, Any]:
     }
 
 
+def dialect_changed_at(user_id: str) -> Optional[datetime]:
+    """When he last changed her dialect; None when he never did. What she said before it is in
+    another dialect (`past_turns.messages`)."""
+    if _coll() is None or not user_id:
+        return None
+    return as_utc(((get_user(user_id) or {}).get("persona") or {}).get("dialect_at"))
+
+
 def set_persona(
     user_id: str,
     dialect: Optional[str] = None,
@@ -557,6 +565,9 @@ def set_persona(
     sets: Dict[str, Any] = {}
     if dialect is not None:
         sets["persona.dialect"] = dialect.strip()[:30]
+        # The app's screen saves every field each time: only another dialect is a change.
+        if sets["persona.dialect"] != get_persona(user_id)["dialect"]:
+            sets["persona.dialect_at"] = _now()
     if custom_instructions is not None:
         sets["persona.custom_instructions"] = custom_instructions.strip()[:2000]
     if reply_model is not None:

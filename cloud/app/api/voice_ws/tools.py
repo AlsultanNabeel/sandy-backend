@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from pymongo.errors import PyMongoError
@@ -91,7 +92,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 12: `settings` turns his «reply on the robot» switch on and off.
 # Rev 13: one rule on how long she answers (`reply_length`) closes the text, in place of the
 # brevity lines and the exception to them (rev 6).
-_PROMPT_REV = 15
+# Rev 16: his dialect is said again after the recent turns (`persona.dialect_line`).
+_PROMPT_REV = 16
 
 
 def _variant(gate_on: bool) -> str:
@@ -115,25 +117,27 @@ def _shared_get(key: str, version: int, gate_on: bool) -> Optional[str]:
         return None
 
 
-def _shared_put(key: str, version: int, gate_on: bool, text: str) -> None:
-    from datetime import datetime, timezone
-
+def _shared_put(key: str, version: int, gate_on: bool, text: str,
+                began: Optional[datetime] = None) -> None:
+    """``began``: when its reading began (now when not given). Dated by its writing, a text read
+    just before he changed something looked newer than the change, and served the calls after it
+    (`_shared_latest`)."""
     try:
         from app.db import get_db
 
         db = get_db()
         if db is None:
             return
-        now = datetime.now(timezone.utc)
+        began = began or datetime.now(timezone.utc)
         db[_PROMPT_COLL].update_one(
             {"_id": f"{key}:{version}:{_variant(gate_on)}:r{_PROMPT_REV}"},
-            {"$set": {"text": text, "user_id": key, "created_at": now}},
+            {"$set": {"text": text, "user_id": key, "created_at": began}},
             upsert=True,
         )
         # «هاد المستأجر بيستعمل الصوت» — عشان التسخين المسبق يتجاهل اللي ما فتح مكالمة.
         db[_PROMPT_COLL].update_one(
             {"_id": _voice_marker_id(key)},
-            {"$set": {"user_id": key, "created_at": now}},
+            {"$set": {"user_id": key, "created_at": began}},
             upsert=True,
         )
     except PyMongoError as exc:
@@ -203,6 +207,7 @@ def _cached_system_instruction(chat_id: str, gate_on: bool) -> str:
     logger.info("[voice_ws] instruction rebuilt (version %d, shared row %s)",
                 version, "absent" if shared is None else "empty")
 
+    began = datetime.now(timezone.utc)
     text = _system_instruction_body(chat_id, gate_on)
     if text:
         with _INSTRUCTION_LOCK:
@@ -212,7 +217,7 @@ def _cached_system_instruction(chat_id: str, gate_on: bool) -> str:
         from app.utils.thread_pool import submit_background
 
         # Off the connection path; the next caller benefits.
-        submit_background(_shared_put, key, version, gate_on, text, _label="prompt-cache")
+        submit_background(_shared_put, key, version, gate_on, text, began, _label="prompt-cache")
     return text
 
 
@@ -223,8 +228,6 @@ _STALE_MAX_S = 6 * 3600
 def _shared_latest(key: str, gate_on: bool) -> Optional[str]:
     """The newest instruction built for this tenant and gate state (any version), if recent
     enough and built after the tenant's facts last changed."""
-    from datetime import datetime, timedelta, timezone
-
     try:
         from app.db import get_db
 
@@ -253,12 +256,13 @@ def _refresh_instruction(chat_id: str, version: int, gate_on: bool) -> None:
     from app.utils.user_profiles import active_user_profile_context, as_user
 
     key = str(chat_id or "")
+    began = datetime.now(timezone.utc)
     with active_user_profile_context(as_user(chat_id)):
         text = _system_instruction_body(chat_id, gate_on)
     if text:
         with _INSTRUCTION_LOCK:
             _INSTRUCTION_CACHE[f"{key}:{_variant(gate_on)}"] = (version, text)
-        _shared_put(key, version, gate_on, text)
+        _shared_put(key, version, gate_on, text, began)
 
 
 def clear_instruction_cache() -> None:
@@ -292,7 +296,7 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
 
     from app.brain import reply_length
     from app.brain.context import TOOL_WORDS_RULE, facts_block, profile_block
-    from app.brain.persona import build_effective_persona
+    from app.brain.persona import build_effective_persona, dialect_line
 
     # First: the live model picks its reply's language from what it heard (`speech_lang`).
     parts: List[str] = [LANGUAGE_RULE, build_effective_persona(chat_id or None).strip()]
@@ -350,7 +354,7 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         parts.append(
             "\n"
             "أنتِ في محادثة صوتية مباشرة، وممكن أكثر من شخص يحكي معك.\n"
-            "ردّي باللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
+            "ردّي باللغة اللي حكاها (شوف قاعدة اللغة فوق).\n"
             "\n"
             "مهم — مع مين بتحكي:\n"
             "• الافتراضي: عاملي أي حدا بلطف وأدب بشخصية عامة محايدة — بدون كلمة 'شريكي' "
@@ -368,10 +372,12 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
         parts.append(
             "\n"
             f"أنتِ في محادثة صوتية مباشرة مع {owner_name} (شريكك).\n"
-            "ردّي باللغة اللي حكاها (شوف قاعدة اللغة فوق) — الشامي لمّا يحكي عربي.\n"
+            "ردّي باللغة اللي حكاها (شوف قاعدة اللغة فوق).\n"
             "تعاملي معه بشخصيتك الكاملة الدافئة (شريكي وكل تفاصيلكم) من أول جملة. "
             + address_instruction()
         )
+    # After the recent turns, which may be in the dialect he left.
+    parts.append("\n" + dialect_line(chat_id))
     # Last: how long she answers, the one place that says it.
     parts.append("\n" + reply_length.rule(chat_id))
     return "\n".join(parts)

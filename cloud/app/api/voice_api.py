@@ -8,6 +8,7 @@ from flask import Response, jsonify, request
 
 from app.api.auth_handlers import require_auth, require_tenant
 from app.brain import lang
+from app.utils.user_profiles import active_user_profile_context, as_user
 
 
 def _wav_seconds(audio: bytes) -> float:
@@ -58,7 +59,8 @@ def register_voice_api(app) -> None:
 
         audio = None
         try:
-            with trace_store.background(uid, "read_aloud"):
+            # In his profile: she reads in his dialect's accent (`gemini_tts._style`).
+            with active_user_profile_context(as_user(uid)), trace_store.background(uid, "read_aloud"):
                 audio = synthesize_voice_with_gemini(text, mood=mood)
         finally:
             add_voice_seconds(uid, (_wav_seconds(audio) if audio else 0) - taken)

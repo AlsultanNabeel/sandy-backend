@@ -430,7 +430,10 @@ def _task(row: Dict[str, Any]) -> str:
     """What the agent is asked to do: a search's words, or a fill's, said again with `_NUDGE` when
     it already stopped short of the final send."""
     if row.get("mode") == BROWSE:
+        from app.brain.persona import spoken_arabic
+        from app.utils.user_profiles import current_user_id
+        whose = row.get("user_id") or current_user_id()
         return _BROWSE_TASK.format(goal=row.get("goal") or "", language=(
-            "spoken Palestinian Arabic, never formal Arabic («ما لقيت», not «لم أجد»)" if row.get("lang") == "ar" else "English"))
+            f"{spoken_arabic(whose)} («ما لقيت», not «لم أجد»)" if row.get("lang") == "ar" else "English"))
     task = _TASK.format(goal=row.get("goal") or "", details=str(row.get("args", {}).get("details") or ""))
     return task + _NUDGE if row.get("nudged") else task

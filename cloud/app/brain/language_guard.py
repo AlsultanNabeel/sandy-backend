@@ -18,6 +18,8 @@ import re
 from typing import Any, Callable, Dict, Iterable, List, Tuple
 
 from app.brain import lang
+from app.brain.persona import DIALECT_PRESETS, dialect_of
+from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,7 @@ _REWRITE = {
     lang.EN: ("You translate. Translate the reply below into natural, casual English. Keep «quoted» "
               "names, numbers and emoji as they are; add nothing, drop nothing. Answer with the "
               "English text alone."),
-    lang.AR: ("إنتِ بتترجمي. ترجمي الرد اللي تحت للعربي بلهجة شامية عفوية. خلّي الأسماء اللي بين «» "
+    lang.AR: ("إنتِ بتترجمي. ترجمي الرد اللي تحت للعربي باللهجة ال{dialect} العفوية. خلّي الأسماء اللي بين «» "
               "والأرقام والإيموجي زي ما هي؛ ما تزيدي ولا تشيلي إشي. جاوبي بالترجمة لحالها."),
 }
 _HEAD = {lang.EN: "The reply to translate:", lang.AR: "الرد اللي بدّه ترجمة:"}
@@ -84,7 +86,8 @@ def ensure(text: str, complete: Callable, names: Iterable[str] = ()) -> str:
     if not text or not wrong_language(text, language, names):
         return text
     # `model.complete` answers None when the provider failed; it does not raise.
-    reply = complete([{"role": "system", "content": _REWRITE[language]},
+    dialect = DIALECT_PRESETS[dialect_of(current_user_id())]["label"]
+    reply = complete([{"role": "system", "content": _REWRITE[language].format(dialect=dialect)},
                       {"role": "user", "content": f"{_HEAD[language]}\n\n{text}"}], [])
     out = (getattr(reply, "text", "") or "").strip()
     if not out or wrong_language(out, language, names):

@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
 
 from app.features import allowance, radio_stream
+from app.utils.user_profiles import active_user_profile_context, as_user
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +131,6 @@ def robot(user_id: str) -> Tuple[Optional[str], str]:
     from app.api.voice_ws import calls
     from app.features import node_store
     from app.features import radio_store as R
-    from app.utils.user_profiles import active_user_profile_context, as_user
     with active_user_profile_context(as_user(user_id)):
         node, why = R.robot_for(node_store.list_nodes())
     if node is None:
@@ -382,7 +382,7 @@ def say(user_id: str, node_id: str, text: str) -> bool:
     parts = pieces(speakable(text))
     if not parts:
         return False
-    with trace_store.background(user_id, "robot_voice"):
+    with active_user_profile_context(as_user(user_id)), trace_store.background(user_id, "robot_voice"):
         return _say(user_id, node_id, parts)
 
 

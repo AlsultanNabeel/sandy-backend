@@ -23,12 +23,12 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, quick_answer, refusals,
+from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, past_turns, quick_answer, refusals,
                        router, step_lines, stm, stops, tool_groups, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
-from app.features import day_brief, jobs, trace_store
+from app.features import day_brief, jobs, trace_store, users_store
 from app.utils.tenant_version import turn_scope
 from app.utils import turn_timing
 from app.utils.thread_pool import at_once
@@ -795,13 +795,13 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
                                                         thread_id=thread_id,
                                                         told=told, memory=memory,
                                                         brief=day_brief.brief_block(brief))
-                tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
+                past = past_turns.messages(history, users_store.dialect_changed_at(user_id))
+                tools_browser.remembered(ctx, [*memory, *(m["content"] for m in past)])
                 if note:
                     changing += "\n\n" + note
                 # The steady part first and the changing one after the conversation: the provider
                 # caches everything before the first message that changed (`context.build_system`).
-                messages = [{"role": "system", "content": steady},
-                            *context.history_messages(history),
+                messages = [{"role": "system", "content": steady}, *past,
                             {"role": "system", "content": changing},
                             {"role": "user", "content": _user_content(message, list(attachments))}]
             watch = stops.Watch(user_id, thread_id, began)
