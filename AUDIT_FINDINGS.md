@@ -54,5 +54,7 @@ nothing is open. Security details of a hole still open are never written here.
 | App chat | A photo added while editing the last line was dropped with nothing said | Fix a photo picked while editing the last line being dropped |
 | App ask bar | Of several lines past their window only the last came back, and only one waiting line went when back online | Fix lines written offline in the ask bar being lost |
 | App sign-in | Closing Google's or Apple's window, or an Apple refusal, showed a raw system message | Fix the system's own words shown when a sign-in window is closed |
-| ios chat reply list | a numbered list with a paragraph between its items showed every item as 1 | Fix numbered steps in a reply all showing as 1 |
-| ios picture viewer | a picture kept in the album, changed and kept again was said saved but never was | Fix a changed picture not reaching the album |
+| App chat replies | A numbered list with a paragraph between its items showed every item as 1 | Fix numbered steps in a reply all showing as 1 |
+| App picture viewer | A picture kept in the album, changed and kept again was said saved but never was | Fix a changed picture not reaching the album |
+| Robot Wi-Fi setup | A new network was tried once: a wrong password read as «could not reach that network» after the whole wait, and one scan that missed the router lost the try | 76f03c4 |
+| Robot uplink | On a slow link the start of the question said with the wake word was dropped first, though it was meant to be held | 0ccccb6 |
