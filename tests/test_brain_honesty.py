@@ -429,3 +429,32 @@ def test_every_claim_kind_has_its_words_in_both_languages():
 def test_the_radio_backs_she_turned_it_on():
     assert not honesty.unbacked("شغلت الراديو", ["radio_play"])
     assert not honesty.unbacked("طفيت الراديو", ["radio_control"])
+
+
+@pytest.mark.parametrize("said, tool", [
+    ("حفظت الصورة بألبومك.", "photo_keep"), ("Added the photo to your album.", "photo_keep"),
+    ("عملتلك مجموعة صور للعرس.", "photo_group_save"), ("مسحت المجموعة.", "photo_group_delete"),
+    ("ضفت المهمة.", "task_create"), ("I've updated the task.", "task_update"),
+    ("لغيت المهمة.", "task_cancel"), ("حذفت التذكير.", "schedule_cancel"),
+    ("سجلت عيد ميلادك.", "birthday_set"), ("ضفت المهام على قائمتك.", "listen_tasks_add"),
+    ("طفيت حركاتي.", "idle_moves"), ("ضفت الجهاز.", "device_manage"),
+])
+def test_a_true_sentence_stands_on_the_tool_that_did_it(said, tool):
+    """She kept his photo, and the reply that said so was replaced with «I did nothing»."""
+    assert honesty.claims(said)
+    assert honesty.correct(said, [tool], [(tool, {"ok": True})]) == said
+
+
+# What reads, or whose doing none of the claiming words says: no sentence of hers rests on it.
+_CLAIMS_NOTHING = {
+    "board_list", "day_brief", "device_state", "face_move", "face_show", "fill_status", "listen_sessions",
+    "page_browse", "page_fill", "page_read", "person_recall", "photo_look", "photos_find", "recall",
+    "robot_events", "rule_list", "skill_list", "skill_open", "summarize", "table_list", "table_query",
+    "task_list", "weather", "web_search"}
+
+
+def test_every_tool_that_writes_backs_what_she_says_of_it():
+    from app.brain import tools
+    backing = set().union(*honesty.BACKED_BY.values())
+    assert set(tools.HANDLERS) - backing == _CLAIMS_NOTHING
+    assert backing - set(tools.HANDLERS) == {"confirm"}, "a tool that is gone backs nothing"

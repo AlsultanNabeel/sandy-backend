@@ -124,21 +124,33 @@ def _made_claim_en(words: List[str], i: int) -> bool:
 
 # The tools that back each claim when they worked. An undo puts a row back or takes it
 # away, so it backs any of them; on voice, `confirm` is the yes that ran a held bulk change.
+# A tool that writes and is missing here has its true sentence taken out as a false one: every
+# tool is in one of these or among the ones that only read (`tests/test_brain_honesty.py`).
 BACKED_BY: Dict[str, Set[str]] = {
     "delete": {"list_delete", "log_delete", "undo", "confirm", "skill_delete", "rule_delete",
-               "table_rows_delete", "table_change", "board_delete", "person_forget", "scene_delete",
-               "photo_change", "ir_remote", "device_manage", "screen_layout"},
-    "cancel": {"schedule_cancel", "undo", "confirm", "weekly_summary_set", "focus"},
+               "table_rows_delete", "table_change", "board_delete", "board_change", "person_forget",
+               "scene_delete", "photo_change", "photo_group_delete", "photo_group_save", "ir_remote",
+               "device_manage", "screen_layout", "schedule_cancel", "task_cancel", "listen_discard",
+               "birthday_set", "browser_logins"},
+    "cancel": {"schedule_cancel", "undo", "confirm", "weekly_summary_set", "focus", "task_cancel",
+               "job_stop", "stop_everything", "coming_home", "radio_control", "list_delete",
+               "rule_delete", "listen_discard"},
     "edit": {"list_update", "log_update", "schedule_update", "list_add", "undo", "confirm",
              "skill_update", "skill_rollback", "rule_update", "weekly_summary_set",
              "table_rows_update", "table_change", "table_restore", "table_rows_add",
              "board_change", "board_restore", "person_note", "scene_save", "notifications",
-             "photo_change", "ir_remote", "device_manage", "settings", "screen_layout"},
-    "add": {"list_add", "remember", "schedule", "undo", "skill_write", "rule_save", "weekly_summary_set",
-            "table_rows_add", "table_create", "board_create", "person_note", "scene_save",
-            "ir_remote", "screen_layout"},
+             "photo_change", "photo_group_save", "ir_remote", "device_manage", "settings",
+             "screen_layout", "task_update", "fill_change", "birthday_set", "idle_moves",
+             "radio_control", "radio_play", "device_control", "remember"},
+    "add": {"list_add", "remember", "schedule", "undo", "skill_write", "skill_update", "rule_save",
+            "rule_update", "weekly_summary_set", "table_rows_add", "table_create", "table_change",
+            "table_export", "board_create", "board_change", "person_note", "scene_save",
+            "ir_remote", "screen_layout", "task_create", "task_update", "work_later", "photo_keep",
+            "photo_group_save", "listen_save", "listen_tasks_add", "birthday_set", "radio_control",
+            "device_manage", "suggestion_accept", "image"},
     "switch": {"device_control", "scene_apply", "room_restore", "confirm", "radio_play",
-               "radio_control", "focus", "notifications", "robot_update"},
+               "radio_control", "focus", "notifications", "robot_update", "idle_moves", "settings",
+               "stop_everything", "resume_everything"},
 }
 _ANY = "done"
 
