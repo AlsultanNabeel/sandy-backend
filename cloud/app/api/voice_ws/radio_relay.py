@@ -218,7 +218,9 @@ class Relay:
     def _audio(self, chunk: bytes) -> None:
         self.send(chunk)
         self.bytes_out += len(chunk)
-        self.sent_s += len(chunk) / radio_stream.BYTES_PER_S
+        # A gap the robot sat silent through is not owed: made up for in one burst, it would
+        # pass what the robot's buffer holds, which drops the rest.
+        self.sent_s = max(self.sent_s, self.clock() - self.t0) + len(chunk) / radio_stream.BYTES_PER_S
 
     def _ahead(self) -> float:
         return self.sent_s - (self.clock() - self.t0)

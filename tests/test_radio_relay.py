@@ -280,3 +280,19 @@ def test_an_error_in_the_loop_still_closes_the_stations_feeder(radio, monkeypatc
     with active_user_profile_context(A), pytest.raises(PyMongoError):
         relay.run()
     assert closed == ["https://ok/0"]
+
+
+def test_a_gap_is_not_made_up_for_in_one_burst(radio, monkeypatch):
+    """After a station that stalled half a minute, a new one's burst was sent as fast as it came
+    until the half minute was made up; the robot holds ten seconds and drops the rest."""
+    monkeypatch.setattr(RR, "AHEAD_S", 6.0)
+    now = [0.0]
+    relay = _relay(Board(), clock=lambda: now[0])
+    second = b"\0\0" * (RR.radio_stream.BYTES_PER_S // 2)
+    relay._audio(second)
+    now[0] = 30.0
+    sent = 0
+    while relay._ahead() < RR.AHEAD_S and sent < 60:
+        relay._audio(second)
+        sent += 1
+    assert sent == RR.AHEAD_S
