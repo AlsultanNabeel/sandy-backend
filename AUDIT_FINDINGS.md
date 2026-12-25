@@ -11,8 +11,8 @@ nothing is open. Security details of a hole still open are never written here.
 
 ## Being checked
 
-- iPhone app, robot firmware, and the contract between the three: not read yet.
-- Server: the chat tools, the voice call, the robot link, focus, photos, background work.
+- iPhone app (being read), robot firmware, and the contract between the three.
+- Server: read whole.
 
 ## Fixed
 
@@ -30,3 +30,12 @@ nothing is open. Security details of a hole still open are never written here.
 | Tables | Undoing a change of the naming field left the rows named by the other one, so they were not found by name | Fix rows keeping the wrong name after an undo |
 | Time words | «الساعة 2 الضهر» could be set for two at night (only «الظهر» was known); a daily summary at «12 بالليل» went at noon, at «1 بالليل» at 13:00 | Fix noon and midnight said in his words |
 | Call | Gemini's connection lost while the last words of listening mode were being written left the device listening for the rest of the call | Fix listening mode left half closed by a lost connection |
+| Chat files | A Word or web document lost its line breaks and signs, and a text file saved in Windows Arabic lost its Arabic | Fix a document's Arabic and signs lost when it is read |
+| Tasks | A task whose words were changed still compared with what it had found for the old ones | Fix a changed task telling what was there before the change |
+| Tasks | A list's news was held back when a row carries the list's own name | Fix a list's news held back when a row is called as the list is |
+| Days | What was written after his midnight was told as the day before | Fix a day told a day early after his midnight |
+| Browser | A price of «8,000» was said to be exactly at «above 8» | Fix a price in thousands read as the bound of a rating |
+| Radio | After a gap the robot was sent more than it holds, and dropped parts of the station | Fix a radio's gap made up for in a burst the robot drops |
+| Tools | The robot's restarts, a task's results, a talk listened to and the last word on a person reached her in London's clock | Fix times her tools read told on London's clock |
+| Chat and call | «I kept your photo», «I added the task», «I deleted the reminder» were taken out as false, or put right on a call, though the tool had done it | Fix a true reply taken out when its tool backed no claim |
+| Browser | A text page in Windows Arabic was read as question marks | Fix a text page in Windows Arabic read as question marks |
