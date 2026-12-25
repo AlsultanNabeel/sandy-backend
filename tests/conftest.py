@@ -1,9 +1,21 @@
+import faulthandler
 import os
 import sys
 
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "cloud"))
+
+# How long the process may take to end after its last test.
+_END_S = 120
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """Python waits at its end for every pool's threads: one left waiting by a test held the run
+    for ever, after a full pass. `faulthandler_timeout` (pytest.ini) covers the tests only."""
+    if not hasattr(config, "workerinput"):
+        faulthandler.dump_traceback_later(_END_S, exit=True, file=os.dup(2))
 
 
 @pytest.fixture(autouse=True)

@@ -282,6 +282,29 @@ def _test_findings(ctx: Context, out: str) -> list[Finding]:
     return found
 
 
+def _hang(ctx: Context, out: str) -> Finding | None:
+    """The test that never ended, from the threads pytest wrote out before it stopped the run
+    (pytest.ini, tests/conftest.py): its name, and the line of ours it waits on."""
+    m = re.search(r"Timeout \((\d\S*)\)!\n(.*)", out, re.S)
+    if not m:
+        return None
+    root = str(ctx.root.resolve())
+    ours = lambda block: [(_rel(ctx, p), int(n), fn) for p, n, fn in  # noqa: E731
+                          re.findall(r'^  File "([^"]+)", line (\d+) in (\S+)', block, re.M)
+                          if p.startswith(root) and "/site-packages/" not in p]
+    threads = [ours(t) for t in re.split(r"^(?:Current thread|Thread) ", m.group(2), flags=re.M)]
+    fix = "find what it waits for and give the wait an end"
+    for frames in reversed(threads):                     # the main thread is written last
+        test = next((f for f in frames if f[2].startswith("test_")), None)
+        if test:
+            at = frames[0]
+            return Finding(test[0], test[1], f"{test[2]} hangs (stopped after {m.group(1)}), "
+                                             f"waiting at {at[0]}:{at[1]} in {at[2]}", fix)
+    left = next((f[0] for f in threads if f), None)
+    where = f"a thread waits at {left[0]}:{left[1]} in {left[2]}" if left else "no line of ours waits"
+    return Finding("tests/", None, f"the run hangs outside a test (stopped after {m.group(1)}): {where}", fix)
+
+
 # The server tests run in order, one process, unless SANDY_GATE_PARALLEL=1: then in four processes,
 # a whole file to each (pytest-xdist's `loadfile`), with coverage added up from every process before
 # the floor is read. Off by default: some tests still fail in parallel on a loaded machine (the
@@ -328,6 +351,8 @@ def server_tests(ctx: Context) -> Result:
     scope = "all" if selected is None else f"{len(selected)} files"
     detail = f"{scope}: " + ", ".join(f"{n} {k}" for k, n in counts.items()) if counts else scope
     findings = _test_findings(ctx, out)
+    hang = _hang(ctx, out)
+    findings += [hang] if hang else []
     skipped, skip_findings = _skips(ctx, out)
     findings += skip_findings
     detail += f" ({skipped})" if skipped else ""
