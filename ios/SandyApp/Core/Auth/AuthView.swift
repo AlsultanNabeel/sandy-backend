@@ -183,6 +183,10 @@ struct AuthView: View {
     /// بتفرّع على `code` مش `message` لأن الرسالة نص عربي بيتغيّر. Every code the sign-in
     /// routes answer has a sentence, so none reaches the user as a machine word.
     static func authErrorText(_ error: Error, ar: Bool) -> String {
+        // He closed Google's or Apple's own window: nothing went wrong.
+        let closed = ["com.google.GIDSignIn": -5,
+                      ASAuthorizationError.errorDomain: ASAuthorizationError.canceled.rawValue]
+        if closed[(error as NSError).domain] == (error as NSError).code { return "" }
         let apiError = error as? APIError
         let msg = apiError?.message ?? error.localizedDescription
         switch apiError?.code ?? msg {
@@ -209,6 +213,7 @@ struct AuthView: View {
     }
 
     private func handleApple(_ result: Result<ASAuthorization, Error>) {
+        if case let .failure(why) = result, friendlyAuthError(why).isEmpty { return }
         guard case let .success(authResult) = result,
               let cred = authResult.credential as? ASAuthorizationAppleIDCredential,
               let data = cred.identityToken,
@@ -221,7 +226,7 @@ struct AuthView: View {
             do {
                 let arrival = try await state.api.signInApple(idToken: idToken, name: name)
                 state.routeAfterAuth(arrival)
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = friendlyAuthError(error) }
         }
     }
 }

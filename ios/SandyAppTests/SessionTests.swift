@@ -305,6 +305,15 @@ final class SessionTests: XCTestCase {
         }
     }
 
+    /// Final audit: closing Google's or Apple's window showed the system's own words as an error.
+    func testClosingTheSignInWindowIsNotAnError() {
+        for (domain, code) in [("com.google.GIDSignIn", -5),
+                               ("com.apple.AuthenticationServices.AuthorizationError", 1001)] {
+            XCTAssertEqual(AuthView.authErrorText(NSError(domain: domain, code: code), ar: true), "")
+        }
+        XCTAssertFalse(AuthView.authErrorText(NSError(domain: "com.google.GIDSignIn", code: -1), ar: true).isEmpty)
+    }
+
     /// After «reset my data» the main screen is built again and the Account screen that
     /// said «done» is gone: the message is posted where the new screen shows it, briefly.
     func testTheResetDoneMessageOutlivesTheRebuiltScreenBriefly() throws {
