@@ -89,8 +89,10 @@ void radio_rx(const uint8_t *p, size_t len);
 bool radio_chunk(int16_t *out, int ns);
 void radio_tick(void);
 #define RADIO_SOCKET() (s_radio_active)
+#define RADIO_CONFIRMING() (s_radio_confirm_at != 0)
 #else
 #define RADIO_SOCKET() (false)
+#define RADIO_CONFIRMING() (false)
 #endif
 
 // ── The server's control frames (sandy_voice_frames.c) ──
