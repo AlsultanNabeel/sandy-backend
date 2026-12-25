@@ -23,6 +23,7 @@ FEATURES_DIR = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app" / "
 ALLOWED_RAW = {
     "push_tokens_store.py": "infra: cross-tenant scheduler fan-out, keyed by device token",
     "usage_store.py": "rate-limit/metering, keyed by composite _id '<user_id>:<date>'",
+    "allowance.py": "metering, keyed by composite _id '<user_id>:<month>'; the owner's page reads all",
     "users_store.py": "the identity/tenant table itself — it manages tenants",
     "speaker_id.py": "owner voiceprint, keyed by _id=str(chat_id)",
     "node_store.py": "the paired robots, keyed by node_id (device infra)",

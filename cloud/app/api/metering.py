@@ -8,6 +8,7 @@ import os
 from typing import Optional, Tuple
 
 from app.brain import lang
+from app.features import allowance
 
 # (daily, per minute). The owner (by token or by account) and subscribers share the top tier.
 SUBSCRIBER_DAILY, SUBSCRIBER_PER_MIN = 5000, 60
@@ -22,7 +23,7 @@ LISTEN_MINUTES_DAILY = float(os.getenv("SANDY_LISTEN_MINUTES_DAILY", "240"))
 
 # The app shows the message, in the user's language (`lang`, `limit_<code>`); the code is
 # for branching.
-_LIMIT_CODES = ("rate_limited", "daily_quota_exceeded", "call_minutes_exceeded")
+_LIMIT_CODES = ("rate_limited", "daily_quota_exceeded", "call_minutes_exceeded", allowance.CODE)
 
 
 def _limits(role: str, user_id: str) -> Tuple[int, int]:
@@ -41,6 +42,12 @@ def meter_or_error(role: str, user_id: str) -> Optional[str]:
     return usage_store.check_and_record(
         user_id, daily_limit=daily, per_min_limit=per_min
     )
+
+
+def paid_extra_or_error(role: str, user_id: str) -> Optional[str]:
+    """`meter_or_error` for what waits once the month's allowance is used: a picture, a photo
+    read, a summary. The chat itself never does (`brain/essentials`)."""
+    return allowance.CODE if allowance.over(user_id) else meter_or_error(role, user_id)
 
 
 def refund(user_id: str) -> None:

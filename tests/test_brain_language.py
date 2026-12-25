@@ -248,6 +248,7 @@ _PROMPTS = {
     "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP"},
     "api/voice_ws/live_relay.py": {"_UNHEARD_QUESTION", "_JOB_DONE_NOTE"},
     "api/voice_ws/speech_lang.py": {"RULE"},
+    "brain/essentials.py": {"NOTE"},
     "api/voice_ws/tools.py": {"_PAST_RECORD_NOTE", "_DEVICE_RULES", "_SCENE_RULES"},
     "brain/context.py": {"_RULES", "CHAT_CHANNEL", "SPOKEN_CHANNEL", "LOOKUP_LINE_RULE", "TOOL_WORDS_RULE",
                          "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS", "LEARNING_RULE",

@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from app.blocks import changes
 from app.blocks._base import new_id
-from app.brain import confirm, lang, tools
+from app.brain import confirm, essentials, lang, tools
 from app.brain import pending as P
 from app.brain.ctx import TurnCtx
 from app.brain.tools_skills import MAX_OPENED
@@ -68,13 +68,14 @@ LISTEN_STOP_TOOL = {
 }
 
 
-def declarations(robot: bool = False, user_id: str = "",
-                 listen: bool = False) -> List[Dict[str, Any]]:
+def declarations(robot: bool = False, user_id: str = "", listen: bool = False,
+                 few: bool = False) -> List[Dict[str, Any]]:
     """The call's tools: the brain's (the task tools with their switch on), `confirm`,
     `end_call`, `face_show` (with its switch) on the robot, and listening mode's two where the
-    call can hold it."""
+    call can hold it. ``few``: the brain's are only those kept past the month's allowance."""
     from app.brain import tools_face
-    return (tools.declarations(user_id) + [CONFIRM_TOOL, END_CALL_TOOL]
+    brain = tools.declarations(user_id)
+    return ((essentials.kept(brain) if few else brain) + [CONFIRM_TOOL, END_CALL_TOOL]
             + ([*tools_face.SCHEMAS] if robot and tools_face.offered(user_id) else [])
             + ([LISTEN_START_TOOL, LISTEN_STOP_TOOL] if listen else []))
 

@@ -139,7 +139,8 @@ def _ask(text: str, mood: str, api_key: str, timeout_ms: int) -> Optional[bytes]
         from app.features import trace_store
         trace_store.note_model_call("gemini", _GEMINI_TTS_MODEL,
                                     tokens_in=getattr(used, "prompt_token_count", 0) or 0,
-                                    tokens_out=getattr(used, "candidates_token_count", 0) or 0)
+                                    tokens_out=(getattr(used, "candidates_token_count", 0) or 0)
+                                    + (getattr(used, "thoughts_token_count", 0) or 0))
 
     candidates = getattr(response, "candidates", None) or []
     if not candidates:

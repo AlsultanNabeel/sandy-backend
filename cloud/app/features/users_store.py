@@ -302,6 +302,19 @@ def set_budget(user_id: str, amount: float) -> bool:
     return res.matched_count > 0
 
 
+SPEND_LIMIT_FIELD = "spend_limit_usd"
+
+
+def set_spend_limit(user_id: str, usd: Optional[float]) -> bool:
+    """What he may cost to run in a month (`features/allowance`), the owner's to set: dollars, 0
+    for no limit, None for the default again. False when there is no such user."""
+    coll = _coll()
+    if coll is None or not user_id:
+        return False
+    change = {"$unset": {SPEND_LIMIT_FIELD: ""}} if usd is None else {"$set": {SPEND_LIMIT_FIELD: float(usd)}}
+    return coll.update_one({"_id": user_id}, change).matched_count > 0
+
+
 def set_timezone(user_id: str, zone: str) -> bool:
     """The zone the user's phone is in (an IANA name, already checked)."""
     coll = _coll()

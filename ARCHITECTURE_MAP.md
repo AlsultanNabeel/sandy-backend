@@ -370,8 +370,31 @@ their user (`ScopedCollection`) and erased with the account. `finish` never rais
 trace that cannot be written is a warning, never a broken turn. A paid call that is not a model
 (Steel's, `pricing.FEES`) is kept on the row as `fees` (`trace_store.note_fee`) and counted in its
 cost. A picture is a fee too (`flux_image`, `flux_edit`, `openai_image`; one that timed out still
-drawing is billed), her voice and the vectors are model calls. A picture or a read-aloud asked for
-by its route, and her voice on the robot, write a background row.
+drawing is billed), a web search is one (`exa_search`), her voice and the vectors are model calls.
+A picture, a read-aloud or a summary asked for by its route, and her voice on the robot, write a
+background row. What a voice model thinks is billed as its answer, and counted with it. A call that
+ends after its turn's row was written (a background job the turn began) is added to that row, work
+that raises keeps what it had spent, and a paid call outside any trace goes on the user's month alone.
+
+**The month's allowance** (`features/allowance.py`, 25 Dec 2026): rows live thirty days, so each
+user's month is a sum of its own, `sandy_usage_monthly` (`_id` `<user>:<YYYY-MM>` in UTC: `usd`,
+`by` kind: chat, voice, search, images, browser, background), added to as each row is written.
+The limit in dollars a month is the user's own (`sandy_users.spend_limit_usd`,
+`users_store.set_spend_limit`, 0 for none), else none for an account in `SANDY_OWNER_ACCOUNTS`,
+else `SANDY_MONTHLY_LIMIT_USD` (5; 0 for none). From four fifths of it he is told once a month,
+and once more at its end: in the chat by the app's own line under the reply (`result["allowance"]`,
+`{state, text}`, never in her words, which may be about anything), and on a call by her, when the
+moment suits. **Past it she is never silent and nothing already running is cut**: the fast path, a held
+yes and the emergency stop work as before, the chat's steps go to the light deployment alone with the
+tools of `allowance.ESSENTIAL` (his devices, reminders, lists and the weather) and a note that a hard
+moment gets all her care and no word of the allowance (`brain/essentials.py`, through
+`router.for_user`), and a call opens with the same tools and note, bounded by its minutes a day as
+always. What waits for the new month: `/api/image`, `/api/image/edit`, `/api/analyze-image`,
+`/api/summary` and `/api/voice/tts` answer 429 `allowance` with a sentence of hers; a job or a
+browser fill does not begin (`Busy("allowance")`), a due task's run is passed over and is no
+failure, a reply is not spoken on the robot (`why: "allowance"`), and the daily nudge, the weekly
+summary and photo tags go without the model (`allowance.PAUSED`, stopped in `background.call`). A
+read that fails limits no one.
 
 ### 2.4 Tools
 
@@ -1665,7 +1688,12 @@ Who calls what:
   404): `GET /api/owner/traces?limit=&user=&source=` (newest first, never words),
   `GET /api/owner/traces/<id>` (one turn; its words opened only when it is the owner's
   own turn) and `GET /api/owner/costs?days=30` (`{days, total_usd, by_user, by_source,
-  by_task}`, `by_task` each task's `runs` and `usd` from its rows' `task_id`). These are the one deliberate read across tenants.
+  by_task}`, `by_task` each task's `runs` and `usd` from its rows' `task_id`). With
+  `/api/owner/allowances` (`api/allowance_api.py`: `GET` `{default_usd, users: [{user_id, label,
+  used_usd, limit_usd, own_limit, state}]}`, `POST` `{user, usd}`, `usd` null for the default again)
+  these are the one deliberate read across tenants.
+- **His allowance**: `GET /api/usage` (`{state: ok | near | over | unlimited, share, renews_on,
+  by: [{kind, share}]}`, shares and never dollars, `share` null with no limit).
 - **The robot**: `/voice`, `/api/firmware/manifest` and `/api/firmware/image/<version>`
   (OTA; a `board` other than `brain` is a retired camera or room board asking, refused 400,
   never handed the brain's image). The camera's routes (the snapshot pair, `/api/cam/upload`)
@@ -1751,7 +1779,8 @@ caller's tier. A unit is two counts written at once, the minute's window and the
 (`usage_store.check_and_record`, one round trip since 20 Dec 2026, two before); a message the
 minute refuses is taken off the day's count again. Image generation, editing and analysis take their unit before the model runs (so parallel
 requests cannot all pass the limit) and give it back on a failure (`metering.refund`); a FLUX
-image still drawing when the route gives up keeps it. A failed analysis answers 502 `vision_failed`. A new paid route calls `meter_claims`.
+image still drawing when the route gives up keeps it. A failed analysis answers 502 `vision_failed`. A new paid route calls `meter_claims`,
+or `paid_extra_or_error` when it waits once the month's allowance is used (§2.3, the month's allowance).
 
 **There is no guest.** A token whose role is not `owner` or `user`, or that names no account, is
 refused with 401 before any route runs (`auth_handlers.account_allows`).
@@ -2185,6 +2214,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `ctx.py` | `TurnCtx`: what a tool knows about its turn |
 | `responses.py` | the chat on Azure's Responses API, behind `responses_api`; chat completions when it fails |
 | `router.py` | which model takes each chat step: the light deployment first, the big model once a tool is needed, or at once when his words ask for one |
+| `essentials.py` | the chat's step and a call's tools once the month's allowance is used: the light model, the few tools that matter, and the note that says so |
 | `refusals.py` | a turn a content filter lets no model read: asked again without the conversation before it, else answered in words of ours |
 | `task_diff.py` | what changed between two reads of a task's check, computed by code, the same for any source: rows by id (else link, device, name, title; a search result's snippet is no change), paragraphs, numbers before and after (a row count is the rows' own news); `template` tells a simple list's change with no model («انضاف «رمان» لـ«قائمة التسوق»», ««بطيخ» صار تم»), the list by the name he sees in his language (`list_name`: the kinds' label, a project by its own name, never «shopping»); `faithful` holds back a message the model wrote that names a row that did not change (one the code wrote tells only the difference, and a list or a site may be called as one of its rows is). Since 30 Oct: the model once named what only entered a thirty-row window («انضاف ليمون» when «رمان» was added) |
 | `task_runner.py` | a due task's run: the probe (one read tool; a web search's raw results, `research.web_results`, never a model summary) and its fingerprint first (the check reads whole, `TurnCtx.whole`, never the chat's thirty rows; on his yes it reads once at once, `task_runner.start`, keeps that as where it starts, `last_seen`, and for a check on the log where the log is, `cursor`, taken before the read and kept even when the read fails, with no email, and her reply says it started and how things are now, `task_diff.describe` («21 لسا و11 تم: موز، ليمون…», `task_started`; `task_started_blind` when the check could not read, and then its first run at its time only keeps where it starts), its next run a whole interval later; then, for a check on his own data (`_FROM_LOG`: `recall`, `summarize`), what happened is read from the log since its `cursor`, its sealed words opened on the server (`events.opened`), and only the events of what it watches (`tools_blocks.log_scope`: a summary's focus and period, a recall's kind or list and words; a check that watches nothing in particular never reads the log and compares two reads, `_scope`; `task_diff.from_events`, each row with its words, `events.label`), only its numbers from the read; a task with no cursor made before `LOG_FROM` (1 Nov 2026) moves to the log quietly (its first run on it only sets the cursor); one made since reads from where the log was as it was made (`made_seq`, the log's own count kept by `tasks.add`, since 4 Nov 2026: a time cannot order two writes of one millisecond, and CI failed on either side of it; `events.seq_at` by its time only for a task saved before); a task whose last run (`ran_at`) is older than the log keeps (`events.KEEP_DAYS`, a long pause) starts afresh from now and says so (`task_restarted`), never telling a log with a hole in it; once a day (`AUDIT_EVERY`) it is checked against a full read: a row changed since the last one with no event in the log is an error on the run's trace row, compared only as he changes it (`_his`: a schedule's time and state, which move as it rings and repeats, a message to himself opened on delivery, and a schedule leaving the pending ones are never compared; times as the instant they are, so a new time zone is no change) (`_audit`, `trace_store.note_error`; a background row is written for an error too); for anything else (a search, a page, a price) `task_diff.compute` against `last_seen`, kept for each task after every run; the model is handed only the computed change, `task_diff.shown`, and a message it writes is checked by `task_diff.faithful` before it goes) (of what the data says: `task_diff.MOVES_BY_ITSELF`, a device's last seen or a period's end, left out, and lists in one order; of a web search, each result's title and link alone, `_WEB_KEPT`, the snippet shown to the model but never compared), the run ending there when nothing changed (no model call, no message); then the model with the task's own tools (`tasks.step_tools`, `MAX_STEPS`), told today and his clock and zone (`_clock`, in both prompts), answering what is worth telling or `NOTHING`, one review (`task_review`), and `notify.deliver` (the minute runner, not the task's run, hands the channels what they hold); `FAILURES_TO_STOP` (3) in a row pause it and say so (a service or site that is down for now, `_PASSING`, only once down for `PASSES_IN`, an hour), what it saw is kept only after its news is, and a resume (`tasks.resume`, by talk or the app) counts them from zero again; only with the `tasks` switch; never a sound (the runner fires `task` before any ring) |
@@ -4099,7 +4129,8 @@ Written today, and what reads it:
   and `ui_layout_history` `{past, future}`, the last 20 documents for undo and redo,
   `features/screen_layout.py`, both forgotten on reset; `layouts`, the per-screen lists of the
   morning of 20 Dec 2026, is read once by `screen_layout.migrate` and removed on his first change), `sandy_auth` (login rate limit), `sandy_usage_daily`,
-  `sandy_usage_rl`.
+  `sandy_usage_rl`, `sandy_usage_monthly` (each user's cost this month, `features/allowance.py`; kept
+  400 days, erased with the account, kept on a reset with his `sandy_users.spend_limit_usd`).
 - **Conversation**: `sandy_stm`, `sandy_pending_state`, `sandy_prompt_cache`,
   `sandy_cache_stamps`, `conversations` (the app's chat threads, filtered by
   `user_id` by hand in `conversations_api.py`; `msg_seq`, the count its lines are numbered from; the

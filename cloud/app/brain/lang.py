@@ -1,11 +1,9 @@
-"""Arabic and English are equal: the language of a turn, and every sentence the server
-says itself in both.
+"""Arabic and English are equal: a turn's language, and every sentence the server says in both.
 
 A message with a real Arabic word (outside a quoted name) is Arabic, else one with Latin
-letters is English; one with no letters at all («2», «👍»), or only a word everyone uses in both («ok»), keeps the
-language the conversation was in. The turn's
-language is a context variable (`using`), set by `loop.run_turn` and read by `say`, so a
-tool, the confirmation and the honesty check answer in it without being passed it.
+letters is English; one with no letters at all («2», «👍»), or only a word everyone uses in both
+(«ok»), keeps the language the conversation was in. The turn's language is a context variable
+(`using`), set by `loop.run_turn` and read by `say`, so every tool answers in it unasked.
 
 Every phrase has both languages and the same slots (`tests/test_brain_language.py`). What
 the model reads (notes, instructions) stays in one language; what the user reads is here.
@@ -17,6 +15,8 @@ import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
+
+from app.brain import lang_allowance
 
 AR, EN = "ar", "en"
 
@@ -1774,4 +1774,4 @@ PHRASES.update({
     "part_budget_over": {"ar": "تعدّيت ميزانية الشهر: صرفت {spent} من {limit}.",
                          "en": "You're past this month's budget: {spent} of {limit}."},
     "part_yes": {"ar": "اه", "en": "Yes"}, "part_no": {"ar": "لا", "en": "No"}, "part_undo": {"ar": "تراجع", "en": "Undo"},
-})
+    **lang_allowance.PHRASES})

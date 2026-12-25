@@ -27,6 +27,9 @@ the big model.
 What the light step streamed before handing off is replaced by the big step's own text (the
 stream is cumulative), so a handed-off turn shows at most a flicker, never two answers.
 
+Once this month's allowance is used (`features/allowance`), neither: every step is the light
+deployment's own, with a few tools (`brain/essentials`).
+
 Only the chat runs here (`loop.run_turn`: the app's chat, the web hub). A voice call and the
 robot talk to the live voice model, which calls the tools itself (`brain/voice.py`).
 """
@@ -39,9 +42,11 @@ from typing import Any, Callable, Dict, List, Optional
 from openai import OpenAIError
 from pymongo.errors import PyMongoError
 
-from app.brain import honesty, model, responses, tool_groups
+from app import config
+from app.brain import essentials, honesty, model, responses, tool_groups
 from app.brain.model import Reply
 from app.errors import ConfigError
+from app.features import allowance
 from app.utils import turn_timing
 
 logger = logging.getLogger(__name__)
@@ -61,7 +66,6 @@ def _big(user_id: str) -> Step:
 
 def _light(user_id: str) -> Optional[Dict[str, Any]]:
     """The light step's ``model_hint`` (None: the chat deployment), or None for no light step."""
-    from app import config
     from app.features import users_store
     from app.utils import flags
 
@@ -79,6 +83,8 @@ def _light(user_id: str) -> Optional[Dict[str, Any]]:
 def for_user(user_id: str, message: str = "") -> Step:
     """The model step for this account's turn, read at the turn. ``message`` is his own words, when
     they alone may say that a tool is needed (none with an attachment: a document's are not his)."""
+    if allowance.over(user_id):
+        return essentials.Step(config.SANDY_LIGHT_DEPLOYMENT or None)
     big = _big(user_id)
     light = None if tool_groups.asks(message) else _light(user_id)
     return big if light is None else _Turn(big, light["model_hint"])

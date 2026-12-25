@@ -94,6 +94,8 @@ def transcribe(parts: Sequence[bytes], lang_hint: str = "") -> Tuple[List[str], 
             response_schema={"type": "ARRAY", "items": {"type": "STRING"}}))
     meta = getattr(response, "usage_metadata", None)
     usage = {"tokens_in": int(getattr(meta, "prompt_token_count", 0) or 0),
-             "tokens_out": int(getattr(meta, "candidates_token_count", 0) or 0)}
+             # What it thought is billed as output, and counted apart from the answer.
+             "tokens_out": int(getattr(meta, "candidates_token_count", 0) or 0)
+             + int(getattr(meta, "thoughts_token_count", 0) or 0)}
     trace_store.note_model_call("gemini", MODEL, ms=(time.monotonic() - t0) * 1000, **usage)
     return _lines(getattr(response, "text", "") or "", len(parts)), usage

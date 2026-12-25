@@ -163,6 +163,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/onboarding": ({"GET", "POST"}, APP),
     # owner
     "/api/owner/costs": ({"GET"}, APP),
+    "/api/owner/allowances": ({"GET", "POST"}, APP),
     "/api/owner/monitor": ({"GET"}, OPS),   # the owner reads it by hand, with his token
     "/api/owner/radio/check": ({"POST"}, APP),
     "/api/owner/radio/health": ({"GET"}, APP),
@@ -243,6 +244,8 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     # undo
     "/api/undo": ({"POST"}, APP),
     # voice
+    # usage
+    "/api/usage": ({"GET"}, APP),
     "/api/voice/enroll": ({"GET", "POST"}, APP),
     "/api/voice/tts": ({"POST"}, APP),
     # weather

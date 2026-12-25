@@ -114,6 +114,7 @@ def init_runtime() -> None:
     from app.features.skill_store import init_skill_store
     from app.features.speaker_id import init_speaker_store
     from app.features.trace_store import init_trace_store
+    from app.features.allowance import init_allowance
     from app.features.usage_store import init_usage_store
     from app.features.users_store import init_users_store
     from app.integrations.mongodb_store import init_mongo_connection
@@ -128,7 +129,8 @@ def init_runtime() -> None:
                  init_push_tokens_store, init_trace_store, init_browser_sites, init_browser_forms,
                  init_browser_jobs, init_skill_store, init_rules_store, init_suggestions_store,
                  init_listen_store, init_jobs, init_inbox, init_people_store, init_face_events,
-                 init_radio_store, init_robot_events, init_idle_life, init_monitor):
+                 init_radio_store, init_robot_events, init_idle_life, init_monitor,
+                 init_allowance):
         init(mongo_db)
     _initialized = True
     logger.debug("[Bootstrap] runtime initialized")

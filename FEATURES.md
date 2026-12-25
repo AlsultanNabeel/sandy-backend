@@ -525,6 +525,26 @@ In the map: §2.7, §2.8, §4.5.
 
 ---
 
+## Your monthly allowance
+
+Everything Sandy does for you costs something to run, and each account has an allowance for it that
+fills up again on the first of the month.
+
+- In the app, Profile, Settings, «رصيدي الشهري» / "My monthly allowance": how much of it is gone, when
+  it starts again, and what it went on (chat, calls and voice, search, pictures, browser, background
+  work). It shows shares, not money.
+- When less than a fifth is left she says so once, in a line under a reply or on a call, and once
+  more when it runs out.
+- When it's used she doesn't stop: you still talk, in the chat and on calls, and your reminders,
+  lists and devices work as always. Search, pictures, the browser, tasks that run on their own and
+  background work wait for the first of the month. Nothing already running is cut.
+- The owner sees every account's month in dollars on the app's cost page and changes a limit there,
+  at once. The owner's own account has none.
+
+In the map: §2.3, §2.9.
+
+---
+
 ## Keeping up to date
 
 The server serves the current version of the app and of the robot, and the one before each. An
